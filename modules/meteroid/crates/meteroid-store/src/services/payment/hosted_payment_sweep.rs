@@ -50,10 +50,10 @@ pub enum HostedPaymentSweepOutcome {
     /// Nothing to record yet; re-checked on the next sweep.
     StillPending,
     /// The provider ended the attempt before the cutoff (a Mollie page expires within minutes):
-    /// intent and transaction cancelled, checkout session reopened for a retry.
+    /// intent and transaction cancelled, an open checkout session reopened for a retry.
     AttemptClosed,
-    /// No capture by the cutoff: intent and transaction cancelled (or marker cleared), checkout
-    /// session expired.
+    /// No capture by the cutoff: intent and transaction cancelled (or marker cleared), an open
+    /// checkout session expired.
     CheckoutExpired,
 }
 
@@ -167,8 +167,9 @@ impl Services {
 
     /// Closes out a finished attempt: cancels the provider intent, then cancels the transaction
     /// with a status-guarded update (a settled row or captured money is never cancelled) or clears
-    /// the marker of a terminal one. The checkout session is expired, or reopened for a retry if
-    /// only the attempt failed. The anchor row is locked FOR UPDATE; losing any race aborts.
+    /// the marker of a terminal one. An open checkout session is expired, or reopened for a retry
+    /// if only the attempt failed; an already-ended one is left as is. The anchor row is locked
+    /// FOR UPDATE; losing any race aborts.
     async fn close_out_hosted_attempt(
         &self,
         item: &PendingHostedPaymentRef,
@@ -193,15 +194,15 @@ impl Services {
                             )
                             .await
                             .map_err(Into::<Report<StoreError>>::into)?;
-                            if !matches!(
+                            // A session ended elsewhere (completed by another attempt, cancelled
+                            // subscription, stale plan change) is left as is; its attempt is
+                            // still closed out.
+                            let open = matches!(
                                 session.status,
                                 diesel_models::enums::CheckoutSessionStatusEnum::Created
                                     | diesel_models::enums::CheckoutSessionStatusEnum::AwaitingPayment
-                            ) {
-                                // Completed/expired/cancelled since we looked.
-                                return Ok(false);
-                            }
-                            Some(session_id)
+                            );
+                            Some((session_id, open))
                         }
                         (None, Some(inv_id)) => {
                             // Locks customer then invoice — serializes with
@@ -318,8 +319,13 @@ impl Services {
                         }
                     }
 
-                    if let Some(session_id) = session {
-                        if expire_session {
+                    if let Some((session_id, open)) = session {
+                        if !open {
+                            log::info!(
+                                "closed out dead hosted attempt (transaction {transaction_id}) of \
+                                 already-ended checkout session {session_id}"
+                            );
+                        } else if expire_session {
                             CheckoutSessionRow::mark_expired_single(conn, tenant_id, session_id)
                                 .await
                                 .map_err(Into::<Report<StoreError>>::into)?;

@@ -1061,11 +1061,9 @@ impl PaymentTransactionRowPatch {
 }
 
 impl PaymentTransactionRow {
-    /// Cancel a transaction ONLY while still awaiting (Pending/Ready), in one
-    /// status-predicated statement. 0 rows updated means a concurrent writer
-    /// progressed the row first — the caller MUST treat that as "already
-    /// progressed", never as a completed cancellation (an unguarded patch
-    /// would clobber a concurrently-settled row).
+    /// Cancel a transaction ONLY while still awaiting (Pending/Ready) with no provider payment
+    /// bound, in one guarded statement. 0 rows updated means a concurrent writer progressed the
+    /// row first — the caller MUST treat that as "already progressed", never as a cancellation.
     pub async fn cancel_if_awaiting(
         conn: &mut PgConn,
         tenant_uid: TenantId,
@@ -1073,8 +1071,8 @@ impl PaymentTransactionRow {
         error: &str,
     ) -> DbResult<usize> {
         use crate::schema::payment_transaction::dsl::{
-            error_type, id, next_action, payment_transaction, pending_provider_intent_id, status,
-            tenant_id,
+            error_type, id, next_action, payment_transaction, pending_provider_intent_id,
+            provider_transaction_id, status, tenant_id,
         };
         use diesel_async::RunQueryDsl;
 
@@ -1082,7 +1080,8 @@ impl PaymentTransactionRow {
             payment_transaction
                 .filter(id.eq(tx_id))
                 .filter(tenant_id.eq(tenant_uid))
-                .filter(status.eq_any([PaymentStatusEnum::Pending, PaymentStatusEnum::Ready])),
+                .filter(status.eq_any([PaymentStatusEnum::Pending, PaymentStatusEnum::Ready]))
+                .filter(provider_transaction_id.is_null()),
         )
         .set((
             status.eq(PaymentStatusEnum::Cancelled),
