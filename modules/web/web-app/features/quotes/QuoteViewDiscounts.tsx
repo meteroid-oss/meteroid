@@ -1,22 +1,7 @@
-import { couponDiscountLabel } from '@/features/productCatalog/coupons/discountLabel'
+import { GrantChips } from '@/features/offers/GrantChips'
+import { couponTermsLabel, documentGrantChips } from '@/features/quotes/quoteTerms'
 
 import type { QuoteCouponTerms } from '@/rpc/api/quotes/v1/models_pb'
-
-/** How long the discount lasts; a promotional credit has no duration. */
-export const couponDurationLabel = (
-  terms: Pick<QuoteCouponTerms, 'discount' | 'recurringValue' | 'durationMonths'>
-): string | undefined => {
-  if (terms.discount?.discountType.case === 'credit') return undefined
-  const months = terms.durationMonths
-  if (months) return `for ${months} ${months === 1 ? 'month' : 'months'}`
-  const periods = terms.recurringValue
-  if (periods === undefined) return 'forever'
-  return periods === 1 ? 'once' : `first ${periods} billing periods`
-}
-
-/** "20% off · first 3 billing periods" */
-export const couponTermsLabel = (terms: QuoteCouponTerms) =>
-  [couponDiscountLabel(terms.discount), couponDurationLabel(terms)].filter(Boolean).join(' · ')
 
 export const QuoteDiscounts = ({ coupons }: { coupons: QuoteCouponTerms[] }) => {
   if (coupons.length === 0) return null
@@ -37,7 +22,14 @@ export const QuoteDiscounts = ({ coupons }: { coupons: QuoteCouponTerms[] }) => 
                 </div>
               )}
             </dt>
-            <dd className="text-right text-foreground">{couponTermsLabel(coupon)}</dd>
+            <dd className="text-right text-foreground">
+              {couponTermsLabel(coupon)}
+              {!coupon.discount && coupon.offer && coupon.offer.grants.length > 0 && (
+                <div className="mt-1 flex justify-end">
+                  <GrantChips chips={documentGrantChips(coupon.offer)} />
+                </div>
+              )}
+            </dd>
           </div>
         ))}
       </dl>

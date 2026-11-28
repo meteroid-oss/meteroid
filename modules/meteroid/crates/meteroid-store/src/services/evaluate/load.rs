@@ -1262,7 +1262,7 @@ async fn coupons(
     for row in rows {
         let from = row.applied_coupon.effective_from;
         let applied: AppliedCouponDetailed = row.try_into()?;
-        if applied.coupon.discount.is_credit() || !applied.applied_coupon.is_active {
+        if applied.coupon.is_credit() || !applied.applied_coupon.is_active {
             continue;
         }
         coupons.push(CouponFact {

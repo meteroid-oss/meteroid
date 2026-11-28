@@ -368,7 +368,28 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             &subscription,
         )
         .await?;
+        // An applied coupon a grant wrote is listed as that grant, not as a code redeemed.
+        let in_grants: std::collections::HashSet<String> = self
+            .services
+            .subscription_grants(tenant_id, subscription_id)
+            .await
+            .map_err(Into::<SubscriptionApiError>::into)?
+            .iter()
+            .flat_map(|grant| &grant.targets)
+            .filter_map(|target| match target {
+                meteroid_store::domain::offers::GrantTarget::AppliedCoupon(id) => {
+                    Some(id.as_proto())
+                }
+                _ => None,
+            })
+            .collect();
         let mut subscription = mapping::subscriptions::details_domain_to_proto(subscription)?;
+        for applied in &mut subscription.applied_coupons {
+            applied.in_grants = applied
+                .applied_coupon
+                .as_ref()
+                .is_some_and(|coupon| in_grants.contains(&coupon.id));
+        }
         subscription.trial_config = trial;
         subscription.warnings = warnings.codes;
         subscription.metrics_not_attributed = warnings

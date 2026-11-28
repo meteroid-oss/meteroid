@@ -1,7 +1,7 @@
 //! Trial offers and the trials given (R-153, R-159); plan phase templates (R-154).
 use chrono::NaiveDateTime;
 use common_domain::ids::{
-    CustomerId, PlanId, PlanVersionId, ProductFamilyId, SubscriptionId, TenantId, TrialOfferId,
+    CustomerId, OfferId, PlanId, PlanVersionId, ProductFamilyId, SubscriptionId, TenantId,
 };
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use uuid::Uuid;
@@ -10,7 +10,7 @@ use uuid::Uuid;
 #[diesel(table_name = crate::schema::trial_offer)]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct TrialOfferRow {
-    pub id: TrialOfferId,
+    pub id: OfferId,
     pub tenant_id: TenantId,
     pub name: String,
     pub code: Option<String>,
@@ -40,7 +40,7 @@ pub struct TrialRedemptionRow {
     pub subscription_id: SubscriptionId,
     pub tenant_id: TenantId,
     pub customer_id: CustomerId,
-    pub trial_offer_id: Option<TrialOfferId>,
+    pub trial_offer_id: Option<OfferId>,
     pub plan_id: PlanId,
     pub product_family_id: ProductFamilyId,
     pub created_at: NaiveDateTime,

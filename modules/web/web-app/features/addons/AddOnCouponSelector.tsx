@@ -3,7 +3,7 @@ import { Gift, Minus, Plus, Search, Tag } from 'lucide-react'
 import { useState } from 'react'
 
 import { billedWords, chipParts, countsWords, priceWords } from '@/features/plans/canvas/billingWords'
-import { couponDiscountLabel } from '@/features/productCatalog/coupons/discountLabel'
+import { couponGivesLabel } from '@/features/productCatalog/coupons/discountLabel'
 import { ProductIcon } from '@/features/productCatalog/items/ProductIcon'
 
 import { addOnPriceIn } from './addOnPrice'
@@ -139,7 +139,7 @@ export const AddOnCouponSelector = ({
               {filteredCoupons.map(coupon => {
                 const isSelected = selectedCoupons.some(c => c.couponId === coupon.id)
                 const isAvailable = isCouponAvailable ? isCouponAvailable(coupon) : true
-                const discountLabel = couponDiscountLabel(coupon.discount)
+                const discountLabel = couponGivesLabel(coupon)
 
                 const disabled = !isAvailable && !isSelected
 

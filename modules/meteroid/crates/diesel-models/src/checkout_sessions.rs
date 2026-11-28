@@ -1,7 +1,7 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::ids::{
-    CheckoutSessionId, CouponId, CustomerId, PlanVersionId, ResourceId, SubscriptionId, TenantId,
-    TrialOfferId,
+    CheckoutSessionId, CouponId, CustomerId, OfferId, PlanVersionId, ResourceId, SubscriptionId,
+    TenantId,
 };
 use diesel::{Identifiable, Insertable, Queryable, Selectable};
 use rust_decimal::Decimal;
@@ -61,7 +61,7 @@ pub struct CheckoutSessionRow {
     /// With `trial_duration_days`: whether that trial is free; `None`: as the plan's trial.
     pub trial_free: Option<bool>,
     /// The trial offer it gives, over `trial_duration_days`.
-    pub trial_offer_id: Option<TrialOfferId>,
+    pub trial_offer_id: Option<OfferId>,
     /// The trial it was sent, as sent; none on a session created before, read from the above.
     pub trial_request: Option<serde_json::Value>,
     /// The offer asked, `{"type": "plan" | "none" | "offer", "id"?}`; `None`: the plan's.
@@ -114,7 +114,7 @@ pub struct CheckoutSessionRowNew {
     /// With `trial_duration_days`: whether that trial is free; `None`: as the plan's trial.
     pub trial_free: Option<bool>,
     /// The trial offer it gives, over `trial_duration_days`.
-    pub trial_offer_id: Option<TrialOfferId>,
+    pub trial_offer_id: Option<OfferId>,
     /// The trial it was sent, as sent; none on a session created before, read from the above.
     pub trial_request: Option<serde_json::Value>,
     /// The offer asked, `{"type": "plan" | "none" | "offer", "id"?}`; `None`: the plan's.

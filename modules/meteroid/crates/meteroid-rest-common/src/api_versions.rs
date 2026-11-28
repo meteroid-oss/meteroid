@@ -8,12 +8,12 @@ use common_domain::ids::EventId;
 use serde_json::{Value, json};
 
 /// Every published version, oldest first. The first is a request's default.
-pub const VERSIONS: &[&str] = &["2026-12-01", "2026-12-15"];
+pub const VERSIONS: &[&str] = &["2026-12-01"];
 
 /// The first version whose webhook payloads are v2's (`{id, type, created_at, api_version,
-/// data}`, `data` the resource as its v2 GET reads it). An endpoint holding an earlier version, or
-/// none, receives v1's payloads.
-pub const V2_WEBHOOK_PAYLOADS: &str = "2026-12-15";
+/// data}`, `data` the resource as its v2 GET reads it): every v2 version. An endpoint holding none
+/// (created through v1) receives v1's payloads.
+pub const V2_WEBHOOK_PAYLOADS: &str = "2026-12-01";
 
 /// The latest published version.
 pub fn latest() -> &'static str {
@@ -30,6 +30,16 @@ fn date(version: &str) -> Option<NaiveDate> {
 pub fn receives_v2_payloads(api_version: Option<&str>) -> bool {
     let first = date(V2_WEBHOOK_PAYLOADS).expect("a published version is a date");
     api_version.and_then(date).is_some_and(|at| at >= first)
+}
+
+/// The published version `api_version` reads as: the latest on or before it. An endpoint holding
+/// `2026-12-15` (a version dev builds had before release) renders `2026-12-01`.
+pub fn resolved(api_version: &str) -> Option<&'static str> {
+    let at = date(api_version)?;
+    VERSIONS
+        .iter()
+        .copied()
+        .rfind(|version| date(version).is_some_and(|published| published <= at))
 }
 
 /// An event's payload in v2's shape at `api_version`: `{id, type, created_at, api_version,
@@ -63,14 +73,25 @@ mod tests {
             "{VERSIONS:?}"
         );
         assert!(VERSIONS.contains(&V2_WEBHOOK_PAYLOADS));
-        assert_eq!(latest(), "2026-12-15");
+        assert_eq!(VERSIONS, &["2026-12-01"]);
+        assert_eq!(latest(), "2026-12-01");
     }
 
     #[test]
-    fn only_a_version_from_v2_payloads_on_receives_them() {
+    fn a_version_resolves_to_the_latest_published_on_or_before_it() {
+        assert_eq!(resolved("2026-12-01"), Some("2026-12-01"));
+        assert_eq!(resolved("2026-12-15"), Some("2026-12-01"));
+        assert_eq!(resolved("2026-11-30"), None);
+        assert_eq!(resolved("v2"), None);
+    }
+
+    /// A dev endpoint pinned to `2026-12-15` (a version never released) keeps v2's payloads.
+    #[test]
+    fn every_v2_version_receives_v2_payloads_and_none_v1s() {
         assert!(!receives_v2_payloads(None));
-        assert!(!receives_v2_payloads(Some("2026-12-01")));
         assert!(!receives_v2_payloads(Some("not a date")));
+        assert!(!receives_v2_payloads(Some("2026-11-30")));
+        assert!(receives_v2_payloads(Some("2026-12-01")));
         assert!(receives_v2_payloads(Some("2026-12-15")));
         assert!(receives_v2_payloads(Some("2027-06-01")));
     }

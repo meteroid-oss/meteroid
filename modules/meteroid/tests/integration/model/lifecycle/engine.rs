@@ -1048,7 +1048,7 @@ impl Engine {
                         code: "LIFECYCLE".to_owned(),
                         description: "Lifecycle coupon".to_owned(),
                         tenant_id: tenant,
-                        discount,
+                        terms: discount.into(),
                         expires_at: coupon.expires.map(|d| midnight(d).naive_utc()),
                         redemption_limit: None,
                         recurring_value: coupon.invoices.map(|n| n as i32),

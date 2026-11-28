@@ -20,17 +20,15 @@ use crate::errors::{StoreError, StoreErrorReport};
 use crate::services::InvoiceBillingMode;
 use crate::services::subscriptions::currency::{SubscriptionCurrency, add_on_term};
 use crate::services::subscriptions::utils::{
-    PendingMaterialization, apply_coupons, apply_coupons_at, apply_coupons_without_validation,
-    creation_minimum_for_mrr, extract_billing_period, process_create_subscription_add_ons,
-    process_create_subscription_components, process_create_subscription_coupons,
+    PendingMaterialization, creation_minimum_for_mrr, extract_billing_period,
+    process_create_subscription_add_ons, process_create_subscription_components,
 };
 use crate::store::PgConn;
 use crate::utils::periods::{calculate_advance_period_range, find_period_containing_date};
 use crate::{StoreResult, services::Services};
 use chrono::{Datelike, NaiveDate};
-use common_domain::ids::{BaseId, QuoteId, SubscriptionId, TenantId};
+use common_domain::ids::{BaseId, CouponId, QuoteId, SubscriptionId, TenantId};
 use common_eventbus::{Event, EventBus};
-use diesel_models::applied_coupons::AppliedCouponRowNew;
 use diesel_models::checkout_sessions::{CheckoutSessionRow, CheckoutSessionRowNew};
 use diesel_models::slot_transactions::SlotTransactionRow;
 use diesel_models::subscription_add_ons::{SubscriptionAddOnRow, SubscriptionAddOnRowNew};
@@ -53,13 +51,15 @@ pub struct ProcessedSubscription {
     subscription: SubscriptionRowNew,
     /// Its trial, resolved once (R-153); recorded with its facts.
     trial: Option<crate::domain::trials::ResolvedTrial>,
-    /// Its offer, resolved with its trial (R-170); recorded after its coupons.
+    /// Its offer, resolved with its trial (R-170); recorded after its codes.
     offer: Option<crate::domain::offers::ResolvedOffer>,
     /// The later phases of its template or quote, written with it (R-154, R-155).
     later_phases: Vec<crate::domain::trial_offers::PlanPhaseTemplate>,
     components: Vec<SubscriptionComponentRowNew>,
     add_ons: Vec<SubscriptionAddOnRowNew>,
-    coupons: Vec<AppliedCouponRowNew>,
+    /// The coupons it is created with, in the order asked, each once: redeemed as it is
+    /// persisted (`offers::codes`).
+    codes: Vec<CouponId>,
     event: SubscriptionEventRow,
     /// Emitted (in addition to `event`) when the subscription is born already Completed
     /// (a migrated, already-ended subscription) so the analytics running total decrements
@@ -696,11 +696,16 @@ impl Services {
 
         let subscription_row = enriched.map_to_row()?;
 
-        let subscription_coupons = self.process_coupons(
-            &subscription_row,
-            effective_trial_duration.filter(|_| trial_is_free),
-            &sub.coupons,
-        )?;
+        let codes: Vec<CouponId> =
+            sub.coupons
+                .iter()
+                .map(|coupon| coupon.id)
+                .fold(Vec::new(), |mut codes, id| {
+                    if !codes.contains(&id) {
+                        codes.push(id);
+                    }
+                    codes
+                });
 
         let minimum_for_mrr = creation_minimum_for_mrr(
             &sub.components,
@@ -800,7 +805,7 @@ impl Services {
             later_phases: sub.later_phases.clone(),
             components,
             add_ons: subscription_add_ons,
-            coupons: subscription_coupons,
+            codes,
             event,
             ended_event,
             slot_transactions,
@@ -879,15 +884,6 @@ impl Services {
             term,
             effective_from,
         )
-    }
-
-    fn process_coupons(
-        &self,
-        subscription: &SubscriptionRowNew,
-        free_trial_days: Option<u32>,
-        coupons: &[Coupon],
-    ) -> Result<Vec<AppliedCouponRowNew>, StoreErrorReport> {
-        process_create_subscription_coupons(subscription, free_trial_days, coupons)
     }
 
     fn build_subscription_event(
@@ -1015,6 +1011,103 @@ fn process_slot_transactions(
 
 // PERSIST
 
+/// The codes of subscriptions just inserted, checked and redeemed one subscription after the
+/// other under their coupons' locks, taken first in id order (R-181, R-183): each sees what the
+/// ones before it redeemed. `as_paid`: a paid checkout's (`Settlement`); a quote's are redeemed
+/// as signed (`SignedQuote`), others as created (`Create`).
+#[allow(clippy::too_many_arguments)]
+async fn redeem_codes_tx(
+    services: &Services,
+    conn: &mut PgConn,
+    actor: &Actor,
+    processed: &[ProcessedSubscription],
+    add_ons: &[SubscriptionAddOnRowNew],
+    tenant_id: TenantId,
+    as_paid: bool,
+    at: chrono::DateTime<chrono::Utc>,
+) -> StoreResult<()> {
+    use crate::services::offers::codes::{self, CodeAsk, CodeContext, CodeUse};
+
+    let all: Vec<CouponId> = processed
+        .iter()
+        .flat_map(|p| p.codes.iter().copied())
+        .collect();
+    if all.is_empty() {
+        return Ok(());
+    }
+    diesel_models::coupons::CouponRow::list_by_ids_for_update(conn, &all, &tenant_id)
+        .await
+        .map_err(Into::<StoreErrorReport>::into)?;
+    let versions: Vec<common_domain::ids::PlanVersionId> = processed
+        .iter()
+        .map(|p| p.subscription.plan_version_id)
+        .collect();
+    let plans =
+        diesel_models::plan_versions::PlanVersionRow::get_plan_ids_by_version_ids(conn, &versions)
+            .await
+            .map_err(Into::<StoreErrorReport>::into)?;
+    for proc in processed.iter().filter(|p| !p.codes.is_empty()) {
+        let row = &proc.subscription;
+        let add_on_ids: Vec<common_domain::ids::AddOnId> = add_ons
+            .iter()
+            .filter(|add_on| add_on.subscription_id == row.id)
+            .map(|add_on| add_on.add_on_id)
+            .collect();
+        let use_ = if as_paid {
+            CodeUse::Settlement
+        } else if row.quote_id.is_some() {
+            CodeUse::SignedQuote
+        } else {
+            CodeUse::Create
+        };
+        let ctx = CodeContext {
+            tenant_id,
+            customer: Some(row.customer_id),
+            plan: plans
+                .get(&row.plan_version_id)
+                .map(|plan_id| (*plan_id, row.plan_version_id)),
+            add_on_ids: &add_on_ids,
+            currency: Some(row.currency.as_str()),
+            at,
+            use_,
+        };
+        let asks: Vec<CodeAsk<'_>> = proc.codes.iter().map(|id| CodeAsk::Id(*id)).collect();
+        let mut checked = codes::check_or_refuse_tx(conn, &ctx, &asks, true).await?;
+        if matches!(use_, CodeUse::SignedQuote)
+            && let Some(quote_id) = row.quote_id
+        {
+            crate::services::quotes::give_frozen_coupon_offers_tx(
+                conn,
+                tenant_id,
+                quote_id,
+                &mut checked,
+            )
+            .await?;
+        }
+        // A code giving the offer the subscription is created with gives it once (R-173).
+        if let Some(offer) = proc.offer.as_ref()
+            && let Some(same) = checked.iter().find(|c| c.offer.id == offer.offer_id)
+        {
+            return Err(crate::errors::OfferRefusal::AlreadyApplied.report(format!(
+                "coupon {} gives an offer already applied to this subscription",
+                same.coupon.code
+            )));
+        }
+        let redemptions: Vec<codes::Redemption<'_>> = checked
+            .iter()
+            .map(|checked| codes::Redemption {
+                subscription_id: row.id,
+                tenant_id,
+                checked,
+                source: crate::domain::offers::OfferSource::Coupon,
+                anchoring: codes::Anchoring::Created,
+            })
+            .collect();
+        codes::redeem_tx(services, conn, actor, &redemptions, at).await?;
+    }
+    Ok(())
+}
+
 impl Services {
     pub(crate) async fn persist_subscriptions(
         &self,
@@ -1044,9 +1137,8 @@ impl Services {
         .await
     }
 
-    /// Persist subscriptions without coupon validation.
-    ///
-    /// Use this for async payment flows where coupons were already validated before charging.
+    /// Persist subscriptions whose coupons redeem as paid (`CodeUse::Settlement`): an async
+    /// payment checked them before charging; only the same code twice is refused.
     pub(crate) async fn persist_subscriptions_skip_coupon_validation(
         &self,
         conn: &mut PgConn,
@@ -1269,7 +1361,6 @@ impl Services {
                         }
                     }
                     let add_ons: Vec<_> = patched_add_ons.iter().collect();
-                    let coupons: Vec<_> = processed.iter().flat_map(|p| &p.coupons).collect();
                     let events: Vec<_> = processed
                         .iter()
                         .flat_map(|p| std::iter::once(&p.event).chain(p.ended_event.iter()))
@@ -1506,16 +1597,19 @@ impl Services {
                     )
                     .await?;
 
-                    if skip_coupon_validation {
-                        apply_coupons_without_validation(conn, &*services.store.hooks.credit, &coupons, tenant_id).await?;
-                    } else {
-                        match redeemed_at {
-                            Some(at) => {
-                                apply_coupons_at(conn, &*services.store.hooks.credit, &coupons, &inserted, tenant_id, at).await?
-                            }
-                            None => apply_coupons(conn, &*services.store.hooks.credit, &coupons, &inserted, tenant_id).await?,
-                        };
-                    }
+                    // One instant for the codes and the offers redeemed with the subscriptions.
+                    let redeemed_at = redeemed_at.unwrap_or_else(common_clock::now);
+                    redeem_codes_tx(
+                        services,
+                        conn,
+                        actor,
+                        processed,
+                        &patched_add_ons,
+                        tenant_id,
+                        skip_coupon_validation,
+                        redeemed_at,
+                    )
+                    .await?;
 
                     crate::services::offers::apply::record_tx(
                         services,
@@ -1527,10 +1621,9 @@ impl Services {
                                 subscription: &p.subscription,
                                 trial: p.trial.as_ref(),
                                 offer: p.offer.as_ref(),
-                                coupons: &p.coupons,
                             })
                             .collect::<Vec<_>>(),
-                        redeemed_at.unwrap_or_else(common_clock::now),
+                        redeemed_at,
                     )
                     .await?;
 
@@ -1579,8 +1672,8 @@ impl Services {
                                         ),
                                         free: Some(trial.free),
                                         trial_plan: Some(trial.trial_plan_id),
-                                        manual: trial.end_action
-                                            == crate::domain::trials::TrialEndAction::Manual,
+                                        at_end: Some(trial.end_action),
+                                        without_card: Some(trial.without_card),
                                     },
                                 ),
                                 end_date: sub.end_date,

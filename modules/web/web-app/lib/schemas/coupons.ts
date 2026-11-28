@@ -173,24 +173,47 @@ const refineValidity = (
   }
 }
 
-export const createCouponSchema = z
+const givesDiscount = { gives: z.literal('discount') }
+
+// An offer coupon (Enterprise) gives a live catalog offer: no discount, duration or add-ons.
+const givesOffer = {
+  gives: z.literal('offer'),
+  offerId: z.string().min(1, 'Select an offer'),
+}
+
+const createDiscountCouponSchema = z
   .discriminatedUnion('discountType', [
-    baseCreateCouponSchema.merge(baseFixedDiscount),
-    baseCreateCouponSchema.merge(basePercentageDiscount),
-    baseCreateCouponSchema.merge(baseCreditDiscount),
+    baseCreateCouponSchema.extend(givesDiscount).merge(baseFixedDiscount),
+    baseCreateCouponSchema.extend(givesDiscount).merge(basePercentageDiscount),
+    baseCreateCouponSchema.extend(givesDiscount).merge(baseCreditDiscount),
   ])
   .superRefine(refineCreditDiscount)
   .superRefine(refineOtherAmounts)
   .superRefine(refineDuration)
+
+const createOfferCouponSchema = baseCreateCouponSchema
+  .omit({ duration: true, durationMonths: true, addOnIds: true })
+  .extend(givesOffer)
+
+export const createCouponSchema = z
+  .discriminatedUnion('gives', [createDiscountCouponSchema, createOfferCouponSchema])
   .superRefine(refineValidity)
 
-export const editComponentSchema = z
+const editDiscountCouponSchema = z
   .discriminatedUnion('discountType', [
-    baseEditCouponSchema.merge(baseFixedDiscount),
-    baseEditCouponSchema.merge(basePercentageDiscount),
-    baseEditCouponSchema.merge(baseCreditDiscount),
+    baseEditCouponSchema.extend(givesDiscount).merge(baseFixedDiscount),
+    baseEditCouponSchema.extend(givesDiscount).merge(basePercentageDiscount),
+    baseEditCouponSchema.extend(givesDiscount).merge(baseCreditDiscount),
   ])
   .superRefine(refineCreditDiscount)
   .superRefine(refineOtherAmounts)
   .superRefine(refineDuration)
+
+const editOfferCouponSchema = baseEditCouponSchema
+  .omit({ duration: true, durationMonths: true, addOnIds: true })
+  .extend(givesOffer)
+
+// A coupon keeps what it gives: the edit form's `gives` is the coupon's, never switched.
+export const editComponentSchema = z
+  .discriminatedUnion('gives', [editDiscountCouponSchema, editOfferCouponSchema])
   .superRefine(refineValidity)

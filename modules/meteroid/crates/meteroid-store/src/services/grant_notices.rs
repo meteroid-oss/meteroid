@@ -1,4 +1,4 @@
-//! `grant.ended` for a grant whose window is over on its own (R-178): once per grant of each
+//! `offer.grant_ended` for a grant whose window is over on its own (R-178): once per grant of each
 //! application, its items ended at the window's end. Grants ended with their subscription, or
 //! withdrawn, are noticed where that happens.
 use chrono::{DateTime, Utc};
@@ -13,7 +13,7 @@ use crate::{Store, StoreResult};
 
 const BATCH: i64 = 200;
 
-/// Publishes `grant.ended` for the windows over at `now`; how many grants.
+/// Publishes `offer.grant_ended` for the windows over at `now`; how many grants.
 pub async fn notify_grant_windows_ended(store: &Store, now: DateTime<Utc>) -> StoreResult<usize> {
     let mut total = 0;
     loop {

@@ -1,4 +1,5 @@
 use crate::StoreResult;
+use crate::domain::coupons::CouponShape;
 use crate::domain::plan_minimums::{CreateMinimumScope, MinimumScope};
 use crate::domain::subscription_add_ons::SubscriptionAddOn;
 use crate::domain::subscription_coupons::AppliedCoupon;
@@ -15,6 +16,7 @@ use crate::repositories::plans::PlansInterface;
 use crate::repositories::price_components::PriceComponentInterface;
 use crate::services::Services;
 use crate::services::invoice_lines::invoice_lines::ComputedInvoiceContent;
+use crate::services::offers::codes::{CodeAsk, CodeContext, CodeRefusal, CodeUse};
 use crate::services::subscriptions::currency::{
     SubscriptionCurrency, asked_cadences, plan_options_of,
 };
@@ -23,8 +25,8 @@ use crate::store::PgConn;
 use crate::utils::periods::calculate_advance_period_range;
 use chrono::{Datelike, NaiveDate};
 use common_domain::ids::{
-    AddOnId, AppliedCouponId, BaseId, CouponId, SubscriptionAddOnId, SubscriptionId,
-    SubscriptionPriceComponentId, TenantId,
+    AddOnId, AppliedCouponId, BaseId, CheckoutSessionId, CouponId, SubscriptionAddOnId,
+    SubscriptionId, SubscriptionPriceComponentId, TenantId,
 };
 use diesel_models::invoicing_entities::InvoicingEntityProvidersRow;
 use error_stack::Report;
@@ -159,6 +161,7 @@ impl Services {
             tenant_id,
             &plan,
             billing_start_date,
+            &currency,
             Some(session.customer_id),
             session.offer_request(),
             &session.trial_request(),
@@ -201,14 +204,9 @@ impl Services {
 
             // Its card default reads from it (`card_required`).
             let offer = match trial.as_ref().and_then(|trial| trial.offer) {
-                Some(id) => Some(
-                    crate::services::trials::catalog::find_tx(
-                        conn,
-                        tenant_id,
-                        &common_domain::ids::AliasOr::Id(id),
-                    )
-                    .await?,
-                ),
+                Some(id) => {
+                    Some(crate::services::trials::catalog::find_tx(conn, tenant_id, id).await?)
+                }
                 None => None,
             };
             Some(TrialConfig {
@@ -287,34 +285,34 @@ impl Services {
 
         // The same coupons, by the same precedence, as `resolve_coupon_ids_for_checkout_tx` gives
         // the payment, checked as it checks them: a coupon it would refuse is refused here too.
-        if session.coupon_ids.is_empty() {
-            if let Some(code) = super::checkout_coupon_code(session, coupon_code.map(str::to_owned))
-            {
-                applied_coupons.push(
-                    self.build_preview_coupon(
-                        conn,
-                        tenant_id,
-                        &code,
-                        &virtual_subscription,
-                        &add_on_ids,
-                    )
-                    .await?,
-                );
-            }
+        let code = super::checkout_coupon_code(session, coupon_code.map(str::to_owned));
+        let asks: Vec<CodeAsk<'_>> = if session.coupon_ids.is_empty() {
+            code.as_deref().map(CodeAsk::Code).into_iter().collect()
         } else {
-            for coupon_id in &session.coupon_ids {
-                applied_coupons.push(
-                    self.build_preview_coupon_by_id(
-                        conn,
-                        tenant_id,
-                        *coupon_id,
-                        &virtual_subscription,
-                        &add_on_ids,
-                    )
-                    .await?,
-                );
-            }
-        }
+            session
+                .coupon_ids
+                .iter()
+                .map(|id| CodeAsk::Id(*id))
+                .collect()
+        };
+        applied_coupons.extend(
+            self.preview_codes_tx(
+                conn,
+                &asks,
+                &virtual_subscription,
+                &add_on_ids,
+                CodeUse::Checkout {
+                    session: Some(session.id),
+                    subscription: None,
+                },
+            )
+            .await?
+            .into_iter()
+            .map(|previewed| previewed.map_err(|refused| refused.report()))
+            .collect::<StoreResult<Vec<_>>>()?
+            .into_iter()
+            .flatten(),
+        );
 
         applied_coupons.extend(
             self.preview_offer_coupons(conn, tenant_id, offer.as_ref(), &virtual_subscription)
@@ -559,8 +557,11 @@ impl Services {
             tenant_id,
             &plan,
             sub.billing_start_date.unwrap_or(sub.start_date),
+            offer_currency
+                .as_deref()
+                .unwrap_or(plan_version.currency.as_str()),
             Some(sub.customer_id),
-            sub.offer,
+            sub.offer.clone(),
             &sub.trial,
             false,
         )
@@ -665,20 +666,21 @@ impl Services {
 
         let mut applied_coupons = Vec::new();
         let add_on_ids: Vec<AddOnId> = subscription_add_ons.iter().map(|a| a.add_on_id).collect();
-        for coupon_id in coupon_ids {
-            if let Ok(preview_coupon) = self
-                .build_preview_coupon_by_id(
-                    conn,
-                    tenant_id,
-                    coupon_id,
-                    &virtual_subscription,
-                    &add_on_ids,
-                )
-                .await
-            {
-                applied_coupons.push(preview_coupon);
-            }
-        }
+        // A code its creation would refuse shows no discount.
+        let asks: Vec<CodeAsk<'_>> = coupon_ids.iter().map(|id| CodeAsk::Id(*id)).collect();
+        applied_coupons.extend(
+            self.preview_codes_tx(
+                conn,
+                &asks,
+                &virtual_subscription,
+                &add_on_ids,
+                CodeUse::Preview,
+            )
+            .await?
+            .into_iter()
+            .filter_map(Result::ok)
+            .flatten(),
+        );
         applied_coupons.extend(
             self.preview_offer_coupons(conn, tenant_id, offer.as_ref(), &virtual_subscription)
                 .await?,
@@ -1033,91 +1035,92 @@ impl Services {
         Ok(result)
     }
 
-    /// Builds a preview AppliedCouponDetailed for invoice computation (not persisted).
-    async fn build_preview_coupon(
+    /// What each code would write on `subscription`, checked as `use_` checks it (R-181), nothing
+    /// locked nor written: its own applied coupon, or its offer's discount and credit grants'.
+    async fn preview_codes_tx(
         &self,
         conn: &mut PgConn,
-        tenant_id: TenantId,
-        code: &str,
+        asks: &[CodeAsk<'_>],
         subscription: &Subscription,
         add_on_ids: &[AddOnId],
-    ) -> StoreResult<AppliedCouponDetailed> {
-        let coupon = self
-            .checkout_coupon_by_code_tx(conn, tenant_id, code)
-            .await?;
-
-        coupon
-            .validate_for_use_with_message(&subscription.currency)
-            .map_err(|msg| Report::new(StoreError::InvalidArgument(msg)))?;
-        refuse_out_of_scope(&coupon, subscription, add_on_ids)?;
-        ensure_not_redeemed_by(conn, &coupon, subscription.customer_id).await?;
-        crate::repositories::coupons::refuse_ineligible(
-            conn,
-            tenant_id,
-            std::slice::from_ref(&coupon),
-            subscription.customer_id,
-        )
-        .await?;
-
+        use_: CodeUse<'_>,
+    ) -> StoreResult<Vec<Result<Vec<AppliedCouponDetailed>, CodeRefusal>>> {
+        if asks.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ctx = CodeContext {
+            tenant_id: subscription.tenant_id,
+            customer: Some(subscription.customer_id),
+            plan: Some((subscription.plan_id, subscription.plan_version_id)),
+            add_on_ids,
+            currency: Some(subscription.currency.as_str()),
+            at: common_clock::now(),
+            use_,
+        };
+        let checked =
+            crate::services::offers::codes::check_explained_tx(conn, &ctx, asks, false).await?;
         let effective_from =
             crate::services::subscriptions::coupon_months_from_tx(conn, subscription).await?;
-        Ok(Self::create_preview_applied_coupon(
-            coupon,
-            subscription,
-            effective_from,
-        ))
+        let mut previewed = Vec::with_capacity(checked.len());
+        for checked in checked {
+            previewed.push(match checked {
+                Err(refused) => Err(refused),
+                Ok(checked) if checked.coupon.shape() == CouponShape::Offer => {
+                    let grants = crate::domain::offers::ResolvedOffer {
+                        offer_id: checked.offer.id,
+                        source: crate::domain::offers::OfferSource::Coupon,
+                        grants: checked.offer.grants,
+                    };
+                    Ok(self
+                        .preview_offer_coupons(
+                            conn,
+                            subscription.tenant_id,
+                            Some(&grants),
+                            subscription,
+                        )
+                        .await?)
+                }
+                Ok(checked) => Ok(vec![Self::create_preview_applied_coupon(
+                    checked.coupon,
+                    subscription,
+                    effective_from,
+                )]),
+            });
+        }
+        Ok(previewed)
     }
 
     /// A code the customer typed at checkout, priced on `subscription` with the checks the payment
-    /// runs, so a code that would be refused there is refused here.
+    /// runs, so a code that would be refused there is refused here; `session`, the checkout asking.
     pub(crate) async fn preview_checkout_coupon(
         &self,
         tenant_id: TenantId,
         code: &str,
         subscription: &Subscription,
         add_on_ids: &[AddOnId],
-    ) -> StoreResult<AppliedCouponDetailed> {
+        session: Option<CheckoutSessionId>,
+    ) -> StoreResult<Vec<AppliedCouponDetailed>> {
+        if subscription.tenant_id != tenant_id {
+            return Err(Report::new(StoreError::ValueNotFound(format!(
+                "subscription {}",
+                subscription.id
+            ))));
+        }
         let mut conn = self.store.get_conn().await?;
-        self.build_preview_coupon(&mut conn, tenant_id, code, subscription, add_on_ids)
-            .await
-    }
-
-    /// Builds a preview AppliedCouponDetailed by coupon ID (not persisted).
-    async fn build_preview_coupon_by_id(
-        &self,
-        conn: &mut PgConn,
-        tenant_id: TenantId,
-        coupon_id: common_domain::ids::CouponId,
-        subscription: &Subscription,
-        add_on_ids: &[AddOnId],
-    ) -> StoreResult<AppliedCouponDetailed> {
-        use crate::repositories::coupons::CouponInterface;
-
-        let coupon = self
-            .store
-            .get_coupon_by_id_with_conn(conn, tenant_id, coupon_id)
-            .await?;
-
-        coupon
-            .validate_for_use_with_message(&subscription.currency)
-            .map_err(|msg| Report::new(StoreError::InvalidArgument(msg)))?;
-        refuse_out_of_scope(&coupon, subscription, add_on_ids)?;
-        ensure_not_redeemed_by(conn, &coupon, subscription.customer_id).await?;
-        crate::repositories::coupons::refuse_ineligible(
-            conn,
-            tenant_id,
-            std::slice::from_ref(&coupon),
-            subscription.customer_id,
-        )
-        .await?;
-
-        let effective_from =
-            crate::services::subscriptions::coupon_months_from_tx(conn, subscription).await?;
-        Ok(Self::create_preview_applied_coupon(
-            coupon,
+        self.preview_codes_tx(
+            &mut conn,
+            &[CodeAsk::Code(code)],
             subscription,
-            effective_from,
-        ))
+            add_on_ids,
+            CodeUse::Checkout {
+                session,
+                subscription: Some(subscription.id),
+            },
+        )
+        .await?
+        .pop()
+        .unwrap_or_else(|| Ok(Vec::new()))
+        .map_err(|refused| refused.report())
     }
 
     /// The applied coupons the offer's discount and credit grants write when the subscription is
@@ -1190,52 +1193,6 @@ impl Services {
             applied_coupon: preview_applied,
         }
     }
-}
-
-/// Refused as the completion refuses it: a coupon scoped to other plans and add-ons than these,
-/// so the preview never shows a discount the payment would not give.
-fn refuse_out_of_scope(
-    coupon: &crate::domain::Coupon,
-    subscription: &Subscription,
-    add_on_ids: &[AddOnId],
-) -> StoreResult<()> {
-    if coupon.applies_to(Some(subscription.plan_id), add_on_ids) {
-        return Ok(());
-    }
-    Err(Report::new(StoreError::InvalidArgument(format!(
-        "Coupon {} cannot be applied to this plan",
-        coupon.code
-    ))))
-}
-
-/// The once-per-customer rule `lock_and_validate_coupons_for_checkout` applies at payment.
-async fn ensure_not_redeemed_by(
-    conn: &mut PgConn,
-    coupon: &crate::domain::Coupon,
-    customer_id: common_domain::ids::CustomerId,
-) -> StoreResult<()> {
-    if coupon.reusable && !coupon.discount.is_credit() {
-        return Ok(());
-    }
-    let redeemed =
-        diesel_models::applied_coupons::AppliedCouponRow::find_existing_customer_coupon_pairs(
-            conn,
-            &[(coupon.id, customer_id)],
-        )
-        .await?;
-    if redeemed.is_empty() {
-        return Ok(());
-    }
-    Err(Report::new(StoreError::InvalidArgument(
-        if coupon.discount.is_credit() {
-            crate::services::credit::coupon_grant::CODE_ALREADY_REDEEMED.to_string()
-        } else {
-            format!(
-                "Coupon {} has already been used by this customer",
-                coupon.code
-            )
-        },
-    )))
 }
 
 /// The trial a new subscription gets, and when its billing starts: after the trial when it is

@@ -47,7 +47,7 @@ pub struct SubscriptionTrialRow {
     pub created_at: NaiveDateTime,
     /// The plan whose features it gives, fixed at its start (ADR 0011 §3.9).
     pub trial_plan_id: Option<common_domain::ids::PlanId>,
-    pub trial_offer_id: Option<common_domain::ids::TrialOfferId>,
+    pub trial_offer_id: Option<common_domain::ids::OfferId>,
     /// CONVERT, CANCEL, FALLBACK or MANUAL, as given at its start.
     pub end_action: String,
     /// CONVERTED, CANCELLED, SWITCHED, AWAITING_PAYMENT or AWAITING_DECISION, once it ended.

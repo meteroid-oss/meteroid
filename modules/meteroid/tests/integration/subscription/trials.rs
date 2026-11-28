@@ -1043,7 +1043,6 @@ async fn a_trial_keeps_the_freeness_it_started_with(#[future] test_env: TestEnv)
     use common_domain::actor::Actor;
     use common_domain::ids::{BaseId, PlanId, PlanVersionId, PriceComponentId, PriceId};
     use diesel_models::enums::BillingPeriodEnum;
-    use meteroid_store::repositories::PlansInterface;
     use meteroid_store::repositories::plans::PlansInterfaceAuto;
     use meteroid_store::repositories::subscriptions::{
         CancellationEffectiveAt, SubscriptionInterfaceAuto,
@@ -1081,8 +1080,17 @@ async fn a_trial_keeps_the_freeness_it_started_with(#[future] test_env: TestEnv)
             without_card: None,
         })
     };
-    env.store()
-        .set_plan_trial(Actor::System, TENANT_ID, plan_id, trial(45))
+    env.services()
+        .set_plan_start_offer(
+            Actor::System,
+            TENANT_ID,
+            plan_id,
+            meteroid_store::domain::offers::StartOfferChange::Inline {
+                trial: meteroid_store::domain::offers::Keep::Set(trial(45)),
+                grants: meteroid_store::domain::offers::Keep::Keep,
+                eligibility: None,
+            },
+        )
         .await
         .expect("a free trial");
     let sub_id = subscription()
@@ -1093,8 +1101,17 @@ async fn a_trial_keeps_the_freeness_it_started_with(#[future] test_env: TestEnv)
         .no_auto_charge()
         .create(env.services())
         .await;
-    env.store()
-        .set_plan_trial(Actor::System, TENANT_ID, plan_id, trial(30))
+    env.services()
+        .set_plan_start_offer(
+            Actor::System,
+            TENANT_ID,
+            plan_id,
+            meteroid_store::domain::offers::StartOfferChange::Inline {
+                trial: meteroid_store::domain::offers::Keep::Set(trial(30)),
+                grants: meteroid_store::domain::offers::Keep::Keep,
+                eligibility: None,
+            },
+        )
         .await
         .expect("the plan's trial shortened");
 

@@ -520,12 +520,13 @@ fn credit_coupon(code: &str) -> CouponNew {
         code: code.to_owned(),
         description: "Welcome credit".to_owned(),
         tenant_id: TENANT_ID,
-        discount: CouponDiscount::Credit {
+        terms: CouponDiscount::Credit {
             currency: "EUR".to_owned(),
             amount: Decimal::from(25),
             expires_in_days: Some(30),
             scope: Default::default(),
-        },
+        }
+        .into(),
         expires_at: None,
         redemption_limit: None,
         recurring_value: None,
@@ -566,7 +567,7 @@ async fn promotional_credit_codes_are_validated_and_case_insensitive() {
         );
     }
     let mut discount = credit_coupon(" SPACED");
-    discount.discount = CouponDiscount::Percentage(Decimal::from(10));
+    discount.terms = CouponDiscount::Percentage(Decimal::from(10)).into();
     assert!(
         env.store()
             .create_coupon(Actor::System, discount)
@@ -582,7 +583,7 @@ async fn promotional_credit_codes_are_validated_and_case_insensitive() {
     assert_eq!(created["code"], "WELCOME-25");
 
     let mut shadow = credit_coupon("Welcome-25");
-    shadow.discount = CouponDiscount::Percentage(Decimal::from(10));
+    shadow.terms = CouponDiscount::Percentage(Decimal::from(10)).into();
     let shadowing = env
         .store()
         .create_coupon(Actor::System, shadow)
@@ -594,7 +595,7 @@ async fn promotional_credit_codes_are_validated_and_case_insensitive() {
     ));
 
     let mut exact = credit_coupon("Summer10");
-    exact.discount = CouponDiscount::Percentage(Decimal::from(10));
+    exact.terms = CouponDiscount::Percentage(Decimal::from(10)).into();
     env.store()
         .create_coupon(Actor::System, exact)
         .await
@@ -642,7 +643,7 @@ async fn rest_subscription_coupon_codes_ignore_case_and_refuse_unknown_codes() {
     let rest = Rest::new(&env).await;
     for (code, percent) in [("Summer10", 10), ("SUMMER10", 20)] {
         let mut coupon = credit_coupon(code);
-        coupon.discount = CouponDiscount::Percentage(Decimal::from(percent));
+        coupon.terms = CouponDiscount::Percentage(Decimal::from(percent)).into();
         coupon.reusable = true;
         env.store()
             .create_coupon(Actor::System, coupon)
@@ -651,7 +652,7 @@ async fn rest_subscription_coupon_codes_ignore_case_and_refuse_unknown_codes() {
     }
     for code in ["Straße", "été-10"] {
         let mut coupon = credit_coupon(code);
-        coupon.discount = CouponDiscount::Percentage(Decimal::from(1));
+        coupon.terms = CouponDiscount::Percentage(Decimal::from(1)).into();
         coupon.reusable = true;
         env.store()
             .create_coupon(Actor::System, coupon)
@@ -659,7 +660,7 @@ async fn rest_subscription_coupon_codes_ignore_case_and_refuse_unknown_codes() {
             .expect("a non-ASCII discount code");
     }
     let mut welcome = credit_coupon("Welcome5");
-    welcome.discount = CouponDiscount::Percentage(Decimal::from(5));
+    welcome.terms = CouponDiscount::Percentage(Decimal::from(5)).into();
     welcome.reusable = true;
     env.store()
         .create_coupon(Actor::System, welcome)
@@ -731,7 +732,7 @@ async fn a_coupon_code_stored_with_surrounding_spaces_is_matched_by_the_code() {
     let env = test_env_with_seed(SeedLevel::PLANS).await;
     let rest = Rest::new(&env).await;
     let mut coupon = credit_coupon("SAVE10");
-    coupon.discount = CouponDiscount::Percentage(Decimal::from(10));
+    coupon.terms = CouponDiscount::Percentage(Decimal::from(10)).into();
     coupon.reusable = true;
     let save = env
         .store()
@@ -1229,5 +1230,136 @@ async fn a_rest_v1_replacement_does_not_drop_a_rate_card_prices_own_rates() {
             .as_str()
             .is_some_and(|message| message.contains("'Tokens' sets its own rates")),
         "{refused}"
+    );
+}
+
+/// `POST /api/v1/subscriptions` refuses a code that cannot be redeemed in the words it used
+/// before codes had one check (R-181): not valid yet, expired, disabled, at its limit, used by the
+/// customer, out of the plan's scope, archived (no live coupon).
+/// Rules: R-181
+#[tokio::test]
+async fn the_messages_of_refused_codes_are_unchanged_in_api_v1() {
+    let env = test_env_with_seed(SeedLevel::PLANS).await;
+    let rest = Rest::new(&env).await;
+    let now = chrono::Utc::now().naive_utc();
+    let percent = |code: &str| {
+        let mut coupon = credit_coupon(code);
+        coupon.terms = CouponDiscount::Percentage(Decimal::from(10)).into();
+        coupon.reusable = true;
+        coupon
+    };
+    let create = |coupon: CouponNew| {
+        let store = env.store();
+        async move {
+            store
+                .create_coupon(Actor::System, coupon)
+                .await
+                .expect("a coupon")
+        }
+    };
+    env.store()
+        .create_coupon_with_terms(
+            Actor::System,
+            percent("LATER1"),
+            meteroid_store::domain::coupons::CouponOptions {
+                valid_from: Some(now + chrono::Duration::days(10)),
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("a coupon valid later");
+    let mut expired = percent("EXPIRED1");
+    expired.expires_at = Some(now - chrono::Duration::days(1));
+    create(expired).await;
+    let disabled = create(percent("OFF1")).await;
+    env.store()
+        .update_coupon_status(
+            Actor::System,
+            meteroid_store::domain::coupons::CouponStatusPatch {
+                id: disabled.id,
+                tenant_id: TENANT_ID,
+                archived_at: None,
+                disabled: Some(true),
+            },
+        )
+        .await
+        .expect("disabled");
+    let mut once = percent("ONCE1");
+    once.redemption_limit = Some(1);
+    create(once).await;
+    let mut mine = percent("MINE1");
+    mine.reusable = false;
+    create(mine).await;
+    let mut elsewhere = percent("PLANONLY1");
+    elsewhere.plan_ids = vec![PLAN_STARTER_ID];
+    create(elsewhere).await;
+    let gone = create(percent("GONE1")).await;
+    env.store()
+        .update_coupon_status(
+            Actor::System,
+            meteroid_store::domain::coupons::CouponStatusPatch {
+                id: gone.id,
+                tenant_id: TENANT_ID,
+                archived_at: Some(Some(now)),
+                disabled: None,
+            },
+        )
+        .await
+        .expect("archived");
+    let request = |customer: common_domain::ids::CustomerId, code: &str| {
+        json!({
+            "plan_id": PLAN_LEETCODE_ID.as_base62(),
+            "customer_id_or_alias": customer.as_base62(),
+            "start_date": chrono::Utc::now().date_naive(),
+            "activation_condition": "ON_START",
+            "charge_automatically": false,
+            "coupon_codes": [code],
+        })
+    };
+    for code in ["ONCE1", "MINE1"] {
+        let (status, created) = rest
+            .post("/api/v1/subscriptions", request(CUST_SPOTIFY_ID, code))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{code}: {created}");
+    }
+
+    for (code, refusal) in [
+        ("LATER1", "Coupon 'LATER1' is not valid yet".to_owned()),
+        ("EXPIRED1", "coupon EXPIRED1 is expired".to_owned()),
+        ("OFF1", "coupon OFF1 is disabled".to_owned()),
+        (
+            "ONCE1",
+            "coupon ONCE1 has reached its maximum redemptions".to_owned(),
+        ),
+        (
+            "PLANONLY1",
+            "Coupon PLANONLY1 cannot be applied to this plan".to_owned(),
+        ),
+        ("GONE1", "unknown coupon codes: GONE1".to_owned()),
+    ] {
+        let (status, refused) = rest
+            .post("/api/v1/subscriptions", request(CUST_UBER_ID, code))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{code}: {refused}");
+        // API v1 has always prefixed a refused input so.
+        assert_eq!(
+            refused["message"].as_str(),
+            Some(format!("Invalid input: {refusal}").as_str()),
+            "{code}"
+        );
+    }
+    let (status, refused) = rest
+        .post("/api/v1/subscriptions", request(CUST_SPOTIFY_ID, "MINE1"))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert_eq!(
+        refused["message"].as_str(),
+        Some(
+            format!(
+                "Invalid input: coupon MINE1 is not reusable and has already been used by customer {}",
+                CUST_SPOTIFY_ID
+            )
+            .as_str()
+        )
     );
 }

@@ -107,7 +107,6 @@ message TrialTerms {
 message PlanTrial {
   string trial_offer_id = 1;
   string name = 2;
-  optional string code = 3;
   TrialTerms terms = 4;
   // The plans naming its offer, this one included.
   uint32 plans_sharing = 5;

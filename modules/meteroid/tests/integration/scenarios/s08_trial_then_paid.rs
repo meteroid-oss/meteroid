@@ -3,9 +3,9 @@
 //! first period runs from the trial's end, and trial usage is never billed nor settled.
 use common_domain::actor::Actor;
 use meteroid_store::domain::coupons::{CouponDiscount, CouponNew};
+use meteroid_store::domain::offers::{Keep, StartOfferChange};
 use meteroid_store::domain::trials::{TrialRequest, TrialTerms};
 use meteroid_store::domain::{CreateSubscriptionCoupon, CreateSubscriptionCoupons};
-use meteroid_store::repositories::PlansInterface;
 use meteroid_store::repositories::plans::PlansInterfaceAuto;
 use meteroid_store::services::sandbox_replay::SandboxReplayInterface;
 use rust_decimal_macros::dec;
@@ -23,19 +23,23 @@ async fn s08_free_trial_then_paid_with_a_promo_code_at_signup() {
         .expect("Scale")
         .plan
         .id;
-    h.store()
-        .set_plan_trial(
+    h.services()
+        .set_plan_start_offer(
             Actor::System,
             h.tenant,
             scale,
-            Some(TrialTerms {
-                duration_days: 14,
-                free: true,
-                trial_plan_id: None,
-                card_required: None,
-                end_action: None,
-                without_card: None,
-            }),
+            StartOfferChange::Inline {
+                trial: Keep::Set(Some(TrialTerms {
+                    duration_days: 14,
+                    free: true,
+                    trial_plan_id: None,
+                    card_required: None,
+                    end_action: None,
+                    without_card: None,
+                })),
+                grants: Keep::Keep,
+                eligibility: None,
+            },
         )
         .await
         .expect("Scale offers a free trial");
@@ -47,12 +51,13 @@ async fn s08_free_trial_then_paid_with_a_promo_code_at_signup() {
                 code: "LAUNCH100".to_owned(),
                 description: "Launch credit".to_owned(),
                 tenant_id: h.tenant,
-                discount: CouponDiscount::Credit {
+                terms: CouponDiscount::Credit {
                     currency: "USD".to_owned(),
                     amount: dec!(100),
                     expires_in_days: Some(25),
                     scope: Default::default(),
-                },
+                }
+                .into(),
                 expires_at: None,
                 redemption_limit: None,
                 recurring_value: None,

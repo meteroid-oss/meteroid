@@ -39,6 +39,9 @@ export function useQuoteTotals(quote: CreateQuote | undefined, quoteId?: string)
     totals: debouncedKey ? query.data?.totals : undefined,
     /** The draft's saved phases, priced as edited. */
     priceSchedule: debouncedKey ? query.data?.priceSchedule : undefined,
+    /** The coupons' terms and the quote's offer, as the document would read them. */
+    couponTerms: debouncedKey ? query.data?.couponTerms : undefined,
+    offer: debouncedKey ? query.data?.offer : undefined,
     /** Nothing to show yet: the first totals of this state are on their way. */
     isLoading: debouncedKey !== '' && !query.data && !query.isError,
     isUpdating: key !== debouncedKey || query.isFetching,

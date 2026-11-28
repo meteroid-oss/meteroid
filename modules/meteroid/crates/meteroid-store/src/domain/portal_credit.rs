@@ -194,7 +194,10 @@ pub fn apply_discounts(
     let mut net = list_minor;
     let mut discounts = Vec::new();
     for coupon in coupons {
-        match &coupon.coupon.discount {
+        let Some(discount) = &coupon.coupon.discount else {
+            continue;
+        };
+        match discount {
             CouponDiscount::Percentage(pct) => {
                 let off = (Decimal::from(net) * pct / Decimal::ONE_HUNDRED)
                     .round_dp_with_strategy(0, rust_decimal::RoundingStrategy::MidpointAwayFromZero)

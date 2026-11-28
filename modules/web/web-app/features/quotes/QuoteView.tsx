@@ -4,6 +4,7 @@ import { FC, ReactNode } from 'react'
 import { Slot } from '@/edition'
 import { MinimumCommitmentDisplay, productScopeOptions } from '@/features/billing/minimumCommitment'
 import { AddressLinesCompact } from '@/features/customers/cards/address/AddressCard'
+import { GrantChips } from '@/features/offers/GrantChips'
 import { QuoteContractValueSection, QuotePriceSchedule } from '@/features/quotes/QuotePriceSchedule'
 import { QuoteDiscounts } from '@/features/quotes/QuoteViewDiscounts'
 import {
@@ -14,6 +15,7 @@ import {
 import { QuoteTotalsRows } from '@/features/quotes/QuoteViewTotals'
 import { QuoteLine, QuoteLinesTable, addOnLine } from '@/features/quotes/detail/QuoteLinesTable'
 import { QuoteSections } from '@/features/quotes/detail/QuoteMarkdown'
+import { documentOfferChips } from '@/features/quotes/quoteTerms'
 import { quoteTrialLabel } from '@/features/quotes/quoteTrial'
 import { env } from '@/lib/env'
 import { Customer } from '@/rpc/api/customers/v1/models_pb'
@@ -23,6 +25,7 @@ import {
   Quote,
   QuoteAddOn,
   QuoteComponent,
+  QuoteCouponOffer,
   QuoteCouponTerms,
   QuotePriceStep,
   QuoteContractTerm,
@@ -51,6 +54,8 @@ export interface QuoteViewProps {
   /** Effective minimum-commitment term to show on the document (override or plan default). */
   minimumCommitment?: MinimumCommitment
   totals?: QuoteTotals
+  /** The offer the quote gives, as its document reads it. */
+  offer?: QuoteCouponOffer
   /** Comment count per line, keyed by the line's name (a comment's anchor). */
   commentCountByLine?: Record<string, number>
   /** Makes each line name a button, e.g. to discuss that line. */
@@ -97,6 +102,7 @@ export const QuoteView: FC<QuoteViewProps> = ({
   subscriptionComponents,
   minimumCommitment,
   totals,
+  offer,
   commentCountByLine,
   onLineSelect,
   selectedLine,
@@ -234,6 +240,11 @@ export const QuoteView: FC<QuoteViewProps> = ({
           contract={totals?.contract}
           currency={q.currency}
         />
+        {offer && (
+          <div className="mb-8 px-3 sm:px-4">
+            <GrantChips chips={documentOfferChips(offer)} />
+          </div>
+        )}
         <QuoteContractValueSection value={totals?.contract} currency={q.currency} />
       </>
     )

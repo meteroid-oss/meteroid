@@ -118,7 +118,7 @@ impl Services {
 
                     mark_subscription_started_tx(
                         conn,
-                        &*services.store.hooks.credit,
+                        services,
                         tenant_id,
                         subscription_id,
                         StartTransition::Activate {
@@ -243,7 +243,7 @@ impl Services {
 
         mark_subscription_started_tx(
             conn,
-            &*self.store.hooks.credit,
+            self,
             *tenant_id,
             *subscription_id,
             StartTransition::Activate {

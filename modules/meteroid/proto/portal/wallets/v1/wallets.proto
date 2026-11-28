@@ -20,14 +20,15 @@ service PortalWalletsService {
   rpc TopUpWallet(TopUpWalletRequest) returns (TopUpWalletResponse);
   // Where the top-up sent under a key stands; charges nothing.
   rpc GetTopUp(GetTopUpRequest) returns (GetTopUpResponse);
-  // Redeems a promo code that adds credit, on one of the customer's active subscriptions.
+  // Redeems a promo code on one of the customer's active subscriptions: its credit, discount or
+  // offer.
   rpc RedeemCode(RedeemCodeRequest) returns (RedeemCodeResponse);
 }
 
 message RedeemCodeRequest {
   string code = 1;
   // The subscription the code is redeemed on; needed when the code applies to one subscription
-  // and several qualify. Absent: the oldest one it applies to.
+  // and several qualify. Absent: the only one it applies to, or the oldest for customer credit.
   optional string subscription_id = 2;
 }
 message RedeemCodeResponse {
@@ -35,7 +36,13 @@ message RedeemCodeResponse {
     RedeemedCredit redeemed = 1;
     // Nothing was redeemed: the code applies to one subscription and several qualify.
     SubscriptionRequired subscription_required = 2;
+    // A code giving a discount or an offer, applied to the subscription from its next period.
+    RedeemedOffer redeemed_offer = 3;
   }
+}
+message RedeemedOffer {
+  string offer_name = 1;
+  string subscription_id = 2;
 }
 message RedeemedCredit {
   // The credit added, in minor units of `currency`.

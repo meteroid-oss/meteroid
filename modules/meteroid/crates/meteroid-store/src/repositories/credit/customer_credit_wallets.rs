@@ -1282,6 +1282,7 @@ pub(crate) fn statement_entry(row: CustomerCreditStatementRow) -> StoreResult<Cr
             .filter(|reason| {
                 crate::domain::credit::is_removal_reason(reason)
                     || reason == ENDED_WITH_SUBSCRIPTION
+                    || reason == crate::domain::credit::ENDED_EARLY
             })
             .unwrap_or_else(|| "Expired unused".to_owned()),
         LedgerEntryKind::Rollover => "Rolled over to a new grant".to_owned(),

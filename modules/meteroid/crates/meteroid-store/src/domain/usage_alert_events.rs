@@ -337,12 +337,14 @@ pub enum GrantEndReason {
     SubscriptionEnded,
     /// Its window ended.
     WindowEnded,
+    /// Ended early on request (R-185).
+    Revoked,
 }
 
-/// A grant of an applied offer ended (`grant.ended`): its window over, or before it.
+/// A grant of an applied offer ended (`offer.grant_ended`): its window over, or before it.
 #[skip_serializing_none]
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GrantEndedEvent {
+pub struct OfferGrantEndedEvent {
     pub id: EventId,
     pub tenant_id: TenantId,
     pub customer_id: CustomerId,
@@ -356,8 +358,8 @@ pub struct GrantEndedEvent {
     pub ended_at: NaiveDateTime,
 }
 
-impl GrantEndedEvent {
-    pub const ROUTING_KEY: &'static str = "grant.ended";
+impl OfferGrantEndedEvent {
+    pub const ROUTING_KEY: &'static str = "offer.grant_ended";
 
     pub fn event_id(
         application_id: common_domain::ids::OfferApplicationId,

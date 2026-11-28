@@ -157,7 +157,7 @@ impl CheckoutSession {
 
     /// The offer the subscription it creates asks for (R-170).
     pub fn offer_request(&self) -> crate::domain::offers::OfferRequest {
-        self.offer
+        self.offer.clone()
     }
 
     pub fn to_subscription_new(
@@ -258,13 +258,23 @@ impl From<CheckoutSessionRow> for CheckoutSession {
                     .ok()
             });
 
-        let trial = stored_trial(
+        let (trial, trial_offer) = stored_trial(
             session_id,
             row.trial_request,
             row.trial_duration_days,
             row.trial_free,
             row.trial_offer_id,
         );
+        // A trial naming an offer, as sessions stored it before: that offer asked (R-170).
+        let offer = match (
+            crate::domain::offers::OfferRequest::from_stored(session_id, row.offer_request),
+            trial_offer,
+        ) {
+            (crate::domain::offers::OfferRequest::Plan, Some(named)) => {
+                crate::domain::offers::OfferRequest::Offer(named)
+            }
+            (offer, _) => offer,
+        };
         Self {
             id: row.id,
             tenant_id: row.tenant_id,
@@ -275,7 +285,7 @@ impl From<CheckoutSessionRow> for CheckoutSession {
             billing_day_anchor: row.billing_day_anchor,
             net_terms: row.net_terms,
             trial,
-            offer: crate::domain::offers::OfferRequest::from_stored(session_id, row.offer_request),
+            offer,
             trial_duration_days: row.trial_duration_days,
             end_date: row.end_date,
             auto_advance_invoices: row.auto_advance_invoices,
@@ -433,20 +443,20 @@ impl CreateCheckoutSession {
     }
 }
 
-/// A trial request as a session stores it: its days, freeness and offer.
+/// A trial request as a session stores it: its days, freeness and offer (none any more: the
+/// offer is the session's `offer_request`).
 fn trial_columns(
     trial: &crate::domain::trials::TrialRequest,
     billing_start: NaiveDate,
 ) -> (
     Option<i32>,
     Option<bool>,
-    Option<common_domain::ids::TrialOfferId>,
+    Option<common_domain::ids::OfferId>,
 ) {
     use crate::domain::trials::{TrialLength, TrialRequest};
     match trial {
         TrialRequest::Default | TrialRequest::Plan => (None, None, None),
         TrialRequest::None => (Some(0), None, None),
-        TrialRequest::Offer(offer) => (None, None, Some(*offer)),
         TrialRequest::Custom { length, free, .. } => {
             let days = match length {
                 TrialLength::Days(days) => i64::from(*days),
@@ -458,13 +468,14 @@ fn trial_columns(
 }
 
 /// A trial request as a session stores it, read back as it was sent; `Default` is stored as none.
+/// `Offer` and `Custom.manual` are read only: sessions stored them before (R-170).
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum StoredTrial {
     Plan,
     None,
     Offer {
-        offer: common_domain::ids::TrialOfferId,
+        offer: common_domain::ids::OfferId,
     },
     Custom {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -475,8 +486,12 @@ enum StoredTrial {
         free: Option<bool>,
         #[serde(default)]
         features_of: StoredFeaturesOf,
-        #[serde(default)]
+        #[serde(default, skip_serializing)]
         manual: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at_end: Option<StoredTrialEnd>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        without_card: Option<StoredWithoutCard>,
     },
 }
 
@@ -494,6 +509,77 @@ enum StoredFeaturesOf {
     },
 }
 
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum StoredTrialEnd {
+    Convert,
+    Cancel,
+    Fallback { plan_version: PlanVersionId },
+    Manual,
+}
+
+impl From<crate::domain::trials::TrialEndAction> for StoredTrialEnd {
+    fn from(action: crate::domain::trials::TrialEndAction) -> Self {
+        use crate::domain::trials::TrialEndAction;
+        match action {
+            TrialEndAction::Convert => StoredTrialEnd::Convert,
+            TrialEndAction::Cancel => StoredTrialEnd::Cancel,
+            TrialEndAction::Fallback { plan_version_id } => StoredTrialEnd::Fallback {
+                plan_version: plan_version_id,
+            },
+            TrialEndAction::Manual => StoredTrialEnd::Manual,
+        }
+    }
+}
+
+impl From<StoredTrialEnd> for crate::domain::trials::TrialEndAction {
+    fn from(stored: StoredTrialEnd) -> Self {
+        use crate::domain::trials::TrialEndAction;
+        match stored {
+            StoredTrialEnd::Convert => TrialEndAction::Convert,
+            StoredTrialEnd::Cancel => TrialEndAction::Cancel,
+            StoredTrialEnd::Fallback { plan_version } => TrialEndAction::Fallback {
+                plan_version_id: plan_version,
+            },
+            StoredTrialEnd::Manual => TrialEndAction::Manual,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum StoredWithoutCard {
+    AwaitPayment,
+    Cancel,
+    Switch { plan_version: PlanVersionId },
+}
+
+impl From<crate::domain::trials::TrialWithoutCard> for StoredWithoutCard {
+    fn from(without_card: crate::domain::trials::TrialWithoutCard) -> Self {
+        use crate::domain::trials::TrialWithoutCard;
+        match without_card {
+            TrialWithoutCard::AwaitPayment => StoredWithoutCard::AwaitPayment,
+            TrialWithoutCard::Cancel => StoredWithoutCard::Cancel,
+            TrialWithoutCard::Switch { plan_version_id } => StoredWithoutCard::Switch {
+                plan_version: plan_version_id,
+            },
+        }
+    }
+}
+
+impl From<StoredWithoutCard> for crate::domain::trials::TrialWithoutCard {
+    fn from(stored: StoredWithoutCard) -> Self {
+        use crate::domain::trials::TrialWithoutCard;
+        match stored {
+            StoredWithoutCard::AwaitPayment => TrialWithoutCard::AwaitPayment,
+            StoredWithoutCard::Cancel => TrialWithoutCard::Cancel,
+            StoredWithoutCard::Switch { plan_version } => TrialWithoutCard::Switch {
+                plan_version_id: plan_version,
+            },
+        }
+    }
+}
+
 impl StoredTrial {
     fn of(trial: &crate::domain::trials::TrialRequest) -> Option<Self> {
         use crate::domain::trials::{TrialLength, TrialRequest};
@@ -501,12 +587,12 @@ impl StoredTrial {
             TrialRequest::Default => return None,
             TrialRequest::Plan => StoredTrial::Plan,
             TrialRequest::None => StoredTrial::None,
-            TrialRequest::Offer(offer) => StoredTrial::Offer { offer: *offer },
             TrialRequest::Custom {
                 length,
                 free,
                 trial_plan,
-                manual,
+                at_end,
+                without_card,
             } => {
                 let (days, until) = match length {
                     TrialLength::Days(days) => (Some(*days), None),
@@ -521,51 +607,70 @@ impl StoredTrial {
                         Some(None) => StoredFeaturesOf::Own,
                         Some(Some(plan)) => StoredFeaturesOf::Plan { plan: *plan },
                     },
-                    manual: *manual,
+                    manual: false,
+                    at_end: at_end.map(StoredTrialEnd::from),
+                    without_card: without_card.map(StoredWithoutCard::from),
                 }
             }
         })
     }
 
-    fn request(self) -> Option<crate::domain::trials::TrialRequest> {
-        use crate::domain::trials::{TrialLength, TrialRequest};
+    /// The request, and the offer a trial stored naming one names.
+    fn request(
+        self,
+    ) -> Option<(
+        crate::domain::trials::TrialRequest,
+        Option<common_domain::ids::OfferId>,
+    )> {
+        use crate::domain::trials::{TrialEndAction, TrialLength, TrialRequest};
         Some(match self {
-            StoredTrial::Plan => TrialRequest::Plan,
-            StoredTrial::None => TrialRequest::None,
-            StoredTrial::Offer { offer } => TrialRequest::Offer(offer),
+            StoredTrial::Plan => (TrialRequest::Plan, None),
+            StoredTrial::None => (TrialRequest::None, None),
+            StoredTrial::Offer { offer } => (TrialRequest::Default, Some(offer)),
             StoredTrial::Custom {
                 days,
                 until,
                 free,
                 features_of,
                 manual,
-            } => TrialRequest::Custom {
-                length: match (days, until) {
-                    (Some(days), None) => TrialLength::Days(days),
-                    (None, Some(until)) => TrialLength::Until(until),
-                    _ => return None,
+                at_end,
+                without_card,
+            } => (
+                TrialRequest::Custom {
+                    length: match (days, until) {
+                        (Some(days), None) => TrialLength::Days(days),
+                        (None, Some(until)) => TrialLength::Until(until),
+                        _ => return None,
+                    },
+                    free,
+                    trial_plan: match features_of {
+                        StoredFeaturesOf::PlanTrial => None,
+                        StoredFeaturesOf::Own => Some(None),
+                        StoredFeaturesOf::Plan { plan } => Some(Some(plan)),
+                    },
+                    at_end: at_end
+                        .map(TrialEndAction::from)
+                        .or(manual.then_some(TrialEndAction::Manual)),
+                    without_card: without_card.map(Into::into),
                 },
-                free,
-                trial_plan: match features_of {
-                    StoredFeaturesOf::PlanTrial => None,
-                    StoredFeaturesOf::Own => Some(None),
-                    StoredFeaturesOf::Plan { plan } => Some(Some(plan)),
-                },
-                manual,
-            },
+                None,
+            ),
         })
     }
 }
 
-/// The trial a session asks: as stored, else (a session created before) from its days, freeness
-/// and offer.
+/// The trial a session asks, and the offer a trial stored naming one names: as stored, else (a
+/// session created before) from its days, freeness and offer.
 fn stored_trial(
     session_id: CheckoutSessionId,
     stored: Option<serde_json::Value>,
     days: Option<i32>,
     free: Option<bool>,
-    offer: Option<common_domain::ids::TrialOfferId>,
-) -> crate::domain::trials::TrialRequest {
+    offer: Option<common_domain::ids::OfferId>,
+) -> (
+    crate::domain::trials::TrialRequest,
+    Option<common_domain::ids::OfferId>,
+) {
     use crate::domain::trials::TrialRequest;
     if let Some(value) = stored {
         match serde_json::from_value::<StoredTrial>(value)
@@ -579,8 +684,11 @@ fn stored_trial(
         }
     }
     match offer {
-        Some(offer) => TrialRequest::Offer(offer),
-        None => TrialRequest::from_days(days.map(|days| u32::try_from(days).unwrap_or(0)), free),
+        Some(offer) => (TrialRequest::Default, Some(offer)),
+        None => (
+            TrialRequest::from_days(days.map(|days| u32::try_from(days).unwrap_or(0)), free),
+            None,
+        ),
     }
 }
 
@@ -601,4 +709,79 @@ pub enum CheckoutCompletionResult {
         /// Set when the customer must complete 3DS/SCA (transient client secret).
         next_action: Option<crate::domain::payment_transactions::PaymentNextAction>,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{StoredTrial, stored_trial};
+    use crate::domain::trials::{TrialEndAction, TrialLength, TrialRequest, TrialWithoutCard};
+    use common_domain::ids::{BaseId, CheckoutSessionId, OfferId, PlanVersionId};
+
+    fn read_back(trial: &TrialRequest) -> (TrialRequest, Option<OfferId>) {
+        let stored = StoredTrial::of(trial).map(|stored| serde_json::to_value(stored).unwrap());
+        stored_trial(CheckoutSessionId::new(), stored, None, None, None)
+    }
+
+    #[test]
+    fn a_stored_trial_of_its_own_reads_back_its_end_and_its_end_without_a_card() {
+        let version = PlanVersionId::new();
+        for (at_end, without_card) in [
+            (None, None),
+            (Some(TrialEndAction::Manual), Some(TrialWithoutCard::Cancel)),
+            (
+                Some(TrialEndAction::Cancel),
+                Some(TrialWithoutCard::AwaitPayment),
+            ),
+            (
+                Some(TrialEndAction::Fallback {
+                    plan_version_id: version,
+                }),
+                Some(TrialWithoutCard::Switch {
+                    plan_version_id: version,
+                }),
+            ),
+            (Some(TrialEndAction::Convert), None),
+        ] {
+            let trial = TrialRequest::Custom {
+                length: TrialLength::Days(10),
+                free: None,
+                trial_plan: Some(None),
+                at_end,
+                without_card,
+            };
+            assert_eq!(read_back(&trial), (trial, None));
+        }
+    }
+
+    #[test]
+    fn a_trial_stored_naming_an_offer_reads_back_as_that_offer_asked() {
+        let offer = OfferId::new();
+        let stored = serde_json::json!({"type": "offer", "offer": offer});
+        assert_eq!(
+            stored_trial(CheckoutSessionId::new(), Some(stored), None, None, None),
+            (TrialRequest::Default, Some(offer))
+        );
+        assert_eq!(
+            stored_trial(CheckoutSessionId::new(), None, None, None, Some(offer)),
+            (TrialRequest::Default, Some(offer))
+        );
+    }
+
+    #[test]
+    fn a_manual_trial_stored_before_reads_back_awaiting_a_decision() {
+        let stored = serde_json::json!({"type": "custom", "days": 7, "manual": true});
+        assert_eq!(
+            stored_trial(CheckoutSessionId::new(), Some(stored), None, None, None),
+            (
+                TrialRequest::Custom {
+                    length: TrialLength::Days(7),
+                    free: None,
+                    trial_plan: None,
+                    at_end: Some(TrialEndAction::Manual),
+                    without_card: None,
+                },
+                None
+            )
+        );
+    }
 }

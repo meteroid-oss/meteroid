@@ -8,7 +8,7 @@ use crate::v2::extract::{Body, Path};
 use crate::v2::idempotency::committed_write;
 use crate::v2::ids;
 use crate::v2::problem::{Problem, ProblemCode};
-use crate::v2::trials::{self, TrialOutcome, TrialStatus};
+use crate::v2::trials::{self, TrialStatus};
 use axum::Extension;
 use axum::extract::State;
 use axum::response::Response;
@@ -46,7 +46,7 @@ async fn moved(
 
 /// Extend a subscription's trial
 ///
-/// Its end moves later, to `until` or by `days`, and what follows it with it: a trial cancelling
+/// Its end moves later, to `end_date` or by `days`, and what follows it with it: a trial cancelling
 /// at its end cancels on the new one, a trial switching plan switches then, billing starts on the
 /// new end. A trial awaiting a decision is extended from today. Refused while other changes are
 /// scheduled from its current end.
@@ -70,17 +70,17 @@ pub async fn extend_trial(
     Path(id_or_external_id): Path<String>,
     Body(body): Body<ExtendTrial>,
 ) -> Result<Response, Problem> {
-    let (to, pointer) = match (body.until, body.days) {
-        (Some(day), None) => (TrialMove::Until(day), "/until"),
+    let (to, pointer) = match (body.end_date, body.days) {
+        (Some(day), None) => (TrialMove::Until(day), "/end_date"),
         (None, Some(days)) if days > 0 => (TrialMove::Days(days), "/days"),
         (None, Some(_)) => {
             return Err(Problem::field("/days", "invalid", "At least one day"));
         }
         _ => {
             return Err(Problem::field(
-                "/until",
+                "/end_date",
                 "required",
-                "Set `until` or `days`, one of the two",
+                "Set `end_date` or `days`, one of the two",
             ));
         }
     };
@@ -171,7 +171,7 @@ async fn preview(
         recorded.without_card(),
     );
     let currency = details.subscription.currency.clone();
-    let (outcome, documents, missing, subscription_after) = match action {
+    let (status, documents, missing, subscription_after) = match action {
         TrialEndAction::Convert | TrialEndAction::Manual => {
             let invoice = trials::opening_invoice(state, &details, effective_date).await?;
             let documents = render::change_documents(
@@ -181,10 +181,10 @@ async fn preview(
                 &currency,
             )
             .await?;
-            let outcome = if charged_without_method {
-                TrialOutcome::AwaitingPayment
+            let status = if charged_without_method {
+                TrialStatus::AwaitingPayment
             } else {
-                TrialOutcome::Converted
+                TrialStatus::Converted
             };
             let after = render::after_change(
                 state,
@@ -201,7 +201,7 @@ async fn preview(
                 },
             )
             .await?;
-            (outcome, documents, Vec::new(), after)
+            (status, documents, Vec::new(), after)
         }
         TrialEndAction::Cancel => {
             let after = render::after_change(
@@ -216,7 +216,7 @@ async fn preview(
                 },
             )
             .await?;
-            (TrialOutcome::Cancelled, Vec::new(), Vec::new(), after)
+            (TrialStatus::Cancelled, Vec::new(), Vec::new(), after)
         }
         TrialEndAction::Fallback { plan_version_id } => {
             let full = state
@@ -243,7 +243,7 @@ async fn preview(
                 None => render::after_change(state, tenant_id, &details, &details, change).await?,
             };
             (
-                TrialOutcome::Switched,
+                TrialStatus::Switched,
                 documents,
                 left_out(&full.outcome.missing),
                 after,
@@ -252,7 +252,7 @@ async fn preview(
     };
     Ok(TrialEndPreview {
         effective_date,
-        outcome,
+        status,
         documents,
         incomplete: !missing.is_empty(),
         missing,

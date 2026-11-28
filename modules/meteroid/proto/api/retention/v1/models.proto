@@ -44,6 +44,9 @@ message RetentionOffer {
   optional string plan_name = 8;
   bool archived = 9;
   google.protobuf.Timestamp created_at = 10;
+  // The offer `coupon_id` gives: its own, or the catalog offer of a code without a discount.
+  optional string offer_id = 11;
+  optional string offer_name = 12;
 }
 
 message RetentionReason {

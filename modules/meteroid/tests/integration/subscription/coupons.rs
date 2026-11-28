@@ -34,7 +34,7 @@ use crate::harness::{
     test_env_with_seed_and_usage,
 };
 use crate::meteroid_it::container::SeedLevel;
-use meteroid_store::domain::coupons::{CouponDiscount, CouponNew, CouponTerms};
+use meteroid_store::domain::coupons::{CouponDiscount, CouponNew, CouponOptions};
 use meteroid_store::repositories::coupons::CouponInterface;
 use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 
@@ -342,14 +342,14 @@ async fn test_coupon_lasting_months_discounts_the_periods_within_them(#[future] 
                 code: "YEAR20".to_string(),
                 description: "20% off for 12 months".to_string(),
                 tenant_id: TENANT_ID,
-                discount: CouponDiscount::Percentage(Decimal::from(20)),
+                terms: CouponDiscount::Percentage(Decimal::from(20)).into(),
                 expires_at: None,
                 redemption_limit: None,
                 recurring_value: None,
                 reusable: false,
                 plan_ids: vec![],
             },
-            CouponTerms {
+            CouponOptions {
                 duration_months: Some(12),
                 ..Default::default()
             },
@@ -652,10 +652,11 @@ async fn test_fixed_coupon_gives_its_amount_on_each_invoice_it_lasts(#[future] t
             code: "FIXED10X2".to_string(),
             description: "€10 off two invoices".to_string(),
             tenant_id: TENANT_ID,
-            discount: CouponDiscount::Fixed {
+            terms: CouponDiscount::Fixed {
                 amount: Decimal::from(10),
                 currency: "EUR".to_string(),
-            },
+            }
+            .into(),
             expires_at: None,
             redemption_limit: None,
             recurring_value: Some(2),
@@ -963,7 +964,7 @@ async fn test_expired_coupon_rejected(#[future] test_env: TestEnv) {
             code: "EXPIRED".to_string(),
             description: "Already expired coupon".to_string(),
             tenant_id: TENANT_ID,
-            discount: CouponDiscount::Percentage(Decimal::from(20)),
+            terms: CouponDiscount::Percentage(Decimal::from(20)).into(),
             expires_at: Some(
                 chrono::NaiveDateTime::parse_from_str("2020-01-01 00:00:00", "%Y-%m-%d %H:%M:%S")
                     .unwrap(),
@@ -2581,16 +2582,16 @@ async fn test_plan_or_add_on_coupon_narrows_to_its_add_on_on_plan_change(
                 code: "STARTERORPRIORITY".to_string(),
                 description: "20% off Starter, or Priority".to_string(),
                 tenant_id: TENANT_ID,
-                discount: CouponDiscount::Percentage(Decimal::from(20)),
+                terms: CouponDiscount::Percentage(Decimal::from(20)).into(),
                 expires_at: None,
                 redemption_limit: None,
                 recurring_value: None,
                 reusable: true,
                 plan_ids: vec![PLAN_STARTER_ID],
             },
-            CouponTerms {
+            CouponOptions {
                 add_on_ids: vec![priority],
-                ..CouponTerms::default()
+                ..CouponOptions::default()
             },
         )
         .await

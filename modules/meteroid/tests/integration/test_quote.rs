@@ -60,6 +60,7 @@ pub(crate) fn test_quote_payload(
     let component_id = ids::COMP_NOTION_SEATS_ID.as_proto();
 
     api::quotes::v1::CreateQuote {
+        offer: None,
         option: None,
         plan_version_id,
         customer_id,
@@ -907,6 +908,7 @@ async fn test_quote_with_inline_entitlements() {
         .clone()
         .create_quote(tonic::Request::new(api::quotes::v1::CreateQuoteRequest {
             quote: Some(api::quotes::v1::CreateQuote {
+                offer: None,
                 option: None,
                 plan_version_id,
                 customer_id,
@@ -1055,6 +1057,7 @@ async fn test_quote_conversion_carries_entitlements() {
         .clone()
         .create_quote(tonic::Request::new(api::quotes::v1::CreateQuoteRequest {
             quote: Some(api::quotes::v1::CreateQuote {
+                offer: None,
                 option: None,
                 plan_version_id,
                 customer_id,
@@ -1404,6 +1407,7 @@ pub(crate) fn quote_granting(feature_id: &str) -> api::quotes::v1::CreateQuoteRe
 
     api::quotes::v1::CreateQuoteRequest {
         quote: Some(api::quotes::v1::CreateQuote {
+            offer: None,
             option: None,
             plan_version_id: ids::PLAN_VERSION_NOTION_ID.as_proto(),
             customer_id: ids::CUST_SPOTIFY_ID.as_proto(),

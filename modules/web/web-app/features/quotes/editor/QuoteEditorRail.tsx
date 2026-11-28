@@ -4,6 +4,7 @@ import { useFormContext, useWatch } from 'react-hook-form'
 
 import { QuoteView } from '@/features/quotes/QuoteView'
 import { useQuoteTotals } from '@/features/quotes/editor/useQuoteTotals'
+import { withServerCouponOffers } from '@/features/quotes/quoteTerms'
 
 import type { QuoteLine } from '@/features/quotes/detail/QuoteLinesTable'
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
@@ -37,14 +38,19 @@ export const QuoteFullPreview = ({
   quoteId?: string
   minimumCommitment?: MinimumCommitment
 }) => {
-  const { totals, priceSchedule } = useQuoteTotals(totalsRequest, quoteId)
+  const { totals, priceSchedule, couponTerms, offer } = useQuoteTotals(totalsRequest, quoteId)
   return (
     <QuoteView
-      quote={{ ...preview.quote, priceSchedule }}
+      quote={{
+        ...preview.quote,
+        priceSchedule,
+        couponTerms: withServerCouponOffers(preview.quote.couponTerms, couponTerms),
+      }}
       mode="preview"
       subscriptionComponents={preview.lines}
       minimumCommitment={minimumCommitment}
       totals={totals}
+      offer={offer}
     />
   )
 }
@@ -125,11 +131,16 @@ export const QuoteEditorRail = ({
           style={{ width: PAPER_WIDTH, transform: `scale(${scale})` }}
         >
           <QuoteView
-            quote={{ ...preview.quote, priceSchedule: totals.priceSchedule }}
+            quote={{
+              ...preview.quote,
+              priceSchedule: totals.priceSchedule,
+              couponTerms: withServerCouponOffers(preview.quote.couponTerms, totals.couponTerms),
+            }}
             mode="preview"
             subscriptionComponents={preview.lines}
             minimumCommitment={minimumCommitment}
             totals={totals.totals}
+            offer={totals.offer}
             className={PAPER_CLASS}
           />
         </div>

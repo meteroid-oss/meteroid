@@ -20,11 +20,11 @@ use crate::domain::coupons::{
     Coupon, CouponDiscount, fixed_amounts_to_row, validate_fixed_amounts,
 };
 use crate::domain::offers::{
-    GrantDefinition, GrantDuration, Offer, OfferGrant, OfferGrantNew, OfferNew, OfferPatch,
+    GrantDefinition, GrantDuration, Keep, Offer, OfferGrant, OfferGrantNew, OfferNew, OfferPatch,
     OfferTrial, PlanStartOffer, StartOfferChange, grant_of_row, grant_row,
 };
 use crate::domain::trials::{
-    MAX_TRIAL_DAYS, TRIAL_IS_FREE, TrialEligibility, TrialEndAction, TrialTerms, TrialWithoutCard,
+    MAX_TRIAL_DAYS, TRIAL_IS_FREE, TrialEligibility, TrialEndAction, TrialWithoutCard,
     end_action_of,
 };
 use crate::errors::{StoreError, TrialRefusal};
@@ -131,17 +131,6 @@ pub(crate) async fn find_tx(
         .await?
         .pop()
         .ok_or_else(|| Report::new(StoreError::ValueNotFound(format!("offer {id}"))))
-}
-
-/// Whether the plan's offer gives grants, or no trial: the plan's trial is then edited as part
-/// of its start offer, its grants kept.
-pub(crate) async fn gives_more_than_a_trial_tx(
-    conn: &mut PgConn,
-    tenant_id: TenantId,
-    offer_id: OfferId,
-) -> StoreResult<bool> {
-    let offer = find_tx(conn, tenant_id, offer_id).await?;
-    Ok(offer.trial.is_none() || !offer.grants.is_empty())
 }
 
 /// The start offer of each of `plans` that names one, never archived, with the plans sharing it.
@@ -316,7 +305,7 @@ async fn grant_coupon_tx(
         code: crate::domain::coupons::grant_code(id),
         description: label.chars().take(200).collect(),
         tenant_id,
-        discount: (&discount).try_into()?,
+        discount: Some((&discount).try_into()?),
         reusable: true,
         fixed_amounts,
         duration_months,
@@ -519,9 +508,29 @@ pub(crate) async fn archive_tx(
     db(TrialOfferRow::unset_on_plans(conn, &tenant_id, id).await)
 }
 
-/// The plan's start offer written, in the caller's transaction (R-170): its own offer edited in
-/// place when no other plan names it, else a new one of its own (given once per product family);
-/// a catalog offer named; or none, its own offer then archived.
+/// Unarchived, a catalog offer is given again; the plans it was the start offer of do not name it
+/// again (archiving unset them).
+pub(crate) async fn unarchive_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    id: OfferId,
+) -> StoreResult<Offer> {
+    let offer = find_tx(conn, tenant_id, id).await?;
+    if !offer.standalone {
+        return Err(invalid(
+            "this offer is a plan's or a coupon's own: it is not archived on its own",
+        ));
+    }
+    if offer.archived_at.is_none() {
+        return Ok(offer);
+    }
+    db(TrialOfferRow::unarchive(conn, &tenant_id, id).await)?;
+    find_tx(conn, tenant_id, id).await
+}
+
+/// The plan's start offer written, in the caller's transaction (R-170, R-188): its own offer edited
+/// in place (a copy when other plans name it), what the write leaves out (`Keep`) kept; a catalog
+/// offer named, edited only in the catalog; or none, its own offer then archived.
 pub(crate) async fn set_plan_start_offer_tx(
     internal: &crate::store::StoreInternal,
     conn: &mut PgConn,
@@ -573,15 +582,36 @@ pub(crate) async fn set_plan_start_offer_tx(
             grants,
             eligibility,
         } => {
+            if matches!((&trial, &grants), (Keep::Keep, Keep::Keep)) {
+                match (&current, eligibility) {
+                    (_, None) => return Ok(()),
+                    (Some(offer), Some(_)) if offer.standalone => {
+                        return Err(invalid(
+                            "the plan's start offer is a catalog offer, edited in the catalog",
+                        ));
+                    }
+                    _ => {}
+                }
+            }
+            let grants_set = matches!(grants, Keep::Set(_));
             let current_trial = current.as_ref().and_then(|o| o.trial.map(|t| t.terms()));
-            let trial = trial.map(|terms| {
-                OfferTrial::from_terms(crate::services::trials::catalog::normalized(
-                    terms,
-                    plan_id,
-                    current_trial.as_ref(),
-                ))
-            });
-            if trial.is_none() && grants.is_empty() {
+            let new_trial = match &trial {
+                Keep::Keep => current.as_ref().and_then(|o| o.trial),
+                Keep::Set(terms) => terms.map(|terms| {
+                    OfferTrial::from_terms(crate::services::trials::catalog::normalized(
+                        terms,
+                        plan_id,
+                        current_trial.as_ref(),
+                    ))
+                }),
+            };
+            let new_grants = match grants {
+                Keep::Keep => current
+                    .as_ref()
+                    .map_or_else(Vec::new, |o| as_new(&o.grants)),
+                Keep::Set(grants) => grants,
+            };
+            if new_trial.is_none() && new_grants.is_empty() {
                 return Box::pin(set_plan_start_offer_tx(
                     internal,
                     conn,
@@ -594,19 +624,21 @@ pub(crate) async fn set_plan_start_offer_tx(
             }
             match own {
                 Some(own) => {
-                    if own.trial == trial
-                        && same_grants(&own.grants, &grants)
-                        && eligibility.is_none_or(|e| e == own.eligibility)
+                    let trial_kept = matches!(trial, Keep::Keep) || own.trial == new_trial;
+                    let grants_kept = !grants_set || same_grants(&own.grants, &new_grants);
+                    if trial_kept && grants_kept && eligibility.is_none_or(|e| e == own.eligibility)
                     {
                         return Ok(());
                     }
+                    // Left out or unchanged, the trial and the grants are not rewritten: an
+                    // eligibility-only edit keeps the grants and their ids.
                     rewrite_tx(
                         conn,
                         tenant_id,
                         own,
                         OfferPatch {
-                            trial: Some(trial),
-                            grants: Some(grants),
+                            trial: (!trial_kept).then_some(new_trial),
+                            grants: (!grants_kept).then_some(new_grants),
                             eligibility,
                             ..OfferPatch::default()
                         },
@@ -619,14 +651,14 @@ pub(crate) async fn set_plan_start_offer_tx(
                         conn,
                         tenant_id,
                         OfferNew {
-                            name: if trial.is_some() {
+                            name: if new_trial.is_some() {
                                 format!("{plan_name} trial")
                             } else {
                                 format!("{plan_name} start offer")
                             },
                             description: None,
-                            trial,
-                            grants,
+                            trial: new_trial,
+                            grants: new_grants,
                             eligibility: eligibility.unwrap_or_else(|| {
                                 current
                                     .as_ref()
@@ -645,35 +677,6 @@ pub(crate) async fn set_plan_start_offer_tx(
         }
     }
     crate::services::trials::catalog::audit_tx(internal, conn, actor, tenant_id, plan_id).await
-}
-
-/// The plan editor's trial written on a start offer with grants: its grants kept.
-pub(crate) async fn set_plan_trial_keeping_grants_tx(
-    internal: &crate::store::StoreInternal,
-    conn: &mut PgConn,
-    actor: &Actor,
-    tenant_id: TenantId,
-    plan_id: PlanId,
-    terms: Option<TrialTerms>,
-) -> StoreResult<()> {
-    let plan = db(PlanRow::find_by_id(conn, plan_id, tenant_id).await)?;
-    let grants = match plan.trial_offer_id {
-        Some(id) => as_new(&find_tx(conn, tenant_id, id).await?.grants),
-        None => Vec::new(),
-    };
-    set_plan_start_offer_tx(
-        internal,
-        conn,
-        actor,
-        tenant_id,
-        plan_id,
-        StartOfferChange::Inline {
-            trial: terms,
-            grants,
-            eligibility: None,
-        },
-    )
-    .await
 }
 
 /// Who uses each of `offers`: the plans naming it, the coupons giving it, the retention offers.

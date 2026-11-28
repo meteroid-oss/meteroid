@@ -199,6 +199,7 @@ pub mod subscriptions {
     pub(crate) fn create_proto_to_domain(
         param: proto2::CreateSubscription,
     ) -> Result<domain::CreateSubscription, Status> {
+        let (offer, trial) = offer_and_trial_from_proto(param.offer, param.trial)?;
         let subscription_new = domain::SubscriptionNew {
             customer_id: CustomerId::from_proto(&param.customer_id)?,
             billing_day_anchor: param.billing_day_anchor.map(|day| day as u16),
@@ -214,8 +215,8 @@ pub mod subscriptions {
             invoice_threshold: rust_decimal::Decimal::from_proto_opt(param.invoice_threshold)?,
             start_date: NaiveDate::from_proto(param.start_date)?,
             end_date: NaiveDate::from_proto_opt(param.end_date)?,
-            offer: offer_request_from_proto(param.offer)?,
-            trial: trial_request_from_proto(param.trial)?,
+            offer,
+            trial,
             payment_methods_config: proto_payment_methods_config_to_domain(
                 param.payment_methods_config,
             )?,
@@ -274,7 +275,7 @@ pub mod subscriptions {
     }
 
     /// The offer a creation asks for; unset: its plan's start offer (R-170).
-    pub(crate) fn offer_request_from_proto(
+    fn offer_request_from_proto(
         offer: Option<proto2::OfferRequest>,
     ) -> Result<meteroid_store::domain::offers::OfferRequest, Status> {
         use meteroid_store::domain::offers::OfferRequest;
@@ -288,24 +289,41 @@ pub mod subscriptions {
         })
     }
 
-    /// The trial a creation asks for; unset: its plan's, none when the customer had it (R-153).
-    pub(crate) fn trial_request_from_proto(
+    /// The offer and the trial a creation asks for; the trial overrides the chosen offer's
+    /// only, its grants stay (R-170).
+    pub(crate) fn offer_and_trial_from_proto(
+        offer: Option<proto2::OfferRequest>,
+        trial: Option<proto2::TrialRequest>,
+    ) -> Result<
+        (
+            meteroid_store::domain::offers::OfferRequest,
+            domain::trials::TrialRequest,
+        ),
+        Status,
+    > {
+        Ok((
+            offer_request_from_proto(offer)?,
+            trial_request_from_proto(trial)?,
+        ))
+    }
+
+    /// The trial a creation asks for; unset: the chosen offer's, none when the customer had it
+    /// (R-153).
+    fn trial_request_from_proto(
         trial: Option<proto2::TrialRequest>,
     ) -> Result<domain::trials::TrialRequest, Status> {
         use domain::trials::{TrialLength, TrialRequest};
         use proto2::trial_request::{Trial, custom::Length};
         Ok(match trial.and_then(|trial| trial.trial) {
             None => TrialRequest::Default,
-            Some(Trial::Plan(_)) => TrialRequest::Plan,
             Some(Trial::None(_)) => TrialRequest::None,
-            Some(Trial::OfferId(id)) => {
-                TrialRequest::Offer(common_domain::ids::TrialOfferId::from_proto(id)?)
-            }
             Some(Trial::Custom(custom)) => TrialRequest::Custom {
                 length: match custom.length {
                     Some(Length::Days(days)) => TrialLength::Days(days),
                     Some(Length::Until(until)) => TrialLength::Until(NaiveDate::from_proto(until)?),
-                    None => return Err(Status::invalid_argument("a custom trial has a length")),
+                    None => {
+                        return Err(Status::invalid_argument("a custom trial has a length"));
+                    }
                 },
                 free: None,
                 trial_plan: match custom.trial_plan_id {
@@ -313,7 +331,8 @@ pub mod subscriptions {
                     None if custom.own_features => Some(None),
                     None => None,
                 },
-                manual: false,
+                at_end: None,
+                without_card: None,
             },
         })
     }
@@ -1455,6 +1474,7 @@ pub mod coupons {
         coupon_api::AppliedCouponDetailed {
             coupon: Some(coupon_mapping::to_server(applied_coupon.coupon)),
             applied_coupon: Some(applied_coupon_to_grpc(&applied_coupon.applied_coupon)),
+            in_grants: false,
         }
     }
 

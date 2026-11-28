@@ -10,7 +10,7 @@ import type { MessageInitShape } from '@bufbuild/protobuf'
 /** The plan's start offer, none, or a catalog offer in its place (Enterprise). */
 export type StartOfferMode = 'plan' | 'none' | 'catalog'
 
-/** The start offer's trial (`plan`), none, or one of its own. */
+/** The chosen start offer's trial (`plan`), none, or one of its own. */
 export type TrialMode = 'plan' | 'none' | 'custom'
 
 export interface TrialChoice {
@@ -37,16 +37,13 @@ export const offerRequest = (
   }
 }
 
-/**
- * The trial the creation asks for. The plan's is asked explicitly, refused when already had; a
- * catalog offer's is its own, asked by naming the offer.
- */
+/** The trial the creation asks for: left out, the chosen offer's (asked through `offerRequest`). */
 export const trialRequest = (
   choice: TrialChoice
 ): MessageInitShape<typeof TrialRequestSchema> | undefined => {
   switch (choice.trialMode) {
     case 'plan':
-      return choice.startOfferMode === 'catalog' ? undefined : { trial: { case: 'plan', value: true } }
+      return undefined
     case 'none':
       return { trial: { case: 'none', value: true } }
     case 'custom':
@@ -79,10 +76,22 @@ export const startOfferLabel = (choice: TrialChoice, offerName?: string) => {
   }
 }
 
+/** The chosen start offer's trial: none without an offer. */
+const offerTrialLabel = (mode: StartOfferMode = 'plan') => {
+  switch (mode) {
+    case 'plan':
+      return "The plan's"
+    case 'none':
+      return 'None'
+    case 'catalog':
+      return "The offer's"
+  }
+}
+
 export const trialLabel = (choice: TrialChoice, planName: PlanNamer = () => undefined) => {
   switch (choice.trialMode) {
     case 'plan':
-      return choice.startOfferMode === 'catalog' ? "The offer's" : "The plan's"
+      return offerTrialLabel(choice.startOfferMode)
     case 'none':
       return 'None'
     case 'custom': {

@@ -10,7 +10,7 @@ use crate::harness::{InvoicesAssertExt, TestEnv, subscription, test_env};
 use common_domain::actor::Actor;
 use common_domain::ids::CouponId;
 use meteroid_store::domain::PlanVersionFilter;
-use meteroid_store::domain::coupons::{CouponDiscount, CouponNew, CouponTerms};
+use meteroid_store::domain::coupons::{CouponDiscount, CouponNew, CouponOptions};
 use meteroid_store::domain::eligibility::{Eligibility, PropertyMatch};
 use meteroid_store::repositories::coupons::{CouponInterface, CouponInterfaceAuto};
 use meteroid_store::repositories::{EligibilityInterface, PlansInterface};
@@ -20,10 +20,11 @@ fn fixed(code: &str, amount: i64, currency: &str) -> CouponNew {
         code: code.to_string(),
         description: format!("{amount} {currency} off"),
         tenant_id: TENANT_ID,
-        discount: CouponDiscount::Fixed {
+        terms: CouponDiscount::Fixed {
             amount: Decimal::from(amount),
             currency: currency.to_string(),
-        },
+        }
+        .into(),
         expires_at: None,
         redemption_limit: None,
         recurring_value: None,
@@ -32,7 +33,7 @@ fn fixed(code: &str, amount: i64, currency: &str) -> CouponNew {
     }
 }
 
-async fn create(env: &TestEnv, coupon: CouponNew, terms: CouponTerms) -> CouponId {
+async fn create(env: &TestEnv, coupon: CouponNew, terms: CouponOptions) -> CouponId {
     env.store()
         .create_coupon_with_terms(Actor::System, coupon, terms)
         .await
@@ -63,7 +64,7 @@ async fn a_coupon_is_refused_before_it_is_valid(#[future] test_env: TestEnv) {
     let coupon_id = create(
         &env,
         fixed("SOON10", 10, "EUR"),
-        CouponTerms {
+        CouponOptions {
             valid_from: Some(later),
             ..Default::default()
         },
@@ -81,7 +82,7 @@ async fn a_fixed_coupon_with_no_amount_in_the_currency_is_refused(#[future] test
     let coupon_id = create(
         &env,
         fixed("USDONLY", 10, "USD"),
-        CouponTerms {
+        CouponOptions {
             fixed_amounts: BTreeMap::from([("GBP".to_owned(), Decimal::from(8))]),
             ..Default::default()
         },
@@ -100,7 +101,7 @@ async fn a_fixed_coupon_takes_its_amount_in_the_subscription_currency(#[future] 
     let coupon_id = create(
         &env,
         fixed("WORLD5", 5, "USD"),
-        CouponTerms {
+        CouponOptions {
             fixed_amounts: BTreeMap::from([("EUR".to_owned(), Decimal::from(10))]),
             ..Default::default()
         },
@@ -138,7 +139,7 @@ async fn a_redemption_keeps_its_fixed_amount(#[future] test_env: TestEnv) {
     let coupon_id = create(
         &env,
         fixed("WORLD5", 5, "USD"),
-        CouponTerms {
+        CouponOptions {
             fixed_amounts: BTreeMap::from([("EUR".to_owned(), Decimal::from(10))]),
             ..Default::default()
         },
@@ -163,6 +164,7 @@ async fn a_redemption_keeps_its_fixed_amount(#[future] test_env: TestEnv) {
         expires_at: None,
         fixed_amounts: Some(fixed_amounts),
         duration_months: None,
+        offer_id: None,
     };
 
     let refused = env
@@ -188,10 +190,10 @@ async fn a_redemption_keeps_its_fixed_amount(#[future] test_env: TestEnv) {
         .expect("subscription details");
     assert_eq!(
         details.applied_coupons[0].coupon.discount_in("EUR"),
-        CouponDiscount::Fixed {
+        Some(CouponDiscount::Fixed {
             currency: "EUR".to_owned(),
             amount: Decimal::from(10),
-        }
+        })
     );
 }
 
@@ -204,7 +206,7 @@ async fn a_coupon_is_refused_to_a_customer_its_rule_leaves_out(#[future] test_en
     let coupon_id = create(
         &env,
         fixed("STUDENT10", 10, "EUR"),
-        CouponTerms {
+        CouponOptions {
             eligibility: Some(Eligibility {
                 properties: vec![PropertyMatch {
                     key: " student ".to_owned(),

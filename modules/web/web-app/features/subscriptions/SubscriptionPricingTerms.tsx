@@ -1,10 +1,14 @@
-import { Button } from '@md/ui'
+import { useMutation } from '@connectrpc/connect-query'
+import { Badge, Button } from '@md/ui'
+import { useQueryClient } from '@tanstack/react-query'
 import { ArrowUpDownIcon, Clock } from 'lucide-react'
 import { type ReactNode } from 'react'
+import { toast } from 'sonner'
 
 import { useCreditUnits } from '@/features/pricing/CreditUnitPriceFields'
 import { SubscriptionMinimumCommitment } from '@/features/subscriptions/SubscriptionMinimumCommitment'
 import { SubscriptionSectionCard } from '@/features/subscriptions/SubscriptionSectionCard'
+import { invalidateSubscriptionGrants } from '@/features/subscriptions/invalidateSubscriptionBilling'
 import {
   billedSlots,
   feeBillingPeriod,
@@ -13,10 +17,14 @@ import {
   slotFeeWords,
 } from '@/features/subscriptions/utils/fees'
 import { useQuery } from '@/lib/connectrpc'
+import { rpcErrorMessage } from '@/lib/rpcError'
 import { formatCurrencyNoRounding } from '@/lib/utils/numbers'
+import { endCouponRedemption } from '@/rpc/api/offers/v1/offers-OffersService_connectquery'
 import { SubscriptionFeeBillingPeriod } from '@/rpc/api/subscriptions/v1/models_pb'
 import { getSlotsValue } from '@/rpc/api/subscriptions/v1/subscriptions-SubscriptionsService_connectquery'
+import { useConfirmationModal } from 'providers/ConfirmationProvider'
 
+import type { AppliedCouponDetailed } from '@/rpc/api/coupons/v1/models_pb'
 import type {
   SubscriptionComponent,
   SubscriptionDetails,
@@ -291,6 +299,68 @@ const AddOnRow = ({
   )
 }
 
+/** A coupon redeemed before offers: those giving an offer are listed with the grants. */
+const CouponRow = ({
+  coupon,
+  subscriptionId,
+  currency,
+  canManage,
+}: {
+  coupon: AppliedCouponDetailed
+  subscriptionId: string
+  currency: string
+  canManage: boolean
+}) => {
+  const queryClient = useQueryClient()
+  const showConfirmModal = useConfirmationModal()
+  const code = coupon.coupon?.code ?? 'Coupon'
+  const end = useMutation(endCouponRedemption, {
+    onSuccess: async () => {
+      await invalidateSubscriptionGrants(queryClient, subscriptionId)
+      toast.success(`${code} ended`)
+    },
+    onError: error => toast.error(rpcErrorMessage(error, 'The coupon could not be ended')),
+  })
+  const couponId = coupon.coupon?.id
+  const active = coupon.appliedCoupon?.isActive ?? false
+  return (
+    <TermsRow
+      name={code}
+      kind="Coupon"
+      value={
+        <span className="text-foreground">
+          {coupon.appliedCoupon?.appliedAmount
+            ? `${formatCurrencyNoRounding(coupon.appliedCoupon.appliedAmount, currency)} applied so far`
+            : coupon.coupon?.description || '—'}
+        </span>
+      }
+      action={
+        !active ? (
+          <Badge variant="secondary" size="sm">
+            Ended
+          </Badge>
+        ) : canManage && couponId ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 px-2"
+            disabled={end.isPending}
+            onClick={() =>
+              showConfirmModal(
+                () => end.mutate({ subscriptionId, couponId }),
+                { header: 'End coupon', message: code },
+                { buttonLabel: 'End' }
+              )
+            }
+          >
+            End
+          </Button>
+        ) : undefined
+      }
+    />
+  )
+}
+
 /** Components, add-ons, coupons and, with a minimum, the contract terms: one open card. */
 export const SubscriptionPricingTerms = ({
   details,
@@ -314,10 +384,11 @@ export const SubscriptionPricingTerms = ({
   const subscription = details.subscription
   if (!subscription) return null
   const currency = subscription.currency
+  const coupons = details.appliedCoupons.filter(coupon => !coupon.inGrants)
   const empty =
     details.priceComponents.length === 0 &&
     details.addOns.length === 0 &&
-    details.appliedCoupons.length === 0 &&
+    coupons.length === 0 &&
     !details.minimumCommitment
 
   return (
@@ -359,18 +430,13 @@ export const SubscriptionPricingTerms = ({
             onViewTransactions={onViewTransactions}
           />
         ))}
-        {details.appliedCoupons.map((coupon, i) => (
-          <TermsRow
-            key={coupon.coupon?.id || i}
-            name={coupon.coupon?.code ?? 'Coupon'}
-            kind="Coupon"
-            value={
-              <span className="text-foreground">
-                {coupon.appliedCoupon?.appliedAmount
-                  ? `${formatCurrencyNoRounding(coupon.appliedCoupon.appliedAmount, currency)} applied so far`
-                  : coupon.coupon?.description || '—'}
-              </span>
-            }
+        {coupons.map((coupon, i) => (
+          <CouponRow
+            key={coupon.appliedCoupon?.id || coupon.coupon?.id || i}
+            coupon={coupon}
+            subscriptionId={subscription.id}
+            currency={currency}
+            canManage={canManage}
           />
         ))}
       </div>

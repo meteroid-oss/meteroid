@@ -59,10 +59,7 @@ import { useTrialPlans } from '@/features/plans/trial/TrialTermsFields'
 import { toTrialForm, trialChips } from '@/features/plans/trial/trialTerms'
 import { usePlanCoupons } from '@/features/plans/usePlanCoupons'
 import { CreditRateOptionalContext } from '@/features/pricing/CreditUnitPriceFields'
-import {
-  couponDiscountLabel,
-  couponDurationLabel,
-} from '@/features/productCatalog/coupons/discountLabel'
+import { couponGivesLine } from '@/features/productCatalog/coupons/couponWords'
 import { PurchaseLinksSection } from '@/features/purchase-links/PurchaseLinksSection'
 import { getCountryName } from '@/features/settings/utils'
 import { SubscriptionsTable } from '@/features/subscriptions'
@@ -418,7 +415,7 @@ const COUPONS_LISTED = 20
 /** "Spring sale · 20% off · for 3 months and 41 more"; single-use codes are only counted. */
 const couponsSummary = (featured: Coupon | undefined, total: number) => {
   if (!featured) return `${total} apply`
-  const named = `${featured.description || featured.code} · ${couponTermsLabel(featured)}`
+  const named = `${featured.description || featured.code} · ${couponGivesLine(featured)}`
   return total > 1 ? `${named} and ${total - 1} more` : named
 }
 
@@ -456,7 +453,7 @@ const PlanCoupons = ({
                 )}
               </span>
               <span className="shrink-0 text-sm text-muted-foreground">
-                {couponTermsLabel(coupon)}
+                {couponGivesLine(coupon)}
               </span>
             </li>
           ))}
@@ -478,12 +475,6 @@ const PlanCoupons = ({
     </div>
   )
 }
-
-/** "50% off · for 12 months"; a credit coupon has no duration. */
-const couponTermsLabel = (coupon: Coupon) =>
-  coupon.discount?.discountType.case === 'credit'
-    ? couponDiscountLabel(coupon.discount)
-    : `${couponDiscountLabel(coupon.discount)} · ${couponDurationLabel(coupon).toLowerCase()}`
 
 /** The plan's other sections, each with whether it is set up and what it holds. */
 const usePlanExtras = (): PlanExtra[] => {

@@ -31,7 +31,7 @@ pub struct SubscriptionBuilder {
     auto_advance_invoices: bool,
     billing_day_anchor: Option<u16>,
     option: Option<PlanOptionRef>,
-    trial_offer_id: Option<common_domain::ids::TrialOfferId>,
+    trial_offer_id: Option<common_domain::ids::OfferId>,
     trial: Option<meteroid_store::domain::trials::TrialRequest>,
     offer: meteroid_store::domain::offers::OfferRequest,
 }
@@ -112,8 +112,8 @@ impl SubscriptionBuilder {
         self
     }
 
-    /// Redeem a trial offer at creation: it sets the trial.
-    pub fn trial_offer(mut self, offer: common_domain::ids::TrialOfferId) -> Self {
+    /// Name a catalog offer at creation, in place of the plan's: its trial and grants.
+    pub fn trial_offer(mut self, offer: common_domain::ids::OfferId) -> Self {
         self.trial_offer_id = Some(offer);
         self
     }
@@ -253,17 +253,18 @@ impl SubscriptionBuilder {
                 end_date: self.end_date,
                 billing_start_date: None,
                 activation_condition: self.activation_condition,
-                offer: self.offer,
-                trial: match (self.trial, self.trial_offer_id) {
-                    (Some(request), _) => request,
-                    (None, Some(offer)) => {
-                        meteroid_store::domain::trials::TrialRequest::Offer(offer)
+                offer: match (self.trial_offer_id, self.offer) {
+                    (Some(named), meteroid_store::domain::offers::OfferRequest::Plan) => {
+                        meteroid_store::domain::offers::OfferRequest::Offer(named)
                     }
-                    (None, None) => meteroid_store::domain::trials::TrialRequest::from_days(
+                    (_, offer) => offer,
+                },
+                trial: self.trial.unwrap_or_else(|| {
+                    meteroid_store::domain::trials::TrialRequest::from_days(
                         self.trial_duration,
                         None,
-                    ),
-                },
+                    )
+                }),
                 billing_day_anchor: self.billing_day_anchor,
                 payment_methods_config: self.payment_methods_config,
                 auto_advance_invoices: self.auto_advance_invoices,

@@ -1,22 +1,72 @@
 use crate::coupons::error::CouponApiError;
 use crate::coupons::mapping::applied::AppliedCouponForDisplayWrapper;
-use crate::coupons::mapping::coupons::CouponWrapper;
 use crate::coupons::{CouponsServiceComponents, mapping};
+use crate::offers::{OFFER_COUPONS_NOT_IN_PLAN, ensure_gate, offer_names, store_status};
 use chrono::NaiveDateTime;
-use common_domain::ids::{AddOnId, CouponId, PlanId};
+use common_domain::ids::{
+    AddOnId, CouponId, CustomerId, OfferId, OrganizationId, PlanId, PlanVersionId, SubscriptionId,
+    TenantId,
+};
 use common_grpc::middleware::server::auth::RequestExt;
 use meteroid_app::conversions::FromProtoOpt;
+use meteroid_grpc::meteroid::api::coupons::v1 as server;
 use meteroid_grpc::meteroid::api::coupons::v1::coupons_service_server::CouponsService;
 use meteroid_grpc::meteroid::api::coupons::v1::{
-    CouponAction, CreateCouponRequest, CreateCouponResponse, EditCouponRequest, EditCouponResponse,
-    GetCouponRequest, GetCouponResponse, ListAppliedCouponRequest, ListAppliedCouponResponse,
-    ListCouponRequest, ListCouponResponse, RemoveCouponRequest, RemoveCouponResponse,
-    UpdateCouponStatusRequest, UpdateCouponStatusResponse,
+    CheckCouponCodeRequest, CheckCouponCodeResponse, CouponAction, CreateCouponRequest,
+    CreateCouponResponse, EditCouponRequest, EditCouponResponse, GetCouponRequest,
+    GetCouponResponse, ListAppliedCouponRequest, ListAppliedCouponResponse, ListCouponRequest,
+    ListCouponResponse, RemoveCouponRequest, RemoveCouponResponse, UpdateCouponStatusRequest,
+    UpdateCouponStatusResponse, check_coupon_code_response, create_coupon_request,
+    edit_coupon_request,
 };
 use meteroid_grpc_mapping::utils::PaginationExt;
 use meteroid_store::domain;
+use meteroid_store::domain::coupons::{Coupon, CouponShape, CouponTerms};
+use meteroid_store::errors::OfferRefusal;
 use meteroid_store::repositories::coupons::CouponInterface;
+use meteroid_store::repositories::plans::PlansInterface;
+use meteroid_store::services::{CodeAsk, CodeContext, CodeUse};
 use tonic::{Request, Response, Status};
+
+impl CouponsServiceComponents {
+    async fn coupons_to_proto(
+        &self,
+        tenant_id: TenantId,
+        coupons: Vec<Coupon>,
+    ) -> Result<Vec<server::Coupon>, Status> {
+        let ids = mapping::coupons::offer_ids(&coupons);
+        let names = offer_names(&self.services, tenant_id, &ids).await?;
+        Ok(coupons
+            .into_iter()
+            .map(|coupon| mapping::coupons::coupon_to_proto(coupon, &names))
+            .collect())
+    }
+
+    async fn coupon_to_proto(
+        &self,
+        tenant_id: TenantId,
+        coupon: Coupon,
+    ) -> Result<server::Coupon, Status> {
+        let ids = mapping::coupons::offer_ids(std::iter::once(&coupon));
+        let names = offer_names(&self.services, tenant_id, &ids).await?;
+        Ok(mapping::coupons::coupon_to_proto(coupon, &names))
+    }
+
+    /// A coupon giving an offer is Enterprise to create, or to make give another offer.
+    async fn ensure_offer_coupons_allowed(
+        &self,
+        organization_id: OrganizationId,
+        changes: bool,
+    ) -> Result<(), Status> {
+        ensure_gate(
+            self.feature_resolver.as_ref(),
+            organization_id,
+            changes,
+            OFFER_COUPONS_NOT_IN_PLAN,
+        )
+        .await
+    }
+}
 
 #[tonic::async_trait]
 impl CouponsService for CouponsServiceComponents {
@@ -32,11 +82,10 @@ impl CouponsService for CouponsServiceComponents {
             .store
             .get_listed_coupon(tenant_id, CouponId::from_proto(req.coupon_local_id)?)
             .await
-            .map(|x| CouponWrapper::from(x).0)
             .map_err(Into::<CouponApiError>::into)?;
 
         Ok(Response::new(GetCouponResponse {
-            coupon: Some(coupon),
+            coupon: Some(self.coupon_to_proto(tenant_id, coupon).await?),
         }))
     }
 
@@ -63,6 +112,7 @@ impl CouponsService for CouponsServiceComponents {
                 filter,
                 req.order_by,
                 plan_id,
+                true,
             )
             .await
             .map_err(Into::<CouponApiError>::into)?;
@@ -71,11 +121,7 @@ impl CouponsService for CouponsServiceComponents {
             pagination_meta: req
                 .pagination
                 .into_response(coupons.total_pages, coupons.total_results),
-            coupons: coupons
-                .items
-                .into_iter()
-                .map(|x| CouponWrapper::from(x).0)
-                .collect(),
+            coupons: self.coupons_to_proto(tenant_id, coupons.items).await?,
         };
 
         Ok(Response::new(response))
@@ -121,20 +167,37 @@ impl CouponsService for CouponsServiceComponents {
         request: Request<CreateCouponRequest>,
     ) -> Result<Response<CreateCouponResponse>, Status> {
         let tenant_id = request.tenant()?;
+        let organization_id = request.organization()?;
         let actor = request.actor_typed()?;
 
         let req = request.into_inner();
 
-        let fixed_amounts =
-            mapping::coupons::discount::fixed_amounts_to_domain(req.discount.as_ref())?;
-        let discount = mapping::coupons::discount::to_domain(req.discount)?;
+        let (terms, fixed_amounts) = match req.terms {
+            Some(create_coupon_request::Terms::Discount(discount)) => (
+                CouponTerms::Discount(mapping::coupons::discount::to_domain(Some(
+                    discount.clone(),
+                ))?),
+                mapping::coupons::discount::fixed_amounts_to_domain(Some(&discount))?,
+            ),
+            Some(create_coupon_request::Terms::OfferId(id)) => (
+                CouponTerms::Offer(OfferId::from_proto(&id)?),
+                Default::default(),
+            ),
+            None => {
+                return Err(Status::invalid_argument(
+                    "a coupon gives a discount or a catalog offer",
+                ));
+            }
+        };
+        self.ensure_offer_coupons_allowed(organization_id, matches!(terms, CouponTerms::Offer(_)))
+            .await?;
 
         let plan_ids = req
             .plan_ids
             .into_iter()
             .map(|id| PlanId::from_proto(&id))
             .collect::<Result<Vec<_>, _>>()?;
-        let terms = domain::coupons::CouponTerms {
+        let options = domain::coupons::CouponOptions {
             add_on_ids: add_on_ids_from_proto(req.add_on_ids)?,
             eligibility: req.eligibility.map(crate::eligibility::from_proto),
             valid_from: NaiveDateTime::from_proto_opt(req.valid_from.filter(|v| !v.is_empty()))?,
@@ -145,7 +208,7 @@ impl CouponsService for CouponsServiceComponents {
         let new = domain::coupons::CouponNew {
             code: req.code,
             description: req.description,
-            discount,
+            terms,
             expires_at: NaiveDateTime::from_proto_opt(req.expires_at)?,
             redemption_limit: req.redemption_limit,
             tenant_id,
@@ -156,13 +219,12 @@ impl CouponsService for CouponsServiceComponents {
 
         let added = self
             .store
-            .create_coupon_with_terms(actor, new, terms)
+            .create_coupon_with_terms(actor, new, options)
             .await
-            .map(|x| CouponWrapper::from(x).0)
             .map_err(Into::<CouponApiError>::into)?;
 
         Ok(Response::new(CreateCouponResponse {
-            coupon: Some(added),
+            coupon: Some(self.coupon_to_proto(tenant_id, added).await?),
         }))
     }
 
@@ -191,13 +253,27 @@ impl CouponsService for CouponsServiceComponents {
         request: Request<EditCouponRequest>,
     ) -> Result<Response<EditCouponResponse>, Status> {
         let tenant_id = request.tenant()?;
+        let organization_id = request.organization()?;
         let actor = request.actor_typed()?;
 
         let req = request.into_inner();
+        let coupon_id = CouponId::from_proto(&req.coupon_id)?;
 
-        let fixed_amounts =
-            mapping::coupons::discount::fixed_amounts_to_domain(req.discount.as_ref())?;
-        let discount = mapping::coupons::discount::to_domain(req.discount)?;
+        let (discount, fixed_amounts, offer_id) = match req.terms {
+            Some(edit_coupon_request::Terms::Discount(discount)) => (
+                Some(mapping::coupons::discount::to_domain(Some(
+                    discount.clone(),
+                ))?),
+                Some(mapping::coupons::discount::fixed_amounts_to_domain(Some(
+                    &discount,
+                ))?),
+                None,
+            ),
+            Some(edit_coupon_request::Terms::OfferId(id)) => {
+                (None, None, Some(OfferId::from_proto(&id)?))
+            }
+            None => (None, None, None),
+        };
 
         let plan_ids = req
             .plan_ids
@@ -216,10 +292,10 @@ impl CouponsService for CouponsServiceComponents {
         };
 
         let patch = domain::coupons::CouponPatch {
-            id: CouponId::from_proto(&req.coupon_id)?,
+            id: coupon_id,
             tenant_id,
             description: Some(req.description),
-            discount: Some(discount),
+            discount,
             plan_ids: Some(plan_ids),
             add_on_ids: Some(add_on_ids_from_proto(req.add_on_ids)?),
             eligibility: req
@@ -227,19 +303,34 @@ impl CouponsService for CouponsServiceComponents {
                 .map(|rule| Some(crate::eligibility::from_proto(rule))),
             valid_from: moment_patch(req.valid_from)?,
             expires_at: moment_patch(req.expires_at)?,
-            fixed_amounts: Some(fixed_amounts),
+            fixed_amounts,
             duration_months,
+            offer_id,
         };
 
+        if let Some(offer_id) = offer_id {
+            let current = self
+                .store
+                .get_listed_coupon(tenant_id, coupon_id)
+                .await
+                .map_err(Into::<CouponApiError>::into)?;
+            self.ensure_offer_coupons_allowed(organization_id, current.offer_id != Some(offer_id))
+                .await?;
+        }
         let updated = self
             .store
             .update_coupon(actor, patch)
             .await
-            .map(|x| CouponWrapper::from(x).0)
-            .map_err(Into::<CouponApiError>::into)?;
+            .map_err(|report| {
+                if OfferRefusal::of(&report).is_some() {
+                    store_status(report)
+                } else {
+                    CouponApiError::from(report).into()
+                }
+            })?;
 
         Ok(Response::new(EditCouponResponse {
-            coupon: Some(updated),
+            coupon: Some(self.coupon_to_proto(tenant_id, updated).await?),
         }))
     }
 
@@ -274,12 +365,97 @@ impl CouponsService for CouponsServiceComponents {
             .store
             .update_coupon_status(actor, patch)
             .await
-            .map(|x| CouponWrapper::from(x).0)
             .map_err(Into::<CouponApiError>::into)?;
 
         Ok(Response::new(UpdateCouponStatusResponse {
-            coupon: Some(updated),
+            coupon: Some(self.coupon_to_proto(tenant_id, updated).await?),
         }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn check_coupon_code(
+        &self,
+        request: Request<CheckCouponCodeRequest>,
+    ) -> Result<Response<CheckCouponCodeResponse>, Status> {
+        let tenant_id = request.tenant()?;
+        let req = request.into_inner();
+
+        let checked = match SubscriptionId::from_proto_opt(req.subscription_id)? {
+            Some(subscription_id) => self
+                .services
+                .check_redeem_now(tenant_id, subscription_id, CodeAsk::Code(&req.code))
+                .await
+                .map_err(store_status)?,
+            None => {
+                let version = match PlanVersionId::from_proto_opt(req.plan_version_id)? {
+                    Some(id) => Some(
+                        self.store
+                            .get_plan_version_by_id(id, tenant_id)
+                            .await
+                            .map_err(store_status)?,
+                    ),
+                    None => None,
+                };
+                let currency = req
+                    .currency
+                    .filter(|currency| !currency.is_empty())
+                    .or_else(|| version.as_ref().map(|v| v.currency.clone()));
+                let add_on_ids = add_on_ids_from_proto(req.add_on_ids)?;
+                let ctx = CodeContext {
+                    tenant_id,
+                    customer: CustomerId::from_proto_opt(req.customer_id)?,
+                    plan: version.map(|v| (v.plan_id, v.id)),
+                    add_on_ids: &add_on_ids,
+                    currency: currency.as_deref(),
+                    at: common_clock::now(),
+                    use_: CodeUse::Preview,
+                };
+                self.services
+                    .check_coupon_code(tenant_id, CodeAsk::Code(&req.code), ctx)
+                    .await
+                    .map_err(store_status)?
+            }
+        };
+
+        let response = match checked {
+            Ok(checked) => {
+                let offer = if checked.coupon.shape() == CouponShape::Offer {
+                    let used_by = self
+                        .services
+                        .offers_used_by(tenant_id, &[checked.offer.id])
+                        .await
+                        .map_err(store_status)?
+                        .remove(&checked.offer.id)
+                        .unwrap_or_default();
+                    Some(crate::offers::mapping::offer_to_proto(
+                        checked.offer,
+                        used_by,
+                    ))
+                } else {
+                    None
+                };
+                CheckCouponCodeResponse {
+                    valid: true,
+                    coupon: Some(self.coupon_to_proto(tenant_id, checked.coupon).await?),
+                    offer,
+                    refusal: None,
+                }
+            }
+            Err(refused) => CheckCouponCodeResponse {
+                valid: false,
+                coupon: match refused.coupon {
+                    Some(coupon) => Some(self.coupon_to_proto(tenant_id, *coupon).await?),
+                    None => None,
+                },
+                offer: None,
+                refusal: Some(check_coupon_code_response::Refusal {
+                    code: refused.refusal.field_code().to_owned(),
+                    reason: refused.refusal.reason().map(str::to_owned),
+                    message: refused.message,
+                }),
+            },
+        };
+        Ok(Response::new(response))
     }
 }
 

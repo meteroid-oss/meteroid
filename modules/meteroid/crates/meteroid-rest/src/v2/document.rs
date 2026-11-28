@@ -61,6 +61,8 @@ pub const KEY_REQUIRED: &[&str] = &[
     "create_credit_grant",
     "create_top_up",
     "report_entitlement_usage",
+    "apply_subscription_offer",
+    "redeem_subscription_coupon",
 ];
 
 /// Bodies v1 defines (and an edition's module shares with its v1 routes), published in v2 under
@@ -1054,17 +1056,16 @@ fn schema_refs(value: &Value) -> Vec<String> {
     found
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use meteroid_rest_common::spec::EditionSpec;
-
-    fn published() -> Value {
-        crate::v2::spec_json(&crate::v2::spec(&EditionSpec::core()))
-    }
+/// The document's examples checked against their schemas (`every_example_reads_as_its_schema`),
+/// shared with the Enterprise edition's document, which a module's tests build.
+pub mod example_check {
+    use super::EXTENSIBLE_ENUM;
+    use super::METHODS;
+    use serde_json::{Map, Value, json};
+    use std::collections::BTreeSet;
 
     /// Every operation of the document: its method, its path and itself.
-    fn operations(spec: &Value) -> Vec<(&str, &str, &Map<String, Value>)> {
+    pub fn operations(spec: &Value) -> Vec<(&str, &str, &Map<String, Value>)> {
         spec["paths"]
             .as_object()
             .expect("paths")
@@ -1079,10 +1080,279 @@ mod tests {
             .collect()
     }
 
-    fn resolves<'a>(spec: &'a Value, reference: &str) -> Option<&'a Value> {
+    pub fn resolves<'a>(spec: &'a Value, reference: &str) -> Option<&'a Value> {
         reference
             .strip_prefix('#')
             .and_then(|pointer| spec.pointer(pointer))
+    }
+
+    /// Where each example of the document is, the schema it shows and itself: a request body's
+    /// and a response's, `example` or each of `examples`.
+    pub fn examples(spec: &Value) -> Vec<(String, &Value, &Value)> {
+        let mut found = Vec::new();
+        for (method, path, operation) in operations(spec) {
+            let id = operation["operationId"].as_str().unwrap_or(path);
+            let mut media = Vec::new();
+            if let Some(content) = operation
+                .get("requestBody")
+                .and_then(|body| body["content"].as_object())
+            {
+                media.extend(
+                    content
+                        .iter()
+                        .map(|(kind, media)| (format!("request {kind}"), media)),
+                );
+            }
+            for (status, response) in operation["responses"].as_object().expect("responses") {
+                if let Some(content) = response["content"].as_object() {
+                    media.extend(
+                        content
+                            .iter()
+                            .map(|(kind, media)| (format!("{status} {kind}"), media)),
+                    );
+                }
+            }
+            for (at, media) in media {
+                let schema = &media["schema"];
+                if let Some(example) = media.get("example") {
+                    found.push((format!("{method} {id} {at}"), schema, example));
+                }
+                for (name, example) in media["examples"].as_object().into_iter().flatten() {
+                    found.push((
+                        format!("{method} {id} {at} {name}"),
+                        schema,
+                        &example["value"],
+                    ));
+                }
+            }
+        }
+        found
+    }
+
+    /// The properties `schema` declares, its `allOf` parts' included, followed through
+    /// references.
+    pub fn declared<'a>(spec: &'a Value, schema: &'a Value, out: &mut BTreeSet<&'a str>) {
+        let schema = schema["$ref"]
+            .as_str()
+            .and_then(|reference| resolves(spec, reference))
+            .unwrap_or(schema);
+        out.extend(
+            schema["properties"]
+                .as_object()
+                .into_iter()
+                .flat_map(|properties| properties.keys().map(String::as_str)),
+        );
+        for part in schema["allOf"].as_array().into_iter().flatten() {
+            declared(spec, part, out);
+        }
+    }
+
+    pub fn is_type(value: &Value, kind: &str) -> bool {
+        match kind {
+            "null" => value.is_null(),
+            "boolean" => value.is_boolean(),
+            "integer" => value.is_i64() || value.is_u64(),
+            "number" => value.is_number(),
+            "string" => value.is_string(),
+            "array" => value.is_array(),
+            "object" => value.is_object(),
+            _ => true,
+        }
+    }
+
+    /// Checks `value` against `schema`, structurally: references, `allOf`, `oneOf` (by its
+    /// discriminator when it has one, else exactly one member) and `anyOf`, types, enums,
+    /// required properties, items, bounds and the formats the document uses (dates, decimals,
+    /// ids by their prefix). An example names no property its schema does not declare, unless
+    /// `additionalProperties` holds a schema: stricter than JSON Schema, so a misspelled
+    /// optional field is caught. `open` is set for an `allOf` part, its siblings' properties.
+    pub fn check(
+        spec: &Value,
+        schema: &Value,
+        value: &Value,
+        at: &str,
+        open: Option<&BTreeSet<&str>>,
+        errors: &mut Vec<String>,
+    ) {
+        if let Some(reference) = schema["$ref"].as_str() {
+            match resolves(spec, reference) {
+                Some(target) => check(spec, target, value, at, open, errors),
+                None => errors.push(format!("{at}: {reference} does not resolve")),
+            }
+            return;
+        }
+        if let Some(parts) = schema["allOf"].as_array() {
+            let mut all = BTreeSet::new();
+            declared(spec, schema, &mut all);
+            if let Some(open) = open {
+                all.extend(open.iter().copied());
+            }
+            for part in parts {
+                check(spec, part, value, at, Some(&all), errors);
+            }
+        }
+        if let Some(members) = schema["oneOf"].as_array() {
+            let tag = schema["discriminator"]["propertyName"]
+                .as_str()
+                .and_then(|property| value.get(property))
+                .and_then(Value::as_str);
+            match (tag, schema["discriminator"]["mapping"].as_object()) {
+                (Some(tag), Some(mapping)) => match mapping.get(tag) {
+                    Some(target) => check(spec, &json!({"$ref": target}), value, at, open, errors),
+                    None => errors.push(format!("{at}: no variant is tagged `{tag}`")),
+                },
+                _ => {
+                    let matching: Vec<Vec<String>> = members
+                        .iter()
+                        .map(|member| {
+                            let mut refused = Vec::new();
+                            check(spec, member, value, at, open, &mut refused);
+                            refused
+                        })
+                        .collect();
+                    let matched = matching.iter().filter(|refused| refused.is_empty()).count();
+                    if matched != 1 {
+                        errors.push(format!(
+                            "{at}: {matched} members of oneOf match {value}: {matching:?}"
+                        ));
+                    }
+                }
+            }
+        }
+        if let Some(members) = schema["anyOf"].as_array() {
+            let mut refusals = Vec::new();
+            let matched = members.iter().any(|member| {
+                let mut refused = Vec::new();
+                check(spec, member, value, at, open, &mut refused);
+                refusals.extend(refused.iter().cloned());
+                refused.is_empty()
+            });
+            if !matched {
+                errors.push(format!("{at}: no member of anyOf matches: {refusals:?}"));
+            }
+        }
+        let types: Vec<&str> = match &schema["type"] {
+            Value::String(kind) => vec![kind.as_str()],
+            Value::Array(kinds) => kinds.iter().filter_map(Value::as_str).collect(),
+            _ => Vec::new(),
+        };
+        if !types.is_empty() && !types.iter().any(|kind| is_type(value, kind)) {
+            errors.push(format!("{at}: {value} is not {types:?}"));
+            return;
+        }
+        // An example names a value an open enum lists, as a closed one's.
+        if let Some(allowed) = schema["enum"]
+            .as_array()
+            .or_else(|| schema[EXTENSIBLE_ENUM].as_array())
+            && !allowed.contains(value)
+        {
+            errors.push(format!("{at}: {value} is not one of {allowed:?}"));
+        }
+        if let (Some(bound), Some(number)) = (schema["minimum"].as_f64(), value.as_f64())
+            && number < bound
+        {
+            errors.push(format!("{at}: {number} is below {bound}"));
+        }
+        if let (Some(bound), Some(number)) = (schema["maximum"].as_f64(), value.as_f64())
+            && number > bound
+        {
+            errors.push(format!("{at}: {number} is above {bound}"));
+        }
+        if let Some(text) = value.as_str() {
+            check_format(schema, text, at, errors);
+        }
+        match value {
+            Value::Object(object) => {
+                for required in schema["required"].as_array().into_iter().flatten() {
+                    let required = required.as_str().unwrap_or_default();
+                    if !object.contains_key(required) {
+                        errors.push(format!("{at}: `{required}` is required"));
+                    }
+                }
+                let properties = schema["properties"].as_object();
+                let extra = &schema["additionalProperties"];
+                for (key, item) in object {
+                    let at = format!("{at}/{key}");
+                    match properties.and_then(|properties| properties.get(key)) {
+                        Some(property) => check(spec, property, item, &at, None, errors),
+                        None if extra.is_object() => check(spec, extra, item, &at, None, errors),
+                        None if extra == &Value::Bool(true) => {}
+                        None if properties.is_some()
+                            && !open.is_some_and(|open| open.contains(key.as_str())) =>
+                        {
+                            errors.push(format!("{at}: not a property of its schema"));
+                        }
+                        None => {}
+                    }
+                }
+            }
+            Value::Array(items) => {
+                if let Some(schema) = schema.get("items") {
+                    for (index, item) in items.iter().enumerate() {
+                        check(spec, schema, item, &format!("{at}/{index}"), None, errors);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The formats the document gives its strings, checked: an id by the prefix of its schema's
+    /// own example.
+    pub fn check_format(schema: &Value, text: &str, at: &str, errors: &mut Vec<String>) {
+        let read = match schema["format"].as_str() {
+            Some("date") => chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").is_ok(),
+            Some("date-time") => chrono::DateTime::parse_from_rfc3339(text).is_ok(),
+            Some("decimal") => text.parse::<rust_decimal::Decimal>().is_ok(),
+            Some("MeteroidId") => {
+                let prefix = schema["examples"][0]
+                    .as_str()
+                    .and_then(|example| example.rsplit_once('_'))
+                    .map(|(prefix, _)| format!("{prefix}_"));
+                prefix.is_none_or(|prefix| {
+                    text.strip_prefix(&prefix).is_some_and(|rest| {
+                        !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric())
+                    })
+                })
+            }
+            _ => true,
+        };
+        if !read {
+            errors.push(format!(
+                "{at}: `{text}` is not a {}",
+                schema["format"].as_str().unwrap_or_default()
+            ));
+        }
+        if let Some(most) = schema["maxLength"].as_u64()
+            && text.chars().count() as u64 > most
+        {
+            errors.push(format!("{at}: longer than {most}"));
+        }
+        if let Some(least) = schema["minLength"].as_u64()
+            && (text.chars().count() as u64) < least
+        {
+            errors.push(format!("{at}: shorter than {least}"));
+        }
+    }
+
+    /// Every way an example of `spec` does not read as its schema; empty when all do.
+    pub fn example_errors(spec: &Value) -> Vec<String> {
+        let mut errors = Vec::new();
+        for (at, schema, example) in examples(spec) {
+            check(spec, schema, example, &at, None, &mut errors);
+        }
+        errors
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::example_check::{check, examples, operations, resolves};
+    use super::*;
+    use meteroid_rest_common::spec::EditionSpec;
+
+    fn published() -> Value {
+        crate::v2::spec_json(&crate::v2::spec(&EditionSpec::core()))
     }
 
     #[test]
@@ -1132,11 +1402,16 @@ mod tests {
     fn a_post_says_whether_it_takes_a_key() {
         let spec = published();
         let operations = operations(&spec);
+        // Served by the `phases` module, in the Enterprise document only.
+        const ENTERPRISE: &[&str] = &["apply_subscription_offer", "redeem_subscription_coupon"];
         for id in KEY_REQUIRED {
-            let (method, path, operation) = operations
+            let Some((method, path, operation)) = operations
                 .iter()
                 .find(|(_, _, operation)| operation["operationId"] == *id)
-                .unwrap_or_else(|| panic!("{id} is no operation"));
+            else {
+                assert!(ENTERPRISE.contains(id), "{id} is no operation");
+                continue;
+            };
             assert_eq!(*method, "post", "{id}: {path}");
             assert_eq!(
                 operation.get(IDEMPOTENCY_EXTENSION).and_then(Value::as_str),
@@ -1461,12 +1736,12 @@ mod tests {
             "TextValue",
             "JsonValue",
             "BooleanFeature",
-            "CouponDuration",
+            "Duration",
             "CouponStatus",
         ] {
             assert!(schemas.contains_key(name), "{name}");
         }
-        for gone in ["Window", "ResetUnit", "Box", "Usage"] {
+        for gone in ["Window", "ResetUnit", "Box", "Usage", "CouponDuration"] {
             assert!(!schemas.contains_key(gone), "{gone}");
         }
         assert_eq!(
@@ -1503,252 +1778,21 @@ mod tests {
         assert_eq!(names, sorted, "schemas stay sorted");
     }
 
-    /// Where each example of the document is, the schema it shows and itself: a request body's
-    /// and a response's, `example` or each of `examples`.
-    fn examples(spec: &Value) -> Vec<(String, &Value, &Value)> {
-        let mut found = Vec::new();
-        for (method, path, operation) in operations(spec) {
-            let id = operation["operationId"].as_str().unwrap_or(path);
-            let mut media = Vec::new();
-            if let Some(content) = operation
-                .get("requestBody")
-                .and_then(|body| body["content"].as_object())
-            {
-                media.extend(
-                    content
-                        .iter()
-                        .map(|(kind, media)| (format!("request {kind}"), media)),
-                );
-            }
-            for (status, response) in operation["responses"].as_object().expect("responses") {
-                if let Some(content) = response["content"].as_object() {
-                    media.extend(
-                        content
-                            .iter()
-                            .map(|(kind, media)| (format!("{status} {kind}"), media)),
-                    );
-                }
-            }
-            for (at, media) in media {
-                let schema = &media["schema"];
-                if let Some(example) = media.get("example") {
-                    found.push((format!("{method} {id} {at}"), schema, example));
-                }
-                for (name, example) in media["examples"].as_object().into_iter().flatten() {
-                    found.push((
-                        format!("{method} {id} {at} {name}"),
-                        schema,
-                        &example["value"],
-                    ));
-                }
-            }
-        }
-        found
-    }
-
-    /// The properties `schema` declares, its `allOf` parts' included, followed through
-    /// references.
-    fn declared<'a>(spec: &'a Value, schema: &'a Value, out: &mut BTreeSet<&'a str>) {
-        let schema = schema["$ref"]
-            .as_str()
-            .and_then(|reference| resolves(spec, reference))
-            .unwrap_or(schema);
-        out.extend(
-            schema["properties"]
-                .as_object()
-                .into_iter()
-                .flat_map(|properties| properties.keys().map(String::as_str)),
-        );
-        for part in schema["allOf"].as_array().into_iter().flatten() {
-            declared(spec, part, out);
-        }
-    }
-
-    fn is_type(value: &Value, kind: &str) -> bool {
-        match kind {
-            "null" => value.is_null(),
-            "boolean" => value.is_boolean(),
-            "integer" => value.is_i64() || value.is_u64(),
-            "number" => value.is_number(),
-            "string" => value.is_string(),
-            "array" => value.is_array(),
-            "object" => value.is_object(),
-            _ => true,
-        }
-    }
-
-    /// Checks `value` against `schema`, structurally: references, `allOf`, `oneOf` (by its
-    /// discriminator when it has one, else exactly one member) and `anyOf`, types, enums,
-    /// required properties, items, bounds and the formats the document uses (dates, decimals,
-    /// ids by their prefix). An example names no property its schema does not declare, unless
-    /// `additionalProperties` holds a schema: stricter than JSON Schema, so a misspelled
-    /// optional field is caught. `open` is set for an `allOf` part, its siblings' properties.
-    fn check(
-        spec: &Value,
-        schema: &Value,
-        value: &Value,
-        at: &str,
-        open: Option<&BTreeSet<&str>>,
-        errors: &mut Vec<String>,
-    ) {
-        if let Some(reference) = schema["$ref"].as_str() {
-            match resolves(spec, reference) {
-                Some(target) => check(spec, target, value, at, open, errors),
-                None => errors.push(format!("{at}: {reference} does not resolve")),
-            }
-            return;
-        }
-        if let Some(parts) = schema["allOf"].as_array() {
-            let mut all = BTreeSet::new();
-            declared(spec, schema, &mut all);
-            if let Some(open) = open {
-                all.extend(open.iter().copied());
-            }
-            for part in parts {
-                check(spec, part, value, at, Some(&all), errors);
-            }
-        }
-        if let Some(members) = schema["oneOf"].as_array() {
-            let tag = schema["discriminator"]["propertyName"]
-                .as_str()
-                .and_then(|property| value.get(property))
-                .and_then(Value::as_str);
-            match (tag, schema["discriminator"]["mapping"].as_object()) {
-                (Some(tag), Some(mapping)) => match mapping.get(tag) {
-                    Some(target) => check(spec, &json!({"$ref": target}), value, at, open, errors),
-                    None => errors.push(format!("{at}: no variant is tagged `{tag}`")),
-                },
-                _ => {
-                    let matching: Vec<Vec<String>> = members
-                        .iter()
-                        .map(|member| {
-                            let mut refused = Vec::new();
-                            check(spec, member, value, at, open, &mut refused);
-                            refused
-                        })
-                        .collect();
-                    let matched = matching.iter().filter(|refused| refused.is_empty()).count();
-                    if matched != 1 {
-                        errors.push(format!(
-                            "{at}: {matched} members of oneOf match {value}: {matching:?}"
-                        ));
-                    }
-                }
-            }
-        }
-        if let Some(members) = schema["anyOf"].as_array() {
-            let mut refusals = Vec::new();
-            let matched = members.iter().any(|member| {
-                let mut refused = Vec::new();
-                check(spec, member, value, at, open, &mut refused);
-                refusals.extend(refused.iter().cloned());
-                refused.is_empty()
-            });
-            if !matched {
-                errors.push(format!("{at}: no member of anyOf matches: {refusals:?}"));
-            }
-        }
-        let types: Vec<&str> = match &schema["type"] {
-            Value::String(kind) => vec![kind.as_str()],
-            Value::Array(kinds) => kinds.iter().filter_map(Value::as_str).collect(),
-            _ => Vec::new(),
-        };
-        if !types.is_empty() && !types.iter().any(|kind| is_type(value, kind)) {
-            errors.push(format!("{at}: {value} is not {types:?}"));
-            return;
-        }
-        // An example names a value an open enum lists, as a closed one's.
-        if let Some(allowed) = schema["enum"]
-            .as_array()
-            .or_else(|| schema[EXTENSIBLE_ENUM].as_array())
-            && !allowed.contains(value)
-        {
-            errors.push(format!("{at}: {value} is not one of {allowed:?}"));
-        }
-        if let (Some(bound), Some(number)) = (schema["minimum"].as_f64(), value.as_f64())
-            && number < bound
-        {
-            errors.push(format!("{at}: {number} is below {bound}"));
-        }
-        if let (Some(bound), Some(number)) = (schema["maximum"].as_f64(), value.as_f64())
-            && number > bound
-        {
-            errors.push(format!("{at}: {number} is above {bound}"));
-        }
-        if let Some(text) = value.as_str() {
-            check_format(schema, text, at, errors);
-        }
-        match value {
-            Value::Object(object) => {
-                for required in schema["required"].as_array().into_iter().flatten() {
-                    let required = required.as_str().unwrap_or_default();
-                    if !object.contains_key(required) {
-                        errors.push(format!("{at}: `{required}` is required"));
-                    }
-                }
-                let properties = schema["properties"].as_object();
-                let extra = &schema["additionalProperties"];
-                for (key, item) in object {
-                    let at = format!("{at}/{key}");
-                    match properties.and_then(|properties| properties.get(key)) {
-                        Some(property) => check(spec, property, item, &at, None, errors),
-                        None if extra.is_object() => check(spec, extra, item, &at, None, errors),
-                        None if extra == &Value::Bool(true) => {}
-                        None if properties.is_some()
-                            && !open.is_some_and(|open| open.contains(key.as_str())) =>
-                        {
-                            errors.push(format!("{at}: not a property of its schema"));
-                        }
-                        None => {}
-                    }
-                }
-            }
-            Value::Array(items) => {
-                if let Some(schema) = schema.get("items") {
-                    for (index, item) in items.iter().enumerate() {
-                        check(spec, schema, item, &format!("{at}/{index}"), None, errors);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-
-    /// The formats the document gives its strings, checked: an id by the prefix of its schema's
-    /// own example.
-    fn check_format(schema: &Value, text: &str, at: &str, errors: &mut Vec<String>) {
-        let read = match schema["format"].as_str() {
-            Some("date") => chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").is_ok(),
-            Some("date-time") => chrono::DateTime::parse_from_rfc3339(text).is_ok(),
-            Some("decimal") => text.parse::<rust_decimal::Decimal>().is_ok(),
-            Some("MeteroidId") => {
-                let prefix = schema["examples"][0]
-                    .as_str()
-                    .and_then(|example| example.rsplit_once('_'))
-                    .map(|(prefix, _)| format!("{prefix}_"));
-                prefix.is_none_or(|prefix| {
-                    text.strip_prefix(&prefix).is_some_and(|rest| {
-                        !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric())
-                    })
-                })
-            }
-            _ => true,
-        };
-        if !read {
-            errors.push(format!(
-                "{at}: `{text}` is not a {}",
-                schema["format"].as_str().unwrap_or_default()
-            ));
-        }
-        if let Some(most) = schema["maxLength"].as_u64()
-            && text.chars().count() as u64 > most
-        {
-            errors.push(format!("{at}: longer than {most}"));
-        }
-        if let Some(least) = schema["minLength"].as_u64()
-            && (text.chars().count() as u64) < least
-        {
-            errors.push(format!("{at}: shorter than {least}"));
+    /// A `403` names the feature refused, never the gate (ADR-0013 §3); the offers' texts end
+    /// alike.
+    #[test]
+    fn no_problem_text_names_an_internal_gate() {
+        let published = serde_json::to_string(&published()).expect("a document");
+        let gate = meteroid_app::features::gates::SUBSCRIPTION_PHASES.as_str();
+        assert!(!published.contains(gate), "the document names `{gate}`");
+        for text in [
+            crate::v2::offers::OFFERS_NOT_IN_PLAN,
+            crate::v2::offers::OFFER_COUPONS_NOT_IN_PLAN,
+            crate::v2::offers::RUNNING_OFFERS_NOT_IN_PLAN,
+            crate::v2::offers::PAID_TRIAL_SWITCH_NOT_IN_PLAN,
+        ] {
+            assert!(!text.contains(gate), "{text}");
+            assert!(text.ends_with("not included in your plan"), "{text}");
         }
     }
 
@@ -1802,12 +1846,8 @@ mod tests {
     #[test]
     fn every_example_reads_as_its_schema() {
         let spec = published();
-        let examples = examples(&spec);
-        assert!(!examples.is_empty());
-        let mut errors = Vec::new();
-        for (at, schema, example) in examples {
-            check(&spec, schema, example, &at, None, &mut errors);
-        }
+        assert!(!examples(&spec).is_empty());
+        let errors = super::example_check::example_errors(&spec);
         assert!(errors.is_empty(), "{errors:#?}");
     }
 

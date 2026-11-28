@@ -6,7 +6,7 @@ use crate::v2::entitlements::model::{Entitlement, EntitlementInput};
 use crate::v2::plans::Minimum;
 pub use crate::v2::refs::{AddOnRef, CouponRef, CreditNoteRef, CustomerRef, InvoiceRef, PlanRef};
 use chrono::NaiveDate;
-use common_domain::ids::{ScheduledEventId, SubscriptionId};
+use common_domain::ids::{AppliedCouponId, ScheduledEventId, SubscriptionId};
 use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::domain::SubscriptionStatusEnum;
 use meteroid_store::domain::enums::SubscriptionActivationCondition;
@@ -132,42 +132,36 @@ pub struct CurrentPeriod {
 }
 
 /// The subscription's trial, the free period before it is billed, as recorded at its start;
-/// absent when it has none. Lists carry its `days`; the rest is read on a single subscription.
+/// absent when it has none. Lists carry its `status`, `days` and dates; the rest is read on a
+/// single subscription.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
-pub struct TrialState {
+pub struct SubscriptionTrial {
+    /// Where it stands.
+    pub status: crate::v2::trials::TrialStatus,
     /// Its length in days, from its start.
     pub days: u32,
     /// Its first day.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub starts_on: Option<NaiveDate>,
+    pub start_date: NaiveDate,
     /// Exclusive: the day after its last.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub ends_on: Option<NaiveDate>,
+    pub end_date: NaiveDate,
     /// The day billing starts when the subscription converts: its end.
+    pub billing_start_date: NaiveDate,
+    /// When it ended; absent while it runs.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub billing_starts_on: Option<NaiveDate>,
-    /// The plan whose features it gives over the subscription's own; none: its own.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub features_of: Option<PlanRef>,
-    /// The trial offer it came from.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub offer: Option<TrialOfferSummary>,
-    /// Where it stands.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub status: Option<crate::v2::trials::TrialStatus>,
-    /// How it ended; absent while it runs.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub outcome: Option<crate::v2::trials::TrialOutcome>,
-    /// The day it ended.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub ended_on: Option<NaiveDate>,
+    pub ended_at: Option<ApiDateTime>,
     /// What its end does.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub at_end: Option<crate::v2::trials::TrialAtEnd>,
     /// What a converting end does if the subscription is charged automatically and has no
     /// payment method then.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub without_card: Option<crate::v2::trials::TrialWithoutCard>,
+    pub missing_payment_method: Option<crate::v2::trials::TrialMissingPaymentMethod>,
+    /// The plan whose entitlements it gives over the subscription's own; none: its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entitlements_from: Option<PlanRef>,
+    /// The offer it came from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offer: Option<crate::v2::offers::OfferRef>,
     /// Whether the subscription has a payment method it is charged or invoiced with.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub has_payment_method: Option<bool>,
@@ -176,64 +170,44 @@ pub struct TrialState {
     pub first_charge_estimate: Option<crate::v2::trials::FirstChargeEstimate>,
 }
 
-/// A trial offer, as a subscription or a plan names it.
-#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
-pub struct TrialOfferSummary {
-    /// The offer's id.
-    #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
-    #[schema(value_type = String)]
-    pub id: common_domain::ids::TrialOfferId,
-    /// Its code, when it has one.
-    pub code: Option<String>,
-    /// Its name.
-    pub name: String,
-}
-
-/// A trial offer, by its id or its code: its days, and what follows it. Refused when the
-/// customer already had it.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct OfferTrial {
-    /// The offer, by id or code.
-    pub offer: String,
-}
-
-/// A trial of its own terms: `days` or an end date `until` (exclusive), one of them. It bills
-/// nothing and converts at its end.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
+/// A trial of its own terms: `days` or an `end_date` (exclusive), one of them. It bills nothing;
+/// what it does at its end and without a payment method is the chosen offer's unless given.
+#[derive(Deserialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct CustomTrial {
     /// 1 to 3,650.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
+    #[schema(minimum = 1, maximum = 3650)]
     pub days: Option<u32>,
     /// After the billing start, 3,650 days at most.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub until: Option<NaiveDate>,
-    /// The plan whose features it gives, by code or id; the plan's trial's when left out.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub features_of: Option<String>,
+    #[serde(default)]
+    pub end_date: Option<NaiveDate>,
+    /// The plan whose entitlements it gives, by code or id; the chosen offer's trial's when left
+    /// out.
+    #[serde(default)]
+    pub entitlements_from: Option<String>,
+    /// What its end does; the chosen offer's trial's when left out, else `convert`. A switch to
+    /// a paid plan is Enterprise.
+    #[serde(default)]
+    pub at_end: Option<crate::v2::trials::TrialAtEndInput>,
+    /// What a converting end does without a payment method; the chosen offer's trial's when left
+    /// out, else `await_payment`. A switch to a paid plan is Enterprise.
+    #[serde(default)]
+    pub missing_payment_method: Option<crate::v2::trials::TrialMissingPaymentMethodInput>,
 }
 
-/// No trial.
+/// No trial, whatever the chosen offer gives.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Default)]
 #[serde(deny_unknown_fields)]
 pub struct NoTrial {}
 
-/// The plan's trial, asked: refused when the customer already had it. Left out, the plan's
-/// trial is given unless the customer already had it.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Default)]
-#[serde(deny_unknown_fields)]
-pub struct TrialOfThePlan {}
-
-/// The trial a new subscription starts with: the plan's, none, an offer, or one of its own
-/// terms. A trial is free.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
+/// The trial a new subscription starts with in place of the chosen offer's: none, or one of its
+/// own terms. The offer's grants are given either way. A trial is free.
+#[derive(Deserialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[schema(as = SubscriptionTrialInput)]
 pub enum TrialInput {
-    Plan(TrialOfThePlan),
     None(NoTrial),
-    Offer(OfferTrial),
     Custom(CustomTrial),
 }
 
@@ -243,9 +217,10 @@ pub enum TrialInput {
 pub struct ExtendTrial {
     /// The new end, exclusive.
     #[serde(default)]
-    pub until: Option<NaiveDate>,
+    pub end_date: Option<NaiveDate>,
     /// Days added to the current end, at least one.
     #[serde(default)]
+    #[schema(minimum = 1, maximum = 3650)]
     pub days: Option<u32>,
 }
 
@@ -254,8 +229,8 @@ pub struct ExtendTrial {
 pub struct TrialEndPreview {
     /// The day it would end: today.
     pub effective_date: NaiveDate,
-    /// How it would end: its end action applied today (a manual one converts).
-    pub outcome: crate::v2::trials::TrialOutcome,
+    /// Where it would stand: its end action applied today (one awaiting a decision converts).
+    pub status: crate::v2::trials::TrialStatus,
     /// What it would issue today: the opening invoice of a conversion, or what a switch of plan
     /// issues.
     pub documents: Vec<Document>,
@@ -327,13 +302,49 @@ pub struct SubscribedAddOn {
     pub quantity: i32,
 }
 
-/// A coupon redeemed on the subscription.
+/// Where a code's redemption stands: `active` it discounts, or the grants of its offer run or
+/// are to come; `ended` its discount is over or was ended, or every grant of its offer ended;
+/// `withdrawn` its subscription never started.
+#[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AppliedCouponStatus {
+    Active,
+    Ended,
+    Withdrawn,
+}
+
+/// A code redeemed on the subscription. A code with its own discount carries the discount as it
+/// was redeemed (`id`, `duration`, its dates and `applied_count`); a code giving a catalog offer
+/// names the offer, its grants carrying what it gives (`grants`).
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 pub struct AppliedCoupon {
-    /// The coupon redeemed.
+    /// The coupon whose code was redeemed.
     pub coupon: CouponRef,
-    /// Still discounting.
-    pub active: bool,
+    /// The catalog offer the code gives; absent for a code with its own discount.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offer: Option<crate::v2::offers::OfferRef>,
+    /// Where the redemption stands.
+    pub status: AppliedCouponStatus,
+    /// When the code was redeemed.
+    pub redeemed_at: ApiDateTime,
+    /// The redemption of a code with its own discount, as a grant's `applied_coupon` names
+    /// one; absent for a code giving a catalog offer.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "common_domain::ids::string_serde_opt::serialize"
+    )]
+    #[schema(value_type = Option<AppliedCouponId>)]
+    pub id: Option<AppliedCouponId>,
+    /// How long it discounts, as redeemed (an edit of the coupon reaches later redemptions
+    /// only); absent for credit and for a code giving an offer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration: Option<crate::v2::vocab::TermDuration>,
+    /// The first day of the first period it discounts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_date: Option<NaiveDate>,
+    /// Exclusive: the day it stops discounting, for one lasting months.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end_date: Option<NaiveDate>,
     /// Invoices it discounted; absent before the first.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub applied_count: Option<i32>,
@@ -467,7 +478,7 @@ pub struct Subscription {
     pub current_period: CurrentPeriod,
     /// Its trial; absent when it has none.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub trial: Option<TrialState>,
+    pub trial: Option<SubscriptionTrial>,
     /// The managed quantities it holds (seats), by code.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quantities: Option<BTreeMap<String, QuantityState>>,
@@ -481,7 +492,7 @@ pub struct Subscription {
     /// The add-ons it holds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub add_ons: Option<Vec<SubscribedAddOn>>,
-    /// The coupons redeemed on it.
+    /// The codes redeemed on it, oldest first: a code's own discount, or the offer it gives.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub coupons: Option<Vec<AppliedCoupon>>,
     /// What the offers applied to it give: each grant with its window, where it came from and
@@ -679,11 +690,13 @@ pub struct CreateSubscription {
     /// The day it stops renewing and completes; it renews until cancelled when left out.
     #[serde(default)]
     pub end_date: Option<NaiveDate>,
-    /// What it is given beside its plan: the plan's start offer when left out, unless the
-    /// customer already had it.
+    /// What it is given beside its plan: its trial and grants. Left out, the plan's start offer,
+    /// nothing when the customer already had it; `plan` or a catalog offer (Enterprise) the
+    /// customer already had is refused (`already_redeemed` at `/offer`).
     #[serde(default)]
     pub offer: Option<crate::v2::offers::OfferInput>,
-    /// The plan's trial when left out, unless the customer already had it.
+    /// A trial in place of the chosen offer's: none, or one of its own terms. Left out (or
+    /// `null`), the chosen offer's.
     #[serde(default)]
     pub trial: Option<TrialInput>,
     /// The day of the month periods start on, 1 to 31; the start date's when left out.
@@ -705,7 +718,8 @@ pub struct CreateSubscription {
     /// Add-ons bought with it, 100 at most.
     #[serde(default)]
     pub add_ons: Vec<AddOnPurchase>,
-    /// Coupon codes, 20 at most.
+    /// Coupons, by id (`cou_…`) or code, 20 at most, each checked as a creation redeems it
+    /// (a refusal at `/coupons/<i>`).
     #[serde(default)]
     pub coupons: Vec<String>,
     /// How it is invoiced.

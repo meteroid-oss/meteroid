@@ -6,6 +6,7 @@ import "api/coupons/v1/models.proto";
 import "api/customers/v1/models.proto";
 import "api/entitlements/v1/models.proto";
 import "api/invoicingentities/v1/models.proto";
+import "api/offers/v1/offers.proto";
 import "api/subscriptions/v1/models.proto";
 import "api/plans/v1/models.proto";
 
@@ -267,6 +268,8 @@ message DetailedQuote {
   reserved 18;
   // The contract term it signs; absent without one.
   optional QuoteContractTerm contract_term = 19;
+  // Unset: the quote states none (saved before quotes stated one).
+  optional QuoteOfferView offer = 20;
 }
 
 // A quote's contract term as its document states it (ADR-0022 §2).
@@ -276,6 +279,43 @@ message QuoteContractTerm {
   uint32 renewal_months = 3;
   uint32 notice_days = 4;
   optional string uplift_percent = 5;
+}
+
+// The offer a quote states (R-187).
+message QuoteOffer {
+  oneof asked {
+    // Its plan's start offer.
+    bool plan = 1;
+    // A catalog offer (Enterprise).
+    string offer_id = 2;
+  }
+}
+
+// The offer a quote gives: frozen when it is published, else as it is now.
+message QuoteOfferView {
+  QuoteOffer asked = 1;
+  // Unset: it gives none, its plan having no start offer.
+  optional string offer_id = 2;
+  optional string offer_name = 3;
+  repeated meteroid.api.offers.v1.Grant grants = 4;
+  optional string frozen_at = 5;
+  // As its document reads it: the grants it gives in the quote's currency.
+  optional QuoteCouponOffer document = 6;
+}
+
+// The offer a quote, or a coupon of it, gives, as its document reads it.
+message QuoteCouponOffer {
+  string offer_id = 1;
+  string offer_name = 2;
+  repeated QuoteOfferGrant grants = 3;
+}
+
+message QuoteOfferGrant {
+  string grant_id = 1;
+  meteroid.api.offers.v1.Grant.Kind kind = 2;
+  meteroid.api.offers.v1.GrantWindow window = 3;
+  // What it gives, in English: "20% off", "€25 credit".
+  string label = 4;
 }
 
 // A phase of a quote's price schedule: from its start, these prices, seats and minimum.
@@ -384,6 +424,8 @@ message QuoteCoupon {
   string id = 1;
   string quote_id = 2;
   string coupon_id = 3;
+  // A coupon giving an offer: its grants, frozen when the quote is published.
+  optional QuoteCouponOffer offer = 4;
 }
 
 // A coupon's terms as the quote document shows them; applied to the subscription on conversion.
@@ -396,6 +438,8 @@ message QuoteCouponTerms {
   optional uint32 recurring_value = 4;
   // Months the discount applies to from the subscription's start: periods starting within them.
   optional uint32 duration_months = 5;
+  // A code giving an offer (it has no `discount`): that offer and its grants.
+  optional QuoteCouponOffer offer = 6;
 }
 
 message QuoteSignature {
@@ -493,6 +537,8 @@ message CreateQuote {
   optional string trial_plan_id = 46;
   // With `trial_duration`: what the trial does at its end.
   QuoteTrialEndAction trial_end_action = 47;
+  // Unset: none.
+  optional QuoteOffer offer = 48;
 }
 
 // Unsaved editor state. `payload` is the web editor's JSON, opaque to the server.

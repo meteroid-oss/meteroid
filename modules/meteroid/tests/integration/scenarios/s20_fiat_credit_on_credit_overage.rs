@@ -75,12 +75,13 @@ async fn studio_with_five_dollars(
                 code: "FIVE".to_owned(),
                 description: "Five dollars".to_owned(),
                 tenant_id: h.tenant,
-                discount: CouponDiscount::Credit {
+                terms: CouponDiscount::Credit {
                     currency: "USD".to_owned(),
                     amount: dec!(5),
                     expires_in_days: Some(5),
                     scope: CouponCreditScope::Customer,
-                },
+                }
+                .into(),
                 expires_at: None,
                 redemption_limit: None,
                 recurring_value: None,
@@ -246,12 +247,13 @@ async fn studio_with_batch_api(h: &Halyard) -> (CustomerId, SubscriptionId) {
                 code: "FIVE".to_owned(),
                 description: "Five dollars".to_owned(),
                 tenant_id: h.tenant,
-                discount: CouponDiscount::Credit {
+                terms: CouponDiscount::Credit {
                     currency: "USD".to_owned(),
                     amount: dec!(5),
                     expires_in_days: Some(5),
                     scope: CouponCreditScope::Customer,
-                },
+                }
+                .into(),
                 expires_at: None,
                 redemption_limit: None,
                 recurring_value: None,

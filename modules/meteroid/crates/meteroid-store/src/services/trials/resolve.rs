@@ -1,9 +1,7 @@
 //! The one resolution of a creation's trial (R-153): every entry point and every preview asks
 //! through `resolve_trial_tx`.
 use chrono::NaiveDate;
-use common_domain::ids::{
-    AliasOr, CustomerId, PlanId, PlanVersionId, ProductFamilyId, TenantId, TrialOfferId,
-};
+use common_domain::ids::{CustomerId, OfferId, PlanId, PlanVersionId, ProductFamilyId, TenantId};
 use diesel_models::PgConn;
 use diesel_models::plans::PlanRow;
 
@@ -14,12 +12,13 @@ use crate::domain::trials::{
     TrialRequest, TrialWithoutCard,
 };
 
-/// The plan a creation is on, as its trial reads it.
+/// The plan a creation is on, as its trial reads it; `trial_offer_id` is the offer whose trial
+/// is asked (the plan's, or the chosen one as `offers::resolve_tx` passes it).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PlanRef {
     pub plan_id: PlanId,
     pub product_family_id: ProductFamilyId,
-    pub trial_offer_id: Option<TrialOfferId>,
+    pub trial_offer_id: Option<OfferId>,
 }
 
 impl PlanRef {
@@ -66,7 +65,7 @@ async fn resolve_tx(
     request: &TrialRequest,
 ) -> StoreResult<Option<ResolvedTrial>> {
     let plan_trial = match plan.trial_offer_id {
-        Some(id) => Some(catalog::find_tx(conn, tenant_id, &AliasOr::Id(id)).await?)
+        Some(id) => Some(catalog::find_tx(conn, tenant_id, id).await?)
             .filter(|offer| offer.archived_at.is_none()),
         None => None,
     };
@@ -86,24 +85,12 @@ async fn resolve_tx(
             }
             Ok(Some(of_offer(&offer, plan.plan_id)))
         }
-        TrialRequest::Offer(id) => {
-            let offer = catalog::find_tx(conn, tenant_id, &AliasOr::Id(*id))
-                .await
-                .ok()
-                .filter(|offer| offer.archived_at.is_none())
-                .ok_or_else(|| invalid(format!("no trial offer {id} to give")))?;
-            if let Some(customer) = customer
-                && eligibility::given_tx(conn, tenant_id, customer, &offer, plan).await?
-            {
-                return Err(already_had(&offer));
-            }
-            Ok(Some(of_offer(&offer, plan.plan_id)))
-        }
         TrialRequest::Custom {
             length,
             free,
             trial_plan,
-            manual,
+            at_end,
+            without_card,
         } => {
             let days = match length {
                 TrialLength::Days(0) => return Ok(None),
@@ -130,19 +117,24 @@ async fn resolve_tx(
                 db(PlanRow::find_by_id(conn, id, tenant_id).await)
                     .map_err(|_| invalid(format!("no plan {id} for the trial to give")))?;
             }
+            for version in request.switches_to() {
+                catalog::published_tx(conn, tenant_id, version).await?;
+            }
             Ok(Some(ResolvedTrial {
                 days,
                 free: free.unwrap_or_else(|| plan_trial.as_ref().is_none_or(|offer| offer.free)),
                 trial_plan_id,
                 offer: None,
-                end_action: if *manual {
-                    TrialEndAction::Manual
-                } else {
-                    TrialEndAction::Convert
-                },
-                without_card: plan_trial
-                    .as_ref()
-                    .map_or(TrialWithoutCard::AwaitPayment, |offer| offer.without_card),
+                end_action: at_end.unwrap_or_else(|| {
+                    plan_trial
+                        .as_ref()
+                        .map_or(TrialEndAction::Convert, |offer| offer.end_action)
+                }),
+                without_card: without_card.unwrap_or_else(|| {
+                    plan_trial
+                        .as_ref()
+                        .map_or(TrialWithoutCard::AwaitPayment, |offer| offer.without_card)
+                }),
                 eligibility: TrialEligibility::None,
             }))
         }
@@ -193,7 +185,7 @@ pub(crate) async fn signup_needs_card_tx(
     else {
         return Ok(false);
     };
-    Ok(catalog::find_tx(conn, tenant_id, &AliasOr::Id(offer))
+    Ok(catalog::find_tx(conn, tenant_id, offer)
         .await?
         .card_required)
 }

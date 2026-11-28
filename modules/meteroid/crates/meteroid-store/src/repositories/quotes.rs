@@ -258,79 +258,104 @@ pub trait QuotesInterface {
 impl QuotesInterface for Store {
     async fn insert_quote(&self, quote: QuoteNew) -> StoreResult<Quote> {
         crate::domain::trials::refuse_billed(quote.trial_free)?;
-        let mut conn = self.get_conn().await?;
+        self.transaction(|conn| {
+            async move {
+                ensure_quotable_customers(
+                    conn,
+                    quote.tenant_id,
+                    &[quote.customer_id],
+                    "Cannot create quote for archived customer",
+                )
+                .await?;
 
-        ensure_quotable_customers(
-            &mut conn,
-            quote.tenant_id,
-            &[quote.customer_id],
-            "Cannot create quote for archived customer",
-        )
-        .await?;
+                if let Some(resource_id) = quote.resource_id {
+                    crate::repositories::subscriptions::usage_attribution::ensure_resource_for(
+                        conn,
+                        quote.tenant_id,
+                        quote.customer_id,
+                        resource_id,
+                    )
+                    .await?;
+                }
+                let (tenant_id, quote_id, ask) = (quote.tenant_id, quote.id, quote.offer);
+                crate::services::quotes::refuse_unaskable_offer_tx(conn, tenant_id, ask).await?;
+                let mut quote = quote;
+                if quote.custom_properties.is_null() {
+                    quote.custom_properties = serde_json::json!({});
+                }
+                let row_new: QuoteRowNew = quote.try_into()?;
 
-        if let Some(resource_id) = quote.resource_id {
-            crate::repositories::subscriptions::usage_attribution::ensure_resource_for(
-                &mut conn,
-                quote.tenant_id,
-                quote.customer_id,
-                resource_id,
-            )
-            .await?;
-        }
-        let mut quote = quote;
-        if quote.custom_properties.is_null() {
-            quote.custom_properties = serde_json::json!({});
-        }
-        let row_new: QuoteRowNew = quote.try_into()?;
+                let row = row_new
+                    .insert(conn)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                crate::services::quotes::write_quote_offer_tx(conn, tenant_id, quote_id, ask)
+                    .await?;
 
-        let row = row_new
-            .insert(&mut conn)
-            .await
-            .map_err(Into::<Report<StoreError>>::into)?;
-
-        row.try_into()
+                row.try_into()
+            }
+            .scope_boxed()
+        })
+        .await
     }
 
     async fn insert_quote_batch(&self, quotes: Vec<QuoteNew>) -> StoreResult<Vec<Quote>> {
         for quote in &quotes {
             crate::domain::trials::refuse_billed(quote.trial_free)?;
         }
-        let mut conn = self.get_conn().await?;
+        self.transaction(|conn| {
+            async move {
+                use itertools::Itertools;
 
-        use itertools::Itertools;
+                let customer_ids: Vec<CustomerId> =
+                    quotes.iter().map(|q| q.customer_id).unique().collect();
 
-        let customer_ids: Vec<CustomerId> = quotes.iter().map(|q| q.customer_id).unique().collect();
+                if !customer_ids.is_empty() {
+                    let tenant_id = quotes.first().ok_or(StoreError::InsertError)?.tenant_id;
 
-        if !customer_ids.is_empty() {
-            let tenant_id = quotes.first().ok_or(StoreError::InsertError)?.tenant_id;
-
-            ensure_quotable_customers(
-                &mut conn,
-                tenant_id,
-                &customer_ids,
-                "Cannot create quote for archived customer",
-            )
-            .await?;
-        }
-
-        let rows_new: Vec<QuoteRowNew> = quotes
-            .into_iter()
-            .map(|mut q| {
-                if q.custom_properties.is_null() {
-                    q.custom_properties = serde_json::json!({});
+                    ensure_quotable_customers(
+                        conn,
+                        tenant_id,
+                        &customer_ids,
+                        "Cannot create quote for archived customer",
+                    )
+                    .await?;
                 }
-                q
-            })
-            .map(std::convert::TryInto::try_into)
-            .collect::<Result<Vec<_>, _>>()?;
+                let asks: Vec<_> = quotes
+                    .iter()
+                    .map(|q| (q.tenant_id, q.id, q.offer))
+                    .collect();
+                for (tenant_id, _, ask) in &asks {
+                    crate::services::quotes::refuse_unaskable_offer_tx(conn, *tenant_id, *ask)
+                        .await?;
+                }
 
-        let rows = QuoteRowNew::insert_batch(&rows_new, &mut conn)
-            .await
-            .map_err(Into::<Report<StoreError>>::into)?;
+                let rows_new: Vec<QuoteRowNew> = quotes
+                    .into_iter()
+                    .map(|mut q| {
+                        if q.custom_properties.is_null() {
+                            q.custom_properties = serde_json::json!({});
+                        }
+                        q
+                    })
+                    .map(std::convert::TryInto::try_into)
+                    .collect::<Result<Vec<_>, _>>()?;
 
-        rows.into_iter()
-            .map(std::convert::TryInto::try_into)
-            .collect::<Result<Vec<_>, _>>()
+                let rows = QuoteRowNew::insert_batch(&rows_new, conn)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                for (tenant_id, quote_id, ask) in asks {
+                    crate::services::quotes::write_quote_offer_tx(conn, tenant_id, quote_id, ask)
+                        .await?;
+                }
+
+                rows.into_iter()
+                    .map(std::convert::TryInto::try_into)
+                    .collect::<Result<Vec<_>, _>>()
+            }
+            .scope_boxed()
+        })
+        .await
     }
 
     async fn get_quote_by_id(&self, tenant_id: TenantId, quote_id: QuoteId) -> StoreResult<Quote> {
@@ -551,6 +576,7 @@ impl QuotesInterface for Store {
             async move {
                 let now = common_clock::now().naive_utc();
                 schedule_converts_tx(conn, tenant_id, quote_id).await?;
+                freeze_on_publish_tx(conn, tenant_id, quote_id, now).await?;
 
                 let update = QuoteRowUpdate {
                     status: Some(diesel_models::enums::QuoteStatusEnum::Pending),
@@ -713,6 +739,8 @@ impl QuotesInterface for Store {
 
                 let tenant_id = quote.tenant_id;
                 let entitlement_specs = quote.entitlements.clone();
+                let offer = quote.offer;
+                crate::services::quotes::refuse_unaskable_offer_tx(conn, tenant_id, offer).await?;
 
                 // Validate user-supplied custom properties against the tenant's quote definitions.
                 // A null bag (not managed by the caller) becomes an empty object.
@@ -748,6 +776,8 @@ impl QuotesInterface for Store {
                     &pending_addon_materializations,
                 )
                 .await?;
+                crate::services::quotes::write_quote_offer_tx(conn, tenant_id, quote_id, offer)
+                    .await?;
 
                 // Insert entitlements if any
                 if !entitlement_specs.is_empty() {
@@ -850,6 +880,8 @@ impl QuotesInterface for Store {
                 )
                 .await?;
                 let warnings = quote_sale_warnings(conn, &quote, &components, &add_ons).await?;
+                let offer = quote.offer;
+                crate::services::quotes::refuse_unaskable_offer_tx(conn, tenant_id, offer).await?;
 
                 let mut quote = quote;
                 quote.custom_properties = self
@@ -910,6 +942,18 @@ impl QuotesInterface for Store {
                     &pending_addon_materializations,
                 )
                 .await?;
+                // A published quote's revision is published as it is saved: it freezes again.
+                crate::services::quotes::write_quote_offer_tx(conn, tenant_id, quote_id, offer)
+                    .await?;
+                if existing.status == diesel_models::enums::QuoteStatusEnum::Pending {
+                    crate::services::quotes::freeze_quote_offer_tx(
+                        conn,
+                        tenant_id,
+                        quote_id,
+                        common_clock::now(),
+                    )
+                    .await?;
+                }
 
                 match minimum {
                     Some((amount_subunit, scope)) => {
@@ -1085,6 +1129,7 @@ impl QuotesInterface for Store {
                         // Publish the quote (transition to Pending)
                         schedule_converts_tx(conn, tenant_id, quote_id).await?;
                         let now = common_clock::now().naive_utc();
+                        freeze_on_publish_tx(conn, tenant_id, quote_id, now).await?;
                         let update = QuoteRowUpdate {
                             status: Some(diesel_models::enums::QuoteStatusEnum::Pending),
                             updated_at: Some(now),
@@ -1742,6 +1787,20 @@ impl Store {
     }
 }
 
+/// Publishing freezes the quote's offer, and its document hash then names what is signed.
+async fn freeze_on_publish_tx(
+    conn: &mut crate::store::PgConn,
+    tenant_id: TenantId,
+    quote_id: QuoteId,
+    now: chrono::NaiveDateTime,
+) -> StoreResult<()> {
+    crate::services::quotes::freeze_quote_offer_tx(conn, tenant_id, quote_id, now.and_utc())
+        .await?;
+    crate::repositories::quote_signing::refresh_quote_document_tx(conn, tenant_id, quote_id)
+        .await
+        .map(|_| ())
+}
+
 /// A quote is sent only when its phases and term bill as signed once it converts (R-155,
 /// ADR-0022 §2).
 async fn schedule_converts_tx(
@@ -1899,11 +1958,16 @@ pub(crate) async fn detailed_quote_tx(
     .map_err(Into::<Report<StoreError>>::into)
     .map(std::convert::Into::into)?;
 
-    let coupons: Vec<crate::domain::quotes::QuoteCoupon> =
-        QuoteCouponRow::list_by_quote_id(conn, quote_id)
-            .await
-            .map_err(Into::<Report<StoreError>>::into)
-            .map(|l| l.into_iter().map(std::convert::Into::into).collect())?;
+    let coupon_rows = QuoteCouponRow::list_by_quote_id(conn, quote_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+    let coupons = crate::services::quotes::quote_coupons_tx(
+        conn,
+        tenant_id,
+        &quote_with_customer.quote.currency,
+        coupon_rows,
+    )
+    .await?;
 
     let coupon_ids: Vec<CouponId> = coupons.iter().map(|c| c.coupon_id).collect();
     let coupon_details: Vec<crate::domain::coupons::Coupon> = if coupon_ids.is_empty() {
@@ -1957,6 +2021,10 @@ pub(crate) async fn detailed_quote_tx(
         None => None,
     };
 
+    let offer =
+        crate::services::quotes::quote_offer_view_tx(conn, tenant_id, &quote_with_customer.quote)
+            .await?;
+
     Ok(DetailedQuote {
         quote: quote_with_customer.quote,
         customer: quote_with_customer.customer,
@@ -1975,5 +2043,6 @@ pub(crate) async fn detailed_quote_tx(
             .map_err(Into::<Report<StoreError>>::into)?
             .as_ref()
             .map(crate::domain::subscription_phases::QuoteTerm::from_row),
+        offer,
     })
 }

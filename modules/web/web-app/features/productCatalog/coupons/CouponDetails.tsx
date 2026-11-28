@@ -25,19 +25,21 @@ import { fromDraft, isOpen, toDraft } from '@/features/eligibility/eligibility'
 import {
   CouponDiscountField,
   CouponDurationField,
+  CouponGivesField,
+  CouponOfferField,
   MoreConditions,
 } from '@/features/productCatalog/coupons/CouponTermsFields'
 import { CouponStatusChip } from '@/features/productCatalog/coupons/CouponsTable'
 import {
   couponDate,
-  fixedDiscountOf,
+  couponDiscountOf,
   hasCouponTerms,
   otherAmountsOf,
   parseCouponDate,
 } from '@/features/productCatalog/coupons/couponTerms'
 import {
   couponAppliesTo,
-  couponDiscountLine,
+  couponGivesLine,
   couponStatus,
   couponWhoLine,
 } from '@/features/productCatalog/coupons/couponWords'
@@ -56,6 +58,7 @@ import {
 } from '@/rpc/api/coupons/v1/coupons-CouponsService_connectquery'
 import { CouponAction } from '@/rpc/api/coupons/v1/coupons_pb'
 import { CouponDiscount_CreditScope } from '@/rpc/api/coupons/v1/models_pb'
+import { listOffers } from '@/rpc/api/offers/v1/offers-OffersService_connectquery'
 import { listPlans } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 import { parseAndFormatDateOptional } from '@/utils/date'
 
@@ -79,10 +82,15 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
   )
 
   const invalidate = async () => {
-    await queryClient.invalidateQueries({ queryKey: createConnectQueryKey({
-      schema: listCoupons.parent,
-      cardinality: undefined
-    }) })
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: createConnectQueryKey({ schema: listCoupons.parent, cardinality: undefined }),
+      }),
+      // An offer lists the coupons giving it.
+      queryClient.invalidateQueries({
+        queryKey: createConnectQueryKey({ schema: listOffers, cardinality: undefined }),
+      }),
+    ])
   }
 
   const editCouponMut = useMutation(editCoupon, {
@@ -115,6 +123,7 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
     schema: schemas.coupons.editComponentSchema,
     defaultValues: {
       description: '',
+      gives: 'discount',
       discountType: 'percentage',
       percentage: undefined,
       planIds: [],
@@ -127,6 +136,28 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
   const termsControl = methods.control as unknown as Control<CouponTermsFormFields>
 
   const onSubmit = async (data: z.infer<typeof schemas.coupons.editComponentSchema>) => {
+    const common = {
+      couponId: coupon?.id,
+      description: data.description,
+      planIds: data.planIds ?? [],
+      // Left out keeps a date: an empty one clears it.
+      validFrom: data.validFrom ? couponDate(data.validFrom) : coupon?.validFrom ? '' : undefined,
+      expiresAt: data.expiresAt ? couponDate(data.expiresAt) : coupon?.expiresAt ? '' : undefined,
+      // An empty rule removes it: anyone holding the code redeems.
+      eligibility: fromDraft(eligibility),
+    }
+    if (data.gives === 'offer') {
+      // Unset keeps the offer: another one is sent only when chosen.
+      editCouponMut.mutateAsync({
+        ...common,
+        terms:
+          data.offerId !== coupon?.offer?.id
+            ? { case: 'offerId' as const, value: data.offerId }
+            : undefined,
+        addOnIds: [],
+      })
+      return
+    }
     // Existing redemptions keep the months they were made with: this reaches later ones.
     const months =
       data.discountType === 'credit' || data.duration === undefined
@@ -135,43 +166,14 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
           ? { durationMonths: data.durationMonths }
           : { clearDurationMonths: true }
     editCouponMut.mutateAsync({
+      ...common,
       ...months,
-      couponId: query.data?.coupon?.id,
-      description: data.description,
-      discount: {
-        discountType:
-          data.discountType === 'fixed'
-            ? {
-                case: 'fixed' as const,
-                value: fixedDiscountOf(data.amount ?? '', data.currency, data.otherAmounts),
-              }
-            : data.discountType === 'credit'
-              ? {
-                  case: 'credit' as const,
-                  value: {
-                    amount: data.creditAmount,
-                    currency: data.currency,
-                    expiresInDays: data.creditExpiresInDays,
-                    scope: data.creditSubscriptionOnly
-                      ? CouponDiscount_CreditScope.SUBSCRIPTION
-                      : CouponDiscount_CreditScope.CUSTOMER,
-                  },
-                }
-              : {
-                  case: 'percentage' as const,
-                  value: { percentage: data.percentage },
-                },
-      },
-      planIds: data.planIds ?? [],
+      terms: { case: 'discount' as const, value: couponDiscountOf(data) },
       addOnIds: data.addOnIds ?? [],
-      // Left out keeps a date: an empty one clears it.
-      validFrom: data.validFrom ? couponDate(data.validFrom) : coupon?.validFrom ? '' : undefined,
-      expiresAt: data.expiresAt ? couponDate(data.expiresAt) : coupon?.expiresAt ? '' : undefined,
-      // An empty rule removes it: anyone holding the code redeems.
-      eligibility: fromDraft(eligibility),
     })
   }
 
+  const gives = methods.watch('gives')
   const discountType = methods.watch('discountType')
   const duration = methods.watch('duration')
 
@@ -189,11 +191,23 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
       validFrom: parseCouponDate(coupon.validFrom),
       expiresAt: parseCouponDate(coupon.expiresAt),
     }
-    const kind = coupon.discount?.discountType
+    if (!coupon.discount) {
+      methods.reset({
+        validFrom: terms.validFrom,
+        expiresAt: terms.expiresAt,
+        description: coupon.description,
+        gives: 'offer',
+        offerId: coupon.offer?.id ?? '',
+        planIds: coupon.planIds ?? [],
+      })
+      return
+    }
+    const kind = coupon.discount.discountType
     if (kind?.case === 'credit') {
       methods.reset({
         ...terms,
         description: coupon.description,
+        gives: 'discount',
         discountType: 'credit',
         creditAmount: kind.value.amount,
         currency: kind.value.currency,
@@ -224,6 +238,7 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
           ? coupon.discount.discountType.value.currency
           : '',
       description: coupon.description,
+      gives: 'discount',
       discountType: kind?.case,
       percentage:
         coupon.discount?.discountType?.case === 'percentage'
@@ -353,8 +368,8 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
       />
 
       <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1.5 px-4 py-3 text-sm">
-        <dt className="text-muted-foreground">Discount</dt>
-        <dd>{couponDiscountLine(coupon)}</dd>
+        <dt className="text-muted-foreground">Gives</dt>
+        <dd>{couponGivesLine(coupon)}</dd>
         <dt className="text-muted-foreground">Who can redeem it</dt>
         <dd>{couponWhoLine(coupon, code => getCountryName(code))}</dd>
         <dt className="text-muted-foreground">Applies to</dt>
@@ -386,13 +401,23 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
             placeholder="YC deal: 30% off for the first 6 months"
           />
 
-          <CouponDiscountField
-            control={termsControl}
-            locked={isCreditCoupon ? ['percentage', 'fixed'] : ['credit']}
-          />
+          <CouponGivesField control={termsControl} fixed />
 
-          {discountType !== 'credit' && duration !== undefined && (
-            <CouponDurationField control={termsControl} note="Existing redemptions keep theirs." />
+          {gives === 'offer' ? (
+            <CouponOfferField control={termsControl} current={coupon.offer} />
+          ) : (
+            <>
+              <CouponDiscountField
+                control={termsControl}
+                locked={isCreditCoupon ? ['percentage', 'fixed'] : ['credit']}
+              />
+              {discountType !== 'credit' && duration !== undefined && (
+                <CouponDurationField
+                  control={termsControl}
+                  note="Existing redemptions keep theirs."
+                />
+              )}
+            </>
           )}
 
           <MultiSelectFormField
@@ -412,7 +437,7 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
           <MoreConditions
             key={coupon.id}
             control={termsControl}
-            kind={discountType}
+            kind={gives === 'offer' ? 'offer' : discountType}
             eligibility={eligibility}
             onEligibilityChange={setEligibility}
             defaultOpen={termsSet}

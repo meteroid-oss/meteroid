@@ -42,8 +42,10 @@ fn to_core(coupon: &AppliedCouponDetailed, currency: &str, plan: Option<PlanId>)
         until: coupon.lasts_until(),
         from: coupon.applied_coupon.discounts_from,
         value: match &coupon.coupon.discount_in(currency) {
-            CouponDiscount::Percentage(percentage) => core::CouponValue::Percentage(*percentage),
-            CouponDiscount::Fixed { amount, currency } => core::CouponValue::Fixed {
+            Some(CouponDiscount::Percentage(percentage)) => {
+                core::CouponValue::Percentage(*percentage)
+            }
+            Some(CouponDiscount::Fixed { amount, currency }) => core::CouponValue::Fixed {
                 amount: *amount,
                 currency: currency.clone(),
                 // todo domain should use Currency type instead of string
@@ -51,7 +53,8 @@ fn to_core(coupon: &AppliedCouponDetailed, currency: &str, plan: Option<PlanId>)
                     .unwrap_or(meteroid_money::iso::USD)
                     .exponent as u8,
             },
-            CouponDiscount::Credit { .. } => core::CouponValue::Credit,
+            // No discount of its own (a code giving an offer, never applied: I39): nothing off.
+            Some(CouponDiscount::Credit { .. }) | None => core::CouponValue::Credit,
         },
     }
 }
@@ -119,9 +122,9 @@ pub fn coupon_rows(
 ) -> Vec<CouponLineItem> {
     applied
         .iter()
-        .map(|applied| {
+        .filter_map(|applied| {
             let applicable_coupon = applicable[applied.coupon];
-            CouponLineItem {
+            Some(CouponLineItem {
                 coupon_id: applicable_coupon.coupon.id,
                 applied_coupon_id: applicable_coupon.applied_coupon.id,
                 name: if applicable_coupon.coupon.is_grant_definition() {
@@ -132,8 +135,8 @@ pub fn coupon_rows(
                 code: applicable_coupon.coupon.code.clone(),
                 value: applied.value,
                 quoted_value: None,
-                discount: applicable_coupon.coupon.discount_in(currency),
-            }
+                discount: applicable_coupon.coupon.discount_in(currency)?,
+            })
         })
         .collect()
 }
@@ -451,7 +454,7 @@ mod tests {
                 code: code.to_string(),
                 description: String::new(),
                 tenant_id: TenantId::new(),
-                discount,
+                discount: Some(discount),
                 expires_at: None,
                 redemption_limit: None,
                 recurring_value: None,

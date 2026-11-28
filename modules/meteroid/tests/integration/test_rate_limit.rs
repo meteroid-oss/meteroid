@@ -451,7 +451,7 @@ async fn checkout_promo_codes_draw_on_the_customer_code_budget() {
                 code: "SAVE10".to_owned(),
                 description: "Ten percent off".to_owned(),
                 tenant_id: TENANT_ID,
-                discount: CouponDiscount::Percentage(Decimal::from(10)),
+                terms: CouponDiscount::Percentage(Decimal::from(10)).into(),
                 expires_at: None,
                 redemption_limit: None,
                 recurring_value: None,

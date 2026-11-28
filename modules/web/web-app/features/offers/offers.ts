@@ -85,12 +85,14 @@ export const toOfferRequest = (form: OfferForm): MessageInitShape<typeof CreateO
   eligibility: Number(form.eligibility) as TrialEligibility,
 })
 
-/** A plan's own start offer: its trial, when it has one, and its grants. */
+/** A plan's own start offer, trial and grants both set: the server keeps what is left unset. */
 export const toStartOfferInline = (
   trial: TrialTermsForm | undefined,
   grants: GrantForm[],
   isFreePlan: boolean
 ): MessageInitShape<typeof SetPlanStartOfferRequest_InlineSchema> => ({
-  trial: trial ? toTrialTerms(trial, isFreePlan) : undefined,
-  grants: grants.map(grantToProto),
+  trialChange: trial
+    ? { case: 'trial', value: toTrialTerms(trial, isFreePlan) }
+    : { case: 'noTrial', value: true },
+  grants: { grants: grants.map(grantToProto) },
 })

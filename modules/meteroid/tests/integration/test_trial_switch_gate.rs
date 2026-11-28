@@ -1,8 +1,14 @@
 //! A plan's trial switching plans in the open-source edition: to a free plan only; a paid plan
 //! needs the Enterprise `subscription_phases` gate.
 use meteroid::module::Modules;
+use meteroid_grpc::meteroid::api::offers::v1::offers_service_client::OffersServiceClient;
+use meteroid_grpc::meteroid::api::offers::v1::set_plan_start_offer_request::inline::TrialChange;
+use meteroid_grpc::meteroid::api::offers::v1::set_plan_start_offer_request::{Change, Inline};
+use meteroid_grpc::meteroid::api::offers::v1::{
+    GetPlanStartOfferRequest, SetPlanStartOfferRequest,
+};
 use meteroid_grpc::meteroid::api::plans::v1::{
-    SetPlanTrialRequest, TrialAtEnd, TrialTerms, TrialWithoutCard, trial_at_end, trial_without_card,
+    TrialAtEnd, TrialTerms, TrialWithoutCard, trial_at_end, trial_without_card,
 };
 use tonic::Code;
 
@@ -12,16 +18,24 @@ use crate::meteroid_it;
 use crate::meteroid_it::clients::AllClients;
 use crate::meteroid_it::container::SeedLevel;
 
-fn terms(at_end: TrialAtEnd, without_card: TrialWithoutCard) -> SetPlanTrialRequest {
-    SetPlanTrialRequest {
+fn trial(terms: TrialTerms) -> SetPlanStartOfferRequest {
+    SetPlanStartOfferRequest {
         plan_id: PLAN_STARTER_ID.as_proto(),
-        trial: Some(TrialTerms {
-            duration_days: 14,
-            trial_plan_id: None,
-            card_required: true,
-            at_end: Some(at_end),
-            without_card: Some(without_card),
-        }),
+        change: Some(Change::Inline(Inline {
+            trial_change: Some(TrialChange::Trial(terms)),
+            grants: None,
+            eligibility: None,
+        })),
+    }
+}
+
+fn terms(at_end: TrialAtEnd, without_card: TrialWithoutCard) -> TrialTerms {
+    TrialTerms {
+        duration_days: 14,
+        trial_plan_id: None,
+        card_required: true,
+        at_end: Some(at_end),
+        without_card: Some(without_card),
     }
 }
 
@@ -69,30 +83,31 @@ async fn a_trial_switches_to_a_paid_plan_only_with_the_phases_gate() {
     )
     .await;
     let auth = meteroid_it::svc_auth::login(setup.channel.clone()).await;
-    let clients = AllClients::from_channel(
+    let mut offers = OffersServiceClient::new(AllClients::build_layered_client_service(
         setup.channel.clone(),
         auth.token.as_str(),
         "TESTORG",
         "testslug",
-    );
-    let mut plans = clients.plans.clone();
+    ));
 
-    let free = plans
-        .set_plan_trial(terms(
+    let free = offers
+        .set_plan_start_offer(trial(terms(
             switch_at_end(PLAN_VERSION_FREE_ID),
             switch_without_card(PLAN_VERSION_FREE_ID),
-        ))
+        )))
         .await
         .expect("a free plan is Core")
         .into_inner()
-        .trial
+        .start_offer
+        .and_then(|start| start.offer)
+        .and_then(|offer| offer.trial)
         .expect("its trial");
 
-    let paid_at_end = plans
-        .set_plan_trial(terms(
+    let paid_at_end = offers
+        .set_plan_start_offer(trial(terms(
             switch_at_end(PLAN_VERSION_NOTION_ID),
             await_payment(),
-        ))
+        )))
         .await
         .expect_err("a paid plan at the end");
     assert_eq!(
@@ -100,11 +115,11 @@ async fn a_trial_switches_to_a_paid_plan_only_with_the_phases_gate() {
         Code::PermissionDenied,
         "{paid_at_end:?}"
     );
-    let paid_without_card = plans
-        .set_plan_trial(terms(
+    let paid_without_card = offers
+        .set_plan_start_offer(trial(terms(
             convert(),
             switch_without_card(PLAN_VERSION_NOTION_ID),
-        ))
+        )))
         .await
         .expect_err("a paid plan without a card");
     assert_eq!(
@@ -112,20 +127,33 @@ async fn a_trial_switches_to_a_paid_plan_only_with_the_phases_gate() {
         Code::PermissionDenied,
         "{paid_without_card:?}"
     );
+    let kept = offers
+        .get_plan_start_offer(GetPlanStartOfferRequest {
+            plan_id: PLAN_STARTER_ID.as_proto(),
+        })
+        .await
+        .expect("the plan's start offer")
+        .into_inner()
+        .start_offer
+        .and_then(|start| start.offer)
+        .and_then(|offer| offer.trial)
+        .expect("its trial");
+    assert_eq!(kept, free, "a refused switch leaves the trial as it was");
 
     // Its days edited, the switches to Free kept.
-    let kept = plans
-        .set_plan_trial(SetPlanTrialRequest {
-            trial: Some(TrialTerms {
-                duration_days: 21,
-                ..free.terms.clone().expect("its terms")
-            }),
-            ..terms(convert(), await_payment())
-        })
+    let edited = offers
+        .set_plan_start_offer(trial(TrialTerms {
+            duration_days: 21,
+            ..free.clone()
+        }))
         .await
         .expect("an edit keeping its switches")
         .into_inner()
-        .trial
+        .start_offer
+        .and_then(|start| start.offer)
+        .and_then(|offer| offer.trial)
         .expect("its trial");
-    assert_eq!(kept.terms.expect("its terms").duration_days, 21);
+    assert_eq!(edited.duration_days, 21);
+    assert_eq!(edited.at_end, free.at_end);
+    assert_eq!(edited.without_card, free.without_card);
 }

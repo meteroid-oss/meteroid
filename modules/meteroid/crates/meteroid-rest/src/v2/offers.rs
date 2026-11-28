@@ -1,25 +1,30 @@
 //! What offers read and write in v2: an offer gives a subscription a trial, grants or both beside
-//! its plan. Shared by the offer catalog (`/offers`, Enterprise), a subscription's `grants` and the
-//! `offer` a creation asks for.
+//! its plan. Shared by the offer catalog (`/offers`, Enterprise), a plan's start offer, a
+//! subscription's `grants` and the `offer` a creation asks for.
 use crate::AppState;
 use crate::v2::Reader;
 use crate::v2::bounds;
-use crate::v2::coupons::CreditScope;
 use crate::v2::entitlements::model::{EntitlementEffect, EntitlementValue, grant_value};
 use crate::v2::ids;
 use crate::v2::problem::{Problem, store_message};
-use crate::v2::refs::{AddOnRef, FeatureRef, ReferenceIds, Refs};
+use crate::v2::refs::{AddOnRef, CouponRef, FeatureRef, ReferenceIds, Refs};
+use crate::v2::vocab::{
+    AddOnEnd, AddOnEndInput, AddOnKept, AddOnRemoved, CreditScope, DiscountValue, FixedDiscount,
+    PercentageDiscount, TermDuration, TermDurationInput,
+};
 use chrono::NaiveDate;
 use common_domain::ids::{
-    AddOnId, AppliedCouponId, CouponId, CreditGrantId, EntitlementId, OfferGrantId, OfferId,
+    AddOnId, AppliedCouponId, CreditGrantId, EntitlementId, OfferGrantId, OfferId,
     SubscriptionAddOnId, SubscriptionId, TenantId,
 };
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use meteroid_app::features::gates;
-use meteroid_store::domain::coupons::{CouponCreditScope, CouponDiscount};
+use meteroid_rest_common::datetime::ApiDateTime;
+use meteroid_store::domain::coupons::CouponDiscount;
 use meteroid_store::domain::entitlement_fold::{Effect, Tier};
 use meteroid_store::domain::enums::FeatureStatusEnum;
 use meteroid_store::domain::offers as domain;
+use meteroid_store::domain::trials::TrialEligibility;
 use meteroid_store::repositories::CatalogCodesInterface;
 use meteroid_store::repositories::add_ons::AddOnInterface;
 use rust_decimal::Decimal;
@@ -29,17 +34,110 @@ use utoipa::ToSchema;
 
 /// The most grants an offer gives.
 pub const MAX_GRANTS: usize = 50;
+/// The most an add-on grant gives: the store counts quantities as `i32`.
+const MAX_QUANTITY: u32 = i32::MAX as u32;
 
-pub const OFFERS_NOT_IN_PLAN: &str = "Your plan does not include the offer catalog";
+pub const OFFERS_NOT_IN_PLAN: &str = "Offers are not included in your plan";
+pub const OFFER_COUPONS_NOT_IN_PLAN: &str = "Coupons giving an offer are not included in your plan";
+pub const RUNNING_OFFERS_NOT_IN_PLAN: &str =
+    "Applying offers to running subscriptions is not included in your plan";
+pub const PAID_TRIAL_SWITCH_NOT_IN_PLAN: &str =
+    "Switching a trial to a paid plan is not included in your plan";
+
+/// Whether the organization's plan includes offers beyond a plan's own start offer.
+pub async fn offers_included(state: &AppState, auth: &AuthorizedAsTenant) -> bool {
+    state
+        .feature_resolver
+        .resolve(auth.organization_id)
+        .await
+        .is_enabled(gates::SUBSCRIPTION_PHASES)
+}
+
+// ── Naming an offer ─────────────────────────────────────────────────
+
+/// An offer named by another resource.
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq, Eq)]
+pub struct OfferRef {
+    /// The offer's id.
+    #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
+    pub id: OfferId,
+    /// The offer's name.
+    pub name: String,
+}
+
+pub fn offer_ref(offer_id: OfferId, name: impl Into<String>) -> OfferRef {
+    OfferRef {
+        id: offer_id,
+        name: name.into(),
+    }
+}
+
+/// The offers of `ids` as references, in one read; one no longer found reads by its id.
+pub async fn offer_refs(
+    reader: &impl Reader,
+    tenant_id: TenantId,
+    ids: &[OfferId],
+) -> Result<HashMap<OfferId, OfferRef>, Problem> {
+    let names = reader.services().offer_names(tenant_id, ids).await?;
+    Ok(ids
+        .iter()
+        .map(|&id| {
+            let name = names.get(&id).cloned().unwrap_or_else(|| id.to_string());
+            (id, offer_ref(id, name))
+        })
+        .collect())
+}
+
+// ── Who is given an offer once ──────────────────────────────────────
+
+/// Whom an offer is given once: once per `offer`, per `plan`, per `product_family` (a customer's
+/// subscriptions to any plan of the family), or `unlimited`.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum OfferOncePer {
+    Offer,
+    Plan,
+    ProductFamily,
+    Unlimited,
+}
+
+/// Who may be given the offer: its trial and every grant, once per what `once_per` says.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct OfferEligibility {
+    pub once_per: OfferOncePer,
+}
+
+impl OfferEligibility {
+    pub fn of(eligibility: TrialEligibility) -> Self {
+        OfferEligibility {
+            once_per: match eligibility {
+                TrialEligibility::Offer => OfferOncePer::Offer,
+                TrialEligibility::Plan => OfferOncePer::Plan,
+                TrialEligibility::ProductFamily => OfferOncePer::ProductFamily,
+                TrialEligibility::None => OfferOncePer::Unlimited,
+            },
+        }
+    }
+
+    pub fn to_domain(self) -> TrialEligibility {
+        match self.once_per {
+            OfferOncePer::Offer => TrialEligibility::Offer,
+            OfferOncePer::Plan => TrialEligibility::Plan,
+            OfferOncePer::ProductFamily => TrialEligibility::ProductFamily,
+            OfferOncePer::Unlimited => TrialEligibility::None,
+        }
+    }
+}
 
 // ── The offer a creation asks for ───────────────────────────────────
 
-/// The plan's start offer: its trial and grants, unless the customer already had it.
+/// The plan's start offer, asked explicitly: refused when the customer already had it.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Default)]
 #[serde(deny_unknown_fields)]
 pub struct OfferOfThePlan {}
 
-/// Nothing the plan's start offer gives: no grants, and a trial only when `trial` asks one.
+/// No offer: no grants, and a trial only when `trial` asks one.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Default)]
 #[serde(deny_unknown_fields)]
 pub struct NoOffer {}
@@ -53,7 +151,8 @@ pub struct NamedOffer {
 }
 
 /// What a new subscription is given beside its plan: the plan's start offer, none, or a catalog
-/// offer. Its trial is the offer's unless `trial` asks another.
+/// offer. Left out: the plan's start offer, nothing when the customer already had it. Its trial
+/// is the offer's unless `trial` asks none or its own.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[schema(as = SubscriptionOfferInput)]
@@ -63,8 +162,8 @@ pub enum OfferInput {
     Offer(NamedOffer),
 }
 
-/// The offer asked at `pointer`, the plan's when left out. A catalog offer needs the
-/// `subscription_phases` feature.
+/// The offer asked at `pointer`: the plan's by default when left out, asked explicitly when sent.
+/// A catalog offer is Enterprise.
 pub async fn offer_request(
     state: &AppState,
     auth: &AuthorizedAsTenant,
@@ -72,15 +171,11 @@ pub async fn offer_request(
     pointer: &str,
 ) -> Result<domain::OfferRequest, Problem> {
     Ok(match input {
-        None | Some(OfferInput::Plan(_)) => domain::OfferRequest::Plan,
+        None => domain::OfferRequest::Plan,
+        Some(OfferInput::Plan(_)) => domain::OfferRequest::PlanAsked,
         Some(OfferInput::None(_)) => domain::OfferRequest::None,
         Some(OfferInput::Offer(named)) => {
-            if !state
-                .feature_resolver
-                .resolve(auth.organization_id)
-                .await
-                .is_enabled(gates::SUBSCRIPTION_PHASES)
-            {
+            if !offers_included(state, auth).await {
                 return Err(Problem::feature_not_available(OFFERS_NOT_IN_PLAN));
             }
             let raw = named.offer.trim();
@@ -96,55 +191,22 @@ pub async fn offer_request(
     })
 }
 
-/// An offer request as it was asked, read back.
-pub fn offer_input(request: domain::OfferRequest) -> OfferInput {
+/// An offer request as it was asked, read back; none when it was left out.
+pub fn offer_input(request: domain::OfferRequest) -> Option<OfferInput> {
     match request {
-        domain::OfferRequest::Plan => OfferInput::Plan(OfferOfThePlan {}),
-        domain::OfferRequest::None => OfferInput::None(NoOffer {}),
-        domain::OfferRequest::Offer(id) => OfferInput::Offer(NamedOffer {
+        domain::OfferRequest::Plan => None,
+        domain::OfferRequest::PlanAsked => Some(OfferInput::Plan(OfferOfThePlan {})),
+        domain::OfferRequest::None => Some(OfferInput::None(NoOffer {})),
+        domain::OfferRequest::Offer(id) => Some(OfferInput::Offer(NamedOffer {
             offer: id.to_string(),
-        }),
+        })),
+        domain::OfferRequest::Frozen(snapshot) => Some(OfferInput::Offer(NamedOffer {
+            offer: snapshot.offer_id.to_string(),
+        })),
     }
 }
 
-// ── Grants ──────────────────────────────────────────────────────────
-
-/// What a grant gives: an invoice `discount`, promotional `credit`, a feature's `entitlement`
-/// or an `add_on` (Enterprise).
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum OfferGrantKind {
-    Discount,
-    Credit,
-    Entitlement,
-    AddOn,
-}
-
-impl From<domain::GrantKind> for OfferGrantKind {
-    fn from(kind: domain::GrantKind) -> Self {
-        match kind {
-            domain::GrantKind::Discount => OfferGrantKind::Discount,
-            domain::GrantKind::Credit => OfferGrantKind::Credit,
-            domain::GrantKind::Entitlement => OfferGrantKind::Entitlement,
-            domain::GrantKind::AddOn => OfferGrantKind::AddOn,
-        }
-    }
-}
-
-impl OfferGrantKind {
-    /// The kind of an event's grant, as the event names it.
-    pub fn named(raw: &str) -> Option<Self> {
-        [
-            domain::GrantKind::Discount,
-            domain::GrantKind::Credit,
-            domain::GrantKind::Entitlement,
-            domain::GrantKind::AddOn,
-        ]
-        .into_iter()
-        .find(|kind| kind.as_str() == raw)
-        .map(Into::into)
-    }
-}
+// ── Windows ─────────────────────────────────────────────────────────
 
 /// What a grant's window counts from: `start` the subscription's start, its trial's first day
 /// when it has one; `billing_start` when billing starts, a free trial's end.
@@ -155,272 +217,224 @@ pub enum OfferGrantFrom {
     BillingStart,
 }
 
-/// For as long as the subscription runs.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq, Default)]
-#[serde(deny_unknown_fields)]
-pub struct OfferGrantForever {}
-
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct OfferGrantDays {
-    /// 1 to 3,660.
-    pub days: u32,
+impl From<domain::GrantAnchor> for OfferGrantFrom {
+    fn from(anchor: domain::GrantAnchor) -> Self {
+        match anchor {
+            domain::GrantAnchor::Start => OfferGrantFrom::Start,
+            domain::GrantAnchor::BillingStart => OfferGrantFrom::BillingStart,
+        }
+    }
 }
 
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct OfferGrantMonths {
-    /// 1 to 120.
-    pub months: u32,
+impl From<OfferGrantFrom> for domain::GrantAnchor {
+    fn from(from: OfferGrantFrom) -> Self {
+        match from {
+            OfferGrantFrom::Start => domain::GrantAnchor::Start,
+            OfferGrantFrom::BillingStart => domain::GrantAnchor::BillingStart,
+        }
+    }
 }
 
-/// Until billing starts: the trial's free days.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq, Default)]
-#[serde(deny_unknown_fields)]
-pub struct OfferGrantUntilBillingStarts {}
-
-/// A discount's first invoices, as coupons made before durations in months count them. Read
-/// only.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct OfferGrantInvoices {
-    pub invoices: u32,
-}
-
-/// How long a grant lasts from where its window counts.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum OfferGrantDuration {
-    Forever(OfferGrantForever),
-    Days(OfferGrantDays),
-    Months(OfferGrantMonths),
-    Trial(OfferGrantUntilBillingStarts),
-    Invoices(OfferGrantInvoices),
-}
-
-/// When a grant applies on a subscription. A discount counts from `billing_start`, for months
-/// or forever; credit lasts days, months or forever; an add-on is given from the `start`, for
-/// the trial or for months.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
+/// When a grant applies on a subscription: from `from`, for `duration`. `invoices` is how the
+/// grants of coupons made before durations in months read.
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq, Eq)]
 pub struct OfferGrantWindow {
     pub from: OfferGrantFrom,
-    pub duration: OfferGrantDuration,
+    pub duration: TermDuration,
 }
 
-/// A discount on each invoice in its window: a `percent`, or an `amount` in a `currency`.
+/// When a grant applies, as written. A discount counts from `billing_start`, for `months` or
+/// `forever`; credit from either, for `days`, `months` or `forever`; an entitlement from either,
+/// for any duration; an add-on from `start`, `until_billing_starts` or for `months`.
+#[derive(Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct OfferGrantWindowInput {
+    pub from: OfferGrantFrom,
+    pub duration: TermDurationInput,
+}
+
+fn window_out(window: domain::GrantWindow) -> OfferGrantWindow {
+    OfferGrantWindow {
+        from: window.anchor.into(),
+        duration: TermDuration::of_grant(window.duration),
+    }
+}
+
+fn window_in(
+    window: &OfferGrantWindowInput,
+    kind: domain::GrantKind,
+    at: &str,
+) -> Result<domain::GrantWindow, Problem> {
+    if let Some((pointer, message)) = window
+        .duration
+        .out_of_bounds(&format!("{at}/window/duration"))
+    {
+        return Err(Problem::field(pointer, "invalid", message));
+    }
+    let window = domain::GrantWindow {
+        anchor: window.from.into(),
+        duration: window.duration.to_grant(),
+    };
+    window.validate(kind).map_err(|error| {
+        Problem::field(format!("{at}/window"), "invalid", store_message(&error))
+    })?;
+    Ok(window)
+}
+
+// ── An offer's grants, read ─────────────────────────────────────────
+
+/// A discount on each invoice in its window, on the whole invoice or only on some add-ons' lines.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
-pub struct OfferGrantDiscount {
-    /// Above 0, at most 100.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = Option<String>, format = "decimal", example = "20")]
-    pub percent: Option<Decimal>,
-    /// In the major unit of `currency`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = Option<String>, format = "decimal", example = "10")]
-    pub amount: Option<Decimal>,
-    /// ISO 4217, with `amount`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub currency: Option<String>,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    #[schema(schema_with = other_amounts)]
-    pub amounts: BTreeMap<String, Decimal>,
+pub struct OfferDiscountGrant {
+    #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
+    pub id: OfferGrantId,
+    pub window: OfferGrantWindow,
+    pub discount: DiscountValue,
     /// Only these add-ons' lines; the whole invoice when empty.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub add_ons: Vec<AddOnRef>,
 }
 
-/// A discount as written: a `percent`, or an `amount` in a `currency`.
+/// Promotional credit, spendable for the window.
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
+pub struct OfferCreditGrant {
+    #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
+    pub id: OfferGrantId,
+    pub window: OfferGrantWindow,
+    /// In the major unit of `currency`.
+    #[schema(value_type = String, format = "decimal", example = "25")]
+    pub amount: Decimal,
+    /// ISO 4217. A subscription in another currency is not given it when the offer is its plan's
+    /// asked by default, and refused it when the offer is named or given by a code.
+    pub currency: String,
+    pub scope: CreditScope,
+}
+
+/// A feature's value given for the window.
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
+pub struct OfferEntitlementGrant {
+    #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
+    pub id: OfferGrantId,
+    pub window: OfferGrantWindow,
+    pub feature: FeatureRef,
+    pub value: EntitlementValue,
+    /// How the value combines with the plan's: a subscription's row replaces it (`set`).
+    pub effect: EntitlementEffect,
+}
+
+/// An add-on given free for the window (Enterprise).
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
+pub struct OfferAddOnGrant {
+    #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
+    pub id: OfferGrantId,
+    pub window: OfferGrantWindow,
+    pub add_on: AddOnRef,
+    pub quantity: u32,
+    pub at_end: AddOnEnd,
+}
+
+/// What an offer gives, for a window: a `discount`, promotional `credit`, an `entitlement` or an
+/// `add_on`.
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum OfferGrant {
+    Discount(OfferDiscountGrant),
+    Credit(OfferCreditGrant),
+    Entitlement(OfferEntitlementGrant),
+    AddOn(OfferAddOnGrant),
+}
+
+impl OfferGrant {
+    pub fn id(&self) -> OfferGrantId {
+        match self {
+            OfferGrant::Discount(grant) => grant.id,
+            OfferGrant::Credit(grant) => grant.id,
+            OfferGrant::Entitlement(grant) => grant.id,
+            OfferGrant::AddOn(grant) => grant.id,
+        }
+    }
+}
+
+// ── An offer's grants, written ──────────────────────────────────────
+
+/// A discount on each invoice in its window, as written.
 #[derive(Deserialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
-pub struct OfferGrantDiscountInput {
-    /// Above 0, at most 100.
-    #[serde(default)]
-    #[schema(value_type = Option<String>, format = "decimal", example = "20")]
-    pub percent: Option<Decimal>,
-    /// Positive, in the major unit of `currency`.
-    #[serde(default)]
-    #[schema(value_type = Option<String>, format = "decimal", example = "10")]
-    pub amount: Option<Decimal>,
-    /// ISO 4217, with `amount`.
-    #[serde(default)]
-    pub currency: Option<String>,
-    #[serde(default)]
-    #[schema(schema_with = other_amounts)]
-    pub amounts: BTreeMap<String, Decimal>,
+pub struct OfferDiscountGrantInput {
+    pub window: OfferGrantWindowInput,
+    pub discount: DiscountValue,
     /// Only these add-ons' lines, by code or id; the whole invoice when left out.
     #[serde(default)]
     pub add_ons: Vec<String>,
 }
 
-fn other_amounts() -> utoipa::openapi::RefOr<utoipa::openapi::Schema> {
-    crate::v2::charges::decimal_map(
-        "With `amount`: the amount in other currencies, by ISO 4217 code; a subscription in a \
-         currency with no amount is not discounted.",
-        false,
-    )
-}
-
-/// Promotional credit funded when the subscription starts, spendable for the window.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
+/// Promotional credit for the window, as written.
+#[derive(Deserialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
-pub struct OfferGrantCredit {
+pub struct OfferCreditGrantInput {
+    pub window: OfferGrantWindowInput,
     /// Positive, in the major unit of `currency`.
     #[schema(value_type = String, format = "decimal", example = "25")]
     pub amount: Decimal,
-    /// ISO 4217: the currency of the subscriptions given it.
+    /// ISO 4217.
     pub currency: String,
     /// `customer` when left out.
     #[serde(default)]
-    pub scope: CreditScope,
+    pub scope: Option<CreditScope>,
 }
 
-/// A feature given for the window, above what the plan gives.
-#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
-pub struct OfferGrantEntitlement {
-    pub feature: FeatureRef,
-    pub value: EntitlementValue,
-    /// Absent: the feature's usual one for a subscription.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub effect: Option<EntitlementEffect>,
-}
-
+/// A feature's value for the window, as written.
 #[derive(Deserialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
-pub struct OfferGrantEntitlementInput {
+pub struct OfferEntitlementGrantInput {
+    pub window: OfferGrantWindowInput,
     /// The feature, by code or id.
     pub feature: String,
     pub value: EntitlementValue,
-    /// The feature's usual one for a subscription when left out.
+    /// `set`, the only effect a subscription's row takes, when left out.
     #[serde(default)]
     pub effect: Option<EntitlementEffect>,
 }
 
-/// What a granted add-on does at its window's end: `revert` it is removed; `convert` it stays,
-/// at its catalog price.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum OfferGrantAddOnEnd {
-    #[default]
-    Revert,
-    Convert,
-}
-
-/// An add-on given free for the window (Enterprise).
-#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
-pub struct OfferGrantAddOn {
-    pub add_on: AddOnRef,
-    pub quantity: u32,
-    pub at_end: OfferGrantAddOnEnd,
-}
-
+/// An add-on given free for the window, as written (Enterprise).
 #[derive(Deserialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
-pub struct OfferGrantAddOnInput {
+pub struct OfferAddOnGrantInput {
+    pub window: OfferGrantWindowInput,
     /// The add-on, by code or id.
     pub add_on: String,
     /// 1 when left out.
     #[serde(default = "one")]
+    #[schema(minimum = 1, maximum = 2147483647, default = 1)]
     pub quantity: u32,
-    /// `revert` when left out.
+    /// `remove` when left out; `keep` stays at its catalog price (`price` is not taken here).
     #[serde(default)]
-    pub at_end: OfferGrantAddOnEnd,
+    pub at_end: AddOnEndInput,
 }
 
 fn one() -> u32 {
     1
 }
 
-/// What an offer gives, for a window: exactly one of `discount`, `credit`, `entitlement` and
-/// `add_on`, as `kind` says.
-#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
-pub struct OfferGrant {
-    #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
-    pub id: OfferGrantId,
-    pub kind: OfferGrantKind,
-    pub window: OfferGrantWindow,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub discount: Option<OfferGrantDiscount>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub credit: Option<OfferGrantCredit>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub entitlement: Option<OfferGrantEntitlement>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub add_on: Option<OfferGrantAddOn>,
-}
-
-/// A grant written: exactly one of `discount`, `credit`, `entitlement` and `add_on`, naming
-/// features and add-ons by code or id. A grant's `id` sent is ignored, its `kind` checked.
+/// A grant written: a `discount`, promotional `credit`, an `entitlement` or an `add_on`, naming
+/// features and add-ons by code or id.
 #[derive(Deserialize, ToSchema, Debug, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct OfferGrantInput {
-    /// Read-only: ignored.
-    #[serde(default)]
-    #[schema(read_only)]
-    pub id: Option<String>,
-    /// Checked against the definition sent when given.
-    #[serde(default)]
-    pub kind: Option<OfferGrantKind>,
-    pub window: OfferGrantWindow,
-    #[serde(default)]
-    pub discount: Option<OfferGrantDiscountInput>,
-    #[serde(default)]
-    pub credit: Option<OfferGrantCredit>,
-    #[serde(default)]
-    pub entitlement: Option<OfferGrantEntitlementInput>,
-    #[serde(default)]
-    pub add_on: Option<OfferGrantAddOnInput>,
-}
-
-fn window_out(window: domain::GrantWindow) -> OfferGrantWindow {
-    OfferGrantWindow {
-        from: match window.anchor {
-            domain::GrantAnchor::Start => OfferGrantFrom::Start,
-            domain::GrantAnchor::BillingStart => OfferGrantFrom::BillingStart,
-        },
-        duration: match window.duration {
-            domain::GrantDuration::Forever => OfferGrantDuration::Forever(OfferGrantForever {}),
-            domain::GrantDuration::Days(days) => OfferGrantDuration::Days(OfferGrantDays { days }),
-            domain::GrantDuration::Months(months) => {
-                OfferGrantDuration::Months(OfferGrantMonths { months })
-            }
-            domain::GrantDuration::UntilBillingStarts => {
-                OfferGrantDuration::Trial(OfferGrantUntilBillingStarts {})
-            }
-            domain::GrantDuration::Invoices(invoices) => {
-                OfferGrantDuration::Invoices(OfferGrantInvoices { invoices })
-            }
-        },
-    }
-}
-
-fn window_in(window: &OfferGrantWindow) -> domain::GrantWindow {
-    domain::GrantWindow {
-        anchor: match window.from {
-            OfferGrantFrom::Start => domain::GrantAnchor::Start,
-            OfferGrantFrom::BillingStart => domain::GrantAnchor::BillingStart,
-        },
-        duration: match &window.duration {
-            OfferGrantDuration::Forever(_) => domain::GrantDuration::Forever,
-            OfferGrantDuration::Days(days) => domain::GrantDuration::Days(days.days),
-            OfferGrantDuration::Months(months) => domain::GrantDuration::Months(months.months),
-            OfferGrantDuration::Trial(_) => domain::GrantDuration::UntilBillingStarts,
-            OfferGrantDuration::Invoices(invoices) => {
-                domain::GrantDuration::Invoices(invoices.invoices)
-            }
-        },
-    }
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum OfferGrantInput {
+    Discount(OfferDiscountGrantInput),
+    Credit(OfferCreditGrantInput),
+    Entitlement(OfferEntitlementGrantInput),
+    AddOn(OfferAddOnGrantInput),
 }
 
 fn currency_in(raw: &str, pointer: &str) -> Result<String, Problem> {
     let code = raw.trim().to_ascii_uppercase();
-    if code.len() == 3 && code.chars().all(|c| c.is_ascii_uppercase()) {
+    if meteroid_store::constants::Currencies::resolve_currency(&code).is_some() {
         Ok(code)
     } else {
         Err(Problem::field(
             pointer,
             "invalid",
-            "An ISO 4217 currency code",
+            format!("`{}` is not an ISO 4217 currency", raw.trim()),
         ))
     }
 }
@@ -451,74 +465,93 @@ async fn add_on_in(
     Ok(add_on.id)
 }
 
-async fn discount_in(
-    reader: &impl Reader,
-    tenant_id: TenantId,
-    input: &OfferGrantDiscountInput,
+/// The discount of `value` and, for a fixed one, its amounts in other currencies, checked at
+/// `at`.
+pub fn discount_value_in(
+    value: &DiscountValue,
     at: &str,
-) -> Result<domain::GrantDiscount, Problem> {
-    let discount = match (input.percent, input.amount, input.currency.as_deref()) {
-        (Some(percent), None, None) => {
-            if percent <= Decimal::ZERO || percent > Decimal::ONE_HUNDRED {
+) -> Result<(CouponDiscount, BTreeMap<String, Decimal>), Problem> {
+    match value {
+        DiscountValue::Percentage(discount) => {
+            if discount.percentage <= Decimal::ZERO || discount.percentage > Decimal::ONE_HUNDRED {
                 return Err(Problem::field(
-                    format!("{at}/percent"),
+                    format!("{at}/percentage"),
                     "invalid",
                     "A percentage is above 0 and at most 100",
                 ));
             }
-            if !input.amounts.is_empty() {
-                return Err(Problem::field(
-                    format!("{at}/amounts"),
-                    "invalid",
-                    "Only an amount discount has amounts in other currencies",
-                ));
-            }
-            CouponDiscount::Percentage(percent)
+            Ok((
+                CouponDiscount::Percentage(discount.percentage),
+                BTreeMap::new(),
+            ))
         }
-        (None, Some(amount), Some(currency)) => {
-            if amount <= Decimal::ZERO {
+        DiscountValue::Fixed(discount) => {
+            let own = currency_in(&discount.currency, &format!("{at}/currency"))?;
+            if discount.amount <= Decimal::ZERO {
                 return Err(Problem::field(
                     format!("{at}/amount"),
                     "invalid",
                     "The amount is positive",
                 ));
             }
-            CouponDiscount::Fixed {
-                currency: currency_in(currency, &format!("{at}/currency"))?,
-                amount,
+            let mut amounts = BTreeMap::new();
+            for (code, amount) in &discount.amounts {
+                let pointer = format!("{at}/amounts/{code}");
+                let code = currency_in(code, &pointer)?;
+                if code == own {
+                    return Err(Problem::field(
+                        pointer,
+                        "invalid",
+                        format!("The discount is already in {own}: `amount`"),
+                    ));
+                }
+                if *amount <= Decimal::ZERO {
+                    return Err(Problem::field(pointer, "invalid", "The amount is positive"));
+                }
+                amounts.insert(code, *amount);
             }
+            Ok((
+                CouponDiscount::Fixed {
+                    currency: own,
+                    amount: discount.amount,
+                },
+                amounts,
+            ))
         }
-        (None, Some(_), None) => {
-            return Err(Problem::field(
-                format!("{at}/currency"),
-                "required",
-                "An amount discount names its currency",
-            ));
-        }
-        _ => {
-            return Err(Problem::field(
-                at,
-                "invalid",
-                "A discount is a `percent`, or an `amount` in a `currency`",
-            ));
-        }
-    };
-    let mut fixed_amounts = BTreeMap::new();
-    for (code, amount) in &input.amounts {
-        let pointer = format!("{at}/amounts/{code}");
-        let code = currency_in(code, &pointer)?;
-        if discount.currency() == Some(code.as_str()) {
-            return Err(Problem::field(
-                pointer,
-                "invalid",
-                format!("The discount is already in {code}: `amount`"),
-            ));
-        }
-        if *amount <= Decimal::ZERO {
-            return Err(Problem::field(pointer, "invalid", "The amount is positive"));
-        }
-        fixed_amounts.insert(code, *amount);
     }
+}
+
+/// A discount as v2 reads it, its amounts in other currencies beside a fixed one.
+pub fn discount_value_out(
+    discount: &CouponDiscount,
+    amounts: &BTreeMap<String, Decimal>,
+) -> DiscountValue {
+    match discount {
+        CouponDiscount::Percentage(percentage) => DiscountValue::Percentage(PercentageDiscount {
+            percentage: percentage.normalize(),
+        }),
+        // A discount grant is never credit; a credit amount reads as the amount it takes off.
+        CouponDiscount::Fixed { currency, amount }
+        | CouponDiscount::Credit {
+            currency, amount, ..
+        } => DiscountValue::Fixed(FixedDiscount {
+            currency: currency.clone(),
+            amount: amount.normalize(),
+            amounts: amounts
+                .iter()
+                .map(|(currency, amount)| (currency.clone(), amount.normalize()))
+                .collect(),
+        }),
+    }
+}
+
+async fn discount_in(
+    reader: &impl Reader,
+    tenant_id: TenantId,
+    input: &OfferDiscountGrantInput,
+    at: &str,
+) -> Result<domain::GrantDiscount, Problem> {
+    let (discount, fixed_amounts) = discount_value_in(&input.discount, &format!("{at}/discount"))?;
     bounds::count(
         input.add_ons.len(),
         bounds::MAX_ADD_ONS,
@@ -539,7 +572,7 @@ async fn discount_in(
     })
 }
 
-fn credit_in(input: &OfferGrantCredit, at: &str) -> Result<domain::GrantCredit, Problem> {
+fn credit_in(input: &OfferCreditGrantInput, at: &str) -> Result<domain::GrantCredit, Problem> {
     if input.amount <= Decimal::ZERO {
         return Err(Problem::field(
             format!("{at}/amount"),
@@ -550,17 +583,14 @@ fn credit_in(input: &OfferGrantCredit, at: &str) -> Result<domain::GrantCredit, 
     Ok(domain::GrantCredit {
         currency: currency_in(&input.currency, &format!("{at}/currency"))?,
         amount: input.amount,
-        scope: match input.scope {
-            CreditScope::Customer => CouponCreditScope::Customer,
-            CreditScope::Subscription => CouponCreditScope::Subscription,
-        },
+        scope: input.scope.unwrap_or_default().into(),
     })
 }
 
 async fn entitlement_in(
     reader: &impl Reader,
     tenant_id: TenantId,
-    input: &OfferGrantEntitlementInput,
+    input: &OfferEntitlementGrantInput,
     at: &str,
 ) -> Result<domain::GrantEntitlement, Problem> {
     let raw = input.feature.trim();
@@ -586,7 +616,7 @@ async fn entitlement_in(
         return Err(Problem::field(
             format!("{at}/effect"),
             "invalid",
-            "This feature's grant takes another effect",
+            "A subscription's row replaces the plan's value: its effect is `set`",
         ));
     }
     Ok(domain::GrantEntitlement {
@@ -596,73 +626,62 @@ async fn entitlement_in(
     })
 }
 
+async fn add_on_grant_in(
+    reader: &impl Reader,
+    tenant_id: TenantId,
+    input: &OfferAddOnGrantInput,
+    at: &str,
+) -> Result<domain::GrantAddOn, Problem> {
+    if !(1..=MAX_QUANTITY).contains(&input.quantity) {
+        return Err(Problem::field(
+            format!("{at}/quantity"),
+            "invalid",
+            format!("An add-on is given 1 to {MAX_QUANTITY} times"),
+        ));
+    }
+    if input.at_end.price().is_some() {
+        return Err(Problem::not_expressible(
+            format!("{at}/at_end/price"),
+            "An add-on an offer gives stays at its catalog price",
+        ));
+    }
+    Ok(domain::GrantAddOn {
+        add_on_id: add_on_in(reader, tenant_id, &input.add_on, &format!("{at}/add_on")).await?,
+        quantity: input.quantity,
+        at_end: match input.at_end {
+            AddOnEndInput::Remove(_) => domain::AddOnEnd::Revert,
+            AddOnEndInput::Keep(_) => domain::AddOnEnd::Convert,
+        },
+    })
+}
+
 async fn grant_in(
     reader: &impl Reader,
     tenant_id: TenantId,
     input: &OfferGrantInput,
     at: &str,
 ) -> Result<domain::OfferGrantNew, Problem> {
-    let definition = match (
-        &input.discount,
-        &input.credit,
-        &input.entitlement,
-        &input.add_on,
-    ) {
-        (Some(discount), None, None, None) => domain::GrantDefinition::Discount(
-            discount_in(reader, tenant_id, discount, &format!("{at}/discount")).await?,
+    let (definition, window) = match input {
+        OfferGrantInput::Discount(grant) => (
+            domain::GrantDefinition::Discount(discount_in(reader, tenant_id, grant, at).await?),
+            &grant.window,
         ),
-        (None, Some(credit), None, None) => {
-            domain::GrantDefinition::Credit(credit_in(credit, &format!("{at}/credit"))?)
-        }
-        (None, None, Some(entitlement), None) => domain::GrantDefinition::Entitlement(
-            entitlement_in(reader, tenant_id, entitlement, &format!("{at}/entitlement")).await?,
+        OfferGrantInput::Credit(grant) => (
+            domain::GrantDefinition::Credit(credit_in(grant, at)?),
+            &grant.window,
         ),
-        (None, None, None, Some(add_on)) => {
-            if add_on.quantity == 0 {
-                return Err(Problem::field(
-                    format!("{at}/add_on/quantity"),
-                    "invalid",
-                    "An add-on is given once at least",
-                ));
-            }
-            domain::GrantDefinition::AddOn(domain::GrantAddOn {
-                add_on_id: add_on_in(
-                    reader,
-                    tenant_id,
-                    &add_on.add_on,
-                    &format!("{at}/add_on/add_on"),
-                )
-                .await?,
-                quantity: add_on.quantity,
-                at_end: match add_on.at_end {
-                    OfferGrantAddOnEnd::Revert => domain::AddOnEnd::Revert,
-                    OfferGrantAddOnEnd::Convert => domain::AddOnEnd::Convert,
-                },
-            })
-        }
-        _ => {
-            return Err(Problem::field(
-                at,
-                "invalid",
-                "A grant gives one of `discount`, `credit`, `entitlement` and `add_on`",
-            ));
-        }
+        OfferGrantInput::Entitlement(grant) => (
+            domain::GrantDefinition::Entitlement(
+                entitlement_in(reader, tenant_id, grant, at).await?,
+            ),
+            &grant.window,
+        ),
+        OfferGrantInput::AddOn(grant) => (
+            domain::GrantDefinition::AddOn(add_on_grant_in(reader, tenant_id, grant, at).await?),
+            &grant.window,
+        ),
     };
-    let kind = definition.kind();
-    if input
-        .kind
-        .is_some_and(|sent| sent != OfferGrantKind::from(kind))
-    {
-        return Err(Problem::field(
-            format!("{at}/kind"),
-            "invalid",
-            "The kind is not the definition's",
-        ));
-    }
-    let window = window_in(&input.window);
-    window.validate(kind).map_err(|error| {
-        Problem::field(format!("{at}/window"), "invalid", store_message(&error))
-    })?;
+    let window = window_in(window, definition.kind(), at)?;
     Ok(domain::OfferGrantNew { window, definition })
 }
 
@@ -681,164 +700,11 @@ pub async fn grants_in(
     Ok(grants)
 }
 
-/// The codes of the features and add-ons grants name, read once.
-pub struct GrantNames(Refs);
-
-impl GrantNames {
-    pub async fn load<'a>(
-        reader: &impl Reader,
-        tenant_id: TenantId,
-        grants: impl IntoIterator<Item = &'a domain::OfferGrant>,
-    ) -> Result<Self, Problem> {
-        let mut ids = ReferenceIds::default();
-        for grant in grants {
-            match &grant.definition {
-                domain::GrantDefinition::Discount(discount) => {
-                    ids.add_ons.extend(&discount.add_on_ids)
-                }
-                domain::GrantDefinition::Entitlement(entitlement) => {
-                    ids.features.push(entitlement.feature_id)
-                }
-                domain::GrantDefinition::AddOn(add_on) => ids.add_ons.push(add_on.add_on_id),
-                domain::GrantDefinition::Credit(_) => {}
-            }
-        }
-        if ids.add_ons.is_empty() && ids.features.is_empty() {
-            return Ok(GrantNames(Refs::default()));
-        }
-        Ok(GrantNames(
-            Refs::load(reader.store(), tenant_id, &ids).await?,
-        ))
-    }
-
-    fn terms(&self, definition: &domain::GrantDefinition) -> GrantTerms {
-        let mut terms = GrantTerms::default();
-        match definition {
-            domain::GrantDefinition::Discount(discount) => {
-                let (percent, amount, currency) = match &discount.discount {
-                    CouponDiscount::Percentage(percent) => (Some(percent.normalize()), None, None),
-                    CouponDiscount::Fixed { currency, amount }
-                    | CouponDiscount::Credit {
-                        currency, amount, ..
-                    } => (None, Some(amount.normalize()), Some(currency.clone())),
-                };
-                terms.discount = Some(OfferGrantDiscount {
-                    percent,
-                    amount,
-                    currency,
-                    amounts: discount
-                        .fixed_amounts
-                        .iter()
-                        .map(|(currency, amount)| (currency.clone(), amount.normalize()))
-                        .collect(),
-                    add_ons: discount
-                        .add_on_ids
-                        .iter()
-                        .map(|id| self.0.add_on(*id))
-                        .collect(),
-                });
-            }
-            domain::GrantDefinition::Credit(credit) => {
-                terms.credit = Some(OfferGrantCredit {
-                    amount: credit.amount.normalize(),
-                    currency: credit.currency.clone(),
-                    scope: match credit.scope {
-                        CouponCreditScope::Customer => CreditScope::Customer,
-                        CouponCreditScope::Subscription => CreditScope::Subscription,
-                    },
-                });
-            }
-            domain::GrantDefinition::Entitlement(entitlement) => {
-                terms.entitlement = Some(OfferGrantEntitlement {
-                    feature: self.0.feature(entitlement.feature_id),
-                    value: EntitlementValue::from(&entitlement.value),
-                    effect: entitlement.effect.map(Into::into),
-                });
-            }
-            domain::GrantDefinition::AddOn(add_on) => {
-                terms.add_on = Some(OfferGrantAddOn {
-                    add_on: self.0.add_on(add_on.add_on_id),
-                    quantity: add_on.quantity,
-                    at_end: match add_on.at_end {
-                        domain::AddOnEnd::Revert => OfferGrantAddOnEnd::Revert,
-                        domain::AddOnEnd::Convert => OfferGrantAddOnEnd::Convert,
-                    },
-                });
-            }
-        }
-        terms
-    }
-
-    pub fn grant(&self, grant: &domain::OfferGrant) -> OfferGrant {
-        let terms = self.terms(&grant.definition);
-        OfferGrant {
-            id: grant.id,
-            kind: grant.kind().into(),
-            window: window_out(grant.window),
-            discount: terms.discount,
-            credit: terms.credit,
-            entitlement: terms.entitlement,
-            add_on: terms.add_on,
-        }
-    }
-
-    pub fn subscription_grant(&self, given: &domain::SubscriptionGrant) -> SubscriptionGrant {
-        let terms = self.terms(&given.grant.definition);
-        let mut rows = SubscriptionGrantRef::default();
-        for target in &given.targets {
-            match *target {
-                domain::GrantTarget::AppliedCoupon(id) => {
-                    rows.applied_coupon.get_or_insert(id);
-                }
-                domain::GrantTarget::CreditGrant(id) => {
-                    rows.credit_grant.get_or_insert(id);
-                }
-                domain::GrantTarget::Entitlement(id) => {
-                    rows.entitlement.get_or_insert(id);
-                }
-                domain::GrantTarget::AddOn {
-                    add_on: Some(id), ..
-                } => {
-                    rows.add_on.get_or_insert(id);
-                }
-                domain::GrantTarget::AddOn { add_on: None, .. } => {}
-            }
-        }
-        SubscriptionGrant {
-            id: given.grant.id,
-            kind: given.grant.kind().into(),
-            status: given.status.into(),
-            window: SubscriptionGrantDates {
-                from: given.from,
-                until: given.until,
-            },
-            source: SubscriptionGrantSource {
-                kind: given.application.source.into(),
-                offer: given.application.offer_id,
-                coupon: given.application.coupon_id,
-            },
-            discount: terms.discount,
-            credit: terms.credit,
-            entitlement: terms.entitlement,
-            add_on: terms.add_on,
-            rows,
-        }
-    }
-}
-
-#[derive(Default)]
-struct GrantTerms {
-    discount: Option<OfferGrantDiscount>,
-    credit: Option<OfferGrantCredit>,
-    entitlement: Option<OfferGrantEntitlement>,
-    add_on: Option<OfferGrantAddOn>,
-}
-
 // ── A subscription's grants ─────────────────────────────────────────
 
 /// Where a subscription's grant stands: `scheduled` its window, or the subscription, has not
-/// started; `active`; `ended` its window is over or it ended with the subscription;
-/// `withdrawn` the subscription never started.
+/// started; `active`; `ended` its window is over, it was ended early, or it ended with the
+/// subscription; `withdrawn` the subscription never started.
 #[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum SubscriptionGrantStatus {
@@ -859,35 +725,34 @@ impl From<domain::GrantStatus> for SubscriptionGrantStatus {
     }
 }
 
-/// How an offer came to the subscription: `plan` its plan's start offer; `offer` a catalog offer
-/// named by the tenant or a quote; `coupon` a coupon's code; `retention` the cancel flow; `api`
-/// a catalog offer named through the API.
+/// How an offer came to the subscription: `plan` its plan's start offer; `catalog` a catalog
+/// offer named for it; `coupon` a coupon's code; `retention` the cancel flow; `quote` the quote
+/// it was converted from.
 #[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub enum SubscriptionGrantSourceType {
+#[schema(as = OfferGrantSourceType)]
+pub enum GrantSourceType {
     Plan,
-    Offer,
+    Catalog,
     Coupon,
     Retention,
-    Api,
+    Quote,
 }
 
-impl From<domain::OfferSource> for SubscriptionGrantSourceType {
+impl From<domain::OfferSource> for GrantSourceType {
     fn from(source: domain::OfferSource) -> Self {
         match source {
-            domain::OfferSource::Plan => SubscriptionGrantSourceType::Plan,
-            domain::OfferSource::Operator | domain::OfferSource::Quote => {
-                SubscriptionGrantSourceType::Offer
-            }
-            domain::OfferSource::Coupon => SubscriptionGrantSourceType::Coupon,
-            domain::OfferSource::Retention => SubscriptionGrantSourceType::Retention,
-            domain::OfferSource::Api => SubscriptionGrantSourceType::Api,
+            domain::OfferSource::Plan => GrantSourceType::Plan,
+            domain::OfferSource::Operator | domain::OfferSource::Api => GrantSourceType::Catalog,
+            domain::OfferSource::Coupon => GrantSourceType::Coupon,
+            domain::OfferSource::Retention => GrantSourceType::Retention,
+            domain::OfferSource::Quote => GrantSourceType::Quote,
         }
     }
 }
 
-impl SubscriptionGrantSourceType {
-    /// The source an event names.
+impl GrantSourceType {
+    /// The source an event names, as the store writes it.
     pub fn named(raw: &str) -> Option<Self> {
         [
             domain::OfferSource::Plan,
@@ -905,75 +770,391 @@ impl SubscriptionGrantSourceType {
 
 /// Where a subscription's grant came from: the offer applied, and the coupon whose code gave it.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq, Eq)]
-pub struct SubscriptionGrantSource {
+#[schema(as = OfferGrantSource)]
+pub struct GrantSource {
     #[serde(rename = "type")]
-    pub kind: SubscriptionGrantSourceType,
-    #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
-    pub offer: OfferId,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "common_domain::ids::string_serde_opt::serialize"
-    )]
-    pub coupon: Option<CouponId>,
+    pub kind: GrantSourceType,
+    pub offer: OfferRef,
+    /// The coupon redeemed; null when no code gave it.
+    pub coupon: Option<CouponRef>,
 }
 
-/// A grant's window on the subscription.
+/// A grant's dates on the subscription.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq, Eq)]
-pub struct SubscriptionGrantDates {
+pub struct GrantDates {
     /// Its first day.
-    pub from: NaiveDate,
-    /// Exclusive; absent when it lasts as long as the subscription or counts invoices.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub until: Option<NaiveDate>,
+    pub start_date: NaiveDate,
+    /// Exclusive; null when it lasts as long as the subscription or counts invoices.
+    pub end_date: Option<NaiveDate>,
 }
 
-/// What the grant wrote on the subscription: the coupon redemption a discount or credit bills
-/// through, the credit grant funded, the entitlement row, the add-on given.
-#[derive(Serialize, ToSchema, Debug, Clone, PartialEq, Eq, Default)]
-pub struct SubscriptionGrantRef {
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "common_domain::ids::string_serde_opt::serialize"
-    )]
-    pub applied_coupon: Option<AppliedCouponId>,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "common_domain::ids::string_serde_opt::serialize"
-    )]
-    pub credit_grant: Option<CreditGrantId>,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "common_domain::ids::string_serde_opt::serialize"
-    )]
-    pub entitlement: Option<EntitlementId>,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "common_domain::ids::string_serde_opt::serialize"
-    )]
-    pub add_on: Option<SubscriptionAddOnId>,
-}
-
-/// A grant of an offer applied to the subscription: what it gives, its window there, where it
-/// came from and what it wrote.
+/// A discount grant on the subscription, billed through its coupon redemption.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
-pub struct SubscriptionGrant {
+pub struct SubscriptionDiscountGrant {
     /// The offer's grant.
     #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
     pub id: OfferGrantId,
-    pub kind: OfferGrantKind,
+    pub window: OfferGrantWindow,
+    pub discount: DiscountValue,
+    /// Only these add-ons' lines; the whole invoice when empty.
+    pub add_ons: Vec<AddOnRef>,
     pub status: SubscriptionGrantStatus,
-    pub window: SubscriptionGrantDates,
-    pub source: SubscriptionGrantSource,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub discount: Option<OfferGrantDiscount>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub credit: Option<OfferGrantCredit>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub entitlement: Option<OfferGrantEntitlement>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub add_on: Option<OfferGrantAddOn>,
-    #[serde(rename = "ref")]
-    pub rows: SubscriptionGrantRef,
+    pub dates: GrantDates,
+    pub source: GrantSource,
+    pub applied_at: ApiDateTime,
+    /// The coupon redemption it bills through.
+    #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
+    pub applied_coupon: AppliedCouponId,
+}
+
+/// A credit grant on the subscription.
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
+pub struct SubscriptionCreditGrant {
+    /// The offer's grant.
+    #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
+    pub id: OfferGrantId,
+    pub window: OfferGrantWindow,
+    /// In the major unit of `currency`.
+    #[schema(value_type = String, format = "decimal", example = "25")]
+    pub amount: Decimal,
+    /// ISO 4217.
+    pub currency: String,
+    pub scope: CreditScope,
+    pub status: SubscriptionGrantStatus,
+    pub dates: GrantDates,
+    pub source: GrantSource,
+    pub applied_at: ApiDateTime,
+    /// The credit grant funded; null until the subscription starts.
+    #[serde(serialize_with = "common_domain::ids::string_serde_opt::serialize")]
+    pub credit_grant: Option<CreditGrantId>,
+}
+
+/// An entitlement grant on the subscription.
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
+pub struct SubscriptionEntitlementGrant {
+    /// The offer's grant.
+    #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
+    pub id: OfferGrantId,
+    pub window: OfferGrantWindow,
+    pub feature: FeatureRef,
+    pub value: EntitlementValue,
+    /// How the value combines with the plan's: a subscription's row replaces it (`set`).
+    pub effect: EntitlementEffect,
+    pub status: SubscriptionGrantStatus,
+    pub dates: GrantDates,
+    pub source: GrantSource,
+    pub applied_at: ApiDateTime,
+    /// The entitlement row; null until the subscription starts.
+    #[serde(serialize_with = "common_domain::ids::string_serde_opt::serialize")]
+    pub entitlement: Option<EntitlementId>,
+}
+
+/// An add-on grant on the subscription (Enterprise).
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
+pub struct SubscriptionAddOnGrant {
+    /// The offer's grant.
+    #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
+    pub id: OfferGrantId,
+    pub window: OfferGrantWindow,
+    pub add_on: AddOnRef,
+    pub quantity: u32,
+    pub at_end: AddOnEnd,
+    pub status: SubscriptionGrantStatus,
+    pub dates: GrantDates,
+    pub source: GrantSource,
+    pub applied_at: ApiDateTime,
+    /// The add-on given; null once withdrawn before it started.
+    #[serde(serialize_with = "common_domain::ids::string_serde_opt::serialize")]
+    pub subscription_add_on: Option<SubscriptionAddOnId>,
+}
+
+/// A grant of an offer applied to the subscription: what it gives (as its offer's grant), its
+/// dates there, where it came from and the row it wrote.
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum SubscriptionGrant {
+    Discount(SubscriptionDiscountGrant),
+    Credit(SubscriptionCreditGrant),
+    Entitlement(SubscriptionEntitlementGrant),
+    AddOn(SubscriptionAddOnGrant),
+}
+
+impl SubscriptionGrant {
+    pub fn id(&self) -> OfferGrantId {
+        match self {
+            SubscriptionGrant::Discount(grant) => grant.id,
+            SubscriptionGrant::Credit(grant) => grant.id,
+            SubscriptionGrant::Entitlement(grant) => grant.id,
+            SubscriptionGrant::AddOn(grant) => grant.id,
+        }
+    }
+
+    pub fn source(&self) -> &GrantSource {
+        match self {
+            SubscriptionGrant::Discount(grant) => &grant.source,
+            SubscriptionGrant::Credit(grant) => &grant.source,
+            SubscriptionGrant::Entitlement(grant) => &grant.source,
+            SubscriptionGrant::AddOn(grant) => &grant.source,
+        }
+    }
+}
+
+// ── Rendering ───────────────────────────────────────────────────────
+
+/// The keys of what grants name (features, add-ons, coupons) and their offers, read once.
+#[derive(Default)]
+pub struct GrantNames {
+    refs: Refs,
+    offers: HashMap<OfferId, OfferRef>,
+}
+
+fn grant_ids(grant: &domain::OfferGrant, ids: &mut ReferenceIds) {
+    match &grant.definition {
+        domain::GrantDefinition::Discount(discount) => ids.add_ons.extend(&discount.add_on_ids),
+        domain::GrantDefinition::Entitlement(entitlement) => {
+            ids.features.push(entitlement.feature_id)
+        }
+        domain::GrantDefinition::AddOn(add_on) => ids.add_ons.push(add_on.add_on_id),
+        domain::GrantDefinition::Credit(_) => {}
+    }
+}
+
+fn is_empty(ids: &ReferenceIds) -> bool {
+    ids.add_ons.is_empty() && ids.features.is_empty() && ids.coupons.is_empty()
+}
+
+/// What a subscription's entitlement grant takes when it names no effect: a subscription's row
+/// replaces the plan's value.
+fn effect_out(effect: Option<Effect>) -> EntitlementEffect {
+    effect.map_or(EntitlementEffect::Set, Into::into)
+}
+
+fn add_on_end_out(end: domain::AddOnEnd) -> AddOnEnd {
+    match end {
+        domain::AddOnEnd::Revert => AddOnEnd::Remove(AddOnRemoved {}),
+        domain::AddOnEnd::Convert => AddOnEnd::Keep(AddOnKept { price: None }),
+    }
+}
+
+impl GrantNames {
+    /// The names an offer's grants need.
+    pub async fn load<'a>(
+        reader: &impl Reader,
+        tenant_id: TenantId,
+        grants: impl IntoIterator<Item = &'a domain::OfferGrant>,
+    ) -> Result<Self, Problem> {
+        let mut ids = ReferenceIds::default();
+        for grant in grants {
+            grant_ids(grant, &mut ids);
+        }
+        if is_empty(&ids) {
+            return Ok(GrantNames::default());
+        }
+        Ok(GrantNames {
+            refs: Refs::load(reader.store(), tenant_id, &ids).await?,
+            offers: HashMap::new(),
+        })
+    }
+
+    /// The names a subscription's grants need, their offers' and coupons' too.
+    pub async fn load_given<'a>(
+        reader: &impl Reader,
+        tenant_id: TenantId,
+        given: impl IntoIterator<Item = &'a domain::SubscriptionGrant>,
+    ) -> Result<Self, Problem> {
+        let mut ids = ReferenceIds::default();
+        let mut offers = Vec::new();
+        for grant in given {
+            grant_ids(&grant.grant, &mut ids);
+            ids.coupons.extend(grant.application.coupon_id);
+            offers.push(grant.application.offer_id);
+        }
+        let refs = if is_empty(&ids) {
+            Refs::default()
+        } else {
+            Refs::load(reader.store(), tenant_id, &ids).await?
+        };
+        Ok(GrantNames {
+            refs,
+            offers: offer_refs(reader, tenant_id, &offers).await?,
+        })
+    }
+
+    pub fn grant(&self, grant: &domain::OfferGrant) -> OfferGrant {
+        let id = grant.id;
+        let window = window_out(grant.window);
+        match &grant.definition {
+            domain::GrantDefinition::Discount(discount) => {
+                OfferGrant::Discount(OfferDiscountGrant {
+                    id,
+                    window,
+                    discount: discount_value_out(&discount.discount, &discount.fixed_amounts),
+                    add_ons: self.add_ons(&discount.add_on_ids),
+                })
+            }
+            domain::GrantDefinition::Credit(credit) => OfferGrant::Credit(OfferCreditGrant {
+                id,
+                window,
+                amount: credit.amount.normalize(),
+                currency: credit.currency.clone(),
+                scope: credit.scope.into(),
+            }),
+            domain::GrantDefinition::Entitlement(entitlement) => {
+                OfferGrant::Entitlement(OfferEntitlementGrant {
+                    id,
+                    window,
+                    feature: self.refs.feature(entitlement.feature_id),
+                    value: EntitlementValue::from(&entitlement.value),
+                    effect: effect_out(entitlement.effect),
+                })
+            }
+            domain::GrantDefinition::AddOn(add_on) => OfferGrant::AddOn(OfferAddOnGrant {
+                id,
+                window,
+                add_on: self.refs.add_on(add_on.add_on_id),
+                quantity: add_on.quantity,
+                at_end: add_on_end_out(add_on.at_end),
+            }),
+        }
+    }
+
+    fn add_ons(&self, ids: &[AddOnId]) -> Vec<AddOnRef> {
+        ids.iter().map(|id| self.refs.add_on(*id)).collect()
+    }
+
+    fn source(&self, application: &domain::OfferApplication) -> GrantSource {
+        GrantSource {
+            kind: application.source.into(),
+            offer: self
+                .offers
+                .get(&application.offer_id)
+                .cloned()
+                .unwrap_or_else(|| {
+                    offer_ref(application.offer_id, application.offer_id.to_string())
+                }),
+            coupon: application.coupon_id.map(|id| self.refs.coupon(id)),
+        }
+    }
+
+    /// A subscription's grant as v2 reads it; none for a discount grant without its coupon
+    /// redemption, which every application writes with it (I40).
+    pub fn subscription_grant(
+        &self,
+        given: &domain::SubscriptionGrant,
+    ) -> Option<SubscriptionGrant> {
+        let mut applied_coupon = None;
+        let mut credit_grant = None;
+        let mut entitlement = None;
+        let mut subscription_add_on = None;
+        for target in &given.targets {
+            match *target {
+                domain::GrantTarget::AppliedCoupon(id) => {
+                    applied_coupon.get_or_insert(id);
+                }
+                domain::GrantTarget::CreditGrant(id) => {
+                    credit_grant.get_or_insert(id);
+                }
+                domain::GrantTarget::Entitlement(id) => {
+                    entitlement.get_or_insert(id);
+                }
+                domain::GrantTarget::AddOn {
+                    add_on: Some(id), ..
+                } => {
+                    subscription_add_on.get_or_insert(id);
+                }
+                domain::GrantTarget::AddOn { add_on: None, .. } => {}
+            }
+        }
+        let id = given.grant.id;
+        let window = window_out(given.grant.window);
+        let status = given.status.into();
+        let dates = GrantDates {
+            start_date: given.from,
+            end_date: given.until,
+        };
+        let source = self.source(&given.application);
+        let applied_at = given.application.applied_at.into();
+        Some(match &given.grant.definition {
+            domain::GrantDefinition::Discount(discount) => {
+                let Some(applied_coupon) = applied_coupon else {
+                    log::error!(
+                        "Grant {id} of application {} has no coupon redemption",
+                        given.application.id
+                    );
+                    return None;
+                };
+                SubscriptionGrant::Discount(SubscriptionDiscountGrant {
+                    id,
+                    window,
+                    discount: discount_value_out(&discount.discount, &discount.fixed_amounts),
+                    add_ons: self.add_ons(&discount.add_on_ids),
+                    status,
+                    dates,
+                    source,
+                    applied_at,
+                    applied_coupon,
+                })
+            }
+            domain::GrantDefinition::Credit(credit) => {
+                SubscriptionGrant::Credit(SubscriptionCreditGrant {
+                    id,
+                    window,
+                    amount: credit.amount.normalize(),
+                    currency: credit.currency.clone(),
+                    scope: credit.scope.into(),
+                    status,
+                    dates,
+                    source,
+                    applied_at,
+                    credit_grant,
+                })
+            }
+            domain::GrantDefinition::Entitlement(granted) => {
+                SubscriptionGrant::Entitlement(SubscriptionEntitlementGrant {
+                    id,
+                    window,
+                    feature: self.refs.feature(granted.feature_id),
+                    value: EntitlementValue::from(&granted.value),
+                    effect: effect_out(granted.effect),
+                    status,
+                    dates,
+                    source,
+                    applied_at,
+                    entitlement,
+                })
+            }
+            domain::GrantDefinition::AddOn(add_on) => {
+                SubscriptionGrant::AddOn(SubscriptionAddOnGrant {
+                    id,
+                    window,
+                    add_on: self.refs.add_on(add_on.add_on_id),
+                    quantity: add_on.quantity,
+                    at_end: add_on_end_out(add_on.at_end),
+                    status,
+                    dates,
+                    source,
+                    applied_at,
+                    subscription_add_on,
+                })
+            }
+        })
+    }
+}
+
+/// `given` as v2 reads them, in their order, the names they need read once.
+pub async fn subscription_grants_out(
+    reader: &impl Reader,
+    tenant_id: TenantId,
+    given: &[domain::SubscriptionGrant],
+) -> Result<Vec<SubscriptionGrant>, Problem> {
+    if given.is_empty() {
+        return Ok(Vec::new());
+    }
+    let names = GrantNames::load_given(reader, tenant_id, given).await?;
+    Ok(given
+        .iter()
+        .filter_map(|grant| names.subscription_grant(grant))
+        .collect())
 }
 
 /// The grants of each of `subscriptions`, read in one round.
@@ -992,12 +1173,7 @@ pub async fn subscriptions_grants(
     if given.is_empty() {
         return Ok(HashMap::new());
     }
-    let names = GrantNames::load(
-        reader,
-        tenant_id,
-        given.values().flatten().map(|grant| &grant.grant),
-    )
-    .await?;
+    let names = GrantNames::load_given(reader, tenant_id, given.values().flatten()).await?;
     Ok(given
         .into_iter()
         .map(|(id, grants)| {
@@ -1005,7 +1181,7 @@ pub async fn subscriptions_grants(
                 id,
                 grants
                     .iter()
-                    .map(|grant| names.subscription_grant(grant))
+                    .filter_map(|grant| names.subscription_grant(grant))
                     .collect(),
             )
         })
@@ -1018,35 +1194,152 @@ mod tests {
     use common_domain::ids::BaseId;
     use serde_json::json;
 
+    fn window(written: serde_json::Value) -> OfferGrantWindowInput {
+        serde_json::from_value(written).unwrap()
+    }
+
     #[test]
     fn a_window_reads_as_written() {
-        for written in [
-            json!({"from": "billing_start", "duration": {"type": "months", "months": 3}}),
-            json!({"from": "start", "duration": {"type": "days", "days": 30}}),
-            json!({"from": "start", "duration": {"type": "trial"}}),
-            json!({"from": "billing_start", "duration": {"type": "forever"}}),
+        for (written, kind) in [
+            (
+                json!({"from": "billing_start", "duration": {"type": "months", "months": 3}}),
+                domain::GrantKind::Discount,
+            ),
+            (
+                json!({"from": "start", "duration": {"type": "days", "days": 30}}),
+                domain::GrantKind::Credit,
+            ),
+            (
+                json!({"from": "start", "duration": {"type": "until_billing_starts"}}),
+                domain::GrantKind::AddOn,
+            ),
+            (
+                json!({"from": "billing_start", "duration": {"type": "forever"}}),
+                domain::GrantKind::Entitlement,
+            ),
         ] {
-            let window: OfferGrantWindow = serde_json::from_value(written.clone()).unwrap();
-            let read = serde_json::to_value(window_out(window_in(&window))).unwrap();
-            assert_eq!(read, written);
+            let parsed = window_in(&window(written.clone()), kind, "/grants/0").unwrap();
+            assert_eq!(serde_json::to_value(window_out(parsed)).unwrap(), written);
         }
     }
 
     #[test]
-    fn an_event_names_kinds_and_sources_as_the_store_does() {
+    fn a_window_a_kind_does_not_take_is_refused_at_its_pointer() {
+        let refused = window_in(
+            &window(json!({"from": "start", "duration": {"type": "months", "months": 3}})),
+            domain::GrantKind::Discount,
+            "/grants/1",
+        )
+        .unwrap_err();
+        assert_eq!(refused.errors[0].path, "/grants/1/window");
+        let long = window_in(
+            &window(json!({"from": "start", "duration": {"type": "days", "days": 4000}})),
+            domain::GrantKind::Credit,
+            "/grants/0",
+        )
+        .unwrap_err();
+        assert_eq!(long.errors[0].path, "/grants/0/window/duration/days");
+    }
+
+    #[test]
+    fn a_grant_is_a_tagged_union_without_id_or_kind() {
+        let grant: OfferGrantInput = serde_json::from_value(json!({
+            "type": "discount",
+            "window": {"from": "billing_start", "duration": {"type": "months", "months": 3}},
+            "discount": {"type": "percentage", "percentage": "20"}
+        }))
+        .unwrap();
+        assert!(matches!(grant, OfferGrantInput::Discount(_)));
+        let add_on: OfferGrantInput = serde_json::from_value(json!({
+            "type": "add_on",
+            "window": {"from": "start", "duration": {"type": "months", "months": 1}},
+            "add_on": "assistant"
+        }))
+        .unwrap();
+        match add_on {
+            OfferGrantInput::AddOn(add_on) => {
+                assert_eq!(add_on.quantity, 1);
+                assert_eq!(add_on.at_end, AddOnEndInput::Remove(AddOnRemoved {}));
+            }
+            other => panic!("{other:?}"),
+        }
+        for refused in [
+            json!({"type": "credit", "id": "ofg_1", "amount": "10", "currency": "EUR",
+                   "window": {"from": "start", "duration": {"type": "forever"}}}),
+            json!({"kind": "credit", "amount": "10", "currency": "EUR",
+                   "window": {"from": "start", "duration": {"type": "forever"}}}),
+            json!({"type": "credit", "amount": "10", "currency": "EUR",
+                   "window": {"from": "start", "duration": {"type": "invoices", "invoices": 2}}}),
+        ] {
+            assert!(
+                serde_json::from_value::<OfferGrantInput>(refused.clone()).is_err(),
+                "{refused}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_grant_reads_as_its_type() {
+        let grant = domain::OfferGrant {
+            id: OfferGrantId::new(),
+            offer_id: OfferId::new(),
+            seq: 0,
+            window: domain::GrantWindow {
+                anchor: domain::GrantAnchor::BillingStart,
+                duration: domain::GrantDuration::Months(3),
+            },
+            definition: domain::GrantDefinition::Discount(domain::GrantDiscount {
+                discount: CouponDiscount::Percentage(Decimal::from(20)),
+                fixed_amounts: BTreeMap::new(),
+                add_on_ids: Vec::new(),
+            }),
+            coupon_id: None,
+            removed_at: None,
+        };
+        let read = serde_json::to_value(GrantNames::default().grant(&grant)).unwrap();
         assert_eq!(
-            OfferGrantKind::named(domain::GrantKind::AddOn.as_str()),
-            Some(OfferGrantKind::AddOn)
+            read,
+            json!({
+                "type": "discount",
+                "id": grant.id.to_string(),
+                "window": {"from": "billing_start", "duration": {"type": "months", "months": 3}},
+                "discount": {"type": "percentage", "percentage": "20"},
+                "add_ons": []
+            })
         );
-        assert_eq!(OfferGrantKind::named("NOPE"), None);
+    }
+
+    #[test]
+    fn a_source_reads_as_the_public_vocabulary() {
         assert_eq!(
-            SubscriptionGrantSourceType::named(domain::OfferSource::Quote.as_str()),
-            Some(SubscriptionGrantSourceType::Offer)
+            GrantSourceType::named(domain::OfferSource::Quote.as_str()),
+            Some(GrantSourceType::Quote)
         );
+        for internal in [domain::OfferSource::Api, domain::OfferSource::Operator] {
+            assert_eq!(
+                GrantSourceType::named(internal.as_str()),
+                Some(GrantSourceType::Catalog)
+            );
+        }
+        assert_eq!(GrantSourceType::named("NOPE"), None);
+    }
+
+    #[test]
+    fn eligibility_reads_unlimited_for_no_limit() {
+        let unlimited = OfferEligibility::of(TrialEligibility::None);
         assert_eq!(
-            SubscriptionGrantSourceType::named(domain::OfferSource::Api.as_str()),
-            Some(SubscriptionGrantSourceType::Api)
+            serde_json::to_value(unlimited).unwrap(),
+            json!({"once_per": "unlimited"})
         );
+        assert_eq!(unlimited.to_domain(), TrialEligibility::None);
+        for eligibility in [
+            TrialEligibility::Offer,
+            TrialEligibility::Plan,
+            TrialEligibility::ProductFamily,
+        ] {
+            assert_eq!(OfferEligibility::of(eligibility).to_domain(), eligibility);
+        }
+        assert!(serde_json::from_value::<OfferEligibility>(json!({"once_per": "none"})).is_err());
     }
 
     #[test]
@@ -1054,10 +1347,31 @@ mod tests {
         let id = OfferId::new();
         let named = serde_json::to_value(offer_input(domain::OfferRequest::Offer(id))).unwrap();
         assert_eq!(named, json!({"type": "offer", "offer": id.to_string()}));
+        assert_eq!(offer_input(domain::OfferRequest::Plan), None);
+        assert_eq!(
+            offer_input(domain::OfferRequest::PlanAsked),
+            Some(OfferInput::Plan(OfferOfThePlan {}))
+        );
         let none: OfferInput = serde_json::from_value(json!({"type": "none"})).unwrap();
         assert_eq!(none, OfferInput::None(NoOffer {}));
         assert!(
             serde_json::from_value::<OfferInput>(json!({"type": "plan", "offer": "x"})).is_err()
         );
+    }
+
+    #[test]
+    fn gate_texts_name_the_feature() {
+        for text in [
+            OFFERS_NOT_IN_PLAN,
+            OFFER_COUPONS_NOT_IN_PLAN,
+            RUNNING_OFFERS_NOT_IN_PLAN,
+            PAID_TRIAL_SWITCH_NOT_IN_PLAN,
+        ] {
+            assert!(text.ends_with("not included in your plan"), "{text}");
+            assert!(
+                !text.contains(gates::SUBSCRIPTION_PHASES.as_str()),
+                "{text}"
+            );
+        }
     }
 }

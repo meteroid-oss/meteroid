@@ -23,12 +23,13 @@ async fn welcome80(h: &Halyard) -> common_domain::ids::CouponId {
                 code: "WELCOME80".to_owned(),
                 description: "Welcome credit".to_owned(),
                 tenant_id: h.tenant,
-                discount: CouponDiscount::Credit {
+                terms: CouponDiscount::Credit {
                     currency: "USD".to_owned(),
                     amount: dec!(80),
                     expires_in_days: None,
                     scope: Default::default(),
-                },
+                }
+                .into(),
                 expires_at: None,
                 redemption_limit: None,
                 recurring_value: None,

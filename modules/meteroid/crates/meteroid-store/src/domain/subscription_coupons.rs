@@ -1,5 +1,5 @@
 use crate::domain::coupons::Coupon;
-use crate::errors::StoreErrorReport;
+use crate::errors::{StoreError, StoreErrorReport};
 use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::ids::{AppliedCouponId, CouponId, CustomerId, PlanId, SubscriptionId};
 use diesel_models::applied_coupons::{
@@ -76,7 +76,10 @@ impl AppliedCouponDetailed {
     /// Credit coupons pay out through the customer's wallet, never as an invoice discount. A
     /// fixed coupon is limited by its invoices only, never by what it gave so far (R-089).
     pub fn is_invoice_applicable(&self) -> bool {
-        !self.coupon.discount.is_credit()
+        self.coupon
+            .discount
+            .as_ref()
+            .is_some_and(|d| !d.is_credit())
             && self.applied_coupon.is_active
             && !self.reached_recurring_limit()
     }
@@ -112,7 +115,14 @@ impl TryInto<AppliedCouponDetailed> for AppliedCouponDetailedRow {
             .clone()
             .map(|ids| ids.into_iter().flatten().collect());
         let duration_months = row.duration_months;
-        let mut coupon = TryInto::<Coupon>::try_into(self.coupon)?.as_redeemed(fixed, add_on_ids);
+        let coupon = TryInto::<Coupon>::try_into(self.coupon)?;
+        // I39: a code giving an offer is redeemed through its offer's grants.
+        if coupon.discount.is_none() {
+            return Err(error_stack::Report::new(StoreError::InvalidArgument(
+                format!("coupon {} gives an offer and is never applied", coupon.id),
+            )));
+        }
+        let mut coupon = coupon.as_redeemed(fixed, add_on_ids);
         // The months it was redeemed for: an edit of the coupon reaches only later redemptions.
         coupon.duration_months = duration_months;
         let applied_coupon: AppliedCoupon = self.applied_coupon.into();

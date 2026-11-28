@@ -6,17 +6,18 @@ use crate::domain::coupons::{
     SubscriptionRequired,
 };
 use crate::domain::credit::{CreditCost, GrantClassification, GrantScope};
-use crate::errors::StoreError;
+use crate::domain::offers::OfferSource;
+use crate::errors::{OfferRefusal, StoreError};
 use crate::hooks::CreditControlHooks;
 use crate::repositories::credit::customer_credit::{
     self as credit, CreditFunding, DEFAULT_PRIORITY, source,
 };
 use crate::services::ServicesEdge;
 use crate::services::credit::{invalid, precondition};
-use crate::services::subscriptions::utils::apply_coupons_without_validation_at;
+use crate::services::offers::codes::{self, Anchoring, CodeAsk, CodeContext, CodeUse, Redemption};
 use crate::store::PgConn;
 use chrono::{DateTime, Utc};
-use common_domain::ids::{AppliedCouponId, BaseId, CouponId, CustomerId, SubscriptionId, TenantId};
+use common_domain::ids::{BaseId, CouponId, CustomerId, SubscriptionId, TenantId};
 use diesel_models::applied_coupons::{
     AppliedCouponDetailedRow, AppliedCouponRow, AppliedCouponRowNew,
 };
@@ -117,7 +118,7 @@ pub(crate) async fn mint_coupon_credit_tx(
         .filter_map(|a| {
             coupons
                 .get(&a.coupon_id)
-                .filter(|coupon| coupon.discount.is_credit())
+                .filter(|coupon| coupon.is_credit())
                 .filter(|coupon| !grant_definitions.contains(&coupon.id))
                 .map(|coupon| (*a, coupon))
         })
@@ -148,12 +149,14 @@ pub(crate) async fn mint_coupon_credit_tx(
 
     let mut redemptions = Vec::with_capacity(credited.len());
     for (applied_coupon, coupon) in credited {
-        let CouponDiscount::Credit {
-            currency,
-            expires_in_days,
-            scope,
-            ..
-        } = &coupon.discount
+        let Some(
+            discount @ CouponDiscount::Credit {
+                currency,
+                expires_in_days,
+                scope,
+                ..
+            },
+        ) = &coupon.discount
         else {
             continue;
         };
@@ -214,7 +217,7 @@ pub(crate) async fn mint_coupon_credit_tx(
             unfunded(conn, applied_coupon, "redemption limit reached").await?;
             continue;
         }
-        let amount_minor = coupon.discount.credit_minor().ok_or_else(|| {
+        let amount_minor = discount.credit_minor().ok_or_else(|| {
             invalid("promotional credit has more decimal places than its currency allows")
         })?;
         let expires_at = expires_in_days
@@ -304,9 +307,10 @@ pub const SUBSCRIPTION_REQUIRED: &str = "Choose the subscription this code appli
 pub const MAX_CODE_LENGTH: usize = 64;
 
 impl ServicesEdge {
-    /// Redeems a promotional credit code on the customer's own behalf, with the same checks as a
-    /// coupon given at signup, on `subscription_id` or else the oldest started subscription it
-    /// applies to. A code for one subscription needs it named when several qualify.
+    /// Redeems a promotional credit code on the customer's own behalf, with every check of a code
+    /// (R-181), on `subscription_id` or else the oldest started subscription it applies to,
+    /// recorded as an application naming it (R-183). A code for one subscription needs it named
+    /// when several qualify.
     pub async fn redeem_coupon_credit_code(
         &self,
         tenant_id: TenantId,
@@ -339,8 +343,8 @@ impl ServicesEdge {
         if at > common_clock::now() {
             return Err(invalid("a code cannot be redeemed at a future moment"));
         }
-        // Promotional-credit codes are stored upper-case and redeemed whatever the case.
-        let code = code.trim().to_uppercase();
+        // Matched as every code is (R-181): exactly, trimmed, then ignoring ASCII case.
+        let code = code.trim().to_owned();
         if code.is_empty() || code.chars().count() > MAX_CODE_LENGTH {
             return Err(refused(CODE_NOT_REDEEMABLE));
         }
@@ -349,8 +353,8 @@ impl ServicesEdge {
                 let code = &code;
                 async move {
                     redeem_coupon_credit_code_tx(
+                        &self.services,
                         conn,
-                        &*self.store.hooks.credit,
                         tenant_id,
                         customer_id,
                         code,
@@ -366,9 +370,20 @@ impl ServicesEdge {
     }
 }
 
+/// The portal's single answer to a refused code: already redeemed, else not redeemable.
+fn portal_refusal(refusal: OfferRefusal) -> Report<StoreError> {
+    match refusal {
+        OfferRefusal::CodeAlreadyRedeemed
+        | OfferRefusal::AlreadyGiven
+        | OfferRefusal::AlreadyApplied => refused(CODE_ALREADY_REDEEMED),
+        _ => refused(CODE_NOT_REDEEMABLE),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn redeem_coupon_credit_code_tx(
+    services: &crate::services::Services,
     conn: &mut PgConn,
-    controls: &dyn CreditControlHooks,
     tenant_id: TenantId,
     customer_id: CustomerId,
     code: &str,
@@ -387,49 +402,19 @@ async fn redeem_coupon_credit_code_tx(
     subscriptions.sort_by_key(|subscription| (subscription.start_date, subscription.id.as_uuid()));
 
     let not_redeemable = || refused(CODE_NOT_REDEEMABLE);
-    let coupon_id = CouponRow::list_by_codes(conn, tenant_id, &[code.to_owned()])
-        .await
-        .map_err(Into::<Report<StoreError>>::into)?
-        .into_iter()
-        .find(|row| row.code.as_deref() == Some(code))
-        .ok_or_else(not_redeemable)?
-        .id;
-    // Locked so concurrent redemptions cannot exceed the redemption limit nor redeem twice.
-    let locked = CouponRow::list_by_ids_for_update(conn, &[coupon_id], &tenant_id)
-        .await
-        .map_err(Into::<Report<StoreError>>::into)?;
-    let coupon: Coupon = crate::repositories::coupons::coupons_with_scope(conn, locked)
+    let coupon = codes::resolve_tx(conn, tenant_id, &[CodeAsk::Code(code)])
         .await?
-        .into_iter()
-        .next()
+        .pop()
+        .and_then(Result::ok)
         .ok_or_else(not_redeemable)?;
-    let CouponDiscount::Credit {
+    let Some(CouponDiscount::Credit {
         currency, scope, ..
-    } = &coupon.discount
+    }) = coupon.discount.clone()
     else {
         return Err(not_redeemable());
     };
 
-    if !AppliedCouponRow::find_existing_customer_coupon_pairs(conn, &[(coupon.id, customer_id)])
-        .await
-        .map_err(Into::<Report<StoreError>>::into)?
-        .is_empty()
-    {
-        return Err(refused(CODE_ALREADY_REDEEMED));
-    }
-    if (replayed && coupon.created_at > at.naive_utc())
-        || coupon.is_expired(at.naive_utc())
-        || !coupon.is_valid_yet(at.naive_utc())
-        || coupon.archived_at.is_some()
-        || coupon.disabled
-        || coupon
-            .redemption_limit
-            .is_some_and(|limit| coupon.redemption_count >= limit)
-    {
-        return Err(not_redeemable());
-    }
-
-    subscriptions.retain(|subscription| subscription.currency == *currency);
+    subscriptions.retain(|subscription| subscription.currency == currency);
     let scoped = !coupon.plan_ids.is_empty() || !coupon.add_on_ids.is_empty();
     let mut plans = HashMap::new();
     let mut add_ons: HashMap<SubscriptionId, Vec<common_domain::ids::AddOnId>> = HashMap::new();
@@ -462,7 +447,7 @@ async fn redeem_coupon_credit_code_tx(
     });
     if let Some(named) = subscription_id {
         subscriptions.retain(|subscription| subscription.id == named);
-    } else if *scope == CouponCreditScope::Subscription && subscriptions.len() > 1 {
+    } else if scope == CouponCreditScope::Subscription && subscriptions.len() > 1 {
         let ids: Vec<SubscriptionId> = subscriptions.iter().map(|s| s.id).collect();
         let plans: HashMap<SubscriptionId, String> = SubscriptionRow::list_by_ids(conn, &ids)
             .await
@@ -484,38 +469,68 @@ async fn redeem_coupon_credit_code_tx(
         .into_iter()
         .next()
         .ok_or_else(not_redeemable)?;
-    crate::repositories::coupons::refuse_unredeemable(
+
+    // Every check of a code (R-181), under its lock, on the subscription chosen.
+    let add_on_ids: Vec<common_domain::ids::AddOnId> =
+        add_ons.get(&subscription.id).cloned().unwrap_or_default();
+    let ctx = CodeContext {
+        tenant_id,
+        customer: Some(customer_id),
+        plan: plans
+            .get(&subscription.plan_version_id)
+            .map(|plan_id| (*plan_id, subscription.plan_version_id)),
+        add_on_ids: &add_on_ids,
+        currency: Some(subscription.currency.as_str()),
+        at,
+        use_: if replayed {
+            CodeUse::Replay { at }
+        } else {
+            CodeUse::Running {
+                subscription: subscription.id,
+            }
+        },
+    };
+    let checked = match codes::check_tx(conn, &ctx, &[CodeAsk::Id(coupon.id)], true)
+        .await?
+        .pop()
+    {
+        Some(Ok(checked)) => checked,
+        Some(Err(refusal)) => return Err(portal_refusal(refusal)),
+        None => return Err(not_redeemable()),
+    };
+    let redeemed = codes::redeem_tx(
+        services,
+        conn,
+        &common_domain::actor::Actor::Customer { id: customer_id },
+        &[Redemption {
+            subscription_id: subscription.id,
+            tenant_id,
+            checked: &checked,
+            source: OfferSource::Coupon,
+            anchoring: Anchoring::Running {
+                discounts_from: at.date_naive(),
+            },
+        }],
+        at,
+    )
+    .await?
+    .pop()
+    .ok_or_else(|| precondition("the code was not redeemed"))?;
+    let applied_coupon_id = redeemed
+        .applied_coupon_id
+        .ok_or_else(|| precondition("a credit code wrote no applied coupon"))?;
+    let grant = CustomerCreditGrantRow::find_by_source(
         conn,
         tenant_id,
-        std::slice::from_ref(&coupon),
-        &crate::repositories::coupons::Redemption {
-            customer_id,
-            currency: &subscription.currency,
-            plan_id: plans.get(&subscription.plan_version_id).copied(),
-            add_on_ids: add_ons
-                .get(&subscription.id)
-                .map(Vec::as_slice)
-                .unwrap_or_default(),
-        },
-        at.naive_utc(),
+        source::COUPON,
+        applied_coupon_id.as_uuid(),
     )
-    .await?;
-
-    let applied_coupon = AppliedCouponRowNew {
-        id: AppliedCouponId::new(),
-        subscription_id: subscription.id,
-        coupon_id: coupon.id,
-        customer_id,
-        is_active: true,
-        applied_amount: None,
-        applied_count: None,
-        last_applied_at: None,
-        effective_from: at.date_naive(),
-        discounts_from: None,
-    };
-    apply_coupons_without_validation_at(conn, controls, &[&applied_coupon], tenant_id, at)
-        .await?
-        .into_iter()
-        .find(|redemption| redemption.applied_coupon_id == applied_coupon.id)
-        .ok_or_else(|| precondition("the promotional credit was not funded"))
+    .await?
+    .ok_or_else(|| precondition("the promotional credit was not funded"))?;
+    Ok(CouponCreditRedemption {
+        applied_coupon_id,
+        amount_minor: grant.amount,
+        currency,
+        expires_at: grant.expires_at,
+    })
 }

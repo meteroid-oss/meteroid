@@ -82,6 +82,13 @@ impl QuotesService for QuoteServiceComponents {
         if let common_domain::actor::Actor::User { id } = &actor {
             prepared.quote_new.owner_id = Some(*id);
         }
+        ensure_quote_offer_allowed(
+            self.feature_resolver.as_ref(),
+            organization_id,
+            prepared.quote_new.offer,
+            None,
+        )
+        .await?;
         super::v2::ensure_v2_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
@@ -434,6 +441,13 @@ impl QuotesService for QuoteServiceComponents {
             .map_err(Into::<QuoteApiError>::into)?;
         let mut prepared = prepared;
         prepared.quote_new.owner_id = existing.owner_id;
+        ensure_quote_offer_allowed(
+            self.feature_resolver.as_ref(),
+            organization_id,
+            prepared.quote_new.offer,
+            stored.offer.as_ref().map(|offer| offer.ask),
+        )
+        .await?;
         super::v2::ensure_v2_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
@@ -610,6 +624,16 @@ impl QuotesService for QuoteServiceComponents {
         Ok(Response::new(PreviewQuoteTotalsResponse {
             totals: Some(mapping::quotes::totals_to_proto(&totals)),
             price_schedule: mapping::quotes::price_schedule_to_proto(&valued),
+            coupon_terms: valued
+                .coupon_terms()
+                .iter()
+                .map(mapping::quotes::coupon_terms_to_proto)
+                .collect(),
+            offer: valued
+                .offer
+                .as_ref()
+                .and_then(|offer| offer.document.as_ref())
+                .map(mapping::quotes::coupon_offer_to_proto),
         }))
     }
 
@@ -1012,6 +1036,18 @@ impl QuotesService for QuoteServiceComponents {
 }
 
 /// Accepts RFC 3339 timestamps as well as the plain `yyyy-MM-dd` dates sent by the date pickers.
+/// A catalog offer named on a quote is Enterprise; keeping the one it states is not (R-187).
+async fn ensure_quote_offer_allowed(
+    resolver: &dyn meteroid_app::features::Entitlements,
+    organization_id: common_domain::ids::OrganizationId,
+    asked: Option<meteroid_store::domain::quotes::QuoteOfferAsk>,
+    stored: Option<meteroid_store::domain::quotes::QuoteOfferAsk>,
+) -> Result<(), Status> {
+    use meteroid_store::domain::quotes::QuoteOfferAsk;
+    let changes = matches!(asked, Some(QuoteOfferAsk::Offer(_))) && asked != stored;
+    crate::offers::ensure_offers_allowed(resolver, organization_id, changes).await
+}
+
 fn parse_quote_datetime(s: &str) -> Option<chrono::NaiveDateTime> {
     chrono::DateTime::parse_from_rfc3339(s)
         .map(|dt| dt.naive_utc())
@@ -1347,6 +1383,7 @@ impl QuoteServiceComponents {
             allow_questions: customer_actions.as_ref().is_none_or(|a| a.questions),
             allow_change_requests: customer_actions.as_ref().is_none_or(|a| a.change_requests),
             allow_decline: customer_actions.as_ref().is_none_or(|a| a.decline),
+            offer: mapping::quotes::offer_ask_from_proto(quote.offer)?,
         };
 
         // Parse informative usage example quantities (display-only).
@@ -1607,23 +1644,18 @@ impl QuoteServiceComponents {
             &quote_new.currency,
         )?;
 
-        // Process quote coupons
-        let quote_coupons: Vec<QuoteCouponNew> = if let Some(coupons_proto) = quote.coupons {
-            coupons_proto
+        let quote_coupons: Vec<QuoteCouponNew> = match quote.coupons {
+            Some(coupons_proto) => coupons_proto
                 .coupons
                 .iter()
-                .filter_map(|c| {
-                    CouponId::from_proto_opt(Some(c.coupon_id.clone()))
-                        .ok()
-                        .flatten()
+                .map(|c| {
+                    CouponId::from_proto(&c.coupon_id).map(|coupon_id| QuoteCouponNew {
+                        quote_id,
+                        coupon_id,
+                    })
                 })
-                .map(|coupon_id| QuoteCouponNew {
-                    quote_id,
-                    coupon_id,
-                })
-                .collect()
-        } else {
-            vec![]
+                .collect::<Result<_, _>>()?,
+            None => vec![],
         };
 
         if requested_net_terms.is_none() {

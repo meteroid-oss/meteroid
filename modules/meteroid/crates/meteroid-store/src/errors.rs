@@ -76,8 +76,8 @@ impl TrialRefusal {
     }
 }
 
-/// Why an offer was not applied (ADR 0019), attached to its `InvalidArgument`: the APIs answer
-/// with its typed problem.
+/// Why an offer, or a code, was not applied (ADR 0019, R-181), attached to its
+/// `InvalidArgument`: the APIs answer with its field error code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OfferRefusal {
     /// Not a live catalog offer.
@@ -88,9 +88,91 @@ pub enum OfferRefusal {
     AlreadyApplied,
     /// An offer with a trial applied after the subscription's start.
     TrialNotApplicable,
+    /// No live coupon has the code.
+    CodeUnknown,
+    /// Several live coupons match the code, none exactly.
+    CodeAmbiguous,
+    NotRedeemable(NotRedeemable),
+    /// The customer already redeemed a code that is not reusable or gives credit.
+    CodeAlreadyRedeemed,
+    /// The customer is outside the code's eligibility.
+    NotEligible,
+    NotApplicable(NotApplicable),
+}
+
+/// Why a code cannot be redeemed now, whoever asks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotRedeemable {
+    NotYetValid,
+    Expired,
+    /// The coupon, or the offer it gives, is archived.
+    Archived,
+    Disabled,
+    /// Its redemptions, with the checkouts awaiting payment holding it, reached its limit.
+    LimitReached,
+}
+
+/// Why a code or an offer does not apply to this subscription.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotApplicable {
+    Plan,
+    AddOns,
+    /// A credit in another currency.
+    Currency,
+    /// A fixed discount with no amount in the currency.
+    NoAmountIn,
+    /// An offer with a trial on a running subscription.
+    Trial,
+    /// The subscription ends on or before the discounts' start.
+    EndsBefore,
+    /// A grant of a subscription not started, with no row written yet.
+    NothingWritten,
 }
 
 impl OfferRefusal {
+    /// The API v2 field error code (`FieldErrorCode`).
+    pub fn field_code(&self) -> &'static str {
+        match self {
+            OfferRefusal::Unavailable | OfferRefusal::CodeUnknown => "not_found",
+            OfferRefusal::CodeAmbiguous => "ambiguous",
+            OfferRefusal::NotRedeemable(_) => "not_redeemable",
+            OfferRefusal::AlreadyGiven | OfferRefusal::CodeAlreadyRedeemed => "already_redeemed",
+            OfferRefusal::AlreadyApplied => "already_applied",
+            OfferRefusal::NotEligible => "not_eligible",
+            OfferRefusal::NotApplicable(_) | OfferRefusal::TrialNotApplicable => "not_applicable",
+        }
+    }
+
+    /// The API v2 `CouponRefusal.reason`; `NothingWritten` never comes from a code check.
+    pub fn reason(&self) -> Option<&'static str> {
+        match self {
+            OfferRefusal::NotRedeemable(reason) => Some(match reason {
+                NotRedeemable::NotYetValid => "not_yet_valid",
+                NotRedeemable::Expired => "expired",
+                NotRedeemable::Archived => "archived",
+                NotRedeemable::Disabled => "disabled",
+                NotRedeemable::LimitReached => "limit_reached",
+            }),
+            OfferRefusal::NotApplicable(reason) => match reason {
+                NotApplicable::Plan => Some("plan"),
+                NotApplicable::AddOns => Some("add_ons"),
+                NotApplicable::Currency => Some("currency"),
+                NotApplicable::NoAmountIn => Some("no_amount_in"),
+                NotApplicable::Trial => Some("trial"),
+                NotApplicable::EndsBefore => Some("ends_before"),
+                NotApplicable::NothingWritten => None,
+            },
+            OfferRefusal::TrialNotApplicable => Some("trial"),
+            OfferRefusal::Unavailable
+            | OfferRefusal::AlreadyGiven
+            | OfferRefusal::AlreadyApplied
+            | OfferRefusal::CodeUnknown
+            | OfferRefusal::CodeAmbiguous
+            | OfferRefusal::CodeAlreadyRedeemed
+            | OfferRefusal::NotEligible => None,
+        }
+    }
+
     pub fn report(self, message: impl Into<String>) -> error_stack::Report<StoreError> {
         error_stack::Report::new(StoreError::InvalidArgument(message.into())).attach_opaque(self)
     }
@@ -260,5 +342,100 @@ impl From<Error> for StoreErrorContainer {
 impl From<StoreErrorContainer> for error_stack::Report<StoreError> {
     fn from(container: StoreErrorContainer) -> Self {
         container.error
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{NotApplicable, NotRedeemable, OfferRefusal};
+
+    /// Every refusal answers one of the API v2 field error codes (spec §5.2), and a reason only
+    /// from the `CouponRefusal.reason` list.
+    #[test]
+    fn every_offer_refusal_has_a_field_code() {
+        let mut all = vec![
+            OfferRefusal::Unavailable,
+            OfferRefusal::AlreadyGiven,
+            OfferRefusal::AlreadyApplied,
+            OfferRefusal::TrialNotApplicable,
+            OfferRefusal::CodeUnknown,
+            OfferRefusal::CodeAmbiguous,
+            OfferRefusal::CodeAlreadyRedeemed,
+            OfferRefusal::NotEligible,
+        ];
+        all.extend(
+            [
+                NotRedeemable::NotYetValid,
+                NotRedeemable::Expired,
+                NotRedeemable::Archived,
+                NotRedeemable::Disabled,
+                NotRedeemable::LimitReached,
+            ]
+            .map(OfferRefusal::NotRedeemable),
+        );
+        all.extend(
+            [
+                NotApplicable::Plan,
+                NotApplicable::AddOns,
+                NotApplicable::Currency,
+                NotApplicable::NoAmountIn,
+                NotApplicable::Trial,
+                NotApplicable::EndsBefore,
+                NotApplicable::NothingWritten,
+            ]
+            .map(OfferRefusal::NotApplicable),
+        );
+        let codes = [
+            "not_found",
+            "ambiguous",
+            "not_redeemable",
+            "already_redeemed",
+            "already_applied",
+            "not_eligible",
+            "not_applicable",
+        ];
+        let reasons = [
+            "not_yet_valid",
+            "expired",
+            "archived",
+            "disabled",
+            "limit_reached",
+            "plan",
+            "add_ons",
+            "currency",
+            "no_amount_in",
+            "trial",
+            "ends_before",
+        ];
+        for refusal in all {
+            assert!(codes.contains(&refusal.field_code()), "{refusal:?}");
+            assert!(
+                refusal
+                    .reason()
+                    .is_none_or(|reason| reasons.contains(&reason)),
+                "{refusal:?}"
+            );
+            // Exhaustive: a variant added must be listed above.
+            match refusal {
+                OfferRefusal::Unavailable
+                | OfferRefusal::AlreadyGiven
+                | OfferRefusal::AlreadyApplied
+                | OfferRefusal::TrialNotApplicable
+                | OfferRefusal::CodeUnknown
+                | OfferRefusal::CodeAmbiguous
+                | OfferRefusal::NotRedeemable(_)
+                | OfferRefusal::CodeAlreadyRedeemed
+                | OfferRefusal::NotEligible
+                | OfferRefusal::NotApplicable(_) => {}
+            }
+        }
+        assert_eq!(
+            OfferRefusal::NotRedeemable(NotRedeemable::LimitReached).reason(),
+            Some("limit_reached")
+        );
+        assert_eq!(
+            OfferRefusal::TrialNotApplicable.field_code(),
+            "not_applicable"
+        );
     }
 }

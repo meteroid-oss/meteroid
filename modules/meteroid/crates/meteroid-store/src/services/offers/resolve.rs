@@ -7,47 +7,75 @@ use diesel_models::offers::OfferApplicationRow;
 use diesel_models::query::trial_offers::RedemptionScope;
 use diesel_models::trial_offers::TrialRedemptionRow;
 
-use super::{catalog, db, invalid};
+use super::{catalog, db};
 use crate::StoreResult;
-use crate::domain::offers::{Offer, OfferRequest, OfferSource, ResolvedOffer};
+use crate::domain::offers::{
+    GrantDefinition, Offer, OfferGrant, OfferRequest, OfferSource, ResolvedOffer,
+};
 use crate::domain::trials::{ResolvedTrial, TrialEligibility, TrialRequest};
-use crate::errors::OfferRefusal;
+use crate::errors::{NotApplicable, OfferRefusal};
 use crate::services::trials::PlanRef;
 
-/// The trial and the offer a creation on `plan` billing from `billing_start` gets. The offer
-/// asked by default (the plan's) gives nothing to a customer who already had it; named, or its
-/// trial asked explicitly, it is refused then (R-173). A creation gets one trial: the chosen
-/// offer's unless `trial` asks another (R-172).
+/// The trial and the offer a creation on `plan` in `currency` gets (R-153, R-172, R-173): an
+/// offer already had gives nothing asked by default, else is refused; a grant not givable in
+/// `currency` is left out of an offer asked by default or a quote's, else refused (R-189).
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn resolve_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
     plan: &PlanRef,
     billing_start: NaiveDate,
+    currency: &str,
     customer: Option<CustomerId>,
     offer: OfferRequest,
     trial: &TrialRequest,
     signed: bool,
 ) -> StoreResult<(Option<ResolvedTrial>, Option<ResolvedOffer>)> {
     let plan_offer = plan_offer_tx(conn, tenant_id, plan).await?;
-    let (chosen, named) = match (offer, trial) {
-        (OfferRequest::Offer(a), TrialRequest::Offer(b)) if a != *b => {
-            return Err(invalid(
-                "a creation is given one offer: its trial is that offer's",
-            ));
+    let mut frozen = None;
+    let no_offer = matches!(offer, OfferRequest::None);
+    let (asked, named, explicit) = match offer {
+        OfferRequest::Plan => (plan_offer.clone(), false, false),
+        OfferRequest::PlanAsked => (plan_offer.clone(), false, true),
+        OfferRequest::Offer(id) => (
+            Some(catalog_offer_tx(conn, tenant_id, id).await?),
+            true,
+            true,
+        ),
+        OfferRequest::None => (None, false, false),
+        // A signed quote's: the grants it froze, whatever the offer became, eligibility not
+        // checked (R-187); its trial is the quote's own.
+        OfferRequest::Frozen(snapshot) => {
+            frozen = Some(snapshot);
+            (None, false, false)
         }
-        (OfferRequest::Offer(id), _) => (Some(catalog_offer_tx(conn, tenant_id, id).await?), true),
-        (OfferRequest::Plan, TrialRequest::Offer(id)) => {
-            (Some(catalog_offer_tx(conn, tenant_id, *id).await?), true)
-        }
-        (OfferRequest::Plan, _) => (plan_offer.clone(), false),
-        (OfferRequest::None, _) => (None, false),
     };
-    let explicit = named || matches!(trial, TrialRequest::Plan);
-    let chosen = match (chosen, customer) {
+    let asked = match asked {
+        Some(offer) if explicit => {
+            if let Some((grant, reason)) = ungivable(&offer.grants, currency).next() {
+                return Err(
+                    OfferRefusal::NotApplicable(reason).report(not_givable_message(
+                        &offer.name,
+                        grant,
+                        currency,
+                    )),
+                );
+            }
+            Some(offer)
+        }
+        Some(mut offer) => {
+            offer
+                .grants
+                .retain(|grant| not_givable_in(grant, currency).is_none());
+            Some(offer)
+        }
+        None => None,
+    };
+    let explicit = explicit || matches!(trial, TrialRequest::Plan);
+    let chosen = match (&asked, customer) {
         (Some(offer), Some(customer)) => {
-            if !given_tx(conn, tenant_id, customer, &offer, plan).await? {
-                Some(offer)
+            if !given_tx(conn, tenant_id, customer, offer, plan).await? {
+                asked.clone()
             } else if explicit {
                 return Err(OfferRefusal::AlreadyGiven.report(format!(
                     "the customer has already had this offer ({})",
@@ -57,38 +85,66 @@ pub(crate) async fn resolve_tx(
                 None
             }
         }
-        (chosen, _) => chosen,
+        (asked, _) => asked.clone(),
     };
 
-    // The plan's trial stays the reference a custom trial's defaults are read from.
-    let plan_trial = plan_offer
-        .as_ref()
-        .filter(|offer| offer.trial.is_some())
-        .map(|offer| offer.id);
-    let asked = match (trial, &chosen) {
-        (TrialRequest::Default | TrialRequest::Offer(_), Some(offer)) if named => {
-            match offer.trial {
-                Some(_) => TrialRequest::Offer(offer.id),
-                None => TrialRequest::None,
-            }
-        }
-        (TrialRequest::Default, None) => TrialRequest::None,
-        (asked, _) => asked.clone(),
+    let with_trial = |offer: &Option<Offer>| {
+        offer
+            .as_ref()
+            .filter(|offer| offer.trial.is_some())
+            .map(|offer| offer.id)
+    };
+    // The chosen offer's trial; a custom trial's defaults are read from the offer asked, else
+    // the plan's, none when no offer is asked (convert, await payment).
+    let (trial_offer, asked_trial) = match trial {
+        TrialRequest::Custom { .. } if no_offer => (None, trial.clone()),
+        TrialRequest::Custom { .. } => (
+            with_trial(&asked).or_else(|| with_trial(&plan_offer)),
+            trial.clone(),
+        ),
+        TrialRequest::Default if explicit => (with_trial(&chosen), TrialRequest::Plan),
+        _ => (with_trial(&chosen), trial.clone()),
     };
     let trial = crate::services::trials::resolve_trial_tx(
         conn,
         tenant_id,
         &PlanRef {
-            trial_offer_id: plan_trial,
+            trial_offer_id: trial_offer,
             ..*plan
         },
         billing_start,
         customer,
-        &asked,
+        &asked_trial,
         signed,
     )
     .await?;
 
+    if let Some(snapshot) = frozen {
+        let mut by_id = catalog::grants_by_ids_tx(conn, tenant_id, &snapshot.grant_ids).await?;
+        let mut grants: Vec<_> = snapshot
+            .grant_ids
+            .iter()
+            .filter_map(|id| by_id.remove(id))
+            .collect();
+        grants.retain(|grant| match not_givable_in(grant, currency) {
+            None => true,
+            Some(_) => {
+                log::warn!(
+                    "Grant {} of the quoted offer {} is not given: it cannot be in {currency} (customer {customer:?}, plan {})",
+                    grant.id,
+                    snapshot.offer_id,
+                    plan.plan_id
+                );
+                false
+            }
+        });
+        let resolved = (!grants.is_empty()).then_some(ResolvedOffer {
+            offer_id: snapshot.offer_id,
+            source: OfferSource::Quote,
+            grants,
+        });
+        return Ok((trial, resolved));
+    }
     let resolved = chosen
         .filter(|offer| !offer.grants.is_empty())
         .map(|offer| ResolvedOffer {
@@ -101,6 +157,47 @@ pub(crate) async fn resolve_tx(
             grants: offer.grants,
         });
     Ok((trial, resolved))
+}
+
+/// Why `grant` cannot be given on a subscription in `currency` (R-189): credit in another
+/// currency, a fixed discount with no amount in it.
+pub(crate) fn not_givable_in(grant: &OfferGrant, currency: &str) -> Option<NotApplicable> {
+    use crate::domain::coupons::CouponDiscount;
+    match &grant.definition {
+        GrantDefinition::Credit(credit) if credit.currency != currency => {
+            Some(NotApplicable::Currency)
+        }
+        GrantDefinition::Discount(discount) => match &discount.discount {
+            CouponDiscount::Fixed { currency: own, .. }
+                if own != currency && !discount.fixed_amounts.contains_key(currency) =>
+            {
+                Some(NotApplicable::NoAmountIn)
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn ungivable<'a>(
+    grants: &'a [OfferGrant],
+    currency: &'a str,
+) -> impl Iterator<Item = (&'a OfferGrant, NotApplicable)> + 'a {
+    grants
+        .iter()
+        .filter_map(move |grant| not_givable_in(grant, currency).map(|reason| (grant, reason)))
+}
+
+fn not_givable_message(offer: &str, grant: &OfferGrant, currency: &str) -> String {
+    match &grant.definition {
+        GrantDefinition::Credit(credit) => format!(
+            "the offer {offer} gives credit in {}, not in {currency}, the subscription's currency",
+            credit.currency
+        ),
+        _ => format!(
+            "the offer {offer} gives a fixed discount with no amount in {currency}, the subscription's currency"
+        ),
+    }
 }
 
 /// The plan's start offer, when live.
@@ -156,4 +253,75 @@ pub(crate) async fn given_tx(
         .await)?,
     };
     Ok(given > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use common_domain::ids::{BaseId, OfferGrantId, OfferId};
+    use rust_decimal::Decimal;
+
+    use super::not_givable_in;
+    use crate::domain::coupons::CouponDiscount;
+    use crate::domain::offers::{
+        GrantAnchor, GrantCredit, GrantDefinition, GrantDiscount, GrantDuration, GrantWindow,
+        OfferGrant,
+    };
+    use crate::errors::NotApplicable;
+
+    fn grant(definition: GrantDefinition) -> OfferGrant {
+        OfferGrant {
+            id: OfferGrantId::new(),
+            offer_id: OfferId::new(),
+            seq: 0,
+            window: GrantWindow {
+                anchor: GrantAnchor::BillingStart,
+                duration: GrantDuration::Forever,
+            },
+            definition,
+            coupon_id: None,
+            removed_at: None,
+        }
+    }
+
+    fn fixed(amounts: &[(&str, i64)]) -> GrantDefinition {
+        GrantDefinition::Discount(GrantDiscount {
+            discount: CouponDiscount::Fixed {
+                currency: "EUR".to_string(),
+                amount: Decimal::from(5),
+            },
+            fixed_amounts: amounts
+                .iter()
+                .map(|(currency, amount)| (currency.to_string(), Decimal::from(*amount)))
+                .collect::<BTreeMap<_, _>>(),
+            add_on_ids: vec![],
+        })
+    }
+
+    #[test]
+    fn a_grant_not_givable_in_the_currency_names_why() {
+        let credit = grant(GrantDefinition::Credit(GrantCredit {
+            currency: "EUR".to_string(),
+            amount: Decimal::from(25),
+            scope: Default::default(),
+        }));
+        assert_eq!(not_givable_in(&credit, "EUR"), None);
+        assert_eq!(
+            not_givable_in(&credit, "USD"),
+            Some(NotApplicable::Currency)
+        );
+        assert_eq!(not_givable_in(&grant(fixed(&[])), "EUR"), None);
+        assert_eq!(
+            not_givable_in(&grant(fixed(&[])), "USD"),
+            Some(NotApplicable::NoAmountIn)
+        );
+        assert_eq!(not_givable_in(&grant(fixed(&[("USD", 6)])), "USD"), None);
+        let percentage = grant(GrantDefinition::Discount(GrantDiscount {
+            discount: CouponDiscount::Percentage(Decimal::from(20)),
+            fixed_amounts: BTreeMap::new(),
+            add_on_ids: vec![],
+        }));
+        assert_eq!(not_givable_in(&percentage, "USD"), None);
+    }
 }

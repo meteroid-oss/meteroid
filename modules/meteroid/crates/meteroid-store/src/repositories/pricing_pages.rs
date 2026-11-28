@@ -785,6 +785,17 @@ impl PricingPagesInterface for Store {
                         )
                         .await?;
                     }
+                    Some(crate::domain::trials::PlanTrialChange::StartOffer(change)) => {
+                        crate::services::offers::catalog::set_plan_start_offer_tx(
+                            &self.internal,
+                            conn,
+                            actor,
+                            tenant_id,
+                            plan_id,
+                            change,
+                        )
+                        .await?;
+                    }
                 }
                 Ok(())
             }

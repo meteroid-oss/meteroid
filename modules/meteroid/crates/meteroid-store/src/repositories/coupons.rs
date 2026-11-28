@@ -1,16 +1,18 @@
-use crate::domain::Customer;
 use crate::domain::coupons::{
-    Coupon, CouponDiscount, CouponFilter, CouponNew, CouponPatch, CouponStatusPatch, CouponTerms,
-    CouponValidationError, fixed_amounts_to_row, validate_duration_months, validate_fixed_amounts,
+    Coupon, CouponDiscount, CouponFilter, CouponNew, CouponOptions, CouponPatch, CouponShape,
+    CouponStatusPatch, CouponTerms, fixed_amounts_to_row, validate_duration_months,
+    validate_fixed_amounts,
 };
-use crate::domain::eligibility::{self, CustomerFacts, Eligibility};
+use crate::domain::eligibility::Eligibility;
 use crate::domain::entity_activity::Actor;
+use crate::domain::offers::GrantDefinition;
 use crate::domain::outbox_event::OutboxEvent;
 use crate::domain::{AppliedCouponForDisplay, PaginatedVec, PaginationRequest};
-use crate::errors::StoreError;
+use crate::errors::{NotRedeemable, OfferRefusal, StoreError};
+use crate::services::offers::codes::{self, CodeAsk};
 use crate::store::PgConn;
 use crate::{Store, StoreResult};
-use common_domain::ids::{AddOnId, CouponId, CustomerId, PlanId, TenantId};
+use common_domain::ids::{AddOnId, CouponId, OfferId, PlanId, TenantId};
 use diesel_models::add_ons::AddOnRow;
 use diesel_models::applied_coupons::{AppliedCouponForDisplayRow, AppliedCouponRow};
 use diesel_models::coupon_add_ons::{CouponAddOnRow, CouponAddOnRowNew};
@@ -34,6 +36,7 @@ pub trait CouponInterface {
         filter: CouponFilter,
         order_by: Option<String>,
         plan_id: Option<PlanId>,
+        with_offer_coupons: bool,
     ) -> StoreResult<PaginatedVec<Coupon>>;
     #[delegated]
     async fn get_coupon_by_id(&self, tenant_id: TenantId, id: CouponId) -> StoreResult<Coupon>;
@@ -48,7 +51,7 @@ pub trait CouponInterface {
         &self,
         actor: Actor,
         coupon: CouponNew,
-        terms: CouponTerms,
+        terms: CouponOptions,
     ) -> StoreResult<Coupon>;
     async fn delete_coupon(&self, tenant_id: TenantId, id: CouponId) -> StoreResult<()>;
     async fn update_coupon(&self, actor: Actor, coupon: CouponPatch) -> StoreResult<Coupon>;
@@ -65,6 +68,8 @@ pub trait CouponInterface {
         pagination: PaginationRequest,
     ) -> StoreResult<PaginatedVec<AppliedCouponForDisplay>>;
 
+    /// The live coupon each code names, in order and without repeats; a code naming none, or
+    /// several, names nothing here: a lookup, never a redemption (`offers::codes`).
     async fn list_coupons_by_codes(
         &self,
         tenant_id: TenantId,
@@ -117,7 +122,8 @@ async fn refuse_grant_definition(conn: &mut PgConn, id: CouponId) -> StoreResult
     Ok(())
 }
 
-/// Refuses, by name, the codes naming no live coupon or several (see [`CodeMatch::of`]).
+/// Refuses, by name, the codes naming no live coupon or several (see [`CodeMatch::of`]), as
+/// unknown when one is.
 pub(crate) fn match_coupon_codes(
     codes: &[String],
     rows: &[CouponRow],
@@ -144,12 +150,14 @@ pub(crate) fn match_coupon_codes(
         ));
     }
     if problems.is_empty() {
-        Ok(ids)
-    } else {
-        Err(Report::new(StoreError::InvalidArgument(
-            problems.join("; "),
-        )))
+        return Ok(ids);
     }
+    let refusal = if unknown.is_empty() {
+        OfferRefusal::CodeAmbiguous
+    } else {
+        OfferRefusal::CodeUnknown
+    };
+    Err(refusal.report(problems.join("; ")))
 }
 
 /// Longest coupon code: what the portal accepts at redemption.
@@ -209,88 +217,6 @@ fn refuse_if_valid_after_expiry(
     Ok(())
 }
 
-/// A subscription a coupon is redeemed on, as the checks of a redemption read it.
-pub(crate) struct Redemption<'a> {
-    pub customer_id: CustomerId,
-    pub currency: &'a str,
-    pub plan_id: Option<PlanId>,
-    pub add_on_ids: &'a [AddOnId],
-}
-
-/// Refuses the first of `coupons` `redemption` cannot take at `at`: not valid yet, a fixed
-/// discount with no amount in its currency or a credit in another, the subscription out of its
-/// scope, or its rule leaving the customer out.
-pub(crate) async fn refuse_unredeemable(
-    conn: &mut PgConn,
-    tenant_id: TenantId,
-    coupons: &[Coupon],
-    redemption: &Redemption<'_>,
-    at: chrono::NaiveDateTime,
-) -> StoreResult<()> {
-    let refused = |message: String| Err(Report::new(StoreError::InvalidArgument(message)));
-    for coupon in coupons {
-        if !coupon.is_valid_yet(at) {
-            return refused(CouponValidationError::NotYetValid.to_error_message(&coupon.code));
-        }
-        match &coupon.discount {
-            CouponDiscount::Fixed { .. }
-                if coupon.fixed_amount_in(redemption.currency).is_none() =>
-            {
-                return refused(
-                    CouponValidationError::NoAmountIn(redemption.currency.to_owned())
-                        .to_error_message(&coupon.code),
-                );
-            }
-            CouponDiscount::Credit { currency, .. } if currency != redemption.currency => {
-                return refused(
-                    CouponValidationError::CurrencyMismatch {
-                        coupon_currency: currency.clone(),
-                        expected: redemption.currency.to_owned(),
-                    }
-                    .to_error_message(&coupon.code),
-                );
-            }
-            _ => {}
-        }
-        if !coupon.applies_to(redemption.plan_id, redemption.add_on_ids) {
-            return refused(format!(
-                "Coupon {} cannot be applied to this plan",
-                coupon.code
-            ));
-        }
-    }
-
-    refuse_ineligible(conn, tenant_id, coupons, redemption.customer_id).await
-}
-
-/// Refuses the first of `coupons` whose rule leaves the customer out, with the message they are
-/// shown.
-pub(crate) async fn refuse_ineligible(
-    conn: &mut PgConn,
-    tenant_id: TenantId,
-    coupons: &[Coupon],
-    customer_id: CustomerId,
-) -> StoreResult<()> {
-    let ruled: Vec<&Eligibility> = coupons
-        .iter()
-        .filter_map(|coupon| coupon.eligibility.as_ref())
-        .collect();
-    if ruled.is_empty() {
-        return Ok(());
-    }
-    let customer: Customer =
-        diesel_models::customers::CustomerRow::find_by_id(conn, &customer_id, &tenant_id)
-            .await
-            .map_err(Into::<Report<StoreError>>::into)?
-            .try_into()?;
-    let facts = CustomerFacts::of(&customer);
-    for rule in ruled {
-        eligibility::check(rule, &facts)
-            .map_err(|why| Report::new(StoreError::InvalidArgument(why.message())))?;
-    }
-    Ok(())
-}
-
 /// The currencies a fixed discount has an amount in.
 fn fixed_currencies(
     discount: &CouponDiscount,
@@ -312,7 +238,12 @@ async fn refuse_removing_redeemed_amounts(
     amounts: &std::collections::BTreeMap<String, rust_decimal::Decimal>,
 ) -> StoreResult<()> {
     let kept = fixed_currencies(discount, amounts);
-    let removed: Vec<String> = fixed_currencies(&current.discount, &current.fixed_amounts)
+    let removed: Vec<String> = current
+        .discount
+        .as_ref()
+        .map_or_else(Vec::new, |had| {
+            fixed_currencies(had, &current.fixed_amounts)
+        })
         .into_iter()
         .filter(|currency| !kept.contains(currency))
         .collect();
@@ -445,7 +376,7 @@ fn normalize_coupon_code(coupon: &CouponNew) -> StoreResult<String> {
     if code.chars().count() > MAX_COUPON_CODE_LENGTH {
         return invalid("a coupon code is at most 64 characters");
     }
-    if !coupon.discount.is_credit() {
+    if !coupon.terms.is_credit() {
         return Ok(code.to_owned());
     }
     if !code
@@ -474,6 +405,7 @@ impl CouponInterface for Store {
         filter: CouponFilter,
         order_by: Option<String>,
         plan_id: Option<PlanId>,
+        with_offer_coupons: bool,
     ) -> StoreResult<PaginatedVec<Coupon>> {
         let mut conn = self.get_conn().await?;
 
@@ -485,6 +417,7 @@ impl CouponInterface for Store {
             filter.into(),
             order_by.as_deref(),
             plan_id,
+            with_offer_coupons,
         )
         .await
         .map_err(Into::<Report<StoreError>>::into)?;
@@ -519,7 +452,7 @@ impl CouponInterface for Store {
     }
 
     async fn create_coupon(&self, actor: Actor, coupon: CouponNew) -> StoreResult<Coupon> {
-        self.create_coupon_with_terms(actor, coupon, CouponTerms::default())
+        self.create_coupon_with_terms(actor, coupon, CouponOptions::default())
             .await
     }
 
@@ -527,7 +460,7 @@ impl CouponInterface for Store {
         &self,
         actor: Actor,
         coupon: CouponNew,
-        terms: CouponTerms,
+        terms: CouponOptions,
     ) -> StoreResult<Coupon> {
         let mut conn = self.get_conn().await?;
         self.create_coupon_tx(&mut conn, actor, coupon, terms).await
@@ -568,18 +501,37 @@ impl CouponInterface for Store {
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?
                     .try_into()?;
+                if let Some(offer_id) = coupon.offer_id {
+                    if current.shape() != CouponShape::Offer {
+                        return Err(Report::new(StoreError::InvalidArgument(
+                            "a coupon with a discount of its own gives no catalog offer".to_owned(),
+                        )));
+                    }
+                    if current.offer_id == Some(offer_id) {
+                        coupon.offer_id = None;
+                    } else {
+                        refuse_unless_catalog_offer(conn, tenant_id, offer_id, current.reusable)
+                            .await?;
+                    }
+                }
                 if let Some(discount) = &new_discount {
+                    // A coupon gives a discount or an offer, fixed when it is created (R-182).
+                    let Some(had) = &current.discount else {
+                        return Err(Report::new(StoreError::InvalidArgument(
+                            "a coupon giving an offer has no discount of its own".to_owned(),
+                        )));
+                    };
                     // Past redemptions were granted credit or discounted, never both.
-                    if current.discount.is_credit() != discount.is_credit() {
+                    if had.is_credit() != discount.is_credit() {
                         return Err(Report::new(StoreError::InvalidArgument(
                             "a coupon cannot switch between promotional credit and an invoice discount"
                                 .to_owned(),
                         )));
                     }
                 }
-                let discount = new_discount.as_ref().unwrap_or(&current.discount);
+                let discount = new_discount.as_ref().or(current.discount.as_ref());
                 // Amounts in other currencies belong to a fixed discount only.
-                if !matches!(discount, CouponDiscount::Fixed { .. })
+                if !matches!(discount, Some(CouponDiscount::Fixed { .. }))
                     && coupon.fixed_amounts.is_none()
                     && !current.fixed_amounts.is_empty()
                 {
@@ -589,13 +541,25 @@ impl CouponInterface for Store {
                     .fixed_amounts
                     .as_ref()
                     .unwrap_or(&current.fixed_amounts);
-                validate_fixed_amounts(discount, fixed_amounts)?;
-                refuse_removing_redeemed_amounts(conn, &current, discount, fixed_amounts).await?;
+                match discount {
+                    Some(discount) => {
+                        validate_fixed_amounts(discount, fixed_amounts)?;
+                        refuse_removing_redeemed_amounts(conn, &current, discount, fixed_amounts)
+                            .await?;
+                    }
+                    None if !fixed_amounts.is_empty() => {
+                        return Err(Report::new(StoreError::InvalidArgument(
+                            "only a fixed discount has amounts in other currencies".to_owned(),
+                        )));
+                    }
+                    None => {}
+                }
                 // Redemptions keep the months they were made with: an edit reaches later ones only.
                 // A coupon counting invoices keeps counting them; promotional credit lasts none.
                 if let Some(months) = coupon.duration_months {
                     if months.is_some()
-                        && (current.recurring_value.is_some() || discount.is_credit())
+                        && (current.recurring_value.is_some()
+                            || discount.is_none_or(CouponDiscount::is_credit))
                     {
                         return Err(Report::new(StoreError::InvalidArgument(
                             "only a discount lasting forever or months can last months".to_owned(),
@@ -606,7 +570,7 @@ impl CouponInterface for Store {
                 let months_changed = coupon
                     .duration_months
                     .is_some_and(|months| months != current.duration_months);
-                if *discount != current.discount
+                if discount != current.discount.as_ref()
                     || *fixed_amounts != current.fixed_amounts
                     || months_changed
                 {
@@ -648,6 +612,11 @@ impl CouponInterface for Store {
                 };
 
                 if let Some(add_on_ids) = &add_on_ids {
+                    if current.discount.is_none() && !add_on_ids.is_empty() {
+                        return Err(Report::new(StoreError::InvalidArgument(
+                            "a coupon giving an offer is scoped to plans only".to_owned(),
+                        )));
+                    }
                     replace_coupon_add_ons(conn, tenant_id, coupon_id, add_on_ids).await?;
                 }
 
@@ -744,11 +713,21 @@ impl CouponInterface for Store {
         tenant_id: TenantId,
         codes: &[String],
     ) -> StoreResult<Vec<Coupon>> {
-        let rows = CouponRow::list_by_codes(conn, tenant_id, codes)
-            .await
-            .map_err(Into::<Report<StoreError>>::into)?;
-
-        coupons_with_scope(conn, rows).await
+        let asks: Vec<CodeAsk<'_>> = codes
+            .iter()
+            .map(|code| CodeAsk::Code(code.as_str()))
+            .collect();
+        let mut found: Vec<Coupon> = Vec::new();
+        for coupon in codes::resolve_tx(conn, tenant_id, &asks)
+            .await?
+            .into_iter()
+            .flatten()
+        {
+            if !found.iter().any(|c| c.id == coupon.id) {
+                found.push(coupon);
+            }
+        }
+        Ok(found)
     }
 
     async fn list_coupons_by_codes(
@@ -768,10 +747,13 @@ impl CouponInterface for Store {
         codes: &[String],
     ) -> StoreResult<Vec<CouponId>> {
         let mut conn = self.get_conn().await?;
-        let rows = CouponRow::candidates_by_codes(&mut conn, tenant_id, codes)
-            .await
-            .map_err(Into::<Report<StoreError>>::into)?;
-        match_coupon_codes(codes, &rows)
+        Ok(
+            codes::resolve_codes_or_refuse_tx(&mut conn, tenant_id, codes)
+                .await?
+                .into_iter()
+                .map(|coupon| coupon.id)
+                .collect(),
+        )
     }
 
     async fn list_coupons_after(
@@ -788,6 +770,7 @@ impl CouponInterface for Store {
             filter.map(|filters| filters.into_iter().map(Into::into).collect()),
             after,
             i64::try_from(limit).unwrap_or(i64::MAX),
+            true,
         )
         .await
         .map_err(Into::<Report<StoreError>>::into)?;
@@ -810,6 +793,39 @@ impl CouponInterface for Store {
     }
 }
 
+/// Refuses an offer a code cannot give (R-182): one not in the catalog, archived, or giving
+/// credit to a reusable code (credit is once per customer, R19).
+async fn refuse_unless_catalog_offer(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    offer_id: OfferId,
+    reusable: bool,
+) -> StoreResult<()> {
+    let offer = crate::services::offers::catalog::find_tx(conn, tenant_id, offer_id)
+        .await
+        .ok()
+        .filter(|offer| offer.standalone)
+        .ok_or_else(|| {
+            OfferRefusal::Unavailable.report(format!("no catalog offer {offer_id} to give"))
+        })?;
+    if offer.archived_at.is_some() {
+        return Err(OfferRefusal::NotRedeemable(NotRedeemable::Archived)
+            .report(format!("the offer {} is archived", offer.name)));
+    }
+    if reusable
+        && offer
+            .grants
+            .iter()
+            .any(|grant| matches!(grant.definition, GrantDefinition::Credit(_)))
+    {
+        return Err(Report::new(StoreError::InvalidArgument(format!(
+            "the offer {} gives credit, redeemed once per customer: its code cannot be reusable",
+            offer.name
+        ))));
+    }
+    Ok(())
+}
+
 impl Store {
     /// [`CouponInterface::create_coupon_with_terms`] on `conn`: in the caller's transaction when
     /// it holds one, so a coupon made for a write that fails is never left behind.
@@ -818,13 +834,41 @@ impl Store {
         conn: &mut PgConn,
         actor: Actor,
         mut coupon: CouponNew,
-        terms: CouponTerms,
+        terms: CouponOptions,
     ) -> StoreResult<Coupon> {
-        coupon.discount.validate()?;
-        validate_fixed_amounts(&coupon.discount, &terms.fixed_amounts)?;
+        match coupon.terms.discount() {
+            Some(discount) => {
+                discount.validate()?;
+                validate_fixed_amounts(discount, &terms.fixed_amounts)?;
+            }
+            None if !terms.fixed_amounts.is_empty() => {
+                return Err(Report::new(StoreError::InvalidArgument(
+                    "only a fixed discount has amounts in other currencies".to_owned(),
+                )));
+            }
+            None => {}
+        }
         refuse_if_valid_after_expiry(terms.valid_from, coupon.expires_at)?;
         let eligibility = stored_rule(terms.eligibility)?;
-        if coupon.discount.is_credit()
+        // A code giving an offer is scoped to plans only and lasts as its offer's grants do.
+        let offer_id = match &coupon.terms {
+            CouponTerms::Offer(offer_id) => {
+                if coupon.recurring_value.is_some() || terms.duration_months.is_some() {
+                    return Err(Report::new(StoreError::InvalidArgument(
+                        "a coupon giving an offer has no duration: its offer's grants have theirs"
+                            .to_owned(),
+                    )));
+                }
+                if !terms.add_on_ids.is_empty() {
+                    return Err(Report::new(StoreError::InvalidArgument(
+                        "a coupon giving an offer is scoped to plans only".to_owned(),
+                    )));
+                }
+                Some(*offer_id)
+            }
+            CouponTerms::Discount(_) => None,
+        };
+        if coupon.terms.is_credit()
             && (coupon.recurring_value.is_some() || terms.duration_months.is_some())
         {
             return Err(Report::new(StoreError::InvalidArgument(
@@ -833,7 +877,7 @@ impl Store {
         }
         validate_duration_months(terms.duration_months, coupon.recurring_value)?;
         coupon.code = normalize_coupon_code(&coupon)?;
-        let is_credit = coupon.discount.is_credit();
+        let is_credit = coupon.terms.is_credit();
         let tenant_id = coupon.tenant_id;
         let plan_ids = coupon.plan_ids.clone();
         let add_on_ids = terms.add_on_ids;
@@ -865,11 +909,16 @@ impl Store {
                         }));
                     }
                     refuse_foreign_plans(conn, tenant_id, &plan_ids).await?;
+                    if let Some(offer_id) = offer_id {
+                        refuse_unless_catalog_offer(conn, tenant_id, offer_id, coupon_row.reusable)
+                            .await?;
+                    }
                     coupon_row
                         .insert(conn)
                         .await
                         .map_err(Into::<Report<StoreError>>::into)?;
-                    // Its offer of one grant, itself (ADR 0019).
+                    // A discount coupon's offer of one grant, itself (ADR 0019); none for a code
+                    // giving a catalog offer.
                     diesel_models::trial_offers::TrialOfferRow::wrap_coupons(conn, &[coupon_id])
                         .await
                         .map_err(Into::<Report<StoreError>>::into)?;
@@ -927,7 +976,7 @@ mod tests {
             code: Some(code.to_owned()),
             description: String::new(),
             tenant_id: TenantId::new(),
-            discount: serde_json::json!({}),
+            discount: Some(serde_json::json!({})),
             expires_at: None,
             redemption_limit: None,
             recurring_value: None,

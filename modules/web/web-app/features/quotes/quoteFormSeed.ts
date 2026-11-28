@@ -15,6 +15,7 @@ import {
   ExtraComponent,
 } from '@/pages/tenants/subscription/create/state'
 import { FeeStructure_BillingType, PriceSchema } from '@/rpc/api/prices/v1/models_pb'
+import { QuoteOfferSchema } from '@/rpc/api/quotes/v1/models_pb'
 import { BillingPeriod } from '@/rpc/api/shared/v1/shared_pb'
 import {
   ActivationCondition,
@@ -31,7 +32,12 @@ import type {
 import type { MinimumCommitment, PlanOption } from '@/rpc/api/plans/v1/models_pb'
 import type { PriceComponent } from '@/rpc/api/pricecomponents/v1/models_pb'
 import type { Price } from '@/rpc/api/prices/v1/models_pb'
-import type { DetailedQuote, QuoteComponent } from '@/rpc/api/quotes/v1/models_pb'
+import type {
+  DetailedQuote,
+  QuoteComponent,
+  QuoteOffer,
+  QuoteOfferView,
+} from '@/rpc/api/quotes/v1/models_pb'
 import type { SubscriptionFee } from '@/rpc/api/subscriptions/v1/models_pb'
 
 const toBillingPeriod = (period: SubscriptionFeeBillingPeriod): BillingPeriod => {
@@ -274,6 +280,21 @@ const activationConditionToString = (
 
 const parseDate = (value?: string): Date | undefined => (value ? parseISO(value) : undefined)
 
+/** A quote saved without an offer gives none; the editor's default for a new one is the plan's. */
+export const quoteOfferToForm = (
+  offer?: QuoteOfferView
+): Pick<QuoteFormValues, 'offer' | 'offer_id'> => {
+  const asked = offer?.asked?.asked
+  switch (asked?.case) {
+    case 'plan':
+      return { offer: 'plan', offer_id: undefined }
+    case 'offerId':
+      return { offer: 'catalog', offer_id: asked.value }
+    default:
+      return { offer: 'none', offer_id: undefined }
+  }
+}
+
 export function quoteToFormValues(detailed: DetailedQuote): Partial<QuoteFormValues> {
   const quote = detailed.quote
   const paymentMethods = quote?.paymentMethodsConfig?.config.case
@@ -287,6 +308,7 @@ export function quoteToFormValues(detailed: DetailedQuote): Partial<QuoteFormVal
     trial_duration: quote?.trialDuration,
     trial_plan_id: quote?.trialPlanId,
     trial_end_action: trialEndToForm(quote?.trialEndAction),
+    ...quoteOfferToForm(detailed.offer),
     billing_day_anchor: quote?.billingDayAnchor,
     expires_at: parseDate(quote?.expiresAt),
     valid_until: parseDate(quote?.validUntil),
@@ -308,6 +330,18 @@ export function quoteToFormValues(detailed: DetailedQuote): Partial<QuoteFormVal
     create_subscription_on_acceptance: quote?.createSubscriptionOnAcceptance ?? false,
     customProperties: parseCustomProperties(quote?.customProperties),
   }
+}
+
+/** Unset: the quote gives no offer (an update removes the one it asked). */
+export const buildQuoteOffer = (
+  offer: QuoteFormValues['offer'],
+  offerId?: string
+): QuoteOffer | undefined => {
+  if (offer === 'plan') return create(QuoteOfferSchema, { asked: { case: 'plan', value: true } })
+  if (offer === 'catalog' && offerId) {
+    return create(QuoteOfferSchema, { asked: { case: 'offerId', value: offerId } })
+  }
+  return undefined
 }
 
 const nanoid = customAlphabet('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 10)

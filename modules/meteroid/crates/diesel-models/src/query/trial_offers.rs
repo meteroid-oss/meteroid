@@ -1,6 +1,4 @@
-use common_domain::ids::{
-    CustomerId, PlanId, PlanVersionId, ProductFamilyId, TenantId, TrialOfferId,
-};
+use common_domain::ids::{CustomerId, OfferId, PlanId, PlanVersionId, ProductFamilyId, TenantId};
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper};
 use diesel_async::RunQueryDsl;
 use error_stack::ResultExt;
@@ -22,77 +20,10 @@ impl TrialOfferRow {
             .into_db_result()
     }
 
-    pub async fn list(
-        conn: &mut PgConn,
-        tenant_id_param: &TenantId,
-    ) -> DbResult<Vec<TrialOfferRow>> {
-        use crate::schema::trial_offer::dsl::{created_at, duration_days, tenant_id, trial_offer};
-
-        trial_offer
-            .filter(tenant_id.eq(tenant_id_param))
-            .filter(duration_days.is_not_null())
-            .order(created_at.asc())
-            .select(TrialOfferRow::as_select())
-            .get_results(conn)
-            .await
-            .attach("Error while listing trial offers")
-            .into_db_result()
-    }
-
-    /// A page of the tenant's offers by id after `after`, archived ones only when asked.
-    pub async fn list_after(
-        conn: &mut PgConn,
-        tenant_id_param: &TenantId,
-        after: Option<TrialOfferId>,
-        include_archived: bool,
-        limit: i64,
-    ) -> DbResult<Vec<TrialOfferRow>> {
-        use crate::schema::trial_offer::dsl::{
-            archived_at, duration_days, id, tenant_id, trial_offer,
-        };
-
-        let mut query = trial_offer
-            .filter(tenant_id.eq(tenant_id_param))
-            .filter(duration_days.is_not_null())
-            .select(TrialOfferRow::as_select())
-            .order(id.asc())
-            .limit(limit)
-            .into_boxed();
-        if let Some(after) = after {
-            query = query.filter(id.gt(after));
-        }
-        if !include_archived {
-            query = query.filter(archived_at.is_null());
-        }
-        query
-            .get_results(conn)
-            .await
-            .attach("Error while paging trial offers")
-            .into_db_result()
-    }
-
-    pub async fn find_by_code(
-        conn: &mut PgConn,
-        tenant_id_param: &TenantId,
-        code_param: &str,
-    ) -> DbResult<Option<TrialOfferRow>> {
-        use crate::schema::trial_offer::dsl::{code, tenant_id, trial_offer};
-
-        trial_offer
-            .filter(tenant_id.eq(tenant_id_param))
-            .filter(code.eq(code_param))
-            .select(TrialOfferRow::as_select())
-            .first(conn)
-            .await
-            .optional()
-            .attach("Error while reading a trial offer by code")
-            .into_db_result()
-    }
-
     pub async fn find(
         conn: &mut PgConn,
         tenant_id_param: &TenantId,
-        id_param: TrialOfferId,
+        id_param: OfferId,
     ) -> DbResult<Option<TrialOfferRow>> {
         use crate::schema::trial_offer::dsl::{id, tenant_id, trial_offer};
 
@@ -107,38 +38,10 @@ impl TrialOfferRow {
             .into_db_result()
     }
 
-    /// The offer's terms replaced; the trials it started keep theirs (their facts).
-    pub async fn update_terms(&self, conn: &mut PgConn) -> DbResult<TrialOfferRow> {
-        use crate::schema::trial_offer::dsl as o;
-
-        diesel::update(o::trial_offer)
-            .filter(o::tenant_id.eq(self.tenant_id))
-            .filter(o::id.eq(self.id))
-            .set((
-                o::name.eq(&self.name),
-                o::code.eq(&self.code),
-                o::duration_days.eq(self.duration_days),
-                o::free.eq(self.free),
-                o::trial_plan_id.eq(self.trial_plan_id),
-                o::end_action.eq(&self.end_action),
-                o::fallback_plan_version_id.eq(self.fallback_plan_version_id),
-                o::eligibility_scope.eq(&self.eligibility_scope),
-                o::card_required.eq(self.card_required),
-                o::without_card.eq(&self.without_card),
-                o::without_card_plan_version_id.eq(self.without_card_plan_version_id),
-                o::updated_at.eq(self.updated_at),
-            ))
-            .returning(TrialOfferRow::as_returning())
-            .get_result(conn)
-            .await
-            .attach("Error while updating a trial offer")
-            .into_db_result()
-    }
-
     pub async fn archive(
         conn: &mut PgConn,
         tenant_id_param: &TenantId,
-        id_param: TrialOfferId,
+        id_param: OfferId,
     ) -> DbResult<bool> {
         use crate::schema::trial_offer::dsl::{archived_at, id, tenant_id, trial_offer};
 
@@ -150,6 +53,30 @@ impl TrialOfferRow {
             .execute(conn)
             .await
             .attach("Error while archiving a trial offer")
+            .map(|updated| updated > 0)
+            .into_db_result()
+    }
+
+    pub async fn unarchive(
+        conn: &mut PgConn,
+        tenant_id_param: &TenantId,
+        id_param: OfferId,
+    ) -> DbResult<bool> {
+        use crate::schema::trial_offer::dsl::{
+            archived_at, id, tenant_id, trial_offer, updated_at,
+        };
+
+        diesel::update(trial_offer)
+            .filter(tenant_id.eq(tenant_id_param))
+            .filter(id.eq(id_param))
+            .filter(archived_at.is_not_null())
+            .set((
+                archived_at.eq(None::<chrono::NaiveDateTime>),
+                updated_at.eq(common_clock::now().naive_utc()),
+            ))
+            .execute(conn)
+            .await
+            .attach("Error while unarchiving an offer")
             .map(|updated| updated > 0)
             .into_db_result()
     }
@@ -185,14 +112,14 @@ impl TrialOfferRow {
     pub async fn plans_of(
         conn: &mut PgConn,
         tenant_id_param: &TenantId,
-        offers: &[TrialOfferId],
-    ) -> DbResult<Vec<(TrialOfferId, PlanId)>> {
+        offers: &[OfferId],
+    ) -> DbResult<Vec<(OfferId, PlanId)>> {
         use crate::schema::plan::dsl as p;
 
         if offers.is_empty() {
             return Ok(Vec::new());
         }
-        let rows: Vec<(Option<TrialOfferId>, PlanId)> = p::plan
+        let rows: Vec<(Option<OfferId>, PlanId)> = p::plan
             .filter(p::tenant_id.eq(tenant_id_param))
             .filter(p::trial_offer_id.eq_any(offers))
             .select((p::trial_offer_id, p::id))
@@ -212,7 +139,7 @@ impl TrialOfferRow {
         conn: &mut PgConn,
         tenant_id_param: &TenantId,
         plan_id_param: PlanId,
-        offer: Option<TrialOfferId>,
+        offer: Option<OfferId>,
     ) -> DbResult<()> {
         use crate::schema::plan::dsl as p;
 
@@ -231,14 +158,14 @@ impl TrialOfferRow {
     pub async fn unset_on_plans(
         conn: &mut PgConn,
         tenant_id_param: &TenantId,
-        offer: TrialOfferId,
+        offer: OfferId,
     ) -> DbResult<Vec<PlanId>> {
         use crate::schema::plan::dsl as p;
 
         diesel::update(p::plan)
             .filter(p::tenant_id.eq(tenant_id_param))
             .filter(p::trial_offer_id.eq(offer))
-            .set(p::trial_offer_id.eq(None::<TrialOfferId>))
+            .set(p::trial_offer_id.eq(None::<OfferId>))
             .returning(p::id)
             .get_results(conn)
             .await
@@ -250,7 +177,7 @@ impl TrialOfferRow {
 /// What a customer is given a trial of once (R-159).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RedemptionScope {
-    Offer(TrialOfferId),
+    Offer(OfferId),
     Plan(PlanId),
     ProductFamily(ProductFamilyId),
 }

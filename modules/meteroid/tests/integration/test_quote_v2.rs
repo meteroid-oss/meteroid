@@ -1582,9 +1582,11 @@ async fn the_document_states_the_terms_of_its_coupons() {
         let request = api::coupons::v1::CreateCouponRequest {
             code: code.to_owned(),
             description: description.to_owned(),
-            discount: Some(api::coupons::v1::CouponDiscount {
-                discount_type: Some(discount),
-            }),
+            terms: Some(api::coupons::v1::create_coupon_request::Terms::Discount(
+                api::coupons::v1::CouponDiscount {
+                    discount_type: Some(discount),
+                },
+            )),
             expires_at: None,
             redemption_limit: None,
             recurring_value,
@@ -1656,6 +1658,7 @@ async fn the_document_states_the_terms_of_its_coupons() {
             }),
             recurring_value: Some(3),
             duration_months: None,
+            offer: None,
         },
         api::quotes::v1::QuoteCouponTerms {
             code: "SETUP100".to_owned(),
@@ -1671,6 +1674,7 @@ async fn the_document_states_the_terms_of_its_coupons() {
             }),
             recurring_value: None,
             duration_months: None,
+            offer: None,
         },
     ];
 
@@ -1728,7 +1732,9 @@ async fn a_coupon_discount_is_locked_while_an_open_quote_offers_it() {
         .create_coupon(api::coupons::v1::CreateCouponRequest {
             code: "LAUNCH20".to_owned(),
             description: "Launch offer".to_owned(),
-            discount: Some(percent("20")),
+            terms: Some(api::coupons::v1::create_coupon_request::Terms::Discount(
+                percent("20"),
+            )),
             expires_at: None,
             redemption_limit: None,
             recurring_value: None,
@@ -1747,7 +1753,9 @@ async fn a_coupon_discount_is_locked_while_an_open_quote_offers_it() {
         let request = api::coupons::v1::EditCouponRequest {
             coupon_id: coupon_id.clone(),
             description: description.to_owned(),
-            discount: Some(percent(percentage)),
+            terms: Some(api::coupons::v1::edit_coupon_request::Terms::Discount(
+                percent(percentage),
+            )),
             plan_ids: vec![],
             ..Default::default()
         };
@@ -1815,4 +1823,339 @@ async fn a_coupon_discount_is_locked_while_an_open_quote_offers_it() {
         .await
         .unwrap();
     edit("Spring offer", "10").await.unwrap();
+}
+
+/// The quote offer tests' environment opening every gate, so a catalog offer can be named.
+async fn enterprise_env() -> Env {
+    helpers::init::logging();
+    let modules = meteroid::module::Modules {
+        edition: std::sync::Arc::new(meteroid_testkit::editions::OpenEdition),
+        ..meteroid::module::Modules::core()
+    };
+    let database = meteroid_it::container::create_seeded_test_database(SeedLevel::PLANS).await;
+    let instance = modules.edition.instance();
+    let setup = meteroid_it::container::start_meteroid_with_modules(
+        database,
+        SeedLevel::PLANS,
+        instance,
+        modules,
+    )
+    .await;
+    let auth = meteroid_it::svc_auth::login(setup.channel.clone()).await;
+    let clients = AllClients::from_channel(
+        setup.channel.clone(),
+        auth.token.as_str(),
+        "TESTORG",
+        "testslug",
+    );
+    Env { setup, clients }
+}
+
+fn twenty_percent_for(months: u32) -> meteroid_store::domain::offers::OfferGrantNew {
+    use meteroid_store::domain::offers::{
+        GrantAnchor, GrantDefinition, GrantDiscount, GrantDuration, GrantWindow, OfferGrantNew,
+    };
+    OfferGrantNew {
+        window: GrantWindow {
+            anchor: GrantAnchor::BillingStart,
+            duration: GrantDuration::Months(months),
+        },
+        definition: GrantDefinition::Discount(GrantDiscount {
+            discount: meteroid_store::domain::coupons::CouponDiscount::Percentage(
+                rust_decimal::Decimal::from(20),
+            ),
+            fixed_amounts: std::collections::BTreeMap::new(),
+            add_on_ids: vec![],
+        }),
+    }
+}
+
+fn asks(asked: api::quotes::v1::quote_offer::Asked) -> Option<api::quotes::v1::QuoteOffer> {
+    Some(api::quotes::v1::QuoteOffer { asked: Some(asked) })
+}
+
+/// Notion's own start offer, 20 % for 3 months.
+async fn notion_start_offer(env: &Env) -> meteroid_store::domain::offers::Offer {
+    use meteroid_store::domain::offers::{Keep, StartOfferChange};
+    env.setup
+        .services
+        .set_plan_start_offer(
+            common_domain::actor::Actor::System,
+            TENANT_ID,
+            crate::data::ids::PLAN_NOTION_ID,
+            StartOfferChange::Inline {
+                trial: Keep::Set(None),
+                grants: Keep::Set(vec![twenty_percent_for(3)]),
+                eligibility: None,
+            },
+        )
+        .await
+        .expect("the plan's start offer")
+        .expect("a start offer")
+        .offer
+}
+
+async fn catalog_offer(env: &Env) -> meteroid_store::domain::offers::Offer {
+    env.setup
+        .services
+        .create_offer(
+            TENANT_ID,
+            meteroid_store::domain::offers::OfferNew {
+                name: "Winter 2026".to_owned(),
+                description: None,
+                trial: None,
+                grants: vec![twenty_percent_for(6)],
+                eligibility: meteroid_store::domain::trials::TrialEligibility::Offer,
+            },
+        )
+        .await
+        .expect("a catalog offer")
+}
+
+/// A quote asking its plan's offer reads it as it is while a draft, its grants with their ids,
+/// and frozen once published: the same offer and grants, with the moment it froze.
+/// Rules: R-187
+#[tokio::test]
+async fn a_quote_asking_its_plans_offer_reads_it_live_then_frozen_once_published() {
+    let env = env().await;
+    let start = notion_start_offer(&env).await;
+    let plan = asks(api::quotes::v1::quote_offer::Asked::Plan(true));
+
+    let created = env
+        .create(api::quotes::v1::CreateQuote {
+            offer: plan.clone(),
+            ..quote()
+        })
+        .await;
+    let draft = created.offer.clone().expect("the offer it states");
+    assert_eq!(draft.asked, plan);
+    assert_eq!(draft.offer_id, Some(start.id.as_proto()));
+    assert_eq!(draft.offer_name.as_deref(), Some(start.name.as_str()));
+    assert_eq!(
+        draft
+            .grants
+            .iter()
+            .map(|g| g.id.clone())
+            .collect::<Vec<_>>(),
+        start
+            .grants
+            .iter()
+            .map(|g| g.id.as_proto())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(draft.frozen_at, None);
+
+    env.publish(&created.quote.as_ref().unwrap().id)
+        .await
+        .unwrap();
+    let published = env
+        .get(&created.quote.as_ref().unwrap().id)
+        .await
+        .offer
+        .expect("the offer it froze");
+    assert!(published.frozen_at.is_some(), "{published:?}");
+    assert_eq!(
+        (published.asked, published.offer_id, published.grants),
+        (draft.asked, draft.offer_id, draft.grants)
+    );
+}
+
+/// An update sends the whole quote: one stating no offer leaves the quote with none.
+/// Rules: R-187
+#[tokio::test]
+async fn a_quote_updated_without_an_offer_states_none() {
+    let env = env().await;
+    notion_start_offer(&env).await;
+    let created = env
+        .create(api::quotes::v1::CreateQuote {
+            offer: asks(api::quotes::v1::quote_offer::Asked::Plan(true)),
+            ..quote()
+        })
+        .await;
+    assert!(created.offer.is_some());
+
+    let updated = env
+        .clients
+        .quotes
+        .clone()
+        .update_quote(api::quotes::v1::UpdateQuoteRequest {
+            id: created.quote.as_ref().unwrap().id.clone(),
+            quote: Some(quote()),
+            expected_updated_at: None,
+        })
+        .await
+        .unwrap()
+        .into_inner()
+        .quote
+        .unwrap();
+    assert_eq!(updated.offer, None);
+    assert_eq!(
+        env.get(&created.quote.as_ref().unwrap().id).await.offer,
+        None
+    );
+}
+
+/// Naming a catalog offer on a quote is Enterprise; the plan's offer is not.
+/// Rules: R-187
+#[tokio::test]
+async fn a_catalog_offer_on_a_quote_is_refused_without_enterprise() {
+    let env = env().await;
+    let offer = catalog_offer(&env).await;
+    let refused = env
+        .clients
+        .quotes
+        .clone()
+        .create_quote(api::quotes::v1::CreateQuoteRequest {
+            quote: Some(api::quotes::v1::CreateQuote {
+                offer: asks(api::quotes::v1::quote_offer::Asked::OfferId(
+                    offer.id.as_proto(),
+                )),
+                ..quote()
+            }),
+        })
+        .await
+        .expect_err("a catalog offer is Enterprise");
+    assert_eq!(refused.code(), Code::PermissionDenied, "{refused:?}");
+    assert_eq!(refused.message(), "Offers are not included in your plan");
+}
+
+/// In Enterprise a quote names a catalog offer and reads it back by name with its grants.
+/// Rules: R-187
+#[tokio::test]
+async fn a_catalog_offer_on_a_quote_reads_back_with_its_name_and_grants() {
+    let env = enterprise_env().await;
+    let offer = catalog_offer(&env).await;
+    let asked = asks(api::quotes::v1::quote_offer::Asked::OfferId(
+        offer.id.as_proto(),
+    ));
+    let created = env
+        .create(api::quotes::v1::CreateQuote {
+            offer: asked.clone(),
+            ..quote()
+        })
+        .await;
+    let stated = created.offer.expect("the offer it states");
+    assert_eq!(stated.asked, asked);
+    assert_eq!(stated.offer_id, Some(offer.id.as_proto()));
+    assert_eq!(stated.offer_name.as_deref(), Some("Winter 2026"));
+    assert_eq!(stated.grants.len(), 1);
+}
+
+/// The document names the offer a quote gives and the one its code gives, with their grants as
+/// it words them: in the editor's preview, the quote and the portal alike.
+/// Rules: R-187
+#[tokio::test]
+async fn the_document_states_its_offer_and_the_offer_its_code_gives() {
+    let env = enterprise_env().await;
+    let start = notion_start_offer(&env).await;
+    let winter = catalog_offer(&env).await;
+    let code = env
+        .clients
+        .coupons
+        .clone()
+        .create_coupon(api::coupons::v1::CreateCouponRequest {
+            code: "WINTER".to_owned(),
+            terms: Some(api::coupons::v1::create_coupon_request::Terms::OfferId(
+                winter.id.as_proto(),
+            )),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .into_inner()
+        .coupon
+        .unwrap()
+        .id;
+    let asked = api::quotes::v1::CreateQuote {
+        offer: asks(api::quotes::v1::quote_offer::Asked::Plan(true)),
+        coupons: Some(api::quotes::v1::CreateQuoteCoupons {
+            coupons: vec![api::quotes::v1::CreateQuoteCoupon { coupon_id: code }],
+        }),
+        ..quote()
+    };
+    let read = |offer: Option<&api::quotes::v1::QuoteCouponOffer>| {
+        offer.map(|offer| {
+            (
+                offer.offer_id.clone(),
+                offer.offer_name.clone(),
+                offer
+                    .grants
+                    .iter()
+                    .map(|grant| grant.label.clone())
+                    .collect::<Vec<_>>(),
+            )
+        })
+    };
+    let quote_offer = Some((
+        start.id.as_proto(),
+        start.name.clone(),
+        vec!["20% off".to_owned()],
+    ));
+    let code_offer = Some((
+        winter.id.as_proto(),
+        "Winter 2026".to_owned(),
+        vec!["20% off".to_owned()],
+    ));
+
+    let preview = env
+        .clients
+        .quotes
+        .clone()
+        .preview_quote_totals(api::quotes::v1::PreviewQuoteTotalsRequest {
+            quote: Some(asked.clone()),
+            quote_id: None,
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(read(preview.offer.as_ref()), quote_offer);
+    assert_eq!(preview.coupon_terms.len(), 1);
+    assert_eq!(preview.coupon_terms[0].code, "WINTER");
+    assert_eq!(read(preview.coupon_terms[0].offer.as_ref()), code_offer);
+
+    let created = env.create(asked).await;
+    let id = created.quote.as_ref().unwrap().id.clone();
+    env.publish(&id).await.unwrap();
+    let detailed = env.get(&id).await;
+    assert_eq!(
+        read(detailed.offer.as_ref().and_then(|o| o.document.as_ref())),
+        quote_offer
+    );
+    assert_eq!(read(detailed.coupon_terms[0].offer.as_ref()), code_offer);
+    assert_eq!(detailed.coupon_terms[0].discount, None);
+
+    let token = env.portal_token(&id, SIGNER).await;
+    let shown = env
+        .portal()
+        .get_quote_portal(with_token(portal::GetQuotePortalRequest {}, &token))
+        .await
+        .unwrap()
+        .into_inner()
+        .quote
+        .unwrap();
+    assert_eq!(read(shown.offer.as_ref()), quote_offer);
+    assert_eq!(shown.coupon_terms, detailed.coupon_terms);
+}
+
+/// A quote's coupons are named by id: one that is not an id is refused, not dropped.
+#[tokio::test]
+async fn a_quote_naming_a_coupon_by_something_else_than_its_id_is_refused() {
+    let env = env().await;
+    let refused = env
+        .clients
+        .quotes
+        .clone()
+        .create_quote(api::quotes::v1::CreateQuoteRequest {
+            quote: Some(api::quotes::v1::CreateQuote {
+                coupons: Some(api::quotes::v1::CreateQuoteCoupons {
+                    coupons: vec![api::quotes::v1::CreateQuoteCoupon {
+                        coupon_id: "WELCOME20".to_owned(),
+                    }],
+                }),
+                ..quote()
+            }),
+        })
+        .await
+        .expect_err("not a coupon id");
+    assert_eq!(refused.code(), Code::InvalidArgument, "{refused:?}");
 }

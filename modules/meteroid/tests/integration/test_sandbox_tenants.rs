@@ -452,6 +452,7 @@ async fn the_currencies_and_coupons_preset_prices_three_currencies_and_applies_c
             CouponFilter::ALL,
             None,
             None,
+            false,
         )
         .await
         .unwrap()
@@ -464,12 +465,15 @@ async fn the_currencies_and_coupons_preset_prices_three_currencies_and_applies_c
             .clone()
     };
     let yc = coupon("YC26");
-    assert_eq!(yc.discount, CouponDiscount::Percentage(dec!(50)));
+    assert_eq!(yc.discount, Some(CouponDiscount::Percentage(dec!(50))));
     assert_eq!(yc.plan_ids.len(), 1, "YC 2026 is on Pro only");
     assert_eq!(yc.eligibility, None, "YC 2026 is for whoever has the code");
     assert_eq!(yc.duration_months, Some(12), "YC 2026 lasts 12 months");
     let students = coupon("ESTUDANTE-BR");
-    assert_eq!(students.discount, CouponDiscount::Percentage(dec!(40)));
+    assert_eq!(
+        students.discount,
+        Some(CouponDiscount::Percentage(dec!(40)))
+    );
     assert_eq!(students.redemption_limit, Some(500));
     assert_eq!(
         students.duration_months,

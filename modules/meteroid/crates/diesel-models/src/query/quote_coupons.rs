@@ -1,7 +1,7 @@
 use crate::errors::IntoDbResult;
 use crate::quote_coupons::{QuoteCouponRow, QuoteCouponRowNew};
 use crate::{DbResult, PgConn};
-use common_domain::ids::{CouponId, QuoteId, TenantId};
+use common_domain::ids::{CouponId, QuoteCouponId, QuoteId, TenantId};
 use diesel::{BoolExpressionMethods, ExpressionMethods, QueryDsl};
 use error_stack::ResultExt;
 
@@ -95,6 +95,29 @@ impl QuoteCouponRow {
             .await
             .attach("Error while listing the open quotes of a coupon")
             .into_db_result()
+    }
+
+    /// The offer the coupon gave when its quote was published; `None` reads it as it is now.
+    pub async fn set_offer_snapshot(
+        conn: &mut PgConn,
+        param_id: QuoteCouponId,
+        snapshot: Option<serde_json::Value>,
+    ) -> DbResult<()> {
+        use crate::schema::quote_coupon::dsl::{id, offer_snapshot, quote_coupon};
+        use diesel_async::RunQueryDsl;
+
+        let query = diesel::update(quote_coupon)
+            .filter(id.eq(param_id))
+            .set(offer_snapshot.eq(snapshot));
+
+        crate::debug_sql(&query);
+
+        query
+            .execute(conn)
+            .await
+            .attach("Error while freezing a quote coupon's offer")
+            .into_db_result()
+            .map(|_| ())
     }
 
     pub async fn delete_by_quote_id(conn: &mut PgConn, param_quote_id: QuoteId) -> DbResult<()> {

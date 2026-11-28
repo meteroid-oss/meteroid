@@ -30,8 +30,8 @@ use meteroid_rest_common::model::BillingPeriodEnum;
 use meteroid_store::domain::outbox_event::{
     AddOnEvent, BillableMetricEvent, BudgetAlertEvent, CheckoutPaymentKeptAsCreditEvent,
     CouponEvent, CreditGrantExpiredEvent, CreditGrantUpdatedEvent, CreditNoteEvent, CustomerEvent,
-    EntitlementAlertEvent, GrantEndedEvent, InvoiceEvent, InvoicePdfGeneratedEvent,
-    OfferAppliedEvent, OverrideEndingEvent, PaymentTransactionEvent, PlanEvent, ProductEvent,
+    EntitlementAlertEvent, InvoiceEvent, InvoicePdfGeneratedEvent, OfferAppliedEvent,
+    OfferGrantEndedEvent, OverrideEndingEvent, PaymentTransactionEvent, PlanEvent, ProductEvent,
     QuoteAcceptedEvent, QuoteConvertedEvent, SubscriptionEvent, TooManyGroupsEvent,
     TrialEndedEvent, TrialEndingEvent, WalletAutoTopUpCapReachedEvent,
     WalletAutoTopUpConsentChangedEvent, WalletAutoTopUpEvent, WalletBalanceLowEvent,
@@ -446,10 +446,11 @@ pub struct WebhookOutCouponEventData {
     pub created_at: ApiDateTime,
 }
 
-impl From<CouponEvent> for WebhookOutCouponEventData {
-    fn from(e: CouponEvent) -> Self {
-        let discount = crate::coupons::mapping::coupon_discount_to_rest(&e.discount);
-        Self {
+impl WebhookOutCouponEventData {
+    /// `None` for a code giving an offer: API v1 knows no coupon without a discount of its own.
+    pub fn of(e: CouponEvent) -> Option<Self> {
+        let discount = crate::coupons::mapping::coupon_discount_to_rest(e.discount.as_ref()?);
+        Some(Self {
             coupon_id: e.coupon_id,
             code: e.code,
             description: e.description,
@@ -461,7 +462,7 @@ impl From<CouponEvent> for WebhookOutCouponEventData {
             reusable: e.reusable,
             disabled: e.disabled,
             created_at: e.created_at.into(),
-        }
+        })
     }
 }
 
@@ -1887,16 +1888,14 @@ impl From<TrialEndedEvent> for WebhookOutTrialEndedEventData {
 pub enum WebhookOutOfferSource {
     /// The plan's start offer.
     Plan,
-    /// Named by a user of the tenant.
-    Operator,
+    /// A catalog offer named by the tenant, in the app or through the API.
+    Catalog,
     /// A coupon's code.
     Coupon,
     /// The portal cancel flow.
     Retention,
-    /// A quote.
+    /// A signed quote.
     Quote,
-    /// Named through the API.
-    Api,
 }
 
 impl WebhookOutOfferSource {
@@ -1904,11 +1903,11 @@ impl WebhookOutOfferSource {
         use meteroid_store::domain::offers::OfferSource as Domain;
         [
             (Domain::Plan, Self::Plan),
-            (Domain::Operator, Self::Operator),
+            (Domain::Operator, Self::Catalog),
+            (Domain::Api, Self::Catalog),
             (Domain::Coupon, Self::Coupon),
             (Domain::Retention, Self::Retention),
             (Domain::Quote, Self::Quote),
-            (Domain::Api, Self::Api),
         ]
         .into_iter()
         .find(|(source, _)| source.as_str() == raw)
@@ -1981,22 +1980,25 @@ impl WebhookOutGrantKind {
 /// Why a grant ended.
 #[derive(Clone, Copy, Debug, Serialize, utoipa::ToSchema, PartialEq, Eq)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-#[schema(as = GrantEndedReason)]
-pub enum WebhookOutGrantEndReason {
+#[schema(as = OfferGrantEndReason)]
+pub enum WebhookOutOfferGrantEndReason {
     /// Its subscription never started.
     Withdrawn,
     /// Its subscription ended.
     SubscriptionEnded,
     /// Its window ended.
     WindowEnded,
+    /// Ended early on request.
+    Revoked,
 }
 
-impl From<GrantEndReason> for WebhookOutGrantEndReason {
+impl From<GrantEndReason> for WebhookOutOfferGrantEndReason {
     fn from(reason: GrantEndReason) -> Self {
         match reason {
             GrantEndReason::Withdrawn => Self::Withdrawn,
             GrantEndReason::SubscriptionEnded => Self::SubscriptionEnded,
             GrantEndReason::WindowEnded => Self::WindowEnded,
+            GrantEndReason::Revoked => Self::Revoked,
         }
     }
 }
@@ -2004,8 +2006,8 @@ impl From<GrantEndReason> for WebhookOutGrantEndReason {
 /// A grant of an offer applied to a subscription ended: its window over, or before it.
 #[skip_serializing_none]
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
-#[schema(as = GrantEndedEventData)]
-pub struct WebhookOutGrantEndedEventData {
+#[schema(as = OfferGrantEndedEventData)]
+pub struct WebhookOutOfferGrantEndedEventData {
     #[serde(serialize_with = "string_serde::serialize")]
     pub subscription_id: SubscriptionId,
     #[serde(serialize_with = "string_serde::serialize")]
@@ -2016,12 +2018,12 @@ pub struct WebhookOutGrantEndedEventData {
     pub grant_id: OfferGrantId,
     /// What it gave; absent for a kind this version does not know.
     pub kind: Option<WebhookOutGrantKind>,
-    pub reason: WebhookOutGrantEndReason,
+    pub reason: WebhookOutOfferGrantEndReason,
     pub ended_at: ApiDateTime,
 }
 
-impl From<GrantEndedEvent> for WebhookOutGrantEndedEventData {
-    fn from(event: GrantEndedEvent) -> Self {
+impl From<OfferGrantEndedEvent> for WebhookOutOfferGrantEndedEventData {
+    fn from(event: OfferGrantEndedEvent) -> Self {
         Self {
             subscription_id: event.subscription_id,
             customer_id: event.customer_id,
@@ -2088,7 +2090,8 @@ wallet_webhook_event!(
     WebhookOutTrialEndingEvent(WebhookOutTrialEndingEventData) as TrialEndingWebhookEvent,
     WebhookOutTrialEndedEvent(WebhookOutTrialEndedEventData) as TrialEndedWebhookEvent,
     WebhookOutOfferAppliedEvent(WebhookOutOfferAppliedEventData) as OfferAppliedWebhookEvent,
-    WebhookOutGrantEndedEvent(WebhookOutGrantEndedEventData) as GrantEndedWebhookEvent,
+    WebhookOutOfferGrantEndedEvent(WebhookOutOfferGrantEndedEventData)
+        as OfferGrantEndedWebhookEvent,
 );
 
 /// Event-specific webhook schemas for type-safe webhook payloads
@@ -2537,9 +2540,9 @@ pub enum WebhookOutEventTypeEnum {
     #[strum(serialize = "offer.applied")]
     #[serde(rename = "offer.applied")]
     OfferApplied,
-    #[strum(serialize = "grant.ended")]
-    #[serde(rename = "grant.ended")]
-    GrantEnded,
+    #[strum(serialize = "offer.grant_ended")]
+    #[serde(rename = "offer.grant_ended")]
+    OfferGrantEnded,
 }
 
 #[derive(Debug, Display, EnumIter, EnumString, Copy, Clone)]
@@ -2679,7 +2682,7 @@ impl WebhookOutEventTypeEnum {
             | WebhookOutEventTypeEnum::SubscriptionTrialEndingSoon
             | WebhookOutEventTypeEnum::SubscriptionTrialEnded
             | WebhookOutEventTypeEnum::OfferApplied
-            | WebhookOutEventTypeEnum::GrantEnded => WebhookOutEventGroupEnum::Subscription,
+            | WebhookOutEventTypeEnum::OfferGrantEnded => WebhookOutEventGroupEnum::Subscription,
             WebhookOutEventTypeEnum::InvoiceCreated => WebhookOutEventGroupEnum::Invoice,
             WebhookOutEventTypeEnum::InvoiceFinalized => WebhookOutEventGroupEnum::Invoice,
             WebhookOutEventTypeEnum::InvoicePaid => WebhookOutEventGroupEnum::Invoice,
@@ -2783,7 +2786,7 @@ impl WebhookOutEventTypeEnum {
             WebhookOutEventTypeEnum::SubscriptionTrialEndingSoon => "TrialEndingWebhookEvent",
             WebhookOutEventTypeEnum::SubscriptionTrialEnded => "TrialEndedWebhookEvent",
             WebhookOutEventTypeEnum::OfferApplied => "OfferAppliedWebhookEvent",
-            WebhookOutEventTypeEnum::GrantEnded => "GrantEndedWebhookEvent",
+            WebhookOutEventTypeEnum::OfferGrantEnded => "OfferGrantEndedWebhookEvent",
             WebhookOutEventTypeEnum::CreditGrantUpdated => "CreditGrantUpdatedEvent",
             other => other.group().schema_name(),
         }
@@ -3006,11 +3009,11 @@ impl WebhookOutEventTypeEnum {
                     .to_string()
             }
             WebhookOutEventTypeEnum::OfferApplied => {
-                "An offer was applied to a subscription, with the grants it gives: its plan's start offer or a catalog offer at its creation, or one a coupon's code gives"
+                "An offer was applied to a subscription, with the grants it gives: its plan's start offer or a catalog offer at its creation, one a coupon's code, the cancel flow or a signed quote gives, or one applied to the running subscription"
                     .to_string()
             }
-            WebhookOutEventTypeEnum::GrantEnded => {
-                "A grant of an offer ended before its window: its subscription never started, or ended"
+            WebhookOutEventTypeEnum::OfferGrantEnded => {
+                "A grant of an offer ended: its window is over, its subscription never started or ended, or it was ended early on request"
                     .to_string()
             }
         }

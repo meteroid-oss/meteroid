@@ -154,10 +154,18 @@ fn takes_key(req: &Request<Body>) -> bool {
     }
 }
 
-/// A POST that only reads: the entitlement check, a usage estimate. It takes no key, so no
-/// answer is kept.
+/// A POST that only reads: the entitlement check, a usage estimate, a coupon's check. It takes
+/// no key, so no answer is kept.
 pub fn reads_only(path: &str) -> bool {
-    path.ends_with("/entitlements/check") || path.ends_with("/usage/estimate")
+    let segments: Vec<&str> = path
+        .strip_prefix("/api/v2/")
+        .unwrap_or(path)
+        .trim_end_matches('/')
+        .split('/')
+        .collect();
+    path.ends_with("/entitlements/check")
+        || path.ends_with("/usage/estimate")
+        || matches!(segments.as_slice(), ["coupons", _, "check"])
 }
 
 pub async fn idempotency(
@@ -554,6 +562,15 @@ mod tests {
             replay.headers().get(http::header::CONTENT_TYPE).unwrap(),
             "application/json"
         );
+    }
+
+    #[test]
+    fn a_coupons_check_only_reads() {
+        assert!(reads_only("/api/v2/coupons/WINTER20/check"));
+        assert!(reads_only("/api/v2/coupons/{id_or_code}/check"));
+        assert!(!reads_only("/api/v2/coupons/check"));
+        assert!(!reads_only("/api/v2/coupons/check/archive"));
+        assert!(!reads_only("/api/v2/subscriptions/sub_1/coupons/check"));
     }
 
     #[test]

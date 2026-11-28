@@ -336,6 +336,7 @@ const QuotePortalView: FC<QuotePortalViewProps> = ({ quoteData, preview = false 
               mode="portal"
               minimumCommitment={quoteData.minimumCommitment}
               totals={totals}
+              offer={quoteData.offer}
               commentCountByLine={commentCountByLine}
               onLineSelect={
                 discussionAvailable ? lineName => openPanel('question', lineName) : undefined

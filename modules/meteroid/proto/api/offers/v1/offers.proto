@@ -22,6 +22,11 @@ message Offer {
   OfferUse used_by = 9;
 }
 
+message OfferRef {
+  string id = 1;
+  string name = 2;
+}
+
 message OfferUse {
   // The plans naming it as their start offer.
   repeated string plan_ids = 1;
@@ -176,6 +181,9 @@ message SubscriptionGrant {
   optional string coupon_id = 7;
   string application_id = 8;
   repeated GrantRef refs = 9;
+  // The code of `coupon_id`.
+  optional string coupon_code = 10;
+  string offer_name = 11;
 }
 
 // A plan's start offer, and every plan naming it.
@@ -237,12 +245,29 @@ message ArchiveOfferResponse {
   repeated string plan_ids = 1;
 }
 
+// Unarchived, a catalog offer is given again; the plans it was the start offer of do not name it
+// again. Enterprise.
+message UnarchiveOfferRequest {
+  string id = 1;
+}
+message UnarchiveOfferResponse {
+  Offer offer = 1;
+}
+
+message GrantList {
+  repeated GrantNew grants = 1;
+}
+
 message SetPlanStartOfferRequest {
-  // The plan's own trial and grants; add-on grants are Enterprise.
+  // The plan's own trial, grants and eligibility, each kept when unset (R-188); add-on grants
+  // and an eligibility other than the product family are Enterprise.
   message Inline {
-    optional meteroid.api.plans.v1.TrialTerms trial = 1;
-    repeated GrantNew grants = 2;
-    // Who can get it; unset keeps the plan's own offer's. Editing it is Enterprise.
+    oneof trial_change {
+      meteroid.api.plans.v1.TrialTerms trial = 1;
+      bool no_trial = 4;
+    }
+    // Replaces every grant; an empty list removes them.
+    optional GrantList grants = 2;
     optional meteroid.api.plans.v1.TrialEligibility eligibility = 3;
   }
   string plan_id = 1;
@@ -251,6 +276,8 @@ message SetPlanStartOfferRequest {
     // A catalog offer. Enterprise.
     string catalog_offer_id = 3;
     bool none = 4;
+    // Only who can get the plan's own offer; its trial and grants are kept.
+    meteroid.api.plans.v1.TrialEligibility eligibility = 5;
   }
 }
 message SetPlanStartOfferResponse {
@@ -264,7 +291,8 @@ message GetPlanStartOfferResponse {
   optional PlanStartOffer start_offer = 1;
 }
 
-// A catalog offer without a trial applied to a running subscription now. Enterprise.
+// A catalog offer without a trial applied to a running subscription now, its discounts from the
+// next period (R-184). Enterprise.
 message ApplyOfferRequest {
   string subscription_id = 1;
   string offer_id = 2;
@@ -274,6 +302,19 @@ message ApplyOfferResponse {
   repeated SubscriptionGrant grants = 1;
 }
 
+// A code redeemed on a running subscription now, its discounts from the next period (R-184).
+// Enterprise.
+message RedeemCouponRequest {
+  string subscription_id = 1;
+  string code = 2;
+}
+message RedeemCouponResponse {
+  // The grants the redemption gives.
+  repeated SubscriptionGrant grants = 1;
+  // The code's own applied coupon; unset for a code giving a catalog offer.
+  optional string applied_coupon_id = 2;
+}
+
 message ListGrantsRequest {
   string subscription_id = 1;
 }
@@ -281,16 +322,41 @@ message ListGrantsResponse {
   repeated SubscriptionGrant grants = 1;
 }
 
-// Reads are Core; the catalog, mid-life application and a catalog offer as a plan's start offer
-// are Enterprise.
+// A grant of a subscription ended now: what it wrote stops, what it gave stays (R-185).
+message EndGrantRequest {
+  string subscription_id = 1;
+  string grant_id = 2;
+}
+message EndGrantResponse {
+  // The subscription's grants.
+  repeated SubscriptionGrant grants = 1;
+}
+
+// Every grant a code's redemption gave the subscription ended now; one redeemed before offers
+// ends its applied coupon (R-185).
+message EndCouponRedemptionRequest {
+  string subscription_id = 1;
+  string coupon_id = 2;
+}
+message EndCouponRedemptionResponse {
+  // The subscription's grants.
+  repeated SubscriptionGrant grants = 1;
+}
+
+// Reads and ending grants are Core; the catalog, mid-life application and a catalog offer as a
+// plan's start offer are Enterprise.
 service OffersService {
   rpc ListOffers(ListOffersRequest) returns (ListOffersResponse) {}
   rpc GetOffer(GetOfferRequest) returns (GetOfferResponse) {}
   rpc CreateOffer(CreateOfferRequest) returns (CreateOfferResponse) {}
   rpc UpdateOffer(UpdateOfferRequest) returns (UpdateOfferResponse) {}
   rpc ArchiveOffer(ArchiveOfferRequest) returns (ArchiveOfferResponse) {}
+  rpc UnarchiveOffer(UnarchiveOfferRequest) returns (UnarchiveOfferResponse) {}
   rpc SetPlanStartOffer(SetPlanStartOfferRequest) returns (SetPlanStartOfferResponse) {}
   rpc GetPlanStartOffer(GetPlanStartOfferRequest) returns (GetPlanStartOfferResponse) {}
   rpc ApplyOffer(ApplyOfferRequest) returns (ApplyOfferResponse) {}
+  rpc RedeemCoupon(RedeemCouponRequest) returns (RedeemCouponResponse) {}
   rpc ListGrants(ListGrantsRequest) returns (ListGrantsResponse) {}
+  rpc EndGrant(EndGrantRequest) returns (EndGrantResponse) {}
+  rpc EndCouponRedemption(EndCouponRedemptionRequest) returns (EndCouponRedemptionResponse) {}
 }

@@ -1353,15 +1353,15 @@ fn ended_reason(grant: &CustomerCreditGrantRow) -> Option<&'static str> {
     if !ended_first(grant) {
         return None;
     }
-    Some(
-        if grant.end_reason.as_deref()
-            == Some(diesel_models::query::customer_credit::PLAN_CHANGE_ENDED)
-        {
+    Some(match grant.end_reason.as_deref() {
+        Some(diesel_models::query::customer_credit::PLAN_CHANGE_ENDED) => {
             crate::domain::credit::PLAN_CHANGE_REMOVAL
-        } else {
-            crate::domain::credit::ENDED_WITH_SUBSCRIPTION
-        },
-    )
+        }
+        Some(diesel_models::query::customer_credit::REVOKED_ENDED) => {
+            crate::domain::credit::ENDED_EARLY
+        }
+        _ => crate::domain::credit::ENDED_WITH_SUBSCRIPTION,
+    })
 }
 
 /// `expire_value_tx` for value that lapses without the usage it covered having been settled.

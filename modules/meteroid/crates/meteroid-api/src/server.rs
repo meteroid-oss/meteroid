@@ -228,7 +228,11 @@ pub async fn start_api_server_with_incoming(
             feature_resolver.clone(),
         ))
         .add_service(api::connectors::service(store.clone(), services.clone()))
-        .add_service(api::coupons::service(store.clone()))
+        .add_service(api::coupons::service(
+            store.clone(),
+            services.clone(),
+            feature_resolver.clone(),
+        ))
         .add_service(api::creditnotes::service(
             store.clone(),
             services.clone(),

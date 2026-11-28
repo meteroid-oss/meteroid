@@ -26,6 +26,8 @@ import { listQuoteRevisions } from '@/rpc/api/quotes/v1/quotes-QuotesService_con
 import { listUsers } from '@/rpc/api/users/v1/users-UsersService_connectquery'
 import { formatDateOnly, parseAndFormatDateTime } from '@/utils/date'
 
+import type { RevisionGrant } from '@/features/quotes/detail/revisionDocument'
+
 export const useUserLabel = () => {
   const users = useQuery(listUsers).data?.users
   return useMemo(() => {
@@ -41,6 +43,20 @@ const Field = ({ label, value }: { label: string; value?: string | number }) =>
     <div className="flex justify-between gap-4 text-sm">
       <span className="text-muted-foreground">{label}</span>
       <span className="text-right">{value}</span>
+    </div>
+  )
+
+const Grants = ({ grants }: { grants: RevisionGrant[] }) =>
+  grants.length === 0 ? (
+    <div className="text-sm text-muted-foreground">—</div>
+  ) : (
+    <div className="divide-y divide-border">
+      {grants.map((grant, i) => (
+        <div key={i} className="flex justify-between gap-4 py-2 text-sm">
+          <span className="min-w-0">{grant.gives}</span>
+          <span className="shrink-0 text-xs text-muted-foreground">{grant.window}</span>
+        </div>
+      ))}
     </div>
   )
 
@@ -119,9 +135,16 @@ const RevisionDocument = ({ revision }: { revision: QuoteRevision }) => {
         )}
       </div>
 
+      {summary.offer && (
+        <div>
+          <div className="text-[13px] font-medium mb-1">Offer · {summary.offer.name}</div>
+          <Grants grants={summary.offer.grants} />
+        </div>
+      )}
+
       {summary.coupons.length > 0 && (
         <div>
-          <div className="text-[13px] font-medium mb-1">Discounts</div>
+          <div className="text-[13px] font-medium mb-1">Coupons</div>
           <div className="divide-y divide-border">
             {summary.coupons.map((coupon, i) => (
               <div key={i} className="flex justify-between gap-4 py-2 text-sm">
@@ -136,6 +159,11 @@ const RevisionDocument = ({ revision }: { revision: QuoteRevision }) => {
                   {coupon.duration && (
                     <div className="text-xs text-muted-foreground">{coupon.duration}</div>
                   )}
+                  {coupon.offer?.grants.map((grant, j) => (
+                    <div key={j} className="text-xs text-muted-foreground">
+                      {grant.gives} · {grant.window}
+                    </div>
+                  ))}
                 </div>
               </div>
             ))}

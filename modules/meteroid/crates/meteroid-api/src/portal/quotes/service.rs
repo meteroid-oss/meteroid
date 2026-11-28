@@ -328,6 +328,11 @@ pub(crate) async fn quote_portal_details(
         .iter()
         .map(crate::quotes::mapping::quotes::coupon_terms_to_proto)
         .collect::<Vec<_>>();
+    let offer = detailed_quote
+        .offer
+        .as_ref()
+        .and_then(|offer| offer.document.as_ref())
+        .map(crate::quotes::mapping::quotes::coupon_offer_to_proto);
 
     // Get customer
     let customer = detailed_quote.customer.clone();
@@ -529,6 +534,7 @@ pub(crate) async fn quote_portal_details(
         .to_string(),
         pdf_url,
         test_mode,
+        offer,
     })
 }
 

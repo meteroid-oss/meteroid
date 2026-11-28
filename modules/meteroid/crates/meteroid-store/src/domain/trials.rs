@@ -1,7 +1,7 @@
 //! Trials (ADR 0015 §3, R-153, R-159): one definition, the trial offer. A plan's trial is the
 //! offer it names; a subscription's trial is its fact, fixed at its start.
 use chrono::{NaiveDate, NaiveDateTime};
-use common_domain::ids::{PlanId, PlanVersionId, TrialOfferId};
+use common_domain::ids::{OfferId, PlanId, PlanVersionId};
 use diesel_models::trial_offers::TrialOfferRow;
 use error_stack::Report;
 
@@ -299,9 +299,8 @@ impl TrialEligibility {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrialOffer {
-    pub id: TrialOfferId,
+    pub id: OfferId,
     pub name: String,
-    pub code: Option<String>,
     pub duration_days: u32,
     pub free: bool,
     /// The plan whose features the trial gives over the subscription's own (a reverse trial).
@@ -335,7 +334,6 @@ impl TryFrom<TrialOfferRow> for TrialOffer {
         Ok(TrialOffer {
             id: row.id,
             name: row.name,
-            code: row.code,
             // 0: the offer gives no trial (any more): resolution never gives it (`offers`).
             duration_days: row
                 .duration_days
@@ -364,50 +362,7 @@ pub(crate) fn end_action_of(
     })
 }
 
-#[derive(Debug, Clone)]
-pub struct TrialOfferNew {
-    pub name: String,
-    pub code: Option<String>,
-    pub duration_days: u32,
-    /// Always true: a billed trial is refused (`TRIAL_IS_FREE`).
-    pub free: bool,
-    pub trial_plan_id: Option<PlanId>,
-    pub card_required: bool,
-    pub end_action: TrialEndAction,
-    pub without_card: TrialWithoutCard,
-    pub eligibility: TrialEligibility,
-}
-
-/// An offer's edit, merged field by field: what it names changes, for trials to come only.
-#[derive(Debug, Clone, Default)]
-pub struct TrialOfferPatch {
-    pub name: Option<String>,
-    pub code: Option<Option<String>>,
-    pub duration_days: Option<u32>,
-    pub free: Option<bool>,
-    pub trial_plan_id: Option<Option<PlanId>>,
-    pub card_required: Option<bool>,
-    pub end_action: Option<TrialEndAction>,
-    pub without_card: Option<TrialWithoutCard>,
-    pub eligibility: Option<TrialEligibility>,
-}
-
 impl TrialOffer {
-    /// The offer as it would be created, `patch` applied.
-    pub fn patched(&self, patch: TrialOfferPatch) -> TrialOfferNew {
-        TrialOfferNew {
-            name: patch.name.unwrap_or_else(|| self.name.clone()),
-            code: patch.code.unwrap_or_else(|| self.code.clone()),
-            duration_days: patch.duration_days.unwrap_or(self.duration_days),
-            free: patch.free.unwrap_or(self.free),
-            trial_plan_id: patch.trial_plan_id.unwrap_or(self.trial_plan_id),
-            card_required: patch.card_required.unwrap_or(self.card_required),
-            end_action: patch.end_action.unwrap_or(self.end_action),
-            without_card: patch.without_card.unwrap_or(self.without_card),
-            eligibility: patch.eligibility.unwrap_or(self.eligibility),
-        }
-    }
-
     pub fn terms(&self) -> TrialTerms {
         TrialTerms {
             duration_days: self.duration_days,
@@ -466,11 +421,13 @@ impl TrialTerms {
     }
 }
 
-/// A plan's trial written: its terms (`None` removes it), or a catalog offer named.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A plan's trial written: its terms (`None` removes it), a catalog offer named, or its whole
+/// start offer (API v2 `offer`, R-188).
+#[derive(Debug, Clone)]
 pub enum PlanTrialChange {
     Terms(Option<TrialTerms>),
-    Offer(TrialOfferId),
+    Offer(OfferId),
+    StartOffer(crate::domain::offers::StartOfferChange),
 }
 
 /// A plan's trial: the offer it names, and every plan naming it.
@@ -488,24 +445,25 @@ pub enum TrialLength {
     Until(NaiveDate),
 }
 
-/// The trial a creation asks for (R-153). The plan's trial asked by default gives none to a
-/// customer who already had it; asked explicitly (`Plan`) or named (`Offer`), it is refused (R-159).
+/// The trial a creation asks for (R-153): the chosen offer's (`offers::resolve_tx`), none, or its
+/// own terms. The chosen offer's trial asked by default gives none to a customer who already had
+/// it; asked explicitly (`Plan`), it is refused (R-159).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum TrialRequest {
-    /// Nothing asked: the plan's trial, when the customer may still have it.
+    /// Nothing asked: the chosen offer's trial, when the customer may still have it.
     #[default]
     Default,
-    /// The plan's trial, asked explicitly.
+    /// The chosen offer's trial, asked explicitly (the plan's offer asked as such, a named offer).
     Plan,
     None,
-    Offer(TrialOfferId),
-    /// Its own terms; freeness and trial plan the plan's trial's when left out, else free, none.
+    /// Its own terms; freeness, trial plan, end action and end without a card the chosen offer's
+    /// trial's when left out, else free, none, convert, await payment.
     Custom {
         length: TrialLength,
         free: Option<bool>,
         trial_plan: Option<Option<PlanId>>,
-        /// Its end waits for an operator's decision ("decide at the end"), else it converts.
-        manual: bool,
+        at_end: Option<TrialEndAction>,
+        without_card: Option<TrialWithoutCard>,
     },
 }
 
@@ -519,9 +477,30 @@ impl TrialRequest {
                 length: TrialLength::Days(days),
                 free,
                 trial_plan: None,
-                manual: false,
+                at_end: None,
+                without_card: None,
             },
         }
+    }
+
+    /// The plan versions its own terms switch to, at its end or without a payment method.
+    pub fn switches_to(&self) -> Vec<PlanVersionId> {
+        let TrialRequest::Custom {
+            at_end,
+            without_card,
+            ..
+        } = self
+        else {
+            return Vec::new();
+        };
+        let at_end = match at_end {
+            Some(TrialEndAction::Fallback { plan_version_id }) => Some(*plan_version_id),
+            _ => None,
+        };
+        at_end
+            .into_iter()
+            .chain(without_card.and_then(|w| w.plan_version_id()))
+            .collect()
     }
 }
 
@@ -531,7 +510,7 @@ pub struct ResolvedTrial {
     pub days: u32,
     pub free: bool,
     pub trial_plan_id: Option<PlanId>,
-    pub offer: Option<TrialOfferId>,
+    pub offer: Option<OfferId>,
     pub end_action: TrialEndAction,
     pub without_card: TrialWithoutCard,
     /// What the customer is given once, when the offer limits it.
@@ -565,7 +544,7 @@ pub struct SubscriptionTrial {
     pub until: NaiveDate,
     pub free: bool,
     pub trial_plan_id: Option<PlanId>,
-    pub offer_id: Option<TrialOfferId>,
+    pub offer_id: Option<OfferId>,
     pub end_action: TrialEnd,
     /// Applies when `end_action` is Convert (R-179).
     pub without_card: TrialWithoutCard,

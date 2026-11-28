@@ -10,7 +10,7 @@ import { ListCouponResponse } from '@/rpc/api/coupons/v1/coupons_pb'
 import { Coupon } from '@/rpc/api/coupons/v1/models_pb'
 import { parseAndFormatDate } from '@/utils/date'
 
-import { couponAppliesTo, couponDiscountLine, couponStatus, couponWhoLine } from './couponWords'
+import { couponAppliesTo, couponGivesLine, couponStatus, couponWhoLine } from './couponWords'
 
 import type { CouponStatus } from './couponWords'
 import type { FunctionComponent } from 'react'
@@ -23,8 +23,6 @@ interface CouponsTableProps {
   onSortingChange?: OnChangeFn<SortingState>
   /** The coupon open beside the list: its row is marked, the list narrower. */
   selectedLocalId?: string
-  /** A catalog offer's name; a coupon giving its own offer has none. */
-  offerName?: (offerId: string) => string | undefined
 }
 
 const STATUS_STYLE: Record<CouponStatus, string> = {
@@ -47,7 +45,6 @@ export const CouponsTable: FunctionComponent<CouponsTableProps> = ({
   sorting,
   onSortingChange,
   selectedLocalId,
-  offerName,
 }) => {
   const isCompact = selectedLocalId !== undefined
 
@@ -69,17 +66,9 @@ export const CouponsTable: FunctionComponent<CouponsTableProps> = ({
         ),
       },
       {
-        header: 'Discount',
+        header: 'Gives',
         enableSorting: false,
-        cell: ({ row }) => <span>{couponDiscountLine(row.original)}</span>,
-      },
-      {
-        header: 'Offer',
-        enableSorting: false,
-        cell: ({ row }) => {
-          const name = row.original.offerId ? offerName?.(row.original.offerId) : undefined
-          return name ? <span>{name}</span> : <span className="text-muted-foreground">—</span>
-        },
+        cell: ({ row }) => <span>{couponGivesLine(row.original)}</span>,
       },
       {
         // Sorts on the expiry the line ends with.
@@ -139,7 +128,7 @@ export const CouponsTable: FunctionComponent<CouponsTableProps> = ({
             },
           ]) as ColumnDef<Coupon>[]),
     ],
-    [isCompact, offerName]
+    [isCompact]
   )
 
   return (

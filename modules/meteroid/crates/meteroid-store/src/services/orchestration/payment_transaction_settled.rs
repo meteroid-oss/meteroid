@@ -462,7 +462,7 @@ impl Services {
                         // TODO send a subscription_activated event
                         mark_subscription_started_at_tx(
                             conn,
-                            &*self.store.hooks.credit,
+                            self,
                             event.tenant_id,
                             *subscription_id,
                             StartTransition::Activate {
@@ -1030,8 +1030,8 @@ impl Services {
 
                             if should_activate {
                                 apply_priced_coupons_tx(
+                                    services,
                                     conn,
-                                    &*services.store.hooks.credit,
                                     event.tenant_id,
                                     checkout_session_id,
                                     subscription_id,
@@ -1581,16 +1581,17 @@ fn collected_at(event: &PaymentTransactionEvent) -> chrono::DateTime<Utc> {
 }
 
 /// The coupons an activation's charge was priced with, kept on the session when the charge was
-/// committed: a charge the checkout could not record itself is billed with them.
+/// committed: a charge the checkout could not record itself is billed with them, redeemed as paid
+/// (`CodeUse::Settlement`); those redeemed on the subscription already are left as they are.
 async fn apply_priced_coupons_tx(
+    services: &crate::services::Services,
     conn: &mut crate::store::PgConn,
-    credit: &dyn crate::hooks::CreditControlHooks,
     tenant_id: common_domain::ids::TenantId,
     checkout_session_id: common_domain::ids::CheckoutSessionId,
     subscription_id: common_domain::ids::SubscriptionId,
     customer_id: common_domain::ids::CustomerId,
 ) -> StoreResult<()> {
-    use diesel_models::applied_coupons::{AppliedCouponDetailedRow, AppliedCouponRowNew};
+    use crate::services::offers::codes::{self, CodeAsk, CodeContext, CodeUse};
 
     let session = CheckoutSessionRow::get_by_id(conn, tenant_id, checkout_session_id)
         .await
@@ -1598,42 +1599,44 @@ async fn apply_priced_coupons_tx(
     if session.coupon_ids_before_payment.is_none() {
         return Ok(());
     }
-    let applied = AppliedCouponDetailedRow::list_by_subscription_id(conn, &subscription_id)
-        .await
-        .map_err(Into::<Report<StoreError>>::into)?;
-    let effective_from =
-        crate::services::subscriptions::coupon_months_from_id_tx(conn, tenant_id, subscription_id)
-            .await?;
-    let missing: Vec<AppliedCouponRowNew> = session
+    let redeemed = codes::redeemed_on_tx(conn, tenant_id, subscription_id).await?;
+    let asks: Vec<CodeAsk<'_>> = session
         .coupon_ids
         .into_iter()
         .flatten()
-        .filter(|coupon_id| {
-            !applied
-                .iter()
-                .any(|row| row.applied_coupon.coupon_id == *coupon_id)
-        })
-        .map(|coupon_id| AppliedCouponRowNew {
-            id: common_domain::ids::AppliedCouponId::new(),
-            subscription_id,
-            coupon_id,
-            customer_id,
-            is_active: true,
-            applied_amount: None,
-            applied_count: None,
-            last_applied_at: None,
-            effective_from,
-            discounts_from: None,
-        })
+        .filter(|coupon_id| !redeemed.contains(coupon_id))
+        .map(CodeAsk::Id)
         .collect();
-    if missing.is_empty() {
+    if asks.is_empty() {
         return Ok(());
     }
-    crate::services::subscriptions::utils::apply_coupons_without_validation(
+    let subscription = diesel_models::subscriptions::SubscriptionRow::get_subscription_by_id(
         conn,
-        credit,
-        &missing.iter().collect::<Vec<_>>(),
+        &tenant_id,
+        subscription_id,
+    )
+    .await
+    .map_err(Into::<Report<StoreError>>::into)?;
+    let ctx = CodeContext {
         tenant_id,
+        customer: Some(customer_id),
+        plan: Some((
+            subscription.plan_id,
+            subscription.subscription.plan_version_id,
+        )),
+        add_on_ids: &[],
+        currency: Some(subscription.subscription.currency.as_str()),
+        at: common_clock::now(),
+        use_: CodeUse::Settlement,
+    };
+    codes::redeem_on_created_tx(
+        services,
+        conn,
+        &Actor::Customer { id: customer_id },
+        &ctx,
+        subscription_id,
+        &asks,
+        ctx.at,
     )
     .await?;
     Ok(())

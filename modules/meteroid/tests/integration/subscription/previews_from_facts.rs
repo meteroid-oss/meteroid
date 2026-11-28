@@ -855,7 +855,7 @@ async fn a_new_subscription_checkout_quote_is_what_its_first_invoice_bills(
         code: "WELCOME10".to_owned(),
         description: "10 % off".to_owned(),
         tenant_id: TENANT_ID,
-        discount: CouponDiscount::Percentage(dec!(10)),
+        terms: CouponDiscount::Percentage(dec!(10)).into(),
         expires_at: None,
         redemption_limit: None,
         recurring_value: None,

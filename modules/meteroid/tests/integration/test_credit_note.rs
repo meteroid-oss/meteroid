@@ -84,7 +84,7 @@ async fn test_credit_note_partial_credits() {
                 code: "CREDIT10".to_string(),
                 description: "10% discount for credit note test".to_string(),
                 tenant_id: TENANT_ID,
-                discount: CouponDiscount::Percentage(dec!(10)),
+                terms: CouponDiscount::Percentage(dec!(10)).into(),
                 expires_at: None,
                 redemption_limit: None,
                 recurring_value: None,

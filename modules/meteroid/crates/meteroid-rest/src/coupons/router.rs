@@ -8,7 +8,9 @@ use axum::response::IntoResponse;
 use common_domain::ids::CouponId;
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::StatusCode;
-use meteroid_store::domain::coupons::{CouponNew, CouponPatch, CouponStatusPatch, CouponTerms};
+use meteroid_store::domain::coupons::{
+    CouponNew, CouponOptions, CouponPatch, CouponShape, CouponStatusPatch,
+};
 use meteroid_store::repositories::coupons::CouponInterface;
 
 use crate::coupons::mapping;
@@ -17,6 +19,24 @@ use meteroid_app::errors::RestApiError;
 use meteroid_rest_common::QueryParams;
 use meteroid_rest_common::error::RestErrorResponse;
 use meteroid_rest_common::model::{PaginationExt, validate_order_by};
+
+/// A coupon API v1 knows (its own discount); a code giving an offer reads as not found, refused
+/// before anything is written.
+async fn v1_coupon(
+    app_state: &AppState,
+    tenant_id: common_domain::ids::TenantId,
+    coupon_id: CouponId,
+) -> Result<(), RestApiError> {
+    let coupon = app_state
+        .store
+        .get_listed_coupon(tenant_id, coupon_id)
+        .await
+        .map_err(RestApiError::from)?;
+    match coupon.shape() {
+        CouponShape::Offer => Err(RestApiError::NotFound),
+        CouponShape::Discount | CouponShape::GrantDefinition => Ok(()),
+    }
+}
 
 // ── List coupons ──────────────────────────────────────────────
 
@@ -61,6 +81,7 @@ pub async fn list_coupons(
             filter,
             Some(order_by),
             None,
+            false,
         )
         .await
         .map_err(|e| {
@@ -68,7 +89,11 @@ pub async fn list_coupons(
             RestApiError::StoreError
         })?;
 
-    let data: Vec<Coupon> = res.items.into_iter().map(mapping::coupon_to_rest).collect();
+    let data: Vec<Coupon> = res
+        .items
+        .into_iter()
+        .filter_map(mapping::coupon_to_rest)
+        .collect();
 
     Ok(Json(CouponListResponse {
         data,
@@ -108,7 +133,9 @@ pub async fn get_coupon(
             RestApiError::from(e)
         })?;
 
-    Ok(Json(mapping::coupon_to_rest(coupon)))
+    Ok(Json(
+        mapping::coupon_to_rest(coupon).ok_or(RestApiError::NotFound)?,
+    ))
 }
 
 // ── Create coupon ─────────────────────────────────────────────
@@ -142,14 +169,14 @@ pub async fn create_coupon(
                 code: payload.code,
                 description: payload.description.unwrap_or_default(),
                 tenant_id: authorized_state.tenant_id,
-                discount,
+                terms: discount.into(),
                 expires_at: payload.expires_at.map(Into::into),
                 redemption_limit: payload.redemption_limit,
                 recurring_value: payload.recurring_value,
                 reusable: payload.reusable,
                 plan_ids: payload.plan_ids,
             },
-            CouponTerms {
+            CouponOptions {
                 duration_months: payload.duration_months,
                 ..Default::default()
             },
@@ -160,7 +187,10 @@ pub async fn create_coupon(
             RestApiError::from(e)
         })?;
 
-    Ok((StatusCode::CREATED, Json(mapping::coupon_to_rest(coupon))))
+    Ok((
+        StatusCode::CREATED,
+        Json(mapping::coupon_to_rest(coupon).ok_or(RestApiError::NotFound)?),
+    ))
 }
 
 // ── Update coupon ─────────────────────────────────────────────
@@ -201,6 +231,7 @@ pub async fn update_coupon(
         (true, None) => Some(None),
         (false, months) => months.map(Some),
     };
+    v1_coupon(&app_state, authorized_state.tenant_id, coupon_id).await?;
 
     let coupon = app_state
         .store
@@ -218,6 +249,7 @@ pub async fn update_coupon(
                 expires_at: None,
                 fixed_amounts: None,
                 duration_months,
+                offer_id: None,
             },
         )
         .await
@@ -226,7 +258,9 @@ pub async fn update_coupon(
             RestApiError::from(e)
         })?;
 
-    Ok(Json(mapping::coupon_to_rest(coupon)))
+    Ok(Json(
+        mapping::coupon_to_rest(coupon).ok_or(RestApiError::NotFound)?,
+    ))
 }
 
 // ── Archive coupon ────────────────────────────────────────────
@@ -250,6 +284,7 @@ pub async fn archive_coupon(
     State(app_state): State<AppState>,
     ApiPath(coupon_id): ApiPath<CouponId>,
 ) -> Result<impl IntoResponse, RestApiError> {
+    v1_coupon(&app_state, authorized_state.tenant_id, coupon_id).await?;
     app_state
         .store
         .update_coupon_status(
@@ -288,6 +323,7 @@ pub async fn unarchive_coupon(
     State(app_state): State<AppState>,
     ApiPath(coupon_id): ApiPath<CouponId>,
 ) -> Result<impl IntoResponse, RestApiError> {
+    v1_coupon(&app_state, authorized_state.tenant_id, coupon_id).await?;
     app_state
         .store
         .update_coupon_status(
@@ -328,6 +364,7 @@ pub async fn disable_coupon(
     State(app_state): State<AppState>,
     ApiPath(coupon_id): ApiPath<CouponId>,
 ) -> Result<impl IntoResponse, RestApiError> {
+    v1_coupon(&app_state, authorized_state.tenant_id, coupon_id).await?;
     app_state
         .store
         .update_coupon_status(
@@ -368,6 +405,7 @@ pub async fn enable_coupon(
     State(app_state): State<AppState>,
     ApiPath(coupon_id): ApiPath<CouponId>,
 ) -> Result<impl IntoResponse, RestApiError> {
+    v1_coupon(&app_state, authorized_state.tenant_id, coupon_id).await?;
     app_state
         .store
         .update_coupon_status(

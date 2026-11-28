@@ -1,11 +1,13 @@
 import { Badge } from '@md/ui'
-import { ReactNode } from 'react'
+import { ReactNode, useMemo } from 'react'
 import { Link } from 'react-router'
 
 import { MinimumCommitmentDisplay, productScopeOptions } from '@/features/billing/minimumCommitment'
 import { CustomPropertyValue } from '@/features/customproperties/CustomPropertyValue'
 import { useCustomPropertyRows } from '@/features/customproperties/useCustomPropertyRows'
 import { EntitlementRowsEditor } from '@/features/entitlements/rows/EntitlementRowsEditor'
+import { GrantChips, useGrantNames } from '@/features/offers/GrantChips'
+import { grantChip, grantsFromProto } from '@/features/offers/grants'
 import { useCreditUnits } from '@/features/pricing/CreditUnitPriceFields'
 import { isQuoteEditable } from '@/features/quotes/quoteEditable'
 import { quoteTrialLabel } from '@/features/quotes/quoteTrial'
@@ -20,6 +22,7 @@ import { MinimumCommitment } from '@/rpc/api/plans/v1/models_pb'
 import {
   DetailedQuote,
   QuoteComponent,
+  QuoteOfferView,
   QuoteTrialEndAction,
 } from '@/rpc/api/quotes/v1/models_pb'
 import { ActivationCondition, PaymentMethodsConfig } from '@/rpc/api/subscriptions/v1/models_pb'
@@ -91,6 +94,30 @@ const ComponentRow = ({ component, currency }: { component: QuoteComponent; curr
   )
 }
 
+/** The offer the quote gives, frozen once published, with its grants. */
+const QuoteOffer = ({ offer }: { offer?: QuoteOfferView }) => {
+  const grants = useMemo(() => grantsFromProto(offer?.grants ?? []), [offer])
+  const names = useGrantNames(grants)
+  if (!offer) return <>None</>
+  const meta = [
+    offer.asked?.asked.case === 'plan' ? 'The plan’s' : undefined,
+    offer.frozenAt ? `Frozen ${parseAndFormatDate(offer.frozenAt)}` : undefined,
+  ].filter(Boolean)
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <span>{offer.offerName ?? 'None'}</span>
+      {meta.length > 0 && (
+        <span className="text-xs text-muted-foreground">{meta.join(' · ')}</span>
+      )}
+      {grants.length > 0 && (
+        <div className="flex justify-end">
+          <GrantChips chips={grants.map(grant => grantChip(grant, names))} />
+        </div>
+      )}
+    </div>
+  )
+}
+
 interface Props {
   quote: DetailedQuote
   minimumCommitment?: MinimumCommitment
@@ -151,6 +178,7 @@ export const QuoteSettingsTab = ({ quote, minimumCommitment, planName }: Props) 
           {!!q.trialDuration && q.trialPlanName && (
             <Detail label="Features of" value={q.trialPlanName} />
           )}
+          <Detail label="Offer" value={<QuoteOffer offer={quote.offer} />} />
           <Detail
             label="Billing day"
             value={q.billingDayAnchor ? `Day ${q.billingDayAnchor}` : 'Anniversary'}
@@ -232,7 +260,9 @@ export const QuoteSettingsTab = ({ quote, minimumCommitment, planName }: Props) 
               <div className="flex flex-wrap gap-1.5">
                 {quote.coupons.map(coupon => (
                   <Badge key={coupon.id} variant="secondary" size="sm">
-                    {coupon.couponId}
+                    {coupon.offer
+                      ? `${coupon.couponId} · ${coupon.offer.offerName}`
+                      : coupon.couponId}
                   </Badge>
                 ))}
               </div>

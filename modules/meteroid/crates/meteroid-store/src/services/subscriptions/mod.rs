@@ -2,7 +2,6 @@ pub(in crate::services) mod activate;
 pub(in crate::services) mod amendment;
 pub(crate) mod cadence;
 pub(in crate::services) mod cancel;
-pub(in crate::services) mod coupon_apply;
 pub(crate) mod currency;
 pub(crate) mod effective_plan;
 pub(in crate::services) mod end_date;
@@ -45,6 +44,18 @@ pub(crate) async fn billing_from_tx(
     )
 }
 
+/// The day a code or an offer applied at `at` to the running subscription starts discounting: the
+/// next period's start, today when none is in force (R-184).
+pub(crate) async fn coupon_start(
+    conn: &mut crate::store::PgConn,
+    details: &crate::domain::SubscriptionDetails,
+    at: chrono::DateTime<chrono::Utc>,
+) -> crate::StoreResult<chrono::NaiveDate> {
+    Ok(cancel::period_end_in_force(conn, details, at)
+        .await?
+        .unwrap_or_else(|| at.date_naive()))
+}
+
 /// The first paid period's start of a subscription billing from `billing_from` (a free trial's
 /// end, else its billing start), in `current_period_start` now: a coupon lasting months redeemed
 /// now counts them from it, so one redeemed once billing counts from the period it is in (R-089).
@@ -66,23 +77,6 @@ pub(crate) async fn coupon_months_from_tx(
         billing_from,
         subscription.current_period_start,
     ))
-}
-
-/// [`coupon_months_from_tx`] of the subscription `subscription_id`.
-pub(crate) async fn coupon_months_from_id_tx(
-    conn: &mut crate::store::PgConn,
-    tenant_id: common_domain::ids::TenantId,
-    subscription_id: common_domain::ids::SubscriptionId,
-) -> crate::StoreResult<chrono::NaiveDate> {
-    let subscription: crate::domain::Subscription =
-        diesel_models::subscriptions::SubscriptionRow::get_subscription_by_id(
-            conn,
-            &tenant_id,
-            subscription_id,
-        )
-        .await?
-        .try_into()?;
-    coupon_months_from_tx(conn, &subscription).await
 }
 
 /// Whether the subscription's trial is free as its trial fact records it at its start (R-100).

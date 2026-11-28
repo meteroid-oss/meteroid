@@ -112,8 +112,10 @@ pub(in crate::services) async fn follow_trial_tx(
         if before == after {
             continue;
         }
-        // Credit's end is its funded grant's, known once re-dated (`None`: left as it was).
+        // Credit's end is its funded grant's, known once re-dated (`None`: left as it was); a
+        // dated add-on's, the one its item was given.
         let mut redated_expiry = None;
+        let mut add_on_until = None;
         match (
             GrantTarget::parse(&item.kind, item.target_id),
             &grant.definition,
@@ -163,7 +165,7 @@ pub(in crate::services) async fn follow_trial_tx(
             }
             (Some(GrantTarget::AddOn { item_id, .. }), GrantDefinition::AddOn(_)) => {
                 if let Some(until) = after.1 {
-                    move_add_on_end_tx(
+                    add_on_until = move_add_on_end_tx(
                         services,
                         conn,
                         actor,
@@ -171,15 +173,17 @@ pub(in crate::services) async fn follow_trial_tx(
                         subscription_id,
                         item_id,
                         until,
+                        AddOnEndMove::WithTrial,
                     )
                     .await?;
                 }
             }
             _ => {}
         }
-        let ends_at = match (grant.kind(), redated_expiry) {
-            (GrantKind::Credit, None) => continue,
-            (kind, expiry) => {
+        let ends_at = match (grant.kind(), redated_expiry, add_on_until) {
+            (GrantKind::Credit, None, _) => continue,
+            (GrantKind::AddOn, _, Some(until)) => Some(until.and_time(chrono::NaiveTime::MIN)),
+            (kind, expiry, _) => {
                 grant
                     .window
                     .ends_at(kind, application.start_on, to, expiry.flatten())
@@ -205,8 +209,34 @@ pub(in crate::services) async fn follow_trial_tx(
     .await
 }
 
-/// A dated add-on's end change written again on `until`, its rows as they were.
-async fn move_add_on_end_tx(
+/// Why a dated add-on's end moves: with its trial (either way), or its grant ended early (only
+/// ever earlier, R-185).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::services::offers) enum AddOnEndMove {
+    WithTrial,
+    Ended,
+}
+
+impl AddOnEndMove {
+    fn moved(self) -> &'static str {
+        match self {
+            AddOnEndMove::WithTrial => "Moved with the trial",
+            AddOnEndMove::Ended => "Ended early",
+        }
+    }
+
+    fn withdrawn(self) -> &'static str {
+        match self {
+            AddOnEndMove::WithTrial => "Ended with the trial before it started",
+            AddOnEndMove::Ended => "Ended before it started",
+        }
+    }
+}
+
+/// A dated add-on's end change written again on `until`, its rows as they were; the end written,
+/// `None` when nothing moved or the item was withdrawn.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::services::offers) async fn move_add_on_end_tx(
     services: &Services,
     conn: &mut PgConn,
     actor: &Actor,
@@ -214,16 +244,17 @@ async fn move_add_on_end_tx(
     subscription_id: SubscriptionId,
     item_id: uuid::Uuid,
     until: NaiveDate,
-) -> StoreResult<()> {
+    why: AddOnEndMove,
+) -> StoreResult<Option<NaiveDate>> {
     let Some(item) =
         db(SubscriptionTimelineItemRow::list_live(conn, &tenant_id, subscription_id).await)?
             .into_iter()
             .find(|item| item.id == item_id)
     else {
-        return Ok(());
+        return Ok(None);
     };
-    if item.until_date == until {
-        return Ok(());
+    if item.until_date == until || (why == AddOnEndMove::Ended && item.until_date < until) {
+        return Ok(None);
     }
     let change = db(SubscriptionChangeRow::get_by_id(conn, item.end_change_id, &tenant_id).await)?;
     let ScheduledEventData::ApplyPhase {
@@ -238,21 +269,24 @@ async fn move_add_on_end_tx(
             "timeline item {item_id} ends with a change that is no boundary"
         )));
     };
-    crate::services::facts::pending::withdraw_pending_tx(conn, &change, "Moved with the trial")
-        .await?;
+    crate::services::facts::pending::withdraw_pending_tx(conn, &change, why.moved()).await?;
     // Ended now, before it started: nothing of it is given.
+    let mut until = until;
     if until <= item.start_date {
+        let mut withdrawn = true;
         if let Some(start) = item.start_change_id {
             let start = db(SubscriptionChangeRow::get_by_id(conn, start, &tenant_id).await)?;
-            crate::services::facts::pending::withdraw_pending_tx(
-                conn,
-                &start,
-                "Ended with the trial before it started",
-            )
-            .await?;
+            withdrawn =
+                crate::services::facts::pending::withdraw_pending_tx(conn, &start, why.withdrawn())
+                    .await?;
         }
-        db(SubscriptionTimelineItemRow::withdraw(conn, item.id).await)?;
-        return Ok(());
+        if withdrawn {
+            db(SubscriptionTimelineItemRow::withdraw(conn, item.id).await)?;
+            return Ok(None);
+        }
+        // Started today, its start applied: given today, it ends tomorrow, as an item ends at the
+        // earliest the day after it starts (`write_item_tx`, `remove_item_tx`).
+        until = item.start_date.succ_opt().unwrap_or(until);
     }
     let end = crate::services::subscriptions::timeline_items::schedule_tx(
         services,
@@ -270,5 +304,6 @@ async fn move_add_on_end_tx(
         },
     )
     .await?;
-    db(SubscriptionTimelineItemRow::move_end(conn, item.id, until, end).await)
+    db(SubscriptionTimelineItemRow::move_end(conn, item.id, until, end).await)?;
+    Ok(Some(until))
 }

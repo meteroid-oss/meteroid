@@ -683,7 +683,7 @@
         "description": "What the subscription bills once its trial ends: its recurring fees per cadence, before\ncoupons, usage and tax.",
         "required": [
           "currency",
-          "starts_on",
+          "start_date",
           "recurring"
         ],
         "properties": {
@@ -698,7 +698,7 @@
             },
             "description": "One per cadence, the subscription's own first; empty when only usage is billed."
           },
-          "starts_on": {
+          "start_date": {
             "type": "string",
             "format": "date",
             "description": "The trial's end, when billing starts."
@@ -706,7 +706,7 @@
         },
         "example": {
           "currency": "EUR",
-          "starts_on": "2026-12-15",
+          "start_date": "2026-12-15",
           "recurring": [
             {
               "amount": 49000,
@@ -779,6 +779,22 @@
           "deny_new"
         ]
       },
+      "AwaitPayment": {
+        "type": "object",
+        "description": "Its opening invoice is issued and it turns active once paid.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "await_payment"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "BillingCycleReset": {
         "type": "object",
         "description": "At each renewal of the subscription.",
@@ -828,6 +844,22 @@
           },
           "unit": {
             "$ref": "#/components/schemas/Unit"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CancelWithoutPaymentMethod": {
+        "type": "object",
+        "description": "It ends with the trial, nothing invoiced.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "cancel"
+            ]
           }
         },
         "additionalProperties": false
@@ -1381,7 +1413,7 @@
           "trial": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/TrialState"
+                "$ref": "#/components/schemas/SubscriptionTrial"
               },
               {
                 "type": "null"
@@ -2169,7 +2201,12 @@
           "duplicate",
           "not_expressible",
           "preset_conflict",
-          "when_refused"
+          "when_refused",
+          "not_redeemable",
+          "already_redeemed",
+          "already_applied",
+          "not_eligible",
+          "not_applicable"
         ]
       },
       "FirstChargeEstimate": {
@@ -2178,7 +2215,7 @@
         "required": [
           "amount",
           "currency",
-          "on"
+          "date"
         ],
         "properties": {
           "amount": {
@@ -2190,7 +2227,7 @@
             "type": "string",
             "description": "ISO 4217."
           },
-          "on": {
+          "date": {
             "type": "string",
             "format": "date",
             "description": "The day it is charged: the trial's end."
@@ -2422,6 +2459,32 @@
           }
         },
         "additionalProperties": false
+      },
+      "OfferId": {
+        "type": "string",
+        "format": "MeteroidId",
+        "description": "An id in its prefixed form, `ofr_` and base62; a request also reads its UUID form.",
+        "examples": [
+          "ofr_7n42DGM5Tflk9n8mt7Fhc7"
+        ]
+      },
+      "OfferRef": {
+        "type": "object",
+        "description": "An offer named by another resource.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/OfferId",
+            "description": "The offer's id."
+          },
+          "name": {
+            "type": "string",
+            "description": "The offer's name."
+          }
+        }
       },
       "OnValue": {
         "type": "object",
@@ -2805,10 +2868,6 @@
           "key_taken",
           "resource_limit_reached",
           "when_refused",
-          "offer_unavailable",
-          "offer_already_given",
-          "offer_already_applied",
-          "offer_trial_not_applicable",
           "idempotency_key_reused",
           "idempotency_request_in_progress",
           "idempotency_key_required",
@@ -3086,101 +3145,15 @@
           "completed"
         ]
       },
-      "TextValue": {
+      "SubscriptionTrial": {
         "type": "object",
-        "description": "A text, or one of a select's options.",
+        "description": "The subscription's trial, the free period before it is billed, as recorded at its start;\nabsent when it has none. Lists carry its `status`, `days` and dates; the rest is read on a\nsingle subscription.",
         "required": [
-          "text",
-          "type"
-        ],
-        "properties": {
-          "text": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "text"
-            ]
-          }
-        },
-        "additionalProperties": false
-      },
-      "TrialAtEnd": {
-        "type": "object",
-        "description": "What a trial's end does.",
-        "required": [
-          "type"
-        ],
-        "properties": {
-          "plan": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/PlanRef",
-                "description": "The plan switched to, at its version, for `switch`."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "type": {
-            "$ref": "#/components/schemas/TrialAtEndType",
-            "description": "Convert, decide manually, cancel or switch plan."
-          }
-        }
-      },
-      "TrialAtEndType": {
-        "type": "string",
-        "description": "What a trial's end does: `convert` the subscription goes on, billed from then; `manual`\nnothing is billed and the trial's access goes on until it is converted (`…/trial/end`),\nextended or cancelled; `cancel` the subscription ends with it; `switch` it moves to `plan`.",
-        "enum": [
-          "convert",
-          "manual",
-          "cancel",
-          "switch"
-        ]
-      },
-      "TrialOfferSummary": {
-        "type": "object",
-        "description": "A trial offer, as a subscription or a plan names it.",
-        "required": [
-          "id",
-          "name"
-        ],
-        "properties": {
-          "code": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Its code, when it has one."
-          },
-          "id": {
-            "type": "string",
-            "description": "The offer's id."
-          },
-          "name": {
-            "type": "string",
-            "description": "Its name."
-          }
-        }
-      },
-      "TrialOutcome": {
-        "type": "string",
-        "description": "How a trial ended.",
-        "enum": [
-          "converted",
-          "cancelled",
-          "switched",
-          "awaiting_payment",
-          "awaiting_decision"
-        ]
-      },
-      "TrialState": {
-        "type": "object",
-        "description": "The subscription's trial, the free period before it is billed, as recorded at its start;\nabsent when it has none. Lists carry its `days`; the rest is read on a single subscription.",
-        "required": [
-          "days"
+          "status",
+          "days",
+          "start_date",
+          "end_date",
+          "billing_start_date"
         ],
         "properties": {
           "at_end": {
@@ -3194,11 +3167,8 @@
               }
             ]
           },
-          "billing_starts_on": {
-            "type": [
-              "string",
-              "null"
-            ],
+          "billing_start_date": {
+            "type": "string",
             "format": "date",
             "description": "The day billing starts when the subscription converts: its end."
           },
@@ -3208,27 +3178,24 @@
             "description": "Its length in days, from its start.",
             "minimum": 0
           },
-          "ended_on": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date",
-            "description": "The day it ended."
-          },
-          "ends_on": {
-            "type": [
-              "string",
-              "null"
-            ],
+          "end_date": {
+            "type": "string",
             "format": "date",
             "description": "Exclusive: the day after its last."
           },
-          "features_of": {
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it ended; absent while it runs."
+          },
+          "entitlements_from": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/PlanRef",
-                "description": "The plan whose features it gives over the subscription's own; none: its own."
+                "description": "The plan whose entitlements it gives over the subscription's own; none: its own."
               },
               {
                 "type": "null"
@@ -3253,63 +3220,178 @@
             ],
             "description": "Whether the subscription has a payment method it is charged or invoiced with."
           },
-          "offer": {
+          "missing_payment_method": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/TrialOfferSummary",
-                "description": "The trial offer it came from."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "outcome": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/TrialOutcome",
-                "description": "How it ended; absent while it runs."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "starts_on": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date",
-            "description": "Its first day."
-          },
-          "status": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/TrialStatus",
-                "description": "Where it stands."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "without_card": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/TrialWithoutCard",
+                "$ref": "#/components/schemas/TrialMissingPaymentMethod",
                 "description": "What a converting end does if the subscription is charged automatically and has no\npayment method then."
               },
               {
                 "type": "null"
               }
             ]
+          },
+          "offer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OfferRef",
+                "description": "The offer it came from."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Its first day."
+          },
+          "status": {
+            "$ref": "#/components/schemas/TrialStatus",
+            "description": "Where it stands."
+          }
+        }
+      },
+      "SwitchWithoutPaymentMethod": {
+        "type": "object",
+        "description": "It moves to `plan`.",
+        "required": [
+          "plan",
+          "type"
+        ],
+        "properties": {
+          "plan": {
+            "$ref": "#/components/schemas/PlanRef",
+            "description": "The plan switched to, at its version."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "switch"
+            ]
+          }
+        }
+      },
+      "TextValue": {
+        "type": "object",
+        "description": "A text, or one of a select's options.",
+        "required": [
+          "text",
+          "type"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "text"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "TrialAtEnd": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/TrialConverts"
+          },
+          {
+            "$ref": "#/components/schemas/TrialAwaitsDecision"
+          },
+          {
+            "$ref": "#/components/schemas/TrialCancels"
+          },
+          {
+            "$ref": "#/components/schemas/TrialSwitches"
+          }
+        ],
+        "description": "What a trial's end does: `convert` billing starts; `decide` nothing is billed until the trial\nis ended, extended or cancelled; `cancel` the subscription ends; `switch` it moves to a plan.",
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "cancel": "#/components/schemas/TrialCancels",
+            "convert": "#/components/schemas/TrialConverts",
+            "decide": "#/components/schemas/TrialAwaitsDecision",
+            "switch": "#/components/schemas/TrialSwitches"
+          }
+        }
+      },
+      "TrialAwaitsDecision": {
+        "type": "object",
+        "description": "Nothing is billed at the trial's end: its access goes on until the trial is ended\n(`…/trial/end`), extended or the subscription cancelled.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "decide"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "TrialCancels": {
+        "type": "object",
+        "description": "The subscription ends with the trial, nothing billed.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "cancel"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "TrialConverts": {
+        "type": "object",
+        "description": "The subscription goes on, billed from the trial's end.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "convert"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "TrialMissingPaymentMethod": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AwaitPayment"
+          },
+          {
+            "$ref": "#/components/schemas/CancelWithoutPaymentMethod"
+          },
+          {
+            "$ref": "#/components/schemas/SwitchWithoutPaymentMethod"
+          }
+        ],
+        "description": "What a converting trial's end does if the subscription is charged automatically and has no\npayment method then: `await_payment`, `cancel` or `switch`. A subscription paid by invoice\nconverts and is invoiced on its terms.",
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "await_payment": "#/components/schemas/AwaitPayment",
+            "cancel": "#/components/schemas/CancelWithoutPaymentMethod",
+            "switch": "#/components/schemas/SwitchWithoutPaymentMethod"
           }
         }
       },
       "TrialStatus": {
         "type": "string",
-        "description": "Where a subscription's trial stands: `active` running; `converted` billing started;\n`cancelled` the subscription ended with it; `switched` it moved plan; `awaiting_payment`\nconverted without a payment method, billing waiting for its opening invoice's payment;\n`awaiting_decision` ended with a manual end action, nothing billed until it is decided.",
+        "description": "Where a subscription's trial stands: `active` running; `converted` billing started;\n`cancelled` the subscription ended with it; `switched` it moved plan; `awaiting_payment`\nconverted without a payment method, billing waiting for its opening invoice's payment;\n`awaiting_decision` ended with nothing billed until it is decided.",
         "enum": [
           "active",
           "converted",
@@ -3319,38 +3401,25 @@
           "awaiting_decision"
         ]
       },
-      "TrialWithoutCard": {
+      "TrialSwitches": {
         "type": "object",
-        "description": "What a converting trial's end does if the subscription is charged automatically and has no\npayment method then. A subscription paid by invoice converts and is invoiced on its terms.",
+        "description": "The subscription moves to `plan` at the trial's end.",
         "required": [
+          "plan",
           "type"
         ],
         "properties": {
           "plan": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/PlanRef",
-                "description": "The plan switched to, at its version, for `switch`."
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/PlanRef",
+            "description": "The plan switched to, at its version."
           },
           "type": {
-            "$ref": "#/components/schemas/TrialWithoutCardType",
-            "description": "Await the payment, cancel or switch plan."
+            "type": "string",
+            "enum": [
+              "switch"
+            ]
           }
         }
-      },
-      "TrialWithoutCardType": {
-        "type": "string",
-        "description": "What a converting trial's end does if the subscription is charged automatically and has no\npayment method then: `await_payment` its opening invoice is issued and it turns active once\npaid; `cancel` it ends with the trial, nothing invoiced; `switch` it moves to `plan`.",
-        "enum": [
-          "await_payment",
-          "cancel",
-          "switch"
-        ]
       },
       "Unit": {
         "type": "string",

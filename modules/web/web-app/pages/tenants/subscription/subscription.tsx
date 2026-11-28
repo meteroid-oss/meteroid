@@ -844,7 +844,7 @@ export const Subscription = () => {
 
             <SubscriptionGrantsSection
               subscriptionId={data.id}
-              appliedCoupons={details.appliedCoupons}
+              canManage={canManageSubscriptions && canAct}
             />
 
             {details.minimumCommitment && live && (

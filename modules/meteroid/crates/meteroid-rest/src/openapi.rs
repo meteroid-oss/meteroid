@@ -28,9 +28,9 @@ use crate::webhooks::out_model::{
     WebhookOutWalletRecoveredEventData,
 };
 use crate::webhooks::out_model::{
-    CreditNoteStatus, WebhookOutGrantEndReason, WebhookOutGrantEndedEvent,
-    WebhookOutGrantEndedEventData, WebhookOutGrantKind, WebhookOutOfferAppliedEvent,
-    WebhookOutOfferAppliedEventData, WebhookOutOfferSource,
+    CreditNoteStatus, WebhookOutGrantKind, WebhookOutOfferAppliedEvent,
+    WebhookOutOfferAppliedEventData, WebhookOutOfferGrantEndReason, WebhookOutOfferGrantEndedEvent,
+    WebhookOutOfferGrantEndedEventData, WebhookOutOfferSource,
 };
 use crate::webhooks::out_model::{
     WebhookOutAddOnEvent, WebhookOutAddOnEventData, WebhookOutCouponEvent,
@@ -272,7 +272,7 @@ pub fn generate_spec(edition: EditionSpec, dir: &str) {
         crate::webhooks::out_model::WebhookOutCustomerSignalEvent,
         WebhookOutTrialEndedEvent,
         WebhookOutOfferAppliedEvent,
-        WebhookOutGrantEndedEvent,
+        WebhookOutOfferGrantEndedEvent,
       )
     ),
     tags(
@@ -853,18 +853,18 @@ impl Modify for WebhooksAddon {
                     .expect("Failed to serialize webhook example")
                 }
                 WebhookOutEventGroupEnum::Subscription
-                    if event == WebhookOutEventTypeEnum::GrantEnded =>
+                    if event == WebhookOutEventTypeEnum::OfferGrantEnded =>
                 {
-                    serde_json::to_value(WebhookOutGrantEndedEvent {
+                    serde_json::to_value(WebhookOutOfferGrantEndedEvent {
                         id: EventId::default(),
                         event_type: event,
-                        data: WebhookOutGrantEndedEventData {
+                        data: WebhookOutOfferGrantEndedEventData {
                             subscription_id: SubscriptionId::default(),
                             customer_id: CustomerId::default(),
                             offer_id: OfferId::default(),
                             grant_id: OfferGrantId::default(),
                             kind: Some(WebhookOutGrantKind::Credit),
-                            reason: WebhookOutGrantEndReason::SubscriptionEnded,
+                            reason: WebhookOutOfferGrantEndReason::SubscriptionEnded,
                             ended_at: Default::default(),
                         },
                         timestamp: Default::default(),
@@ -1790,6 +1790,8 @@ mod tests {
                 "type",
                 Some(untagged::<subscriptions::model::SubscriptionFee>),
             ),
+            ("TrialAtEnd", "type", None),
+            ("TrialMissingPaymentMethod", "type", None),
             (
                 "UsagePricingModel",
                 "type",

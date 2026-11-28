@@ -1,7 +1,9 @@
+use std::collections::HashSet;
+
 use chrono::NaiveDateTime;
 use common_domain::ids::{
-    BaseId, CouponId, CustomerId, OfferApplicationId, OfferGrantId, OfferId, SubscriptionId,
-    TenantId,
+    AppliedCouponId, BaseId, CouponId, CustomerId, OfferApplicationId, OfferGrantId, OfferId,
+    SubscriptionId, TenantId,
 };
 use diesel::{
     BoolExpressionMethods, ExpressionMethods, NullableExpressionMethods, OptionalExtension,
@@ -251,6 +253,28 @@ impl OfferApplicationRow {
             .into_db_result()
     }
 
+    /// The application naming `coupon` on the subscription: its code's redemption there.
+    pub async fn find_by_coupon(
+        conn: &mut PgConn,
+        tenant_id_param: &TenantId,
+        subscription: SubscriptionId,
+        coupon: CouponId,
+    ) -> DbResult<Option<OfferApplicationRow>> {
+        use crate::schema::offer_application::dsl as a;
+
+        a::offer_application
+            .filter(a::tenant_id.eq(tenant_id_param))
+            .filter(a::subscription_id.eq(subscription))
+            .filter(a::coupon_id.eq(coupon))
+            .order((a::applied_at.asc(), a::id.asc()))
+            .select(OfferApplicationRow::as_select())
+            .first(conn)
+            .await
+            .optional()
+            .attach("Error while reading the redemption of a code")
+            .into_db_result()
+    }
+
     pub async fn list_by_subscriptions(
         conn: &mut PgConn,
         tenant_id_param: &TenantId,
@@ -479,6 +503,49 @@ impl OfferApplicationItemRow {
             .await
             .attach("Error while listing the rows offers wrote")
             .into_db_result()
+    }
+
+    /// The items whose row is one of `targets`, ended or not.
+    pub async fn list_by_targets(
+        conn: &mut PgConn,
+        targets: &[uuid::Uuid],
+    ) -> DbResult<Vec<OfferApplicationItemRow>> {
+        use crate::schema::offer_application_item::dsl as i;
+
+        if targets.is_empty() {
+            return Ok(Vec::new());
+        }
+        i::offer_application_item
+            .filter(i::target_id.eq_any(targets))
+            .order((i::application_id.asc(), i::created_at.asc()))
+            .select(OfferApplicationItemRow::as_select())
+            .get_results(conn)
+            .await
+            .attach("Error while listing the items of rows offers wrote")
+            .into_db_result()
+    }
+
+    /// Those of `applied_coupons` a grant wrote: shown as grants, not as codes redeemed.
+    pub async fn targets_with_grants(
+        conn: &mut PgConn,
+        applied_coupons: &[AppliedCouponId],
+    ) -> DbResult<HashSet<AppliedCouponId>> {
+        use crate::schema::offer_application_item::dsl as i;
+
+        if applied_coupons.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let targets: Vec<uuid::Uuid> = applied_coupons.iter().map(|id| id.as_uuid()).collect();
+        let found: Vec<uuid::Uuid> = i::offer_application_item
+            .filter(i::kind.eq("APPLIED_COUPON"))
+            .filter(i::target_id.eq_any(targets))
+            .select(i::target_id)
+            .distinct()
+            .get_results(conn)
+            .await
+            .attach("Error while reading which applied coupons grants wrote")
+            .into_db_result()?;
+        Ok(found.into_iter().map(AppliedCouponId::from).collect())
     }
 
     /// The open item's window end set again, as its window moved.

@@ -5,8 +5,10 @@ use std::str::FromStr;
 use super::model::*;
 use meteroid_app::errors::RestApiError;
 
-pub fn coupon_to_rest(coupon: domain::coupons::Coupon) -> Coupon {
-    Coupon {
+/// `None` for a code giving an offer: API v1 knows no coupon without a discount of its own.
+pub fn coupon_to_rest(coupon: domain::coupons::Coupon) -> Option<Coupon> {
+    let discount = coupon_discount_to_rest(coupon.discount.as_ref()?);
+    Some(Coupon {
         id: coupon.id,
         code: coupon.code,
         description: if coupon.description.is_empty() {
@@ -14,7 +16,7 @@ pub fn coupon_to_rest(coupon: domain::coupons::Coupon) -> Coupon {
         } else {
             Some(coupon.description)
         },
-        discount: coupon_discount_to_rest(&coupon.discount),
+        discount,
         expires_at: coupon.expires_at.map(Into::into),
         redemption_limit: coupon.redemption_limit,
         recurring_value: coupon.recurring_value,
@@ -25,7 +27,7 @@ pub fn coupon_to_rest(coupon: domain::coupons::Coupon) -> Coupon {
         archived_at: coupon.archived_at.map(Into::into),
         redemption_count: coupon.redemption_count,
         plan_ids: coupon.plan_ids,
-    }
+    })
 }
 
 pub fn coupon_discount_to_rest(discount: &domain::coupons::CouponDiscount) -> CouponDiscount {

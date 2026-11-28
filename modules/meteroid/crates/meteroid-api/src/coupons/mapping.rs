@@ -26,55 +26,87 @@ pub mod applied {
     }
 }
 pub mod coupons {
+    use std::collections::HashMap;
+
+    use common_domain::ids::OfferId;
     use meteroid_app::conversions::{AsProtoOpt, ProtoConv};
     use meteroid_grpc::meteroid::api::coupons::v1 as server;
+    use meteroid_grpc::meteroid::api::offers::v1::OfferRef;
     use meteroid_store::domain;
+    use meteroid_store::domain::coupons::CouponShape;
 
     pub struct CouponWrapper(pub server::Coupon);
     impl From<domain::coupons::Coupon> for CouponWrapper {
         fn from(value: domain::coupons::Coupon) -> Self {
-            let mut coupon_discount = discount::to_server(&value.discount);
-            if let Some(server::coupon_discount::DiscountType::Fixed(fixed)) =
-                coupon_discount.discount_type.as_mut()
-            {
-                fixed.amounts = value
-                    .fixed_amounts
-                    .iter()
-                    .map(
-                        |(currency, amount)| server::coupon_discount::CurrencyAmount {
-                            currency: currency.clone(),
-                            amount: amount.as_proto(),
-                        },
-                    )
-                    .collect();
-            }
-            Self(server::Coupon {
-                id: value.id.as_proto(),
-                local_id: value.id.as_proto(), //todo remove me
-                description: value.description,
-                code: value.code,
-                discount: Some(coupon_discount),
-                expires_at: value.expires_at.as_proto(),
-                redemption_limit: value.redemption_limit,
-                created_at: value.created_at.as_proto(),
-                disabled: value.disabled,
-                last_redemption_at: value.last_redemption_at.as_proto(),
-                redemption_count: value.redemption_count as u32,
-                archived_at: value.archived_at.as_proto(),
-                recurring_value: value.recurring_value,
-                reusable: value.reusable,
-                plan_ids: value.plan_ids.into_iter().map(|id| id.as_proto()).collect(),
-                add_on_ids: value
-                    .add_on_ids
-                    .into_iter()
-                    .map(|id| id.as_proto())
-                    .collect(),
-                eligibility: value.eligibility.map(crate::eligibility::to_proto),
-                valid_from: value.valid_from.as_proto(),
-                duration_months: value.duration_months,
-                offer_id: value.offer_id.map(|id| id.as_proto()),
-            })
+            Self(coupon_to_proto(value, &HashMap::new()))
         }
+    }
+
+    /// `offer_names`: the names of the catalog offers coupons giving one give.
+    pub fn coupon_to_proto(
+        value: domain::coupons::Coupon,
+        offer_names: &HashMap<OfferId, String>,
+    ) -> server::Coupon {
+        let offer = value
+            .offer_id
+            .filter(|_| value.shape() == CouponShape::Offer)
+            .map(|id| OfferRef {
+                id: id.as_proto(),
+                name: offer_names.get(&id).cloned().unwrap_or_default(),
+            });
+        let mut coupon_discount = value.discount.as_ref().map(discount::to_server);
+        if let Some(server::coupon_discount::DiscountType::Fixed(fixed)) = coupon_discount
+            .as_mut()
+            .and_then(|discount| discount.discount_type.as_mut())
+        {
+            fixed.amounts = value
+                .fixed_amounts
+                .iter()
+                .map(
+                    |(currency, amount)| server::coupon_discount::CurrencyAmount {
+                        currency: currency.clone(),
+                        amount: amount.as_proto(),
+                    },
+                )
+                .collect();
+        }
+        server::Coupon {
+            id: value.id.as_proto(),
+            local_id: value.id.as_proto(), //todo remove me
+            description: value.description,
+            code: value.code,
+            discount: coupon_discount,
+            expires_at: value.expires_at.as_proto(),
+            redemption_limit: value.redemption_limit,
+            created_at: value.created_at.as_proto(),
+            disabled: value.disabled,
+            last_redemption_at: value.last_redemption_at.as_proto(),
+            redemption_count: value.redemption_count as u32,
+            archived_at: value.archived_at.as_proto(),
+            recurring_value: value.recurring_value,
+            reusable: value.reusable,
+            plan_ids: value.plan_ids.into_iter().map(|id| id.as_proto()).collect(),
+            add_on_ids: value
+                .add_on_ids
+                .into_iter()
+                .map(|id| id.as_proto())
+                .collect(),
+            eligibility: value.eligibility.map(crate::eligibility::to_proto),
+            valid_from: value.valid_from.as_proto(),
+            duration_months: value.duration_months,
+            offer,
+        }
+    }
+
+    /// The catalog offer of each coupon giving one, to name them.
+    pub fn offer_ids<'a>(
+        coupons: impl IntoIterator<Item = &'a domain::coupons::Coupon>,
+    ) -> Vec<OfferId> {
+        coupons
+            .into_iter()
+            .filter(|coupon| coupon.shape() == CouponShape::Offer)
+            .filter_map(|coupon| coupon.offer_id)
+            .collect()
     }
 
     pub fn to_server(value: domain::coupons::Coupon) -> server::Coupon {

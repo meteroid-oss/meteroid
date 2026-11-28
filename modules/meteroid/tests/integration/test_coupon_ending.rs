@@ -1,6 +1,6 @@
-//! A coupon added to a running subscription discounts its service from its next period: the usage
-//! of the period before, billed in arrears after it, keeps its price, so ended that day it takes
-//! nothing.
+//! A code redeemed on a running subscription discounts its service from its next period (R-184):
+//! the usage of the period before, billed in arrears after it, keeps its price, so ended that day
+//! it takes nothing.
 use std::sync::Arc;
 
 use chrono::{NaiveDate, TimeZone, Utc};
@@ -10,10 +10,12 @@ use meteroid_store::clients::usage::{
     GroupedUsageData, MockUsageDataParams, MutableMockUsageClient, UsageData,
 };
 use meteroid_store::domain::enums::ScheduledEventTypeEnum;
+use meteroid_store::domain::offers::OfferSource;
 use meteroid_store::domain::{Invoice, UsagePeriod};
 use meteroid_store::repositories::subscriptions::{
     CancellationEffectiveAt, SubscriptionInterfaceAuto,
 };
+use meteroid_store::services::CodeAsk;
 use rust_decimal::Decimal;
 
 use crate::data::ids::*;
@@ -55,13 +57,34 @@ async fn running_with_coupon() -> (TestEnv, SubscriptionId) {
             period: UsagePeriod { start, end },
         },
     );
-    let coupon = env.create_percentage_coupon("LATER20", 20).await;
-    let applied = env
+    env.create_percentage_coupon("LATER20", 20).await;
+    let redeemed = env
         .services()
-        .apply_coupon_to_subscription(Actor::System, TENANT_ID, sub, coupon)
+        .redeem_now(
+            Actor::System,
+            TENANT_ID,
+            sub,
+            CodeAsk::Code("LATER20"),
+            OfferSource::Coupon,
+        )
         .await
-        .expect("apply the coupon");
-    assert_eq!(applied.applied_coupon.effective_from, day(4, 1));
+        .expect("redeem the code");
+    let applied = env
+        .store()
+        .get_subscription_details(TENANT_ID, sub)
+        .await
+        .expect("details")
+        .applied_coupons
+        .into_iter()
+        .find(|c| Some(c.applied_coupon.id) == redeemed.applied_coupon_id)
+        .expect("its applied coupon");
+    assert_eq!(
+        (
+            applied.applied_coupon.effective_from,
+            applied.applied_coupon.discounts_from
+        ),
+        (day(4, 1), Some(day(4, 1)))
+    );
     (env, sub)
 }
 

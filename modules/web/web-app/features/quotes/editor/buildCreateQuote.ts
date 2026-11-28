@@ -10,6 +10,7 @@ import {
   wrapAsNewPriceEntries,
 } from '@/features/pricing'
 import { v2ToCreateQuote } from '@/features/quotes/editor/quoteV2'
+import { buildQuoteOffer } from '@/features/quotes/quoteFormSeed'
 import { trialEndToProto } from '@/features/quotes/quoteTrial'
 import { mapDatev2 } from '@/lib/mapping'
 import {
@@ -153,6 +154,7 @@ export function buildCreateQuote({
     trialDuration: data.trial_duration,
     trialPlanId: data.trial_duration ? data.trial_plan_id : undefined,
     trialEndAction: trialEndToProto(data.trial_duration, data.trial_end_action),
+    offer: buildQuoteOffer(data.offer, data.offer_id),
     billingDayAnchor: data.billing_day_anchor,
     expiresAt: data.expires_at ? mapDatev2(data.expires_at) : undefined,
     validUntil: data.valid_until ? mapDatev2(data.valid_until) : undefined,
@@ -210,6 +212,8 @@ export const previewFormValues = (values: Partial<QuoteFormValues>): QuoteFormVa
   trial_duration: wholeNumber(values.trial_duration, 0),
   trial_plan_id: values.trial_plan_id,
   trial_end_action: values.trial_end_action,
+  offer: values.offer ?? 'plan',
+  offer_id: values.offer_id,
   billing_day_anchor: wholeNumber(values.billing_day_anchor, 1, 31),
   expires_at: values.expires_at,
   valid_until: values.valid_until,

@@ -117,11 +117,11 @@ pub fn method_auth(sm: &GrpcServiceMethod) -> Option<RouteAuth> {
         | "SubscriptionTrialsService"
         | "RetentionService"
         | "VolumeAgreementsService" => rw(method, SubscriptionsRead, SubscriptionsManage),
-        // Offers are catalog; a running trial is moved by `SubscriptionTrialsService`.
-        "TrialsService" => rw(method, CatalogRead, CatalogManage),
-        // Offers are catalog; applying one to a subscription and reading its grants are not.
+        // Offers are catalog; what a subscription is given, or no longer, is not.
         "OffersService" => match method {
-            "ApplyOffer" | "ListGrants" => rw(method, SubscriptionsRead, SubscriptionsManage),
+            "ApplyOffer" | "RedeemCoupon" | "EndGrant" | "EndCouponRedemption" | "ListGrants" => {
+                rw(method, SubscriptionsRead, SubscriptionsManage)
+            }
             _ => rw(method, CatalogRead, CatalogManage),
         },
         // The notice policy is a setting; a subscription's renewal is subscription data.
@@ -632,8 +632,12 @@ mod tests {
         let offers = |m| gm("meteroid.api.offers.v1.OffersService", m);
         for (method, permission) in [
             ("ApplyOffer", SubscriptionsManage),
+            ("RedeemCoupon", SubscriptionsManage),
+            ("EndGrant", SubscriptionsManage),
+            ("EndCouponRedemption", SubscriptionsManage),
             ("ListGrants", SubscriptionsRead),
             ("CreateOffer", CatalogManage),
+            ("UnarchiveOffer", CatalogManage),
             ("SetPlanStartOffer", CatalogManage),
             ("GetPlanStartOffer", CatalogRead),
         ] {

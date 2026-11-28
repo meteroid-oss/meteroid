@@ -249,9 +249,22 @@ impl Services {
             .await?;
         let mut trials = Vec::with_capacity(batch.len());
         let mut offers = Vec::with_capacity(batch.len());
-        for create in batch {
-            let (trial, offer) =
-                resolve_trial(conn, tenant_id, &plans, &create.subscription, false).await?;
+        for (create, sold_in) in batch.iter().zip(&currencies) {
+            let (trial, offer) = resolve_trial(
+                conn,
+                tenant_id,
+                &plans,
+                &create.subscription,
+                &sold_in.currency,
+                false,
+            )
+            .await?;
+            let trial = match trial {
+                Some(trial) => Some(trial),
+                None => {
+                    code_trial(conn, tenant_id, &plans, create, &coupons, &sold_in.currency).await?
+                }
+            };
             trials.push(trial);
             offers.push(offer);
         }
@@ -739,8 +752,15 @@ impl Services {
             .resolve_tax_inclusive_rates(conn, tenant_id, std::slice::from_ref(&quoted))
             .await?;
 
-        let (trial, offer) =
-            resolve_trial(conn, tenant_id, &plans, &params.subscription, true).await?;
+        let (trial, offer) = resolve_trial(
+            conn,
+            tenant_id,
+            &plans,
+            &params.subscription,
+            &currency.currency,
+            true,
+        )
+        .await?;
 
         Ok(SubscriptionCreationContext {
             customers,
@@ -1332,6 +1352,7 @@ async fn resolve_trial(
     tenant_id: TenantId,
     plans: &[PlanForSubscription],
     subscription: &crate::domain::SubscriptionNew,
+    currency: &str,
     signed: bool,
 ) -> StoreResult<(
     Option<crate::domain::trials::ResolvedTrial>,
@@ -1352,12 +1373,53 @@ async fn resolve_trial(
         subscription
             .billing_start_date
             .unwrap_or(subscription.start_date),
+        currency,
         Some(subscription.customer_id),
-        subscription.offer,
+        subscription.offer.clone(),
         &subscription.trial,
         signed,
     )
     .await
+}
+
+/// The trial of the first code giving a live catalog offer with a trial, when the creation asks
+/// none of its own and its chosen offer gives none (R-172); the code is redeemed with its grants.
+async fn code_trial(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    plans: &[PlanForSubscription],
+    create: &CreateSubscription,
+    coupons: &[Coupon],
+    currency: &str,
+) -> StoreResult<Option<crate::domain::trials::ResolvedTrial>> {
+    use crate::domain::trials::TrialRequest;
+
+    if !matches!(create.subscription.trial, TrialRequest::Default) {
+        return Ok(None);
+    }
+    let asked = create.coupons.iter().flat_map(|c| c.coupons.iter());
+    for asked in asked {
+        let Some(offer_id) = coupons
+            .iter()
+            .find(|coupon| coupon.id == asked.coupon_id)
+            .filter(|coupon| coupon.shape() == crate::domain::coupons::CouponShape::Offer)
+            .and_then(|coupon| coupon.offer_id)
+        else {
+            continue;
+        };
+        let offer = crate::services::offers::catalog::find_tx(conn, tenant_id, offer_id).await?;
+        if offer.trial.is_none() || !offer.standalone || offer.archived_at.is_some() {
+            continue;
+        }
+        let subscription = crate::domain::SubscriptionNew {
+            offer: crate::domain::offers::OfferRequest::Offer(offer_id),
+            ..create.subscription.clone()
+        };
+        let (trial, _) =
+            resolve_trial(conn, tenant_id, plans, &subscription, currency, false).await?;
+        return Ok(trial);
+    }
+    Ok(None)
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
-//! Trials (ADR 0015 §3): the plan's trial and the catalog of offers (`catalog`), the one resolution
-//! of a creation's trial (`resolve`), what a customer is given once (`eligibility`), and a running
-//! trial moved (`running`). Billing reads the subscription's trial fact, never an offer.
+//! Trials (ADR 0015 §3): the plan's trial, its start offer's (`catalog`), the one resolution of a
+//! creation's trial (`resolve`), what a customer is given once (`eligibility`), and a running trial
+//! moved (`running`). Billing reads the subscription's trial fact, never an offer.
 pub(crate) mod catalog;
 pub(crate) mod eligibility;
 pub(crate) mod ending;
@@ -8,12 +8,10 @@ pub(crate) mod resolve;
 pub(crate) mod running;
 
 use common_domain::actor::Actor;
-use common_domain::ids::{AliasOr, PlanId, SubscriptionId, TenantId, TrialOfferId};
+use common_domain::ids::{PlanId, SubscriptionId, TenantId};
 
 use crate::StoreResult;
-use crate::domain::trials::{
-    PlanTrial, SubscriptionTrial, TrialMove, TrialOffer, TrialOfferNew, TrialOfferPatch,
-};
+use crate::domain::trials::{PlanTrial, SubscriptionTrial, TrialMove, TrialOffer};
 use crate::services::ServicesEdge;
 
 pub(crate) use resolve::{PlanRef, resolve_trial_tx};
@@ -66,6 +64,28 @@ impl crate::Store {
                 })
             });
         for version in at_end.into_iter().chain(without_card) {
+            if !crate::services::lifecycle::derived::plan_is_free_tx(&mut conn, version, tenant_id)
+                .await?
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether a creation's own trial switches, at its end or without a card, to a paid plan's
+    /// version: Core switches to a free plan only (decision 126).
+    pub async fn trial_request_switches_to_paid(
+        &self,
+        tenant_id: TenantId,
+        request: &crate::domain::trials::TrialRequest,
+    ) -> StoreResult<bool> {
+        let versions = request.switches_to();
+        if versions.is_empty() {
+            return Ok(false);
+        }
+        let mut conn = self.get_conn().await?;
+        for version in versions {
             if !crate::services::lifecycle::derived::plan_is_free_tx(&mut conn, version, tenant_id)
                 .await?
             {
@@ -208,95 +228,6 @@ impl ServicesEdge {
         catalog::plan_trials_tx(&mut conn, tenant_id, plans).await
     }
 
-    /// The plan's trial set to a catalog offer, or removed.
-    pub async fn set_plan_trial_offer(
-        &self,
-        actor: Actor,
-        tenant_id: TenantId,
-        plan_id: PlanId,
-        offer: Option<TrialOfferId>,
-    ) -> StoreResult<Option<PlanTrial>> {
-        self.services
-            .set_plan_trial_offer(actor, tenant_id, plan_id, offer)
-            .await
-    }
-
-    pub async fn create_trial_offer(
-        &self,
-        tenant_id: TenantId,
-        offer: TrialOfferNew,
-    ) -> StoreResult<TrialOffer> {
-        self.services.create_trial_offer(tenant_id, offer).await
-    }
-
-    /// An offer's terms edited, for trials to come (R-153).
-    pub async fn update_trial_offer(
-        &self,
-        tenant_id: TenantId,
-        id: TrialOfferId,
-        patch: TrialOfferPatch,
-    ) -> StoreResult<TrialOffer> {
-        self.services.update_trial_offer(tenant_id, id, patch).await
-    }
-
-    /// Archived, an offer is no longer given nor any plan's trial; the plans it was the trial of.
-    pub async fn archive_trial_offer(
-        &self,
-        tenant_id: TenantId,
-        id: TrialOfferId,
-    ) -> StoreResult<Vec<PlanId>> {
-        self.services.archive_trial_offer(tenant_id, id).await
-    }
-
-    pub async fn list_trial_offers(&self, tenant_id: TenantId) -> StoreResult<Vec<TrialOffer>> {
-        let mut conn = self.store.get_conn().await?;
-        db(diesel_models::trial_offers::TrialOfferRow::list(&mut conn, &tenant_id).await)?
-            .into_iter()
-            .map(TrialOffer::try_from)
-            .collect()
-    }
-
-    pub async fn list_trial_offers_after(
-        &self,
-        tenant_id: TenantId,
-        after: Option<TrialOfferId>,
-        include_archived: bool,
-        limit: i64,
-    ) -> StoreResult<Vec<TrialOffer>> {
-        let mut conn = self.store.get_conn().await?;
-        db(diesel_models::trial_offers::TrialOfferRow::list_after(
-            &mut conn,
-            &tenant_id,
-            after,
-            include_archived,
-            limit,
-        )
-        .await)?
-        .into_iter()
-        .map(TrialOffer::try_from)
-        .collect()
-    }
-
-    /// The tenant's offer of `id`, or coded `code`.
-    pub async fn find_trial_offer(
-        &self,
-        tenant_id: TenantId,
-        id_or_code: AliasOr<TrialOfferId>,
-    ) -> StoreResult<TrialOffer> {
-        let mut conn = self.store.get_conn().await?;
-        catalog::find_tx(&mut conn, tenant_id, &id_or_code).await
-    }
-
-    /// The plans each of `offers` is the trial of.
-    pub async fn plans_of_trial_offers(
-        &self,
-        tenant_id: TenantId,
-        offers: &[TrialOfferId],
-    ) -> StoreResult<std::collections::HashMap<TrialOfferId, Vec<PlanId>>> {
-        let mut conn = self.store.get_conn().await?;
-        catalog::plans_of_tx(&mut conn, tenant_id, offers).await
-    }
-
     /// The subscription's trial, as its fact records it, and the offer it came from.
     pub async fn subscription_trial(
         &self,
@@ -317,6 +248,27 @@ impl ServicesEdge {
             None => None,
         };
         Ok(Some((trial, offer)))
+    }
+
+    /// The trial facts of those of `subscriptions` that have one, read in one round: what a list
+    /// of subscriptions shows of each trial.
+    pub async fn subscription_trials(
+        &self,
+        tenant_id: TenantId,
+        subscriptions: &[SubscriptionId],
+    ) -> StoreResult<std::collections::HashMap<SubscriptionId, SubscriptionTrial>> {
+        let mut conn = self.store.get_conn().await?;
+        Ok(db(
+            diesel_models::subscription_facts::SubscriptionTrialRow::list_of(
+                &mut conn,
+                tenant_id,
+                subscriptions,
+            )
+            .await,
+        )?
+        .into_iter()
+        .map(|row| (row.subscription_id, SubscriptionTrial::from(row)))
+        .collect())
     }
 
     /// A running trial extended, or ended today (R-153).

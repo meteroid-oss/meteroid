@@ -1,5 +1,4 @@
 use crate::domain::checkout_sessions::{CheckoutSessionStatus, CheckoutType};
-use crate::domain::coupons::Coupon;
 use crate::domain::eligibility::{self, CustomerFacts, Eligibility};
 use crate::domain::plan_options::{PlanOption, PlanOptionRef};
 use crate::domain::price_cells::{resolve_option, sold_options};
@@ -9,6 +8,7 @@ use crate::domain::{
 };
 use crate::errors::StoreError;
 use crate::repositories::price_components::PriceComponentInterface;
+use crate::services::offers::codes;
 use crate::services::subscriptions::currency::{
     SubscriptionCurrency, asked_cadences, plan_options_of, pricing,
 };
@@ -19,12 +19,10 @@ use common_domain::ids::{
     AddOnId, CheckoutSessionId, CustomerId, PlanId, PlanVersionId, SubscriptionId, TenantId,
 };
 use diesel_models::checkout_sessions::{CheckoutSessionRow, CheckoutSessionRowNew};
-use diesel_models::coupons::CouponRow;
 use diesel_models::customers::CustomerRow;
 use diesel_models::enums::CheckoutSessionStatusEnum;
 use diesel_models::plan_versions::PlanVersionRow;
 use diesel_models::plans::PlanRow;
-use diesel_models::query::coupons::CodeMatch;
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
 
@@ -158,11 +156,8 @@ impl CheckoutSessionsInterface for Store {
         if params.coupon_ids.is_empty()
             && let Some(code) = params.coupon_code.as_deref()
         {
-            let codes = [code.to_owned()];
-            let rows = CouponRow::candidates_by_codes(&mut conn, params.tenant_id, &codes)
-                .await
-                .map_err(Into::<Report<StoreError>>::into)?;
-            crate::repositories::coupons::match_coupon_codes(&codes, &rows)?;
+            codes::resolve_codes_or_refuse_tx(&mut conn, params.tenant_id, &[code.to_owned()])
+                .await?;
         }
 
         let mut params = params;
@@ -530,7 +525,7 @@ fn redeemed_code(params: &CreateCheckoutSession) -> Option<&str> {
 }
 
 /// Refuses a checkout its customer may not take: a plan whose rule leaves out who they are, or a
-/// coupon code they cannot redeem on it.
+/// coupon code they cannot redeem on it (R-181, `CodeUse::Checkout`).
 async fn refuse_unpurchasable(
     conn: &mut PgConn,
     params: &CreateCheckoutSession,
@@ -563,19 +558,19 @@ async fn refuse_unpurchasable(
             .iter()
             .flat_map(|add_ons| add_ons.add_ons.iter().map(|a| a.add_on_id))
             .collect();
-        coupon_for_code(
-            conn,
+        let ctx = codes::CodeContext {
             tenant_id,
-            code,
-            &CouponRedemption {
-                plan_id,
-                add_on_ids: &add_on_ids,
-                currency,
-                buyer: &facts,
+            customer: Some(params.customer_id),
+            plan: Some((plan_id, params.plan_version_id)),
+            add_on_ids: &add_on_ids,
+            currency: Some(currency),
+            at: common_clock::now(),
+            use_: codes::CodeUse::Checkout {
+                session: None,
+                subscription: params.subscription_id,
             },
-        )
-        .await?
-        .map_err(invalid)?;
+        };
+        codes::check_or_refuse_tx(conn, &ctx, &[codes::CodeAsk::Code(code)], false).await?;
     }
     Ok(())
 }
@@ -617,63 +612,6 @@ pub(crate) async fn plan_rule(
         .next()
         .and_then(|plan| Eligibility::from_row(plan.eligibility));
     Ok((plan_id, rule))
-}
-
-/// A purchase a coupon code is redeemed on, as the checkout completing it reads it.
-pub struct CouponRedemption<'a> {
-    pub plan_id: PlanId,
-    pub add_on_ids: &'a [AddOnId],
-    pub currency: &'a str,
-    pub buyer: &'a CustomerFacts,
-}
-
-/// The coupon `code` names, or why the buyer cannot redeem it on `redemption` now, in words for
-/// them: no such code, not valid then or used up, no amount in the currency, out of its scope, or
-/// its rule leaving them out. The checks of the completion, a returning customer's aside.
-pub(crate) async fn coupon_for_code(
-    conn: &mut PgConn,
-    tenant_id: TenantId,
-    code: &str,
-    redemption: &CouponRedemption<'_>,
-) -> StoreResult<Result<Coupon, String>> {
-    let code = code.trim();
-    let rows = CouponRow::candidates_by_codes(conn, tenant_id, &[code.to_owned()])
-        .await
-        .map_err(Into::<Report<StoreError>>::into)?;
-    let unknown = || Ok(Err(format!("Coupon code '{code}' is not valid")));
-    let found = match CodeMatch::of(code, &rows) {
-        CodeMatch::Found(row) => row.id,
-        CodeMatch::Unknown => return unknown(),
-        CodeMatch::Ambiguous => {
-            return Ok(Err(format!(
-                "Coupon code '{code}' matches several coupons, enter it exactly as you were given it"
-            )));
-        }
-    };
-    let rows: Vec<CouponRow> = rows.into_iter().filter(|row| row.id == found).collect();
-    let Some(coupon) = crate::repositories::coupons::coupons_with_scope(conn, rows)
-        .await?
-        .pop()
-    else {
-        return unknown();
-    };
-    if let Err(why) =
-        coupon.validate_for_use_at(common_clock::now().naive_utc(), redemption.currency)
-    {
-        return Ok(Err(why.to_error_message(&coupon.code)));
-    }
-    if !coupon.applies_to(Some(redemption.plan_id), redemption.add_on_ids) {
-        return Ok(Err(format!(
-            "Coupon code '{}' does not apply to this plan",
-            coupon.code
-        )));
-    }
-    if let Some(rule) = coupon.eligibility.as_ref()
-        && let Err(why) = eligibility::check(rule, redemption.buyer)
-    {
-        return Ok(Err(why.message()));
-    }
-    Ok(Ok(coupon))
 }
 
 fn status_domain_to_db(status: CheckoutSessionStatus) -> CheckoutSessionStatusEnum {

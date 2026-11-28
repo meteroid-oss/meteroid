@@ -4,16 +4,11 @@
 use crate::domain::entitlements::EffectiveEntitlement;
 use crate::domain::entity_activity::Actor;
 use crate::domain::{CheckoutSession, Coupon};
-use crate::errors::StoreError;
-use crate::repositories::coupons::CouponInterface;
+use crate::errors::OfferRefusal;
 use crate::services::clients::usage::UsageClient;
 use crate::{Store, StoreResult};
 use chrono::NaiveDateTime;
 use common_domain::ids::{CouponId, CustomerId, InvoiceId, SubscriptionId, TenantId};
-use diesel_models::applied_coupons::AppliedCouponRow;
-use diesel_models::coupons::CouponRow;
-use diesel_models::query::coupons::CodeMatch;
-use error_stack::Report;
 use rust_decimal::Decimal;
 use std::sync::Arc;
 
@@ -52,7 +47,7 @@ mod prices;
 pub mod promo_code_attempts;
 pub mod quote_totals;
 pub mod quote_value;
-mod quotes;
+pub(crate) mod quotes;
 pub mod renewals;
 pub mod sandbox_replay;
 pub(crate) mod served_usage;
@@ -77,6 +72,9 @@ pub mod webhooks;
 use crate::domain::{PaymentTransaction, Subscription};
 pub use crate::domain::{SlotUpgradeBillingMode, UpdateSlotsResult};
 use crate::store::PgConn;
+pub use credit::coupon_grant::{
+    CODE_ALREADY_REDEEMED, CODE_NOT_REDEEMABLE, NO_ACTIVE_SUBSCRIPTION, SUBSCRIPTION_REQUIRED,
+};
 pub use credit::purchase::{SellCustomerCredit, SoldCustomerCredit};
 pub use credit::top_up_support::customer_safe_decline_reason;
 pub use credit::unit_wallets::{CreditSaleQuote, UnitPriceSource, UnitSale};
@@ -88,6 +86,7 @@ pub use invoices::{
     CustomerDetailsUpdate, InvoiceBillingMode, InvoiceDelivery, IssueAt, ManualInvoice,
     ManualInvoiceCustomer, ManualInvoiceLine,
 };
+pub use offers::codes::{CheckedCode, CodeAsk, CodeContext, CodeRefusal, CodeUse, Redeemed};
 pub use payment::hosted_payment_sweep::{HostedPaymentSweepOutcome, PendingHostedPaymentRef};
 pub use payment::hosted_return::HostedReturnOutcome;
 pub use payment::hosted_setup::DefaultMethodAdoption;
@@ -470,40 +469,31 @@ impl Services {
         }
     }
 
-    /// The live coupon a code typed or set on a checkout names, as `CodeMatch` resolves it.
+    /// The live coupon a code typed or set on a checkout names (`codes::resolve_tx`); refused in
+    /// the checkout's words when it names none or several.
     pub(crate) async fn checkout_coupon_by_code_tx(
         &self,
         conn: &mut PgConn,
         tenant_id: TenantId,
         code: &str,
     ) -> StoreResult<Coupon> {
-        let rows = CouponRow::candidates_by_codes(conn, tenant_id, &[code.to_owned()]).await?;
-        let found = match CodeMatch::of(code, &rows) {
-            CodeMatch::Found(row) => row.id,
-            CodeMatch::Unknown => {
-                return Err(Report::new(StoreError::InvalidArgument(format!(
-                    "Coupon code '{}' is not valid",
-                    code.trim()
-                ))));
-            }
-            CodeMatch::Ambiguous => {
-                return Err(Report::new(StoreError::InvalidArgument(format!(
+        let ask = offers::codes::CodeAsk::Code(code);
+        match offers::codes::resolve_tx(conn, tenant_id, &[ask]).await?.pop() {
+            Some(Ok(coupon)) => Ok(coupon),
+            Some(Err(OfferRefusal::CodeAmbiguous)) => Err(OfferRefusal::CodeAmbiguous.report(
+                format!(
                     "Coupon code '{}' matches several coupons, enter it exactly as you were given it",
                     code.trim()
-                ))));
-            }
-        };
-        rows.into_iter()
-            .find(|row| row.id == found)
-            .ok_or_else(|| {
-                Report::new(StoreError::ValueNotFound(format!("coupon {}", code.trim())))
-            })?
-            .try_into()
+                ),
+            )),
+            _ => Err(OfferRefusal::CodeUnknown
+                .report(format!("Coupon code '{}' is not valid", code.trim()))),
+        }
     }
 
-    /// The coupons of a checkout whose payment already moved. Its coupons were persisted on the
-    /// session when it was charged; a session charged by an older version without them keeps
-    /// its earlier outcome (an unresolved code applies no coupon) rather than failing a payment.
+    /// The coupons of a checkout whose payment already moved: those persisted on the session
+    /// when it was charged. A session charged by an older version keeps only its code: the coupon
+    /// it names now, else none (the payment stands), logged.
     pub(crate) async fn paid_checkout_coupon_ids_tx(
         &self,
         conn: &mut PgConn,
@@ -516,22 +506,26 @@ impl Services {
         let Some(code) = checkout_coupon_code(session, None) else {
             return Ok(vec![]);
         };
-        Ok(self
-            .store
-            .list_coupons_by_codes_tx(conn, tenant_id, &[code])
+        let ask = offers::codes::CodeAsk::Code(&code);
+        match offers::codes::resolve_tx(conn, tenant_id, &[ask])
             .await?
-            .into_iter()
-            .map(|coupon| coupon.id)
-            .collect())
+            .pop()
+        {
+            Some(Ok(coupon)) => Ok(vec![coupon.id]),
+            refused => {
+                log::warn!(
+                    "checkout session {} was paid with the code '{code}', which names no live coupon now ({:?}): settled without it",
+                    session.id,
+                    refused.and_then(Result::err)
+                );
+                Ok(vec![])
+            }
+        }
     }
 
-    /// Locks coupons with FOR UPDATE and validates they can be used.
-    /// Validates:
-    /// - Coupon is not expired, archived, or disabled
-    /// - Coupon has not reached its redemption limit
-    /// - Coupon currency matches subscription currency (if applicable)
-    /// - Non-reusable and promotional credit coupons haven't been used by this customer before
-    /// - Plan restrictions, and not already applied to the subscription
+    /// The coupons a checkout charges with, checked (R-181, `CodeUse::Checkout`) under their
+    /// lock, in id order, until the transaction ends: a checkout awaiting payment holds them
+    /// from then (`set_payment_coupons`), the asking one aside. Nothing is redeemed here.
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn lock_and_validate_coupons_for_checkout(
         &self,
@@ -547,18 +541,6 @@ impl Services {
         if coupon_ids.is_empty() {
             return Ok(vec![]);
         }
-
-        // Lock coupons with FOR UPDATE to prevent concurrent modifications
-        let coupon_rows = CouponRow::list_by_ids_for_update(conn, coupon_ids, &tenant_id).await?;
-
-        let coupons = crate::repositories::coupons::coupons_with_scope(conn, coupon_rows).await?;
-        for coupon in &coupons {
-            // Validate coupon can be used (expired, archived, disabled, redemption limit, currency)
-            coupon
-                .validate_for_use_with_message(subscription_currency)
-                .map_err(|msg| Report::new(StoreError::InvalidArgument(msg)))?;
-        }
-
         let plan_id = match plan_version_id {
             Some(version_id) => {
                 diesel_models::plan_versions::PlanVersionRow::get_plan_ids_by_version_ids(
@@ -570,110 +552,29 @@ impl Services {
             }
             None => None,
         };
-        let add_on_ids = if coupons.iter().any(|c| !c.add_on_ids.is_empty()) {
-            checkout_add_on_ids(conn, tenant_id, subscription_id, checkout_session_id).await?
-        } else {
-            vec![]
-        };
-        crate::repositories::coupons::refuse_unredeemable(
-            conn,
-            tenant_id,
-            &coupons,
-            &crate::repositories::coupons::Redemption {
-                customer_id,
-                currency: subscription_currency,
-                plan_id,
-                add_on_ids: &add_on_ids,
-            },
-            common_clock::now().naive_utc(),
-        )
-        .await?;
-
-        if let Some(subscription_id) = subscription_id {
-            let applied =
-                diesel_models::applied_coupons::AppliedCouponDetailedRow::list_by_subscription_id(
-                    conn,
-                    &subscription_id,
-                )
-                .await?;
-            if let Some(coupon) = coupons.iter().find(|coupon| {
-                applied
-                    .iter()
-                    .any(|row| row.applied_coupon.coupon_id == coupon.id)
-            }) {
-                return Err(Report::new(StoreError::InvalidArgument(format!(
-                    "Coupon {} is already applied to this subscription",
-                    coupon.code
-                ))));
-            }
-        }
-
-        // Promotional credit is redeemed once per customer, whatever `reusable` says.
-        let once_per_customer: Vec<CouponId> = coupons
+        let add_on_ids =
+            checkout_add_on_ids(conn, tenant_id, subscription_id, checkout_session_id).await?;
+        let asks: Vec<offers::codes::CodeAsk<'_>> = coupon_ids
             .iter()
-            .filter(|c| !c.reusable || c.discount.is_credit())
-            .map(|c| c.id)
+            .map(|id| offers::codes::CodeAsk::Id(*id))
             .collect();
-
-        if !once_per_customer.is_empty() {
-            let pairs: Vec<(CouponId, CustomerId)> = once_per_customer
-                .iter()
-                .map(|&id| (id, customer_id))
-                .collect();
-
-            let existing =
-                AppliedCouponRow::find_existing_customer_coupon_pairs(conn, &pairs).await?;
-
-            for coupon in coupons.iter().filter(|c| once_per_customer.contains(&c.id)) {
-                if existing.contains(&(coupon.id, customer_id)) {
-                    return Err(Report::new(StoreError::InvalidArgument(format!(
-                        "Coupon {} has already been used by this customer",
-                        coupon.code
-                    ))));
-                }
-            }
-        }
-
-        // A checkout whose payment still settles applies its coupons only then: it holds the
-        // redemption already. The coupon rows locked above serialize concurrent checkouts.
-        use diesel_models::checkout_sessions::CheckoutSessionRow;
-        for coupon in &coupons {
-            if once_per_customer.contains(&coupon.id)
-                && CheckoutSessionRow::count_awaiting_payment_with_coupon(
-                    conn,
-                    tenant_id,
-                    coupon.id,
-                    Some(customer_id),
-                    checkout_session_id,
-                )
-                .await?
-                    > 0
-            {
-                return Err(Report::new(StoreError::InvalidArgument(format!(
-                    "Coupon {} has already been used by this customer",
-                    coupon.code
-                ))));
-            }
-            if let Some(limit) = coupon.redemption_limit
-                && i64::from(coupon.redemption_count)
-                    + CheckoutSessionRow::count_awaiting_payment_with_coupon(
-                        conn,
-                        tenant_id,
-                        coupon.id,
-                        None,
-                        checkout_session_id,
-                    )
-                    .await?
-                    >= i64::from(limit)
-            {
-                return Err(Report::new(StoreError::InvalidArgument(format!(
-                    "Coupon '{}' has reached its redemption limit",
-                    coupon.code
-                ))));
-            }
-        }
-
-        Ok(coupons)
+        let ctx = offers::codes::CodeContext {
+            tenant_id,
+            customer: Some(customer_id),
+            plan: plan_id.zip(plan_version_id),
+            add_on_ids: &add_on_ids,
+            currency: Some(subscription_currency),
+            at: common_clock::now(),
+            use_: offers::codes::CodeUse::Checkout {
+                session: checkout_session_id,
+                subscription: subscription_id,
+            },
+        };
+        Ok(offers::codes::check_or_refuse_tx(conn, &ctx, &asks, true)
+            .await?
+            .into_iter()
+            .map(|checked| checked.coupon)
+            .collect())
     }
 }
 

@@ -21,28 +21,39 @@ import {
 import { cn } from '@ui/lib'
 import { format } from 'date-fns'
 import { CalendarIcon, PlusIcon, Trash2Icon, XIcon } from 'lucide-react'
+import { useMemo } from 'react'
 import { useController, useFieldArray, useWatch } from 'react-hook-form'
 
 import { CurrencySelect } from '@/components/CurrencySelect'
 import { AdvancedSection, useHasFieldErrors } from '@/components/form'
 import { EligibilityEditor } from '@/features/eligibility/EligibilityEditor'
 import { fromDraft } from '@/features/eligibility/eligibility'
+import { useGrantNames } from '@/features/offers/GrantChips'
+import { grantsFromProto } from '@/features/offers/grants'
+import { offerSummary } from '@/features/offers/offers'
 import { Segmented } from '@/features/plans/charges/ChargeComposer'
 import { couponTermsSummary } from '@/features/productCatalog/coupons/couponTerms'
 import { CREDIT_COUPON_HINT } from '@/features/productCatalog/coupons/discountLabel'
+import { PlanLockChip } from '@/features/settings/components/PlanLockChip'
 import { getCountryName } from '@/features/settings/utils'
+import { entitlementCodes, useEntitlement } from '@/hooks/useEntitlement'
 import { useQuery } from '@/lib/connectrpc'
 import { listAddOns } from '@/rpc/api/addons/v1/addons-AddOnsService_connectquery'
+import { listOffers } from '@/rpc/api/offers/v1/offers-OffersService_connectquery'
 import { listTenantCurrencies } from '@/rpc/api/tenants/v1/tenants-TenantsService_connectquery'
 
 import type { AmountRow } from './couponTerms'
 import type { EligibilityDraft } from '@/features/eligibility/eligibility'
+import type { OfferRef } from '@/rpc/api/offers/v1/offers_pb'
 import type { Control } from 'react-hook-form'
 
 export type DiscountKind = 'percentage' | 'fixed' | 'credit'
+export type CouponGives = 'discount' | 'offer'
 
 /** The fields the create and edit forms of a coupon share. */
 export interface CouponTermsFormFields {
+  gives?: CouponGives
+  offerId?: string
   discountType?: DiscountKind
   percentage?: number
   amount?: number
@@ -209,6 +220,58 @@ export const CouponScopeFields = ({ control }: FieldsControl) => {
   )
 }
 
+/** What the code gives: its own discount, or a catalog offer (Enterprise). `fixed`: a saved coupon's. */
+export const CouponGivesField = ({ control, fixed = false }: FieldsControl & { fixed?: boolean }) => {
+  const entitled = useEntitlement(entitlementCodes.SUBSCRIPTION_PHASES)
+  return (
+    <GenericFormField
+      control={control}
+      name="gives"
+      label="Gives"
+      render={({ field }) => (
+        <div className="flex h-9 items-center gap-2">
+          <Segmented<CouponGives>
+            label="Gives"
+            value={field.value ?? 'discount'}
+            options={[
+              { value: 'discount', label: 'Discount', disabled: fixed },
+              { value: 'offer', label: 'Offer', disabled: fixed || !entitled },
+            ]}
+            onChange={field.onChange}
+          />
+          {!entitled && (!fixed || field.value === 'offer') && <PlanLockChip />}
+        </div>
+      )}
+    />
+  )
+}
+
+/** A live catalog offer; `current`, the coupon's, stays listed when it is no longer live. */
+export const CouponOfferField = ({ control, current }: FieldsControl & { current?: OfferRef }) => {
+  const entitled = useEntitlement(entitlementCodes.SUBSCRIPTION_PHASES)
+  const offers =
+    useQuery(listOffers, { includeArchived: false }, { enabled: entitled }).data?.offers ?? []
+  const allGrants = useMemo(() => offers.flatMap(offer => grantsFromProto(offer.grants)), [offers])
+  const names = useGrantNames(allGrants)
+  const listed = !current || offers.some(offer => offer.id === current.id)
+  return (
+    <SelectFormField
+      name="offerId"
+      label="Offer"
+      control={control}
+      placeholder={offers.length || current ? 'Select an offer' : 'No offer'}
+      disabled={!entitled}
+    >
+      {!listed && current && <SelectItem value={current.id}>{current.name}</SelectItem>}
+      {offers.map(offer => (
+        <SelectItem key={offer.id} value={offer.id}>
+          {offer.name} · {offerSummary(offer, names)}
+        </SelectItem>
+      ))}
+    </SelectFormField>
+  )
+}
+
 const DISCOUNT_KINDS: { value: DiscountKind; label: string }[] = [
   { value: 'percentage', label: '% off' },
   { value: 'fixed', label: 'Amount off' },
@@ -372,7 +435,7 @@ export const MoreConditions = ({
   onEligibilityChange,
   defaultOpen,
 }: FieldsControl & {
-  kind: DiscountKind | undefined
+  kind: DiscountKind | 'offer' | undefined
   creating?: boolean
   eligibility: EligibilityDraft
   onEligibilityChange: (value: EligibilityDraft) => void
@@ -420,7 +483,7 @@ export const MoreConditions = ({
       otherAmounts: kind === 'fixed' ? otherAmounts : undefined,
       creditExpiresInDays: credit ? creditExpiresInDays : undefined,
       creditSubscriptionOnly: credit ? creditSubscriptionOnly : undefined,
-      addOnCount: addOnIds?.length,
+      addOnCount: kind === 'offer' ? undefined : addOnIds?.length,
       eligibility: fromDraft(eligibility),
     },
     code => getCountryName(code)
@@ -490,7 +553,7 @@ export const MoreConditions = ({
           />
         </>
       )}
-      <CouponScopeFields control={control} />
+      {kind !== 'offer' && <CouponScopeFields control={control} />}
       <div className="grid gap-2 md:grid-cols-12">
         <span className="text-xs text-muted-foreground md:col-span-4 md:pt-0.5">
           Who can redeem it

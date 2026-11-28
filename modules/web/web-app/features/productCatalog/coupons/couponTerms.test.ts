@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
-import { couponTermsSummary, fixedDiscountOf, otherAmountsOf } from './couponTerms'
+import { CouponDiscount_CreditScope } from '@/rpc/api/coupons/v1/models_pb'
+
+import {
+  couponDiscountOf,
+  couponTermsSummary,
+  fixedDiscountOf,
+  otherAmountsOf,
+} from './couponTerms'
 
 describe('fixed amounts per currency', () => {
   it('sends the main amount, the other currencies beside it', () => {
@@ -84,5 +91,48 @@ describe('couponTermsSummary', () => {
         name
       )
     ).toBe('2 add-ons · Only customers in Brazil whose student is verified')
+  })
+})
+
+describe('the discount sent', () => {
+  it('sends each kind as its case', () => {
+    expect(couponDiscountOf({ discountType: 'percentage', percentage: '20' })).toEqual({
+      discountType: { case: 'percentage', value: { percentage: '20' } },
+    })
+    expect(
+      couponDiscountOf({
+        discountType: 'fixed',
+        amount: '10',
+        currency: 'USD',
+        otherAmounts: [{ currency: 'EUR', amount: '9' }],
+      })
+    ).toEqual({
+      discountType: {
+        case: 'fixed',
+        value: { amount: '10', currency: 'USD', amounts: [{ currency: 'EUR', amount: '9' }] },
+      },
+    })
+  })
+
+  it('scopes a credit to the subscription only when asked', () => {
+    const credit = { discountType: 'credit' as const, creditAmount: '50', currency: 'EUR' }
+    expect(couponDiscountOf(credit)).toEqual({
+      discountType: {
+        case: 'credit',
+        value: {
+          amount: '50',
+          currency: 'EUR',
+          expiresInDays: undefined,
+          scope: CouponDiscount_CreditScope.CUSTOMER,
+        },
+      },
+    })
+    expect(
+      couponDiscountOf({ ...credit, creditExpiresInDays: 30, creditSubscriptionOnly: true })
+    ).toMatchObject({
+      discountType: {
+        value: { expiresInDays: 30, scope: CouponDiscount_CreditScope.SUBSCRIPTION },
+      },
+    })
   })
 })

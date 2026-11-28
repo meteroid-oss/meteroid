@@ -3,14 +3,16 @@
 //! (`apply`), and a subscription's grants as read (`grants`).
 pub(crate) mod apply;
 pub(crate) mod catalog;
+pub(crate) mod codes;
 pub(crate) mod follow;
 pub(crate) mod grants;
 pub(crate) mod resolve;
+pub(crate) mod running;
 
 use std::collections::HashMap;
 
 use common_domain::actor::Actor;
-use common_domain::ids::{OfferId, PlanId, SubscriptionId, TenantId};
+use common_domain::ids::{CouponId, OfferGrantId, OfferId, PlanId, SubscriptionId, TenantId};
 use scoped_futures::ScopedFutureExt;
 
 use crate::StoreResult;
@@ -19,8 +21,10 @@ use crate::domain::offers::{
     SubscriptionGrant,
 };
 use crate::services::{Services, ServicesEdge};
+use codes::{CheckedCode, CodeAsk, Redeemed};
 
-pub(crate) use apply::{end_with_subscription_tx, materialize_started_tx};
+pub(crate) use apply::end_with_subscription_tx;
+pub(in crate::services) use apply::materialize_started_tx;
 pub(crate) use resolve::resolve_tx;
 
 fn db<T>(result: diesel_models::DbResult<T>) -> StoreResult<T> {
@@ -60,6 +64,42 @@ impl ServicesEdge {
         catalog::find_tx(&mut conn, tenant_id, id).await
     }
 
+    /// The names of the tenant's offers among `ids`, in one read; an id naming none is left out.
+    pub async fn offer_names(
+        &self,
+        tenant_id: TenantId,
+        ids: &[OfferId],
+    ) -> StoreResult<HashMap<OfferId, String>> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut conn = self.store.get_conn().await?;
+        let rows = db(diesel_models::trial_offers::TrialOfferRow::list_by_ids(
+            &mut conn, &tenant_id, ids,
+        )
+        .await)?;
+        Ok(rows.into_iter().map(|row| (row.id, row.name)).collect())
+    }
+
+    /// The codes of the tenant's coupons among `ids`, in one read; an id naming none, or a coupon
+    /// without a code, is left out.
+    pub async fn coupon_codes(
+        &self,
+        tenant_id: TenantId,
+        ids: &[CouponId],
+    ) -> StoreResult<HashMap<CouponId, String>> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut conn = self.store.get_conn().await?;
+        let rows =
+            db(diesel_models::coupons::CouponRow::list_by_ids(&mut conn, ids, &tenant_id).await)?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| Some((row.id, row.code?)))
+            .collect())
+    }
+
     pub async fn create_offer(&self, tenant_id: TenantId, offer: OfferNew) -> StoreResult<Offer> {
         self.store
             .transaction(|conn| {
@@ -95,6 +135,15 @@ impl ServicesEdge {
             .await
     }
 
+    /// Unarchived, a catalog offer is given again; no plan names it again.
+    pub async fn unarchive_offer(&self, tenant_id: TenantId, id: OfferId) -> StoreResult<Offer> {
+        self.store
+            .transaction(|conn| {
+                async move { catalog::unarchive_tx(conn, tenant_id, id).await }.scope_boxed()
+            })
+            .await
+    }
+
     pub async fn offers_used_by(
         &self,
         tenant_id: TenantId,
@@ -126,7 +175,8 @@ impl ServicesEdge {
             .await
     }
 
-    /// An offer without a trial applied to a running subscription now (R-174).
+    /// A catalog offer applied to a running subscription now, its discounts from the next period
+    /// (R-184); the grants it gave.
     pub async fn apply_offer(
         &self,
         actor: Actor,
@@ -137,6 +187,69 @@ impl ServicesEdge {
     ) -> StoreResult<Vec<SubscriptionGrant>> {
         self.services
             .apply_offer(actor, tenant_id, subscription_id, offer_id, source)
+            .await
+    }
+
+    /// A code redeemed on a running subscription now (R-181, R-184).
+    pub async fn redeem_now(
+        &self,
+        actor: Actor,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+        code: CodeAsk<'_>,
+        source: OfferSource,
+    ) -> StoreResult<Redeemed> {
+        self.services
+            .redeem_now(actor, tenant_id, subscription_id, code, source)
+            .await
+    }
+
+    /// What a code would give a running subscription now, or why it is refused; nothing is
+    /// locked or written. A subscription not running is an error, as for `redeem_now`.
+    pub async fn check_redeem_now(
+        &self,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+        code: CodeAsk<'_>,
+    ) -> StoreResult<Result<CheckedCode, codes::CodeRefusal>> {
+        let mut conn = self.store.get_conn().await?;
+        running::check_redeem_now_tx(&self.services, &mut conn, tenant_id, subscription_id, &code)
+            .await
+    }
+
+    /// What a code would give in `ctx`, or why it is refused (R-181); nothing is locked.
+    pub async fn check_coupon_code(
+        &self,
+        tenant_id: TenantId,
+        code: CodeAsk<'_>,
+        ctx: codes::CodeContext<'_>,
+    ) -> StoreResult<Result<CheckedCode, codes::CodeRefusal>> {
+        self.services.check_coupon_code(tenant_id, code, ctx).await
+    }
+
+    /// A grant of a subscription ended now, in every edition (R-185).
+    pub async fn end_grant(
+        &self,
+        actor: Actor,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+        grant_id: OfferGrantId,
+    ) -> StoreResult<()> {
+        self.services
+            .end_grant(actor, tenant_id, subscription_id, grant_id)
+            .await
+    }
+
+    /// A code's redemption on a subscription ended now, in every edition (R-185).
+    pub async fn end_coupon(
+        &self,
+        actor: Actor,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+        coupon_id: CouponId,
+    ) -> StoreResult<()> {
+        self.services
+            .end_coupon(actor, tenant_id, subscription_id, coupon_id)
             .await
     }
 
@@ -159,6 +272,41 @@ impl ServicesEdge {
     ) -> StoreResult<HashMap<SubscriptionId, Vec<SubscriptionGrant>>> {
         let mut conn = self.store.get_conn().await?;
         grants::subscription_grants_tx(&mut conn, tenant_id, subscriptions).await
+    }
+
+    /// The applications naming a coupon on each of `subscriptions`, withdrawn ones included: the
+    /// codes redeemed there (R-176), whether or not their offer gives grants.
+    pub async fn subscriptions_coupon_applications(
+        &self,
+        tenant_id: TenantId,
+        subscriptions: &[SubscriptionId],
+    ) -> StoreResult<HashMap<SubscriptionId, Vec<crate::domain::offers::OfferApplication>>> {
+        if subscriptions.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut conn = self.store.get_conn().await?;
+        let mut applications: HashMap<
+            SubscriptionId,
+            Vec<crate::domain::offers::OfferApplication>,
+        > = HashMap::new();
+        for row in db(
+            diesel_models::offers::OfferApplicationRow::list_by_subscriptions(
+                &mut conn,
+                &tenant_id,
+                subscriptions,
+            )
+            .await,
+        )? {
+            if row.coupon_id.is_none() {
+                continue;
+            }
+            let application = crate::domain::offers::OfferApplication::try_from(row)?;
+            applications
+                .entry(application.subscription_id)
+                .or_default()
+                .push(application);
+        }
+        Ok(applications)
     }
 }
 
@@ -204,7 +352,7 @@ impl Services {
             .transaction(|conn| {
                 let actor = &actor;
                 async move {
-                    let application = apply::apply_now_tx(
+                    let application = running::apply_now_tx(
                         self,
                         conn,
                         actor,
@@ -223,6 +371,87 @@ impl Services {
                             .filter(|grant| grant.application.id == application)
                             .collect(),
                     )
+                }
+                .scope_boxed()
+            })
+            .await
+    }
+
+    pub(in crate::services) async fn redeem_now(
+        &self,
+        actor: Actor,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+        code: CodeAsk<'_>,
+        source: OfferSource,
+    ) -> StoreResult<Redeemed> {
+        let code = &code;
+        self.store
+            .transaction(|conn| {
+                let actor = &actor;
+                async move {
+                    running::redeem_now_tx(
+                        self,
+                        conn,
+                        actor,
+                        tenant_id,
+                        subscription_id,
+                        code,
+                        source,
+                    )
+                    .await
+                }
+                .scope_boxed()
+            })
+            .await
+    }
+
+    pub(crate) async fn check_coupon_code(
+        &self,
+        tenant_id: TenantId,
+        code: CodeAsk<'_>,
+        ctx: codes::CodeContext<'_>,
+    ) -> StoreResult<Result<CheckedCode, codes::CodeRefusal>> {
+        let ctx = codes::CodeContext { tenant_id, ..ctx };
+        let mut conn = self.store.get_conn().await?;
+        codes::check_explained_tx(&mut conn, &ctx, &[code], false)
+            .await?
+            .pop()
+            .ok_or_else(|| invalid("no code was checked"))
+    }
+
+    pub(in crate::services) async fn end_grant(
+        &self,
+        actor: Actor,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+        grant_id: OfferGrantId,
+    ) -> StoreResult<()> {
+        self.store
+            .transaction(|conn| {
+                let actor = &actor;
+                async move {
+                    running::end_grant_tx(self, conn, actor, tenant_id, subscription_id, grant_id)
+                        .await
+                }
+                .scope_boxed()
+            })
+            .await
+    }
+
+    pub(in crate::services) async fn end_coupon(
+        &self,
+        actor: Actor,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+        coupon_id: CouponId,
+    ) -> StoreResult<()> {
+        self.store
+            .transaction(|conn| {
+                let actor = &actor;
+                async move {
+                    running::end_coupon_tx(self, conn, actor, tenant_id, subscription_id, coupon_id)
+                        .await
                 }
                 .scope_boxed()
             })

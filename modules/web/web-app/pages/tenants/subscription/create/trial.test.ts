@@ -6,15 +6,17 @@ import { THIS_PLAN } from '@/features/plans/trial/trialTerms'
 import { offerRequest, startOfferLabel, trialLabel, trialRefusal, trialRequest } from './trial'
 
 describe('trialRequest', () => {
-  it('asks the plan’s trial explicitly', () => {
-    expect(trialRequest({ trialMode: 'plan' })).toEqual({ trial: { case: 'plan', value: true } })
+  it('leaves the chosen offer’s trial to the offer asked', () => {
+    expect(trialRequest({ trialMode: 'plan' })).toBeUndefined()
+    expect(trialRequest({ trialMode: 'plan', startOfferMode: 'plan' })).toBeUndefined()
+    expect(trialRequest({ trialMode: 'plan', startOfferMode: 'none' })).toBeUndefined()
   })
 
   it('asks none', () => {
     expect(trialRequest({ trialMode: 'none' })).toEqual({ trial: { case: 'none', value: true } })
   })
 
-  it('leaves a catalog offer’s own trial to the offer named', () => {
+  it('leaves a catalog offer’s own trial to the offer named, or asks none', () => {
     expect(
       trialRequest({ trialMode: 'plan', startOfferMode: 'catalog', startOfferId: 'ofr_1' })
     ).toBeUndefined()
@@ -77,6 +79,7 @@ describe('trialLabel', () => {
   it('names the choice', () => {
     expect(trialLabel({ trialMode: 'plan' })).toBe("The plan's")
     expect(trialLabel({ trialMode: 'plan', startOfferMode: 'catalog' })).toBe("The offer's")
+    expect(trialLabel({ trialMode: 'plan', startOfferMode: 'none' })).toBe('None')
     expect(trialLabel({ trialMode: 'none' })).toBe('None')
     expect(
       trialLabel({ trialMode: 'custom', trialDuration: 1, trialFeaturesOf: 'plan_pro' }, () => 'Pro')

@@ -1,8 +1,12 @@
-use chrono::{NaiveDate, NaiveDateTime};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
+use error_stack::Report;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
+use crate::StoreResult;
 use crate::domain::enums::{QuoteApprovalStatusEnum, QuoteSignatureLevelEnum, QuoteSignerRoleEnum};
+use crate::domain::offers::{OfferGrant, OfferRequest, QuoteOfferSnapshot};
+use crate::domain::quote_document::{QuoteDocumentGrant, QuoteDocumentOffer};
 use crate::domain::{
     Customer, InvoicingEntity, QuoteStatusEnum, SubscriptionActivationCondition, SubscriptionFee,
     SubscriptionFeeBillingPeriod, subscriptions::PaymentMethodsConfig,
@@ -11,12 +15,14 @@ use crate::errors::{StoreError, StoreErrorReport};
 use crate::json_value_serde;
 use common_domain::ids::BaseId;
 use common_domain::ids::{
-    AddOnId, CouponId, CustomerId, InvoiceId, PlanVersionId, PriceComponentId, PriceId, ProductId,
-    QuoteAddOnId, QuoteAttachmentId, QuoteCouponId, QuoteId, QuotePriceComponentId,
-    QuoteSignatureId, QuoteTemplateId, ResourceId, StoredDocumentId, SubscriptionId, TenantId,
+    AddOnId, CouponId, CustomerId, InvoiceId, OfferGrantId, OfferId, PlanVersionId,
+    PriceComponentId, PriceId, ProductId, QuoteAddOnId, QuoteAttachmentId, QuoteCouponId, QuoteId,
+    QuotePriceComponentId, QuoteSignatureId, QuoteTemplateId, ResourceId, StoredDocumentId,
+    SubscriptionId, TenantId,
 };
 use diesel_models::quote_add_ons::{QuoteAddOnRow, QuoteAddOnRowNew};
 use diesel_models::quote_coupons::{QuoteCouponRow, QuoteCouponRowNew};
+use diesel_models::quote_offers::QuoteOfferRow;
 use diesel_models::quotes::{
     QuoteComponentRow, QuoteComponentRowNew, QuoteRow, QuoteRowNew, QuoteSignatureRow,
     QuoteSignatureRowNew, QuoteWithCustomerRow,
@@ -307,6 +313,105 @@ pub struct QuoteNew {
     pub allow_decline: bool,
     /// The plan option sold, by alias; none: the plan's default.
     pub plan_option: Option<String>,
+    /// The offer it states; none on a quote saved before quotes stated one (R-187).
+    #[ghost]
+    pub offer: Option<QuoteOfferAsk>,
+}
+
+/// The offer a quote states: its plan's start offer, or a catalog offer (R-187).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuoteOfferAsk {
+    Plan,
+    Offer(OfferId),
+}
+
+impl QuoteOfferAsk {
+    pub(crate) fn row(self, tenant_id: TenantId, quote_id: QuoteId) -> QuoteOfferRow {
+        let (asked, offer_id) = match self {
+            QuoteOfferAsk::Plan => ("PLAN", None),
+            QuoteOfferAsk::Offer(id) => ("OFFER", Some(id)),
+        };
+        QuoteOfferRow {
+            quote_id,
+            tenant_id,
+            offer_id,
+            offer_snapshot: None,
+            created_at: common_clock::now(),
+            asked: asked.to_owned(),
+            frozen_at: None,
+        }
+    }
+
+    pub(crate) fn of_row(row: &QuoteOfferRow) -> StoreResult<Self> {
+        match (row.asked.as_str(), row.offer_id) {
+            ("PLAN", _) => Ok(QuoteOfferAsk::Plan),
+            ("OFFER", Some(id)) => Ok(QuoteOfferAsk::Offer(id)),
+            (asked, _) => Err(Report::new(StoreError::InvalidArgument(format!(
+                "quote {}: unknown offer asked {asked}",
+                row.quote_id
+            )))),
+        }
+    }
+}
+
+/// A quote's offer as read: the one it gives, frozen at publish, else as it is now.
+#[derive(Debug, Clone)]
+pub struct QuoteOfferView {
+    pub ask: QuoteOfferAsk,
+    /// `None`: it gives none, its plan having no start offer.
+    pub offer_id: Option<OfferId>,
+    pub offer_name: Option<String>,
+    pub grants: Vec<OfferGrant>,
+    pub frozen_at: Option<DateTime<Utc>>,
+    /// As its document reads it: the grants it gives in the quote's currency.
+    pub document: Option<QuoteDocumentOffer>,
+}
+
+impl QuoteOfferView {
+    /// What its conversion asks: the grants it gives, whatever the offer became (R-187).
+    pub fn request(&self) -> OfferRequest {
+        match &self.document {
+            None => OfferRequest::None,
+            Some(offer) => OfferRequest::Frozen(QuoteOfferSnapshot {
+                offer_id: offer.offer_id,
+                name: offer.name.clone(),
+                grant_ids: offer.grant_ids(),
+            }),
+        }
+    }
+}
+
+/// `quote_offer.offer_snapshot`: the offer a quote gave when published, `null` for none.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct FrozenQuoteOffer {
+    pub offer: Option<FrozenOffer>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct FrozenOffer {
+    pub offer_id: OfferId,
+    pub name: String,
+    pub grant_ids: Vec<OfferGrantId>,
+    pub grants: Vec<QuoteDocumentGrant>,
+}
+
+impl FrozenOffer {
+    pub(crate) fn of(offer: QuoteDocumentOffer) -> Self {
+        FrozenOffer {
+            offer_id: offer.offer_id,
+            grant_ids: offer.grant_ids(),
+            name: offer.name,
+            grants: offer.grants,
+        }
+    }
+
+    pub(crate) fn document(self) -> QuoteDocumentOffer {
+        QuoteDocumentOffer {
+            offer_id: self.offer_id,
+            name: self.name,
+            grants: self.grants,
+        }
+    }
 }
 
 impl Quote {
@@ -322,7 +427,11 @@ impl Quote {
                 length: crate::domain::trials::TrialLength::Days(days),
                 free: self.trial_free,
                 trial_plan: self.trial_free.map(|_| self.trial_plan_id),
-                manual: self.trial_end_action == QuoteTrialEnd::Manual,
+                at_end: Some(match self.trial_end_action {
+                    QuoteTrialEnd::Convert => crate::domain::trials::TrialEndAction::Convert,
+                    QuoteTrialEnd::Manual => crate::domain::trials::TrialEndAction::Manual,
+                }),
+                without_card: None,
             },
         }
     }
@@ -476,6 +585,8 @@ pub struct DetailedQuote {
     pub trial_plan_name: Option<String>,
     /// The contract term it signs (ADR-0022 §2).
     pub term: Option<crate::domain::subscription_phases::QuoteTerm>,
+    /// The offer it states; none on a quote saved before quotes stated one (R-187).
+    pub offer: Option<QuoteOfferView>,
 }
 
 impl DetailedQuote {
@@ -502,12 +613,17 @@ impl DetailedQuote {
         quote
     }
 
-    /// The terms of the quote's coupons, in the order they were added.
+    /// The terms of the quote's coupons, in the order they were added; a code giving an offer
+    /// with that offer's grants.
     pub fn coupon_terms(&self) -> Vec<crate::domain::quote_document::QuoteDocumentCoupon> {
         self.coupons
             .iter()
-            .filter_map(|c| self.coupon_details.iter().find(|d| d.id == c.coupon_id))
-            .map(Into::into)
+            .filter_map(|c| {
+                let details = self.coupon_details.iter().find(|d| d.id == c.coupon_id)?;
+                let mut terms = crate::domain::quote_document::QuoteDocumentCoupon::from(details);
+                terms.offer = c.offer.clone();
+                Some(terms)
+            })
             .collect()
     }
 }
@@ -785,6 +901,9 @@ pub struct QuoteCoupon {
     pub id: QuoteCouponId,
     pub quote_id: QuoteId,
     pub coupon_id: CouponId,
+    /// A coupon giving an offer: the grants it gives, frozen at publish, else as they are now.
+    #[ghost({None})]
+    pub offer: Option<QuoteDocumentOffer>,
 }
 
 impl QuoteCoupon {
@@ -793,6 +912,7 @@ impl QuoteCoupon {
             id: QuoteCouponId::new(),
             quote_id: new.quote_id,
             coupon_id: new.coupon_id,
+            offer: None,
         }
     }
 }

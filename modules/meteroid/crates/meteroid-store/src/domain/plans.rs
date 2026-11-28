@@ -155,7 +155,7 @@ pub struct Plan {
     /// Filters the subscription wizard and drives warnings, never a block (§3.5).
     pub sold_for_resource_type_id: Option<ResourceTypeId>,
     /// Its trial: the offer it names, live on every version (R-153).
-    pub trial_offer_id: Option<common_domain::ids::TrialOfferId>,
+    pub trial_offer_id: Option<common_domain::ids::OfferId>,
 }
 
 #[derive(Debug, Clone, PartialEq, o2o)]
@@ -284,7 +284,7 @@ pub struct PlanForSubscription {
     #[from(~.into())]
     pub plan_type: PlanTypeEnum,
     pub plan_id: PlanId,
-    pub trial_offer_id: Option<common_domain::ids::TrialOfferId>,
+    pub trial_offer_id: Option<common_domain::ids::OfferId>,
     pub product_family_id: ProductFamilyId,
     pub tax_inclusive: bool,
 }

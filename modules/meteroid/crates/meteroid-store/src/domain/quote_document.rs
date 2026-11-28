@@ -1,14 +1,21 @@
 //! The content a quote's signers see, in a canonical form whose SHA-256 identifies it. A signature
 //! records the hash it was given; a quote edited since then no longer matches.
 
+use std::collections::HashMap;
+
 use chrono::{Months, NaiveDate, NaiveDateTime};
-use common_domain::ids::{CouponId, ProductId};
+use common_domain::ids::{AddOnId, CouponId, FeatureId, OfferGrantId, OfferId, ProductId};
 use rust_decimal::Decimal;
+use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::domain::coupons::{Coupon, CouponDiscount};
+use crate::domain::coupons::{Coupon, CouponCreditScope, CouponDiscount};
 use crate::domain::customers::Address;
+use crate::domain::entitlement_fold::{GrantValue, LimitValue};
+use crate::domain::offers::{
+    AddOnEnd, GrantAnchor, GrantDefinition, GrantDuration, GrantKind, GrantWindow, OfferGrant,
+};
 use crate::domain::plan_minimums::MinimumScope;
 use crate::domain::price_components::{RatingModel, UsagePricingModel};
 use crate::domain::quotes::{
@@ -52,6 +59,9 @@ pub struct QuoteDocument {
     // without coupons keeps the hash it had.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub coupons: Vec<QuoteDocumentCoupon>,
+    // The offer it gives (R-187); skipped when none so a document without one keeps its hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offer: Option<QuoteDocumentOffer>,
     pub minimum: Option<QuoteDocumentMinimum>,
     // A quote's ramp is part of what is signed; skipped when empty so a document without phases
     // keeps the hash it had (R-155).
@@ -130,13 +140,19 @@ pub struct QuoteDocumentLine {
 pub struct QuoteDocumentCoupon {
     pub code: String,
     pub description: Option<String>,
-    pub discount: CouponDiscount,
+    /// `None`: a code giving an offer. Serialized as before for a discount, so hashes hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discount: Option<CouponDiscount>,
     /// Billing periods the discount applies to; neither this nor `duration_months`: every period.
     pub recurring_value: Option<i32>,
     /// Billing periods starting within this many months of the first paid period. Skipped when
     /// none, so a document recorded before keeps its hash.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_months: Option<i32>,
+    /// A code giving an offer: that offer and its grants (R-187). Skipped otherwise, so a
+    /// document recorded before keeps its hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offer: Option<QuoteDocumentOffer>,
 }
 
 impl From<&Coupon> for QuoteDocumentCoupon {
@@ -148,8 +164,316 @@ impl From<&Coupon> for QuoteDocumentCoupon {
             discount: coupon.discount.clone(),
             recurring_value: coupon.recurring_value,
             duration_months: coupon.duration_months,
+            offer: None,
         }
     }
+}
+
+/// The offer a quote gives, as its signers read it: as it is until published, frozen then.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuoteDocumentOffer {
+    pub offer_id: OfferId,
+    pub name: String,
+    pub grants: Vec<QuoteDocumentGrant>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuoteDocumentGrant {
+    pub grant_id: OfferGrantId,
+    pub kind: QuoteGrantKind,
+    pub window: QuoteGrantWindow,
+    /// What it gives, as the app reads it: "20% off", "€25 credit", "SSO · enabled".
+    pub label: String,
+    /// The same, for a document worded in its own language.
+    pub gives: QuoteGrantGives,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuoteGrantKind {
+    Discount,
+    Credit,
+    Entitlement,
+    AddOn,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuoteGrantWindow {
+    pub from: QuoteGrantFrom,
+    pub duration: QuoteGrantDuration,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuoteGrantFrom {
+    Start,
+    BillingStart,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum QuoteGrantDuration {
+    Forever,
+    Days { days: u32 },
+    Months { months: u32 },
+    UntilBillingStarts,
+    Invoices { invoices: u32 },
+}
+
+/// Amounts in major units of their currency.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum QuoteGrantGives {
+    /// `add_ons`: how many add-ons it is limited to, none the whole invoice.
+    PercentOff { percent: Decimal, add_ons: u32 },
+    AmountOff {
+        amount: Decimal,
+        currency: String,
+        add_ons: u32,
+    },
+    Credit {
+        amount: Decimal,
+        currency: String,
+        subscription_only: bool,
+    },
+    Entitlement {
+        feature: String,
+        value: QuoteGrantValue,
+    },
+    /// `kept`: it stays at its price once its free window ends.
+    AddOn {
+        add_on: String,
+        quantity: u32,
+        kept: bool,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum QuoteGrantValue {
+    Enabled,
+    Disabled,
+    Unlimited,
+    Number { number: Decimal },
+    Text { text: String },
+}
+
+/// The names of the features and add-ons grants refer to; one unknown reads as its kind.
+#[derive(Debug, Clone, Default)]
+pub struct GrantNames {
+    pub features: HashMap<FeatureId, String>,
+    pub add_ons: HashMap<AddOnId, String>,
+}
+
+impl QuoteDocumentOffer {
+    /// The grants a quote in `currency` gives, in their order: one that cannot be given in it
+    /// (credit in another currency, a fixed discount with no amount in it) is left out (R-189).
+    pub fn of(
+        offer_id: OfferId,
+        name: &str,
+        grants: &[OfferGrant],
+        currency: &str,
+        names: &GrantNames,
+    ) -> Self {
+        let mut ordered: Vec<&OfferGrant> = grants.iter().collect();
+        ordered.sort_by_key(|grant| grant.seq);
+        QuoteDocumentOffer {
+            offer_id,
+            name: name.to_owned(),
+            grants: ordered
+                .into_iter()
+                .filter_map(|grant| QuoteDocumentGrant::of(grant, currency, names))
+                .collect(),
+        }
+    }
+
+    pub fn grant_ids(&self) -> Vec<OfferGrantId> {
+        self.grants.iter().map(|grant| grant.grant_id).collect()
+    }
+}
+
+impl QuoteDocumentGrant {
+    fn of(grant: &OfferGrant, currency: &str, names: &GrantNames) -> Option<Self> {
+        let gives = QuoteGrantGives::of(&grant.definition, currency, names)?;
+        Some(QuoteDocumentGrant {
+            grant_id: grant.id,
+            kind: match grant.kind() {
+                GrantKind::Discount => QuoteGrantKind::Discount,
+                GrantKind::Credit => QuoteGrantKind::Credit,
+                GrantKind::Entitlement => QuoteGrantKind::Entitlement,
+                GrantKind::AddOn => QuoteGrantKind::AddOn,
+            },
+            window: QuoteGrantWindow::of(&grant.window),
+            label: gives.label(),
+            gives,
+        })
+    }
+}
+
+impl QuoteGrantWindow {
+    fn of(window: &GrantWindow) -> Self {
+        QuoteGrantWindow {
+            from: match window.anchor {
+                GrantAnchor::Start => QuoteGrantFrom::Start,
+                GrantAnchor::BillingStart => QuoteGrantFrom::BillingStart,
+            },
+            duration: match window.duration {
+                GrantDuration::Forever => QuoteGrantDuration::Forever,
+                GrantDuration::Days(days) => QuoteGrantDuration::Days { days },
+                GrantDuration::Months(months) => QuoteGrantDuration::Months { months },
+                GrantDuration::UntilBillingStarts => QuoteGrantDuration::UntilBillingStarts,
+                GrantDuration::Invoices(invoices) => QuoteGrantDuration::Invoices { invoices },
+            },
+        }
+    }
+}
+
+impl QuoteGrantGives {
+    fn of(definition: &GrantDefinition, currency: &str, names: &GrantNames) -> Option<Self> {
+        Some(match definition {
+            GrantDefinition::Discount(discount) => {
+                let add_ons = u32::try_from(discount.add_on_ids.len()).unwrap_or(u32::MAX);
+                match &discount.discount {
+                    CouponDiscount::Percentage(percent) => QuoteGrantGives::PercentOff {
+                        percent: *percent,
+                        add_ons,
+                    },
+                    CouponDiscount::Fixed {
+                        currency: own,
+                        amount,
+                    } => QuoteGrantGives::AmountOff {
+                        amount: if own == currency {
+                            *amount
+                        } else {
+                            *discount.fixed_amounts.get(currency)?
+                        },
+                        currency: currency.to_owned(),
+                        add_ons,
+                    },
+                    // A discount grant never gives credit.
+                    CouponDiscount::Credit { .. } => return None,
+                }
+            }
+            GrantDefinition::Credit(credit) if credit.currency == currency => {
+                QuoteGrantGives::Credit {
+                    amount: credit.amount,
+                    currency: credit.currency.clone(),
+                    subscription_only: credit.scope == CouponCreditScope::Subscription,
+                }
+            }
+            GrantDefinition::Credit(_) => return None,
+            GrantDefinition::Entitlement(entitlement) => QuoteGrantGives::Entitlement {
+                feature: names
+                    .features
+                    .get(&entitlement.feature_id)
+                    .cloned()
+                    .unwrap_or_else(|| "Feature".to_owned()),
+                value: QuoteGrantValue::of(&entitlement.value),
+            },
+            GrantDefinition::AddOn(add_on) => QuoteGrantGives::AddOn {
+                add_on: names
+                    .add_ons
+                    .get(&add_on.add_on_id)
+                    .cloned()
+                    .unwrap_or_else(|| "Add-on".to_owned()),
+                quantity: add_on.quantity,
+                kept: add_on.at_end == AddOnEnd::Convert,
+            },
+        })
+    }
+
+    /// "20% off · 1 add-on", "€25 credit · this subscription", "SSO · enabled", "AI × 2 · free".
+    pub fn label(&self) -> String {
+        let scoped = |off: String, add_ons: u32| match add_ons {
+            0 => off,
+            1 => format!("{off} · 1 add-on"),
+            n => format!("{off} · {n} add-ons"),
+        };
+        match self {
+            QuoteGrantGives::PercentOff { percent, add_ons } => {
+                scoped(format!("{}% off", percent.normalize()), *add_ons)
+            }
+            QuoteGrantGives::AmountOff {
+                amount,
+                currency,
+                add_ons,
+            } => scoped(format!("{} off", money_label(*amount, currency)), *add_ons),
+            QuoteGrantGives::Credit {
+                amount,
+                currency,
+                subscription_only,
+            } => {
+                let credit = format!("{} credit", money_label(*amount, currency));
+                if *subscription_only {
+                    format!("{credit} · this subscription")
+                } else {
+                    credit
+                }
+            }
+            QuoteGrantGives::Entitlement { feature, value } => {
+                format!("{feature} · {}", value.label())
+            }
+            QuoteGrantGives::AddOn {
+                add_on,
+                quantity,
+                kept,
+            } => {
+                let quantity = if *quantity > 1 {
+                    format!(" × {quantity}")
+                } else {
+                    String::new()
+                };
+                let then = if *kept { ", then paid" } else { "" };
+                format!("{add_on}{quantity} · free{then}")
+            }
+        }
+    }
+}
+
+impl QuoteGrantValue {
+    fn of(value: &GrantValue) -> Self {
+        match value {
+            GrantValue::Boolean(true) => QuoteGrantValue::Enabled,
+            GrantValue::Boolean(false) | GrantValue::Limit(LimitValue::Off) => {
+                QuoteGrantValue::Disabled
+            }
+            GrantValue::Limit(LimitValue::Unlimited) => QuoteGrantValue::Unlimited,
+            GrantValue::Limit(LimitValue::Amount(number)) | GrantValue::Number(number) => {
+                QuoteGrantValue::Number { number: *number }
+            }
+            GrantValue::Text(text) => QuoteGrantValue::Text { text: text.clone() },
+            GrantValue::Json(serde_json::Value::Bool(true)) => QuoteGrantValue::Enabled,
+            GrantValue::Json(serde_json::Value::Bool(false)) => QuoteGrantValue::Disabled,
+            GrantValue::Json(serde_json::Value::String(text)) => {
+                QuoteGrantValue::Text { text: text.clone() }
+            }
+            GrantValue::Json(json) => QuoteGrantValue::Text {
+                text: json.to_string(),
+            },
+        }
+    }
+
+    pub fn label(&self) -> String {
+        match self {
+            QuoteGrantValue::Enabled => "enabled".to_owned(),
+            QuoteGrantValue::Disabled => "disabled".to_owned(),
+            QuoteGrantValue::Unlimited => "unlimited".to_owned(),
+            QuoteGrantValue::Number { number } => number.normalize().to_string(),
+            QuoteGrantValue::Text { text } => text.clone(),
+        }
+    }
+}
+
+/// "€25", "€72,50"; a currency of unknown precision reads as its code.
+fn money_label(amount: Decimal, currency: &str) -> String {
+    let exponent = meteroid_money::iso::find(currency).map_or(2, |found| found.exponent);
+    (amount * Decimal::from(10_i64.pow(exponent)))
+        .round()
+        .to_i64()
+        .map_or_else(
+            || format!("{} {currency}", amount.normalize()),
+            |minor| crate::utils::money::format_money(minor, currency),
+        )
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -238,6 +562,10 @@ impl QuoteDocument {
             lines,
             coupon_ids: quote.coupons.iter().map(|c| c.coupon_id).collect(),
             coupons: quote.coupon_terms(),
+            offer: quote
+                .offer
+                .as_ref()
+                .and_then(|offer| offer.document.clone()),
             phases: named_phases(quote),
             term: quote.term.clone(),
             minimum: quote.minimum.as_ref().map(|m| QuoteDocumentMinimum {
@@ -323,15 +651,26 @@ pub fn hex_sha256(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// The largest discount the quote grants, in percent: line discounts and percentage coupons.
+/// The largest discount the quote grants, in percent: line discounts, percentage coupons and
+/// the percentage discounts of its offer and of its coupons' offers.
 pub fn max_discount_percent(quote: &DetailedQuote, coupons: &[Coupon]) -> Option<Decimal> {
+    let offer_grants = quote
+        .offer
+        .iter()
+        .filter_map(|offer| offer.document.as_ref())
+        .chain(quote.coupons.iter().filter_map(|c| c.offer.as_ref()))
+        .flat_map(|offer| offer.grants.iter());
     quote
         .components
         .iter()
         .filter_map(|c| c.discount_percent)
         .chain(quote.add_ons.iter().filter_map(|a| a.discount_percent))
         .chain(coupons.iter().filter_map(|c| match &c.discount {
-            CouponDiscount::Percentage(p) => Some(*p),
+            Some(CouponDiscount::Percentage(p)) => Some(*p),
+            _ => None,
+        }))
+        .chain(offer_grants.filter_map(|grant| match grant.gives {
+            QuoteGrantGives::PercentOff { percent, .. } => Some(percent),
             _ => None,
         }))
         .max()
@@ -450,6 +789,7 @@ mod tests {
             lines: vec![],
             coupon_ids: vec![CouponId::default()],
             coupons,
+            offer: None,
             minimum: None,
             phases: vec![],
             term: None,
@@ -564,9 +904,10 @@ mod tests {
         let terms = QuoteDocumentCoupon {
             code: "WELCOME20".to_string(),
             description: None,
-            discount: CouponDiscount::Percentage(dec!(20)),
+            discount: Some(CouponDiscount::Percentage(dec!(20))),
             recurring_value: Some(3),
             duration_months: None,
+            offer: None,
         };
         let with_terms = document(vec![terms.clone()]);
         assert_ne!(with_terms.hash(), document(vec![]).hash());
@@ -605,9 +946,10 @@ mod tests {
         let counted = QuoteDocumentCoupon {
             code: "YC26".to_string(),
             description: None,
-            discount: CouponDiscount::Percentage(dec!(50)),
+            discount: Some(CouponDiscount::Percentage(dec!(50))),
             recurring_value: None,
             duration_months: None,
+            offer: None,
         };
         let json = serde_json::to_value(&counted).unwrap();
         assert!(
@@ -626,6 +968,137 @@ mod tests {
         let read: QuoteDocumentCoupon =
             serde_json::from_value(serde_json::to_value(&year).unwrap()).unwrap();
         assert_eq!(read, year);
+    }
+
+    /// Rules: R-187
+    #[test]
+    fn a_document_without_an_offer_hashes_as_before() {
+        let without = document(vec![]);
+        let json = serde_json::to_value(&without).unwrap();
+        assert!(json.get("offer").is_none(), "no offer key without an offer");
+        let read: QuoteDocument = serde_json::from_value(json).unwrap();
+        assert!(read.offer.is_none());
+        assert_eq!(read.hash(), without.hash());
+    }
+
+    fn grant(seq: u32, definition: GrantDefinition) -> OfferGrant {
+        OfferGrant {
+            id: <OfferGrantId as common_domain::ids::BaseId>::new(),
+            offer_id: OfferId::default(),
+            seq,
+            window: GrantWindow {
+                anchor: GrantAnchor::BillingStart,
+                duration: GrantDuration::Months(3),
+            },
+            definition,
+            coupon_id: None,
+            removed_at: None,
+        }
+    }
+
+    /// Rules: R-187, R-189
+    #[test]
+    fn an_offers_grants_read_in_the_quotes_currency_and_are_part_of_the_hash() {
+        use crate::domain::offers::{GrantCredit, GrantDiscount};
+        let percent = grant(
+            1,
+            GrantDefinition::Discount(GrantDiscount {
+                discount: CouponDiscount::Percentage(dec!(20)),
+                fixed_amounts: Default::default(),
+                add_on_ids: vec![],
+            }),
+        );
+        let fixed = grant(
+            0,
+            GrantDefinition::Discount(GrantDiscount {
+                discount: CouponDiscount::Fixed {
+                    currency: "USD".to_string(),
+                    amount: dec!(12),
+                },
+                fixed_amounts: [("EUR".to_string(), dec!(10))].into(),
+                add_on_ids: vec![],
+            }),
+        );
+        let dollars = grant(
+            2,
+            GrantDefinition::Credit(GrantCredit {
+                currency: "USD".to_string(),
+                amount: dec!(25),
+                scope: CouponCreditScope::Customer,
+            }),
+        );
+        let offer = QuoteDocumentOffer::of(
+            OfferId::default(),
+            "Winter 2026",
+            &[percent.clone(), dollars, fixed.clone()],
+            "EUR",
+            &GrantNames::default(),
+        );
+        assert_eq!(offer.grant_ids(), vec![fixed.id, percent.id]);
+        assert_eq!(
+            offer
+                .grants
+                .iter()
+                .map(|g| g.label.as_str())
+                .collect::<Vec<_>>(),
+            vec!["€10 off", "20% off"]
+        );
+        assert_eq!(
+            offer.grants[1].window,
+            QuoteGrantWindow {
+                from: QuoteGrantFrom::BillingStart,
+                duration: QuoteGrantDuration::Months { months: 3 },
+            }
+        );
+
+        let mut with_offer = document(vec![]);
+        with_offer.offer = Some(offer.clone());
+        assert_ne!(with_offer.hash(), document(vec![]).hash());
+        let read: QuoteDocument =
+            serde_json::from_value(serde_json::to_value(&with_offer).unwrap()).unwrap();
+        assert_eq!(read.offer, Some(offer));
+        assert_eq!(read.hash(), with_offer.hash());
+    }
+
+    /// Rules: R-187
+    #[test]
+    fn only_a_coupon_giving_an_offer_carries_one_in_its_terms() {
+        let discount = QuoteDocumentCoupon {
+            code: "WELCOME20".to_string(),
+            description: None,
+            discount: Some(CouponDiscount::Percentage(dec!(20))),
+            recurring_value: Some(3),
+            duration_months: None,
+            offer: None,
+        };
+        let json = serde_json::to_value(&discount).unwrap();
+        assert!(
+            json.get("offer").is_none(),
+            "an older document's hash holds"
+        );
+
+        let launch = QuoteDocumentCoupon {
+            code: "LAUNCH".to_string(),
+            discount: None,
+            recurring_value: None,
+            offer: Some(QuoteDocumentOffer {
+                offer_id: OfferId::default(),
+                name: "Launch".to_string(),
+                grants: vec![],
+            }),
+            ..discount.clone()
+        };
+        assert_ne!(
+            document(vec![launch.clone()]).hash(),
+            document(vec![QuoteDocumentCoupon {
+                offer: None,
+                ..launch.clone()
+            }])
+            .hash()
+        );
+        let read: QuoteDocumentCoupon =
+            serde_json::from_value(serde_json::to_value(&launch).unwrap()).unwrap();
+        assert_eq!(read, launch);
     }
 
     #[test]

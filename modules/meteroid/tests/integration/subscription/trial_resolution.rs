@@ -1,11 +1,15 @@
-//! A creation's trial, resolved once (R-153): the plan's trial asked by default, none, an offer or
+//! A creation's trial, resolved once (R-153): the chosen offer's trial asked by default, none, or
 //! its own terms; what a customer is given once (R-159). Starter is 29.00 + Seats 10.00 a month in
 //! advance and has no trial of its own.
 
 use common_domain::actor::Actor;
+use common_domain::ids::{OfferId, PlanId};
+use meteroid_store::StoreResult;
+use meteroid_store::domain::offers::{
+    Keep, OfferNew, OfferRequest, OfferTrial, PlanStartOffer, StartOfferChange,
+};
 use meteroid_store::domain::trials::{
-    TrialEligibility, TrialEndAction, TrialLength, TrialOfferNew, TrialRequest, TrialTerms,
-    TrialWithoutCard,
+    TrialEligibility, TrialEndAction, TrialLength, TrialRequest, TrialTerms, TrialWithoutCard,
 };
 use meteroid_store::repositories::PlansInterface;
 use rstest::rstest;
@@ -23,23 +27,83 @@ async fn first_platform_line(env: &TestEnv, sub: common_domain::ids::Subscriptio
         .expect("a platform fee billed")
 }
 
-async fn starter_trial(env: &TestEnv, days: u32, free: bool) {
-    env.store()
-        .set_plan_trial(
+/// The plan's trial written from the plan, the rest of its start offer kept.
+async fn set_trial(
+    env: &TestEnv,
+    plan: PlanId,
+    terms: Option<TrialTerms>,
+) -> StoreResult<Option<PlanStartOffer>> {
+    env.services()
+        .set_plan_start_offer(
             Actor::System,
             TENANT_ID,
-            PLAN_STARTER_ID,
-            Some(TrialTerms {
-                duration_days: days,
-                free,
-                trial_plan_id: None,
-                card_required: None,
-                end_action: None,
-                without_card: None,
-            }),
+            plan,
+            StartOfferChange::Inline {
+                trial: Keep::Set(terms),
+                grants: Keep::Keep,
+                eligibility: None,
+            },
         )
         .await
-        .expect("Starter's trial");
+}
+
+async fn starter_trial(env: &TestEnv, days: u32, free: bool) {
+    set_trial(
+        env,
+        PLAN_STARTER_ID,
+        Some(TrialTerms {
+            duration_days: days,
+            free,
+            trial_plan_id: None,
+            card_required: None,
+            end_action: None,
+            without_card: None,
+        }),
+    )
+    .await
+    .expect("Starter's trial");
+}
+
+/// A catalog offer giving a trial of `days`, given once per `eligibility`.
+async fn trial_offer(
+    env: &TestEnv,
+    name: &str,
+    days: u32,
+    free: bool,
+    eligibility: TrialEligibility,
+) -> StoreResult<OfferId> {
+    env.services()
+        .create_offer(
+            TENANT_ID,
+            OfferNew {
+                name: name.to_string(),
+                description: None,
+                trial: Some(OfferTrial {
+                    days,
+                    free,
+                    trial_plan_id: None,
+                    card_required: true,
+                    end_action: TrialEndAction::Convert,
+                    without_card: TrialWithoutCard::AwaitPayment,
+                }),
+                grants: vec![],
+                eligibility,
+            },
+        )
+        .await
+        .map(|offer| offer.id)
+}
+
+async fn name_start_offer(env: &TestEnv, plan: PlanId, offer: OfferId) {
+    env.services()
+        .set_plan_start_offer(
+            Actor::System,
+            TENANT_ID,
+            plan,
+            StartOfferChange::Catalog(offer),
+        )
+        .await
+        .expect("the plan's start offer");
 }
 
 /// A trial of its own ending on January 20 bills from then, its periods on the 20th.
@@ -57,7 +121,8 @@ async fn a_trial_of_its_own_ends_on_its_date(#[future] test_env: TestEnv) {
             length: TrialLength::Until(day(1, 20)),
             free: Some(true),
             trial_plan: None,
-            manual: false,
+            at_end: None,
+            without_card: None,
         })
         .create(env.services())
         .await;
@@ -65,6 +130,169 @@ async fn a_trial_of_its_own_ends_on_its_date(#[future] test_env: TestEnv) {
     assert_eq!(
         first_platform_line(&env, sub).await,
         "Recurring 2024-01-20: Platform Fee 2024-01-20..2024-02-20 2900"
+    );
+}
+
+/// A trial of its own ends as the chosen offer's trial does unless it says otherwise: Starter's
+/// trial awaits a decision, a named offer's cancels, a trial converting says so.
+/// Rules: R-153
+#[rstest]
+#[tokio::test]
+async fn a_trial_of_its_own_ends_as_the_chosen_offers_unless_it_says(#[future] test_env: TestEnv) {
+    use meteroid_store::domain::trials::TrialEnd;
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    set_trial(
+        &env,
+        PLAN_STARTER_ID,
+        Some(TrialTerms {
+            end_action: Some(TrialEndAction::Manual),
+            ..TrialTerms::days(14, None)
+        }),
+    )
+    .await
+    .expect("Starter's trial");
+    let cancels = env
+        .services()
+        .create_offer(
+            TENANT_ID,
+            OfferNew {
+                name: "Ends".to_string(),
+                description: None,
+                trial: Some(OfferTrial {
+                    days: 30,
+                    free: true,
+                    trial_plan_id: None,
+                    card_required: true,
+                    end_action: TrialEndAction::Cancel,
+                    without_card: TrialWithoutCard::AwaitPayment,
+                }),
+                grants: vec![],
+                eligibility: TrialEligibility::None,
+            },
+        )
+        .await
+        .expect("an offer")
+        .id;
+    let own = |at_end| TrialRequest::Custom {
+        length: TrialLength::Days(7),
+        free: None,
+        trial_plan: None,
+        at_end,
+        without_card: None,
+    };
+    let starter = || {
+        subscription()
+            .plan_version(PLAN_VERSION_STARTER_ID)
+            .start_date(day(1, 1))
+            .on_start()
+    };
+    let plans = starter().trial(own(None)).create(env.services()).await;
+    let named = starter()
+        .customer(CUST_SPOTIFY_ID)
+        .offer(OfferRequest::Offer(cancels))
+        .trial(own(None))
+        .create(env.services())
+        .await;
+    let converts = starter()
+        .customer(CUST_UBER_ID)
+        .trial(own(Some(TrialEndAction::Convert)))
+        .create(env.services())
+        .await;
+    let ends = |sub| {
+        let env = &env;
+        async move {
+            let (trial, _) = env
+                .services()
+                .subscription_trial(TENANT_ID, sub)
+                .await
+                .expect("read")
+                .expect("a trial");
+            (trial.days(), trial.end_action)
+        }
+    };
+    assert_eq!(ends(plans).await, (7, TrialEnd::Manual));
+    assert_eq!(ends(named).await, (7, TrialEnd::Cancel));
+    assert_eq!(ends(converts).await, (7, TrialEnd::Convert));
+}
+
+/// With no offer asked, a trial of its own takes nothing from Starter's trial (awaiting a
+/// decision, cancelling without a card): it converts and awaits payment unless it says otherwise.
+/// Rules: R-153
+#[rstest]
+#[tokio::test]
+async fn a_trial_of_its_own_with_no_offer_converts_unless_it_says(#[future] test_env: TestEnv) {
+    use meteroid_store::domain::trials::TrialEnd;
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    set_trial(
+        &env,
+        PLAN_STARTER_ID,
+        Some(TrialTerms {
+            end_action: Some(TrialEndAction::Manual),
+            without_card: Some(TrialWithoutCard::Cancel),
+            ..TrialTerms::days(14, None)
+        }),
+    )
+    .await
+    .expect("Starter's trial");
+    let own = |at_end, without_card| TrialRequest::Custom {
+        length: TrialLength::Days(7),
+        free: None,
+        trial_plan: None,
+        at_end,
+        without_card,
+    };
+    let no_offer = || {
+        subscription()
+            .plan_version(PLAN_VERSION_STARTER_ID)
+            .start_date(day(1, 1))
+            .on_start()
+            .offer(OfferRequest::None)
+    };
+    let defaults = no_offer()
+        .trial(own(None, None))
+        .create(env.services())
+        .await;
+    let stated = no_offer()
+        .customer(CUST_SPOTIFY_ID)
+        .trial(own(
+            Some(TrialEndAction::Cancel),
+            Some(TrialWithoutCard::Cancel),
+        ))
+        .create(env.services())
+        .await;
+    let ends = |sub| {
+        let env = &env;
+        async move {
+            let (trial, offer) = env
+                .services()
+                .subscription_trial(TENANT_ID, sub)
+                .await
+                .expect("read")
+                .expect("a trial");
+            (
+                trial.days(),
+                trial.end_action,
+                trial.without_card,
+                trial.offer_id,
+                offer.is_none(),
+            )
+        }
+    };
+    assert_eq!(
+        ends(defaults).await,
+        (
+            7,
+            TrialEnd::Convert,
+            TrialWithoutCard::AwaitPayment,
+            None,
+            true
+        )
+    );
+    assert_eq!(
+        ends(stated).await,
+        (7, TrialEnd::Cancel, TrialWithoutCard::Cancel, None, true)
     );
 }
 
@@ -77,36 +305,17 @@ async fn a_billed_trial_is_refused_everywhere_it_is_asked(#[future] test_env: Te
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
     let free = "a trial is free: a discounted start is a coupon or an introductory phase";
-    let terms = env
-        .store()
-        .set_plan_trial(
-            Actor::System,
-            TENANT_ID,
-            PLAN_STARTER_ID,
-            Some(TrialTerms {
-                free: false,
-                ..TrialTerms::days(14, None)
-            }),
-        )
-        .await;
+    let terms = set_trial(
+        &env,
+        PLAN_STARTER_ID,
+        Some(TrialTerms {
+            free: false,
+            ..TrialTerms::days(14, None)
+        }),
+    )
+    .await;
     assert!(format!("{:?}", terms.expect_err("billed terms")).contains(free));
-    let offer = env
-        .services()
-        .create_trial_offer(
-            TENANT_ID,
-            TrialOfferNew {
-                name: "Billed".to_string(),
-                code: None,
-                duration_days: 14,
-                free: false,
-                trial_plan_id: None,
-                card_required: true,
-                end_action: TrialEndAction::Convert,
-                without_card: TrialWithoutCard::AwaitPayment,
-                eligibility: TrialEligibility::None,
-            },
-        )
-        .await;
+    let offer = trial_offer(&env, "Billed", 14, false, TrialEligibility::None).await;
     assert!(format!("{:?}", offer.expect_err("a billed offer")).contains(free));
     let asked = env
         .services()
@@ -120,7 +329,8 @@ async fn a_billed_trial_is_refused_everywhere_it_is_asked(#[future] test_env: Te
                     length: TrialLength::Days(7),
                     free: Some(false),
                     trial_plan: None,
-                    manual: false,
+                    at_end: None,
+                    without_card: None,
                 })
                 .request(),
             TENANT_ID,
@@ -181,30 +391,11 @@ async fn a_plan_trial_edit_never_reaches_a_running_trial(#[future] test_env: Tes
 async fn editing_a_shared_trial_gives_the_plan_its_own(#[future] test_env: TestEnv) {
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
-    let shared = env
-        .services()
-        .create_trial_offer(
-            TENANT_ID,
-            TrialOfferNew {
-                name: "Two weeks".to_string(),
-                code: Some("two_weeks".to_string()),
-                duration_days: 14,
-                free: true,
-                trial_plan_id: None,
-                card_required: true,
-                end_action: TrialEndAction::Convert,
-                without_card: TrialWithoutCard::AwaitPayment,
-                eligibility: TrialEligibility::None,
-            },
-        )
+    let shared = trial_offer(&env, "Two weeks", 14, true, TrialEligibility::None)
         .await
-        .expect("an offer")
-        .id;
+        .expect("an offer");
     for plan in [PLAN_STARTER_ID, PLAN_PRO_ID] {
-        env.services()
-            .set_plan_trial_offer(Actor::System, TENANT_ID, plan, Some(shared))
-            .await
-            .expect("its trial");
+        name_start_offer(&env, plan, shared).await;
     }
     starter_trial(&env, 21, true).await;
     let trial_of = |plan| {
@@ -234,29 +425,10 @@ async fn editing_a_shared_trial_gives_the_plan_its_own(#[future] test_env: TestE
 async fn a_trial_given_once_per_plan_counts_what_the_customer_had(#[future] test_env: TestEnv) {
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
-    let once = env
-        .services()
-        .create_trial_offer(
-            TENANT_ID,
-            TrialOfferNew {
-                name: "Once".to_string(),
-                code: None,
-                duration_days: 14,
-                free: true,
-                trial_plan_id: None,
-                card_required: true,
-                end_action: TrialEndAction::Convert,
-                without_card: TrialWithoutCard::AwaitPayment,
-                eligibility: TrialEligibility::Plan,
-            },
-        )
+    let once = trial_offer(&env, "Once", 14, true, TrialEligibility::Plan)
         .await
-        .expect("an offer")
-        .id;
-    env.services()
-        .set_plan_trial_offer(Actor::System, TENANT_ID, PLAN_STARTER_ID, Some(once))
-        .await
-        .expect("Starter's trial");
+        .expect("an offer");
+    name_start_offer(&env, PLAN_STARTER_ID, once).await;
     let starter = || {
         subscription()
             .plan_version(PLAN_VERSION_STARTER_ID)
@@ -308,7 +480,7 @@ async fn a_coupon_counts_its_months_from_the_resolved_trial(#[future] test_env: 
             code: "HALF1".to_string(),
             description: "50 % off a month".to_string(),
             tenant_id: TENANT_ID,
-            discount: CouponDiscount::Percentage(rust_decimal::Decimal::from(50)),
+            terms: CouponDiscount::Percentage(rust_decimal::Decimal::from(50)).into(),
             expires_at: None,
             redemption_limit: None,
             recurring_value: Some(1),

@@ -220,10 +220,10 @@ async fn test_rest_v2_prices_and_bounds_are_checked_at_their_pointer() {
     refused_at(
         &f.patch(
             "/api/v2/plans/trial",
-            json!({"trial": {"type": "terms", "days": 100000}}),
+            json!({"offer": {"type": "own", "trial": {"days": 100000}}}),
         )
         .await,
-        "/trial/days",
+        "/offer/trial/days",
     );
     let many_charges: Vec<Value> = (0..101)
         .map(|index| json!({"product": "platform", "name": format!("Fee {index}")}))

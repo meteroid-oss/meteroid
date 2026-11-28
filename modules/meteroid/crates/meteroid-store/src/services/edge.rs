@@ -34,10 +34,9 @@ use crate::utils::periods::calculate_advance_period_range;
 use chrono::Datelike;
 use chrono::NaiveDate;
 use common_domain::ids::{
-    AppliedCouponId, BaseId, CheckoutSessionId, CouponId, CreditNoteId, CustomerConnectionId,
-    CustomerId, CustomerPaymentMethodId, InvoiceId, PlanVersionId, SubscriptionId, TenantId,
+    BaseId, CheckoutSessionId, CreditNoteId, CustomerConnectionId, CustomerId,
+    CustomerPaymentMethodId, InvoiceId, PlanVersionId, SubscriptionId, TenantId,
 };
-use diesel_models::applied_coupons::AppliedCouponRowNew;
 use diesel_models::checkout_sessions::CheckoutSessionRow;
 use diesel_models::customers::CustomerRow;
 use diesel_models::enums::SubscriptionStatusEnum as DbSubscriptionStatusEnum;
@@ -853,58 +852,43 @@ impl ServicesEdge {
             let is_free_trial = trial_is_free == Some(true);
             let is_paid_trial = trial_is_free == Some(false);
 
-            // Handle coupon if provided - lock and validate before any charging
+            // The code redeemed under its coupon's lock before any charge (R-181, R-183).
             if let Some(code) = coupon_code.filter(|code| !code.trim().is_empty()) {
                 let coupon_id = self
                     .services
                     .checkout_coupon_by_code_tx(conn, tenant_id, &code)
                     .await?
                     .id;
-
-                // Lock and validate coupon with FOR UPDATE to prevent race conditions
-                let validated_coupons = self
-                    .services
-                    .lock_and_validate_coupons_for_checkout(
-                        conn,
-                        tenant_id,
-                        subscription.customer_id,
-                        &[coupon_id],
-                        &subscription.currency,
-                        Some(subscription.plan_version_id),
-                        Some(subscription_id),
-                        checkout.map(|(session_id, _)| session_id),
-                    )
-                    .await?;
+                let add_on_ids =
+                    super::checkout_add_on_ids(conn, tenant_id, Some(subscription_id), None).await?;
+                let ctx = crate::services::offers::codes::CodeContext {
+                    tenant_id,
+                    customer: Some(subscription.customer_id),
+                    plan: Some((subscription_row.plan_id, subscription.plan_version_id)),
+                    add_on_ids: &add_on_ids,
+                    currency: Some(subscription.currency.as_str()),
+                    at: common_clock::now(),
+                    use_: crate::services::offers::codes::CodeUse::Checkout {
+                        session: checkout.map(|(session_id, _)| session_id),
+                        subscription: Some(subscription_id),
+                    },
+                };
+                crate::services::offers::codes::redeem_on_created_tx(
+                    &self.services,
+                    conn,
+                    &Actor::Customer {
+                        id: subscription.customer_id,
+                    },
+                    &ctx,
+                    subscription_id,
+                    &[crate::services::offers::codes::CodeAsk::Id(coupon_id)],
+                    ctx.at,
+                )
+                .await?;
                 confirmed_coupons = Some(PaymentCoupons {
                     code: Some(code.clone()),
                     ids: vec![Some(coupon_id)],
                 });
-
-                // Apply the coupon (insert AppliedCoupon and update redemption count)
-                if let Some(coupon) = validated_coupons.into_iter().next() {
-                    use crate::services::subscriptions::utils::apply_coupons_without_validation;
-
-                    let effective_from = crate::services::subscriptions::coupon_months_from_id_tx(
-                        conn,
-                        tenant_id,
-                        subscription_id,
-                    )
-                    .await?;
-                    let applied_coupon = AppliedCouponRowNew {
-                        id: AppliedCouponId::new(),
-                        subscription_id,
-                        coupon_id: coupon.id,
-                        customer_id: subscription.customer_id,
-                        is_active: true,
-                        applied_amount: None,
-                        applied_count: None,
-                        last_applied_at: None,
-                        effective_from,
-                        discounts_from: None,
-                    };
-
-                    apply_coupons_without_validation(conn, &*self.store.hooks.credit, &[&applied_coupon], tenant_id).await?;
-                }
             }
 
             let is_trial_expired = subscription.status == DbSubscriptionStatusEnum::TrialExpired;
@@ -939,7 +923,7 @@ impl ServicesEdge {
                 // Keep existing period dates - payment method is resolved dynamically from the customer
                 mark_subscription_started_tx(
                     conn,
-                    &*self.store.hooks.credit,
+                    &self.services,
                     tenant_id,
                     subscription_id,
                     StartTransition::Activate {
@@ -1100,7 +1084,7 @@ impl ServicesEdge {
 
                 mark_subscription_started_tx(
                     conn,
-                    &*self.store.hooks.credit,
+                    &self.services,
                     tenant_id,
                     subscription_id,
                     StartTransition::Activate {
@@ -1515,6 +1499,35 @@ impl ServicesEdge {
         batch: Vec<CreateSubscription>,
         tenant_id: TenantId,
     ) -> StoreResult<Vec<CreatedSubscription>> {
+        self.insert_subscriptions_tx(actor, conn, batch, tenant_id, false)
+            .await
+    }
+
+    /// The subscription a self-serve checkout creates once its payment is answered, in the
+    /// transaction that checked its coupons under their lock: they are redeemed as paid
+    /// (`CodeUse::Settlement`), the hold of its own session not counted against it.
+    async fn insert_checkout_subscription_tx(
+        &self,
+        actor: Actor,
+        conn: &mut PgConn,
+        params: CreateSubscription,
+        tenant_id: TenantId,
+    ) -> StoreResult<CreatedSubscription> {
+        self.insert_subscriptions_tx(actor, conn, vec![params], tenant_id, true)
+            .await?
+            .pop()
+            .ok_or(Report::new(StoreError::InsertError))
+            .attach("No subscription inserted")
+    }
+
+    async fn insert_subscriptions_tx(
+        &self,
+        actor: Actor,
+        conn: &mut PgConn,
+        batch: Vec<CreateSubscription>,
+        tenant_id: TenantId,
+        paid: bool,
+    ) -> StoreResult<Vec<CreatedSubscription>> {
         let context = self
             .services
             .gather_subscription_context(conn, &batch, tenant_id, &self.store.settings.crypt_key)
@@ -1544,16 +1557,27 @@ impl ServicesEdge {
             results.push(processed);
         }
 
-        let inserted = self
-            .services
-            .persist_subscriptions(
-                conn,
-                &actor,
-                &results,
-                tenant_id,
-                &self.store.settings.public_url,
-            )
-            .await?;
+        let inserted = if paid {
+            self.services
+                .persist_subscriptions_skip_coupon_validation(
+                    conn,
+                    &actor,
+                    &results,
+                    tenant_id,
+                    &self.store.settings.public_url,
+                )
+                .await?
+        } else {
+            self.services
+                .persist_subscriptions(
+                    conn,
+                    &actor,
+                    &results,
+                    tenant_id,
+                    &self.store.settings.public_url,
+                )
+                .await?
+        };
 
         self.services
             .handle_post_insertion(&actor, self.store.eventbus.clone(), &inserted)
@@ -1989,27 +2013,10 @@ impl ServicesEdge {
             .await
     }
 
-    pub async fn apply_coupon_to_subscription(
-        &self,
-        actor: Actor,
-        tenant_id: TenantId,
-        subscription_id: SubscriptionId,
-        coupon_id: CouponId,
-    ) -> StoreResult<crate::domain::AppliedCouponDetailed> {
-        self.services
-            .apply_coupon_to_subscription(actor, tenant_id, subscription_id, coupon_id)
-            .await
-    }
-
-    /// The day a coupon added now to the subscription would start discounting.
+    /// The day a code redeemed now on the subscription would start discounting (R-184).
     pub async fn coupon_start(&self, details: &SubscriptionDetails) -> StoreResult<NaiveDate> {
         let mut conn = self.get_conn().await?;
-        crate::services::subscriptions::coupon_apply::coupon_start(
-            &mut conn,
-            details,
-            common_clock::now(),
-        )
-        .await
+        crate::services::subscriptions::coupon_start(&mut conn, details, common_clock::now()).await
     }
 
     pub async fn schedule_plan_change(
@@ -2537,9 +2544,10 @@ impl ServicesEdge {
         code: &str,
         subscription: &crate::domain::Subscription,
         add_on_ids: &[common_domain::ids::AddOnId],
-    ) -> StoreResult<crate::domain::AppliedCouponDetailed> {
+        session: Option<CheckoutSessionId>,
+    ) -> StoreResult<Vec<crate::domain::AppliedCouponDetailed>> {
         self.services
-            .preview_checkout_coupon(tenant_id, code, subscription, add_on_ids)
+            .preview_checkout_coupon(tenant_id, code, subscription, add_on_ids, session)
             .await
     }
 
@@ -4007,7 +4015,7 @@ impl ServicesEdge {
             let trial_config = preview_details.trial_config.clone();
 
             let created_subscription = self
-                .insert_subscription_tx(actor.clone(), conn, create_subscription, tenant_id)
+                .insert_checkout_subscription_tx(actor.clone(), conn, create_subscription, tenant_id)
                 .await?;
 
             let payment_transaction = if let Some(charge_result) = charge_result {
@@ -4149,7 +4157,7 @@ impl ServicesEdge {
                 // but keep as fallback for completely free plans
                 mark_subscription_started_tx(
                     conn,
-                    &*self.store.hooks.credit,
+                    &self.services,
                     tenant_id,
                     created_subscription.id,
                     StartTransition::Activate {

@@ -235,8 +235,13 @@ export const StepSettings = () => {
   ).data?.offer
   const offerGrants = grantsFromProto(planStartOffer?.grants ?? [])
   const grantNames = useGrantNames(offerGrants)
-  // The trial "The plan's" or "The offer's" gives: the chosen start offer's.
-  const offerTrial = startOfferMode === 'catalog' ? catalogOffer?.trial : planTrial
+  // The trial "The plan's" or "The offer's" gives: the chosen start offer's, none without one.
+  const offerTrial =
+    startOfferMode === 'catalog'
+      ? catalogOffer?.trial
+      : startOfferMode === 'plan'
+        ? planTrial
+        : undefined
 
   // A plan without a start offer has none to give, nor a catalog offer without a trial.
   const startOfferLoaded = startOfferQuery.isSuccess
@@ -250,6 +255,11 @@ export const StepSettings = () => {
       setValue('trialMode', 'none')
     }
   }, [catalogOffer, getValues, setValue])
+  useEffect(() => {
+    if (startOfferMode === 'none' && getValues('trialMode') === 'plan') {
+      setValue('trialMode', 'none')
+    }
+  }, [startOfferMode, getValues, setValue])
 
   // A plan without a trial has none to give; a trial of its own starts from the plan's features.
   const planLoaded = planQuery.isSuccess

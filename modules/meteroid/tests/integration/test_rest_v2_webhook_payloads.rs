@@ -1,6 +1,7 @@
-//! Webhook payloads in API v2's model (ADR-0013 §15): an endpoint holding `2026-12-15` receives
+//! Webhook payloads in API v2's model (ADR-0013 §15): an endpoint holding `2026-12-01` receives
 //! envelopes `{id, type, created_at, api_version, data}` whose `data` is what the resource's v2 GET
-//! answers; one holding no version, or `2026-12-01`, keeps v1's payloads byte for byte; a retry
+//! answers (one holding `2026-12-15`, a dev version, the same at `2026-12-01`); one holding no
+//! version keeps v1's payloads byte for byte; a retry
 //! and a resend send the same bytes; a patch of `api_version` changes the shape from the next
 //! event on; an endpoint created from the dashboard holds the latest version. A notification
 //! about credit carries its wallet, movement and grant (a checkout kept as credit its session)
@@ -42,7 +43,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 
-const V2: &str = "2026-12-15";
+const V2: &str = "2026-12-01";
 
 #[derive(Clone, Debug)]
 struct Received {
@@ -198,7 +199,8 @@ async fn test_rest_v2_webhook_payloads_follow_the_endpoint_version() {
     let (base, log) = receiver(&["/v2"]).await;
     let v2 = endpoint(&f, format!("{base}/v2"), Some(V2)).await;
     let v1 = endpoint(&f, format!("{base}/v1"), None).await;
-    endpoint(&f, format!("{base}/pinned"), Some("2026-12-01")).await;
+    endpoint(&f, format!("{base}/pinned"), Some("2026-12-15")).await;
+    endpoint(&f, format!("{base}/kept"), None).await;
 
     // The catalog (products, an add-on, a coupon, plans), a customer, a subscription and its
     // invoice, a one-off invoice issued and paid and a credit note on it.
@@ -274,12 +276,14 @@ async fn test_rest_v2_webhook_payloads_follow_the_endpoint_version() {
     let to_v2 = on(&log, "/v2");
     let to_v1 = on(&log, "/v1");
     let to_pinned = on(&log, "/pinned");
+    let to_kept = on(&log, "/kept");
     let ids = |received: &[Received]| -> BTreeSet<String> {
         received.iter().map(|r| r.id.clone()).collect()
     };
     assert!(!to_v1.is_empty());
     assert_eq!(ids(&to_v2), ids(&to_v1), "no event is missing at v2");
     assert_eq!(ids(&to_pinned), ids(&to_v1));
+    assert_eq!(ids(&to_kept), ids(&to_v1));
     assert_eq!(to_v2.len(), to_v1.len() + 1);
 
     // A retry sends the very bytes sent first.
@@ -336,9 +340,15 @@ async fn test_rest_v2_webhook_payloads_follow_the_endpoint_version() {
     assert_eq!(created["data"]["id"], customer.body["id"]);
     assert_eq!(created["data"]["alias"], "hooks-co");
 
-    // No version, or one before v2's payloads: v1's payloads, as stored for the event, byte for
-    // byte.
-    for received in to_v1.iter().chain(&to_pinned) {
+    // A dev endpoint holding `2026-12-15` reads as `2026-12-01`: the same envelopes.
+    for received in &to_pinned {
+        let payload = received.json();
+        assert_eq!(payload["api_version"], V2, "{payload:#}");
+        assert_eq!(payload["data"], by_id[&received.id]["data"]);
+    }
+
+    // No version: v1's payloads, as stored for the event, byte for byte.
+    for received in to_v1.iter().chain(&to_kept) {
         let stored = f
             .setup
             .store
@@ -357,12 +367,12 @@ async fn test_rest_v2_webhook_payloads_follow_the_endpoint_version() {
         .unwrap();
     assert_eq!(v1_created["customer_id"], customer.body["id"]);
     assert_eq!(v1_created["name"], "Hooks Co");
-    let pinned_bodies: BTreeMap<String, Vec<u8>> = to_pinned
+    let kept_bodies: BTreeMap<String, Vec<u8>> = to_kept
         .iter()
         .map(|r| (r.id.clone(), r.body.clone()))
         .collect();
     for received in &to_v1 {
-        assert_eq!(pinned_bodies[&received.id], received.body);
+        assert_eq!(kept_bodies[&received.id], received.body);
     }
 
     // A resend sends the bytes the delivery was made with.
@@ -455,15 +465,15 @@ async fn test_rest_v2_webhook_payloads_follow_the_endpoint_version() {
         .await
         .body
     );
-    let pinned_next = since
+    let kept_next = since
         .iter()
-        .filter(|r| r.path == "/pinned")
+        .filter(|r| r.path == "/kept")
         .map(Received::json)
         .find(|payload| payload["type"] == "customer.created")
         .unwrap();
     assert!(
-        pinned_next.get("api_version").is_none(),
-        "a pinned endpoint never changes shape: {pinned_next:#}"
+        kept_next.get("api_version").is_none(),
+        "an endpoint never changes shape but by a patch: {kept_next:#}"
     );
 }
 
@@ -1070,9 +1080,10 @@ async fn test_rest_v2_webhook_retention_payloads_carry_their_subscription() {
                 assert_eq!(data["reason"], "Too expensive");
                 assert!(data.get("comment").is_none(), "{data:#}");
                 assert_eq!(
-                    data["offer"],
+                    data["retention_offer"],
                     json!({"kind": "plan_change", "title": "Move to the monthly plan"})
                 );
+                assert!(data.get("offer").is_none(), "{data:#}");
                 assert_eq!(data["effective_date"], renewal_date.to_string());
                 assert!(data["completed_at"].is_string());
             }
@@ -1145,4 +1156,114 @@ async fn test_rest_v2_webhook_retention_payloads_carry_their_subscription() {
         seen.insert(event_type);
     }
     assert_eq!(seen.len(), 2, "{seen:?}");
+}
+
+/// A coupon giving an offer exists in API v2 only: its `coupon.*` events reach the endpoints on
+/// v2's payloads, never one on v1's.
+/// Rules: R-182
+#[tokio::test]
+async fn v1_endpoints_receive_no_coupon_event_for_a_coupon_giving_an_offer() {
+    use common_domain::actor::Actor;
+    use meteroid_store::domain::coupons::{CouponNew, CouponOptions, CouponTerms};
+    use meteroid_store::domain::offers::OfferNew;
+    use meteroid_store::domain::trials::TrialEligibility;
+    use meteroid_store::repositories::coupons::CouponInterface;
+
+    let f = fixture().await;
+    let (base, log) = receiver(&[]).await;
+    endpoint(&f, format!("{base}/v2"), Some(V2)).await;
+    endpoint(&f, format!("{base}/v1"), None).await;
+
+    let offer = f
+        .setup
+        .services
+        .create_offer(
+            TENANT_ID,
+            OfferNew {
+                name: "Launch".to_owned(),
+                description: None,
+                trial: Some(meteroid_store::domain::offers::OfferTrial {
+                    days: 14,
+                    free: true,
+                    trial_plan_id: None,
+                    card_required: false,
+                    end_action: meteroid_store::domain::trials::TrialEndAction::Convert,
+                    without_card: meteroid_store::domain::trials::TrialWithoutCard::AwaitPayment,
+                }),
+                grants: vec![],
+                eligibility: TrialEligibility::None,
+            },
+        )
+        .await
+        .expect("a catalog offer");
+    let coupon = f
+        .setup
+        .store
+        .create_coupon_with_terms(
+            Actor::System,
+            CouponNew {
+                code: "LAUNCH".to_owned(),
+                description: String::new(),
+                tenant_id: TENANT_ID,
+                terms: CouponTerms::Offer(offer.id),
+                expires_at: None,
+                redemption_limit: None,
+                recurring_value: None,
+                reusable: false,
+                plan_ids: vec![],
+            },
+            CouponOptions::default(),
+        )
+        .await
+        .expect("a code giving the offer");
+    let discount = f
+        .post(
+            "/api/v2/coupons",
+            json!({"code": "WINTER", "discount": {"type": "percentage", "percentage": "20"}}),
+        )
+        .await;
+    assert_eq!(discount.status, StatusCode::CREATED, "{:#}", discount.body);
+    fan_out(&f).await;
+    deliver(&f).await;
+
+    let coupon_events = |path: &str| -> Vec<Value> {
+        on(&log, path)
+            .iter()
+            .map(Received::json)
+            .filter(|payload| {
+                payload["type"]
+                    .as_str()
+                    .is_some_and(|kind| kind.starts_with("coupon."))
+            })
+            .collect()
+    };
+    let v2 = coupon_events("/v2");
+    let launched = v2
+        .iter()
+        .find(|payload| payload["data"]["id"] == coupon.id.to_string())
+        .unwrap_or_else(|| panic!("coupon.created reached v2: {v2:#?}"));
+    assert_eq!(launched["type"], "coupon.created");
+    assert_eq!(launched["data"]["offer"]["id"], offer.id.to_string());
+    assert!(launched["data"]["discount"].is_null(), "{launched:#}");
+    let message = f
+        .setup
+        .store
+        .get_webhook_message(
+            EventId::from_str(launched["id"].as_str().unwrap()).unwrap(),
+            None,
+        )
+        .await
+        .expect("its message");
+    assert_eq!(message.payload["data"]["id"], coupon.id.to_string());
+
+    let v1 = coupon_events("/v1");
+    assert!(
+        v1.iter().any(|payload| payload["code"] == "WINTER"),
+        "a coupon with its own discount reaches v1: {v1:#?}"
+    );
+    assert!(
+        v1.iter()
+            .all(|payload| payload["coupon_id"] != coupon.id.to_string()),
+        "{v1:#?}"
+    );
 }

@@ -4,7 +4,9 @@
 //! can reach a browser through a shared struct.
 use crate::v2::charges::Cadence;
 use crate::v2::customers::model::CustomerKind;
-use crate::v2::subscriptions::model::{CurrentPeriod, Dates, SubscriptionStatus, TrialState};
+use crate::v2::subscriptions::model::{
+    CurrentPeriod, Dates, SubscriptionStatus, SubscriptionTrial,
+};
 use common_domain::ids::{CustomerId, SubscriptionId, string_serde};
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -58,7 +60,7 @@ pub struct ClientSubscription {
     pub dates: Dates,
     pub current_period: CurrentPeriod,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub trial: Option<TrialState>,
+    pub trial: Option<SubscriptionTrial>,
 }
 
 crate::v2_list!(ClientSubscriptionList, ClientSubscription);

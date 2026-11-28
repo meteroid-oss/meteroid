@@ -1055,7 +1055,7 @@ diesel::table! {
         code -> Nullable<Text>,
         description -> Text,
         tenant_id -> Uuid,
-        discount -> Jsonb,
+        discount -> Nullable<Jsonb>,
         expires_at -> Nullable<Timestamp>,
         redemption_limit -> Nullable<Int4>,
         recurring_value -> Nullable<Int4>,
@@ -3721,6 +3721,7 @@ diesel::table! {
         id -> Uuid,
         quote_id -> Uuid,
         coupon_id -> Uuid,
+        offer_snapshot -> Nullable<Jsonb>,
     }
 }
 
@@ -3766,6 +3767,8 @@ diesel::table! {
         offer_id -> Nullable<Uuid>,
         offer_snapshot -> Nullable<Jsonb>,
         created_at -> Timestamptz,
+        asked -> Text,
+        frozen_at -> Nullable<Timestamptz>,
     }
 }
 

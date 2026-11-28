@@ -3,7 +3,7 @@ use crate::domain::eligibility::Eligibility;
 use crate::errors::{StoreError, StoreErrorReport};
 use crate::json_value_serde;
 use chrono::{Months, NaiveDate, NaiveDateTime};
-use common_domain::ids::{AddOnId, BaseId, CouponId, PlanId, TenantId};
+use common_domain::ids::{AddOnId, BaseId, CouponId, OfferId, PlanId, TenantId};
 use diesel_models::coupons::{
     CouponFilter as CouponFilterDb, CouponRow, CouponRowNew, CouponRowPatch, CouponStatusRowPatch,
 };
@@ -19,7 +19,8 @@ pub struct Coupon {
     pub code: String,
     pub description: String,
     pub tenant_id: TenantId,
-    pub discount: CouponDiscount,
+    /// `None`: the code gives its catalog offer (`offer_id`), never applied itself (R-182).
+    pub discount: Option<CouponDiscount>,
     pub expires_at: Option<NaiveDateTime>,
     pub redemption_limit: Option<i32>, // max number of subscriptions it can be applied to
     /// Invoices it discounts on a subscription: what coupons made before `duration_months` count.
@@ -43,8 +44,20 @@ pub struct Coupon {
     pub valid_from: Option<NaiveDateTime>,
     /// A fixed discount in currencies other than its own, by ISO 4217 code.
     pub fixed_amounts: BTreeMap<String, Decimal>,
-    /// The offer the code gives (ADR 0019); `None` until wrapped.
-    pub offer_id: Option<common_domain::ids::OfferId>,
+    /// The offer the code gives (ADR 0019): its own wrapper, or the catalog offer of a code
+    /// without a discount; `None` for a grant's definition, or one not wrapped yet.
+    pub offer_id: Option<OfferId>,
+}
+
+/// What a coupon row is (ADR 0019 §4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CouponShape {
+    /// A code with its own discount or credit: its redemption is an applied coupon of itself.
+    Discount,
+    /// An offer grant's own row: no code anyone redeems.
+    GrantDefinition,
+    /// A code giving a catalog offer, whose grants write their own rows.
+    Offer,
 }
 
 /// Validation error for coupon usage
@@ -139,6 +152,22 @@ impl Coupon {
         is_grant_code(self.id, &self.code)
     }
 
+    pub fn shape(&self) -> CouponShape {
+        if self.discount.is_none() {
+            CouponShape::Offer
+        } else if self.is_grant_definition() {
+            CouponShape::GrantDefinition
+        } else {
+            CouponShape::Discount
+        }
+    }
+
+    pub fn is_credit(&self) -> bool {
+        self.discount
+            .as_ref()
+            .is_some_and(CouponDiscount::is_credit)
+    }
+
     /// How an invoice or a checkout names it: a grant's by its offer, a code by itself.
     pub fn display_label(&self) -> &str {
         if self.is_grant_definition() && !self.description.is_empty() {
@@ -174,7 +203,7 @@ impl Coupon {
     }
 
     pub fn currency(&self) -> Option<&str> {
-        self.discount.currency()
+        self.discount.as_ref().and_then(CouponDiscount::currency)
     }
 
     pub fn is_valid_yet(&self, now: NaiveDateTime) -> bool {
@@ -184,25 +213,27 @@ impl Coupon {
     /// The amount a fixed discount takes off in `currency`, if it has one there.
     pub fn fixed_amount_in(&self, currency: &str) -> Option<Decimal> {
         match &self.discount {
-            CouponDiscount::Fixed {
+            Some(CouponDiscount::Fixed {
                 currency: own,
                 amount,
-            } if own == currency => Some(*amount),
-            CouponDiscount::Fixed { .. } => self.fixed_amounts.get(currency).copied(),
+            }) if own == currency => Some(*amount),
+            Some(CouponDiscount::Fixed { .. }) => self.fixed_amounts.get(currency).copied(),
             _ => None,
         }
     }
 
     /// The discount as a subscription in `currency` gets it: a fixed one in its amount there.
     /// One with no amount there is left as it is, in a currency no invoice of it bills in.
-    pub fn discount_in(&self, currency: &str) -> CouponDiscount {
-        match (&self.discount, self.fixed_amount_in(currency)) {
+    /// `None` for a code giving an offer.
+    pub fn discount_in(&self, currency: &str) -> Option<CouponDiscount> {
+        let discount = self.discount.as_ref()?;
+        Some(match (discount, self.fixed_amount_in(currency)) {
             (CouponDiscount::Fixed { .. }, Some(amount)) => CouponDiscount::Fixed {
                 currency: currency.to_owned(),
                 amount,
             },
             (discount, _) => discount.clone(),
-        }
+        })
     }
 
     /// Whether a subscription to `plan_id` with `add_on_ids` may redeem it.
@@ -229,9 +260,9 @@ impl Coupon {
         add_on_ids: Option<Vec<AddOnId>>,
     ) -> Self {
         if let Some((currency, amount)) = fixed
-            && !self.discount.is_credit()
+            && self.discount.as_ref().is_some_and(|d| !d.is_credit())
         {
-            self.discount = CouponDiscount::Fixed { currency, amount };
+            self.discount = Some(CouponDiscount::Fixed { currency, amount });
             self.fixed_amounts = BTreeMap::new();
         }
         self.plan_ids = Vec::new();
@@ -286,7 +317,7 @@ impl Coupon {
             return Err(CouponValidationError::RedemptionLimitReached);
         }
 
-        if matches!(self.discount, CouponDiscount::Fixed { .. }) {
+        if matches!(self.discount, Some(CouponDiscount::Fixed { .. })) {
             if self.fixed_amount_in(subscription_currency).is_none() {
                 return Err(CouponValidationError::NoAmountIn(
                     subscription_currency.to_string(),
@@ -418,7 +449,10 @@ impl TryInto<Coupon> for CouponRow {
     type Error = Report<StoreError>;
 
     fn try_into(self) -> Result<Coupon, Self::Error> {
-        let discount: CouponDiscount = self.discount.try_into()?;
+        let discount: Option<CouponDiscount> = self
+            .discount
+            .map(std::convert::TryInto::try_into)
+            .transpose()?;
 
         Ok(Coupon {
             id: self.id,
@@ -447,12 +481,39 @@ impl TryInto<Coupon> for CouponRow {
     }
 }
 
+/// What a coupon gives, fixed when it is created (R-182).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CouponTerms {
+    Discount(CouponDiscount),
+    /// A catalog offer (Enterprise): no discount of its own.
+    Offer(OfferId),
+}
+
+impl From<CouponDiscount> for CouponTerms {
+    fn from(discount: CouponDiscount) -> Self {
+        CouponTerms::Discount(discount)
+    }
+}
+
+impl CouponTerms {
+    pub fn discount(&self) -> Option<&CouponDiscount> {
+        match self {
+            CouponTerms::Discount(discount) => Some(discount),
+            CouponTerms::Offer(_) => None,
+        }
+    }
+
+    pub fn is_credit(&self) -> bool {
+        self.discount().is_some_and(CouponDiscount::is_credit)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct CouponNew {
     pub code: String,
     pub description: String,
     pub tenant_id: TenantId,
-    pub discount: CouponDiscount,
+    pub terms: CouponTerms,
     pub expires_at: Option<NaiveDateTime>,
     pub redemption_limit: Option<i32>,
     pub recurring_value: Option<i32>,
@@ -464,14 +525,20 @@ impl TryInto<CouponRowNew> for CouponNew {
     type Error = StoreErrorReport;
 
     fn try_into(self) -> Result<CouponRowNew, Self::Error> {
-        let json_discount: serde_json::Value = (&self.discount).try_into()?;
+        let (discount, offer_id) = match &self.terms {
+            CouponTerms::Discount(discount) => {
+                let value: serde_json::Value = discount.try_into()?;
+                (Some(value), None)
+            }
+            CouponTerms::Offer(offer_id) => (None, Some(*offer_id)),
+        };
 
         Ok(CouponRowNew {
             id: CouponId::new(),
             code: self.code,
             description: self.description,
             tenant_id: self.tenant_id,
-            discount: json_discount,
+            discount,
             expires_at: self.expires_at,
             redemption_limit: self.redemption_limit,
             recurring_value: self.recurring_value,
@@ -480,6 +547,7 @@ impl TryInto<CouponRowNew> for CouponNew {
             valid_from: None,
             fixed_amounts: None,
             duration_months: None,
+            offer_id,
         })
     }
 }
@@ -487,7 +555,7 @@ impl TryInto<CouponRowNew> for CouponNew {
 /// What a coupon is, beyond `CouponNew`: who may redeem it, from when, with what add-ons, a
 /// fixed discount's amounts in other currencies, and the months it lasts (instead of invoices).
 #[derive(Debug, Clone, Default)]
-pub struct CouponTerms {
+pub struct CouponOptions {
     pub add_on_ids: Vec<AddOnId>,
     pub eligibility: Option<Eligibility>,
     pub valid_from: Option<NaiveDateTime>,
@@ -595,6 +663,8 @@ pub struct CouponPatch {
     pub fixed_amounts: Option<BTreeMap<String, Decimal>>,
     /// `Some(None)`: forever; `Some(Some(n))`: n months. Past redemptions keep theirs.
     pub duration_months: Option<Option<i32>>,
+    /// For a code giving an offer: the catalog offer it gives from its next redemption (R-182).
+    pub offer_id: Option<OfferId>,
 }
 
 #[derive(Clone, Debug, o2o)]
@@ -632,6 +702,7 @@ impl TryInto<CouponRowPatch> for CouponPatch {
                 .map(fixed_amounts_to_row)
                 .transpose()?,
             duration_months: self.duration_months,
+            offer_id: self.offer_id,
         })
     }
 }
@@ -683,7 +754,7 @@ mod tests {
             code: "SUPPORT50".to_owned(),
             description: String::new(),
             tenant_id: TenantId::new(),
-            discount,
+            discount: Some(discount),
             expires_at: None,
             redemption_limit: None,
             recurring_value: None,
@@ -789,10 +860,10 @@ mod tests {
         let redeemed = edited.as_redeemed(Some(("EUR".to_owned(), Decimal::from(9))), None);
         assert_eq!(
             redeemed.discount_in("EUR"),
-            CouponDiscount::Fixed {
+            Some(CouponDiscount::Fixed {
                 currency: "EUR".to_owned(),
                 amount: Decimal::from(9),
-            }
+            })
         );
 
         let percentage = coupon(CouponDiscount::Percentage(Decimal::from(20)));
@@ -800,11 +871,53 @@ mod tests {
         let redeemed = percentage.as_redeemed(None, Some(vec![support]));
         assert_eq!(
             redeemed.discount,
-            CouponDiscount::Percentage(Decimal::from(20))
+            Some(CouponDiscount::Percentage(Decimal::from(20)))
         );
         assert_eq!(
             redeemed.discounted_add_ons(Some(PlanId::new())),
             Some([support].as_slice())
         );
+    }
+
+    /// A row without a discount is a code giving its offer: no discount in any currency.
+    #[test]
+    fn a_coupon_row_without_discount_decodes_as_an_offer_coupon() {
+        let now = common_clock::now().naive_utc();
+        let offer_id = OfferId::new();
+        let row = CouponRow {
+            id: CouponId::new(),
+            code: Some("WINTER".to_owned()),
+            description: String::new(),
+            tenant_id: TenantId::new(),
+            discount: None,
+            expires_at: None,
+            redemption_limit: Some(100),
+            recurring_value: None,
+            reusable: false,
+            created_at: now,
+            updated_at: now,
+            store_committed_at: now,
+            redemption_count: 0,
+            last_redemption_at: None,
+            disabled: false,
+            archived_at: None,
+            eligibility: None,
+            valid_from: None,
+            fixed_amounts: None,
+            duration_months: None,
+            offer_id: Some(offer_id),
+        };
+        let coupon: Coupon = row.try_into().expect("an offer coupon decodes");
+        assert_eq!(coupon.shape(), CouponShape::Offer);
+        assert_eq!(coupon.offer_id, Some(offer_id));
+        assert_eq!(coupon.discount_in("EUR"), None);
+        assert_eq!(coupon.currency(), None);
+        assert!(!coupon.is_credit());
+
+        let mut discount = coupon.clone();
+        discount.discount = Some(CouponDiscount::Percentage(Decimal::from(20)));
+        assert_eq!(discount.shape(), CouponShape::Discount);
+        discount.code = grant_code(discount.id);
+        assert_eq!(discount.shape(), CouponShape::GrantDefinition);
     }
 }

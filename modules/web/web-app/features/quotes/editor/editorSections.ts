@@ -73,6 +73,8 @@ const FIELDS: Record<keyof QuoteFormValues, { section: QuoteSectionId; label: st
   trial_duration: { section: 'quote-terms', label: 'Trial' },
   trial_plan_id: { section: 'quote-terms', label: 'Trial' },
   trial_end_action: { section: 'quote-terms', label: 'Trial' },
+  offer: { section: 'quote-terms', label: 'Offer' },
+  offer_id: { section: 'quote-terms', label: 'Offer' },
   billing_day_anchor: { section: 'quote-terms', label: 'Billing day' },
   activation_condition: { section: 'quote-terms', label: 'Activation' },
   create_subscription_on_acceptance: { section: 'quote-terms', label: 'Subscription creation' },
@@ -92,6 +94,7 @@ const OWN_MESSAGES = new Set<string>([
   'customer_id',
   'plan_version_id',
   'recipients',
+  'offer_id',
 ])
 
 /** What the form's own validation refuses, by section, in the words shown on submit. */

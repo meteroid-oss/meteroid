@@ -54,13 +54,8 @@ modules/meteroid/crates/meteroid-store/src/services/offers/follow.rs::follow_tri
 
 # Coupons: an applied_coupon row carries its effective_from from the insert, written by each
 # coupon path in its own transaction.
-modules/meteroid/crates/meteroid-store/src/services/subscriptions/utils.rs::process_create_subscription_coupons | writer | coupons of a new subscription, from its start date
-modules/meteroid/crates/meteroid-store/src/services/subscriptions/utils.rs::record_coupon_redemptions | writer | inserts the applied coupons every coupon path builds
-modules/meteroid/crates/meteroid-store/src/services/credit/coupon_grant.rs::redeem_coupon_credit_code_tx | writer | a promotional credit code redeemed on a subscription, from the redemption's date
+modules/meteroid/crates/meteroid-store/src/services/offers/codes.rs::redeem_tx | writer | the applied coupons every code redemption writes (creation, checkout, settlement, quote, mid-life, portal, retention), from its anchoring (R-181, R-184)
 modules/meteroid/crates/meteroid-store/src/services/credit/coupon_grant.rs::mint_started_subscription_coupon_credit_tx | writer | copies the applied coupons to fund their credit; inserts none
-modules/meteroid/crates/meteroid-store/src/services/edge.rs::ServicesEdge::complete_subscription_checkout_charging_tx | writer | a coupon code entered at checkout, from the checkout's date
-modules/meteroid/crates/meteroid-store/src/services/orchestration/payment_transaction_settled.rs::apply_priced_coupons_tx | writer | coupons a checkout priced but had not applied, applied when its payment settles
-modules/meteroid/crates/meteroid-store/src/services/subscriptions/coupon_apply.rs::Services::apply_coupon_to_subscription | writer | a coupon added to a running subscription, from its next period
 
 # Test fixtures.
 modules/meteroid/crates/meteroid-testkit/src/helpers/credit.rs::pack_subscription | writer | a pack subscription a test inserts by hand records the facts an insert records, so billing reads it

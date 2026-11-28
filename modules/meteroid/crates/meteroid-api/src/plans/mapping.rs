@@ -533,7 +533,6 @@ pub mod plans {
         meteroid_grpc::meteroid::api::plans::v1::PlanTrial {
             trial_offer_id: trial.offer.id.as_proto(),
             name: trial.offer.name.clone(),
-            code: trial.offer.code.clone(),
             terms: Some(trial_terms_to_proto(trial.offer.terms())),
             plans_sharing: u32::try_from(trial.plans.len()).unwrap_or(u32::MAX),
             eligibility: trial_eligibility_to_proto(trial.offer.eligibility) as i32,

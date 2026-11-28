@@ -502,6 +502,7 @@ pub mod quotes {
                 .collect(),
             add_ons: add_ons.iter().map(quote_add_on_to_proto).collect(),
             coupons: coupons.iter().map(quote_coupon_to_proto).collect(),
+            offer: detailed_quote.offer.as_ref().map(offer_view_to_proto),
             coupon_terms: detailed_quote
                 .coupon_terms()
                 .iter()
@@ -631,6 +632,89 @@ pub mod quotes {
             id: coupon.id.as_proto(),
             quote_id: coupon.quote_id.as_proto(),
             coupon_id: coupon.coupon_id.as_proto(),
+            offer: coupon.offer.as_ref().map(coupon_offer_to_proto),
+        }
+    }
+
+    /// The offer a quote asks; unset: none (R-187).
+    pub fn offer_ask_from_proto(
+        offer: Option<v1::QuoteOffer>,
+    ) -> Result<Option<domain::quotes::QuoteOfferAsk>, tonic::Status> {
+        use domain::quotes::QuoteOfferAsk;
+        use v1::quote_offer::Asked;
+        Ok(match offer.and_then(|offer| offer.asked) {
+            None => None,
+            Some(Asked::Plan(_)) => Some(QuoteOfferAsk::Plan),
+            Some(Asked::OfferId(id)) => Some(QuoteOfferAsk::Offer(
+                common_domain::ids::OfferId::from_proto(&id)?,
+            )),
+        })
+    }
+
+    fn offer_ask_to_proto(ask: domain::quotes::QuoteOfferAsk) -> v1::QuoteOffer {
+        use domain::quotes::QuoteOfferAsk;
+        use v1::quote_offer::Asked;
+        v1::QuoteOffer {
+            asked: Some(match ask {
+                QuoteOfferAsk::Plan => Asked::Plan(true),
+                QuoteOfferAsk::Offer(id) => Asked::OfferId(id.as_proto()),
+            }),
+        }
+    }
+
+    fn offer_view_to_proto(view: &domain::quotes::QuoteOfferView) -> v1::QuoteOfferView {
+        v1::QuoteOfferView {
+            asked: Some(offer_ask_to_proto(view.ask)),
+            offer_id: view.offer_id.map(|id| id.as_proto()),
+            offer_name: view.offer_name.clone(),
+            grants: view
+                .grants
+                .iter()
+                .map(crate::offers::mapping::grant_to_proto)
+                .collect(),
+            frozen_at: view.frozen_at.map(|at| at.as_proto()),
+            document: view.document.as_ref().map(coupon_offer_to_proto),
+        }
+    }
+
+    pub fn coupon_offer_to_proto(
+        offer: &domain::quote_document::QuoteDocumentOffer,
+    ) -> v1::QuoteCouponOffer {
+        v1::QuoteCouponOffer {
+            offer_id: offer.offer_id.as_proto(),
+            offer_name: offer.name.clone(),
+            grants: offer.grants.iter().map(document_grant_to_proto).collect(),
+        }
+    }
+
+    fn document_grant_to_proto(
+        grant: &domain::quote_document::QuoteDocumentGrant,
+    ) -> v1::QuoteOfferGrant {
+        use domain::quote_document::{QuoteGrantDuration, QuoteGrantFrom, QuoteGrantKind};
+        use meteroid_grpc::meteroid::api::offers::v1 as offers;
+        use meteroid_grpc::meteroid::api::offers::v1::grant_window::{Anchor, Duration};
+        v1::QuoteOfferGrant {
+            grant_id: grant.grant_id.as_proto(),
+            kind: match grant.kind {
+                QuoteGrantKind::Discount => offers::grant::Kind::Discount,
+                QuoteGrantKind::Credit => offers::grant::Kind::Credit,
+                QuoteGrantKind::Entitlement => offers::grant::Kind::Entitlement,
+                QuoteGrantKind::AddOn => offers::grant::Kind::AddOn,
+            } as i32,
+            window: Some(offers::GrantWindow {
+                anchor: match grant.window.from {
+                    QuoteGrantFrom::Start => Anchor::Start,
+                    QuoteGrantFrom::BillingStart => Anchor::BillingStart,
+                } as i32,
+                duration: Some(match grant.window.duration {
+                    QuoteGrantDuration::Forever => Duration::Forever(true),
+                    QuoteGrantDuration::Days { days } => Duration::Days(days),
+                    QuoteGrantDuration::Months { months } => Duration::Months(months),
+                    QuoteGrantDuration::UntilBillingStarts => Duration::UntilBillingStarts(true),
+                    QuoteGrantDuration::Invoices { invoices } => Duration::Invoices(invoices),
+                }),
+            }),
+            label: grant.label.clone(),
         }
     }
 
@@ -708,11 +792,13 @@ pub mod quotes {
         v1::QuoteCouponTerms {
             code: terms.code.clone(),
             description: terms.description.clone(),
-            discount: Some(crate::coupons::mapping::coupons::discount::to_server(
-                &terms.discount,
-            )),
+            discount: terms
+                .discount
+                .as_ref()
+                .map(crate::coupons::mapping::coupons::discount::to_server),
             recurring_value: terms.recurring_value.map(|v| v.max(0) as u32),
             duration_months: terms.duration_months.map(|v| v.max(0) as u32),
+            offer: terms.offer.as_ref().map(coupon_offer_to_proto),
         }
     }
 

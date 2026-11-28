@@ -2,10 +2,10 @@
 //! the canonical composition a plan's charge reads as), quantities, add-ons, coupons, schedule
 //! and minimum. And the documents a change previews.
 use super::model::{
-    AddOnRef, AmendmentSummary, AppliedCoupon, Cancellation, ChargeOrigin, CouponRef,
-    CurrentPeriod, CustomerRef, Dates, Document, DocumentType, Invoicing, Money, PendingQuantity,
-    PlanRef, QuantityState, ResourceRef, ScheduledChange, ScheduledChangeType, SubscribedAddOn,
-    Subscription, SubscriptionCharge, SubscriptionStatus, TrialOfferSummary, TrialState,
+    AddOnRef, AmendmentSummary, AppliedCoupon, AppliedCouponStatus, Cancellation, ChargeOrigin,
+    CouponRef, CurrentPeriod, CustomerRef, Dates, Document, DocumentType, Invoicing, Money,
+    PendingQuantity, PlanRef, QuantityState, ResourceRef, ScheduledChange, ScheduledChangeType,
+    SubscribedAddOn, Subscription, SubscriptionCharge, SubscriptionStatus, SubscriptionTrial,
 };
 use crate::AppState;
 use crate::v2::Reader;
@@ -381,13 +381,14 @@ pub async fn quantity_state(
 
 // ── The subscription ────────────────────────────────────────────────
 
-/// What the subscription's own row reads as; `plan` names it.
+/// What the subscription's own row reads as; `plan` names it, `trial` its trial as lists read it.
 pub fn base(
     sub: &DomainSubscription,
     external_id: Option<String>,
     updated_at: DateTime<Utc>,
     plan: PlanRef,
     resource: Option<ResourceRef>,
+    trial: Option<SubscriptionTrial>,
 ) -> Subscription {
     Subscription {
         id: sub.id,
@@ -414,24 +415,7 @@ pub fn base(
             start: sub.current_period_start,
             end: sub.current_period_end,
         },
-        trial: sub
-            .trial_duration
-            .filter(|days| *days > 0)
-            .map(|days| TrialState {
-                days,
-                starts_on: None,
-                ends_on: None,
-                billing_starts_on: None,
-                features_of: None,
-                offer: None,
-                status: None,
-                outcome: None,
-                ended_on: None,
-                at_end: None,
-                without_card: None,
-                has_payment_method: None,
-                first_charge_estimate: None,
-            }),
+        trial,
         quantities: None,
         levels: None,
         charges: None,
@@ -554,6 +538,10 @@ pub async fn summaries(
     }
     let ids: Vec<SubscriptionId> = listed.iter().map(|l| l.subscription.id).collect();
     let mut grants = crate::v2::offers::subscriptions_grants(state, tenant_id, &ids).await?;
+    let mut trials = state
+        .services()
+        .subscription_trials(tenant_id, &ids)
+        .await?;
     Ok(listed
         .into_iter()
         .map(|item| {
@@ -578,6 +566,7 @@ pub async fn summaries(
                 item.updated_at,
                 plan,
                 resource,
+                trials.remove(&sub.id).map(listed_trial),
             );
             out.grants = grants.remove(&sub.id).unwrap_or_default();
             out
@@ -707,9 +696,16 @@ async fn read_whole(
     };
     let resources = resource_refs(state, tenant_id, sub.resource_id).await?;
     let resource = resource_of(sub, &resources);
-    let mut out = base(sub, listed.external_id, listed.updated_at, plan, resource);
+    let trial = subscription_trial(state, tenant_id, details).await?;
+    let mut out = base(
+        sub,
+        listed.external_id,
+        listed.updated_at,
+        plan,
+        resource,
+        trial,
+    );
     out.entitlement_overrides = Some(entitlement_overrides(state, tenant_id, sub.id).await?);
-    out.trial = trial_state(state, tenant_id, details).await?;
 
     let mut add_on_ids: Vec<AddOnId> = details.add_ons.iter().map(|a| a.add_on_id).collect();
     add_on_ids.sort_by_key(|id| id.as_uuid());
@@ -749,21 +745,7 @@ async fn read_whole(
     }
     out.quantities = Some(quantities);
 
-    out.coupons = Some(
-        details
-            .applied_coupons
-            .iter()
-            .filter(|applied| !applied.coupon.is_grant_definition())
-            .map(|applied| AppliedCoupon {
-                coupon: CouponRef {
-                    id: applied.coupon.id,
-                    code: applied.coupon.code.clone(),
-                },
-                active: applied.applied_coupon.is_active,
-                applied_count: applied.applied_coupon.applied_count,
-            })
-            .collect(),
-    );
+    out.coupons = Some(redeemed_coupons(state, tenant_id, details).await?);
     out.grants = crate::v2::offers::subscriptions_grants(state, tenant_id, &[sub.id])
         .await?
         .remove(&sub.id)
@@ -774,27 +756,42 @@ async fn read_whole(
     Ok(out)
 }
 
+/// A trial as lists read it: where it stands and its dates.
+pub fn listed_trial(trial: meteroid_store::domain::trials::SubscriptionTrial) -> SubscriptionTrial {
+    let recorded = crate::v2::trials::RecordedTrial { trial, offer: None };
+    SubscriptionTrial {
+        status: recorded.status(),
+        days: recorded.trial.days(),
+        start_date: recorded.trial.from,
+        end_date: recorded.trial.until,
+        billing_start_date: recorded.billing_starts_on(),
+        ended_at: None,
+        at_end: None,
+        missing_payment_method: None,
+        entitlements_from: None,
+        offer: None,
+        has_payment_method: None,
+        first_charge_estimate: None,
+    }
+}
+
 /// The subscription's trial read whole: its fact, what its end does and, while it runs and
 /// converts, what it is estimated to charge first.
-pub async fn trial_state(
+pub async fn subscription_trial(
     state: &impl Reader,
     tenant_id: TenantId,
     details: &SubscriptionDetails,
-) -> Result<Option<TrialState>, Problem> {
+) -> Result<Option<SubscriptionTrial>, Problem> {
     use crate::v2::trials;
     let Some(recorded) = trials::recorded_trial(state, tenant_id, details).await? else {
         return Ok(None);
     };
     let trial = &recorded.trial;
-    let features_of = match trial.trial_plan_id {
+    let entitlements_from = match trial.trial_plan_id {
         Some(plan_id) => Some(trials::plan_ref(state, tenant_id, plan_id).await?),
         None => None,
     };
-    let offer = recorded.offer.as_ref().map(|offer| TrialOfferSummary {
-        id: offer.id,
-        code: offer.code.clone(),
-        name: offer.name.clone(),
-    });
+    let offer = recorded.offer_ref();
     let status = recorded.status();
     let end_action = recorded.end_action(details);
     let first_charge_estimate = if status == trials::TrialStatus::Active
@@ -804,23 +801,149 @@ pub async fn trial_state(
     } else {
         None
     };
-    Ok(Some(TrialState {
+    Ok(Some(SubscriptionTrial {
+        status,
         days: trial.days(),
-        starts_on: Some(trial.from),
-        ends_on: Some(trial.until),
-        billing_starts_on: Some(recorded.billing_starts_on()),
-        features_of,
-        offer,
-        status: Some(status),
-        outcome: recorded.outcome(),
-        ended_on: trial.ended_at.map(|at| at.date()),
+        start_date: trial.from,
+        end_date: trial.until,
+        billing_start_date: recorded.billing_starts_on(),
+        ended_at: trial.ended_at.map(Into::into),
         at_end: Some(trials::at_end_out(state, tenant_id, &end_action).await?),
-        without_card: Some(
-            trials::without_card_out(state, tenant_id, &recorded.without_card()).await?,
+        missing_payment_method: Some(
+            trials::missing_payment_method_out(state, tenant_id, &recorded.without_card()).await?,
         ),
+        entitlements_from,
+        offer,
         has_payment_method: Some(trials::has_payment_method(state, tenant_id, details).await?),
         first_charge_estimate,
     }))
+}
+
+/// How long a code's own discount lasts as redeemed; none for credit.
+fn redeemed_duration(
+    coupon: &meteroid_store::domain::coupons::Coupon,
+) -> Option<crate::v2::vocab::TermDuration> {
+    use crate::v2::vocab::{ForeverDuration, InvoicesDuration, MonthsDuration, TermDuration};
+    use meteroid_store::domain::coupons::CouponDuration;
+    if coupon.is_credit() {
+        return None;
+    }
+    Some(match coupon.duration() {
+        CouponDuration::Forever => TermDuration::Forever(ForeverDuration {}),
+        CouponDuration::Months(months) => TermDuration::Months(MonthsDuration { months }),
+        CouponDuration::Invoices(invoices) => TermDuration::Invoices(InvoicesDuration { invoices }),
+    })
+}
+
+/// The codes redeemed on the subscription, oldest first (R-176): an applied coupon of its own
+/// (never a grant's own row), and an application naming a code that gives a catalog offer.
+pub async fn redeemed_coupons(
+    state: &impl Reader,
+    tenant_id: TenantId,
+    details: &SubscriptionDetails,
+) -> Result<Vec<AppliedCoupon>, Problem> {
+    use meteroid_store::domain::offers::GrantStatus;
+    let id = details.subscription.id;
+    let today = common_clock::now().date_naive();
+    let applications = state
+        .services()
+        .subscriptions_coupon_applications(tenant_id, &[id])
+        .await?
+        .remove(&id)
+        .unwrap_or_default();
+    let mut redeemed: Vec<AppliedCoupon> = Vec::new();
+    for applied in details
+        .applied_coupons
+        .iter()
+        .filter(|applied| !applied.coupon.is_grant_definition())
+    {
+        let row = &applied.applied_coupon;
+        let withdrawn = applications
+            .iter()
+            .any(|a| a.coupon_id == Some(applied.coupon.id) && a.withdrawn_at.is_some());
+        let end_date = applied.lasts_until();
+        let exhausted = applied
+            .coupon
+            .recurring_value
+            .is_some_and(|limit| limit <= row.applied_count.unwrap_or(0));
+        let status = if withdrawn {
+            AppliedCouponStatus::Withdrawn
+        } else if !row.is_active || exhausted || end_date.is_some_and(|end| end <= today) {
+            AppliedCouponStatus::Ended
+        } else {
+            AppliedCouponStatus::Active
+        };
+        redeemed.push(AppliedCoupon {
+            coupon: CouponRef {
+                id: applied.coupon.id,
+                code: applied.coupon.code.clone(),
+            },
+            offer: None,
+            status,
+            redeemed_at: row.created_at.into(),
+            id: Some(row.id),
+            duration: redeemed_duration(&applied.coupon),
+            start_date: Some(row.discounts_from.unwrap_or(row.effective_from)),
+            end_date,
+            applied_count: row.applied_count,
+        });
+    }
+    // A code giving an offer has no applied coupon of its own: its application is its redemption.
+    let offer_codes: Vec<_> = applications
+        .iter()
+        .filter(|a| {
+            a.coupon_id
+                .is_some_and(|coupon| !redeemed.iter().any(|r| r.coupon.id == coupon))
+        })
+        .collect();
+    if !offer_codes.is_empty() {
+        let refs = crate::v2::refs::Refs::load(
+            state.store(),
+            tenant_id,
+            &crate::v2::refs::ReferenceIds {
+                coupons: offer_codes.iter().filter_map(|a| a.coupon_id).collect(),
+                ..Default::default()
+            },
+        )
+        .await?;
+        let given = state.services().subscription_grants(tenant_id, id).await?;
+        let offer_ids: Vec<common_domain::ids::OfferId> =
+            offer_codes.iter().map(|a| a.offer_id).collect();
+        let offers = crate::v2::offers::offer_refs(state, tenant_id, &offer_ids).await?;
+        for application in offer_codes {
+            let Some(coupon_id) = application.coupon_id else {
+                continue;
+            };
+            let grants: Vec<_> = given
+                .iter()
+                .filter(|grant| grant.application.id == application.id)
+                .collect();
+            let status = if application.withdrawn_at.is_some() {
+                AppliedCouponStatus::Withdrawn
+            } else if !grants.is_empty()
+                && grants.iter().all(|grant| {
+                    matches!(grant.status, GrantStatus::Ended | GrantStatus::Withdrawn)
+                })
+            {
+                AppliedCouponStatus::Ended
+            } else {
+                AppliedCouponStatus::Active
+            };
+            redeemed.push(AppliedCoupon {
+                coupon: refs.coupon(coupon_id),
+                offer: offers.get(&application.offer_id).cloned(),
+                status,
+                redeemed_at: application.applied_at.into(),
+                id: None,
+                duration: None,
+                start_date: None,
+                end_date: None,
+                applied_count: None,
+            });
+        }
+    }
+    redeemed.sort_by_key(|applied| (applied.redeemed_at, applied.coupon.id.as_uuid()));
+    Ok(redeemed)
 }
 
 /// What a change sets beyond the charges and add-ons it leaves.

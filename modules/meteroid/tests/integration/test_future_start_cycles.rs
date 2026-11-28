@@ -489,7 +489,8 @@ async fn a_manually_activated_paid_trial_bills_its_first_period() {
             length: meteroid_store::domain::trials::TrialLength::Days(7),
             free: None,
             trial_plan: Some(None),
-            manual: false,
+            at_end: None,
+            without_card: None,
         })
         .no_auto_charge()
         .create(env.services())
@@ -632,12 +633,13 @@ async fn replay_entry_points_refuse_a_tenant_that_is_not_a_sandbox() {
                     code: "LAUNCH".to_owned(),
                     description: "Launch".to_owned(),
                     tenant_id: TENANT_ID,
-                    discount: CouponDiscount::Credit {
+                    terms: CouponDiscount::Credit {
                         currency: "EUR".to_owned(),
                         amount: Decimal::from(10),
                         expires_in_days: None,
                         scope: Default::default(),
-                    },
+                    }
+                    .into(),
                     expires_at: None,
                     redemption_limit: None,
                     recurring_value: None,

@@ -548,7 +548,7 @@ impl PlanSeed {
             // The plan's trial: an offer of its own, as the plan editor writes it (R-153).
             let now = common_clock::now().naive_utc();
             let offer = diesel_models::trial_offers::TrialOfferRow {
-                id: common_domain::ids::TrialOfferId::from(self.plan_id.as_uuid()),
+                id: common_domain::ids::OfferId::from(self.plan_id.as_uuid()),
                 tenant_id: ids::TENANT_ID,
                 name: format!("{} trial", self.name),
                 code: None,

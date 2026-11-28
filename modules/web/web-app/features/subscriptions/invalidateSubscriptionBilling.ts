@@ -1,6 +1,9 @@
 import { createConnectQueryKey } from '@connectrpc/connect-query'
 
+import { getResolvedEntitlementsForSubscription } from '@/rpc/api/entitlements/v1/entitlements-EntitlementsService_connectquery'
 import { listInvoices } from '@/rpc/api/invoices/v1/invoices-InvoicesService_connectquery'
+import { listGrants } from '@/rpc/api/offers/v1/offers-OffersService_connectquery'
+import { getSubscriptionTimeline } from '@/rpc/api/subscriptionphases/v1/subscriptionphases-SubscriptionPhasesService_connectquery'
 import {
   getSlotsValue,
   getSubscriptionDetails,
@@ -31,4 +34,22 @@ export const invalidateSubscriptionBilling = (queryClient: QueryClient, subscrip
     createConnectQueryKey({ schema: getSlotsValue, cardinality: undefined }),
   ]
   return Promise.all(keys.map(queryKey => queryClient.invalidateQueries({ queryKey })))
+}
+
+/** After a grant is given or ended: its billing, plus the grants, features and timeline it wrote. */
+export const invalidateSubscriptionGrants = (queryClient: QueryClient, subscriptionId: string) => {
+  const input = { subscriptionId }
+  const keys = [
+    createConnectQueryKey({ schema: listGrants, input, cardinality: 'finite' }),
+    createConnectQueryKey({
+      schema: getResolvedEntitlementsForSubscription,
+      cardinality: undefined,
+    }),
+    // Enterprise; nothing is cached under it in Core.
+    createConnectQueryKey({ schema: getSubscriptionTimeline, cardinality: undefined }),
+  ]
+  return Promise.all([
+    invalidateSubscriptionBilling(queryClient, subscriptionId),
+    ...keys.map(queryKey => queryClient.invalidateQueries({ queryKey })),
+  ])
 }

@@ -303,6 +303,11 @@ export function buildPreviewQuote({
         discount: coupon.discount,
         recurringValue: coupon.recurringValue,
         durationMonths: coupon.durationMonths,
+        // Its grants come with the server's totals (`withServerCouponOffers`).
+        offer:
+          !coupon.discount && coupon.offer
+            ? { offerId: coupon.offer.id, offerName: coupon.offer.name }
+            : undefined,
       }),
     ]
   })

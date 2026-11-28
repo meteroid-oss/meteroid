@@ -88,6 +88,7 @@ pub mod quote_comments;
 pub mod quote_contract_values;
 pub mod quote_coupons;
 pub mod quote_drafts;
+pub mod quote_offers;
 pub mod quote_recipient_engagement;
 pub mod quote_revisions;
 pub mod quote_signing;

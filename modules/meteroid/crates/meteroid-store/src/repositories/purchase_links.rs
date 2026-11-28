@@ -6,18 +6,17 @@ use common_domain::ids::{
     SubscriptionId, TenantId,
 };
 use diesel_models::checkout_sessions::CheckoutSessionRow;
-use diesel_models::coupons::CouponRow;
 use diesel_models::customers::CustomerRow;
+use diesel_models::plans::PlanRow;
 use diesel_models::purchase_links::{
     PurchaseBindingRow, PurchaseLinkRow, PurchaseLinkRowNew, PurchaseLinkRowUpdate,
     PurchaseLinkSessionRestart, PurchaseLinkSessionRow, PurchaseLinkSessionRowNew,
     PurchasePowSpentRowNew,
 };
-use diesel_models::query::coupons::CodeMatch;
 use error_stack::Report;
 use scoped_futures::ScopedFutureExt;
 
-use crate::domain::coupons::{Coupon, CouponValidationError};
+use crate::domain::coupons::Coupon;
 use crate::domain::eligibility::CustomerFacts;
 use crate::domain::enums::{PlanStatusEnum, PlanTypeEnum};
 use crate::domain::plan_options::PlanOptionRef;
@@ -30,9 +29,9 @@ use crate::domain::purchase_links::{
 pub use crate::domain::purchase_links::{ListedPurchaseLink, PurchaseBinding};
 use crate::domain::{Plan, PlanVersion, PlanVersionFilter};
 use crate::errors::StoreError;
-use crate::repositories::checkout_sessions::{CouponRedemption, coupon_for_code};
 use crate::repositories::plans::PlansInterface;
 use crate::repositories::price_components::PriceComponentInterface;
+use crate::services::offers::codes;
 use crate::store::PgConn;
 use crate::{Store, StoreResult};
 
@@ -512,18 +511,32 @@ impl PurchaseLinksInterface for Store {
         facts: &CustomerFacts,
     ) -> StoreResult<Result<Coupon, String>> {
         let mut conn = self.get_conn().await?;
-        coupon_for_code(
-            &mut conn,
+        let Some(version) = PlanRow::list_by_ids(&mut conn, &[plan_id], tenant_id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?
+            .into_iter()
+            .next()
+            .and_then(|plan| plan.active_version_id)
+        else {
+            return Ok(Err("The plan has no published version".to_string()));
+        };
+        let ctx = codes::CodeContext {
             tenant_id,
-            code,
-            &CouponRedemption {
-                plan_id,
-                add_on_ids: &[],
-                currency,
-                buyer: facts,
-            },
+            customer: None,
+            plan: Some((plan_id, version)),
+            add_on_ids: &[],
+            currency: Some(currency),
+            at: common_clock::now(),
+            use_: codes::CodeUse::Buyer { facts },
+        };
+        Ok(
+            codes::check_explained_tx(&mut conn, &ctx, &[codes::CodeAsk::Code(code)], false)
+                .await?
+                .pop()
+                .ok_or_else(|| invalid("no code was checked".to_owned()))?
+                .map(|checked| checked.coupon)
+                .map_err(|refused| refused.message),
         )
-        .await
     }
 
     async fn checkout_accepts_coupon_codes(
@@ -647,7 +660,7 @@ impl PurchaseLinksInterface for Store {
 
 /// The coupon code a link applies, as its coupon spells it: one a purchase can redeem now, on
 /// this plan, in every currency the link checks out in (`sold_in`, as `Store::link_currencies`
-/// reads them). Blank: none.
+/// reads them), checked as R-181 checks a link's own code. Blank: none.
 async fn link_coupon_code(
     conn: &mut PgConn,
     tenant_id: TenantId,
@@ -660,47 +673,28 @@ async fn link_coupon_code(
         return Ok(None);
     };
     let version = version.ok_or_else(|| invalid("The plan has no published version".to_owned()))?;
-    let codes = [code];
-    let rows = CouponRow::candidates_by_codes(conn, tenant_id, &codes)
-        .await
-        .map_err(Into::<Report<StoreError>>::into)?;
-    let found = match CodeMatch::of(&codes[0], &rows) {
-        CodeMatch::Found(row) => row.id,
-        _ => {
-            crate::repositories::coupons::match_coupon_codes(&codes, &rows)?;
-            return Err(invalid(format!("unknown coupon codes: {}", codes[0])));
-        }
-    };
-    let rows: Vec<CouponRow> = rows.into_iter().filter(|row| row.id == found).collect();
-    let coupon = crate::repositories::coupons::coupons_with_scope(conn, rows)
-        .await?
-        .pop()
-        .ok_or_else(|| invalid(format!("unknown coupon codes: {}", codes[0])))?;
-    let now = common_clock::now().naive_utc();
     let fallback = [version.currency.clone()];
     let sold_in = if sold_in.is_empty() {
         &fallback[..]
     } else {
         sold_in
     };
-    for currency in sold_in {
-        coupon
-            .validate_for_use_at(now, currency)
-            .map_err(|why| match why {
-                CouponValidationError::NoAmountIn(currency) => invalid(format!(
-                    "Coupon '{}' has no amount in {currency}, a currency the link sells in: add one to the coupon",
-                    coupon.code
-                )),
-                why => invalid(why.to_error_message(&coupon.code)),
-            })?;
-    }
-    if !coupon.applies_to(Some(plan_id), &[]) {
-        return Err(invalid(format!(
-            "Coupon '{}' does not apply to this plan",
-            coupon.code
-        )));
-    }
-    Ok(Some(coupon.code))
+    let ctx = codes::CodeContext {
+        tenant_id,
+        customer: None,
+        plan: Some((plan_id, version.id)),
+        add_on_ids: &[],
+        currency: None,
+        at: common_clock::now(),
+        use_: codes::CodeUse::PurchaseLink {
+            currencies: sold_in,
+        },
+    };
+    let checked = codes::check_or_refuse_tx(conn, &ctx, &[codes::CodeAsk::Code(&code)], false)
+        .await?
+        .pop()
+        .ok_or_else(|| invalid(format!("unknown coupon codes: {code}")))?;
+    Ok(Some(checked.coupon.code))
 }
 
 pub(crate) async fn checkout_accepts_coupon_codes_tx(

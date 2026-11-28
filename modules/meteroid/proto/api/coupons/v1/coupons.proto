@@ -5,6 +5,7 @@ package meteroid.api.coupons.v1;
 import "api/eligibility/v1/models.proto";
 
 import "api/coupons/v1/models.proto";
+import "api/offers/v1/offers.proto";
 import "common/v1/pagination.proto";
 
 
@@ -34,7 +35,12 @@ message ListCouponResponse {
 message CreateCouponRequest {
   string code = 1;
   string description = 2;
-  CouponDiscount discount = 3;
+  // What the code gives, fixed once created (R-182).
+  oneof terms {
+    CouponDiscount discount = 3;
+    // A live catalog offer (Enterprise); the coupon is then scoped to plans only.
+    string offer_id = 13;
+  }
   optional string expires_at = 4;
   optional int32 redemption_limit = 5;
   optional int32 recurring_value = 6;
@@ -61,7 +67,12 @@ message RemoveCouponResponse {}
 message EditCouponRequest {
   string coupon_id = 1;
   string description = 2;
-  CouponDiscount discount = 3;
+  // Unset keeps them; a coupon never switches between a discount and an offer.
+  oneof terms {
+    CouponDiscount discount = 3;
+    // Another catalog offer, for redemptions to come (Enterprise).
+    string offer_id = 11;
+  }
   repeated string plan_ids = 4;
   repeated string add_on_ids = 5;
   // Unset leaves the rule as it is; an empty rule removes it.
@@ -113,6 +124,37 @@ message GetCouponResponse {
   Coupon coupon = 1;
 }
 
+// What a code would give, or why it is refused (R-181); nothing is redeemed. With
+// `subscription_id`: as redeemed on that running subscription now; else with `plan_version_id`:
+// as at a creation on it; else the code alone.
+message CheckCouponCodeRequest {
+  string code = 1;
+  optional string customer_id = 2;
+  optional string subscription_id = 3;
+  optional string plan_version_id = 4;
+  // Unset: the plan version's.
+  optional string currency = 5;
+  repeated string add_on_ids = 6;
+}
+
+message CheckCouponCodeResponse {
+  message Refusal {
+    // not_found, ambiguous, not_redeemable, already_redeemed, already_applied, not_eligible or
+    // not_applicable.
+    string code = 1;
+    // not_yet_valid, expired, archived, disabled, limit_reached, plan, add_ons, currency,
+    // no_amount_in, trial or ends_before.
+    optional string reason = 2;
+    string message = 3;
+  }
+  bool valid = 1;
+  // The coupon the code names, when it names one.
+  optional Coupon coupon = 2;
+  // The catalog offer it gives, for a coupon giving one.
+  optional meteroid.api.offers.v1.Offer offer = 3;
+  optional Refusal refusal = 4;
+}
+
 service CouponsService {
   rpc GetCoupon(GetCouponRequest) returns (GetCouponResponse) {}
   rpc ListCoupons(ListCouponRequest) returns (ListCouponResponse) {}
@@ -121,4 +163,5 @@ service CouponsService {
   rpc RemoveCoupon(RemoveCouponRequest) returns (RemoveCouponResponse) {}
   rpc EditCoupon(EditCouponRequest) returns (EditCouponResponse) {}
   rpc UpdateCouponStatus(UpdateCouponStatusRequest) returns (UpdateCouponStatusResponse) {}
+  rpc CheckCouponCode(CheckCouponCodeRequest) returns (CheckCouponCodeResponse) {}
 }

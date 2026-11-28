@@ -4,7 +4,7 @@
 //! each change with a `/preview` writing nothing, each on the store service the gRPC API uses.
 //! Its summary (`…/summary`) reads as lists read it; its entitlements as a customer's; its next
 //! invoice (`…/upcoming-invoice`) as the dashboard forecasts it. Its trial is extended or ended
-//! now (`…/trial`).
+//! now (`…/trial`); a grant or a code's redemption ended early (`…/grants`, `…/coupons`).
 use crate::AppState;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -12,6 +12,7 @@ use utoipa_axum::routes;
 mod changes;
 pub(crate) mod create;
 mod entitlements;
+mod grants;
 pub mod model;
 mod patch;
 mod read;
@@ -20,6 +21,10 @@ pub(crate) mod resolve;
 mod trial;
 mod upcoming;
 mod when;
+
+/// A subscription read whole, as `GET /subscriptions/{id}` answers it: the Enterprise modules'
+/// writes on a subscription answer it too.
+pub use render::subscription as read_subscription;
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -34,4 +39,5 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(entitlements::get_subscription_entitlement))
         .merge(changes::routes())
         .merge(trial::routes())
+        .merge(grants::routes())
 }

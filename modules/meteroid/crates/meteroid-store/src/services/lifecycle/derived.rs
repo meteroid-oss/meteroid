@@ -1069,7 +1069,7 @@ impl Services {
                 .unwrap_or_else(common_clock::now);
             return mark_subscription_started_at_tx(
                 conn,
-                &*self.store.hooks.credit,
+                self,
                 row.tenant_id,
                 row.id,
                 StartTransition::Cycle(patch),

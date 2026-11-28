@@ -44,7 +44,7 @@ const CATALOG: &[&str] = &[
     "custom-property-definitions",
     "managed-quantities",
     "pricing-pages",
-    "trial-offers",
+    "offers",
 ];
 
 const CUSTOMER_MONEY: &[&str] = &[
@@ -69,6 +69,7 @@ fn is_read_only_post(segments: &[&str]) -> bool {
             | ["metrics", _, "attribution", "preview"]
             | ["metrics", _, "attribution-preview"]
             | ["customers", _, "entitlements", "check"]
+            | ["coupons", _, "check"]
     )
 }
 
@@ -169,6 +170,14 @@ mod tests {
             (Catalog, false)
         );
         assert_eq!(
+            needs(Method::POST, "/api/v2/coupons/WINTER20/check"),
+            (Catalog, false)
+        );
+        assert_eq!(
+            needs(Method::POST, "/api/v2/coupons/WINTER20/archive"),
+            (Catalog, true)
+        );
+        assert_eq!(
             needs(
                 Method::POST,
                 "/api/v2/customers/cus_1/entitlements/api/usage"
@@ -264,6 +273,26 @@ mod tests {
         assert_eq!(
             needs(Method::POST, "/api/v2/invoices/inv_1/finalize"),
             (Invoices, true)
+        );
+    }
+
+    #[test]
+    fn the_offer_catalog_is_catalog_and_mid_life_offers_are_subscriptions() {
+        assert_eq!(needs(Method::GET, "/api/v2/offers"), (Catalog, false));
+        assert_eq!(
+            needs(Method::POST, "/api/v2/offers/ofr_1/archive"),
+            (Catalog, true)
+        );
+        assert_eq!(
+            needs(Method::POST, "/api/v2/subscriptions/sub_1/offers"),
+            (Subscriptions, true)
+        );
+        assert_eq!(
+            needs(
+                Method::POST,
+                "/api/v2/subscriptions/sub_1/coupons/WINTER20/end"
+            ),
+            (Subscriptions, true)
         );
     }
 

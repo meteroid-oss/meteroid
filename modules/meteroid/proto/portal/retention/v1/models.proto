@@ -31,4 +31,6 @@ message RetentionOffer {
   optional string currency = 9;
   // What else the customer should know, e.g. when the regular price applies again.
   optional string terms = 10;
+  // A coupon offer whose code gives an offer: that offer's name.
+  optional string offer_name = 11;
 }

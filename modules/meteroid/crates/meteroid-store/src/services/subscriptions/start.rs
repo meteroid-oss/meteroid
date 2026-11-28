@@ -3,7 +3,7 @@
 //! credit of promo codes applied before it started) follows every activation path.
 use crate::StoreResult;
 use crate::errors::StoreError;
-use crate::hooks::CreditControlHooks;
+use crate::services::Services;
 use crate::services::credit::coupon_grant::mint_started_subscription_coupon_credit_tx;
 use crate::store::PgConn;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -43,16 +43,16 @@ pub(crate) fn cut_at_term_end(
     }
 }
 
-pub(crate) async fn mark_subscription_started_tx(
+pub(in crate::services) async fn mark_subscription_started_tx(
     conn: &mut PgConn,
-    controls: &dyn CreditControlHooks,
+    services: &Services,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     transition: StartTransition,
 ) -> StoreResult<()> {
     mark_subscription_started_at_tx(
         conn,
-        controls,
+        services,
         tenant_id,
         subscription_id,
         transition,
@@ -64,9 +64,9 @@ pub(crate) async fn mark_subscription_started_tx(
 /// `mark_subscription_started_tx` at `at`, the moment it starts in business time: the clock, or
 /// a replay's moment.
 #[allow(clippy::disallowed_methods)]
-pub(crate) async fn mark_subscription_started_at_tx(
+pub(in crate::services) async fn mark_subscription_started_at_tx(
     conn: &mut PgConn,
-    controls: &dyn CreditControlHooks,
+    services: &Services,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     transition: StartTransition,
@@ -151,9 +151,15 @@ pub(crate) async fn mark_subscription_started_at_tx(
         )
         .await?;
     }
-    mint_started_subscription_coupon_credit_tx(conn, controls, tenant_id, subscription_id, at)
-        .await?;
-    crate::services::offers::materialize_started_tx(conn, controls, tenant_id, subscription_id, at)
+    mint_started_subscription_coupon_credit_tx(
+        conn,
+        &*services.store.hooks.credit,
+        tenant_id,
+        subscription_id,
+        at,
+    )
+    .await?;
+    crate::services::offers::materialize_started_tx(services, conn, tenant_id, subscription_id, at)
         .await?;
     if starts_trial {
         crate::services::customer_emails::trials::enqueue_trial_started_email_tx(

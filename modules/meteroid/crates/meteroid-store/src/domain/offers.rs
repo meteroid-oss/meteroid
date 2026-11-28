@@ -418,7 +418,11 @@ pub(crate) fn grant_of_row(
     let definition = match kind {
         GrantKind::Discount | GrantKind::Credit => {
             let coupon = coupon.ok_or_else(|| bad("its coupon is missing"))?;
-            match &coupon.discount {
+            let discount = coupon
+                .discount
+                .as_ref()
+                .ok_or_else(|| bad("its coupon gives no discount"))?;
+            match discount {
                 CouponDiscount::Credit {
                     currency,
                     amount,
@@ -527,9 +531,9 @@ pub(crate) fn grant_row(
 /// A legacy coupon's window, as its wrapper's grant states it.
 pub fn window_of_coupon(coupon: &crate::domain::coupons::Coupon) -> GrantWindow {
     match &coupon.discount {
-        CouponDiscount::Credit {
+        Some(CouponDiscount::Credit {
             expires_in_days, ..
-        } => GrantWindow {
+        }) => GrantWindow {
             anchor: GrantAnchor::Start,
             duration: expires_in_days.map_or(GrantDuration::Forever, GrantDuration::Days),
         },
@@ -593,14 +597,49 @@ pub struct OfferPatch {
 }
 
 /// The offer a creation asks for (R-170).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum OfferRequest {
-    /// The plan's start offer.
+    /// The plan's start offer, asked by default: nothing when the customer already had it.
     #[default]
     Plan,
+    /// The plan's start offer, asked explicitly: refused when the customer already had it.
+    PlanAsked,
     None,
     /// A catalog offer, in place of the plan's.
     Offer(OfferId),
+    /// The offer a signed quote froze at publish (R-187).
+    Frozen(QuoteOfferSnapshot),
+}
+
+/// An offer as a quote froze it when published: its grants then, whatever it became.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuoteOfferSnapshot {
+    pub offer_id: OfferId,
+    pub name: String,
+    pub grant_ids: Vec<OfferGrantId>,
+}
+
+/// A field of a write left out (`Keep`, what it is stays) or given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Keep<T> {
+    Keep,
+    Set(T),
+}
+
+impl<T> Keep<T> {
+    pub fn or_else(self, current: impl FnOnce() -> T) -> T {
+        match self {
+            Keep::Keep => current(),
+            Keep::Set(value) => value,
+        }
+    }
+
+    pub fn as_set(&self) -> Option<&T> {
+        match self {
+            Keep::Keep => None,
+            Keep::Set(value) => Some(value),
+        }
+    }
 }
 
 /// An offer request as a checkout session stores it.
@@ -608,8 +647,10 @@ pub enum OfferRequest {
 #[serde(tag = "type", rename_all = "snake_case")]
 enum StoredOfferRequest {
     Plan,
+    PlanAsked,
     None,
     Offer { id: OfferId },
+    Frozen(QuoteOfferSnapshot),
 }
 
 impl OfferRequest {
@@ -617,8 +658,10 @@ impl OfferRequest {
     pub(crate) fn stored(&self) -> Option<serde_json::Value> {
         let stored = match self {
             OfferRequest::Plan => return None,
+            OfferRequest::PlanAsked => StoredOfferRequest::PlanAsked,
             OfferRequest::None => StoredOfferRequest::None,
             OfferRequest::Offer(id) => StoredOfferRequest::Offer { id: *id },
+            OfferRequest::Frozen(snapshot) => StoredOfferRequest::Frozen(snapshot.clone()),
         };
         serde_json::to_value(stored).ok()
     }
@@ -632,8 +675,10 @@ impl OfferRequest {
         };
         match serde_json::from_value::<StoredOfferRequest>(value) {
             Ok(StoredOfferRequest::Plan) => OfferRequest::Plan,
+            Ok(StoredOfferRequest::PlanAsked) => OfferRequest::PlanAsked,
             Ok(StoredOfferRequest::None) => OfferRequest::None,
             Ok(StoredOfferRequest::Offer { id }) => OfferRequest::Offer(id),
+            Ok(StoredOfferRequest::Frozen(snapshot)) => OfferRequest::Frozen(snapshot),
             Err(error) => {
                 log::error!("Checkout session {session} stores an offer it cannot read: {error}");
                 OfferRequest::None
@@ -687,12 +732,12 @@ impl OfferSource {
 }
 
 /// A plan's start offer written from the plan: its own terms and grants, a catalog offer (EE),
-/// or none.
+/// or none. `Keep` leaves the trial or the grants as the plan's start offer has them (R-188).
 #[derive(Debug, Clone)]
 pub enum StartOfferChange {
     Inline {
-        trial: Option<TrialTerms>,
-        grants: Vec<OfferGrantNew>,
+        trial: Keep<Option<TrialTerms>>,
+        grants: Keep<Vec<OfferGrantNew>>,
         /// `None` keeps the plan's own offer's, else once per product family.
         eligibility: Option<TrialEligibility>,
     },

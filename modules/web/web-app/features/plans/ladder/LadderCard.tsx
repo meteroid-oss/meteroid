@@ -31,7 +31,7 @@ import { orderCurrencies, termAdverb, termPer } from '@/features/plans/currencie
 import { CardPriceBlock } from '@/features/plans/pricingpage/PricingCardView'
 import { formatAmount } from '@/features/plans/pricingpage/cardPrice'
 import { usePlanCoupons } from '@/features/plans/usePlanCoupons'
-import { couponDiscountLabel } from '@/features/productCatalog/coupons/discountLabel'
+import { couponGivesLabel } from '@/features/productCatalog/coupons/discountLabel'
 import { PlanOverview, PlanStatus, PricedOption } from '@/rpc/api/plans/v1/models_pb'
 import { PricingCard } from '@/rpc/api/pricingpage/v1/pricingpage_pb'
 
@@ -141,7 +141,7 @@ export const LadderCard = ({
               <p className="flex min-w-0 items-center gap-1.5">
                 <TicketPercentIcon size={13} className="shrink-0" aria-label="Coupons" />
                 {coupons.featured && (
-                  // A long code gives way to its discount.
+                  // A long code gives way to what it gives.
                   <span
                     className="flex min-w-0 gap-1"
                     title={coupons.featured.description || undefined}
@@ -150,7 +150,7 @@ export const LadderCard = ({
                       {coupons.featured.code}
                     </span>
                     <span className="shrink-0">
-                      {couponDiscountLabel(coupons.featured.discount)}
+                      {couponGivesLabel(coupons.featured)}
                     </span>
                   </span>
                 )}

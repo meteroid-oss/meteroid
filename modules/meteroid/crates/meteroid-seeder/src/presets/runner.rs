@@ -34,7 +34,7 @@ use common_utils::decimals::ToSubunit;
 use metering_grpc::meteroid::metering::v1::Event;
 use meteroid_store::StoreResult;
 use meteroid_store::clients::usage::UsageClient;
-use meteroid_store::domain::coupons::{CouponDiscount, CouponNew, CouponTerms};
+use meteroid_store::domain::coupons::{CouponDiscount, CouponNew, CouponOptions};
 use meteroid_store::domain::entitlement_fold::{GrantValue, LimitValue};
 use meteroid_store::domain::entitlements::{
     EntitlementSpec, FeatureKind as Kind, FeatureNew, LimitCountedBy, ValueType,
@@ -1290,14 +1290,14 @@ async fn create_coupons(
                     code: coupon.code.to_string(),
                     description: coupon.name.to_string(),
                     tenant_id,
-                    discount: CouponDiscount::Percentage(coupon.percent_off),
+                    terms: CouponDiscount::Percentage(coupon.percent_off).into(),
                     expires_at: coupon.expires_on.map(|day| day.and_time(NaiveTime::MIN)),
                     redemption_limit: coupon.redemption_limit.map(|n| n as i32),
                     recurring_value: None,
                     reusable: false,
                     plan_ids,
                 },
-                CouponTerms {
+                CouponOptions {
                     add_on_ids: vec![],
                     eligibility: coupon.eligibility.clone(),
                     valid_from: coupon.valid_from.map(|day| day.and_time(NaiveTime::MIN)),
@@ -2210,6 +2210,7 @@ async fn seed_quotes(
             allow_change_requests: true,
             allow_decline: true,
             plan_option: None,
+            offer: None,
         };
 
         store

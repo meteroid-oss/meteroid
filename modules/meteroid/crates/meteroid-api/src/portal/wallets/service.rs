@@ -1,25 +1,39 @@
 use super::PortalWalletsServiceComponents;
 use super::mapping;
 use crate::wallets::{WalletApiError, grant_product_names};
-use common_domain::ids::{CustomerId, CustomerPaymentMethodId, SubscriptionId, TenantId, WalletId};
+use common_domain::ids::{
+    BaseId, CustomerId, CustomerPaymentMethodId, SubscriptionId, TenantId, WalletId,
+};
 use common_grpc::middleware::server::auth::{RequestExt, ResourceAccess};
+use error_stack::Report;
 use meteroid_app::features::{ensure_portal_self_service, gates, portal_gate_open};
 use meteroid_grpc::meteroid::api::invoices::v1::PaymentActionRequired;
 use meteroid_grpc::meteroid::portal::wallets::v1::{
     GetBalancesRequest, GetBalancesResponse, GetCreditOverviewRequest, GetCreditOverviewResponse,
     GetTopUpRequest, GetTopUpResponse, ListLedgerRequest, ListLedgerResponse, QuoteTopUpRequest,
     QuoteTopUpResponse, RedeemCodeRequest, RedeemCodeResponse, RedeemableSubscription,
-    RedeemedCredit, TopUpStatus, TopUpWalletRequest, TopUpWalletResponse, Wallet,
+    RedeemedCredit, RedeemedOffer, TopUpStatus, TopUpWalletRequest, TopUpWalletResponse, Wallet,
     portal_wallets_service_server::PortalWalletsService, redeem_code_response,
 };
 use meteroid_grpc_mapping::utils::PaginationExt;
 use meteroid_grpc_mapping::wallets::portal::{portal_error, quote_to_server};
-use meteroid_store::domain::coupons::SubscriptionRequired;
+use meteroid_store::domain::coupons::{
+    CouponDiscount, RedeemableSubscription as Choice, SubscriptionRequired,
+};
 use meteroid_store::domain::credit::{
     CreditWallet, PortalCreditCapabilities, SelfServiceTopUpState, TopUpWallet, TopUpWalletQuote,
 };
+use meteroid_store::domain::enums::SubscriptionStatusEnum;
+use meteroid_store::domain::offers::OfferSource;
+use meteroid_store::errors::{OfferRefusal, StoreError};
+use meteroid_store::repositories::coupons::CouponInterface;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::customers::CustomersInterfaceAuto;
+use meteroid_store::repositories::subscriptions::SubscriptionInterface;
+use meteroid_store::services::{
+    CODE_ALREADY_REDEEMED, CODE_NOT_REDEEMABLE, CodeAsk, NO_ACTIVE_SUBSCRIPTION,
+    SUBSCRIPTION_REQUIRED,
+};
 use tonic::{Request, Response, Status};
 
 const TOP_UP_NOT_OFFERED: &str =
@@ -35,7 +49,181 @@ fn portal_customer<T>(request: &Request<T>) -> Result<(TenantId, CustomerId), St
     }
 }
 
+/// What a portal redemption gave: credit to the wallet, or a discount or offer to a subscription.
+enum Redeemed {
+    Credit(meteroid_store::domain::coupons::CouponCreditRedemption),
+    Offer {
+        offer_name: String,
+        subscription_id: SubscriptionId,
+    },
+}
+
+fn portal_refused(message: &str) -> Report<StoreError> {
+    Report::new(StoreError::InvalidArgument(message.to_owned()))
+}
+
+/// One answer per refusal so codes cannot be probed: already redeemed, else not redeemable.
+fn portal_refusal(refusal: OfferRefusal) -> Report<StoreError> {
+    match refusal {
+        OfferRefusal::CodeAlreadyRedeemed
+        | OfferRefusal::AlreadyGiven
+        | OfferRefusal::AlreadyApplied => portal_refused(CODE_ALREADY_REDEEMED),
+        OfferRefusal::Unavailable
+        | OfferRefusal::TrialNotApplicable
+        | OfferRefusal::CodeUnknown
+        | OfferRefusal::CodeAmbiguous
+        | OfferRefusal::NotRedeemable(_)
+        | OfferRefusal::NotEligible
+        | OfferRefusal::NotApplicable(_) => portal_refused(CODE_NOT_REDEEMABLE),
+    }
+}
+
 impl PortalWalletsServiceComponents {
+    /// A live code giving a discount or an offer, by id; `None` for credit codes and unknown ones,
+    /// which the credit redemption answers.
+    async fn discount_or_offer_code(
+        &self,
+        tenant_id: TenantId,
+        code: &str,
+    ) -> Result<Option<common_domain::ids::CouponId>, Report<StoreError>> {
+        let found = self
+            .store
+            .list_coupons_by_codes(tenant_id, &[code.trim().to_owned()])
+            .await?;
+        Ok(found
+            .into_iter()
+            .next()
+            .filter(|coupon| !matches!(coupon.discount, Some(CouponDiscount::Credit { .. })))
+            .map(|coupon| coupon.id))
+    }
+
+    /// The customer's started subscriptions, oldest first.
+    async fn running_subscriptions(
+        &self,
+        tenant_id: TenantId,
+        customer_id: CustomerId,
+    ) -> Result<Vec<meteroid_store::domain::Subscription>, Report<StoreError>> {
+        let mut subscriptions = Vec::new();
+        let mut page = 0;
+        loop {
+            let listed = self
+                .store
+                .list_subscriptions(
+                    tenant_id,
+                    Some(customer_id),
+                    None,
+                    Some(vec![
+                        SubscriptionStatusEnum::Active,
+                        SubscriptionStatusEnum::TrialActive,
+                    ]),
+                    None,
+                    vec![],
+                    None,
+                    meteroid_store::domain::PaginationRequest {
+                        page,
+                        per_page: Some(100),
+                    },
+                )
+                .await?;
+            subscriptions.extend(listed.items);
+            page += 1;
+            if page >= listed.total_pages {
+                break;
+            }
+        }
+        subscriptions.retain(|subscription| subscription.activated_at.is_some());
+        subscriptions
+            .sort_by_key(|subscription| (subscription.start_date, subscription.id.as_uuid()));
+        Ok(subscriptions)
+    }
+
+    /// A code giving a discount or an offer applied to the only running subscription it may be
+    /// redeemed on, or `named`; several: the customer chooses (R-181, R-184).
+    async fn redeem_on_subscription(
+        &self,
+        tenant_id: TenantId,
+        customer_id: CustomerId,
+        coupon_id: common_domain::ids::CouponId,
+        named: Option<SubscriptionId>,
+    ) -> Result<Redeemed, Report<StoreError>> {
+        let mut subscriptions = self.running_subscriptions(tenant_id, customer_id).await?;
+        if subscriptions.is_empty() {
+            return Err(portal_refused(NO_ACTIVE_SUBSCRIPTION));
+        }
+        if let Some(named) = named {
+            subscriptions.retain(|subscription| subscription.id == named);
+        }
+        let mut eligible = Vec::new();
+        let mut already_redeemed = false;
+        for subscription in subscriptions {
+            match self
+                .services
+                .check_redeem_now(tenant_id, subscription.id, CodeAsk::Id(coupon_id))
+                .await
+            {
+                Ok(Ok(checked)) => eligible.push((subscription, checked.offer.name)),
+                Ok(Err(refused)) => {
+                    already_redeemed |= matches!(
+                        refused.refusal,
+                        OfferRefusal::CodeAlreadyRedeemed
+                            | OfferRefusal::AlreadyGiven
+                            | OfferRefusal::AlreadyApplied
+                    );
+                }
+                // Not running any more, or a cancellation or plan change pending.
+                Err(report)
+                    if matches!(
+                        report.current_context(),
+                        StoreError::InvalidArgument(_) | StoreError::FailedPrecondition(_)
+                    ) => {}
+                Err(report) => return Err(report),
+            }
+        }
+        if eligible.len() > 1 {
+            let choices = eligible
+                .into_iter()
+                .map(|(subscription, _)| Choice {
+                    id: subscription.id,
+                    plan_name: subscription.plan_name,
+                    start_date: subscription.start_date,
+                })
+                .collect();
+            return Err(
+                portal_refused(SUBSCRIPTION_REQUIRED).attach_opaque(SubscriptionRequired(choices))
+            );
+        }
+        let Some((subscription, offer_name)) = eligible.pop() else {
+            return Err(portal_refused(if already_redeemed {
+                CODE_ALREADY_REDEEMED
+            } else {
+                CODE_NOT_REDEEMABLE
+            }));
+        };
+        match self
+            .services
+            .redeem_now(
+                common_domain::actor::Actor::Customer { id: customer_id },
+                tenant_id,
+                subscription.id,
+                CodeAsk::Id(coupon_id),
+                OfferSource::Coupon,
+            )
+            .await
+        {
+            Ok(_) => Ok(Redeemed::Offer {
+                offer_name,
+                subscription_id: subscription.id,
+            }),
+            Err(report) => match OfferRefusal::of(&report) {
+                Some(refusal) => Err(portal_refusal(refusal)),
+                None if matches!(report.current_context(), StoreError::FailedPrecondition(_)) => {
+                    Err(portal_refused(CODE_NOT_REDEEMABLE))
+                }
+                None => Err(report),
+            },
+        }
+    }
+
     async fn wallet_views(
         &self,
         tenant_id: TenantId,
@@ -561,10 +749,18 @@ impl PortalWalletsService for PortalWalletsServiceComponents {
         let code_try = self.promo_codes.try_code(tenant_id, customer_id).await?;
         let req = request.into_inner();
         let subscription_id = SubscriptionId::from_proto_opt(req.subscription_id)?;
-        let redeemed = self
-            .services
-            .redeem_coupon_credit_code(tenant_id, customer_id, &req.code, subscription_id)
-            .await;
+        let redeemed = match self.discount_or_offer_code(tenant_id, &req.code).await {
+            Ok(Some(coupon_id)) => {
+                self.redeem_on_subscription(tenant_id, customer_id, coupon_id, subscription_id)
+                    .await
+            }
+            Ok(None) => self
+                .services
+                .redeem_coupon_credit_code(tenant_id, customer_id, &req.code, subscription_id)
+                .await
+                .map(Redeemed::Credit),
+            Err(report) => Err(report),
+        };
         // A code that asks which subscription to credit is a real code too.
         let usable = match &redeemed {
             Ok(_) => true,
@@ -576,12 +772,21 @@ impl PortalWalletsService for PortalWalletsServiceComponents {
             .settle(tenant_id, customer_id, code_try, usable)
             .await;
         let outcome = match redeemed {
-            Ok(redemption) => redeem_code_response::Outcome::Redeemed(RedeemedCredit {
-                amount: redemption.amount_minor,
-                currency: redemption.currency,
-                expires_at: redemption
-                    .expires_at
-                    .map(crate::wallets::mapping::timestamp),
+            Ok(Redeemed::Credit(redemption)) => {
+                redeem_code_response::Outcome::Redeemed(RedeemedCredit {
+                    amount: redemption.amount_minor,
+                    currency: redemption.currency,
+                    expires_at: redemption
+                        .expires_at
+                        .map(crate::wallets::mapping::timestamp),
+                })
+            }
+            Ok(Redeemed::Offer {
+                offer_name,
+                subscription_id,
+            }) => redeem_code_response::Outcome::RedeemedOffer(RedeemedOffer {
+                offer_name,
+                subscription_id: subscription_id.as_proto(),
             }),
             Err(error) => {
                 let Some(SubscriptionRequired(choices)) = error

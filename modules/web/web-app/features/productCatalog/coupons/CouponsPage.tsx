@@ -16,7 +16,6 @@ import { useQuery } from '@/lib/connectrpc'
 import { sortingStateToOrderBy } from '@/lib/utils/sorting'
 import { listCoupons } from '@/rpc/api/coupons/v1/coupons-CouponsService_connectquery'
 import { ListCouponRequest_CouponFilter } from '@/rpc/api/coupons/v1/coupons_pb'
-import { listOffers } from '@/rpc/api/offers/v1/offers-OffersService_connectquery'
 
 export const CouponsPage: FunctionComponent = () => {
   const navigate = useNavigate()
@@ -58,7 +57,6 @@ export const CouponsPage: FunctionComponent = () => {
     filter: filter,
     orderBy: sortingStateToOrderBy(sorting),
   })
-  const catalogOffers = useQuery(listOffers, { includeArchived: true }).data?.offers
 
   return (
     <>
@@ -109,7 +107,6 @@ export const CouponsPage: FunctionComponent = () => {
           sorting={sorting}
           onSortingChange={handleSortingChange}
           selectedLocalId={couponLocalId}
-          offerName={id => catalogOffers?.find(offer => offer.id === id)?.name}
         />
       </ListPageLayout>
       <Outlet />

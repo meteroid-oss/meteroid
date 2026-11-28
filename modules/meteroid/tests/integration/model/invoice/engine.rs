@@ -367,7 +367,7 @@ impl Engine {
                         code: format!("MODEL{c}"),
                         description: format!("Model coupon {c}"),
                         tenant_id: tenant,
-                        discount,
+                        terms: discount.into(),
                         expires_at: None,
                         redemption_limit: None,
                         recurring_value: coupon.cycles.map(|n| n as i32),

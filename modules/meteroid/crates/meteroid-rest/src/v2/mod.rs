@@ -54,6 +54,7 @@ pub mod subscriptions;
 pub mod trials;
 pub mod usage;
 pub mod version;
+pub mod vocab;
 pub mod webhook_payloads;
 pub mod webhooks;
 
@@ -116,9 +117,9 @@ pub fn api_v2_routes() -> OpenApiRouter<AppState> {
 #[openapi(
     info(
         title = "Meteroid API v2",
-        version = "2026-12-15",
+        version = "2026-12-01",
         description = "The public REST API v2. A request may send `Meteroid-Version: YYYY-MM-DD` \
-            to pin a version (the first, 2026-12-01, by default) and `X-Request-Id`; every \
+            to pin a version (2026-12-01, the first, by default) and `X-Request-Id`; every \
             response echoes the version it was served at and its `Request-Id`. These headers are \
             documented once (`components.parameters`, `components.headers`), on no operation: \
             an SDK sends them itself. A POST other than a preview takes an `Idempotency-Key`, and \
@@ -185,7 +186,7 @@ pub fn api_v2_routes() -> OpenApiRouter<AppState> {
         (name = "Features", description = "What a customer may use (a flag, a limit, a value), its policy and the level it applies per, granted by its defaults, plan versions, add-ons, products, subscriptions and customer overrides."),
         (name = "Entitlements", description = "Any row giving a feature a value, whoever it belongs to, and its history: an edit keeps the row's id and adds a version."),
         (name = "Resources", description = "What a customer has several of (sites, workspaces): types with identifying keys and attributes, one level below the customer. A customer's stored resources are under `/customers/{id_or_alias}/resources`."),
-        (name = "Coupons", description = "Discounts and promotional credit redeemed by code: what they take off, for how long, with which plans and add-ons, and who may redeem them."),
+        (name = "Coupons", description = "Codes customers redeem, each giving a discount or promotional credit of its own, or a catalog offer (Enterprise): for how long, with which plans and add-ons, who may redeem them, and whether a code would be redeemed now."),
         (name = "Credit units", description = "Denominations usage is priced and credit granted in instead of money, each with its selling price per currency."),
         (name = "Pricing pages", description = "A product family's pricing page, priced in one currency and option."),
         (name = "Subscriptions", description = "A customer on a plan: its seats, levels, charges and add-ons, changed now or at the period's end, each change previewed first; its entitlements and usage."),

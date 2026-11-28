@@ -20631,7 +20631,7 @@
           "subscription.trial_ending_soon",
           "subscription.trial_ended",
           "offer.applied",
-          "grant.ended"
+          "offer.grant_ended"
         ]
       },
       "ExistingPriceRef": {
@@ -21245,86 +21245,6 @@
             "$ref": "#/components/schemas/CheckoutSession"
           }
         }
-      },
-      "GrantEndedEventData": {
-        "type": "object",
-        "description": "A grant of an offer applied to a subscription ended: its window over, or before it.",
-        "required": [
-          "subscription_id",
-          "customer_id",
-          "offer_id",
-          "grant_id",
-          "reason",
-          "ended_at"
-        ],
-        "properties": {
-          "customer_id": {
-            "$ref": "#/components/schemas/CustomerId"
-          },
-          "ended_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "grant_id": {
-            "$ref": "#/components/schemas/OfferGrantId"
-          },
-          "kind": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/OfferGrantType",
-                "description": "What it gave; absent for a kind this version does not know."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "offer_id": {
-            "$ref": "#/components/schemas/TrialOfferId"
-          },
-          "reason": {
-            "$ref": "#/components/schemas/GrantEndedReason"
-          },
-          "subscription_id": {
-            "$ref": "#/components/schemas/SubscriptionId"
-          }
-        }
-      },
-      "GrantEndedReason": {
-        "type": "string",
-        "description": "Why a grant ended.",
-        "enum": [
-          "WITHDRAWN",
-          "SUBSCRIPTION_ENDED",
-          "WINDOW_ENDED"
-        ]
-      },
-      "GrantEndedWebhookEvent": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/GrantEndedEventData"
-          },
-          {
-            "type": "object",
-            "required": [
-              "id",
-              "type",
-              "timestamp"
-            ],
-            "properties": {
-              "id": {
-                "$ref": "#/components/schemas/EventId"
-              },
-              "timestamp": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "type": {
-                "$ref": "#/components/schemas/EventType"
-              }
-            }
-          }
-        ]
       },
       "GroupedUsage": {
         "type": "object",
@@ -23384,11 +23304,10 @@
         "description": "How an offer came to a subscription.",
         "enum": [
           "PLAN",
-          "OPERATOR",
+          "CATALOG",
           "COUPON",
           "RETENTION",
-          "QUOTE",
-          "API"
+          "QUOTE"
         ]
       },
       "OfferAppliedEventData": {
@@ -23428,7 +23347,7 @@
             "description": "The grants it gives."
           },
           "offer_id": {
-            "$ref": "#/components/schemas/TrialOfferId"
+            "$ref": "#/components/schemas/OfferId"
           },
           "source": {
             "oneOf": [
@@ -23473,6 +23392,87 @@
           }
         ]
       },
+      "OfferGrantEndReason": {
+        "type": "string",
+        "description": "Why a grant ended.",
+        "enum": [
+          "WITHDRAWN",
+          "SUBSCRIPTION_ENDED",
+          "WINDOW_ENDED",
+          "REVOKED"
+        ]
+      },
+      "OfferGrantEndedEventData": {
+        "type": "object",
+        "description": "A grant of an offer applied to a subscription ended: its window over, or before it.",
+        "required": [
+          "subscription_id",
+          "customer_id",
+          "offer_id",
+          "grant_id",
+          "reason",
+          "ended_at"
+        ],
+        "properties": {
+          "customer_id": {
+            "$ref": "#/components/schemas/CustomerId"
+          },
+          "ended_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "grant_id": {
+            "$ref": "#/components/schemas/OfferGrantId"
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OfferGrantType",
+                "description": "What it gave; absent for a kind this version does not know."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "offer_id": {
+            "$ref": "#/components/schemas/OfferId"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/OfferGrantEndReason"
+          },
+          "subscription_id": {
+            "$ref": "#/components/schemas/SubscriptionId"
+          }
+        }
+      },
+      "OfferGrantEndedWebhookEvent": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/OfferGrantEndedEventData"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "type",
+              "timestamp"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/EventId"
+              },
+              "timestamp": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "type": {
+                "$ref": "#/components/schemas/EventType"
+              }
+            }
+          }
+        ]
+      },
       "OfferGrantId": {
         "type": "string",
         "format": "MeteroidId",
@@ -23489,6 +23489,14 @@
           "CREDIT",
           "ENTITLEMENT",
           "ADD_ON"
+        ]
+      },
+      "OfferId": {
+        "type": "string",
+        "format": "MeteroidId",
+        "description": "An id in its prefixed form, `ofr_` and base62; a request also reads its UUID form.",
+        "examples": [
+          "ofr_7n42DGM5Tflk9n8mt7Fhc7"
         ]
       },
       "OneTimeFee": {
@@ -28700,14 +28708,6 @@
           }
         ]
       },
-      "TrialOfferId": {
-        "type": "string",
-        "format": "MeteroidId",
-        "description": "An id in its prefixed form, `ofr_` and base62; a request also reads its UUID form.",
-        "examples": [
-          "ofr_7n42DGM5Tflk9n8mt7Fhc7"
-        ]
-      },
       "UnattributedMetricUsage": {
         "type": "object",
         "description": "A metric's usage over `[from, until)` that no subscription bills: only subscriptions for\nresources price the metric, and the usage is attributed to none of their resources.",
@@ -31291,43 +31291,6 @@
         }
       }
     },
-    "grant.ended": {
-      "post": {
-        "summary": "grant.ended webhook",
-        "description": "A grant of an offer ended before its window: its subscription never started, or ended",
-        "operationId": "webhook_grant_ended",
-        "tags": [
-          "webhooks"
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GrantEndedWebhookEvent"
-              },
-              "example": {
-                "id": "evt_7n42DGM5Tflk9n8mt7Fhc7",
-                "type": "grant.ended",
-                "subscription_id": "sub_7n42DGM5Tflk9n8mt7Fhc7",
-                "customer_id": "cus_7n42DGM5Tflk9n8mt7Fhc7",
-                "offer_id": "ofr_7n42DGM5Tflk9n8mt7Fhc7",
-                "grant_id": "ofg_7n42DGM5Tflk9n8mt7Fhc7",
-                "kind": "CREDIT",
-                "reason": "SUBSCRIPTION_ENDED",
-                "ended_at": "1970-01-01T00:00:00.000Z",
-                "timestamp": "1970-01-01T00:00:00.000Z"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Webhook received successfully"
-          }
-        }
-      }
-    },
     "invoice.accounting_pdf_generated": {
       "post": {
         "summary": "invoice.accounting_pdf_generated webhook",
@@ -31761,7 +31724,7 @@
     "offer.applied": {
       "post": {
         "summary": "offer.applied webhook",
-        "description": "An offer was applied to a subscription, with the grants it gives: its plan's start offer or a catalog offer at its creation, or one a coupon's code gives",
+        "description": "An offer was applied to a subscription, with the grants it gives: its plan's start offer or a catalog offer at its creation, one a coupon's code, the cancel flow or a signed quote gives, or one applied to the running subscription",
         "operationId": "webhook_offer_applied",
         "tags": [
           "webhooks"
@@ -31784,6 +31747,43 @@
                   "ofg_7n42DGM5Tflk9n8mt7Fhc7"
                 ],
                 "applied_at": "1970-01-01T00:00:00.000Z",
+                "timestamp": "1970-01-01T00:00:00.000Z"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Webhook received successfully"
+          }
+        }
+      }
+    },
+    "offer.grant_ended": {
+      "post": {
+        "summary": "offer.grant_ended webhook",
+        "description": "A grant of an offer ended: its window is over, its subscription never started or ended, or it was ended early on request",
+        "operationId": "webhook_offer_grant_ended",
+        "tags": [
+          "webhooks"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfferGrantEndedWebhookEvent"
+              },
+              "example": {
+                "id": "evt_7n42DGM5Tflk9n8mt7Fhc7",
+                "type": "offer.grant_ended",
+                "subscription_id": "sub_7n42DGM5Tflk9n8mt7Fhc7",
+                "customer_id": "cus_7n42DGM5Tflk9n8mt7Fhc7",
+                "offer_id": "ofr_7n42DGM5Tflk9n8mt7Fhc7",
+                "grant_id": "ofg_7n42DGM5Tflk9n8mt7Fhc7",
+                "kind": "CREDIT",
+                "reason": "SUBSCRIPTION_ENDED",
+                "ended_at": "1970-01-01T00:00:00.000Z",
                 "timestamp": "1970-01-01T00:00:00.000Z"
               }
             }

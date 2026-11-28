@@ -49,6 +49,8 @@ message QuotePortalDetails {
   // The merchant's workspace is not in production: the portal shows a test-mode banner.
   bool test_mode = 32;
   optional api.quotes.v1.QuoteContractTerm contract_term = 33;
+  // The offer the quote gives, as its document reads it; unset: none.
+  optional api.quotes.v1.QuoteCouponOffer offer = 34;
 }
 
 message QuoteCountersignerStatus {

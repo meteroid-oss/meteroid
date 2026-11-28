@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest'
 import {
   DetailedQuoteSchema,
   QuoteComponentSchema,
+  QuoteOfferSchema,
+  QuoteOfferViewSchema,
   QuoteSchema,
 } from '@/rpc/api/quotes/v1/models_pb'
 import {
@@ -11,7 +13,15 @@ import {
   SubscriptionFeeSchema,
 } from '@/rpc/api/subscriptions/v1/models_pb'
 
-import { quoteToFormSeed, quoteToPriceComponentsState, quoteToTemplateSeed } from './quoteFormSeed'
+import {
+  buildQuoteOffer,
+  quoteOfferToForm,
+  quoteToFormSeed,
+  quoteToPriceComponentsState,
+  quoteToTemplateSeed,
+} from './quoteFormSeed'
+
+import type { MessageInitShape } from '@bufbuild/protobuf'
 
 const rate = (value: string) =>
   create(SubscriptionFeeSchema, { fee: { case: 'rate', value: { rate: value } } })
@@ -47,5 +57,32 @@ describe('the resource a quote is for', () => {
   it('is dropped when the quote seeds one for another deal', () => {
     const seed = quoteToTemplateSeed(quote, [], { customerId: 'c2', planVersionIsActive: true })
     expect(seed.resourceId).toBeUndefined()
+  })
+})
+
+describe('the offer a quote gives', () => {
+  const offer = (asked: MessageInitShape<typeof QuoteOfferSchema>['asked']) =>
+    create(QuoteOfferViewSchema, { asked: create(QuoteOfferSchema, { asked }) })
+
+  it('reads a quote saved without an offer as giving none', () => {
+    expect(quoteOfferToForm(undefined)).toEqual({ offer: 'none', offer_id: undefined })
+  })
+
+  it('reads the plan’s and a catalog offer', () => {
+    expect(quoteOfferToForm(offer({ case: 'plan', value: true }))).toEqual({
+      offer: 'plan',
+      offer_id: undefined,
+    })
+    expect(quoteOfferToForm(offer({ case: 'offerId', value: 'o1' }))).toEqual({
+      offer: 'catalog',
+      offer_id: 'o1',
+    })
+  })
+
+  it('sends back what it read', () => {
+    expect(buildQuoteOffer('none', undefined)).toBeUndefined()
+    expect(buildQuoteOffer('plan')?.asked).toEqual({ case: 'plan', value: true })
+    expect(buildQuoteOffer('catalog', 'o1')?.asked).toEqual({ case: 'offerId', value: 'o1' })
+    expect(buildQuoteOffer('catalog', undefined)).toBeUndefined()
   })
 })

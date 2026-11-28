@@ -1,9 +1,14 @@
 import { format } from 'date-fns'
 
 import { eligibilitySummary, isOpen } from '@/features/eligibility/eligibility'
+import { CouponDiscount_CreditScope } from '@/rpc/api/coupons/v1/models_pb'
 
 import type { Rule } from '@/features/eligibility/eligibility'
-import type { CouponDiscount_FixedDiscount } from '@/rpc/api/coupons/v1/models_pb'
+import type {
+  CouponDiscountSchema,
+  CouponDiscount_FixedDiscount,
+} from '@/rpc/api/coupons/v1/models_pb'
+import type { MessageInitShape } from '@bufbuild/protobuf'
 
 export interface AmountRow {
   currency: string
@@ -18,6 +23,48 @@ export const fixedDiscountOf = (amount: string, currency: string, others: Amount
     .map(r => ({ currency: r.currency, amount: r.amount.trim() }))
     .filter(r => r.currency && r.currency !== currency),
 })
+
+export type DiscountFormValues =
+  | { discountType: 'percentage'; percentage?: string }
+  | { discountType: 'fixed'; amount?: string; currency: string; otherAmounts?: AmountRow[] }
+  | {
+      discountType: 'credit'
+      creditAmount: string
+      currency: string
+      creditExpiresInDays?: number
+      creditSubscriptionOnly?: boolean
+    }
+
+/** The discount a coupon's form gives, as the create and edit requests send it. */
+export const couponDiscountOf = (
+  form: DiscountFormValues
+): MessageInitShape<typeof CouponDiscountSchema> => {
+  switch (form.discountType) {
+    case 'fixed':
+      return {
+        discountType: {
+          case: 'fixed',
+          value: fixedDiscountOf(form.amount ?? '', form.currency, form.otherAmounts),
+        },
+      }
+    case 'credit':
+      return {
+        discountType: {
+          case: 'credit',
+          value: {
+            amount: form.creditAmount,
+            currency: form.currency,
+            expiresInDays: form.creditExpiresInDays,
+            scope: form.creditSubscriptionOnly
+              ? CouponDiscount_CreditScope.SUBSCRIPTION
+              : CouponDiscount_CreditScope.CUSTOMER,
+          },
+        },
+      }
+    case 'percentage':
+      return { discountType: { case: 'percentage', value: { percentage: form.percentage } } }
+  }
+}
 
 /** A fixed discount's amounts in currencies other than its main one. */
 export const otherAmountsOf = (

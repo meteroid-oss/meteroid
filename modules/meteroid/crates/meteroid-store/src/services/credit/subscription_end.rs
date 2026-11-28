@@ -12,7 +12,7 @@ use crate::services::credit::metrics;
 use crate::services::credit::scope::credit_ended_at;
 use crate::store::PgConn;
 use chrono::{DateTime, Utc};
-use common_domain::ids::{BaseId, SubscriptionId, TenantId, WalletId};
+use common_domain::ids::{BaseId, CreditGrantId, SubscriptionId, TenantId, WalletId};
 use diesel_models::customer_credit::{CustomerCreditAccountRow, CustomerCreditGrantRow};
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
@@ -57,6 +57,48 @@ pub(crate) async fn end_subscription_credit_tx(
         CustomerCreditAccountRow::bump_ledger_version(conn, &lock).await?;
     }
     let mut wallets: Vec<WalletId> = ended.iter().map(|grant| grant.account_id).collect();
+    wallets.sort_by_key(|wallet| wallet.as_uuid());
+    wallets.dedup();
+    balance_changed_tx(conn, controls, tenant_id, &wallets, now).await?;
+    Ok(wallets)
+}
+
+/// Ends `ids` at `ended_at` (never later than `now`), ahead of their expiry, under the customer and
+/// grant locks: what is left lapses through the expiry sweep, what they paid stays paid (R-185).
+/// Idempotent; returns the wallets whose credit ended.
+pub(crate) async fn end_credit_grants_tx(
+    conn: &mut PgConn,
+    controls: &dyn CreditControlHooks,
+    tenant_id: TenantId,
+    ids: &[CreditGrantId],
+    ended_at: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> StoreResult<Vec<WalletId>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut customers: Vec<_> = CustomerCreditGrantRow::list_by_ids_scoped(conn, tenant_id, ids)
+        .await?
+        .into_iter()
+        .map(|row| row.grant.customer_id)
+        .collect();
+    customers.sort_by_key(|customer| customer.as_uuid());
+    customers.dedup();
+    let ended_at = ended_at.min(now);
+    let mut wallets: Vec<WalletId> = Vec::new();
+    for customer_id in customers {
+        let lock = lock_customer_tx(conn, tenant_id, customer_id).await?;
+        let locked: Vec<CreditGrantId> = CustomerCreditGrantRow::lock_by_ids(conn, &lock, ids)
+            .await?
+            .into_iter()
+            .map(|grant| grant.id)
+            .collect();
+        let ended = CustomerCreditGrantRow::end_by_ids(conn, tenant_id, &locked, ended_at).await?;
+        if !ended.is_empty() {
+            CustomerCreditAccountRow::bump_ledger_version(conn, &lock).await?;
+        }
+        wallets.extend(ended.iter().map(|grant| grant.account_id));
+    }
     wallets.sort_by_key(|wallet| wallet.as_uuid());
     wallets.dedup();
     balance_changed_tx(conn, controls, tenant_id, &wallets, now).await?;

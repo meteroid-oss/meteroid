@@ -20,7 +20,7 @@ import { useState } from 'react'
 import { priceSummaryBadges } from '@/features/plans/pricecomponents/utils'
 import { useCreditUnits } from '@/features/pricing/CreditUnitPriceFields'
 import { protoFeeTypeToComponentFeeType } from '@/features/pricing/formData'
-import { couponDiscountLabel } from '@/features/productCatalog/coupons/discountLabel'
+import { couponGivesLabel } from '@/features/productCatalog/coupons/discountLabel'
 import { EditorSection } from '@/features/quotes/editor/EditorSection'
 import { LinesTable } from '@/features/quotes/editor/LinesTable'
 import { discountError } from '@/features/quotes/editor/quoteV2'
@@ -231,7 +231,7 @@ export const LinesSection = ({
                   <span className="font-mono">{code}</span>
                   {coupon && (
                     <span className="font-normal text-muted-foreground">
-                      {couponDiscountLabel(coupon.discount)}
+                      {couponGivesLabel(coupon)}
                     </span>
                   )}
                   <button
@@ -397,7 +397,7 @@ const CouponPicker = ({
                 >
                   <span className="truncate font-mono">{coupon.code}</span>
                   <span className="shrink-0 text-xs text-muted-foreground">
-                    {couponDiscountLabel(coupon.discount)}
+                    {couponGivesLabel(coupon)}
                   </span>
                 </CommandItem>
               ))}

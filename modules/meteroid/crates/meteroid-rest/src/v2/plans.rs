@@ -14,7 +14,7 @@ use crate::v2::pagination::{Cursor, PageQuery, keyset, page};
 use crate::v2::problem::{Problem, ProblemCode};
 use crate::v2::product_families::{WHOLE, family_codes, family_ref};
 use crate::v2::references::{CatalogNames, resolve_refs};
-use crate::v2::refs::{PlanRef, ProductFamilyRef, ResourceTypeRef};
+use crate::v2::refs::{ProductFamilyRef, ResourceTypeRef};
 use axum::Extension;
 use axum::Json;
 use axum::extract::State;
@@ -29,6 +29,7 @@ use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::domain::entitlement_fold::Tier;
 use meteroid_store::domain::entitlements::EntitlementSpec;
 use meteroid_store::domain::enums::{PlanStatusEnum, PlanTypeEnum};
+use meteroid_store::domain::offers::StartOfferChange;
 use meteroid_store::domain::plan_drafts::{
     DraftAddOn, DraftCharge, DraftMinimum, DraftPrice, DraftPriceOptions, PlanDraft,
     PlanDraftOption,
@@ -159,68 +160,59 @@ pub struct OptionInput {
     pub hidden: bool,
 }
 
-/// A plan's trial written as its terms: a free period before billing. What is left out is kept
-/// from the plan's current trial (else the card required, `convert`, `await_payment`).
-#[derive(Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-#[schema(as = PlanTrialTerms)]
-pub struct Trial {
-    /// Its length in days, 1 to 3,650.
-    pub days: u32,
-    /// The plan whose features it gives over this one's, by code or id (a reverse trial on a
-    /// free plan); none: this plan's.
-    #[serde(default)]
-    pub features_of: Option<String>,
-    /// Whether sign-up, checkout and the pricing page ask for a card to start it.
-    #[serde(default)]
-    pub card: Option<crate::v2::trials::TrialCard>,
-    /// What its end does.
-    #[serde(default)]
-    pub at_end: Option<crate::v2::trials::TrialAtEndInput>,
-    /// What a converting end does if the subscription is charged automatically and has no
-    /// payment method then.
-    #[serde(default)]
-    pub without_card: Option<crate::v2::trials::TrialWithoutCardInput>,
-}
-
-/// A plan's trial: the trial offer it names, the same on every version, a free period before
-/// billing. A subscription created on the plan asking no trial gets it, unless the customer
-/// already had it.
+/// A plan's start offer: what a subscription created on the plan is given unless it asks
+/// another offer or none, once per what `eligibility` says (R-188). It reads at
+/// `GET /offers/{id}` too.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
-pub struct PlanTrial {
-    /// Its length in days.
-    pub days: u32,
-    /// The plan whose features it gives over this one's; none: this plan's.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub features_of: Option<PlanRef>,
-    /// Whether sign-up, checkout and the pricing page ask for a card to start it.
-    pub card: crate::v2::trials::TrialCard,
-    /// What its end does.
-    pub at_end: crate::v2::trials::TrialAtEnd,
-    /// What a converting end does if the subscription is charged automatically and has no
-    /// payment method then.
-    pub without_card: crate::v2::trials::TrialWithoutCard,
-    /// Who is given it once.
-    pub eligibility: crate::v2::trials::TrialEligibility,
-    /// The trial offer it is; several plans may share one.
-    pub offer: crate::v2::subscriptions::model::TrialOfferSummary,
+pub struct PlanOffer {
+    /// The offer's id.
+    #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
+    pub id: common_domain::ids::OfferId,
+    /// Its name.
+    pub name: String,
+    /// A catalog offer the plan names (Enterprise); false for the plan's own.
+    pub catalog: bool,
+    /// Its trial; null when it gives none.
+    pub trial: Option<crate::v2::trials::OfferTrial>,
+    /// What it gives beside its trial.
+    pub grants: Vec<crate::v2::offers::OfferGrant>,
+    pub eligibility: crate::v2::offers::OfferEligibility,
 }
 
-/// A plan's trial written: its own terms, or a trial offer of the catalog by id or code.
-#[derive(Deserialize, ToSchema, Debug, Clone, PartialEq)]
-#[serde(tag = "type", rename_all = "snake_case")]
-#[schema(as = PlanTrialInput)]
-pub enum PlanTrialInput {
-    Terms(Trial),
-    Offer(PlanTrialOffer),
+/// The plan's own start offer, written: each of `trial`, `grants` and `eligibility` left out is
+/// kept as it is (an eligibility alone keeps the grants and their ids). With neither a trial nor
+/// a grant once written, the plan has no start offer. Shared with other plans, it is copied to
+/// this one.
+#[derive(Deserialize, ToSchema, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct PlanOwnOffer {
+    /// Its trial; `null` removes it. A switch to a paid plan is Enterprise.
+    #[serde(default, with = "::serde_with::rust::double_option")]
+    #[schema(value_type = Option<crate::v2::trials::OfferTrialInput>)]
+    pub trial: Option<Option<crate::v2::trials::OfferTrialInput>>,
+    /// Replaces its grants, 50 at most; `[]` removes them. An add-on grant is Enterprise.
+    #[serde(default)]
+    pub grants: Option<Vec<crate::v2::offers::OfferGrantInput>>,
+    /// Whom it is given once; `product_family` for a new start offer. Another is Enterprise.
+    #[serde(default)]
+    pub eligibility: Option<crate::v2::offers::OfferEligibility>,
 }
 
-/// A trial offer as a plan's trial.
+/// A catalog offer as the plan's start offer (Enterprise), edited in the catalog.
 #[derive(Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-pub struct PlanTrialOffer {
-    /// The offer, by id or code.
+pub struct PlanCatalogOffer {
+    /// The catalog offer's id, `ofr_…`.
     pub offer: String,
+}
+
+/// A plan's start offer written: its own, or a catalog offer.
+#[derive(Deserialize, ToSchema, Debug, Clone)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[schema(as = PlanOfferInput)]
+pub enum PlanOfferInput {
+    Own(PlanOwnOffer),
+    Catalog(PlanCatalogOffer),
 }
 
 /// A floor on what a subscription is billed each period.
@@ -418,9 +410,10 @@ pub struct Plan {
     pub family: ProductFamilyRef,
     /// How it reads on its family's pricing page and self-serve ladder.
     pub listing: Listing,
-    /// Its trial, the same on every version; none: no trial.
+    /// Its start offer, the same on every version: a trial, grants or both; absent when it has
+    /// none.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub trial: Option<PlanTrial>,
+    pub offer: Option<PlanOffer>,
     /// The resource type its subscriptions are for; none: the customer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sold_for: Option<ResourceTypeRef>,
@@ -494,10 +487,11 @@ pub struct UpdatePlan {
     /// Merged field by field into the plan's listing.
     #[serde(default)]
     pub listing: Option<ListingPatch>,
-    /// Its trial, on every version at once: its terms, or a trial offer; `null` removes it.
+    /// Its start offer, on every version at once: its own (`own`, what is left out kept), a
+    /// catalog offer (`catalog`, Enterprise); `null` removes it.
     #[serde(default, with = "::serde_with::rust::double_option")]
-    #[schema(value_type = Option<PlanTrialInput>)]
-    pub trial: Option<Option<PlanTrialInput>>,
+    #[schema(value_type = Option<PlanOfferInput>)]
+    pub offer: Option<Option<PlanOfferInput>>,
     /// The resource type its subscriptions are for, by code or id; `null`: the customer. A plan
     /// sold for a type carries no rows across all resources.
     #[serde(default, with = "::serde_with::rust::double_option")]
@@ -740,34 +734,155 @@ fn listing_of(page: PlanPricingPage, rank: Option<i32>) -> Listing {
     }
 }
 
-/// A plan's trial as v2 reads it, the plans it names by code.
-async fn plan_trial(
+/// A plan's start offer as v2 reads it.
+async fn plan_offer(
     state: &impl Reader,
     tenant_id: TenantId,
-    trial: Option<&meteroid_store::domain::trials::PlanTrial>,
-) -> Result<Option<PlanTrial>, Problem> {
-    use crate::v2::trials;
-    let Some(trial) = trial else {
+    start: Option<&meteroid_store::domain::offers::PlanStartOffer>,
+) -> Result<Option<PlanOffer>, Problem> {
+    let Some(start) = start else {
         return Ok(None);
     };
-    let offer = &trial.offer;
-    let features_of = match offer.trial_plan_id {
+    let offer = &start.offer;
+    let names = crate::v2::offers::GrantNames::load(state, tenant_id, offer.grants.iter()).await?;
+    let trial = match &offer.trial {
+        Some(trial) => Some(crate::v2::trials::offer_trial_out(state, tenant_id, trial).await?),
         None => None,
-        Some(id) => Some(trials::plan_ref(state, tenant_id, id).await?),
     };
-    Ok(Some(PlanTrial {
-        days: offer.duration_days,
-        features_of,
-        card: trials::card_out(offer.card_required),
-        at_end: trials::at_end_out(state, tenant_id, &offer.end_action).await?,
-        without_card: trials::without_card_out(state, tenant_id, &offer.without_card).await?,
-        eligibility: trials::eligibility_out(offer.eligibility),
-        offer: crate::v2::subscriptions::model::TrialOfferSummary {
-            id: offer.id,
-            code: offer.code.clone(),
-            name: offer.name.clone(),
-        },
+    Ok(Some(PlanOffer {
+        id: offer.id,
+        name: offer.name.clone(),
+        catalog: offer.standalone,
+        trial,
+        grants: offer
+            .grants
+            .iter()
+            .map(|grant| names.grant(grant))
+            .collect(),
+        eligibility: crate::v2::offers::OfferEligibility::of(offer.eligibility),
     }))
+}
+
+/// The start offer change `input` asks of the plan, checked at `/offer` with its Enterprise
+/// parts: a catalog offer, add-on grants, an eligibility other than once per product family, a
+/// trial switching to a paid plan. Each part kept as it is stays open.
+async fn start_offer_change(
+    state: &AppState,
+    auth: &AuthorizedAsTenant,
+    plan_id: PlanId,
+    input: Option<&PlanOfferInput>,
+) -> Result<StartOfferChange, Problem> {
+    use crate::v2::offers::{OFFERS_NOT_IN_PLAN, PAID_TRIAL_SWITCH_NOT_IN_PLAN, offers_included};
+    use meteroid_store::domain::offers::{GrantDefinition, Keep};
+    use meteroid_store::domain::trials::TrialEligibility;
+    let tenant_id = auth.tenant_id;
+    let current = state
+        .services
+        .plan_start_offers(tenant_id, &[plan_id])
+        .await?
+        .remove(&plan_id)
+        .map(|start| start.offer);
+    let entitled = |needed: bool| async move {
+        if needed && !offers_included(state, auth).await {
+            return Err(Problem::feature_not_available(OFFERS_NOT_IN_PLAN));
+        }
+        Ok(())
+    };
+    let own = match input {
+        None => return Ok(StartOfferChange::None),
+        Some(PlanOfferInput::Catalog(named)) => {
+            let raw = named.offer.trim();
+            let not_found = || {
+                Problem::field(
+                    "/offer/offer",
+                    "not_found",
+                    format!("offer {raw} not found"),
+                )
+            };
+            let id = ids::parse_id::<common_domain::ids::OfferId>(raw).ok_or_else(not_found)?;
+            entitled(current.as_ref().is_none_or(|offer| offer.id != id)).await?;
+            let offer = state
+                .services
+                .find_offer(tenant_id, id)
+                .await
+                .map_err(|_| not_found())?;
+            if !offer.standalone {
+                return Err(Problem::field(
+                    "/offer/offer",
+                    "invalid",
+                    format!("offer {raw} is not a catalog offer"),
+                ));
+            }
+            if offer.archived_at.is_some() {
+                return Err(Problem::field(
+                    "/offer/offer",
+                    "archived",
+                    format!("offer {raw} is archived"),
+                ));
+            }
+            return Ok(StartOfferChange::Catalog(offer.id));
+        }
+        Some(PlanOfferInput::Own(own)) => own,
+    };
+    let trial = match &own.trial {
+        None => Keep::Keep,
+        Some(None) => Keep::Set(None),
+        Some(Some(input)) => {
+            let patch = crate::v2::trials::OfferTrialPatch::from(input.clone());
+            let trial =
+                crate::v2::trials::offer_trial_in(state, tenant_id, None, &patch, "/offer/trial")
+                    .await?;
+            Keep::Set(Some(trial.terms()))
+        }
+    };
+    let grants = match &own.grants {
+        None => Keep::Keep,
+        Some(inputs) => Keep::Set(
+            crate::v2::offers::grants_in(state, tenant_id, inputs, "/offer/grants").await?,
+        ),
+    };
+    let eligibility = own.eligibility.map(|eligibility| eligibility.to_domain());
+    if let Some(eligibility) = eligibility {
+        let had = current
+            .as_ref()
+            .map_or(TrialEligibility::ProductFamily, |offer| offer.eligibility);
+        entitled(eligibility != TrialEligibility::ProductFamily && eligibility != had).await?;
+    }
+    if let Keep::Set(grants) = &grants {
+        let new_add_on = grants
+            .iter()
+            .filter(|grant| matches!(grant.definition, GrantDefinition::AddOn(_)))
+            .any(|grant| {
+                current.as_ref().is_none_or(|offer| {
+                    !offer
+                        .grants
+                        .iter()
+                        .any(|had| had.window == grant.window && had.definition == grant.definition)
+                })
+            });
+        entitled(new_add_on).await?;
+    }
+    if let Keep::Set(Some(terms)) = &trial {
+        let switches_to_paid = state
+            .store
+            .trial_switches_to_paid(tenant_id, plan_id, terms)
+            .await
+            .map_err(|error| Problem::at("/offer/trial", error))?;
+        meteroid_app::features::ensure_change_allowed(
+            state.feature_resolver.as_ref(),
+            auth.organization_id,
+            meteroid_app::features::gates::SUBSCRIPTION_PHASES,
+            switches_to_paid,
+            PAID_TRIAL_SWITCH_NOT_IN_PLAN,
+        )
+        .await
+        .map_err(Problem::gated)?;
+    }
+    Ok(StartOfferChange::Inline {
+        trial,
+        grants,
+        eligibility,
+    })
 }
 
 pub(crate) async fn render_plan(
@@ -796,14 +911,14 @@ pub(crate) async fn render_plan(
         status: fp.plan.status.clone().into(),
         family: family_ref(&families, fp.plan.product_family_id),
         listing: listing(state, tenant_id, fp.plan.id, fp.plan.self_service_rank).await?,
-        trial: plan_trial(
+        offer: plan_offer(
             state,
             tenant_id,
             state
-                .store()
-                .plan_trial(tenant_id, fp.plan.id)
+                .services()
+                .plan_start_offers(tenant_id, &[fp.plan.id])
                 .await?
-                .as_ref(),
+                .get(&fp.plan.id),
         )
         .await?,
         sold_for: fp
@@ -1406,6 +1521,10 @@ pub async fn list_plans(
         .get_plan_pricing_pages(auth.tenant_id, &ids_of)
         .await?;
     let families: HashMap<ProductFamilyId, String> = family_codes(&state, auth.tenant_id).await?;
+    let start_offers = state
+        .services
+        .plan_start_offers(auth.tenant_id, &ids_of)
+        .await?;
     let sold_for = sold_for_codes(
         &state,
         auth.tenant_id,
@@ -1429,7 +1548,7 @@ pub async fn list_plans(
                 Some(page) => listing_of(page, plan.self_service_rank),
                 None => listing(&state, auth.tenant_id, plan.id, plan.self_service_rank).await?,
             },
-            trial: plan_trial(&state, auth.tenant_id, plan.trial.as_ref()).await?,
+            offer: plan_offer(&state, auth.tenant_id, start_offers.get(&plan.id)).await?,
             sold_for: plan
                 .sold_for_resource_type_id
                 .map(|id| sold_for_ref(&sold_for, id)),
@@ -1545,7 +1664,7 @@ pub async fn create_plan(
 /// Update a plan
 ///
 /// A JSON merge patch of its live fields: name, description, what it is sold for, listing and
-/// trial, written together or not at all. Versions are written through the draft, the status by `…/archive` and `…/unarchive`.
+/// start offer, written together or not at all. Versions are written through the draft, the status by `…/archive` and `…/unarchive`.
 #[utoipa::path(
     patch,
     tag = "Plans",
@@ -1554,7 +1673,7 @@ pub async fn create_plan(
     request_body(content = UpdatePlan, content_type = "application/merge-patch+json", example = json!(crate::v2::examples::request("update_plan"))),
     responses(
         (status = 200, description = "Updated, with its active version (else its draft)", body = Plan, example = json!(crate::v2::examples::response("update_plan"))),
-        (status = 403, description = "The trial switches to a paid plan, which is not in your plan", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "A catalog offer, an add-on grant, an eligibility other than once per product family, or a trial switching to a paid plan, is not included in your plan (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The plan's state refuses the change", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
@@ -1634,85 +1753,17 @@ pub async fn update_plan(
             sold_for_of(&state, auth.tenant_id, raw, "/sold_for").await?,
         )),
     };
-    let trial = match &body.trial {
+    let offer = match &body.offer {
         None => None,
-        Some(None) => Some(meteroid_store::domain::trials::PlanTrialChange::Terms(None)),
-        Some(Some(PlanTrialInput::Terms(trial))) => {
-            use crate::v2::trials;
-            bounds::trial_days(trial.days, "/trial/days")?;
-            if trial.days == 0 {
-                return Err(Problem::field(
-                    "/trial/days",
-                    "invalid",
-                    "A trial lasts a day at least: send null for none",
-                ));
-            }
-            let trial_plan_id = match trial.features_of.as_deref() {
-                None => None,
-                Some(plan) => {
-                    Some(trials::plan_in(&state, auth.tenant_id, plan, "/trial/features_of").await?)
-                }
-            };
-            let end_action = match &trial.at_end {
-                Some(at_end) => {
-                    Some(trials::at_end_in(&state, auth.tenant_id, at_end, "/trial/at_end").await?)
-                }
-                None => None,
-            };
-            let without_card = match &trial.without_card {
-                Some(input) => Some(
-                    trials::without_card_in(&state, auth.tenant_id, input, "/trial/without_card")
-                        .await?,
-                ),
-                None => None,
-            };
-            let terms = meteroid_store::domain::trials::TrialTerms {
-                card_required: trial.card.map(|card| card == trials::TrialCard::Required),
-                end_action,
-                without_card,
-                ..meteroid_store::domain::trials::TrialTerms::days(trial.days, trial_plan_id)
-            };
-            let switches_to_paid = state
-                .store
-                .trial_switches_to_paid(auth.tenant_id, plan_id, &terms)
-                .await
-                .map_err(|error| Problem::at("/trial", error))?;
-            meteroid_app::features::ensure_change_allowed(
-                state.feature_resolver.as_ref(),
-                auth.organization_id,
-                meteroid_app::features::gates::SUBSCRIPTION_PHASES,
-                switches_to_paid,
-                meteroid_app::features::TRIAL_PAID_SWITCH_NOT_IN_PLAN,
-            )
-            .await
-            .map_err(Problem::gated)?;
-            Some(meteroid_store::domain::trials::PlanTrialChange::Terms(
-                Some(terms),
-            ))
-        }
-        Some(Some(PlanTrialInput::Offer(named))) => {
-            let raw = named.offer.trim();
-            let id_or_code = match ids::parse_id::<common_domain::ids::TrialOfferId>(raw) {
-                Some(id) => common_domain::ids::AliasOr::Id(id),
-                None => common_domain::ids::AliasOr::Alias(raw.to_owned()),
-            };
-            let offer = state
-                .services
-                .find_trial_offer(auth.tenant_id, id_or_code)
-                .await
-                .map_err(|_| {
-                    Problem::field("/trial/offer", "not_found", format!("trial offer {raw}"))
-                })?;
-            Some(meteroid_store::domain::trials::PlanTrialChange::Offer(
-                offer.id,
-            ))
-        }
+        Some(input) => Some(meteroid_store::domain::trials::PlanTrialChange::StartOffer(
+            start_offer_change(&state, &auth, plan_id, input.as_ref()).await?,
+        )),
     };
     // A store refusal points at the one part that could refuse it.
-    let pointer = match (sold_for.is_some(), body.listing.is_some(), trial.is_some()) {
+    let pointer = match (sold_for.is_some(), body.listing.is_some(), offer.is_some()) {
         (true, false, false) => Some("/sold_for"),
         (false, true, false) => Some("/listing"),
-        (false, false, true) => Some("/trial"),
+        (false, false, true) => Some("/offer"),
         (false, false, false) => Some("/listing"),
         _ => None,
     };
@@ -1732,7 +1783,7 @@ pub async fn update_plan(
             },
             sold_for,
             page,
-            trial,
+            offer,
         )
         .await
         .map_err(|error| match pointer {

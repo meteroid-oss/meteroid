@@ -1,5 +1,8 @@
+import { windowLabel } from '@/features/offers/grants'
 import { creditExpiryLabel } from '@/features/productCatalog/coupons/discountLabel'
 import { formatCurrencyNoRounding } from '@/utils/numbers'
+
+import type { GrantKind, WindowForm } from '@/features/offers/grants'
 
 type Json = Record<string, unknown>
 
@@ -12,12 +15,27 @@ export interface RevisionLine {
   discountPercent?: string
 }
 
+export interface RevisionGrant {
+  kind: GrantKind
+  /** What it gives: "20% off", "€25.00 credit", "SSO · enabled". */
+  gives: string
+  /** "30 days from start", "forever". */
+  window: string
+}
+
+export interface RevisionOffer {
+  name: string
+  grants: RevisionGrant[]
+}
+
 export interface RevisionCoupon {
   code: string
   description?: string
+  /** For a code giving an offer, the offer's name. */
   discount: string
-  /** Undefined for a promotional credit, which has no duration. */
+  /** Undefined for a promotional credit, which has no duration, and for a code giving an offer. */
   duration?: string
+  offer?: RevisionOffer
 }
 
 export interface RevisionSummary {
@@ -34,6 +52,7 @@ export interface RevisionSummary {
   netTerms?: number
   lines: RevisionLine[]
   coupons: RevisionCoupon[]
+  offer?: RevisionOffer
   sections: { title: string; body: string }[]
   overview?: string
   terms?: string
@@ -45,6 +64,7 @@ export interface RevisionSummary {
 const str = (v: unknown) =>
   typeof v === 'string' ? v : typeof v === 'number' ? String(v) : undefined
 const obj = (v: unknown): Json => (v && typeof v === 'object' ? (v as Json) : {})
+const count = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
 
 const PERIODS: Record<string, string> = {
   OneTime: 'One time',
@@ -88,22 +108,24 @@ const formatFee = (fee: unknown, currency: string): string => {
   }
 }
 
+/** An amount in major units of its currency, as a document records it. */
+const documentMoney = (amount: unknown, currency: unknown) => {
+  const a = str(amount)
+  const c = str(currency)
+  return a !== undefined && c !== undefined ? formatCurrencyNoRounding(a, c) : '—'
+}
+
 const formatCouponDiscount = (variant: string | undefined, raw: unknown): string => {
   const value = obj(raw)
-  const money = (amount: unknown, currency: unknown) => {
-    const a = str(amount)
-    const c = str(currency)
-    return a !== undefined && c !== undefined ? formatCurrencyNoRounding(a, c) : '—'
-  }
   switch (variant) {
     case 'Percentage':
       return `${str(raw) ?? '—'}% off`
     case 'Fixed':
-      return `${money(value.amount, value.currency)} off`
+      return `${documentMoney(value.amount, value.currency)} off`
     case 'Credit': {
       const days = typeof value.expires_in_days === 'number' ? value.expires_in_days : undefined
       return [
-        `${money(value.amount, value.currency)} credit`,
+        `${documentMoney(value.amount, value.currency)} credit`,
         days !== undefined && creditExpiryLabel(days).toLowerCase(),
         value.scope === 'SUBSCRIPTION' && 'subscription only',
       ]
@@ -115,16 +137,106 @@ const formatCouponDiscount = (variant: string | undefined, raw: unknown): string
   }
 }
 
+const GRANT_KINDS: Record<string, GrantKind> = {
+  discount: 'discount',
+  credit: 'credit',
+  entitlement: 'entitlement',
+  add_on: 'addOn',
+}
+
+const parseWindow = (raw: unknown): WindowForm => {
+  const window = obj(raw)
+  const duration = obj(window.duration)
+  const anchor = window.from === 'billing_start' ? 'billing' : 'start'
+  switch (duration.type) {
+    case 'days':
+      return { anchor, duration: 'days', count: count(duration.days) }
+    case 'months':
+      return { anchor, duration: 'months', count: count(duration.months) }
+    case 'invoices':
+      return { anchor, duration: 'invoices', count: count(duration.invoices) }
+    case 'until_billing_starts':
+      return { anchor, duration: 'untilBilling' }
+    default:
+      return { anchor, duration: 'forever' }
+  }
+}
+
+const grantValue = (raw: unknown): string => {
+  const value = obj(raw)
+  switch (value.type) {
+    case 'disabled':
+      return 'disabled'
+    case 'unlimited':
+      return 'unlimited'
+    case 'number': {
+      const n = Number(str(value.number))
+      return Number.isFinite(n) ? n.toLocaleString('en-US') : (str(value.number) ?? '—')
+    }
+    case 'text':
+      return str(value.text) ?? '—'
+    default:
+      return 'enabled'
+  }
+}
+
+/** The web's wording of a grant (as `grantDefinitionLabel` words a live one), else the document's. */
+const grantGives = (raw: unknown): string | undefined => {
+  const gives = obj(raw)
+  const addOns = (n: number) => (n === 0 ? undefined : n === 1 ? '1 add-on' : `${n} add-ons`)
+  const scoped = (text: string, n: number) => {
+    const scope = addOns(n)
+    return scope ? `${text} · ${scope}` : text
+  }
+  switch (gives.type) {
+    case 'percent_off': {
+      const percent = Number(str(gives.percent))
+      const shown = Number.isFinite(percent) ? String(percent) : (str(gives.percent) ?? '—')
+      return scoped(`${shown}% off`, count(gives.add_ons))
+    }
+    case 'amount_off':
+      return scoped(`${documentMoney(gives.amount, gives.currency)} off`, count(gives.add_ons))
+    case 'credit': {
+      const credit = `${documentMoney(gives.amount, gives.currency)} credit`
+      return gives.subscription_only === true ? `${credit} · this subscription` : credit
+    }
+    case 'entitlement':
+      return `${str(gives.feature) ?? 'Feature'} · ${grantValue(gives.value)}`
+    case 'add_on': {
+      const quantity = count(gives.quantity) > 1 ? ` × ${count(gives.quantity)}` : ''
+      return `${str(gives.add_on) ?? 'Add-on'}${quantity} · free${gives.kept === true ? ', then paid' : ''}`
+    }
+    default:
+      return undefined
+  }
+}
+
+const parseOffer = (raw: unknown): RevisionOffer | undefined => {
+  if (!raw || typeof raw !== 'object') return undefined
+  const offer = obj(raw)
+  const grants = Array.isArray(offer.grants) ? offer.grants.map(obj) : []
+  return {
+    name: str(offer.name) ?? 'Offer',
+    grants: grants.map(grant => ({
+      kind: GRANT_KINDS[str(grant.kind) ?? ''] ?? 'discount',
+      gives: grantGives(grant.gives) ?? str(grant.label) ?? '—',
+      window: windowLabel(parseWindow(grant.window)),
+    })),
+  }
+}
+
 const parseCoupon = (coupon: Json): RevisionCoupon => {
   const [variant, raw] = Object.entries(obj(coupon.discount))[0] ?? []
   const periods = typeof coupon.recurring_value === 'number' ? coupon.recurring_value : undefined
   const months = typeof coupon.duration_months === 'number' ? coupon.duration_months : undefined
+  const offer = variant ? undefined : parseOffer(coupon.offer)
   return {
     code: str(coupon.code) ?? '',
     description: str(coupon.description),
-    discount: formatCouponDiscount(variant, raw),
+    discount: offer ? offer.name : formatCouponDiscount(variant, raw),
+    offer,
     duration:
-      variant === 'Credit'
+      variant === 'Credit' || offer
         ? undefined
         : months !== undefined
           ? `For ${months} ${months === 1 ? 'month' : 'months'}`
@@ -171,6 +283,7 @@ export const parseRevisionDocument = (document: string): RevisionSummary | undef
       }
     }),
     coupons: list(doc.coupons).map(parseCoupon),
+    offer: parseOffer(doc.offer),
     sections: list(doc.sections).map(s => ({ title: str(s.title) ?? '', body: str(s.body) ?? '' })),
     overview: str(doc.overview),
     terms: str(doc.terms_and_services),

@@ -20,7 +20,7 @@ use crate::v2::problem::{FieldError, Problem, ProblemCode, store_message};
 use axum::Extension;
 use axum::extract::State;
 use axum::response::Response;
-use common_domain::ids::{CouponId, ManagedQuantityId, TenantId};
+use common_domain::ids::{AddOnId, CouponId, ManagedQuantityId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::{HeaderMap, StatusCode};
 use meteroid_app::features::ensure_credit_pricing_allowed;
@@ -35,17 +35,19 @@ use meteroid_store::domain::subscription_add_ons::{
     CreateSubscriptionAddOn, CreateSubscriptionAddOns, SubscriptionAddOnCustomization,
     SubscriptionAddOnParameterization,
 };
+use meteroid_store::domain::trials::{TrialLength, TrialRequest};
 use meteroid_store::domain::usage_levels::settle_levels;
 use meteroid_store::domain::{
     ComponentOverride, ComponentParameterization, ComponentParameters,
     CreateSubscription as DomainCreate, CreateSubscriptionComponents, CreateSubscriptionCoupon,
     CreateSubscriptionCoupons, Customer, ExtraComponent, FullPlan, SubscriptionNew,
 };
+use meteroid_store::errors::OfferRefusal;
 use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::CatalogCodesInterface;
 use meteroid_store::repositories::ResourcesInterface;
 use meteroid_store::repositories::add_ons::AddOnInterface;
-use meteroid_store::repositories::coupons::CouponInterface;
+use meteroid_store::services::{CodeAsk, CodeContext, CodeUse};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// The integrator's id, checked free and unlike an id.
@@ -146,9 +148,11 @@ fn taken(external_id: &str) -> Problem {
 ///
 /// The customer (its id, or `ext:<alias>`) on a plan (by code or id): its option by alias, seat
 /// counts by managed quantity code, usage levels by product code, price overrides, charges of its
-/// own, add-ons and coupons by code. It is sold in its customer's currency when the plan sells it,
-/// else in the plan's; a `currency` sent is checked against it. An `Idempotency-Key` is required:
-/// a retry never creates a second subscription.
+/// own, add-ons, its offer and trial, and coupons by id or code. It is sold in its customer's
+/// currency when the plan sells it, else in the plan's; a `currency` sent is checked against it.
+/// A refused offer or code answers its field error code (`already_redeemed`, `not_redeemable`,
+/// `not_eligible`, `not_applicable`…) at `/offer` or `/coupons/<i>`. An `Idempotency-Key` is
+/// required: a retry never creates a second subscription.
 #[utoipa::path(
     post,
     tag = "Subscriptions",
@@ -156,10 +160,10 @@ fn taken(external_id: &str) -> Problem {
     request_body(content = CreateSubscription, example = json!(crate::v2::examples::request("create_subscription"))),
     responses(
         (status = 201, description = "Created", body = Subscription, example = json!(crate::v2::examples::response("create_subscription"))),
-        (status = 403, description = "A catalog offer is asked and the plan does not include the offer catalog (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "A catalog offer, or a trial switching to a paid plan, is not included in your plan (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "The customer is not found", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The external id is taken (`code_taken`)", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "A field is refused: an unknown option, a quantity no seat charge counts, a level the charge does not sell, a resource not the customer's or sold to another subscription over the term…; an offer that is not the catalog's (`offer_unavailable`) or the customer already had (`offer_already_given`); or no Idempotency-Key was sent", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "A field is refused: an unknown option, a quantity no seat charge counts, a level the charge does not sell, a resource not the customer's or sold to another subscription over the term…; an offer or a coupon refused, at `/offer` or `/coupons/<i>` (`not_found`, `already_redeemed`, `already_applied`, `not_redeemable`, `not_eligible`, `not_applicable`)", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -180,7 +184,7 @@ pub async fn create_subscription(
         .unwrap_or_else(|| common_clock::now().date_naive());
     let offer =
         crate::v2::offers::offer_request(&state, &auth, body.offer.as_ref(), "/offer").await?;
-    let trial = trial_request(&state, tenant_id, body.trial.as_ref(), start_date, "/trial").await?;
+    let trial = trial_request(&state, &auth, body.trial.as_ref(), start_date, "/trial").await?;
     let external_id = external_id(&state, &auth, body.external_id.as_deref()).await?;
     let customer = ids::customer(&state, tenant_id, &body.customer)
         .await
@@ -216,10 +220,12 @@ pub async fn create_subscription(
             charges: &body.charges,
             add_ons: &body.add_ons,
             coupons: &body.coupons,
+            redeemed: CodeUse::Create,
         },
     )
     .await?;
     let invoicing = body.invoicing;
+    let coupon_codes = purchase.coupon_codes.clone();
     let create = DomainCreate {
         subscription: SubscriptionNew {
             customer_id: customer.id,
@@ -232,7 +238,7 @@ pub async fn create_subscription(
             billing_start_date: None,
             activation_condition: body.activation.into(),
             offer,
-            trial: trial.clone(),
+            trial,
             billing_day_anchor: body.billing_day_anchor,
             payment_methods_config: None,
             auto_advance_invoices: invoicing.auto_finalize.unwrap_or(true),
@@ -276,7 +282,10 @@ pub async fn create_subscription(
     {
         Ok(created) => created,
         Err(error) => {
-            if let Some(problem) = crate::v2::trials::trial_refusal(&error, &trial, "/trial") {
+            if let Some(problem) = offer_refusal(&error, &coupon_codes) {
+                return Err(problem);
+            }
+            if let Some(problem) = crate::v2::trials::trial_refusal(&error, "/trial") {
                 return Err(problem);
             }
             return Err(insert_refused(&state, &auth, external_id.as_deref(), error).await);
@@ -323,87 +332,121 @@ pub async fn create_subscription(
 }
 
 /// The trial asked at `pointer` for a subscription billed from `billing_start`, as the store
-/// resolves it (R-153): the plan's when left out, unless the customer already had it.
+/// resolves it (R-153): the chosen offer's when left out, none, or one of its own terms. A switch
+/// to a paid plan, at its end or without a payment method, is Enterprise (decision 126).
 pub(crate) async fn trial_request(
     state: &AppState,
-    tenant_id: common_domain::ids::TenantId,
+    auth: &AuthorizedAsTenant,
     input: Option<&TrialInput>,
     billing_start: chrono::NaiveDate,
     pointer: &str,
-) -> Result<meteroid_store::domain::trials::TrialRequest, Problem> {
-    use meteroid_store::domain::trials::{TrialLength, TrialRequest};
-    Ok(match input {
-        None => TrialRequest::Default,
-        Some(TrialInput::Plan(_)) => TrialRequest::Plan,
-        Some(TrialInput::None(_)) => TrialRequest::None,
-        Some(TrialInput::Offer(trial)) => {
-            let raw = trial.offer.trim();
-            let named = match ids::parse_id::<common_domain::ids::TrialOfferId>(raw) {
-                Some(id) => common_domain::ids::AliasOr::Id(id),
-                None => common_domain::ids::AliasOr::Alias(raw.to_owned()),
-            };
-            let offer = state
-                .services
-                .find_trial_offer(tenant_id, named)
-                .await
-                .map_err(|_| {
-                    Problem::field(
-                        format!("{pointer}/offer"),
-                        "not_found",
-                        format!("trial offer {raw}"),
-                    )
-                })?;
-            if offer.archived_at.is_some() {
-                return Err(Problem::field(
-                    format!("{pointer}/offer"),
-                    "archived",
-                    format!("The trial offer {raw} is archived"),
-                ));
-            }
-            TrialRequest::Offer(offer.id)
+) -> Result<TrialRequest, Problem> {
+    let tenant_id = auth.tenant_id;
+    let trial = match input {
+        None => return Ok(TrialRequest::Default),
+        Some(TrialInput::None(_)) => return Ok(TrialRequest::None),
+        Some(TrialInput::Custom(trial)) => trial,
+    };
+    let length = match (trial.days, trial.end_date) {
+        (Some(days), None) => {
+            bounds::trial_days(days, &format!("{pointer}/days"))?;
+            TrialLength::Days(days)
         }
-        Some(TrialInput::Custom(trial)) => {
-            let length = match (trial.days, trial.until) {
-                (Some(days), None) => {
-                    bounds::trial_days(days, &format!("{pointer}/days"))?;
-                    TrialLength::Days(days)
-                }
-                (None, Some(until)) => {
-                    crate::v2::trials::check_until(
-                        until,
-                        billing_start,
-                        &format!("{pointer}/until"),
-                    )?;
-                    TrialLength::Until(until)
-                }
-                _ => {
-                    return Err(Problem::field(
-                        pointer.to_owned(),
-                        "invalid",
-                        "A trial of its own lasts `days` or ends `until`, one of them",
-                    ));
-                }
-            };
-            let trial_plan = match trial.features_of.as_deref() {
-                None => None,
-                Some(plan) => Some(Some(
-                    crate::v2::trials::plan_in(
-                        state,
-                        tenant_id,
-                        plan,
-                        &format!("{pointer}/features_of"),
-                    )
-                    .await?,
-                )),
-            };
-            TrialRequest::Custom {
-                length,
-                free: None,
-                trial_plan,
-                manual: false,
-            }
+        (None, Some(end_date)) => {
+            crate::v2::trials::check_until(
+                end_date,
+                billing_start,
+                &format!("{pointer}/end_date"),
+            )?;
+            TrialLength::Until(end_date)
         }
-    })
+        _ => {
+            return Err(Problem::field(
+                pointer.to_owned(),
+                "invalid",
+                "A trial of its own lasts `days` or ends on an `end_date`, one of them",
+            ));
+        }
+    };
+    let trial_plan = match trial.entitlements_from.as_deref() {
+        None => None,
+        Some(plan) => Some(Some(
+            crate::v2::trials::plan_in(
+                state,
+                tenant_id,
+                plan,
+                &format!("{pointer}/entitlements_from"),
+            )
+            .await?,
+        )),
+    };
+    let at_end = match &trial.at_end {
+        Some(at_end) => Some(
+            crate::v2::trials::at_end_in(state, tenant_id, at_end, &format!("{pointer}/at_end"))
+                .await?,
+        ),
+        None => None,
+    };
+    let without_card = match &trial.missing_payment_method {
+        Some(missing) => Some(
+            crate::v2::trials::missing_payment_method_in(
+                state,
+                tenant_id,
+                missing,
+                &format!("{pointer}/missing_payment_method"),
+            )
+            .await?,
+        ),
+        None => None,
+    };
+    let request = TrialRequest::Custom {
+        length,
+        free: None,
+        trial_plan,
+        at_end,
+        without_card,
+    };
+    let switches_to_paid = state
+        .store
+        .trial_request_switches_to_paid(tenant_id, &request)
+        .await
+        .map_err(|error| Problem::at(pointer, error))?;
+    meteroid_app::features::ensure_change_allowed(
+        state.feature_resolver.as_ref(),
+        auth.organization_id,
+        meteroid_app::features::gates::SUBSCRIPTION_PHASES,
+        switches_to_paid,
+        crate::v2::offers::PAID_TRIAL_SWITCH_NOT_IN_PLAN,
+    )
+    .await
+    .map_err(Problem::gated)?;
+    Ok(request)
+}
+
+/// An offer or a code the store refused when writing (R-181), at its field: the coupon its
+/// message names, else `/offer`. Each coupon was checked at its pointer before.
+pub(crate) fn offer_refusal(
+    error: &error_stack::Report<StoreError>,
+    coupon_codes: &[String],
+) -> Option<Problem> {
+    let refusal = OfferRefusal::of(error)?;
+    let message = store_message(error.current_context());
+    let pointer = coupon_codes
+        .iter()
+        .position(|code| names_code(&message, code))
+        .map_or_else(|| "/offer".to_owned(), |index| format!("/coupons/{index}"));
+    Some(Problem::refused(refusal, message, &pointer))
+}
+
+/// Whether `message` names `code` as a word of its own.
+fn names_code(message: &str, code: &str) -> bool {
+    let part = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
+    !code.is_empty()
+        && message.match_indices(code).any(|(at, _)| {
+            let before = message[..at].chars().next_back();
+            let after = message[at + code.len()..].chars().next();
+            !before.is_some_and(part) && !after.is_some_and(part)
+        })
 }
 
 /// The terms a new subscription is sold on beside its purchase, as `POST /subscriptions` and
@@ -437,6 +480,8 @@ pub(crate) struct PurchaseAsked<'a> {
     pub charges: &'a CreateCharges,
     pub add_ons: &'a [AddOnPurchase],
     pub coupons: &'a [String],
+    /// How its coupons are checked: as a creation redeems them, or a checkout before payment.
+    pub redeemed: CodeUse<'static>,
 }
 
 /// A purchase resolved before anything is written: the published version bought, the option
@@ -448,6 +493,8 @@ pub(crate) struct Purchase {
     pub components: Option<CreateSubscriptionComponents>,
     pub add_ons: Vec<CreateSubscriptionAddOn>,
     pub coupons: Vec<CouponId>,
+    /// The code of each coupon, in `coupons`' order.
+    pub coupon_codes: Vec<String>,
 }
 
 /// Every code a purchase names, resolved for `customer` and checked at its JSON pointer: the
@@ -677,15 +724,55 @@ pub(crate) async fn resolve_purchase(
     .await
     .map_err(Problem::gated)?;
 
-    let coupons = if asked.coupons.is_empty() {
-        Vec::new()
-    } else {
-        state
-            .store
-            .resolve_coupon_codes(tenant_id, asked.coupons)
+    let add_on_ids: Vec<AddOnId> = add_ons.iter().map(|(add_on, _)| add_on.id).collect();
+    let mut coupons: Vec<CouponId> = Vec::with_capacity(asked.coupons.len());
+    let mut coupon_codes: Vec<String> = Vec::with_capacity(asked.coupons.len());
+    for (index, raw) in asked.coupons.iter().enumerate() {
+        let at = format!("/coupons/{index}");
+        let raw = raw.trim();
+        if raw.is_empty() {
+            return Err(Problem::field(
+                at,
+                "required",
+                "A coupon is named by its id or its code",
+            ));
+        }
+        let ask = match ids::parse_id::<CouponId>(raw) {
+            Some(id) => CodeAsk::Id(id),
+            None => CodeAsk::Code(raw),
+        };
+        let checked = state
+            .services
+            .check_coupon_code(
+                tenant_id,
+                ask,
+                CodeContext {
+                    tenant_id,
+                    customer: Some(customer.id),
+                    plan: Some((fp.plan.id, fp.version.id)),
+                    add_on_ids: &add_on_ids,
+                    currency: Some(currency.as_str()),
+                    at: common_clock::now(),
+                    use_: asked.redeemed,
+                },
+            )
             .await
-            .map_err(|error| Problem::at("/coupons", error))?
-    };
+            .map_err(|error| Problem::at(at.clone(), error))?;
+        match checked {
+            Ok(checked) if coupons.contains(&checked.coupon.id) => {
+                return Err(Problem::field(
+                    at,
+                    "duplicate",
+                    format!("Coupon {} is named twice", checked.coupon.code),
+                ));
+            }
+            Ok(checked) => {
+                coupons.push(checked.coupon.id);
+                coupon_codes.push(checked.coupon.code);
+            }
+            Err(refused) => return Err(Problem::refused(refused.refusal, refused.message, &at)),
+        }
+    }
 
     let add_ons: Vec<CreateSubscriptionAddOn> = add_ons
         .into_iter()
@@ -725,6 +812,7 @@ pub(crate) async fn resolve_purchase(
         components: changes_components.then_some(components),
         add_ons,
         coupons,
+        coupon_codes,
     })
 }
 
@@ -747,4 +835,27 @@ async fn insert_refused(
         return taken(external_id);
     }
     Problem::resource_or(None, error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refusal_names_the_coupon_its_message_names_as_a_word() {
+        assert!(names_code(
+            "Coupon WINTER has reached its redemption limit",
+            "WINTER"
+        ));
+        assert!(names_code("unknown coupon codes: WINTER", "WINTER"));
+        assert!(!names_code(
+            "Coupon WINTER20 has reached its limit",
+            "WINTER"
+        ));
+        assert!(!names_code(
+            "the customer has already had this offer (Launch)",
+            "LAUNCH"
+        ));
+        assert!(!names_code("anything", ""));
+    }
 }

@@ -151,6 +151,7 @@ export const QuoteDetailView = ({ quote, onChanged }: Props) => {
                 mode="detailed"
                 minimumCommitment={effectiveMinimum}
                 totals={quote.totals}
+                offer={quote.offer?.document}
                 commentCountByLine={lineComments.countByLine}
                 onLineSelect={hasRail && lineComments.canComment ? line => reply(line) : undefined}
                 selectedLine={anchor}

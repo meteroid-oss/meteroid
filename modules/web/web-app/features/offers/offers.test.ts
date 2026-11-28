@@ -94,9 +94,19 @@ describe('offer form', () => {
   it('sends a plan’s own start offer, its trial for a free plan asking no card', () => {
     const form = toOfferForm(storedOffer())
     const inline = toStartOfferInline({ ...form, card: 'required' }, [credit], true)
-    expect(inline.trial).toMatchObject({ durationDays: 14, cardRequired: false })
-    expect(inline.grants).toEqual([grantToProto(credit)])
-    expect(toStartOfferInline(undefined, [], false)).toEqual({ trial: undefined, grants: [] })
+    expect(inline.trialChange).toMatchObject({
+      case: 'trial',
+      value: { durationDays: 14, cardRequired: false },
+    })
+    expect(inline.grants).toEqual({ grants: [grantToProto(credit)] })
+    expect(inline.eligibility).toBeUndefined()
+  })
+
+  it('removes the trial and every grant explicitly: left unset, the server keeps them', () => {
+    expect(toStartOfferInline(undefined, [], false)).toEqual({
+      trialChange: { case: 'noTrial', value: true },
+      grants: { grants: [] },
+    })
   })
 })
 

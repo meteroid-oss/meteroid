@@ -1639,7 +1639,7 @@ async fn test_a_links_coupon_code_is_checked_in_every_currency_it_sells_in(
     use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
     use diesel_models::plan_component_prices::PlanComponentPriceRowNew;
     use diesel_models::prices::PriceRowNew;
-    use meteroid_store::domain::coupons::{CouponDiscount, CouponNew, CouponTerms};
+    use meteroid_store::domain::coupons::{CouponDiscount, CouponNew, CouponOptions};
     use meteroid_store::domain::prices::Pricing;
     use meteroid_store::repositories::coupons::CouponInterface;
     use rust_decimal_macros::dec;
@@ -1689,7 +1689,7 @@ async fn test_a_links_coupon_code_is_checked_in_every_currency_it_sells_in(
         code: code.to_string(),
         description: code.to_string(),
         tenant_id: TENANT_ID,
-        discount,
+        terms: discount.into(),
         expires_at: None,
         redemption_limit: None,
         recurring_value: None,
@@ -1701,19 +1701,19 @@ async fn test_a_links_coupon_code_is_checked_in_every_currency_it_sells_in(
         currency: "EUR".to_string(),
     };
     for (code, discount, terms) in [
-        ("WWEUR5", eur5(), CouponTerms::default()),
+        ("WWEUR5", eur5(), CouponOptions::default()),
         (
             "WWWORLD5",
             eur5(),
-            CouponTerms {
+            CouponOptions {
                 fixed_amounts: BTreeMap::from([("USD".to_owned(), dec!(6))]),
-                ..CouponTerms::default()
+                ..CouponOptions::default()
             },
         ),
         (
             "WWTEN",
             CouponDiscount::Percentage(dec!(10)),
-            CouponTerms::default(),
+            CouponOptions::default(),
         ),
     ] {
         env.store()
@@ -1916,22 +1916,26 @@ async fn test_purchase_starts_on_the_level_picked(#[future] test_env: TestEnv) {
 async fn test_a_purchase_link_signup_gets_its_plans_default_trial_offer(
     #[future] test_env: TestEnv,
 ) {
-    use meteroid_store::domain::trials::{TrialEligibility, TrialEndAction, TrialOfferNew};
+    use meteroid_store::domain::offers::{OfferNew, OfferTrial, StartOfferChange};
+    use meteroid_store::domain::trials::{TrialEligibility, TrialEndAction, TrialWithoutCard};
     let env = test_env.await;
     env.seed_payments().await;
     let offer = env
         .services()
-        .create_trial_offer(
+        .create_offer(
             TENANT_ID,
-            TrialOfferNew {
+            OfferNew {
                 name: "A week free".to_string(),
-                code: None,
-                duration_days: 7,
-                free: true,
-                trial_plan_id: None,
-                card_required: true,
-                end_action: TrialEndAction::Convert,
-                without_card: meteroid_store::domain::trials::TrialWithoutCard::AwaitPayment,
+                description: None,
+                trial: Some(OfferTrial {
+                    days: 7,
+                    free: true,
+                    trial_plan_id: None,
+                    card_required: true,
+                    end_action: TrialEndAction::Convert,
+                    without_card: TrialWithoutCard::AwaitPayment,
+                }),
+                grants: vec![],
                 eligibility: TrialEligibility::Plan,
             },
         )
@@ -1939,7 +1943,12 @@ async fn test_a_purchase_link_signup_gets_its_plans_default_trial_offer(
         .expect("an offer")
         .id;
     env.services()
-        .set_plan_trial_offer(Actor::System, TENANT_ID, PLAN_LEETCODE_ID, Some(offer))
+        .set_plan_start_offer(
+            Actor::System,
+            TENANT_ID,
+            PLAN_LEETCODE_ID,
+            StartOfferChange::Catalog(offer),
+        )
         .await
         .expect("LeetCode's trial");
     let link = create_link(&env, false).await;

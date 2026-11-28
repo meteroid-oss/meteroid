@@ -3,6 +3,7 @@ syntax = "proto3";
 package meteroid.api.coupons.v1;
 
 import "api/eligibility/v1/models.proto";
+import "api/offers/v1/offers.proto";
 
 import "google/protobuf/timestamp.proto";
 
@@ -10,7 +11,8 @@ message Coupon {
   string id = 1;
   string code = 2;
   string description = 3;
-  CouponDiscount discount = 4;
+  // Unset: the coupon gives `offer` (R-182).
+  optional CouponDiscount discount = 4;
   optional string expires_at = 5;
   optional int32 redemption_limit = 6;
   string local_id = 7;
@@ -30,8 +32,8 @@ message Coupon {
   // Billing periods starting within this many months of the first paid period. Unset with
   // recurring_value set: the first invoices, as older coupons count; neither: forever.
   optional int32 duration_months = 19;
-  // The offer its code gives; read only.
-  optional string offer_id = 20;
+  // The catalog offer its code gives, in place of a discount of its own (Enterprise).
+  optional meteroid.api.offers.v1.OfferRef offer = 21;
 }
 
 message CouponDiscount {
@@ -107,4 +109,6 @@ message AppliedCouponForDisplay {
 message AppliedCouponDetailed {
   Coupon coupon = 1;
   AppliedCoupon applied_coupon = 2;
+  // Written by a grant, which lists it: false for a code redeemed before offers.
+  bool in_grants = 3;
 }

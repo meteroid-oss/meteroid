@@ -4049,7 +4049,7 @@ async fn test_add_on_coupon_discounts_the_last_arrears_of_an_ended_add_on(
     #[future] test_env: TestEnv,
 ) {
     use meteroid_store::domain::CreateSubscriptionAddOns;
-    use meteroid_store::domain::coupons::{CouponDiscount, CouponNew, CouponTerms};
+    use meteroid_store::domain::coupons::{CouponDiscount, CouponNew, CouponOptions};
     use meteroid_store::repositories::coupons::CouponInterface;
 
     let env = test_env.await;
@@ -4095,16 +4095,16 @@ async fn test_add_on_coupon_discounts_the_last_arrears_of_an_ended_add_on(
                 code: "SUPPORT50".to_string(),
                 description: "50% off Support".to_string(),
                 tenant_id: TENANT_ID,
-                discount: CouponDiscount::Percentage(Decimal::from(50)),
+                terms: CouponDiscount::Percentage(Decimal::from(50)).into(),
                 expires_at: None,
                 redemption_limit: None,
                 recurring_value: Some(3),
                 reusable: true,
                 plan_ids: vec![],
             },
-            CouponTerms {
+            CouponOptions {
                 add_on_ids: vec![support],
-                ..CouponTerms::default()
+                ..CouponOptions::default()
             },
         )
         .await

@@ -337,7 +337,11 @@ fn target_to_proto(target: &GrantTarget) -> Option<proto::GrantRef> {
     })
 }
 
-pub(crate) fn subscription_grant_to_proto(grant: &SubscriptionGrant) -> proto::SubscriptionGrant {
+pub(crate) fn subscription_grant_to_proto(
+    grant: &SubscriptionGrant,
+    offer_name: String,
+    coupon_code: Option<String>,
+) -> proto::SubscriptionGrant {
     proto::SubscriptionGrant {
         grant: Some(grant_to_proto(&grant.grant)),
         status: status_to_proto(grant.status) as i32,
@@ -348,5 +352,7 @@ pub(crate) fn subscription_grant_to_proto(grant: &SubscriptionGrant) -> proto::S
         coupon_id: grant.application.coupon_id.map(|id| id.as_proto()),
         application_id: grant.application.id.as_proto(),
         refs: grant.targets.iter().filter_map(target_to_proto).collect(),
+        coupon_code,
+        offer_name,
     }
 }

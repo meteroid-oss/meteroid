@@ -415,8 +415,9 @@ async fn test_rest_v2_conventions() {
     let f = fixture().await;
     seed_catalog(&f).await;
 
-    // The version header: the first version by default, a later date resolves to the latest
-    // version on or before it, an earlier one is refused, as a problem, the version still echoed.
+    // The version header: the first version by default, a later date (`2026-12-15`, a dev
+    // version, included) resolves to the latest version on or before it, an earlier one is
+    // refused, as a problem, the version still echoed.
     let plain = f.get("/api/v2/products").await;
     assert_eq!(plain.status, StatusCode::OK);
     assert_eq!(plain.header("Meteroid-Version"), Some("2026-12-01"));
@@ -430,7 +431,17 @@ async fn test_rest_v2_conventions() {
         )
         .await;
     assert_eq!(later.status, StatusCode::OK);
-    assert_eq!(later.header("Meteroid-Version"), Some("2026-12-15"));
+    assert_eq!(later.header("Meteroid-Version"), Some("2026-12-01"));
+    let dev = f
+        .send(
+            f.client
+                .get(f.url("/api/v2/products"))
+                .bearer_auth(&f.api_key)
+                .header("Meteroid-Version", "2026-12-15"),
+        )
+        .await;
+    assert_eq!(dev.status, StatusCode::OK);
+    assert_eq!(dev.header("Meteroid-Version"), Some("2026-12-01"));
     let earlier = f
         .send(
             f.client
@@ -1302,7 +1313,7 @@ async fn test_rest_v2_references_stay_in_their_tenant() {
     let refused = f
         .patch(
             "/api/v2/plans/trialed",
-            json!({"trial": {"type": "terms", "days": 7, "features_of": plan_id}}),
+            json!({"offer": {"type": "own", "trial": {"days": 7, "entitlements_from": plan_id}}}),
         )
         .await;
     assert!(
@@ -1578,8 +1589,20 @@ async fn test_rest_v2_coupons_and_credit_units() {
             json!({"duration": {"type": "invoices", "invoices": 2}}),
         )
         .await;
-    assert_eq!(invoices.status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(invoices.body["errors"][0]["path"], "/duration/type");
+    // `invoices` is read only: no duration written takes it.
+    assert_eq!(
+        invoices.status,
+        StatusCode::BAD_REQUEST,
+        "{:#}",
+        invoices.body
+    );
+    assert!(
+        invoices.body["errors"][0]["path"]
+            .as_str()
+            .is_some_and(|path| path.starts_with("/duration")),
+        "{:#}",
+        invoices.body
+    );
 
     let disabled = f.post("/api/v2/coupons/SPRING20/disable", json!({})).await;
     assert_eq!(disabled.status, StatusCode::OK, "{:#}", disabled.body);

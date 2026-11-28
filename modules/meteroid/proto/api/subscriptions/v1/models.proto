@@ -135,7 +135,7 @@ message TrialConfig {
   optional FirstChargeEstimate first_charge_estimate = 15;
 }
 
-// The trial a subscription is created with; unset: its plan's, given none when the customer
+// The trial a subscription is created with; unset: the chosen offer's, none when the customer
 // already had it (R-153, R-159).
 message TrialRequest {
   message Custom {
@@ -152,11 +152,8 @@ message TrialRequest {
   }
   oneof trial {
     bool none = 1;
-    // A catalog offer (Enterprise); refused when the customer already had it.
-    string offer_id = 2;
+    // In place of the chosen offer's trial; its grants stay.
     Custom custom = 3;
-    // The plan's trial, asked: refused when the customer already had it.
-    bool plan = 4;
   }
 }
 

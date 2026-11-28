@@ -117,13 +117,17 @@ pub(crate) async fn seed(f: &Fixture) {
         .create_coupon(api::coupons::v1::CreateCouponRequest {
             code: "LAUNCH10".into(),
             description: "Launch".into(),
-            discount: Some(api::coupons::v1::CouponDiscount {
-                discount_type: Some(api::coupons::v1::coupon_discount::DiscountType::Percentage(
-                    api::coupons::v1::coupon_discount::PercentageDiscount {
-                        percentage: "10".into(),
-                    },
-                )),
-            }),
+            terms: Some(api::coupons::v1::create_coupon_request::Terms::Discount(
+                api::coupons::v1::CouponDiscount {
+                    discount_type: Some(
+                        api::coupons::v1::coupon_discount::DiscountType::Percentage(
+                            api::coupons::v1::coupon_discount::PercentageDiscount {
+                                percentage: "10".into(),
+                            },
+                        ),
+                    ),
+                },
+            )),
             reusable: true,
             ..Default::default()
         })
@@ -2495,161 +2499,24 @@ async fn test_rest_v2_subscription_entitlement_overrides() {
     );
 }
 
-/// A subscription's trial is one input: the plan's, none, an offer of the catalog by code, or
-/// terms of its own; read back with the offer it came from.
-/// Rules: R-153
+/// A creation's trial is the chosen offer's (the plan's start offer by default), none, or one of
+/// its own terms with its own end action and end without a payment method; a catalog offer and
+/// a switch to a paid plan are Enterprise. Lists carry each trial's status and dates.
+/// Rules: R-153, R-170
 #[tokio::test]
-async fn test_rest_v2_subscription_trial_is_an_offer_or_days() {
-    use meteroid_store::domain::trials::{
-        TrialEligibility, TrialEndAction, TrialOfferNew, TrialWithoutCard,
-    };
+async fn test_rest_v2_subscription_trial_is_the_offers_or_its_own() {
     let f = fixture().await;
     seed(&f).await;
-    f.setup
-        .services
-        .create_trial_offer(
-            crate::data::ids::TENANT_ID,
-            TrialOfferNew {
-                name: "Two weeks".to_owned(),
-                code: Some("two-weeks".to_owned()),
-                duration_days: 14,
-                free: true,
-                trial_plan_id: None,
-                card_required: true,
-                end_action: TrialEndAction::Convert,
-                without_card: TrialWithoutCard::AwaitPayment,
-                eligibility: TrialEligibility::None,
-            },
+    let set = f
+        .patch(
+            "/api/v2/plans/studio",
+            json!({"offer": {"type": "own", "trial": {"days": 14, "payment_method": "required"}}}),
         )
-        .await
-        .expect("an offer");
-    let create = |key: &'static str, external_id: &'static str, trial: Value| {
+        .await;
+    assert_eq!(set.status, StatusCode::OK, "{:#}", set.body);
+    let plan_offer = set.body["offer"]["id"].as_str().unwrap().to_owned();
+    let create = |key: &'static str, customer: &'static str, extra: Value| {
         let f = &f;
-        async move {
-            f.post_once(
-                "/api/v2/subscriptions",
-                key,
-                json!({
-                    "customer": "ext:spotify",
-                    "plan": "studio",
-                    "option": "monthly",
-                    "external_id": external_id,
-                    "quantities": {"users": "1"},
-                    "trial": trial,
-                    "invoicing": {"charge_automatically": false}
-                }),
-            )
-            .await
-        }
-    };
-
-    let by_offer = create(
-        "trial-offer",
-        "trial-offer",
-        json!({"type": "offer", "offer": "two-weeks"}),
-    )
-    .await;
-    assert_eq!(by_offer.status, StatusCode::CREATED, "{:#}", by_offer.body);
-    let read = f.get("/api/v2/subscriptions/trial-offer").await;
-    assert_eq!(read.body["trial"]["days"], 14, "{:#}", read.body);
-    assert_eq!(read.body["trial"]["offer"]["code"], "two-weeks");
-
-    assert_eq!(read.body["trial"]["status"], "active");
-    assert_eq!(read.body["trial"]["at_end"], json!({"type": "convert"}));
-    assert_eq!(
-        read.body["trial"]["without_card"],
-        json!({"type": "await_payment"})
-    );
-
-    // A trial is free: there is no freeness to send.
-    let billed = create(
-        "trial-billed",
-        "trial-billed",
-        json!({"type": "custom", "days": 7, "free": false}),
-    )
-    .await;
-    assert_eq!(billed.status, StatusCode::BAD_REQUEST, "{:#}", billed.body);
-    assert_eq!(billed.body["errors"][0]["path"], "/trial/free");
-
-    let by_days = create(
-        "trial-days",
-        "trial-days",
-        json!({"type": "custom", "days": 7}),
-    )
-    .await;
-    assert_eq!(by_days.status, StatusCode::CREATED, "{:#}", by_days.body);
-    let read = f.get("/api/v2/subscriptions/trial-days").await;
-    let trial = &read.body["trial"];
-    assert_eq!(trial["days"], 7, "{:#}", read.body);
-    assert!(trial.get("free").is_none(), "no freeness: {trial:#}");
-    assert!(trial.get("offer").is_none());
-    assert_eq!(trial["ends_on"], trial["billing_starts_on"]);
-    assert_eq!(trial["has_payment_method"], false);
-    assert!(trial.get("outcome").is_none());
-
-    let none = create("trial-none", "trial-none", json!({"type": "none"})).await;
-    assert_eq!(none.status, StatusCode::CREATED, "{:#}", none.body);
-    let read = f.get("/api/v2/subscriptions/trial-none").await;
-    assert!(
-        read.body.get("trial").is_none_or(Value::is_null),
-        "{:#}",
-        read.body
-    );
-
-    let unknown = create(
-        "trial-unknown",
-        "trial-unknown",
-        json!({"type": "offer", "offer": "nope"}),
-    )
-    .await;
-    assert_eq!(unknown.status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(unknown.body["errors"][0]["path"], "/trial/offer");
-    let both = create(
-        "trial-both",
-        "trial-both",
-        json!({"type": "custom", "days": 7, "offer": "two-weeks"}),
-    )
-    .await;
-    assert_eq!(both.status, StatusCode::BAD_REQUEST, "{:#}", both.body);
-}
-
-/// A running trial extended, previewed and ended through the core actions; a trial the customer
-/// already had refused when asked by name, given none when asked by default; an end before the
-/// start refused at its field.
-/// Rules: R-153, R-159
-#[tokio::test]
-async fn test_rest_v2_subscription_trial_actions_and_refusals() {
-    use meteroid_store::domain::trials::{
-        TrialEligibility, TrialEndAction, TrialOfferNew, TrialWithoutCard,
-    };
-    let f = fixture().await;
-    seed(&f).await;
-    f.setup
-        .services
-        .create_trial_offer(
-            crate::data::ids::TENANT_ID,
-            TrialOfferNew {
-                name: "Once".to_owned(),
-                code: Some("once".to_owned()),
-                duration_days: 10,
-                free: true,
-                trial_plan_id: None,
-                card_required: false,
-                end_action: TrialEndAction::Convert,
-                without_card: TrialWithoutCard::AwaitPayment,
-                eligibility: TrialEligibility::Offer,
-            },
-        )
-        .await
-        .expect("an offer");
-    let create = |key: &'static str, trial: Option<Value>| {
-        let f = &f;
-        // A trial given once per family: the plan's own trial is asked by another customer.
-        let customer = if key.starts_with("plan-") {
-            "ext:uber"
-        } else {
-            "ext:spotify"
-        };
         async move {
             let mut body = json!({
                 "customer": customer,
@@ -2659,27 +2526,210 @@ async fn test_rest_v2_subscription_trial_actions_and_refusals() {
                 "quantities": {"users": "1"},
                 "invoicing": {"charge_automatically": false}
             });
-            if let Some(trial) = trial {
-                body["trial"] = trial;
+            for (field, value) in extra.as_object().unwrap() {
+                body[field] = value.clone();
             }
             f.post_once("/api/v2/subscriptions", key, body).await
         }
     };
 
-    let first = create("once-1", Some(json!({"type": "offer", "offer": "once"}))).await;
-    assert_eq!(first.status, StatusCode::CREATED, "{:#}", first.body);
-    let again = create("once-2", Some(json!({"type": "offer", "offer": "once"}))).await;
+    let by_offer = create("trial-offer", "ext:spotify", json!({})).await;
+    assert_eq!(by_offer.status, StatusCode::CREATED, "{:#}", by_offer.body);
+    let read = f.get("/api/v2/subscriptions/trial-offer").await;
+    let trial = &read.body["trial"];
+    assert_eq!(trial["days"], 14, "{:#}", read.body);
+    assert_eq!(trial["offer"]["id"], plan_offer.as_str());
+    assert_eq!(trial["status"], "active");
+    assert_eq!(trial["at_end"], json!({"type": "convert"}));
     assert_eq!(
-        again.status,
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "{:#}",
-        again.body
+        trial["missing_payment_method"],
+        json!({"type": "await_payment"})
     );
-    assert_eq!(again.body["errors"][0]["path"], "/trial/offer");
+    assert_eq!(trial["end_date"], trial["billing_start_date"]);
+    for gone in [
+        "starts_on",
+        "ends_on",
+        "without_card",
+        "outcome",
+        "features_of",
+    ] {
+        assert!(trial.get(gone).is_none(), "{gone}: {trial:#}");
+    }
+
+    // A trial is free: there is no freeness to send.
+    let billed = create(
+        "trial-billed",
+        "ext:uber",
+        json!({"trial": {"type": "custom", "days": 7, "free": false}}),
+    )
+    .await;
+    assert_eq!(billed.status, StatusCode::BAD_REQUEST, "{:#}", billed.body);
+    assert_eq!(billed.body["errors"][0]["path"], "/trial/free");
+
+    let by_days = create(
+        "trial-days",
+        "ext:uber",
+        json!({"trial": {
+            "type": "custom",
+            "days": 7,
+            "at_end": {"type": "cancel"},
+            "missing_payment_method": {"type": "cancel"}
+        }}),
+    )
+    .await;
+    assert_eq!(by_days.status, StatusCode::CREATED, "{:#}", by_days.body);
+    let read = f.get("/api/v2/subscriptions/trial-days").await;
+    let trial = &read.body["trial"];
+    assert_eq!(trial["days"], 7, "{:#}", read.body);
+    assert!(trial.get("free").is_none(), "no freeness: {trial:#}");
+    assert_eq!(trial["at_end"], json!({"type": "cancel"}));
+    assert_eq!(trial["missing_payment_method"], json!({"type": "cancel"}));
+    assert_eq!(trial["has_payment_method"], false);
+    assert!(
+        trial.get("first_charge_estimate").is_none(),
+        "a trial cancelling at its end charges nothing: {trial:#}"
+    );
+
+    let none = create("trial-none", "ext:uber", json!({"trial": {"type": "none"}})).await;
+    assert_eq!(none.status, StatusCode::CREATED, "{:#}", none.body);
+    let read = f.get("/api/v2/subscriptions/trial-none").await;
+    assert!(
+        read.body.get("trial").is_none_or(Value::is_null),
+        "{:#}",
+        read.body
+    );
+
+    // The trial names no offer any more: `offer` does.
+    for (key, trial) in [
+        (
+            "trial-offer-tag",
+            json!({"type": "offer", "offer": plan_offer}),
+        ),
+        ("trial-plan-tag", json!({"type": "plan"})),
+        (
+            "trial-both",
+            json!({"type": "custom", "days": 7, "offer": plan_offer}),
+        ),
+        (
+            "trial-until",
+            json!({"type": "custom", "until": "2030-01-01"}),
+        ),
+    ] {
+        let refused = create(key, "ext:uber", json!({"trial": trial})).await;
+        assert_eq!(
+            refused.status,
+            StatusCode::BAD_REQUEST,
+            "{key}: {:#}",
+            refused.body
+        );
+    }
+
+    // Enterprise: a catalog offer named, a trial switching to a paid plan.
+    let named = create(
+        "trial-catalog",
+        "ext:uber",
+        json!({"offer": {"type": "offer", "offer": plan_offer}}),
+    )
+    .await;
+    assert_eq!(named.status, StatusCode::FORBIDDEN, "{:#}", named.body);
+    assert_eq!(named.body["code"], "feature_not_available");
+    assert_eq!(named.body["detail"], "Offers are not included in your plan");
+    let paid_switch = create(
+        "trial-paid-switch",
+        "ext:uber",
+        json!({"trial": {"type": "custom", "days": 7, "at_end": {"type": "switch", "plan": "scale"}}}),
+    )
+    .await;
+    assert_eq!(
+        paid_switch.status,
+        StatusCode::FORBIDDEN,
+        "{:#}",
+        paid_switch.body
+    );
+    assert_eq!(
+        paid_switch.body["detail"],
+        "Switching a trial to a paid plan is not included in your plan"
+    );
+}
+
+/// List items carry their trial's status, days and dates, without what a single read adds.
+/// Rules: R-153, R-167
+#[tokio::test]
+async fn list_items_carry_the_trials_dates_and_status() {
+    let f = fixture().await;
+    seed(&f).await;
+    let created = f
+        .post_once(
+            "/api/v2/subscriptions",
+            "listed-trial",
+            json!({
+                "customer": "ext:spotify",
+                "plan": "studio",
+                "option": "monthly",
+                "external_id": "listed-trial",
+                "quantities": {"users": "1"},
+                "trial": {"type": "custom", "days": 9},
+                "invoicing": {"charge_automatically": false}
+            }),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
+    let single = &created.body["trial"];
+    let listed = f.get("/api/v2/subscriptions?customer=ext:spotify").await;
+    assert_eq!(listed.status, StatusCode::OK, "{:#}", listed.body);
+    let item = listed.body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["external_id"] == "listed-trial")
+        .expect("listed");
+    let trial = &item["trial"];
+    assert_eq!(trial["status"], "active", "{item:#}");
+    assert_eq!(trial["days"], 9);
+    for date in ["start_date", "end_date", "billing_start_date"] {
+        assert_eq!(trial[date], single[date], "{date}");
+    }
+    for single_only in [
+        "at_end",
+        "missing_payment_method",
+        "has_payment_method",
+        "first_charge_estimate",
+        "offer",
+    ] {
+        assert!(trial.get(single_only).is_none(), "{single_only}: {trial:#}");
+    }
+}
+
+/// A running trial extended, previewed and ended through the core actions; the plan's start
+/// offer the customer already had refused when asked explicitly, given none when asked by
+/// default; an end before the start refused at its field.
+/// Rules: R-153, R-159
+#[tokio::test]
+async fn test_rest_v2_subscription_trial_actions_and_refusals() {
+    let f = fixture().await;
+    seed(&f).await;
+    let create = |key: &'static str, customer: &'static str, extra: Value| {
+        let f = &f;
+        async move {
+            let mut body = json!({
+                "customer": customer,
+                "plan": "studio",
+                "option": "monthly",
+                "external_id": key,
+                "quantities": {"users": "1"},
+                "invoicing": {"charge_automatically": false}
+            });
+            for (field, value) in extra.as_object().unwrap() {
+                body[field] = value.clone();
+            }
+            f.post_once("/api/v2/subscriptions", key, body).await
+        }
+    };
 
     let backwards = create(
         "until-past",
-        Some(json!({"type": "custom", "until": "2020-01-01"})),
+        "ext:spotify",
+        json!({"trial": {"type": "custom", "end_date": "2020-01-01"}}),
     )
     .await;
     assert_eq!(
@@ -2688,39 +2738,43 @@ async fn test_rest_v2_subscription_trial_actions_and_refusals() {
         "{:#}",
         backwards.body
     );
-    assert_eq!(backwards.body["errors"][0]["path"], "/trial/until");
+    assert_eq!(backwards.body["errors"][0]["path"], "/trial/end_date");
 
-    // The plan's trial: asked explicitly by a customer who had it, refused; by default, none.
+    // The plan's start offer: asked explicitly by a customer who had it, refused at `/offer`;
+    // by default, none.
     let set = f
         .patch(
             "/api/v2/plans/studio",
-            json!({"trial": {"type": "terms", "days": 5, "card": "optional", "at_end": {"type": "manual"}}}),
+            json!({"offer": {"type": "own", "trial": {"days": 5, "payment_method": "optional", "at_end": {"type": "decide"}}}}),
         )
         .await;
     assert_eq!(set.status, StatusCode::OK, "{:#}", set.body);
-    assert_eq!(set.body["trial"]["days"], 5, "{:#}", set.body);
-    assert_eq!(set.body["trial"]["card"], "optional");
-    assert_eq!(set.body["trial"]["at_end"], json!({"type": "manual"}));
-    assert_eq!(set.body["trial"]["eligibility"], "product_family");
-    assert!(set.body["trial"].get("free").is_none());
-    let planned = create("plan-1", Some(json!({"type": "plan"}))).await;
+    let offer = &set.body["offer"];
+    assert_eq!(offer["trial"]["days"], 5, "{:#}", set.body);
+    assert_eq!(offer["trial"]["payment_method"], "optional");
+    assert_eq!(offer["trial"]["at_end"], json!({"type": "decide"}));
+    assert_eq!(offer["eligibility"], json!({"once_per": "product_family"}));
+    assert_eq!(offer["catalog"], false);
+    assert!(set.body.get("trial").is_none(), "{:#}", set.body);
+    let planned = create("plan-1", "ext:uber", json!({"offer": {"type": "plan"}})).await;
     assert_eq!(planned.status, StatusCode::CREATED, "{:#}", planned.body);
     assert_eq!(planned.body["trial"]["days"], 5, "{:#}", planned.body);
-    assert_eq!(planned.body["trial"]["at_end"], json!({"type": "manual"}));
+    assert_eq!(planned.body["trial"]["at_end"], json!({"type": "decide"}));
     assert!(
         planned.body["trial"].get("first_charge_estimate").is_none(),
-        "a manual end charges nothing: {:#}",
+        "an end awaiting a decision charges nothing: {:#}",
         planned.body
     );
-    let asked = create("plan-2", Some(json!({"type": "plan"}))).await;
+    let asked = create("plan-2", "ext:uber", json!({"offer": {"type": "plan"}})).await;
     assert_eq!(
         asked.status,
         StatusCode::UNPROCESSABLE_ENTITY,
         "{:#}",
         asked.body
     );
-    assert_eq!(asked.body["errors"][0]["path"], "/trial");
-    let by_default = create("plan-3", None).await;
+    assert_eq!(asked.body["errors"][0]["path"], "/offer");
+    assert_eq!(asked.body["errors"][0]["code"], "already_redeemed");
+    let by_default = create("plan-3", "ext:uber", json!({})).await;
     assert_eq!(
         by_default.status,
         StatusCode::CREATED,
@@ -2735,12 +2789,30 @@ async fn test_rest_v2_subscription_trial_actions_and_refusals() {
     let billed = f
         .patch(
             "/api/v2/plans/studio",
-            json!({"trial": {"type": "terms", "days": 5, "free": false}}),
+            json!({"offer": {"type": "own", "trial": {"days": 5, "free": false}}}),
         )
         .await;
     assert_eq!(billed.status, StatusCode::BAD_REQUEST, "{:#}", billed.body);
 
-    // Extended by days, then to a day; refused without one of the two.
+    // Extended by days, then to a day; refused without one of the two. A trial of its own reads
+    // what it leaves out from the plan's start offer (which awaits a decision here): it states
+    // that it converts.
+    let first = create(
+        "once-1",
+        "ext:spotify",
+        json!({
+            "offer": {"type": "none"},
+            "trial": {"type": "custom", "days": 10, "at_end": {"type": "convert"}}
+        }),
+    )
+    .await;
+    assert_eq!(
+        first.body["trial"]["at_end"],
+        json!({"type": "convert"}),
+        "{:#}",
+        first.body
+    );
+    assert_eq!(first.status, StatusCode::CREATED, "{:#}", first.body);
     let extended = f
         .post(
             "/api/v2/subscriptions/once-1/trial/extend",
@@ -2751,36 +2823,37 @@ async fn test_rest_v2_subscription_trial_actions_and_refusals() {
     let trial = &extended.body["trial"];
     assert_eq!(trial["days"], 14, "{:#}", extended.body);
     assert_eq!(trial["status"], "active");
-    let ends_on = trial["ends_on"].as_str().unwrap().to_owned();
-    let later = chrono::NaiveDate::parse_from_str(&ends_on, "%Y-%m-%d").unwrap()
+    let end_date = trial["end_date"].as_str().unwrap().to_owned();
+    let later = chrono::NaiveDate::parse_from_str(&end_date, "%Y-%m-%d").unwrap()
         + chrono::Duration::days(2);
     let moved = f
         .post(
             "/api/v2/subscriptions/once-1/trial/extend",
-            json!({"until": later.to_string()}),
+            json!({"end_date": later.to_string()}),
         )
         .await;
     assert_eq!(moved.status, StatusCode::OK, "{:#}", moved.body);
-    assert_eq!(moved.body["trial"]["ends_on"], later.to_string());
+    assert_eq!(moved.body["trial"]["end_date"], later.to_string());
     assert_eq!(moved.body["trial"]["days"], 16);
     let neither = f
         .post("/api/v2/subscriptions/once-1/trial/extend", json!({}))
         .await;
     assert_eq!(neither.status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(neither.body["errors"][0]["path"], "/until");
+    assert_eq!(neither.body["errors"][0]["path"], "/end_date");
 
     // Previewed: converting today issues the opening invoice; nothing is written.
     let preview = f
         .post("/api/v2/subscriptions/once-1/trial/end/preview", json!({}))
         .await;
     assert_eq!(preview.status, StatusCode::OK, "{:#}", preview.body);
-    assert_eq!(preview.body["outcome"], "converted");
+    assert_eq!(preview.body["status"], "converted");
+    assert!(preview.body.get("outcome").is_none());
     assert_eq!(preview.body["documents"][0]["type"], "invoice");
     assert!(preview.body["documents"][0]["total"].as_i64().unwrap() > 0);
     assert_eq!(preview.body["subscription_after"]["status"], "active");
     let still = f.get("/api/v2/subscriptions/once-1").await;
     assert_eq!(still.body["trial"]["status"], "active", "{:#}", still.body);
-    assert_eq!(still.body["trial"]["ends_on"], later.to_string());
+    assert_eq!(still.body["trial"]["end_date"], later.to_string());
     assert!(
         still.body["trial"]["first_charge_estimate"]["amount"]
             .as_i64()
@@ -2788,6 +2861,7 @@ async fn test_rest_v2_subscription_trial_actions_and_refusals() {
         "{:#}",
         still.body
     );
+    assert!(still.body["trial"]["first_charge_estimate"]["date"].is_string());
 
     // Ended today: an Idempotency-Key is required, billing starts now.
     let keyless = f
@@ -2809,9 +2883,12 @@ async fn test_rest_v2_subscription_trial_actions_and_refusals() {
     assert_eq!(ended.status, StatusCode::OK, "{:#}", ended.body);
     let trial = &ended.body["trial"];
     assert_eq!(trial["status"], "converted", "{:#}", ended.body);
-    assert_eq!(trial["outcome"], "converted");
-    assert!(trial["ended_on"].is_string());
-    assert_eq!(trial["ends_on"], trial["ended_on"]);
+    assert!(trial.get("outcome").is_none());
+    let ended_at = trial["ended_at"].as_str().expect("ended_at").to_owned();
+    assert!(
+        ended_at.starts_with(trial["end_date"].as_str().unwrap()),
+        "{trial:#}"
+    );
     assert_ne!(ended.body["status"], "trial_active");
     let over = f
         .post("/api/v2/subscriptions/once-1/trial/end/preview", json!({}))

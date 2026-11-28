@@ -45,14 +45,6 @@ pub enum ProblemCode {
     /// The change cannot take effect when asked (`when`): an immediate downgrade, a date where
     /// only now or the period's end are possible…
     WhenRefused,
-    /// The offer asked is not one of the catalog's live offers.
-    OfferUnavailable,
-    /// The offer is given once and the customer already had it.
-    OfferAlreadyGiven,
-    /// The offer is already applied to the subscription.
-    OfferAlreadyApplied,
-    /// An offer with a trial is given at a subscription's creation only.
-    OfferTrialNotApplicable,
     /// The `Idempotency-Key` was used with another request.
     IdempotencyKeyReused,
     /// The first request with this `Idempotency-Key` is still running.
@@ -94,10 +86,6 @@ impl ProblemCode {
             ProblemCode::KeyTaken => "key_taken",
             ProblemCode::ResourceLimitReached => "resource_limit_reached",
             ProblemCode::WhenRefused => "when_refused",
-            ProblemCode::OfferUnavailable => "offer_unavailable",
-            ProblemCode::OfferAlreadyGiven => "offer_already_given",
-            ProblemCode::OfferAlreadyApplied => "offer_already_applied",
-            ProblemCode::OfferTrialNotApplicable => "offer_trial_not_applicable",
             ProblemCode::IdempotencyKeyReused => "idempotency_key_reused",
             ProblemCode::IdempotencyRequestInProgress => "idempotency_request_in_progress",
             ProblemCode::IdempotencyKeyRequired => "idempotency_key_required",
@@ -131,10 +119,6 @@ impl ProblemCode {
             ProblemCode::KeyTaken => "The key is taken",
             ProblemCode::ResourceLimitReached => "The customer holds the most resources allowed",
             ProblemCode::WhenRefused => "The change cannot take effect when asked",
-            ProblemCode::OfferUnavailable => "The offer is not available",
-            ProblemCode::OfferAlreadyGiven => "The customer already had the offer",
-            ProblemCode::OfferAlreadyApplied => "The offer is already applied",
-            ProblemCode::OfferTrialNotApplicable => "An offer with a trial is not applied later",
             ProblemCode::IdempotencyKeyReused => {
                 "The Idempotency-Key was used with another request"
             }
@@ -203,10 +187,22 @@ pub enum FieldErrorCode {
     PresetConflict,
     /// The change cannot take effect when asked (`when_refused`).
     WhenRefused,
+    /// The code cannot be redeemed now: not yet valid, expired, archived (it or the offer it
+    /// gives), disabled, or its redemption limit reached.
+    NotRedeemable,
+    /// The customer already redeemed the code, or was already given the offer.
+    AlreadyRedeemed,
+    /// The offer, or the code's, is already applied to the subscription.
+    AlreadyApplied,
+    /// The customer is outside the code's eligibility.
+    NotEligible,
+    /// Not for this plan, add-ons or currency; or, on a running subscription, an offer with a
+    /// trial, a discount starting after its end, or a grant with nothing written yet.
+    NotApplicable,
 }
 
 impl FieldErrorCode {
-    pub const ALL: [FieldErrorCode; 10] = [
+    pub const ALL: [FieldErrorCode; 15] = [
         FieldErrorCode::Required,
         FieldErrorCode::Invalid,
         FieldErrorCode::Unknown,
@@ -217,6 +213,11 @@ impl FieldErrorCode {
         FieldErrorCode::NotExpressible,
         FieldErrorCode::PresetConflict,
         FieldErrorCode::WhenRefused,
+        FieldErrorCode::NotRedeemable,
+        FieldErrorCode::AlreadyRedeemed,
+        FieldErrorCode::AlreadyApplied,
+        FieldErrorCode::NotEligible,
+        FieldErrorCode::NotApplicable,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -231,6 +232,11 @@ impl FieldErrorCode {
             FieldErrorCode::NotExpressible => "not_expressible",
             FieldErrorCode::PresetConflict => "preset_conflict",
             FieldErrorCode::WhenRefused => "when_refused",
+            FieldErrorCode::NotRedeemable => "not_redeemable",
+            FieldErrorCode::AlreadyRedeemed => "already_redeemed",
+            FieldErrorCode::AlreadyApplied => "already_applied",
+            FieldErrorCode::NotEligible => "not_eligible",
+            FieldErrorCode::NotApplicable => "not_applicable",
         }
     }
 
@@ -431,13 +437,18 @@ impl Problem {
         problem
     }
 
-    /// A store refusal, its message as the detail of a refused field at `path`.
+    /// A store refusal, its message as the detail of a refused field at `path`; a refused offer
+    /// or code at `path` with its own code.
     pub fn at(path: impl Into<String>, error: Report<StoreError>) -> Self {
+        let path: String = path.into();
+        if let Some(refusal) = OfferRefusal::of(&error) {
+            return Self::refused(refusal, store_message(error.current_context()), &path);
+        }
         let archived = ResourceRefusal::of(&error) == Some(ResourceRefusal::TypeArchived);
         let mut problem = Problem::from(error);
         if problem.code == ProblemCode::ValidationFailed && problem.errors.is_empty() {
             problem.errors.push(FieldError {
-                path: path.into(),
+                path,
                 code: if archived { "archived" } else { "invalid" }.to_owned(),
                 message: problem.detail.clone().unwrap_or_default(),
             });
@@ -457,23 +468,10 @@ impl Problem {
         }
     }
 
-    /// An offer refused, `422` with its own code: at `/offer` when the offer asked is at fault.
-    pub fn offer_refused(refusal: OfferRefusal, message: String) -> Self {
-        let (code, at_offer) = match refusal {
-            OfferRefusal::Unavailable => (ProblemCode::OfferUnavailable, true),
-            OfferRefusal::AlreadyGiven => (ProblemCode::OfferAlreadyGiven, true),
-            OfferRefusal::AlreadyApplied => (ProblemCode::OfferAlreadyApplied, false),
-            OfferRefusal::TrialNotApplicable => (ProblemCode::OfferTrialNotApplicable, false),
-        };
-        let mut problem = Self::new(StatusCode::UNPROCESSABLE_ENTITY, code, message.clone());
-        if at_offer {
-            problem.errors.push(FieldError {
-                path: "/offer".to_owned(),
-                code: FieldErrorCode::Invalid.as_str().to_owned(),
-                message,
-            });
-        }
-        problem
+    /// An offer or a code refused (R-181): `422 validation_failed`, one field error at `pointer`
+    /// (`/offer`, `/coupons/<i>`, `/coupon`, a path parameter) with the refusal's code.
+    pub fn refused(refusal: OfferRefusal, message: impl Into<String>, pointer: &str) -> Self {
+        Self::field(pointer, refusal.field_code(), message)
     }
 
     /// A unique violation on create read as the code being taken.
@@ -587,8 +585,9 @@ impl From<Report<StoreError>> for Problem {
             }
             Some(ResourceRefusal::TypeArchived | ResourceRefusal::HierarchyUnsupported) | None => {}
         }
+        // A refusal the handler does not place is the offer's: `/offer` (ADR-0013 §3).
         if let Some(refusal) = OfferRefusal::of(&error) {
-            return Problem::offer_refused(refusal, message);
+            return Problem::refused(refusal, message, "/offer");
         }
         match context {
             StoreError::ValueNotFound(_) => Problem::not_found(store_message(context)),
@@ -859,20 +858,97 @@ mod tests {
         assert_eq!(conflict.code, ProblemCode::Conflict);
     }
 
+    fn every_refusal() -> Vec<OfferRefusal> {
+        use meteroid_store::errors::{NotApplicable, NotRedeemable};
+        let mut all = vec![
+            OfferRefusal::Unavailable,
+            OfferRefusal::AlreadyGiven,
+            OfferRefusal::AlreadyApplied,
+            OfferRefusal::TrialNotApplicable,
+            OfferRefusal::CodeUnknown,
+            OfferRefusal::CodeAmbiguous,
+            OfferRefusal::CodeAlreadyRedeemed,
+            OfferRefusal::NotEligible,
+        ];
+        all.extend(
+            [
+                NotRedeemable::NotYetValid,
+                NotRedeemable::Expired,
+                NotRedeemable::Archived,
+                NotRedeemable::Disabled,
+                NotRedeemable::LimitReached,
+            ]
+            .map(OfferRefusal::NotRedeemable),
+        );
+        all.extend(
+            [
+                NotApplicable::Plan,
+                NotApplicable::AddOns,
+                NotApplicable::Currency,
+                NotApplicable::NoAmountIn,
+                NotApplicable::Trial,
+                NotApplicable::EndsBefore,
+                NotApplicable::NothingWritten,
+            ]
+            .map(OfferRefusal::NotApplicable),
+        );
+        all
+    }
+
+    /// Rules: R-181, R-173.
     #[test]
-    fn an_offer_refusal_reads_as_its_own_code() {
+    fn every_offer_refusal_answers_a_documented_field_code() {
+        for refusal in every_refusal() {
+            assert!(
+                FieldErrorCode::documents(refusal.field_code()),
+                "{refusal:?} answers `{}`, not a FieldErrorCode",
+                refusal.field_code()
+            );
+        }
+    }
+
+    /// A `403` names the feature refused, never the gate (ADR-0013 §3).
+    #[test]
+    fn no_problem_text_names_an_internal_gate() {
+        let spec = crate::v2::spec_json(&crate::v2::spec(
+            &meteroid_rest_common::spec::EditionSpec::core(),
+        ));
+        let document = serde_json::to_string(&spec).expect("the document serializes");
+        let gate = meteroid_app::features::gates::SUBSCRIPTION_PHASES.as_str();
+        for named in [gate, "Subscription phases", "subscription phases"] {
+            assert!(!document.contains(named), "the document names `{named}`");
+        }
+    }
+
+    /// Rules: R-181, R-173.
+    #[test]
+    fn a_refused_offer_or_code_is_a_field_error_at_its_pointer() {
         let given: Problem = OfferRefusal::AlreadyGiven.report("had it").into();
-        assert_eq!(given.code, ProblemCode::OfferAlreadyGiven);
+        assert_eq!(given.code, ProblemCode::ValidationFailed);
         assert_eq!(given.status, 422);
-        assert_eq!(given.errors[0].path, "/offer");
-        let json = serde_json::to_value(&given).unwrap();
-        assert_eq!(json["code"], "offer_already_given");
-        let unavailable: Problem = OfferRefusal::Unavailable.report("no offer").into();
-        assert_eq!(unavailable.code, ProblemCode::OfferUnavailable);
-        let applied: Problem = OfferRefusal::AlreadyApplied.report("applied").into();
-        assert_eq!(applied.code, ProblemCode::OfferAlreadyApplied);
-        assert!(applied.errors.is_empty());
-        let trial: Problem = OfferRefusal::TrialNotApplicable.report("trial").into();
-        assert_eq!(trial.code, ProblemCode::OfferTrialNotApplicable);
+        assert_eq!(given.errors.len(), 1);
+        assert_eq!(given.errors[0].path, "/offer", "unplaced, at the offer");
+        assert_eq!(given.errors[0].code, "already_redeemed");
+        assert_eq!(given.errors[0].message, "had it");
+        let expired = Problem::at(
+            "/coupons/0",
+            OfferRefusal::NotRedeemable(meteroid_store::errors::NotRedeemable::Expired)
+                .report("Coupon WINTER20 has expired"),
+        );
+        assert_eq!(expired.errors[0].path, "/coupons/0");
+        assert_eq!(expired.errors[0].code, "not_redeemable");
+        assert_eq!(
+            expired.detail.as_deref(),
+            Some("Coupon WINTER20 has expired")
+        );
+        let applied = Problem::refused(OfferRefusal::AlreadyApplied, "applied", "grant_id");
+        let json = serde_json::to_value(&applied).unwrap();
+        assert_eq!(json["code"], "validation_failed");
+        assert_eq!(
+            json["errors"][0],
+            serde_json::json!({
+                "path": "grant_id", "code": "already_applied", "message": "applied"
+            })
+        );
     }
 }

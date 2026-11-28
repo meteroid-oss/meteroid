@@ -1,24 +1,37 @@
-import { Badge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@md/ui'
+import { useMutation } from '@connectrpc/connect-query'
+import {
+  Badge,
+  Button,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@md/ui'
+import { useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 
 import { GrantChips, useGrantNames } from '@/features/offers/GrantChips'
 import {
   GRANT_KIND_LABELS,
-  GRANT_SOURCE_LABELS,
   KIND_TONES,
   SUBSCRIPTION_GRANT_STATUS,
   grantDefinitionLabel,
   grantFromProto,
   windowLabel,
 } from '@/features/offers/grants'
+import { canEndGrant, grantSource } from '@/features/subscriptions/grantSource'
+import { invalidateSubscriptionGrants } from '@/features/subscriptions/invalidateSubscriptionBilling'
 import { useQuery } from '@/lib/connectrpc'
+import { rpcErrorMessage } from '@/lib/rpcError'
 import { formatDateOnly } from '@/lib/utils/date'
-import { listGrants, listOffers } from '@/rpc/api/offers/v1/offers-OffersService_connectquery'
-import { SubscriptionGrant_Source } from '@/rpc/api/offers/v1/offers_pb'
+import { endGrant, listGrants } from '@/rpc/api/offers/v1/offers-OffersService_connectquery'
+import { useConfirmationModal } from 'providers/ConfirmationProvider'
 
 import { SubscriptionSectionCard } from './SubscriptionSectionCard'
 
 import type { GrantForm } from '@/features/offers/grants'
-import type { AppliedCouponDetailed } from '@/rpc/api/coupons/v1/models_pb'
 import type { SubscriptionGrant } from '@/rpc/api/offers/v1/offers_pb'
 
 interface Row {
@@ -26,38 +39,55 @@ interface Row {
   form: GrantForm
 }
 
+const Source = ({ grant }: { grant: SubscriptionGrant }) => {
+  const { label, code, offerName } = grantSource(grant)
+  return (
+    <>
+      {label}
+      {code && (
+        <>
+          {' '}
+          <code className="font-mono text-xs">{code}</code>
+        </>
+      )}
+      {offerName && ` · ${offerName}`}
+    </>
+  )
+}
+
 /** What the subscription was given beside its plan: each grant, its dates and where it came from. */
 export const SubscriptionGrantsSection = ({
   subscriptionId,
-  appliedCoupons,
+  canManage,
 }: {
   subscriptionId: string
-  appliedCoupons: AppliedCouponDetailed[]
+  canManage: boolean
 }) => {
+  const queryClient = useQueryClient()
+  const showConfirmModal = useConfirmationModal()
   const query = useQuery(listGrants, { subscriptionId })
-  const catalog = useQuery(listOffers, { includeArchived: true }).data?.offers ?? []
   const rows: Row[] = (query.data?.grants ?? []).flatMap(grant => {
     const form = grant.grant && grantFromProto(grant.grant)
     return form ? [{ grant, form }] : []
   })
   const names = useGrantNames(rows.map(row => row.form))
+
+  const end = useMutation(endGrant, {
+    onSuccess: async () => {
+      await invalidateSubscriptionGrants(queryClient, subscriptionId)
+      toast.success('Grant ended')
+    },
+    onError: error => toast.error(rpcErrorMessage(error, 'The grant could not be ended')),
+  })
+
   if (rows.length === 0) return null
 
-  const source = (grant: SubscriptionGrant) => {
-    const offer = catalog.find(o => o.id === grant.offerId)?.name
-    const code = grant.couponId
-      ? appliedCoupons.find(c => c.coupon?.id === grant.couponId)?.coupon?.code
-      : undefined
-    if (grant.source === SubscriptionGrant_Source.COUPON && code) {
-      return (
-        <>
-          Coupon <code className="font-mono text-xs">{code}</code>
-          {offer && ` · ${offer}`}
-        </>
-      )
-    }
-    return [GRANT_SOURCE_LABELS[grant.source], offer].filter(Boolean).join(' · ')
-  }
+  const confirmEnd = ({ grant, form }: Row) =>
+    showConfirmModal(
+      () => grant.grant && end.mutate({ subscriptionId, grantId: grant.grant.id }),
+      { header: 'End grant', message: grantDefinitionLabel(form, names) },
+      { buttonLabel: 'End' }
+    )
 
   return (
     <SubscriptionSectionCard title="Grants">
@@ -69,10 +99,12 @@ export const SubscriptionGrantsSection = ({
             <TableHead>Ends</TableHead>
             <TableHead>Status</TableHead>
             <TableHead>Source</TableHead>
+            {canManage && <TableHead />}
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.map(({ grant, form }) => {
+          {rows.map(row => {
+            const { grant, form } = row
             const status = SUBSCRIPTION_GRANT_STATUS[grant.status]
             return (
               <TableRow key={`${grant.applicationId}-${grant.grant?.id}`}>
@@ -105,7 +137,23 @@ export const SubscriptionGrantsSection = ({
                     {status.label}
                   </Badge>
                 </TableCell>
-                <TableCell className="text-muted-foreground">{source(grant)}</TableCell>
+                <TableCell className="text-muted-foreground">
+                  <Source grant={grant} />
+                </TableCell>
+                {canManage && (
+                  <TableCell className="text-right">
+                    {canEndGrant(grant) && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={end.isPending}
+                        onClick={() => confirmEnd(row)}
+                      >
+                        End
+                      </Button>
+                    )}
+                  </TableCell>
+                )}
               </TableRow>
             )
           })}

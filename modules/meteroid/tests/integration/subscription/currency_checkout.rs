@@ -5,7 +5,7 @@ use common_domain::ids::{BaseId, PlanId, PlanVersionId, PriceComponentId, PriceI
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
 use meteroid_store::domain::SubscriptionFee;
 use meteroid_store::domain::checkout_sessions::CheckoutType;
-use meteroid_store::domain::coupons::{CouponDiscount, CouponNew, CouponTerms};
+use meteroid_store::domain::coupons::{CouponDiscount, CouponNew, CouponOptions};
 use meteroid_store::domain::prices::Pricing;
 use meteroid_store::domain::{CheckoutSession, CreateCheckoutSession};
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
@@ -156,10 +156,11 @@ async fn a_coupon_code_is_redeemed_in_the_currency_the_checkout_bills() {
         code: code.to_string(),
         description: format!("5 {currency} off"),
         tenant_id: TENANT_ID,
-        discount: CouponDiscount::Fixed {
+        terms: CouponDiscount::Fixed {
             amount: dec!(5),
             currency: currency.to_string(),
-        },
+        }
+        .into(),
         expires_at: None,
         redemption_limit: None,
         recurring_value: None,
@@ -168,7 +169,11 @@ async fn a_coupon_code_is_redeemed_in_the_currency_the_checkout_bills() {
     };
     for (code, currency) in [("USD5", "USD"), ("EUR5", "EUR")] {
         store
-            .create_coupon_with_terms(Actor::System, fixed(code, currency), CouponTerms::default())
+            .create_coupon_with_terms(
+                Actor::System,
+                fixed(code, currency),
+                CouponOptions::default(),
+            )
             .await
             .expect("a coupon");
     }
@@ -211,14 +216,14 @@ async fn a_preview_refuses_a_coupon_scoped_to_another_plan() {
                 code: "OTHER10".to_string(),
                 description: "10% off the other plan".to_string(),
                 tenant_id: TENANT_ID,
-                discount: CouponDiscount::Percentage(dec!(10)),
+                terms: CouponDiscount::Percentage(dec!(10)).into(),
                 expires_at: None,
                 redemption_limit: None,
                 recurring_value: None,
                 reusable: true,
                 plan_ids: vec![other],
             },
-            CouponTerms::default(),
+            CouponOptions::default(),
         )
         .await
         .expect("a scoped coupon");

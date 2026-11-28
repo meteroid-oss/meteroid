@@ -17,6 +17,7 @@ import {
   CircleX,
   Eye,
   FileText,
+  Gift,
   KeyRound,
   Link2,
   Link2Off,
@@ -1018,6 +1019,25 @@ function renderEntry(entry: ActivityEntry): RenderedEntry {
         subtitle: from ? `effective ${from}` : undefined,
       }
     }
+    case 'subscription.offer_applied': {
+      const from = typeof md.effective_from === 'string' ? md.effective_from : undefined
+      return {
+        icon: <Gift className="h-4 w-4 text-success" />,
+        title: (
+          <>
+            {entityRef(entry, 'Offer applied to subscription on', 'Offer applied to subscription')}
+          </>
+        ),
+        subtitle: from ? `effective ${from}` : undefined,
+      }
+    }
+    case 'subscription.grant_ended':
+      return {
+        icon: <CircleX className="h-4 w-4 text-warning" />,
+        title: (
+          <>{entityRef(entry, 'Grant ended on subscription on', 'Grant ended on subscription')}</>
+        ),
+      }
     case 'subscription.plan_change_scheduled': {
       const effectiveAt = typeof md.effective_at === 'string' ? md.effective_at : undefined
       return {

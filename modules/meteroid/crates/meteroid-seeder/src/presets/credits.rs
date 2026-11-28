@@ -119,12 +119,13 @@ pub(super) async fn create_promo_codes(
                     code: spec.code.to_string(),
                     description: spec.name.to_string(),
                     tenant_id,
-                    discount: CouponDiscount::Credit {
+                    terms: CouponDiscount::Credit {
                         currency: spec.currency.to_string(),
                         amount: spec.amount,
                         expires_in_days: Some(spec.expires_after_days),
                         scope: Default::default(),
-                    },
+                    }
+                    .into(),
                     expires_at: None,
                     redemption_limit: None,
                     recurring_value: None,

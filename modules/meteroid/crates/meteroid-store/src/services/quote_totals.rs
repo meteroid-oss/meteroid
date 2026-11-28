@@ -109,8 +109,22 @@ impl ServicesEdge {
         tenant_id: TenantId,
         unsaved: UnsavedQuote,
     ) -> StoreResult<(QuoteTotals, DetailedQuote)> {
-        let (customer, invoicing_entity, phases) = {
+        let (customer, invoicing_entity, phases, offer, (coupons, coupon_details)) = {
             let mut conn = self.store.get_conn().await?;
+            // Unsaved, the offer reads as it is now; saved, a published quote freezes it (R-187).
+            let offer = match unsaved.quote.offer {
+                Some(ask) => Some(
+                    crate::services::quotes::live_offer_view_tx(
+                        &mut conn,
+                        tenant_id,
+                        ask,
+                        unsaved.quote.plan_version_id,
+                        &unsaved.quote.currency,
+                    )
+                    .await?,
+                ),
+                None => None,
+            };
             // A draft edited keeps the phases saved with it; a new quote has none yet.
             let phases = crate::services::plan_phases::quote_phases_tx(
                 &mut conn,
@@ -130,7 +144,19 @@ impl ServicesEdge {
                     Some(customer.invoicing_entity_id),
                 )
                 .await?;
-            (customer, invoicing_entity, phases)
+            // Display-only: the totals apply coupons by id.
+            let coupons = crate::services::quotes::unsaved_quote_coupons_tx(
+                &mut conn,
+                tenant_id,
+                &unsaved.quote.currency,
+                unsaved
+                    .coupons
+                    .into_iter()
+                    .map(QuoteCoupon::unsaved)
+                    .collect(),
+            )
+            .await?;
+            (customer, invoicing_entity, phases, offer, coupons)
         };
         let quote_id = unsaved.quote.id;
         let quote = DetailedQuote {
@@ -147,13 +173,8 @@ impl ServicesEdge {
                 .into_iter()
                 .map(QuoteAddOn::unsaved)
                 .collect(),
-            coupons: unsaved
-                .coupons
-                .into_iter()
-                .map(QuoteCoupon::unsaved)
-                .collect(),
-            // Coupons are applied by id: the totals never read their details.
-            coupon_details: vec![],
+            coupons,
+            coupon_details,
             signatures: vec![],
             // Entitlements carry no price: the totals never read them.
             entitlements: vec![],
@@ -167,6 +188,7 @@ impl ServicesEdge {
             phases,
             trial_plan_name: None,
             term: None,
+            offer,
         };
         let totals = self.totals(tenant_id, &quote, true).await?;
         Ok((totals, quote))

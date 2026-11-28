@@ -193,7 +193,10 @@ fn domain_applied_coupon_to_rest(
 }
 
 fn domain_coupon_to_rest(c: domain::coupons::Coupon) -> Result<Coupon, RestApiError> {
-    let discount = crate::coupons::mapping::coupon_discount_to_rest(&c.discount);
+    // I39: an applied coupon always names a coupon with its own discount.
+    let discount = crate::coupons::mapping::coupon_discount_to_rest(
+        c.discount.as_ref().ok_or(RestApiError::StoreError)?,
+    );
 
     Ok(Coupon {
         id: c.id,

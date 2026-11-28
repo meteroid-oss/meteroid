@@ -10,15 +10,17 @@ import { emptyEligibility, fromDraft, isOpen } from '@/features/eligibility/elig
 import {
   CouponDiscountField,
   CouponDurationField,
+  CouponGivesField,
+  CouponOfferField,
   MoreConditions,
 } from '@/features/productCatalog/coupons/CouponTermsFields'
-import { couponDate, fixedDiscountOf } from '@/features/productCatalog/coupons/couponTerms'
+import { couponDate, couponDiscountOf } from '@/features/productCatalog/coupons/couponTerms'
 import { CatalogEditPanel } from '@/features/productCatalog/generic/CatalogEditPanel'
 import { useZodForm } from '@/hooks/useZodForm'
 import { rpcErrorMessage } from '@/lib/rpcError'
 import { schemas } from '@/lib/schemas'
 import { createCoupon, listCoupons } from '@/rpc/api/coupons/v1/coupons-CouponsService_connectquery'
-import { CouponDiscount_CreditScope } from '@/rpc/api/coupons/v1/models_pb'
+import { listOffers } from '@/rpc/api/offers/v1/offers-OffersService_connectquery'
 import { listPlans } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 
 import type { CouponTermsFormFields } from '@/features/productCatalog/coupons/CouponTermsFields'
@@ -43,10 +45,15 @@ export const CouponCreatePanel: FunctionComponent = () => {
 
   const createCouponMut = useMutation(createCoupon, {
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: createConnectQueryKey({
-        schema: listCoupons.parent,
-        cardinality: undefined
-      }) })
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: createConnectQueryKey({ schema: listCoupons.parent, cardinality: undefined }),
+        }),
+        // An offer lists the coupons giving it.
+        queryClient.invalidateQueries({
+          queryKey: createConnectQueryKey({ schema: listOffers, cardinality: undefined }),
+        }),
+      ])
     },
     onError: error => toast.error(rpcErrorMessage(error, 'The coupon could not be created')),
   })
@@ -59,6 +66,7 @@ export const CouponCreatePanel: FunctionComponent = () => {
     defaultValues: {
       code: `${nanoid(2)}-${nanoid(7)}`,
       description: '',
+      gives: 'discount',
       discountType: 'percentage',
       percentage: undefined,
       redemptionLimit: undefined,
@@ -72,16 +80,18 @@ export const CouponCreatePanel: FunctionComponent = () => {
   })
   const termsControl = methods.control as unknown as Control<CouponTermsFormFields>
 
+  const gives = methods.watch('gives')
   const discountType = methods.watch('discountType')
+  const kind = gives === 'offer' ? 'offer' : discountType
 
   // A credit coupon is redeemed once per customer: the hidden limits must not linger.
   useEffect(() => {
-    if (discountType === 'credit') {
+    if (gives === 'discount' && discountType === 'credit') {
       methods.setValue('duration', 'forever')
       methods.setValue('durationMonths', undefined)
       methods.setValue('reusable', false)
     }
-  }, [discountType])
+  }, [gives, discountType])
 
   return (
     <CatalogEditPanel
@@ -89,49 +99,39 @@ export const CouponCreatePanel: FunctionComponent = () => {
       closePanel={() => navigate(returnTo ?? '..')}
       title="Create coupon"
       methods={methods}
-      onSubmit={a =>
-        createCouponMut
-          .mutateAsync({
-            code: a.code,
-            description: a.description,
-            discount: {
-              discountType:
-                a.discountType === 'fixed'
-                  ? {
-                      case: 'fixed' as const,
-                      value: fixedDiscountOf(a.amount ?? '', a.currency, a.otherAmounts),
-                    }
-                  : a.discountType === 'credit'
-                    ? {
-                        case: 'credit' as const,
-                        value: {
-                          amount: a.creditAmount,
-                          currency: a.currency,
-                          expiresInDays: a.creditExpiresInDays,
-                          scope: a.creditSubscriptionOnly
-                            ? CouponDiscount_CreditScope.SUBSCRIPTION
-                            : CouponDiscount_CreditScope.CUSTOMER,
-                        },
-                      }
-                    : {
-                        case: 'percentage' as const,
-                        value: { percentage: a.percentage },
-                      },
-            },
-            validFrom: couponDate(a.validFrom),
-            expiresAt: couponDate(a.expiresAt),
-            // Once is the first invoice; months count from the first paid period.
-            recurringValue: a.discountType !== 'credit' && a.duration === 'once' ? 1 : undefined,
-            durationMonths:
-              a.discountType !== 'credit' && a.duration === 'months' ? a.durationMonths : undefined,
-            redemptionLimit: a.redemptionLimit,
-            reusable: a.discountType === 'credit' ? false : a.reusable,
-            planIds: a.planIds ?? [],
-            addOnIds: a.addOnIds ?? [],
-            eligibility: isOpen(fromDraft(eligibility)) ? undefined : fromDraft(eligibility),
-          })
-          .then(() => void 0)
-      }
+      onSubmit={a => {
+        const limits = {
+          code: a.code,
+          description: a.description,
+          validFrom: couponDate(a.validFrom),
+          expiresAt: couponDate(a.expiresAt),
+          redemptionLimit: a.redemptionLimit,
+          planIds: a.planIds ?? [],
+          eligibility: isOpen(fromDraft(eligibility)) ? undefined : fromDraft(eligibility),
+        }
+        const request =
+          a.gives === 'offer'
+            ? {
+                ...limits,
+                terms: { case: 'offerId' as const, value: a.offerId },
+                reusable: a.reusable ?? false,
+                addOnIds: [],
+              }
+            : {
+                ...limits,
+                terms: { case: 'discount' as const, value: couponDiscountOf(a) },
+                // Once is the first invoice; months count from the first paid period.
+                recurringValue:
+                  a.discountType !== 'credit' && a.duration === 'once' ? 1 : undefined,
+                durationMonths:
+                  a.discountType !== 'credit' && a.duration === 'months'
+                    ? a.durationMonths
+                    : undefined,
+                reusable: a.discountType === 'credit' ? false : (a.reusable ?? false),
+                addOnIds: a.addOnIds ?? [],
+              }
+        return createCouponMut.mutateAsync(request).then(() => void 0)
+      }}
     >
       <div className="mt-4 space-y-5 pb-4">
         <div className="grid grid-cols-[2fr_3fr] gap-3">
@@ -152,9 +152,16 @@ export const CouponCreatePanel: FunctionComponent = () => {
           />
         </div>
 
-        <CouponDiscountField control={termsControl} />
+        <CouponGivesField control={termsControl} />
 
-        {discountType !== 'credit' && <CouponDurationField control={termsControl} withOnce />}
+        {gives === 'offer' ? (
+          <CouponOfferField control={termsControl} />
+        ) : (
+          <>
+            <CouponDiscountField control={termsControl} />
+            {discountType !== 'credit' && <CouponDurationField control={termsControl} withOnce />}
+          </>
+        )}
 
         <MultiSelectFormField
           name="planIds"
@@ -172,7 +179,7 @@ export const CouponCreatePanel: FunctionComponent = () => {
 
         <MoreConditions
           control={termsControl}
-          kind={discountType}
+          kind={kind}
           creating
           eligibility={eligibility}
           onEligibilityChange={setEligibility}

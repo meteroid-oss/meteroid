@@ -643,7 +643,7 @@ async fn test_minimum_floor_measured_on_spend_net_of_coupons() {
                 code: "FULLOFF".to_string(),
                 description: "100% off".to_string(),
                 tenant_id: TENANT_ID,
-                discount: CouponDiscount::Percentage(Decimal::from(100)),
+                terms: CouponDiscount::Percentage(Decimal::from(100)).into(),
                 expires_at: None,
                 redemption_limit: None,
                 recurring_value: None,
@@ -1013,7 +1013,8 @@ async fn test_minimum_skipped_during_active_trial() {
                     length: TrialLength::Days(trial_days),
                     free: None,
                     trial_plan: Some(None),
-                    manual: false,
+                    at_end: None,
+                    without_card: None,
                 })
                 .create(env.services())
                 .await;
@@ -1345,7 +1346,7 @@ async fn test_minimum_counts_nothing_a_full_coupon_took_off() {
                 code: "FULLOFF2".to_string(),
                 description: "100% off".to_string(),
                 tenant_id: TENANT_ID,
-                discount: CouponDiscount::Percentage(Decimal::from(100)),
+                terms: CouponDiscount::Percentage(Decimal::from(100)).into(),
                 expires_at: None,
                 redemption_limit: None,
                 recurring_value: None,

@@ -1,6 +1,7 @@
 //! `/api/v2/checkout-sessions` (ADR-0013 §15): a hosted checkout of a plan, its purchase named
 //! as `POST /subscriptions` names it (the plan by code, its option by alias, the customer by id or
-//! `ext:<alias>`, seats, levels, charges, add-ons and coupons by code) and resolved by the same
+//! `ext:<alias>`, seats, levels, charges, add-ons, its offer and trial, and coupons by id or
+//! code) and resolved by the same
 //! code (`subscriptions::create::resolve_purchase`), created, read, listed by keyset in SQL and
 //! cancelled on the store calls v1 uses. Completing it, on the hosted page, creates the
 //! subscription.
@@ -19,10 +20,7 @@ use crate::v2::refs::{
     AddOnRef, CouponRef, CustomerRef, PlanRef, ReferenceIds, Refs, ResourceRef, SubscriptionRef,
 };
 use crate::v2::subscriptions::create::{PurchaseAsked, Terms, check_terms, resolve_purchase};
-use crate::v2::subscriptions::model::{
-    AddOnPurchase, CreateCharges, CustomTrial, InvoicingInput, NoTrial, OfferTrial, TrialInput,
-    TrialOfThePlan,
-};
+use crate::v2::subscriptions::model::{AddOnPurchase, CreateCharges, InvoicingInput, TrialInput};
 use crate::v2::subscriptions::resolve::not_found_at;
 use crate::v2::trials::AfterTrial;
 use axum::Extension;
@@ -41,7 +39,9 @@ use meteroid_store::domain::checkout_sessions::{
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 use meteroid_store::repositories::coupons::CouponInterface;
 use meteroid_store::repositories::plans::PlansInterfaceAuto;
+use meteroid_store::services::CodeUse;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -184,12 +184,15 @@ pub struct CheckoutSession {
     /// The day the subscription stops renewing; it renews until cancelled when absent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub end_date: Option<NaiveDate>,
-    /// What the subscription it creates is given beside its plan, as asked: `plan` when left out.
-    pub offer: crate::v2::offers::OfferInput,
-    /// The trial the subscription it creates asks for, as sent; absent when none was sent (the
-    /// plan's, unless the customer already had it).
+    /// What the subscription it creates is given beside its plan, as asked; absent when left out
+    /// (the plan's start offer, nothing when the customer already had it).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub trial: Option<TrialInput>,
+    pub offer: Option<crate::v2::offers::OfferInput>,
+    /// The trial the subscription it creates asks for, as sent, its plans by code; absent when
+    /// left out (the chosen offer's).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<TrialInput>)]
+    pub trial: Option<serde_json::Value>,
     /// What the subscription bills each period once its trial ends; read on a single session
     /// with a trial.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -262,7 +265,8 @@ pub struct CreateCheckoutSessionBody {
     /// Add-ons bought with it, 100 at most.
     #[serde(default)]
     pub add_ons: Vec<AddOnPurchase>,
-    /// Coupon codes, 20 at most, redeemed when it is paid.
+    /// Coupons, by id (`cou_…`) or code, 20 at most, each checked at `/coupons/<i>` and redeemed
+    /// when it is paid.
     #[serde(default)]
     pub coupons: Vec<String>,
     /// When billing starts; the day it is paid when left out.
@@ -271,12 +275,13 @@ pub struct CreateCheckoutSessionBody {
     /// The day the subscription stops renewing; it renews until cancelled when left out.
     #[serde(default)]
     pub end_date: Option<NaiveDate>,
-    /// What the subscription it creates is given beside its plan: the plan's start offer when
-    /// left out, unless the customer already had it.
+    /// What the subscription it creates is given beside its plan: its trial and grants. Left
+    /// out, the plan's start offer, nothing when the customer already had it; `plan` or a
+    /// catalog offer (Enterprise) the customer already had is refused (`already_redeemed`).
     #[serde(default)]
     pub offer: Option<crate::v2::offers::OfferInput>,
-    /// The trial the subscription it creates starts with; the plan's when left out, unless the
-    /// customer already had it.
+    /// A trial in place of the chosen offer's: none, or one of its own terms. Left out, the
+    /// chosen offer's.
     #[serde(default)]
     pub trial: Option<TrialInput>,
     /// The day of the month periods start on, 1 to 31; the start date's when left out.
@@ -436,46 +441,65 @@ impl<'a, R: Reader> Names<'a, R> {
         Ok(self.refs.plan(plan_id, Some(number), option))
     }
 
-    /// The trial the session was sent, read back: an offer and a plan by code.
-    async fn trial(&mut self, session: &DomainSession) -> Result<Option<TrialInput>, Problem> {
-        use meteroid_store::domain::trials::{TrialLength, TrialRequest};
+    /// The trial the session was sent, read back as written: its plans by code.
+    async fn trial(&mut self, session: &DomainSession) -> Result<Option<Value>, Problem> {
+        use meteroid_store::domain::trials::{
+            TrialEndAction, TrialLength, TrialRequest, TrialWithoutCard,
+        };
         Ok(Some(match session.trial_request() {
-            TrialRequest::Default => return Ok(None),
-            TrialRequest::Plan => TrialInput::Plan(TrialOfThePlan {}),
-            TrialRequest::None => TrialInput::None(NoTrial {}),
-            TrialRequest::Offer(id) => {
-                let offer = self
-                    .state
-                    .services()
-                    .find_trial_offer(self.tenant_id, common_domain::ids::AliasOr::Id(id))
-                    .await
-                    .ok()
-                    .and_then(|offer| offer.code)
-                    .unwrap_or_else(|| id.to_string());
-                TrialInput::Offer(OfferTrial { offer })
-            }
+            // The chosen offer's trial asked explicitly: what sessions stored before reads back.
+            TrialRequest::Default | TrialRequest::Plan => return Ok(None),
+            TrialRequest::None => json!({"type": "none"}),
             TrialRequest::Custom {
-                length, trial_plan, ..
+                length,
+                trial_plan,
+                at_end,
+                without_card,
+                ..
             } => {
-                let (days, until) = match length {
-                    TrialLength::Days(days) => (Some(days), None),
-                    TrialLength::Until(until) => (None, Some(until)),
+                let mut trial = Map::new();
+                trial.insert("type".to_owned(), json!("custom"));
+                match length {
+                    TrialLength::Days(days) => trial.insert("days".to_owned(), json!(days)),
+                    TrialLength::Until(end_date) => {
+                        trial.insert("end_date".to_owned(), json!(end_date))
+                    }
                 };
-                let features_of = match trial_plan.flatten() {
-                    Some(plan_id) => Some(
-                        crate::v2::trials::plan_ref(self.state, self.tenant_id, plan_id)
-                            .await?
-                            .code,
-                    ),
-                    None => None,
-                };
-                TrialInput::Custom(CustomTrial {
-                    days,
-                    until,
-                    features_of,
-                })
+                if let Some(plan_id) = trial_plan.flatten() {
+                    let plan =
+                        crate::v2::trials::plan_ref(self.state, self.tenant_id, plan_id).await?;
+                    trial.insert("entitlements_from".to_owned(), json!(plan.code));
+                }
+                if let Some(at_end) = at_end {
+                    let written = match at_end {
+                        TrialEndAction::Convert => json!({"type": "convert"}),
+                        TrialEndAction::Manual => json!({"type": "decide"}),
+                        TrialEndAction::Cancel => json!({"type": "cancel"}),
+                        TrialEndAction::Fallback { plan_version_id } => {
+                            self.switch(plan_version_id).await?
+                        }
+                    };
+                    trial.insert("at_end".to_owned(), written);
+                }
+                if let Some(without_card) = without_card {
+                    let written = match without_card {
+                        TrialWithoutCard::AwaitPayment => json!({"type": "await_payment"}),
+                        TrialWithoutCard::Cancel => json!({"type": "cancel"}),
+                        TrialWithoutCard::Switch { plan_version_id } => {
+                            self.switch(plan_version_id).await?
+                        }
+                    };
+                    trial.insert("missing_payment_method".to_owned(), written);
+                }
+                Value::Object(trial)
             }
         }))
+    }
+
+    /// A switch to a plan version, as written: the plan by code at its number.
+    async fn switch(&mut self, version_id: PlanVersionId) -> Result<Value, Problem> {
+        let plan = self.plan(version_id, None).await?;
+        Ok(json!({"type": "switch", "plan": plan.code, "version": plan.version}))
     }
 
     /// The session as v2 reads it; none for a checkout that buys no plan (a top-up).
@@ -641,8 +665,8 @@ fn redirect(field: &'static str, url: Option<&str>) -> Result<(), Problem> {
     request_body = CreateCheckoutSessionBody,
     responses(
         (status = 201, description = "Created, with its hosted page", body = CheckoutSession),
-        (status = 403, description = "A catalog offer is asked and the plan does not include the offer catalog (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "A field is refused: an unknown customer, plan or option, a currency the plan is not sold in, a resource not the customer's or sold to another subscription, a redirect URL that is not http(s)…", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "A catalog offer, or a trial switching to a paid plan, is not included in your plan (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "A field is refused: an unknown customer, plan or option, a currency the plan is not sold in, a resource not the customer's or sold to another subscription, a redirect URL that is not http(s)…; an offer or a coupon refused, at `/offer` or `/coupons/<i>`", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -658,7 +682,7 @@ pub async fn create_checkout_session(
         crate::v2::offers::offer_request(&state, &auth, body.offer.as_ref(), "/offer").await?;
     let trial = crate::v2::subscriptions::create::trial_request(
         &state,
-        tenant_id,
+        &auth,
         body.trial.as_ref(),
         body.start_date
             .unwrap_or_else(|| common_clock::now().date_naive()),
@@ -710,9 +734,14 @@ pub async fn create_checkout_session(
             charges: &body.charges,
             add_ons: &body.add_ons,
             coupons: &body.coupons,
+            redeemed: CodeUse::Checkout {
+                session: None,
+                subscription: None,
+            },
         },
     )
     .await?;
+    let coupon_codes = purchase.coupon_codes.clone();
     let invoicing = body.invoicing;
     let to_i32 = |value: u32, path: &str| {
         i32::try_from(value).map_err(|_| Problem::field(path, "invalid", "The number is too large"))
@@ -739,7 +768,7 @@ pub async fn create_checkout_session(
                 .map(|days| to_i32(days, "/invoicing/net_terms"))
                 .transpose()?,
             offer,
-            trial: trial.clone(),
+            trial,
             end_date: body.end_date,
             auto_advance_invoices: invoicing.auto_finalize.unwrap_or(true),
             charge_automatically: invoicing.charge_automatically.unwrap_or(true),
@@ -766,7 +795,8 @@ pub async fn create_checkout_session(
         })
         .await
         .map_err(|error| {
-            crate::v2::trials::trial_refusal(&error, &trial, "/trial")
+            crate::v2::subscriptions::create::offer_refusal(&error, &coupon_codes)
+                .or_else(|| crate::v2::trials::trial_refusal(&error, "/trial"))
                 .unwrap_or_else(|| Problem::resource_or(Some("/plan"), error))
         })?;
     // Written: a retry replays this answer, never a second session, whatever is read back.

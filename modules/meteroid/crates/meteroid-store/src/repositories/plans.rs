@@ -87,15 +87,6 @@ pub trait PlansInterface {
         plan_id: PlanId,
     ) -> StoreResult<Option<crate::domain::trials::PlanTrial>>;
 
-    /// The plan's trial set to `terms` on every version at once, or removed (R-153).
-    async fn set_plan_trial(
-        &self,
-        actor: Actor,
-        tenant_id: TenantId,
-        plan_id: PlanId,
-        terms: Option<crate::domain::trials::TrialTerms>,
-    ) -> StoreResult<Option<crate::domain::trials::PlanTrial>>;
-
     async fn get_full_plan(
         &self,
         id: PlanId,
@@ -908,36 +899,6 @@ impl PlansInterface for Store {
                 .await?
                 .remove(&plan_id),
         )
-    }
-
-    async fn set_plan_trial(
-        &self,
-        actor: Actor,
-        tenant_id: TenantId,
-        plan_id: PlanId,
-        terms: Option<crate::domain::trials::TrialTerms>,
-    ) -> StoreResult<Option<crate::domain::trials::PlanTrial>> {
-        self.transaction_bumping_tenant(tenant_id, |conn| {
-            let actor = &actor;
-            async move {
-                crate::services::trials::catalog::set_plan_trial_tx(
-                    &self.internal,
-                    conn,
-                    actor,
-                    tenant_id,
-                    plan_id,
-                    terms,
-                )
-                .await?;
-                Ok(
-                    crate::services::trials::catalog::plan_trials_tx(conn, tenant_id, &[plan_id])
-                        .await?
-                        .remove(&plan_id),
-                )
-            }
-            .scope_boxed()
-        })
-        .await
     }
 
     async fn get_plan_overview(

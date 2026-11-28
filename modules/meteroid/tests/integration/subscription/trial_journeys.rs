@@ -7,12 +7,12 @@ use common_domain::actor::Actor;
 use common_domain::ids::{CustomerId, PlanVersionId, SubscriptionId};
 use diesel_models::enums::SubscriptionStatusEnum;
 use meteroid_store::domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
+use meteroid_store::domain::offers::{Keep, OfferNew, OfferRequest, OfferTrial, StartOfferChange};
 use meteroid_store::domain::trials::{
-    TrialEligibility, TrialEnd, TrialEndAction, TrialLength, TrialListFilter, TrialOfferNew,
-    TrialRequest, TrialStatus, TrialTerms, TrialWithoutCard,
+    TrialEligibility, TrialEnd, TrialEndAction, TrialLength, TrialListFilter, TrialRequest,
+    TrialStatus, TrialTerms, TrialWithoutCard,
 };
 use meteroid_store::domain::{CreateCheckoutSession, PaginationRequest};
-use meteroid_store::repositories::PlansInterface;
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 use meteroid_store::repositories::subscriptions::{
     SubscriptionInterface, SubscriptionInterfaceAuto,
@@ -62,15 +62,19 @@ fn session(
 
 /// Starter's trial: 14 days, its card `card_required`.
 async fn starter_trial(env: &TestEnv, card_required: bool) {
-    env.store()
-        .set_plan_trial(
+    env.services()
+        .set_plan_start_offer(
             Actor::System,
             TENANT_ID,
             PLAN_STARTER_ID,
-            Some(TrialTerms {
-                card_required: Some(card_required),
-                ..TrialTerms::days(14, None)
-            }),
+            StartOfferChange::Inline {
+                trial: Keep::Set(Some(TrialTerms {
+                    card_required: Some(card_required),
+                    ..TrialTerms::days(14, None)
+                })),
+                grants: Keep::Keep,
+                eligibility: None,
+            },
         )
         .await
         .expect("Starter's trial");
@@ -83,73 +87,117 @@ fn page() -> PaginationRequest {
     }
 }
 
-/// Every trial a session is sent reads back as sent: the plan's asked or by default, none, an
-/// offer, days or an end date, and whose features.
-/// Rules: R-153
+/// Every offer and trial a session is sent reads back as sent: the chosen offer's trial asked or by
+/// default, none, an offer named, days or an end date, whose features, its end and its end
+/// without a card.
+/// Rules: R-153, R-170
 #[rstest]
 #[tokio::test]
 async fn a_checkout_session_reads_back_the_trial_it_was_sent(#[future] test_env: TestEnv) {
     let env = test_env.await;
     let offer = env
         .services()
-        .create_trial_offer(
+        .create_offer(
             TENANT_ID,
-            TrialOfferNew {
+            OfferNew {
                 name: "A week".to_string(),
-                code: None,
-                duration_days: 7,
-                free: true,
-                trial_plan_id: None,
-                card_required: true,
-                end_action: TrialEndAction::Convert,
-                without_card: TrialWithoutCard::AwaitPayment,
+                description: None,
+                trial: Some(OfferTrial {
+                    days: 7,
+                    free: true,
+                    trial_plan_id: None,
+                    card_required: true,
+                    end_action: TrialEndAction::Convert,
+                    without_card: TrialWithoutCard::AwaitPayment,
+                }),
+                grants: vec![],
                 eligibility: TrialEligibility::None,
             },
         )
         .await
         .expect("an offer")
         .id;
+    let own = |length, trial_plan, at_end, without_card| TrialRequest::Custom {
+        length,
+        free: None,
+        trial_plan,
+        at_end,
+        without_card,
+    };
     let sent = vec![
-        TrialRequest::Default,
-        TrialRequest::Plan,
-        TrialRequest::None,
-        TrialRequest::Offer(offer),
-        TrialRequest::Custom {
-            length: TrialLength::Days(10),
-            free: None,
-            trial_plan: Some(None),
-            manual: false,
-        },
-        TrialRequest::Custom {
-            length: TrialLength::Until(day(3, 1)),
-            free: None,
-            trial_plan: Some(Some(PLAN_ENTERPRISE_ID)),
-            manual: false,
-        },
-        TrialRequest::Custom {
-            length: TrialLength::Days(5),
-            free: None,
-            trial_plan: None,
-            manual: false,
-        },
+        (OfferRequest::Plan, TrialRequest::Default),
+        (OfferRequest::Plan, TrialRequest::Plan),
+        (OfferRequest::PlanAsked, TrialRequest::Default),
+        (OfferRequest::None, TrialRequest::None),
+        (OfferRequest::Offer(offer), TrialRequest::Default),
+        (
+            OfferRequest::Offer(offer),
+            own(TrialLength::Days(3), None, None, None),
+        ),
+        (
+            OfferRequest::Plan,
+            own(TrialLength::Days(10), Some(None), None, None),
+        ),
+        (
+            OfferRequest::Plan,
+            own(
+                TrialLength::Until(day(3, 1)),
+                Some(Some(PLAN_ENTERPRISE_ID)),
+                None,
+                None,
+            ),
+        ),
+        (
+            OfferRequest::Plan,
+            own(
+                TrialLength::Days(5),
+                None,
+                Some(TrialEndAction::Manual),
+                Some(TrialWithoutCard::Cancel),
+            ),
+        ),
+        (
+            OfferRequest::Plan,
+            own(
+                TrialLength::Days(5),
+                None,
+                Some(TrialEndAction::Fallback {
+                    plan_version_id: PLAN_VERSION_FREE_ID,
+                }),
+                Some(TrialWithoutCard::Switch {
+                    plan_version_id: PLAN_VERSION_FREE_ID,
+                }),
+            ),
+        ),
+        (
+            OfferRequest::Plan,
+            own(
+                TrialLength::Days(5),
+                None,
+                Some(TrialEndAction::Cancel),
+                Some(TrialWithoutCard::AwaitPayment),
+            ),
+        ),
     ];
-    for trial in sent {
+    for (offer, trial) in sent {
         let created = env
             .store()
-            .create_checkout_session(session(
-                CUST_UBER_ID,
-                PLAN_VERSION_STARTER_ID,
-                trial.clone(),
-            ))
+            .create_checkout_session(CreateCheckoutSession {
+                offer: offer.clone(),
+                ..session(CUST_UBER_ID, PLAN_VERSION_STARTER_ID, trial.clone())
+            })
             .await
             .expect("a session");
-        assert_eq!(created.trial_request(), trial);
+        assert_eq!(
+            (created.offer_request(), created.trial_request()),
+            (offer.clone(), trial.clone())
+        );
         let read = env
             .store()
             .get_checkout_session(TENANT_ID, created.id)
             .await
             .expect("read");
-        assert_eq!(read.trial_request(), trial);
+        assert_eq!((read.offer_request(), read.trial_request()), (offer, trial));
     }
 }
 

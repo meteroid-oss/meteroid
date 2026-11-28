@@ -697,12 +697,13 @@ fn credit_coupon(code: &str) -> CouponNew {
         code: code.to_owned(),
         description: "Welcome offer".to_owned(),
         tenant_id: TENANT_ID,
-        discount: CouponDiscount::Credit {
+        terms: CouponDiscount::Credit {
             currency: "EUR".to_owned(),
             amount: dec!(25),
             expires_in_days: Some(30),
             scope: Default::default(),
-        },
+        }
+        .into(),
         expires_at: None,
         redemption_limit: None,
         recurring_value: None,

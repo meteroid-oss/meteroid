@@ -1,52 +1,26 @@
-use common_domain::ids::{OfferId, OrganizationId, PlanId, SubscriptionId, TenantId};
+use common_domain::ids::{
+    CouponId, OfferGrantId, OfferId, OrganizationId, PlanId, SubscriptionId, TenantId,
+};
 use common_grpc::middleware::server::auth::RequestExt;
-use error_stack::Report;
 use meteroid_grpc::meteroid::api::offers::v1 as proto;
 use meteroid_grpc::meteroid::api::offers::v1::offers_service_server::OffersService;
 use meteroid_grpc::meteroid::api::offers::v1::set_plan_start_offer_request::Change;
+use meteroid_grpc::meteroid::api::offers::v1::set_plan_start_offer_request::inline::TrialChange;
 use meteroid_store::domain::offers::{
-    GrantDefinition, Offer, OfferGrantNew, OfferNew, OfferPatch, OfferSource, OfferTrial,
-    PlanStartOffer, StartOfferChange,
+    GrantDefinition, Keep, Offer, OfferGrantNew, OfferNew, OfferPatch, OfferSource, OfferTrial,
+    PlanStartOffer, StartOfferChange, SubscriptionGrant,
 };
 use meteroid_store::domain::trials::TrialEligibility;
-use meteroid_store::errors::{OfferRefusal, StoreError};
+use meteroid_store::services::CodeAsk;
 use tonic::{Request, Response, Status};
 
-use super::{OfferServiceComponents, ensure_offers_allowed, mapping};
+use super::{
+    OfferServiceComponents, RUNNING_OFFERS_NOT_IN_PLAN, ensure_gate, ensure_offers_allowed,
+    mapping, offer_names, store_status,
+};
 use crate::plans::mapping::plans::trial_terms_from_proto;
 
 const MAX_PAGE: u32 = 500;
-
-fn store_status(report: Report<StoreError>) -> Status {
-    if let Some(refusal) = OfferRefusal::of(&report) {
-        let message = match report.current_context() {
-            StoreError::InvalidArgument(message) => message.clone(),
-            other => other.to_string(),
-        };
-        return match refusal {
-            OfferRefusal::Unavailable => Status::not_found(message),
-            OfferRefusal::AlreadyApplied => {
-                Status::failed_precondition(format!("offer_already_applied: {message}"))
-            }
-            OfferRefusal::AlreadyGiven | OfferRefusal::TrialNotApplicable => {
-                Status::failed_precondition(message)
-            }
-        };
-    }
-    match report.current_context() {
-        StoreError::InvalidArgument(message) => Status::invalid_argument(message.clone()),
-        StoreError::ValueNotFound(message) => Status::not_found(message.clone()),
-        StoreError::Conflict(message) => Status::failed_precondition(message.clone()),
-        StoreError::Forbidden(message) => Status::permission_denied(message.clone()),
-        StoreError::DuplicateValue { entity, .. } => {
-            Status::already_exists(format!("{entity} already exists"))
-        }
-        _ => {
-            log::error!("offers: {report:?}");
-            Status::internal("The offer request failed")
-        }
-    }
-}
 
 fn description(value: Option<String>) -> Option<String> {
     value.filter(|description| !description.trim().is_empty())
@@ -135,6 +109,52 @@ impl OfferServiceComponents {
             .remove(&plan_id))
     }
 
+    /// Each grant with the name of its offer and the code that gave it.
+    async fn grants_to_proto(
+        &self,
+        tenant_id: TenantId,
+        grants: &[SubscriptionGrant],
+    ) -> Result<Vec<proto::SubscriptionGrant>, Status> {
+        let offer_ids: Vec<OfferId> = grants.iter().map(|g| g.application.offer_id).collect();
+        let names = offer_names(&self.services, tenant_id, &offer_ids).await?;
+        let coupon_ids: Vec<CouponId> = grants
+            .iter()
+            .filter_map(|g| g.application.coupon_id)
+            .collect();
+        let codes = self
+            .services
+            .coupon_codes(tenant_id, &coupon_ids)
+            .await
+            .map_err(store_status)?;
+        Ok(grants
+            .iter()
+            .map(|grant| {
+                let application = &grant.application;
+                mapping::subscription_grant_to_proto(
+                    grant,
+                    names
+                        .get(&application.offer_id)
+                        .cloned()
+                        .unwrap_or_default(),
+                    application.coupon_id.and_then(|id| codes.get(&id).cloned()),
+                )
+            })
+            .collect())
+    }
+
+    async fn subscription_grants_proto(
+        &self,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+    ) -> Result<Vec<proto::SubscriptionGrant>, Status> {
+        let grants = self
+            .services
+            .subscription_grants(tenant_id, subscription_id)
+            .await
+            .map_err(store_status)?;
+        self.grants_to_proto(tenant_id, &grants).await
+    }
+
     /// A catalog offer named, an add-on grant added or a trial switching to a paid plan is
     /// Enterprise; keeping what the plan has is not.
     async fn ensure_start_offer_allowed(
@@ -168,7 +188,9 @@ impl OfferServiceComponents {
                         .await?;
                 }
                 let add_ons: Vec<&OfferGrantNew> = grants
-                    .iter()
+                    .as_set()
+                    .into_iter()
+                    .flatten()
                     .filter(|grant| matches!(grant.definition, GrantDefinition::AddOn(_)))
                     .collect();
                 if !add_ons.is_empty() {
@@ -183,7 +205,7 @@ impl OfferServiceComponents {
                     self.ensure_entitled(organization_id, !add_ons.iter().all(|grant| kept(grant)))
                         .await?;
                 }
-                if let Some(terms) = trial {
+                if let Keep::Set(Some(terms)) = trial {
                     let switches_to_paid = self
                         .services
                         .store()
@@ -329,6 +351,24 @@ impl OffersService for OfferServiceComponents {
     }
 
     #[tracing::instrument(skip_all)]
+    async fn unarchive_offer(
+        &self,
+        request: Request<proto::UnarchiveOfferRequest>,
+    ) -> Result<Response<proto::UnarchiveOfferResponse>, Status> {
+        self.ensure_entitled(request.organization()?, true).await?;
+        let tenant_id = request.tenant()?;
+        let id = OfferId::from_proto(request.into_inner().id)?;
+        let offer = self
+            .services
+            .unarchive_offer(tenant_id, id)
+            .await
+            .map_err(store_status)?;
+        Ok(Response::new(proto::UnarchiveOfferResponse {
+            offer: Some(self.offer_to_proto(tenant_id, offer).await?),
+        }))
+    }
+
+    #[tracing::instrument(skip_all)]
     async fn set_plan_start_offer(
         &self,
         request: Request<proto::SetPlanStartOfferRequest>,
@@ -342,12 +382,26 @@ impl OffersService for OfferServiceComponents {
             Status::invalid_argument("a start offer is the plan's own, a catalog offer or none")
         })? {
             Change::Inline(inline) => StartOfferChange::Inline {
-                trial: inline.trial.map(trial_terms_from_proto).transpose()?,
-                grants: mapping::grants_from_proto(inline.grants)?,
+                trial: match inline.trial_change {
+                    None => Keep::Keep,
+                    Some(TrialChange::Trial(terms)) => {
+                        Keep::Set(Some(trial_terms_from_proto(terms)?))
+                    }
+                    Some(TrialChange::NoTrial(_)) => Keep::Set(None),
+                },
+                grants: match inline.grants {
+                    None => Keep::Keep,
+                    Some(list) => Keep::Set(mapping::grants_from_proto(list.grants)?),
+                },
                 eligibility: inline
                     .eligibility
                     .map(mapping::eligibility_from_proto)
                     .transpose()?,
+            },
+            Change::Eligibility(eligibility) => StartOfferChange::Inline {
+                trial: Keep::Keep,
+                grants: Keep::Keep,
+                eligibility: Some(mapping::eligibility_from_proto(eligibility)?),
             },
             Change::CatalogOfferId(id) => StartOfferChange::Catalog(OfferId::from_proto(id)?),
             Change::None(_) => StartOfferChange::None,
@@ -382,7 +436,13 @@ impl OffersService for OfferServiceComponents {
         &self,
         request: Request<proto::ApplyOfferRequest>,
     ) -> Result<Response<proto::ApplyOfferResponse>, Status> {
-        self.ensure_entitled(request.organization()?, true).await?;
+        ensure_gate(
+            self.feature_resolver.as_ref(),
+            request.organization()?,
+            true,
+            RUNNING_OFFERS_NOT_IN_PLAN,
+        )
+        .await?;
         let tenant_id = request.tenant()?;
         let actor = request.actor_typed()?;
         let req = request.into_inner();
@@ -399,10 +459,48 @@ impl OffersService for OfferServiceComponents {
             .await
             .map_err(store_status)?;
         Ok(Response::new(proto::ApplyOfferResponse {
-            grants: grants
-                .iter()
-                .map(mapping::subscription_grant_to_proto)
-                .collect(),
+            grants: self.grants_to_proto(tenant_id, &grants).await?,
+        }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn redeem_coupon(
+        &self,
+        request: Request<proto::RedeemCouponRequest>,
+    ) -> Result<Response<proto::RedeemCouponResponse>, Status> {
+        ensure_gate(
+            self.feature_resolver.as_ref(),
+            request.organization()?,
+            true,
+            RUNNING_OFFERS_NOT_IN_PLAN,
+        )
+        .await?;
+        let tenant_id = request.tenant()?;
+        let actor = request.actor_typed()?;
+        let req = request.into_inner();
+        let subscription_id = SubscriptionId::from_proto(&req.subscription_id)?;
+        let redeemed = self
+            .services
+            .redeem_now(
+                actor,
+                tenant_id,
+                subscription_id,
+                CodeAsk::Code(&req.code),
+                OfferSource::Coupon,
+            )
+            .await
+            .map_err(store_status)?;
+        let grants: Vec<SubscriptionGrant> = self
+            .services
+            .subscription_grants(tenant_id, subscription_id)
+            .await
+            .map_err(store_status)?
+            .into_iter()
+            .filter(|grant| grant.application.id == redeemed.application_id)
+            .collect();
+        Ok(Response::new(proto::RedeemCouponResponse {
+            grants: self.grants_to_proto(tenant_id, &grants).await?,
+            applied_coupon_id: redeemed.applied_coupon_id.map(|id| id.as_proto()),
         }))
     }
 
@@ -413,16 +511,60 @@ impl OffersService for OfferServiceComponents {
     ) -> Result<Response<proto::ListGrantsResponse>, Status> {
         let tenant_id = request.tenant()?;
         let subscription_id = SubscriptionId::from_proto(request.into_inner().subscription_id)?;
-        let grants = self
-            .services
-            .subscription_grants(tenant_id, subscription_id)
+        Ok(Response::new(proto::ListGrantsResponse {
+            grants: self
+                .subscription_grants_proto(tenant_id, subscription_id)
+                .await?,
+        }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn end_grant(
+        &self,
+        request: Request<proto::EndGrantRequest>,
+    ) -> Result<Response<proto::EndGrantResponse>, Status> {
+        let tenant_id = request.tenant()?;
+        let actor = request.actor_typed()?;
+        let req = request.into_inner();
+        let subscription_id = SubscriptionId::from_proto(&req.subscription_id)?;
+        self.services
+            .end_grant(
+                actor,
+                tenant_id,
+                subscription_id,
+                OfferGrantId::from_proto(&req.grant_id)?,
+            )
             .await
             .map_err(store_status)?;
-        Ok(Response::new(proto::ListGrantsResponse {
-            grants: grants
-                .iter()
-                .map(mapping::subscription_grant_to_proto)
-                .collect(),
+        Ok(Response::new(proto::EndGrantResponse {
+            grants: self
+                .subscription_grants_proto(tenant_id, subscription_id)
+                .await?,
+        }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn end_coupon_redemption(
+        &self,
+        request: Request<proto::EndCouponRedemptionRequest>,
+    ) -> Result<Response<proto::EndCouponRedemptionResponse>, Status> {
+        let tenant_id = request.tenant()?;
+        let actor = request.actor_typed()?;
+        let req = request.into_inner();
+        let subscription_id = SubscriptionId::from_proto(&req.subscription_id)?;
+        self.services
+            .end_coupon(
+                actor,
+                tenant_id,
+                subscription_id,
+                CouponId::from_proto(&req.coupon_id)?,
+            )
+            .await
+            .map_err(store_status)?;
+        Ok(Response::new(proto::EndCouponRedemptionResponse {
+            grants: self
+                .subscription_grants_proto(tenant_id, subscription_id)
+                .await?,
         }))
     }
 }

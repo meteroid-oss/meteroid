@@ -13,8 +13,7 @@ use crate::extend::pagination::{Paginate, PaginatedVec, PaginationRequest};
 
 use crate::price_components::PriceComponentRow;
 use common_domain::ids::{
-    PlanId, PlanVersionId, PriceId, ProductFamilyId, ProductId, ResourceTypeId, TenantId,
-    TrialOfferId,
+    OfferId, PlanId, PlanVersionId, PriceId, ProductFamilyId, ProductId, ResourceTypeId, TenantId,
 };
 use diesel::NullableExpressionMethods;
 use diesel::{
@@ -1159,7 +1158,7 @@ impl PlanRowForSubscription {
                     String,
                     PlanTypeEnum,
                     PlanId,
-                    Option<TrialOfferId>,
+                    Option<OfferId>,
                     ProductFamilyId,
                     bool,
                 )>| {

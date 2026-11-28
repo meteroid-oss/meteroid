@@ -22,7 +22,7 @@ use meteroid_rest::webhooks::out_model::{
     WebhookOutAutoTopUpEvent, WebhookOutBudgetAlertEvent,
     WebhookOutCheckoutPaymentKeptAsCreditEvent, WebhookOutCreditGrantExpiredEvent,
     WebhookOutCreditGrantUpdatedEvent, WebhookOutCustomerSignalEvent,
-    WebhookOutEntitlementAlertEvent, WebhookOutGrantEndedEvent, WebhookOutOfferAppliedEvent,
+    WebhookOutEntitlementAlertEvent, WebhookOutOfferAppliedEvent, WebhookOutOfferGrantEndedEvent,
     WebhookOutOverrideEndingEvent, WebhookOutRenewalUpcomingEvent, WebhookOutRetentionSessionEvent,
     WebhookOutSqlScheduledRunEvent, WebhookOutTooManyGroupsEvent, WebhookOutTrialEndedEvent,
     WebhookOutTrialEndingEvent, WebhookOutWalletBalanceLowEvent,
@@ -30,7 +30,7 @@ use meteroid_rest::webhooks::out_model::{
     WebhookOutWalletDebitedEvent, WebhookOutWalletDepletedEvent, WebhookOutWalletFundedEvent,
     WebhookOutWalletRecoveredEvent, WebhookOutWorkflowRunEvent,
 };
-use meteroid_rest_common::api_versions::receives_v2_payloads;
+use meteroid_rest_common::api_versions::{self, receives_v2_payloads};
 use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::domain::outbox_event::{OutboxEvent, PaymentTransactionEvent};
 use meteroid_store::domain::pgmq::PgmqMessage;
@@ -96,6 +96,24 @@ pub(crate) fn to_webhook_message(
                     timestamp,
                 },
             ))
+        };
+    }
+
+    macro_rules! coupon {
+        ($kind:ident, $event:expr) => {
+            WebhookOutCouponEventData::of(*$event).map(|data| {
+                envelope_message(
+                    id,
+                    tenant_id,
+                    WebhookOutEventTypeEnum::$kind,
+                    WebhookOutCouponEvent {
+                        id,
+                        event_type: WebhookOutEventTypeEnum::$kind,
+                        data,
+                        timestamp,
+                    },
+                )
+            })
         };
     }
 
@@ -259,24 +277,9 @@ pub(crate) fn to_webhook_message(
             WebhookOutProductEventData,
             e
         ),
-        OutboxEvent::CouponCreated(e) => envelope!(
-            CouponCreated,
-            WebhookOutCouponEvent,
-            WebhookOutCouponEventData,
-            e
-        ),
-        OutboxEvent::CouponUpdated(e) => envelope!(
-            CouponUpdated,
-            WebhookOutCouponEvent,
-            WebhookOutCouponEventData,
-            e
-        ),
-        OutboxEvent::CouponArchived(e) => envelope!(
-            CouponArchived,
-            WebhookOutCouponEvent,
-            WebhookOutCouponEventData,
-            e
-        ),
+        OutboxEvent::CouponCreated(e) => coupon!(CouponCreated, e),
+        OutboxEvent::CouponUpdated(e) => coupon!(CouponUpdated, e),
+        OutboxEvent::CouponArchived(e) => coupon!(CouponArchived, e),
         OutboxEvent::AddOnCreated(e) => envelope!(
             AddOnCreated,
             WebhookOutAddOnEvent,
@@ -412,7 +415,9 @@ pub(crate) fn to_webhook_message(
             typed!(SubscriptionTrialEnded, WebhookOutTrialEndedEvent, e)
         }
         OutboxEvent::OfferApplied(e) => typed!(OfferApplied, WebhookOutOfferAppliedEvent, e),
-        OutboxEvent::GrantEnded(e) => typed!(GrantEnded, WebhookOutGrantEndedEvent, e),
+        OutboxEvent::OfferGrantEnded(e) => {
+            typed!(OfferGrantEnded, WebhookOutOfferGrantEndedEvent, e)
+        }
         OutboxEvent::WalletBalanceLow(e) => {
             typed!(WalletBalanceLow, WebhookOutWalletBalanceLowEvent, e)
         }
@@ -520,10 +525,20 @@ impl WebhookOut {
             .iter()
             .any(|endpoint| receives_v2_payloads(endpoint.api_version.as_deref()))
             .then(|| event.clone());
-        let Some(message) = to_webhook_message(event) else {
-            return Ok(());
+        let v2_only = v2_only_event_type(&event);
+        let message = match v2_only {
+            Some(kind) => Ok(WebhookOutMessageNew {
+                id: event.event_id(),
+                tenant_id: event.tenant_id(),
+                event_type: kind.to_string(),
+                payload: serde_json::Value::Null,
+            }),
+            None => match to_webhook_message(event) {
+                Some(message) => message,
+                None => return Ok(()),
+            },
         };
-        let message = message.map_err(|e| {
+        let mut message = message.map_err(|e| {
             log::error!(
                 "Failed to build webhook_out {event_type} message with msg_id={}: {e:?}",
                 msg_id.0
@@ -535,6 +550,7 @@ impl WebhookOut {
         let targets: Vec<&WebhookEndpoint> = endpoints
             .iter()
             .filter(|e| receives(e, &message.event_type, beta))
+            .filter(|e| v2_only.is_none() || receives_v2_payloads(e.api_version.as_deref()))
             .collect();
         let versions: BTreeSet<&str> = targets
             .iter()
@@ -556,7 +572,10 @@ impl WebhookOut {
                                     message.id,
                                     &message.event_type,
                                     ApiDateTime::from(recorded_at),
-                                    version,
+                                    match api_versions::resolved(version) {
+                                        Some(published) => published,
+                                        None => version,
+                                    },
                                     &data,
                                 ),
                                 &event,
@@ -566,6 +585,12 @@ impl WebhookOut {
                 }
                 Err(problem) => refused = Some(problem),
             }
+        }
+        // No v1 payload: the message reads as its first v2 envelope.
+        if v2_only.is_some()
+            && let Some(first) = rendered.first()
+        {
+            message.payload = first.payload.clone();
         }
 
         // An endpoint on v2's payloads gets no delivery until they are rendered: the message is
@@ -623,6 +648,23 @@ impl WebhookOut {
             .insert_webhook_message_with_deliveries(message, versions, targets)
             .await
             .change_context(PgmqError::HandleMessages)
+    }
+}
+
+/// The type of an event API v1 has no payload for: a coupon giving an offer (v1 knows coupons
+/// with a discount of their own only), sent to endpoints on v2's payloads alone.
+fn v2_only_event_type(event: &OutboxEvent) -> Option<WebhookOutEventTypeEnum> {
+    match event {
+        OutboxEvent::CouponCreated(e) if e.discount.is_none() => {
+            Some(WebhookOutEventTypeEnum::CouponCreated)
+        }
+        OutboxEvent::CouponUpdated(e) if e.discount.is_none() => {
+            Some(WebhookOutEventTypeEnum::CouponUpdated)
+        }
+        OutboxEvent::CouponArchived(e) if e.discount.is_none() => {
+            Some(WebhookOutEventTypeEnum::CouponArchived)
+        }
+        _ => None,
     }
 }
 

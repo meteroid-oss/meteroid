@@ -223,7 +223,7 @@ async fn checkout_session_coupon_codes_are_checked_at_creation() {
                     code: code.to_owned(),
                     description: code.to_owned(),
                     tenant_id: crate::data::ids::TENANT_ID,
-                    discount: CouponDiscount::Percentage(rust_decimal_macros::dec!(10)),
+                    terms: CouponDiscount::Percentage(rust_decimal_macros::dec!(10)).into(),
                     expires_at: None,
                     redemption_limit: None,
                     recurring_value: None,

@@ -1,6 +1,8 @@
+import { skipToken } from '@connectrpc/connect-query'
 import {
   DatePicker,
   GenericFormField,
+  Hint,
   InputFormField,
   Label,
   RadioGroup,
@@ -13,39 +15,31 @@ import {
   SelectValue,
   Switch,
   TextareaFormField,
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
 } from '@md/ui'
 import { addYears } from 'date-fns'
-import { InfoIcon } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useFormContext, useWatch } from 'react-hook-form'
 
+import { Slot, hasSlot } from '@/edition'
+import { GrantChips, useGrantNames } from '@/features/offers/GrantChips'
+import { grantChip, grantsFromProto } from '@/features/offers/grants'
 import { useTrialPlans } from '@/features/plans/trial/TrialTermsFields'
 import { THIS_PLAN } from '@/features/plans/trial/trialTerms'
 import { EditorSection } from '@/features/quotes/editor/EditorSection'
 import { DECIDE_AT_THE_END } from '@/features/quotes/quoteTrial'
+import { PlanLockChip } from '@/features/settings/components/PlanLockChip'
+import { entitlementCodes, useEntitlement } from '@/hooks/useEntitlement'
+import { useQuery } from '@/lib/connectrpc'
 import { formatDefaultNetTerms } from '@/lib/mapping/priceToSubscriptionFee'
+import {
+  getPlanStartOffer,
+  listOffers,
+} from '@/rpc/api/offers/v1/offers-OffersService_connectquery'
 import { TrialAtEnd_Kind } from '@/rpc/api/plans/v1/models_pb'
 
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
 import type { TrialTerms } from '@/rpc/api/plans/v1/models_pb'
 import type { ReactNode } from 'react'
-
-const Hint = ({ children }: { children: ReactNode }) => (
-  <TooltipProvider>
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <InfoIcon className="h-4 w-4 cursor-help text-muted-foreground" />
-      </TooltipTrigger>
-      <TooltipContent multiline className="max-w-xs">
-        {children}
-      </TooltipContent>
-    </Tooltip>
-  </TooltipProvider>
-)
 
 export const PAYMENT_LABELS: Record<QuoteFormValues['payment_methods_type'], string> = {
   online: 'Online',
@@ -56,7 +50,8 @@ export const PAYMENT_LABELS: Record<QuoteFormValues['payment_methods_type'], str
 interface TermsSectionProps {
   planVersionId?: string
   planId?: string
-  /** The plan's trial, copied into the quote when asked: a quote signs the trial it states. */
+  /** The plan's trial, copied into the quote when asked or when its offer is chosen: a quote signs
+   * the trial it states. */
   trial?: TrialTerms
   trialingPlanName?: string
   hasOnlinePaymentProvider: boolean
@@ -91,8 +86,26 @@ export const TermsSection = ({
   isLoadingProviders,
   hideDates = false,
 }: TermsSectionProps) => {
-  const { control, setValue } = useFormContext<QuoteFormValues>()
+  const { control, setValue, formState } = useFormContext<QuoteFormValues>()
   const trialDays = useWatch({ control, name: 'trial_duration' })
+  const [offerMode = 'plan', offerId] = useWatch({ control, name: ['offer', 'offer_id'] })
+  const catalogAvailable =
+    useEntitlement(entitlementCodes.SUBSCRIPTION_PHASES) && hasSlot('quoteCreate.offer')
+  const planStartOffer = useQuery(
+    getPlanStartOffer,
+    planId && offerMode === 'plan' ? { planId } : skipToken
+  ).data?.startOffer?.offer
+  // The picker's own query: what was picked is already loaded when its trial is copied.
+  const catalogOffers = useQuery(
+    listOffers,
+    {},
+    { enabled: catalogAvailable && offerMode === 'catalog' }
+  ).data?.offers
+  const planOfferGrants = useMemo(
+    () => grantsFromProto(planStartOffer?.grants ?? []),
+    [planStartOffer]
+  )
+  const grantNames = useGrantNames(planOfferGrants)
   const [createOnAcceptance, startDate, endDate] = useWatch({
     control,
     name: ['create_subscription_on_acceptance', 'start_date', 'end_date'],
@@ -109,6 +122,30 @@ export const TermsSection = ({
 
   const setField = (name: 'start_date' | 'end_date', value: Date | undefined) =>
     setValue(name, value, { shouldDirty: true, shouldValidate: true })
+
+  const copyTrial = (terms: TrialTerms) => {
+    setValue('trial_duration', terms.durationDays, { shouldDirty: true })
+    setValue('trial_plan_id', terms.trialPlanId, { shouldDirty: true })
+    setValue(
+      'trial_end_action',
+      terms.atEnd?.kind === TrialAtEnd_Kind.MANUAL ? 'manual' : 'convert',
+      { shouldDirty: true }
+    )
+  }
+
+  const chooseOfferMode = (mode: QuoteFormValues['offer']) => {
+    setValue('offer', mode, { shouldDirty: true })
+    if (mode !== 'catalog') {
+      setValue('offer_id', undefined, { shouldDirty: true, shouldValidate: true })
+    }
+    if (mode === 'plan' && trial) copyTrial(trial)
+  }
+
+  const chooseCatalogOffer = (id?: string) => {
+    setValue('offer_id', id, { shouldDirty: true, shouldValidate: true })
+    const chosen = catalogOffers?.find(offer => offer.id === id)
+    if (chosen?.trial) copyTrial(chosen.trial)
+  }
 
   const createdLabel = createOnAcceptance ? 'On signature' : 'When you create it'
   const endPresets = startDate
@@ -216,6 +253,53 @@ export const TermsSection = ({
           </>
         )}
 
+        <div className="flex flex-col gap-1.5">
+          <GenericFormField
+            control={control}
+            layout="vertical"
+            label="Start offer"
+            name="offer"
+            render={({ field }) => (
+              <Select
+                value={field.value ?? 'plan'}
+                onValueChange={value => chooseOfferMode(value as QuoteFormValues['offer'])}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="plan">The plan&apos;s</SelectItem>
+                  <SelectItem value="none">None</SelectItem>
+                  <SelectItem value="catalog" disabled={!catalogAvailable}>
+                    <span className="flex items-center gap-2">
+                      Catalog offer
+                      {!catalogAvailable && <PlanLockChip />}
+                    </span>
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            )}
+          />
+          {offerMode === 'plan' && planId && (
+            <GrantChips chips={planOfferGrants.map(grant => grantChip(grant, grantNames))} />
+          )}
+        </div>
+        {offerMode === 'catalog' && planId && catalogAvailable ? (
+          <div className="flex flex-col gap-1 pt-2">
+            <Slot
+              name="quoteCreate.offer"
+              planId={planId}
+              value={offerId}
+              onChange={chooseCatalogOffer}
+            />
+            {formState.errors.offer_id && (
+              <p className="text-xs text-destructive">{formState.errors.offer_id.message}</p>
+            )}
+          </div>
+        ) : (
+          <div className="hidden @md:block" />
+        )}
+
         <div className="flex flex-col gap-1">
           <InputFormField
             name="trial_duration"
@@ -231,15 +315,7 @@ export const TermsSection = ({
             <button
               type="button"
               className="self-start text-xs text-muted-foreground underline"
-              onClick={() => {
-                setValue('trial_duration', trial.durationDays, { shouldDirty: true })
-                setValue('trial_plan_id', trial.trialPlanId, { shouldDirty: true })
-                setValue(
-                  'trial_end_action',
-                  trial.atEnd?.kind === TrialAtEnd_Kind.MANUAL ? 'manual' : 'convert',
-                  { shouldDirty: true }
-                )
-              }}
+              onClick={() => copyTrial(trial)}
             >
               Use the plan&apos;s trial
             </button>

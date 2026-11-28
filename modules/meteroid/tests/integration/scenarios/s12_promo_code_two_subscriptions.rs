@@ -29,12 +29,13 @@ async fn promo_code(h: &Halyard, code: &str, scope: CouponCreditScope) -> Coupon
                 code: code.to_owned(),
                 description: "Launch credit".to_owned(),
                 tenant_id: h.tenant,
-                discount: CouponDiscount::Credit {
+                terms: CouponDiscount::Credit {
                     currency: "USD".to_owned(),
                     amount: dec!(100),
                     expires_in_days: Some(25),
                     scope,
-                },
+                }
+                .into(),
                 expires_at: None,
                 redemption_limit: None,
                 recurring_value: None,

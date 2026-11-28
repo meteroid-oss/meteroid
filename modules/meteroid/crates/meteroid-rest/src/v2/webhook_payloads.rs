@@ -18,7 +18,7 @@ use crate::v2::checkout_sessions::CheckoutSession;
 use crate::v2::customers::credits::{CustomerCreditGrant, GrantSource, LedgerEntry, Wallet};
 use crate::v2::entitlements::model::{LevelKind, LevelResource};
 use crate::v2::invoices::model::InvoicePayment;
-use crate::v2::offers::{OfferGrantKind, SubscriptionGrantSourceType};
+use crate::v2::offers::{GrantSourceType, OfferRef, offer_ref};
 use crate::v2::problem::{Problem, ProblemCode};
 use crate::v2::refs::{
     CouponRef, CreditNoteRef, CreditUnitRef, CustomerRef, FeatureRef, InvoiceRef, PlanRef,
@@ -539,7 +539,7 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
                 outcome: e.outcome.into(),
                 reason: e.reason.clone(),
                 comment: e.comment.clone(),
-                offer: e.offer_kind.map(|kind| RetentionOffer {
+                retention_offer: e.offer_kind.map(|kind| RetentionOffer {
                     kind: kind.into(),
                     title: e.offer_title.clone(),
                 }),
@@ -605,26 +605,20 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
             let refs = refs(reader, tenant_id, |ids| ids.customers.push(e.customer_id)).await?;
             let (subscription, trial) =
                 subscription_and_trial(reader, tenant_id, e.subscription_id).await?;
+            let converts = converting_trial_billing_start(reader, tenant_id, e.subscription_id)
+                .await?
+                .or(e.billing_starts_on);
             to_value(&TrialEndingEventData {
                 customer: refs.customer(e.customer_id),
                 subscription,
-                trial_end: e.trial_end,
-                ends_on: e.trial_end,
-                billing_starts_on: match &trial {
-                    Some(trial) => trial.billing_starts_on.filter(|_| {
-                        trial.at_end.as_ref().is_some_and(|at_end| {
-                            at_end.kind == crate::v2::trials::TrialAtEndType::Convert
-                        })
-                    }),
-                    None => e.billing_starts_on,
-                },
+                end_date: e.trial_end,
+                billing_start_date: converts,
                 has_payment_method: trial
                     .as_ref()
                     .and_then(|trial| trial.has_payment_method)
                     .or(e.has_payment_method)
                     .unwrap_or(false),
                 first_charge_estimate: trial.and_then(|trial| trial.first_charge_estimate),
-                free: e.free,
             })
         }
         OutboxEvent::WorkflowRunStarted(e)
@@ -681,9 +675,9 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
             to_value(&TrialEndedEventData {
                 customer: refs.customer(e.customer_id),
                 subscription: subscription(reader, tenant_id, e.subscription_id).await?,
-                ends_on: e.trial_end,
-                ended_on: e.ended_at.date(),
-                outcome: e.outcome.into(),
+                end_date: e.trial_end,
+                ended_at: e.ended_at.into(),
+                status: e.outcome.into(),
             })
         }
         OutboxEvent::OfferApplied(e) => {
@@ -692,26 +686,37 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
                 ids.coupons.extend(e.coupon_id);
             })
             .await?;
+            let source = GrantSourceType::named(&e.source).ok_or_else(|| {
+                log::error!("offer.applied {} names no known source", e.id);
+                Problem::internal()
+            })?;
+            let grants = grants_of(reader, tenant_id, e.subscription_id, &e.grant_ids).await?;
             to_value(&OfferAppliedEventData {
                 customer: refs.customer(e.customer_id),
                 subscription: subscription(reader, tenant_id, e.subscription_id).await?,
-                offer: e.offer_id,
+                offer: offer_named(reader, tenant_id, e.offer_id).await,
                 coupon: e.coupon_id.map(|id| refs.coupon(id)),
-                source: SubscriptionGrantSourceType::named(&e.source),
-                grants: e.grant_ids.clone(),
+                source,
+                grants: e
+                    .grant_ids
+                    .iter()
+                    .filter_map(|id| grants.get(id).cloned())
+                    .collect(),
                 applied_at: e.applied_at.into(),
             })
         }
-        OutboxEvent::GrantEnded(e) => {
+        OutboxEvent::OfferGrantEnded(e) => {
             let refs = refs(reader, tenant_id, |ids| ids.customers.push(e.customer_id)).await?;
-            to_value(&GrantEndedEventData {
+            let mut grants = grants_of(reader, tenant_id, e.subscription_id, &[e.grant_id]).await?;
+            to_value(&OfferGrantEndedEventData {
                 customer: refs.customer(e.customer_id),
                 subscription: subscription(reader, tenant_id, e.subscription_id).await?,
-                offer: e.offer_id,
-                grant: e.grant_id,
-                kind: OfferGrantKind::named(&e.kind),
+                offer: offer_named(reader, tenant_id, e.offer_id).await,
+                grant: grants
+                    .remove(&e.grant_id)
+                    .unwrap_or_else(|| json!({"id": e.grant_id.to_string()})),
                 reason: e.reason.into(),
-                ended_on: e.ended_at.date(),
+                ended_at: e.ended_at.into(),
             })
         }
         OutboxEvent::BudgetThresholdReached(e) | OutboxEvent::BudgetExceeded(e) => {
@@ -769,7 +774,13 @@ async fn subscription_and_trial(
     reader: &impl Reader,
     tenant_id: TenantId,
     id: SubscriptionId,
-) -> Result<(Value, Option<crate::v2::subscriptions::model::TrialState>), Problem> {
+) -> Result<
+    (
+        Value,
+        Option<crate::v2::subscriptions::model::SubscriptionTrial>,
+    ),
+    Problem,
+> {
     match crate::v2::subscriptions::render::subscription(reader, tenant_id, id).await {
         Ok(read) => {
             let trial = read.trial.clone();
@@ -777,6 +788,58 @@ async fn subscription_and_trial(
         }
         Err(_) => Ok((subscription(reader, tenant_id, id).await?, None)),
     }
+}
+
+/// The day billing starts after the subscription's trial, read when the event is processed: none
+/// when its end cancels the subscription, switches plan or waits for a decision.
+async fn converting_trial_billing_start(
+    reader: &impl Reader,
+    tenant_id: TenantId,
+    id: SubscriptionId,
+) -> Result<Option<NaiveDate>, Problem> {
+    use meteroid_store::domain::trials::TrialEnd;
+    Ok(reader
+        .services()
+        .subscription_trial(tenant_id, id)
+        .await?
+        .filter(|(trial, _)| trial.end_action == TrialEnd::Convert)
+        .map(|(trial, offer)| {
+            crate::v2::trials::RecordedTrial { trial, offer }.billing_starts_on()
+        }))
+}
+
+/// The offer by its name; by its id alone when it cannot be read.
+async fn offer_named(reader: &impl Reader, tenant_id: TenantId, id: OfferId) -> OfferRef {
+    match reader.services().find_offer(tenant_id, id).await {
+        Ok(offer) => offer_ref(offer.id, offer.name),
+        Err(error) => {
+            log::warn!("Offer {id} is named by its id in a webhook payload: {error:?}");
+            offer_ref(id, id.to_string())
+        }
+    }
+}
+
+/// The grants `ids` of the subscription, as its `grants` read them, by id.
+async fn grants_of(
+    reader: &impl Reader,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    ids: &[OfferGrantId],
+) -> Result<std::collections::HashMap<OfferGrantId, Value>, Problem> {
+    let wanted: std::collections::HashMap<String, OfferGrantId> =
+        ids.iter().map(|id| (id.to_string(), *id)).collect();
+    let grants = crate::v2::offers::subscriptions_grants(reader, tenant_id, &[subscription_id])
+        .await?
+        .remove(&subscription_id)
+        .unwrap_or_default();
+    let mut found = std::collections::HashMap::with_capacity(ids.len());
+    for grant in grants {
+        let value = serde_json::to_value(&grant).map_err(|_| Problem::internal())?;
+        if let Some(id) = value["id"].as_str().and_then(|id| wanted.get(id)) {
+            found.insert(*id, value);
+        }
+    }
+    Ok(found)
 }
 
 /// The keys of what `name` collects, read in one round.
@@ -1421,9 +1484,9 @@ pub struct RetentionSessionCompletedEventData {
     pub reason: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub comment: Option<String>,
-    /// The offer accepted, or the one declined before cancelling.
+    /// The cancel flow's offer accepted, or the one declined before cancelling.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub offer: Option<RetentionOffer>,
+    pub retention_offer: Option<RetentionOffer>,
     /// When the accepted offer or the cancellation takes effect.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effective_date: Option<NaiveDate>,
@@ -1578,25 +1641,21 @@ pub struct TrialEndingEventData {
     /// The subscription, as `GET /subscriptions/{id}` reads it.
     #[schema(value_type = Subscription)]
     pub subscription: Value,
-    /// The trial's end, exclusive; `ends_on`, kept for one release.
-    pub trial_end: NaiveDate,
     /// The trial's end, exclusive.
-    pub ends_on: NaiveDate,
+    pub end_date: NaiveDate,
     /// When billing starts, the trial converting at its end; absent when its end cancels the
-    /// subscription or waits for a decision.
+    /// subscription, switches plan or waits for a decision.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub billing_starts_on: Option<NaiveDate>,
+    pub billing_start_date: Option<NaiveDate>,
     /// Whether the subscription has a payment method it is charged or invoiced with.
     pub has_payment_method: bool,
     /// What the trial's end is estimated to charge first, when it converts.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub first_charge_estimate: Option<crate::v2::trials::FirstChargeEstimate>,
-    /// Always `true`: a trial is free. Kept for one release.
-    pub free: bool,
 }
 
-/// A subscription's trial ended: how (`outcome`). Sent again when an outcome awaiting a payment
-/// or a decision resolves.
+/// A subscription's trial ended, and where it stands (`status`). Sent again when a trial
+/// awaiting a payment or a decision resolves.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 pub struct TrialEndedEventData {
     pub customer: CustomerRef,
@@ -1604,15 +1663,16 @@ pub struct TrialEndedEventData {
     #[schema(value_type = Subscription)]
     pub subscription: Value,
     /// The trial's end, exclusive.
-    pub ends_on: NaiveDate,
-    /// The day it ended.
-    pub ended_on: NaiveDate,
-    /// How it ended.
-    pub outcome: crate::v2::trials::TrialOutcome,
+    pub end_date: NaiveDate,
+    /// When it ended.
+    pub ended_at: ApiDateTime,
+    /// Where it stands once ended.
+    pub status: crate::v2::trials::TrialStatus,
 }
 
 /// An offer was applied to a subscription: its plan's start offer or a catalog offer at its
-/// creation, or one a coupon's code gives. Its grants read in the subscription's `grants`.
+/// creation, one a coupon's code, the cancel flow or a signed quote gives, or one applied to the
+/// running subscription. Sent once per application.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 pub struct OfferAppliedEventData {
     pub customer: CustomerRef,
@@ -1620,61 +1680,58 @@ pub struct OfferAppliedEventData {
     #[schema(value_type = Subscription)]
     pub subscription: Value,
     /// The offer applied.
-    #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
-    pub offer: OfferId,
+    pub offer: OfferRef,
     /// The coupon whose code gave it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub coupon: Option<CouponRef>,
-    /// How it came to the subscription; absent for a source this version does not know.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub source: Option<SubscriptionGrantSourceType>,
-    /// The grants it gives.
-    #[serde(serialize_with = "common_domain::ids::string_serde_vec::serialize")]
-    pub grants: Vec<OfferGrantId>,
+    /// How it came to the subscription.
+    pub source: GrantSourceType,
+    /// The grants it gives, as the subscription's `grants` read them.
+    #[schema(value_type = Vec<crate::v2::offers::SubscriptionGrant>)]
+    pub grants: Vec<Value>,
     pub applied_at: ApiDateTime,
 }
 
 /// Why a grant ended: `withdrawn` its subscription never started; `subscription_ended` its
-/// subscription ended; `window_ended` its window is over.
+/// subscription ended; `window_ended` its window is over; `revoked` ended early on request.
 #[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub enum GrantEndReason {
+pub enum OfferGrantEndReason {
     Withdrawn,
     SubscriptionEnded,
     WindowEnded,
+    Revoked,
 }
 
-impl From<usage_alert_events::GrantEndReason> for GrantEndReason {
+impl From<usage_alert_events::GrantEndReason> for OfferGrantEndReason {
     fn from(reason: usage_alert_events::GrantEndReason) -> Self {
         match reason {
-            usage_alert_events::GrantEndReason::Withdrawn => GrantEndReason::Withdrawn,
+            usage_alert_events::GrantEndReason::Withdrawn => OfferGrantEndReason::Withdrawn,
             usage_alert_events::GrantEndReason::SubscriptionEnded => {
-                GrantEndReason::SubscriptionEnded
+                OfferGrantEndReason::SubscriptionEnded
             }
-            usage_alert_events::GrantEndReason::WindowEnded => GrantEndReason::WindowEnded,
+            usage_alert_events::GrantEndReason::WindowEnded => OfferGrantEndReason::WindowEnded,
+            usage_alert_events::GrantEndReason::Revoked => OfferGrantEndReason::Revoked,
         }
     }
 }
 
-/// A grant of an offer applied to a subscription ended: its window over, or before it.
+/// A grant of an offer applied to a subscription ended: its window over, its subscription
+/// ended or never started, or ended early on request.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
-pub struct GrantEndedEventData {
+pub struct OfferGrantEndedEventData {
     pub customer: CustomerRef,
     /// The subscription, as `GET /subscriptions/{id}` reads it.
     #[schema(value_type = Subscription)]
     pub subscription: Value,
     /// The offer that gave it.
-    #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
-    pub offer: OfferId,
-    /// The grant, as the subscription's `grants` name it.
-    #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
-    pub grant: OfferGrantId,
-    /// What it gave; absent for a kind this version does not know.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub kind: Option<OfferGrantKind>,
-    pub reason: GrantEndReason,
-    /// The day it ended.
-    pub ended_on: NaiveDate,
+    pub offer: OfferRef,
+    /// The grant, as the subscription's `grants` read it.
+    #[schema(value_type = crate::v2::offers::SubscriptionGrant)]
+    pub grant: Value,
+    pub reason: OfferGrantEndReason,
+    /// When it ended.
+    pub ended_at: ApiDateTime,
 }
 
 /// A budget's spend reached a percentage of it (`budget.threshold_reached`), or the budget
@@ -1868,7 +1925,7 @@ pub fn data_schema(event: WebhookOutEventTypeEnum) -> &'static str {
         }
         E::SubscriptionTrialEnded => "TrialEndedEventData",
         E::OfferApplied => "OfferAppliedEventData",
-        E::GrantEnded => "GrantEndedEventData",
+        E::OfferGrantEnded => "OfferGrantEndedEventData",
     }
 }
 
@@ -1890,14 +1947,15 @@ pub fn read_as(event: WebhookOutEventTypeEnum) -> Option<&'static str> {
 
 /// What the `Webhooks` tag says of payload versions, a paragraph of its own.
 pub const VERSIONS_NOTE: &str = "Payload versions. An endpoint's `api_version` pins the shape of \
-     what it receives. From `2026-12-15` on, each event is the envelope `{id, type, created_at, \
-     api_version, data}` documented here: `data` is the resource as its v2 GET reads it (the \
-     same schema, references, typed ids and decimals), read when the event is processed, or \
-     for a notification what it observed beside the resources it is about, read alike (a \
-     wallet's notice its wallet, credit moving its ledger entry and grant too). An endpoint created through v2 holds the \
-     `Meteroid-Version` its request named, or the latest version when it named none; one created \
-     from the dashboard the latest version too; one holding `2026-12-01`, or none (created through v1, or \
-     before versions were recorded), receives API v1's payloads, which v1's document describes. \
+     what it receives. An endpoint holding a v2 version (`2026-12-01`) receives each event as \
+     the envelope `{id, type, created_at, api_version, data}` documented here: `data` is the \
+     resource as its v2 GET reads it (the same schema, references, typed ids and decimals), \
+     read when the event is processed, or for a notification what it observed beside the \
+     resources it is about, read alike (a wallet's notice its wallet, credit moving its ledger \
+     entry and grant too). An endpoint created through v2 holds the `Meteroid-Version` its \
+     request named, or the latest version when it named none; one created from the dashboard \
+     the latest version too; one holding none (created through v1, or before versions were \
+     recorded) receives API v1's payloads, which v1's document describes. \
      `PATCH /api/v2/webhooks/endpoints/{id}` with `api_version` moves an endpoint to another \
      version from its next event on; nothing else does: a pinned endpoint never changes shape, \
      and a payload is the same bytes on every retry and resend. A resource deleted before its \
@@ -1946,7 +2004,7 @@ pub fn envelope_schema(event: WebhookOutEventTypeEnum) -> String {
     TrialEndingEventData,
     TrialEndedEventData,
     OfferAppliedEventData,
-    GrantEndedEventData,
+    OfferGrantEndedEventData,
 )))]
 pub struct WebhookPayloadsDoc;
 
@@ -2000,6 +2058,105 @@ mod tests {
         );
     }
 
+    /// `offer.applied`, `offer.grant_ended` and the trial events carry refs, the grants as a
+    /// subscription reads them and v2's date names; nothing kept "for one release".
+    #[test]
+    fn offer_and_trial_payloads_read_as_v2_names_them() {
+        use common_domain::ids::BaseId;
+        let customer = CustomerRef {
+            id: CustomerId::new(),
+            alias: Some("northwind".to_owned()),
+            name: "Northwind".to_owned(),
+        };
+        let offer = offer_ref(OfferId::new(), "Winter 2026");
+        let grant = json!({"type": "discount", "id": OfferGrantId::new().to_string()});
+        let keys = |value: &Value| -> Vec<String> {
+            let mut keys: Vec<String> = value.as_object().unwrap().keys().cloned().collect();
+            keys.sort();
+            keys
+        };
+
+        let applied = serde_json::to_value(OfferAppliedEventData {
+            customer: customer.clone(),
+            subscription: json!({"id": "sub_1"}),
+            offer: offer.clone(),
+            coupon: None,
+            source: GrantSourceType::Retention,
+            grants: vec![grant.clone()],
+            applied_at: ApiDateTime::default(),
+        })
+        .unwrap();
+        assert_eq!(
+            applied["offer"],
+            json!({"id": offer.id.to_string(), "name": "Winter 2026"})
+        );
+        assert_eq!(applied["source"], "retention");
+        assert_eq!(applied["grants"], json!([grant]));
+        assert!(applied.get("coupon").is_none());
+
+        let ended = serde_json::to_value(OfferGrantEndedEventData {
+            customer: customer.clone(),
+            subscription: json!({"id": "sub_1"}),
+            offer,
+            grant: grant.clone(),
+            reason: usage_alert_events::GrantEndReason::Revoked.into(),
+            ended_at: ApiDateTime::default(),
+        })
+        .unwrap();
+        assert_eq!(
+            keys(&ended),
+            [
+                "customer",
+                "ended_at",
+                "grant",
+                "offer",
+                "reason",
+                "subscription"
+            ]
+        );
+        assert_eq!(ended["reason"], "revoked");
+        assert_eq!(ended["grant"], grant);
+
+        let day = NaiveDate::from_ymd_opt(2026, 12, 15).unwrap();
+        let ending = serde_json::to_value(TrialEndingEventData {
+            customer: customer.clone(),
+            subscription: json!({"id": "sub_1"}),
+            end_date: day,
+            billing_start_date: Some(day),
+            has_payment_method: true,
+            first_charge_estimate: None,
+        })
+        .unwrap();
+        assert_eq!(
+            keys(&ending),
+            [
+                "billing_start_date",
+                "customer",
+                "end_date",
+                "has_payment_method",
+                "subscription"
+            ]
+        );
+        let trial_ended = serde_json::to_value(TrialEndedEventData {
+            customer,
+            subscription: json!({"id": "sub_1"}),
+            end_date: day,
+            ended_at: ApiDateTime::default(),
+            status: meteroid_store::domain::trials::TrialOutcome::AwaitingDecision.into(),
+        })
+        .unwrap();
+        assert_eq!(trial_ended["status"], "awaiting_decision");
+        assert!(trial_ended.get("outcome").is_none());
+        assert_eq!(
+            data_schema(WebhookOutEventTypeEnum::OfferGrantEnded),
+            "OfferGrantEndedEventData"
+        );
+        assert_eq!(
+            envelope_schema(WebhookOutEventTypeEnum::OfferGrantEnded),
+            "OfferGrantEndedEvent"
+        );
+    }
+
     #[test]
     fn an_envelope_carries_its_version_and_data() {
         let id = EventId::default();
@@ -2007,7 +2164,7 @@ mod tests {
             id,
             "invoice.paid",
             ApiDateTime::default(),
-            "2026-12-15",
+            "2026-12-01",
             &json!({"id": "inv_1"}),
         );
         assert_eq!(
@@ -2016,7 +2173,7 @@ mod tests {
                 "id": id.to_string(),
                 "type": "invoice.paid",
                 "created_at": "1970-01-01T00:00:00.000Z",
-                "api_version": "2026-12-15",
+                "api_version": "2026-12-01",
                 "data": {"id": "inv_1"},
             })
         );

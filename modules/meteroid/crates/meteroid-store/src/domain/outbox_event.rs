@@ -13,7 +13,7 @@ pub use crate::domain::retention_events::RetentionSessionEvent;
 pub use crate::domain::sql_query_events::SqlScheduledRunEvent;
 use crate::domain::usage_alert_events::is_limit_pct;
 pub use crate::domain::usage_alert_events::{
-    BudgetAlertEvent, EntitlementAlertEvent, GrantEndedEvent, OfferAppliedEvent,
+    BudgetAlertEvent, EntitlementAlertEvent, OfferAppliedEvent, OfferGrantEndedEvent,
     OverrideEndingEvent, TooManyGroupsEvent, TrialEndedEvent, TrialEndingEvent,
 };
 pub use crate::domain::wallet_events::{
@@ -137,7 +137,9 @@ pub enum OutboxEvent {
     SubscriptionTrialEndingSoon(Box<TrialEndingEvent>),
     SubscriptionTrialEnded(Box<TrialEndedEvent>),
     OfferApplied(Box<OfferAppliedEvent>),
-    GrantEnded(Box<GrantEndedEvent>),
+    /// Queued as `GrantEnded` by release 1 (`grant.ended`).
+    #[serde(alias = "GrantEnded")]
+    OfferGrantEnded(Box<OfferGrantEndedEvent>),
 }
 
 #[derive(Display, Debug, Serialize, Deserialize, PartialEq, Clone, Copy, strum::EnumIter)]
@@ -216,7 +218,8 @@ pub enum EventType {
     CustomerSignalResolved,
     SubscriptionTrialEnded,
     OfferApplied,
-    GrantEnded,
+    #[serde(alias = "GrantEnded")]
+    OfferGrantEnded,
 }
 
 json_value_serde!(OutboxEvent);
@@ -298,7 +301,7 @@ impl OutboxEvent {
             OutboxEvent::SubscriptionTrialEndingSoon(event) => event.id,
             OutboxEvent::SubscriptionTrialEnded(event) => event.id,
             OutboxEvent::OfferApplied(event) => event.id,
-            OutboxEvent::GrantEnded(event) => event.id,
+            OutboxEvent::OfferGrantEnded(event) => event.id,
         }
     }
 
@@ -378,7 +381,7 @@ impl OutboxEvent {
             OutboxEvent::SubscriptionTrialEndingSoon(event) => event.tenant_id,
             OutboxEvent::SubscriptionTrialEnded(event) => event.tenant_id,
             OutboxEvent::OfferApplied(event) => event.tenant_id,
-            OutboxEvent::GrantEnded(event) => event.tenant_id,
+            OutboxEvent::OfferGrantEnded(event) => event.tenant_id,
         }
     }
 
@@ -465,7 +468,7 @@ impl OutboxEvent {
             | OutboxEvent::SubscriptionTrialEndingSoon(_)
             | OutboxEvent::SubscriptionTrialEnded(_)
             | OutboxEvent::OfferApplied(_)
-            | OutboxEvent::GrantEnded(_) => None,
+            | OutboxEvent::OfferGrantEnded(_) => None,
         }
     }
 
@@ -487,7 +490,7 @@ impl OutboxEvent {
             OutboxEvent::SubscriptionTrialEndingSoon(event) => Some(event.subscription_id),
             OutboxEvent::SubscriptionTrialEnded(event) => Some(event.subscription_id),
             OutboxEvent::OfferApplied(event) => Some(event.subscription_id),
-            OutboxEvent::GrantEnded(event) => Some(event.subscription_id),
+            OutboxEvent::OfferGrantEnded(event) => Some(event.subscription_id),
             _ => None,
         }
     }
@@ -591,7 +594,7 @@ impl OutboxEvent {
             OutboxEvent::SubscriptionTrialEndingSoon(event) => event.subscription_id.as_uuid(),
             OutboxEvent::SubscriptionTrialEnded(event) => event.subscription_id.as_uuid(),
             OutboxEvent::OfferApplied(event) => event.subscription_id.as_uuid(),
-            OutboxEvent::GrantEnded(event) => event.subscription_id.as_uuid(),
+            OutboxEvent::OfferGrantEnded(event) => event.subscription_id.as_uuid(),
         }
     }
 
@@ -669,7 +672,7 @@ impl OutboxEvent {
             | OutboxEvent::SubscriptionTrialEndingSoon(_)
             | OutboxEvent::SubscriptionTrialEnded(_)
             | OutboxEvent::OfferApplied(_)
-            | OutboxEvent::GrantEnded(_) => "Subscription".to_string(),
+            | OutboxEvent::OfferGrantEnded(_) => "Subscription".to_string(),
             OutboxEvent::EntitlementOverrideEndingSoon(_)
             | OutboxEvent::EntitlementOverrideEnded(_) => "Feature".to_string(),
         }
@@ -758,7 +761,7 @@ impl OutboxEvent {
             OutboxEvent::SubscriptionTrialEndingSoon(_) => EventType::SubscriptionTrialEndingSoon,
             OutboxEvent::SubscriptionTrialEnded(_) => EventType::SubscriptionTrialEnded,
             OutboxEvent::OfferApplied(_) => EventType::OfferApplied,
-            OutboxEvent::GrantEnded(_) => EventType::GrantEnded,
+            OutboxEvent::OfferGrantEnded(_) => EventType::OfferGrantEnded,
         }
     }
 
@@ -1511,7 +1514,9 @@ pub struct CouponEvent {
     pub tenant_id: TenantId,
     pub code: String,
     pub description: String,
-    pub discount: CouponDiscount,
+    /// `None`: a code giving an offer, unknown to API v1 (sends it no event).
+    #[serde(default)]
+    pub discount: Option<CouponDiscount>,
     pub expires_at: Option<NaiveDateTime>,
     pub redemption_limit: Option<i32>,
     pub recurring_value: Option<i32>,
@@ -1751,7 +1756,7 @@ impl EventType {
             | EventType::SubscriptionTrialEndingSoon
             | EventType::SubscriptionTrialEnded
             | EventType::OfferApplied
-            | EventType::GrantEnded => false,
+            | EventType::OfferGrantEnded => false,
             EventType::CheckoutPaymentKeptAsCredit => false,
         }
     }
@@ -1842,7 +1847,7 @@ impl EventType {
             EventType::SubscriptionTrialEndingSoon => TrialEndingEvent::ROUTING_KEY,
             EventType::SubscriptionTrialEnded => TrialEndedEvent::ROUTING_KEY,
             EventType::OfferApplied => OfferAppliedEvent::ROUTING_KEY,
-            EventType::GrantEnded => GrantEndedEvent::ROUTING_KEY,
+            EventType::OfferGrantEnded => OfferGrantEndedEvent::ROUTING_KEY,
         }
     }
 }
@@ -2154,7 +2159,7 @@ mod credit_inputs_tests {
             "a notice: the engine rows its grants write bump the inputs themselves",
         ),
         (
-            EventType::GrantEnded,
+            EventType::OfferGrantEnded,
             false,
             "a notice: the rows ended bump the inputs themselves",
         ),
@@ -2174,5 +2179,50 @@ mod credit_inputs_tests {
             );
         }
         assert_eq!(DECISIONS.len(), EventType::iter().count());
+    }
+}
+
+#[cfg(test)]
+mod renamed_events_tests {
+    use super::{EventType, OfferGrantEndedEvent, OutboxEvent};
+    use crate::domain::usage_alert_events::GrantEndReason;
+    use common_domain::ids::{
+        BaseId, CustomerId, OfferApplicationId, OfferGrantId, OfferId, SubscriptionId, TenantId,
+    };
+
+    /// A `grant.ended` message enqueued by release 1, under its old variant name, still decodes.
+    #[test]
+    fn an_outbox_grant_ended_message_still_decodes() {
+        let application_id = OfferApplicationId::new();
+        let grant_id = OfferGrantId::new();
+        let event = OutboxEvent::OfferGrantEnded(Box::new(OfferGrantEndedEvent {
+            id: OfferGrantEndedEvent::event_id(application_id, grant_id),
+            tenant_id: TenantId::new(),
+            customer_id: CustomerId::new(),
+            subscription_id: SubscriptionId::new(),
+            offer_id: OfferId::new(),
+            application_id,
+            grant_id,
+            kind: "DISCOUNT".to_owned(),
+            reason: GrantEndReason::WindowEnded,
+            ended_at: chrono::NaiveDateTime::default(),
+        }));
+        let serde_json::Value::Object(current) = serde_json::to_value(&event).unwrap() else {
+            panic!("an outbox event is a tagged object");
+        };
+        let body = current["OfferGrantEnded"].clone();
+        let queued = serde_json::json!({ "GrantEnded": body });
+
+        let decoded: OutboxEvent = serde_json::from_value(queued).expect("decodes");
+        assert_eq!(decoded.event_type(), EventType::OfferGrantEnded);
+        assert_eq!(
+            serde_json::from_value::<EventType>(serde_json::json!("GrantEnded")).unwrap(),
+            EventType::OfferGrantEnded
+        );
+        assert_eq!(OfferGrantEndedEvent::ROUTING_KEY, "offer.grant_ended");
+        let OutboxEvent::OfferGrantEnded(decoded) = decoded else {
+            panic!("an ended grant");
+        };
+        assert_eq!(decoded.grant_id, grant_id);
     }
 }

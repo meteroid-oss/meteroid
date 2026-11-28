@@ -55,6 +55,9 @@ impl LedgerMovement<'_> {
             LedgerEntryKind::Expiry if entry.reason == ENDED_WITH_SUBSCRIPTION => {
                 Cow::Borrowed(ENDED_WITH_SUBSCRIPTION)
             }
+            LedgerEntryKind::Expiry if entry.reason == crate::domain::credit::ENDED_EARLY => {
+                Cow::Borrowed(crate::domain::credit::ENDED_EARLY)
+            }
             LedgerEntryKind::Expiry => Cow::Borrowed("Credit expired"),
             LedgerEntryKind::Rollover => Cow::Borrowed("Rolled over"),
         }

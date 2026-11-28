@@ -280,7 +280,7 @@ fn after_trial(card: &domain::PricingCard, currency: &str, today: NaiveDate) -> 
     amounts.sort_by_key(|(period, _)| (*period != own, period.as_months()));
     Some(AfterTrial {
         currency: currency.to_owned(),
-        starts_on: today.checked_add_days(chrono::Days::new(u64::from(days)))?,
+        start_date: today.checked_add_days(chrono::Days::new(u64::from(days)))?,
         recurring: amounts
             .into_iter()
             .map(|(period, amount)| RecurringAmount {

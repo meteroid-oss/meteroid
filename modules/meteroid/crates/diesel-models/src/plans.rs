@@ -5,7 +5,7 @@ use crate::plan_versions::PlanVersionRow;
 use crate::price_components::PriceComponentRow;
 use crate::product_families::ProductFamilyOverviewRow;
 use common_domain::ids::{
-    PlanId, PlanVersionId, ProductFamilyId, ProductId, ResourceTypeId, TenantId, TrialOfferId,
+    OfferId, PlanId, PlanVersionId, ProductFamilyId, ProductId, ResourceTypeId, TenantId,
 };
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 
@@ -49,7 +49,7 @@ pub struct PlanRow {
     /// The resource type its subscriptions are for; `None` for the customer.
     pub sold_for_resource_type_id: Option<ResourceTypeId>,
     /// The plan's trial: the offer it names, the same on every version (R-153).
-    pub trial_offer_id: Option<TrialOfferId>,
+    pub trial_offer_id: Option<OfferId>,
 }
 
 #[derive(Debug, Default, Insertable)]
@@ -105,7 +105,7 @@ pub struct PlanRowForSubscription {
     pub currency: String,
     pub plan_type: PlanTypeEnum,
     pub plan_id: PlanId,
-    pub trial_offer_id: Option<TrialOfferId>,
+    pub trial_offer_id: Option<OfferId>,
     pub product_family_id: ProductFamilyId,
     pub tax_inclusive: bool,
 }

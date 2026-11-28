@@ -191,16 +191,21 @@ async fn test_rest_v2_webhook_endpoints() {
     assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(refused.body["errors"][0]["path"], "/event_types/0");
 
-    // Its API version changes to a published one (v2's payloads), and is never removed.
+    // Its API version changes to a published one only (one at release), and is never removed.
     let pinned = f
         .patch(
             &format!("/api/v2/webhooks/endpoints/{id}"),
-            json!({"api_version": "2026-12-15"}),
+            json!({"api_version": "2026-12-01"}),
         )
         .await;
     assert_eq!(pinned.status, StatusCode::OK, "{:#}", pinned.body);
-    assert_eq!(pinned.body["api_version"], "2026-12-15");
-    for asked in [json!("2025-01-01"), json!("2027-01-01"), Value::Null] {
+    assert_eq!(pinned.body["api_version"], "2026-12-01");
+    for asked in [
+        json!("2025-01-01"),
+        json!("2026-12-15"),
+        json!("2027-01-01"),
+        Value::Null,
+    ] {
         let refused = f
             .patch(
                 &format!("/api/v2/webhooks/endpoints/{id}"),

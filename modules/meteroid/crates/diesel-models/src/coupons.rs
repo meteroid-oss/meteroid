@@ -11,7 +11,8 @@ pub struct CouponRow {
     pub code: Option<String>,
     pub description: String,
     pub tenant_id: TenantId,
-    pub discount: serde_json::Value,
+    /// `None`: the code gives a catalog offer (`offer_id`) and is never applied itself.
+    pub discount: Option<serde_json::Value>,
     pub expires_at: Option<NaiveDateTime>,
     pub redemption_limit: Option<i32>,
     pub recurring_value: Option<i32>,
@@ -43,7 +44,7 @@ pub struct CouponRowNew {
     pub code: String,
     pub description: String,
     pub tenant_id: TenantId,
-    pub discount: serde_json::Value,
+    pub discount: Option<serde_json::Value>,
     pub expires_at: Option<NaiveDateTime>,
     pub redemption_limit: Option<i32>,
     pub recurring_value: Option<i32>,
@@ -52,6 +53,8 @@ pub struct CouponRowNew {
     pub valid_from: Option<NaiveDateTime>,
     pub fixed_amounts: Option<serde_json::Value>,
     pub duration_months: Option<i32>,
+    /// Set at insert for a code giving a catalog offer; a discount coupon is wrapped after.
+    pub offer_id: Option<OfferId>,
 }
 
 #[derive(AsChangeset)]
@@ -70,6 +73,8 @@ pub struct CouponRowPatch {
     pub fixed_amounts: Option<Option<serde_json::Value>>,
     /// `Some(None)` makes it last forever.
     pub duration_months: Option<Option<i32>>,
+    /// The catalog offer a code giving an offer gives from its next redemption; never cleared.
+    pub offer_id: Option<OfferId>,
 }
 
 #[derive(AsChangeset)]

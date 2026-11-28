@@ -921,7 +921,7 @@ async fn create_test_coupon(
         code: code.to_string(),
         description: "Test 10% discount".to_string(),
         tenant_id: TENANT_ID,
-        discount: CouponDiscount::Percentage(dec!(10)),
+        terms: CouponDiscount::Percentage(dec!(10)).into(),
         expires_at: None,
         redemption_limit: None,
         recurring_value: None,

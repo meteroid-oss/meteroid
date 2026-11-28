@@ -129,6 +129,8 @@ pub enum GrantSubscriptionFilter {
 pub enum GrantEndReason {
     SubscriptionEnded,
     PlanChange,
+    /// Ended early on request (R-185).
+    Revoked,
 }
 
 impl GrantEndReason {
@@ -136,6 +138,7 @@ impl GrantEndReason {
         match self {
             Self::SubscriptionEnded => diesel_models::query::customer_credit::SUBSCRIPTION_ENDED,
             Self::PlanChange => diesel_models::query::customer_credit::PLAN_CHANGE_ENDED,
+            Self::Revoked => diesel_models::query::customer_credit::REVOKED_ENDED,
         }
     }
 
@@ -145,6 +148,7 @@ impl GrantEndReason {
                 Ok(Self::SubscriptionEnded)
             }
             diesel_models::query::customer_credit::PLAN_CHANGE_ENDED => Ok(Self::PlanChange),
+            diesel_models::query::customer_credit::REVOKED_ENDED => Ok(Self::Revoked),
             other => Err(Report::new(StoreError::InvalidArgument(format!(
                 "unknown credit grant end reason {other}"
             )))),
@@ -414,6 +418,9 @@ impl LedgerEntryKind {
 
 /// The ledger reason of credit that lapsed because the subscription it belongs to ended.
 pub const ENDED_WITH_SUBSCRIPTION: &str = "Ended with subscription";
+
+/// The ledger reason of credit that lapsed because it was ended early on request (R-185).
+pub const ENDED_EARLY: &str = "Ended early";
 
 /// The reason on every note a plan change issues: it marks the lines the change settled.
 pub const PLAN_CHANGE_NOTE_REASON: &str = "Plan change";

@@ -104,6 +104,9 @@ message PreviewQuoteTotalsResponse {
   QuoteTotals totals = 1;
   // The draft's saved phases with the prices it is edited with.
   repeated QuotePriceStep price_schedule = 2;
+  // As the document would read them: its coupons' terms and the offer it gives, as they are now.
+  repeated QuoteCouponTerms coupon_terms = 3;
+  optional QuoteCouponOffer offer = 4;
 }
 
 

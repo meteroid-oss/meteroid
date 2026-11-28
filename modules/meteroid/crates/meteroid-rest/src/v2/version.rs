@@ -5,8 +5,8 @@
 //! Handlers always speak the latest shape. A breaking change adds its date to [`VERSIONS`] and a
 //! transformer that rewrites requests up from, and responses down to, the version a caller is
 //! pinned on, keyed on the [`ApiVersion`] the middleware put in the request extensions.
-//! `2026-12-15` changes webhook payloads only (`V2_WEBHOOK_PAYLOADS`, §15): no request or response
-//! of the API differs between the two.
+//! One version at release, `2026-12-01`, also the first of v2's webhook payloads
+//! (`V2_WEBHOOK_PAYLOADS`, §15).
 use crate::v2::problem::{Problem, ProblemCode};
 use chrono::NaiveDate;
 use http::StatusCode;
@@ -86,9 +86,14 @@ mod tests {
             "2026-12-01"
         );
         assert_eq!(
-            resolve(Some("2027-03-15")).unwrap().as_header(),
-            "2026-12-15"
+            resolve(Some("2026-12-15")).unwrap().as_header(),
+            "2026-12-01"
         );
+        assert_eq!(
+            resolve(Some("2027-03-15")).unwrap().as_header(),
+            "2026-12-01"
+        );
+        assert_eq!(latest_version(), default_version());
         assert!(resolve(Some("2026-11-30")).is_err());
         assert!(resolve(Some("latest")).is_err());
     }

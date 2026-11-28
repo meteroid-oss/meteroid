@@ -11,19 +11,25 @@ import { useInvalidatePortal } from './hooks'
 import { Card, Eyebrow, PButton } from './primitives'
 import { customerError, day, errorStyle, fieldStyle, labelStyle } from './walletFormat'
 
-import type { RedeemableSubscription, RedeemedCredit } from '@/rpc/portal/wallets/v1/wallets_pb'
+import type {
+  RedeemableSubscription,
+  RedeemedCredit,
+  RedeemedOffer,
+} from '@/rpc/portal/wallets/v1/wallets_pb'
 
 const schema = z.object({
   code: z.string().trim().min(1, 'Enter a code').max(64, 'A code has at most 64 characters'),
   subscriptionId: z.string().optional(),
 })
 
-/** Redeems a promo code that adds credit to the customer's balance. A code for one subscription,
- * with several it may apply to, asks which one before redeeming. */
+type Redeemed = { case: 'credit'; value: RedeemedCredit } | { case: 'offer'; value: RedeemedOffer }
+
+/** Redeems a code: credit to the balance, or an offer on a subscription. A code for one
+ * subscription, with several it may apply to, asks which one before redeeming. */
 export const RedeemCodeCard = () => {
   const invalidatePortal = useInvalidatePortal()
   const redeemMutation = useMutation(redeemCode)
-  const [redeemed, setRedeemed] = useState<RedeemedCredit>()
+  const [redeemed, setRedeemed] = useState<Redeemed>()
   const [choices, setChoices] = useState<RedeemableSubscription[]>()
   const [error, setError] = useState<string>()
   const methods = useZodForm({ schema, defaultValues: { code: '', subscriptionId: undefined } })
@@ -36,12 +42,18 @@ export const RedeemCodeCard = () => {
         code: values.code,
         subscriptionId: choices ? values.subscriptionId : undefined,
       })
+      const done = async (outcome: Redeemed) => {
+        setRedeemed(outcome)
+        setChoices(undefined)
+        methods.reset({ code: '', subscriptionId: undefined })
+        await invalidatePortal()
+      }
       switch (response.outcome.case) {
         case 'redeemed':
-          setRedeemed(response.outcome.value)
-          setChoices(undefined)
-          methods.reset({ code: '', subscriptionId: undefined })
-          await invalidatePortal()
+          await done({ case: 'credit', value: response.outcome.value })
+          break
+        case 'redeemedOffer':
+          await done({ case: 'offer', value: response.outcome.value })
           break
         case 'subscriptionRequired': {
           const subscriptions = response.outcome.value.subscriptions
@@ -68,12 +80,7 @@ export const RedeemCodeCard = () => {
   return (
     <Card>
       <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <Eyebrow>Redeem a code</Eyebrow>
-          <span style={{ fontSize: 12.5, color: 'var(--mtp-text-2)' }}>
-            Have a promo code? Redeem it to add credit to your balance.
-          </span>
-        </div>
+        <Eyebrow>Redeem a code</Eyebrow>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <input
             style={{ ...fieldStyle, flex: 1, width: 'auto', minWidth: 180 }}
@@ -90,7 +97,7 @@ export const RedeemCodeCard = () => {
         </div>
         {choices && (
           <label style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-            <span style={labelStyle}>This code applies to one subscription. Choose which one.</span>
+            <span style={labelStyle}>Subscription</span>
             <select style={fieldStyle} {...methods.register('subscriptionId')}>
               {choices.map(choice => (
                 <option key={choice.id} value={choice.id}>
@@ -107,8 +114,14 @@ export const RedeemCodeCard = () => {
         )}
         {redeemed && (
           <span role="status" style={{ fontSize: 12.5, color: 'var(--mtp-ok-text)' }}>
-            {formatCurrency(redeemed.amount, redeemed.currency)} credit added
-            {redeemed.expiresAt && ` · expires ${day(redeemed.expiresAt)}`}
+            {redeemed.case === 'offer' ? (
+              `${redeemed.value.offerName} applied`
+            ) : (
+              <>
+                {formatCurrency(redeemed.value.amount, redeemed.value.currency)} credit added
+                {redeemed.value.expiresAt && ` · expires ${day(redeemed.value.expiresAt)}`}
+              </>
+            )}
           </span>
         )}
       </form>

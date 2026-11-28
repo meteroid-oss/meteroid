@@ -243,12 +243,13 @@ fn credit_coupon(code: &str, currency: &str, redemption_limit: Option<i32>) -> C
         code: code.to_owned(),
         description: "Welcome offer".to_owned(),
         tenant_id: TENANT_ID,
-        discount: CouponDiscount::Credit {
+        terms: CouponDiscount::Credit {
             currency: currency.to_owned(),
             amount: dec!(25),
             expires_in_days: Some(30),
             scope: Default::default(),
-        },
+        }
+        .into(),
         expires_at: None,
         redemption_limit,
         recurring_value: None,
@@ -392,12 +393,13 @@ async fn a_promo_code_adds_credit_once_and_never_discounts(#[future] test_env: T
 async fn a_credit_coupon_is_validated_on_save(#[future] test_env: TestEnv) {
     let env = test_env.await;
     let fractional = CouponNew {
-        discount: CouponDiscount::Credit {
+        terms: CouponDiscount::Credit {
             currency: "EUR".to_owned(),
             amount: dec!(0.001),
             expires_in_days: None,
             scope: Default::default(),
-        },
+        }
+        .into(),
         ..credit_coupon("FRACTION", "EUR", None)
     };
     let recurring = CouponNew {
@@ -434,6 +436,7 @@ async fn a_credit_coupon_is_validated_on_save(#[future] test_env: TestEnv) {
                 expires_at: None,
                 fixed_amounts: None,
                 duration_months: None,
+                offer_id: None,
             },
         )
         .await;

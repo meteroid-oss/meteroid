@@ -663,6 +663,33 @@ impl CustomerCreditGrantRow {
         .into_db_result()
     }
 
+    /// Ends `grant_ids` at `ended_at` on request, ended later or not at all, not expired before:
+    /// what is left lapses then through the expiry settlement.
+    pub async fn end_by_ids(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        grant_ids: &[CreditGrantId],
+        ended_at: DateTime<Utc>,
+    ) -> DbResult<Vec<Self>> {
+        use crate::schema::customer_credit_grant::dsl as g;
+        if grant_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        diesel::update(
+            g::customer_credit_grant
+                .filter(g::tenant_id.eq(tenant_id))
+                .filter(g::id.eq_any(grant_ids))
+                .filter(g::ends_at.is_null().or(g::ends_at.gt(ended_at)))
+                .filter(g::expires_at.is_null().or(g::expires_at.ge(ended_at))),
+        )
+        .set((g::ends_at.eq(ended_at), g::end_reason.eq(REVOKED_ENDED)))
+        .returning(Self::as_returning())
+        .get_results(conn)
+        .await
+        .attach("Error while ending credit grants")
+        .into_db_result()
+    }
+
     /// Terminal subscriptions with a grant `end_for_subscription` would still end, at most `limit`.
     /// Their end is the services' `credit_ended_at`: the termination instant, else the start of the
     /// period the terminal transition opened, never later than now.
@@ -1187,6 +1214,8 @@ impl CustomerCreditGrantRow {
 pub const SUBSCRIPTION_ENDED: &str = "SUBSCRIPTION_ENDED";
 /// `customer_credit_grant.end_reason` of plan credit an immediate plan change removed.
 pub const PLAN_CHANGE_ENDED: &str = "PLAN_CHANGE";
+/// `customer_credit_grant.end_reason` of credit ended early on request (R-185).
+pub const REVOKED_ENDED: &str = "REVOKED";
 
 impl CustomerCreditEntryRow {
     /// None when this movement was already recorded.

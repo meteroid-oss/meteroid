@@ -807,10 +807,10 @@ impl PortalCheckoutServiceComponents {
                     .map_err(Into::<PortalCheckoutApiError>::into)?;
 
                 if let Some(ref code) = coupon_code {
-                    let preview_coupon = self
-                        .validate_and_create_preview_coupon(code, tenant, &sub_details)
+                    let preview_coupons = self
+                        .validate_and_create_preview_coupon(code, tenant, &sub_details, session.id)
                         .await?;
-                    sub_details.applied_coupons.push(preview_coupon);
+                    sub_details.applied_coupons.extend(preview_coupons);
                 }
 
                 (sub_details, CheckoutType::SubscriptionActivation, None)
@@ -1296,19 +1296,21 @@ impl PortalCheckoutServiceComponents {
                 .iter()
                 .filter(|applied| applied.applied_coupon.is_active)
                 .filter_map(|applied| match &applied.coupon.discount {
-                    CouponDiscount::Credit {
-                        currency,
-                        expires_in_days,
-                        ..
-                    } => applied.coupon.discount.credit_minor().map(|amount| {
-                        PromotionalCreditCoupon {
+                    Some(
+                        discount @ CouponDiscount::Credit {
+                            currency,
+                            expires_in_days,
+                            ..
+                        },
+                    ) => discount
+                        .credit_minor()
+                        .map(|amount| PromotionalCreditCoupon {
                             coupon_code: applied.coupon.display_label().to_string(),
                             coupon_name: applied.coupon.description.clone(),
                             amount: amount.to_non_negative_u64(),
                             currency: currency.clone(),
                             expires_in_days: *expires_in_days,
-                        }
-                    }),
+                        }),
                     _ => None,
                 })
                 .collect()
@@ -1392,17 +1394,24 @@ impl PortalCheckoutServiceComponents {
         }
     }
 
-    /// Validates a coupon code, with the checks the payment runs, and creates a preview
-    /// AppliedCouponDetailed for invoice computation. Nothing is persisted.
+    /// Validates a coupon code, with the checks the payment runs, and creates the preview
+    /// applied coupons it writes, for invoice computation. Nothing is persisted.
     async fn validate_and_create_preview_coupon(
         &self,
         code: &str,
         tenant_id: TenantId,
         subscription: &SubscriptionDetails,
-    ) -> Result<AppliedCouponDetailed, Status> {
+        session_id: CheckoutSessionId,
+    ) -> Result<Vec<AppliedCouponDetailed>, Status> {
         let add_on_ids: Vec<_> = subscription.add_ons.iter().map(|a| a.add_on_id).collect();
         self.services
-            .preview_checkout_coupon(tenant_id, code, &subscription.subscription, &add_on_ids)
+            .preview_checkout_coupon(
+                tenant_id,
+                code,
+                &subscription.subscription,
+                &add_on_ids,
+                Some(session_id),
+            )
             .await
             .map_err(|err| PortalCheckoutApiError::from(err).into())
     }

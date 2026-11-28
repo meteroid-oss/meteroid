@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, SubsecRound, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::{
     BaseId, CouponId, CreditGrantId, CustomerId, EntitlementEntityId, FeatureId, OfferGrantId,
@@ -22,8 +22,8 @@ use meteroid_store::domain::entitlement_fold::GrantValue;
 use meteroid_store::domain::entitlements::{Entitlement, FeatureKind, FeatureNew};
 use meteroid_store::domain::offers::{
     GrantAnchor, GrantCredit, GrantDefinition, GrantDiscount, GrantDuration, GrantEntitlement,
-    GrantKind, GrantStatus, GrantTarget, GrantWindow, Offer, OfferGrant, OfferGrantNew, OfferNew,
-    OfferRequest, OfferSource, OfferTrial, StartOfferChange, SubscriptionGrant,
+    GrantKind, GrantStatus, GrantTarget, GrantWindow, Keep, Offer, OfferGrant, OfferGrantNew,
+    OfferNew, OfferRequest, OfferSource, OfferTrial, StartOfferChange, SubscriptionGrant,
 };
 use meteroid_store::domain::outbox_event::{CreditGrantUpdatedEvent, OutboxEvent};
 use meteroid_store::domain::pgmq::PgmqQueue;
@@ -125,8 +125,8 @@ async fn start_offer(
             TENANT_ID,
             plan,
             StartOfferChange::Inline {
-                trial,
-                grants,
+                trial: Keep::Set(trial),
+                grants: Keep::Set(grants),
                 eligibility: None,
             },
         )
@@ -397,12 +397,13 @@ async fn a_v1_credit_coupon_funds_the_grant_it_funded_before(#[future] test_env:
             code: "WELCOME25".to_owned(),
             description: "Welcome offer".to_owned(),
             tenant_id: TENANT_ID,
-            discount: CouponDiscount::Credit {
+            terms: CouponDiscount::Credit {
                 currency: "EUR".to_owned(),
                 amount: dec!(25),
                 expires_in_days: Some(30),
                 scope: Default::default(),
-            },
+            }
+            .into(),
             expires_at: None,
             redemption_limit: None,
             recurring_value: None,
@@ -1163,7 +1164,7 @@ async fn grants_bound_to_the_trial_follow_it_when_it_moves(#[future] test_env: T
 }
 
 /// Starter's start offer gives SSO for 30 days and 20% off for 3 months from January 1: on
-/// February 1 the feature's window is over and `grant.ended` is published once for it, its item
+/// February 1 the feature's window is over and `offer.grant_ended` is published once for it, its item
 /// ended on January 31; the discount's, on April 1.
 /// Rules: R-178
 #[rstest]
@@ -1233,4 +1234,497 @@ async fn a_grant_whose_window_is_over_is_noticed_once(#[future] test_env: TestEn
 
     assert_eq!(swept(at(4, 1, 1)).await, 1);
     assert_eq!(swept(at(4, 2, 1)).await, 0);
+}
+
+/// The plan's start offer as the plan names it, with the plans sharing it.
+async fn plan_start_offer(
+    env: &TestEnv,
+    plan: PlanId,
+) -> meteroid_store::domain::offers::PlanStartOffer {
+    env.services()
+        .plan_start_offers(TENANT_ID, &[plan])
+        .await
+        .expect("read")
+        .remove(&plan)
+        .expect("a start offer")
+}
+
+fn grant_ids(offer: &Offer) -> Vec<OfferGrantId> {
+    offer.grants.iter().map(|grant| grant.id).collect()
+}
+
+fn eligibility_only(eligibility: TrialEligibility) -> StartOfferChange {
+    StartOfferChange::Inline {
+        trial: Keep::Keep,
+        grants: Keep::Keep,
+        eligibility: Some(eligibility),
+    }
+}
+
+/// An eligibility-only edit of a plan's start offer changes its eligibility alone: the same offer,
+/// its trial, its grants and their ids kept. A catalog offer the plan names is edited in the
+/// catalog: the plan refuses it.
+/// Rules: R-188
+#[rstest]
+#[tokio::test]
+async fn an_eligibility_only_change_keeps_the_grants_and_their_ids(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    let own = start_offer(
+        &env,
+        PLAN_STARTER_ID,
+        Some(TrialTerms::days(14, None)),
+        vec![discount(dec!(20), 3), credit(dec!(25), 90)],
+    )
+    .await;
+    let changed = env
+        .services()
+        .set_plan_start_offer(
+            Actor::User { id: USER_ID },
+            TENANT_ID,
+            PLAN_STARTER_ID,
+            eligibility_only(TrialEligibility::Plan),
+        )
+        .await
+        .expect("an eligibility edit")
+        .expect("a start offer")
+        .offer;
+    assert_eq!(
+        (changed.id, changed.eligibility, changed.trial),
+        (own.id, TrialEligibility::Plan, own.trial)
+    );
+    assert_eq!(grant_ids(&changed), grant_ids(&own), "the same grants");
+    assert_eq!(
+        changed
+            .grants
+            .iter()
+            .map(|grant| (grant.window, grant.definition.clone()))
+            .collect::<Vec<_>>(),
+        own.grants
+            .iter()
+            .map(|grant| (grant.window, grant.definition.clone()))
+            .collect::<Vec<_>>()
+    );
+
+    let welcome = catalog_offer(
+        &env,
+        None,
+        vec![discount(dec!(10), 1)],
+        TrialEligibility::Offer,
+    )
+    .await;
+    env.services()
+        .set_plan_start_offer(
+            Actor::User { id: USER_ID },
+            TENANT_ID,
+            PLAN_LEETCODE_ID,
+            StartOfferChange::Catalog(welcome.id),
+        )
+        .await
+        .expect("LeetCode's start offer");
+    let refused = env
+        .services()
+        .set_plan_start_offer(
+            Actor::User { id: USER_ID },
+            TENANT_ID,
+            PLAN_LEETCODE_ID,
+            eligibility_only(TrialEligibility::Plan),
+        )
+        .await;
+    assert!(
+        format!("{:?}", refused.expect_err("a catalog offer")).contains("edited in the catalog")
+    );
+    let named = plan_start_offer(&env, PLAN_LEETCODE_ID).await.offer;
+    assert_eq!(
+        (named.id, named.eligibility),
+        (welcome.id, TrialEligibility::Offer)
+    );
+}
+
+/// A plan's own start offer another plan names, edited from one of them, is copied to that plan:
+/// the other keeps the offer, its grants and their ids as they were.
+/// Rules: R-188
+#[rstest]
+#[tokio::test]
+async fn a_shared_start_offer_edited_from_one_plan_is_copied_to_it(#[future] test_env: TestEnv) {
+    use meteroid_store::repositories::PricingPagesInterface;
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    let own = start_offer(&env, PLAN_STARTER_ID, None, vec![discount(dec!(20), 3)]).await;
+    env.store()
+        .update_plan_listing(
+            Actor::User { id: USER_ID },
+            meteroid_store::domain::PlanPatch {
+                id: PLAN_PRO_ID,
+                tenant_id: TENANT_ID,
+                name: None,
+                description: None,
+                active_version_id: None,
+                self_service_rank: None,
+                issues_license: None,
+            },
+            None,
+            None,
+            Some(meteroid_store::domain::trials::PlanTrialChange::Offer(
+                own.id,
+            )),
+        )
+        .await
+        .expect("Pro names Starter's offer");
+    let mut sharing = plan_start_offer(&env, PLAN_PRO_ID).await.plans;
+    sharing.sort();
+    let mut both = vec![PLAN_STARTER_ID, PLAN_PRO_ID];
+    both.sort();
+    assert_eq!(sharing, both);
+
+    env.services()
+        .set_plan_start_offer(
+            Actor::User { id: USER_ID },
+            TENANT_ID,
+            PLAN_STARTER_ID,
+            eligibility_only(TrialEligibility::Plan),
+        )
+        .await
+        .expect("an eligibility edit from Starter");
+    let starter = plan_start_offer(&env, PLAN_STARTER_ID).await;
+    assert_ne!(starter.offer.id, own.id, "a copy of its own");
+    assert_eq!(starter.plans, vec![PLAN_STARTER_ID]);
+    assert_eq!(starter.offer.eligibility, TrialEligibility::Plan);
+    assert!(!starter.offer.standalone);
+    assert_eq!(
+        starter
+            .offer
+            .grants
+            .iter()
+            .map(|grant| (grant.window, grant.definition.clone()))
+            .collect::<Vec<_>>(),
+        own.grants
+            .iter()
+            .map(|grant| (grant.window, grant.definition.clone()))
+            .collect::<Vec<_>>(),
+        "the grants copied"
+    );
+    let pro = plan_start_offer(&env, PLAN_PRO_ID).await;
+    assert_eq!(pro.plans, vec![PLAN_PRO_ID]);
+    assert_eq!(
+        (pro.offer.id, pro.offer.eligibility, grant_ids(&pro.offer)),
+        (own.id, TrialEligibility::ProductFamily, grant_ids(&own))
+    );
+}
+
+/// Starter's start offer gives 20 % for three months and 25.00 of credit in USD; Starter bills in
+/// EUR. Asked by default, the credit is left out and the discount given; the plan's offer asked
+/// explicitly, or a catalog offer giving USD credit named, is refused as not applicable.
+/// Rules: R-189
+#[rstest]
+#[tokio::test]
+async fn a_credit_grant_in_another_currency_is_left_out_by_default_and_refused_when_named(
+    #[future] test_env: TestEnv,
+) {
+    use meteroid_store::errors::NotApplicable;
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    let usd_credit = || OfferGrantNew {
+        window: GrantWindow {
+            anchor: GrantAnchor::Start,
+            duration: GrantDuration::Days(90),
+        },
+        definition: GrantDefinition::Credit(GrantCredit {
+            currency: "USD".to_string(),
+            amount: dec!(25),
+            scope: Default::default(),
+        }),
+    };
+    let offer = start_offer(
+        &env,
+        PLAN_STARTER_ID,
+        None,
+        vec![discount(dec!(20), 3), usd_credit()],
+    )
+    .await;
+
+    let sub_id = create(&env, starter())
+        .await
+        .expect("the plan's offer, its credit left out")
+        .id;
+    let application = only_application(&env, sub_id).await;
+    assert_eq!(
+        application.grant_ids,
+        vec![Some(grant_of(&offer, GrantKind::Discount).id)]
+    );
+    let given_grants = grants(&env, sub_id).await;
+    assert_eq!(given_grants.len(), 1, "{given_grants:?}");
+    assert_eq!(given_grants[0].grant.kind(), GrantKind::Discount);
+    env.run_until(day(1, 2)).await;
+    assert!(promo_grants(&env, CUST_UBER_ID).await.is_empty());
+
+    let asked = create(
+        &env,
+        starter()
+            .customer(CUST_SPOTIFY_ID)
+            .offer(OfferRequest::PlanAsked),
+    )
+    .await;
+    assert_eq!(
+        refusal(asked),
+        Some(OfferRefusal::NotApplicable(NotApplicable::Currency))
+    );
+
+    let welcome = catalog_offer(&env, None, vec![usd_credit()], TrialEligibility::None).await;
+    let named = create(
+        &env,
+        starter()
+            .customer(CUST_SPOTIFY_ID)
+            .offer(OfferRequest::Offer(welcome.id)),
+    )
+    .await;
+    assert_eq!(
+        refusal(named),
+        Some(OfferRefusal::NotApplicable(NotApplicable::Currency))
+    );
+}
+
+/// A discount coupon redeemed since codes are applications writes the rows it wrote before, on a
+/// creation and an activation checkout: percentage forever and for 3 months, fixed with an amount
+/// in EUR, 2 invoices, credit customer- and subscription-scoped. Literal values of the code before.
+/// Rules: R-181, R-183, R-089
+#[rstest]
+#[tokio::test]
+async fn a_discount_coupon_writes_the_rows_it_wrote_before_on_every_path(
+    #[future] test_env: TestEnv,
+) {
+    use meteroid_store::domain::coupons::{CouponCreditScope, CouponOptions};
+    use meteroid_store::repositories::coupons::CouponInterface;
+
+    let env = test_env.await;
+    env.seed_payments().await;
+    env.set_now(at(1, 1, 12));
+    let new = |code: &str, discount: CouponDiscount, recurring_value: Option<i32>| CouponNew {
+        code: code.to_owned(),
+        description: String::new(),
+        tenant_id: TENANT_ID,
+        terms: discount.into(),
+        expires_at: None,
+        redemption_limit: None,
+        recurring_value,
+        reusable: !matches!(code, "CREDITC" | "CREDITS"),
+        plan_ids: vec![],
+    };
+    let made = |coupon: CouponNew, options: CouponOptions| {
+        let store = env.store();
+        async move {
+            store
+                .create_coupon_with_terms(Actor::System, coupon, options)
+                .await
+                .expect("a coupon")
+                .id
+        }
+    };
+    let forever = made(
+        new("PCT10", CouponDiscount::Percentage(dec!(10)), None),
+        CouponOptions::default(),
+    )
+    .await;
+    let months = made(
+        new("PCT20", CouponDiscount::Percentage(dec!(20)), None),
+        CouponOptions {
+            duration_months: Some(3),
+            ..Default::default()
+        },
+    )
+    .await;
+    let fixed = made(
+        new(
+            "USD10",
+            CouponDiscount::Fixed {
+                currency: "USD".to_owned(),
+                amount: dec!(10),
+            },
+            None,
+        ),
+        CouponOptions {
+            fixed_amounts: BTreeMap::from([("EUR".to_owned(), dec!(9))]),
+            ..Default::default()
+        },
+    )
+    .await;
+    let invoices = made(
+        new("TWICE5", CouponDiscount::Percentage(dec!(5)), Some(2)),
+        CouponOptions::default(),
+    )
+    .await;
+    let credit = |scope| CouponDiscount::Credit {
+        currency: "EUR".to_owned(),
+        amount: dec!(25),
+        expires_in_days: Some(30),
+        scope,
+    };
+    let customer_credit = made(
+        new("CREDITC", credit(CouponCreditScope::Customer), None),
+        CouponOptions::default(),
+    )
+    .await;
+    let subscription_credit = made(
+        new("CREDITS", credit(CouponCreditScope::Subscription), None),
+        CouponOptions::default(),
+    )
+    .await;
+
+    let created = starter()
+        .no_trial()
+        .coupons(vec![forever, months, fixed, invoices, customer_credit])
+        .create(env.services())
+        .await;
+    // What a redemption writes; `applied_amount`/`applied_count` are invoice finalization's.
+    type Row = (
+        CouponId,
+        bool,
+        NaiveDate,
+        Option<NaiveDate>,
+        Option<Decimal>,
+        Option<String>,
+        Option<i32>,
+        bool,
+    );
+    let rows = |coupons: &[AppliedCouponRow]| -> Vec<Row> {
+        let mut rows: Vec<Row> = coupons
+            .iter()
+            .map(|c| {
+                (
+                    c.coupon_id,
+                    c.is_active,
+                    c.effective_from,
+                    c.discounts_from,
+                    c.fixed_amount,
+                    c.fixed_currency.clone(),
+                    c.duration_months,
+                    c.add_on_ids.is_none(),
+                )
+            })
+            .collect();
+        rows.sort_by_key(|row| row.0.as_uuid());
+        rows
+    };
+    let on = |coupon: CouponId| -> Row { (coupon, true, day(1, 1), None, None, None, None, true) };
+    let mut expected = vec![
+        on(forever),
+        (months, true, day(1, 1), None, None, None, Some(3), true),
+        (
+            fixed,
+            true,
+            day(1, 1),
+            None,
+            Some(dec!(9)),
+            Some("EUR".to_owned()),
+            None,
+            true,
+        ),
+        on(invoices),
+        on(customer_credit),
+    ];
+    expected.sort_by_key(|row| row.0.as_uuid());
+    let applied = applied_coupons(&env, created).await;
+    let credit_applied_id = applied
+        .iter()
+        .find(|c| c.coupon_id == customer_credit)
+        .expect("the credit redemption")
+        .id;
+    assert_eq!(rows(&applied), expected);
+    // The first invoice, finalized at creation, reported what the limited redemptions gave.
+    for c in &applied {
+        let limited = c.coupon_id == months || c.coupon_id == invoices;
+        assert_eq!(
+            c.applied_amount
+                .is_some_and(|amount| amount > Decimal::ZERO),
+            limited,
+            "{c:?}"
+        );
+    }
+    // The test clock runs from 12:00: each code is stamped at the instant it was redeemed,
+    // the one its application records.
+    let redeemed: Vec<OfferApplicationRow> = applications(&env, created).await;
+    for coupon in [forever, months, fixed, invoices, customer_credit] {
+        let stored = env
+            .store()
+            .get_coupon_by_id(TENANT_ID, coupon)
+            .await
+            .expect("the coupon");
+        let application = redeemed
+            .iter()
+            .find(|a| a.coupon_id == Some(coupon))
+            .expect("its application");
+        // `last_redemption_at` is a `timestamp(3)`: Postgres rounds the instant to the ms.
+        assert_eq!(
+            (stored.redemption_count, stored.last_redemption_at),
+            (1, Some(application.applied_at.round_subsecs(3))),
+            "{}",
+            stored.code
+        );
+        assert!(application.applied_at >= at(1, 1, 12).naive_utc());
+    }
+    assert!(
+        redeemed
+            .iter()
+            .all(|a| a.applied_at == redeemed[0].applied_at),
+        "one creation redeems its codes at one instant"
+    );
+    let funded = promo_grants(&env, CUST_UBER_ID).await;
+    assert_eq!(funded.len(), 1, "{funded:?}");
+    assert_eq!(funded[0].amount_minor, 2_500);
+    assert_eq!(funded[0].source_id, credit_applied_id.as_uuid());
+    assert_eq!(funded[0].effective_at.date_naive(), day(1, 1));
+    assert_eq!(
+        funded[0].expires_at.map(|end| end - funded[0].effective_at),
+        Some(chrono::Duration::days(30))
+    );
+    assert_eq!(funded[0].scope.subscription_id, None);
+
+    let pending = pending_checkout()
+        .customer(CUST_SPOTIFY_ID)
+        .coupon(subscription_credit)
+        .create(env.services())
+        .await;
+    let redeemed = applied_coupons(&env, pending).await;
+    assert_eq!(rows(&redeemed), vec![on(subscription_credit)]);
+    assert!(
+        redeemed
+            .iter()
+            .all(|c| c.applied_amount.is_none() && c.applied_count.is_none()),
+        "nothing given before an invoice: {redeemed:?}"
+    );
+    let mut conn = env.conn().await;
+    env.services()
+        .complete_subscription_checkout_tx(
+            &mut conn,
+            TENANT_ID,
+            pending,
+            CUST_SPOTIFY_PAYMENT_METHOD_ID,
+            3150,
+            "EUR".to_string(),
+            Some("pct10".to_string()),
+        )
+        .await
+        .expect("the checkout");
+    drop(conn);
+    let mut expected = vec![on(subscription_credit), on(forever)];
+    expected.sort_by_key(|row| row.0.as_uuid());
+    assert_eq!(rows(&applied_coupons(&env, pending).await), expected);
+    let funded = promo_grants(&env, CUST_SPOTIFY_ID).await;
+    assert_eq!(funded.len(), 1, "{funded:?}");
+    assert_eq!(funded[0].scope.subscription_id, Some(pending));
+    assert_eq!(
+        env.store()
+            .get_coupon_by_id(TENANT_ID, forever)
+            .await
+            .expect("the coupon")
+            .redemption_count,
+        2
+    );
+    assert!(
+        applications(&env, pending)
+            .await
+            .iter()
+            .any(|a| a.coupon_id == Some(forever) && a.source == "COUPON"),
+        "the checkout's code is an application naming it"
+    );
 }

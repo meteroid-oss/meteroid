@@ -25,6 +25,14 @@ export const couponStatus = (
   return 'Active'
 }
 
+/** "Offer · Launch" for a coupon giving a catalog offer, else its discount line. */
+export const couponGivesLine = (
+  coupon: Pick<Coupon, 'discount' | 'offer' | 'recurringValue' | 'durationMonths'>
+) =>
+  !coupon.discount && coupon.offer
+    ? ['Offer', coupon.offer.name].filter(Boolean).join(' · ')
+    : couponDiscountLine(coupon)
+
 /** "50% off · for 12 months"; a credit coupon's own terms. */
 export const couponDiscountLine = (coupon: Pick<Coupon, 'discount' | 'recurringValue' | 'durationMonths'>) =>
   coupon.discount?.discountType?.case === 'credit'
@@ -49,10 +57,13 @@ export const couponWhoLine = (
 
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
 
-/** "2 plans · 1 add-on"; "All plans and add-ons" when unscoped. */
-export const couponAppliesTo = (coupon: Pick<Coupon, 'planIds' | 'addOnIds'>) => {
+/** "2 plans · 1 add-on"; "All plans and add-ons" when unscoped, "All plans" for an offer's code. */
+export const couponAppliesTo = (
+  coupon: Pick<Coupon, 'planIds' | 'addOnIds'> & Partial<Pick<Coupon, 'discount' | 'offer'>>
+) => {
   const { planIds, addOnIds } = coupon
-  if (!planIds.length && !addOnIds.length) return 'All plans and add-ons'
+  const givesOffer = !coupon.discount && !!coupon.offer
+  if (!planIds.length && !addOnIds.length) return givesOffer ? 'All plans' : 'All plans and add-ons'
   return [planIds.length && count(planIds.length, 'plan'), addOnIds.length && count(addOnIds.length, 'add-on')]
     .filter(Boolean)
     .join(' · ')

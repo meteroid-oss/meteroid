@@ -115,6 +115,8 @@ INSERT INTO quote_add_on(id,name,quote_id,add_on_id,product_id,price_id,period) 
 INSERT INTO quote_coupon(id,quote_id,coupon_id) VALUES (gen_random_uuid(),'10000000-0000-0000-0000-00000000000e','10000000-0000-0000-0000-00000000000d');
 INSERT INTO quote_adjustment(quote_id,kind,amount_subunit) VALUES ('10000000-0000-0000-0000-00000000000e','MINIMUM',1);
 INSERT INTO quote_adjustment_component(quote_id,kind,product_id) VALUES ('10000000-0000-0000-0000-00000000000e','MINIMUM','10000000-0000-0000-0000-000000000006');
+INSERT INTO trial_offer(id,tenant_id,name,free,created_at,updated_at) VALUES ('10000000-0000-0000-0000-000000000040','10000000-0000-0000-0000-000000000002','O',true,now(),now());
+INSERT INTO quote_offer(quote_id,tenant_id,offer_id,asked) VALUES ('10000000-0000-0000-0000-00000000000e','10000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000040','OFFER');
 
 -- webhooks / connectors
 INSERT INTO webhook_in_event(id,key,provider_config_id) VALUES (gen_random_uuid(),'k','10000000-0000-0000-0000-000000000012');

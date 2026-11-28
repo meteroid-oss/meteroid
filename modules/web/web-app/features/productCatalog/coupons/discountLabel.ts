@@ -35,6 +35,10 @@ export const couponDiscountLabel = (discount: CouponDiscount | undefined): strin
   }
 }
 
+/** What the code gives in a few words: its discount, or the name of the offer it gives. */
+export const couponGivesLabel = (coupon: Pick<Coupon, 'discount' | 'offer'>): string =>
+  !coupon.discount && coupon.offer?.name ? coupon.offer.name : couponDiscountLabel(coupon.discount)
+
 /**
  * How long it discounts a subscription: "Once", "Forever", "For 12 months" (the billing periods
  * starting within 12 months of the first paid period), or "First 3 invoices" for a coupon made

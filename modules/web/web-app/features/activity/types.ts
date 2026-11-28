@@ -64,6 +64,8 @@ export const KNOWN_ACTIVITY_TYPES = [
   'subscription.cancelled',
   'subscription.cancellation_undone',
   'subscription.coupon_applied',
+  'subscription.offer_applied',
+  'subscription.grant_ended',
   'subscription.plan_change_scheduled',
   'subscription.plan_change_cancelled',
   'subscription.plan_changed',

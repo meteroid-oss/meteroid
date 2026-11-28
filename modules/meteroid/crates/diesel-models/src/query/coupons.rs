@@ -4,7 +4,7 @@ use crate::extend::order::{OrderByParam, OrderDirection};
 use crate::extend::pagination::{Paginate, PaginatedVec, PaginationRequest};
 
 use crate::{DbResult, PgConn};
-use common_domain::ids::{BaseId, CouponId, PlanId, QuoteId, TenantId};
+use common_domain::ids::{BaseId, CouponId, CustomerId, PlanId, QuoteId, TenantId};
 use diesel::dsl::not;
 use diesel::{
     BoolExpressionMethods, ExpressionMethods, NullableExpressionMethods, PgSortExpressionMethods,
@@ -12,7 +12,7 @@ use diesel::{
 };
 use diesel_async::RunQueryDsl;
 use error_stack::ResultExt;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use tap::TapFallible;
 
 /// The JSON key a promotional-credit discount is stored under (`CouponDiscount::Credit`).
@@ -166,6 +166,7 @@ impl CouponRow {
         filter: CouponFilter,
         order_by: Option<&str>,
         plan_id: Option<PlanId>,
+        with_offer_coupons: bool,
     ) -> DbResult<PaginatedVec<CouponRow>> {
         use crate::schema::coupon::dsl as c_dsl;
         use crate::schema::coupon_add_on::dsl as ca_dsl;
@@ -182,6 +183,10 @@ impl CouponRow {
                 )),
             )
             .into_boxed();
+        // API v1 knows no coupon without a discount of its own.
+        if !with_offer_coupons {
+            query = query.filter(c_dsl::discount.is_not_null());
+        }
 
         // Scoped to the plan, or to nothing at all and so to every plan.
         if let Some(plan_id) = plan_id {
@@ -277,6 +282,7 @@ impl CouponRow {
         filter: Option<Vec<CouponFilter>>,
         after: Option<CouponId>,
         limit: i64,
+        with_offer_coupons: bool,
     ) -> DbResult<Vec<CouponRow>> {
         use crate::schema::coupon::dsl as c_dsl;
 
@@ -291,6 +297,9 @@ impl CouponRow {
                 )),
             )
             .into_boxed();
+        if !with_offer_coupons {
+            query = query.filter(c_dsl::discount.is_not_null());
+        }
         if let Some(after) = after {
             query = query.filter(c_dsl::id.gt(after));
         }
@@ -490,6 +499,52 @@ impl CouponRow {
             .map(|rows: Vec<(CouponId, i64)>| rows.into_iter().collect())
     }
 
+    /// Those of `coupon_ids` the customer redeemed: an applied coupon of it on any of the
+    /// customer's subscriptions, or a live application naming it (a code giving an offer).
+    pub async fn redeemed_by_customer(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        customer_id: CustomerId,
+        coupon_ids: &[CouponId],
+    ) -> DbResult<HashSet<CouponId>> {
+        use crate::schema::applied_coupon::dsl as ac_dsl;
+        use crate::schema::offer_application::dsl as oa_dsl;
+
+        if coupon_ids.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let applied = ac_dsl::applied_coupon
+            .filter(ac_dsl::customer_id.eq(customer_id))
+            .filter(ac_dsl::coupon_id.eq_any(coupon_ids))
+            .select(ac_dsl::coupon_id)
+            .distinct();
+        crate::debug_sql(&applied);
+        let mut redeemed: HashSet<CouponId> = applied
+            .load::<CouponId>(conn)
+            .await
+            .attach("Error while listing the coupons a customer redeemed")
+            .into_db_result()?
+            .into_iter()
+            .collect();
+
+        let applications = oa_dsl::offer_application
+            .filter(oa_dsl::tenant_id.eq(tenant_id))
+            .filter(oa_dsl::customer_id.eq(customer_id))
+            .filter(oa_dsl::coupon_id.eq_any(coupon_ids))
+            .filter(oa_dsl::withdrawn_at.is_null())
+            .select(oa_dsl::coupon_id.assume_not_null())
+            .distinct();
+        crate::debug_sql(&applications);
+        redeemed.extend(
+            applications
+                .load::<CouponId>(conn)
+                .await
+                .attach("Error while listing the codes a customer's applications name")
+                .into_db_result()?,
+        );
+        Ok(redeemed)
+    }
+
     /// Dates a coupon from `created_at`, for a sandbox replay creating it as of a past moment.
     pub async fn set_created_at(
         conn: &mut PgConn,
@@ -535,31 +590,6 @@ impl CouponRow {
             .map(|_| ())
             .attach("Error while updating coupon last redemption at")
             .into_db_result()
-    }
-
-    /// The live coupon each of `codes` names (see [`CodeMatch::of`]), in order and without
-    /// repeats; a code naming none, or several, names nothing here.
-    pub async fn list_by_codes(
-        conn: &mut PgConn,
-        tenant_id: TenantId,
-        codes: &[String],
-    ) -> DbResult<Vec<CouponRow>> {
-        let mut rows = Self::candidates_by_codes(conn, tenant_id, codes).await?;
-        let mut ids: Vec<CouponId> = Vec::new();
-        for code in codes {
-            if let CodeMatch::Found(row) = CodeMatch::of(code, &rows)
-                && !ids.contains(&row.id)
-            {
-                ids.push(row.id);
-            }
-        }
-        let mut ordered = Vec::with_capacity(ids.len());
-        for id in ids {
-            if let Some(index) = rows.iter().position(|row| row.id == id) {
-                ordered.push(rows.swap_remove(index));
-            }
-        }
-        Ok(ordered)
     }
 
     /// The tenant's live coupons a code among `codes` may name: equal to it, or equal ignoring

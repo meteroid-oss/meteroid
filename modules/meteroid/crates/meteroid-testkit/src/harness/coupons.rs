@@ -2,7 +2,7 @@
 
 use common_domain::ids::{CouponId, PlanId};
 use meteroid_store::domain::coupons::{
-    CouponDiscount, CouponNew, CouponPatch, CouponStatusPatch, CouponTerms,
+    CouponDiscount, CouponNew, CouponOptions, CouponPatch, CouponStatusPatch,
 };
 use meteroid_store::repositories::coupons::CouponInterface;
 use rust_decimal::Decimal;
@@ -23,10 +23,11 @@ impl TestEnv {
             code: code.to_string(),
             description: format!("Fixed {} {} discount", amount, currency),
             tenant_id: TENANT_ID,
-            discount: CouponDiscount::Fixed {
+            terms: CouponDiscount::Fixed {
                 amount: Decimal::from(amount),
                 currency: currency.to_string(),
-            },
+            }
+            .into(),
             expires_at: None,
             redemption_limit: None,
             recurring_value: None,
@@ -46,7 +47,7 @@ impl TestEnv {
             code: code.to_string(),
             description: format!("{}% discount", percentage),
             tenant_id: TENANT_ID,
-            discount: CouponDiscount::Percentage(Decimal::from(percentage)),
+            terms: CouponDiscount::Percentage(Decimal::from(percentage)).into(),
             expires_at: None,
             redemption_limit: None,
             recurring_value: None,
@@ -76,7 +77,7 @@ impl TestEnv {
                 recurring_value.map_or("unlimited".to_string(), |v| v.to_string())
             ),
             tenant_id: TENANT_ID,
-            discount: CouponDiscount::Percentage(Decimal::from(percentage)),
+            terms: CouponDiscount::Percentage(Decimal::from(percentage)).into(),
             expires_at: None,
             redemption_limit: None,
             recurring_value,
@@ -96,14 +97,14 @@ impl TestEnv {
                     code: code.to_string(),
                     description: format!("{percentage}% off for {months} months"),
                     tenant_id: TENANT_ID,
-                    discount: CouponDiscount::Percentage(Decimal::from(percentage)),
+                    terms: CouponDiscount::Percentage(Decimal::from(percentage)).into(),
                     expires_at: None,
                     redemption_limit: None,
                     recurring_value: None,
                     reusable: false,
                     plan_ids: vec![],
                 },
-                CouponTerms {
+                CouponOptions {
                     duration_months: Some(months),
                     ..Default::default()
                 },
@@ -130,6 +131,7 @@ impl TestEnv {
                     expires_at: None,
                     fixed_amounts: None,
                     duration_months: Some(months),
+                    offer_id: None,
                 },
             )
             .await
@@ -152,7 +154,7 @@ impl TestEnv {
             code: code.to_string(),
             description: format!("{}% discount (plan restricted)", percentage),
             tenant_id: TENANT_ID,
-            discount: CouponDiscount::Percentage(Decimal::from(percentage)),
+            terms: CouponDiscount::Percentage(Decimal::from(percentage)).into(),
             expires_at: None,
             redemption_limit: None,
             recurring_value: None,
@@ -168,7 +170,7 @@ impl TestEnv {
             code: code.to_string(),
             description: format!("{}% discount (reusable)", percentage),
             tenant_id: TENANT_ID,
-            discount: CouponDiscount::Percentage(Decimal::from(percentage)),
+            terms: CouponDiscount::Percentage(Decimal::from(percentage)).into(),
             expires_at: None,
             redemption_limit: None,
             recurring_value: None,
@@ -189,7 +191,7 @@ impl TestEnv {
             code: code.to_string(),
             description: format!("{}% discount (limit: {})", percentage, redemption_limit),
             tenant_id: TENANT_ID,
-            discount: CouponDiscount::Percentage(Decimal::from(percentage)),
+            terms: CouponDiscount::Percentage(Decimal::from(percentage)).into(),
             expires_at: None,
             redemption_limit: Some(redemption_limit),
             recurring_value: None,

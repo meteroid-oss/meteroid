@@ -667,6 +667,37 @@ const CHECKS: &[(&str, &str)] = &[
                 )",
     ),
     (
+        "I39 no applied coupon names a coupon without a discount: a code giving an offer is redeemed through its offer's grants",
+        "SELECT format('applied coupon %s of subscription %s names coupon %s, which gives an offer',
+                       ac.id, ac.subscription_id, c.id) AS message
+         FROM applied_coupon ac
+         JOIN coupon c ON c.id = ac.coupon_id
+         WHERE c.tenant_id = $1 AND c.discount IS NULL",
+    ),
+    (
+        "I40 an application naming a coupon applies that coupon's offer, or the offer its signed quote froze, and a live started one has an item per discount or credit grant",
+        "SELECT format('application %s of subscription %s names coupon %s but applies offer %s, not %s',
+                       a.id, a.subscription_id, c.id, a.offer_id, coalesce(c.offer_id::text, 'none'))
+                       AS message
+         FROM offer_application a
+         JOIN coupon c ON c.id = a.coupon_id
+         WHERE a.tenant_id = $1
+           AND a.offer_id IS DISTINCT FROM c.offer_id
+           -- A code giving an offer may give another since: its past ones named a catalog offer.
+           AND NOT (c.discount IS NULL AND EXISTS (SELECT 1 FROM trial_offer o
+                                                   WHERE o.id = a.offer_id AND o.standalone))
+         UNION ALL
+         SELECT format('application %s of subscription %s: its %s grant %s wrote no item',
+                       a.id, a.subscription_id, g.kind, g.id)
+         FROM offer_application a
+         JOIN offer_grant g ON g.id = ANY (a.grant_ids)
+         WHERE a.tenant_id = $1 AND a.coupon_id IS NOT NULL
+           AND a.withdrawn_at IS NULL AND a.started_at IS NOT NULL
+           AND g.kind IN ('DISCOUNT', 'CREDIT')
+           AND NOT EXISTS (SELECT 1 FROM offer_application_item i
+                           WHERE i.application_id = a.id AND i.grant_id = g.id)",
+    ),
+    (
         "I32 a seat transaction counts the managed quantity of its unit, in its tenant",
         "SELECT format('slot transaction %s: unit %s, quantity %s of tenant %s',
                        st.id, st.unit, q.code, q.tenant_id) AS message

@@ -1,31 +1,43 @@
-//! Trial offers: a catalog trial redeemed at creation sets the subscription's trial and writes
-//! its end (R-153). Starter is 29.00 + Seats 10.00 a month in advance.
+//! Trial offers: a catalog offer's trial named at creation sets the subscription's trial and
+//! writes its end (R-153). Starter is 29.00 + Seats 10.00 a month in advance.
 
 use common_domain::actor::Actor;
-use meteroid_store::domain::trials::{TrialEligibility, TrialEndAction, TrialOfferNew};
+use common_domain::ids::OfferId;
+use meteroid_store::domain::offers::{OfferNew, OfferPatch, OfferTrial, StartOfferChange};
+use meteroid_store::domain::trials::{TrialEligibility, TrialEndAction, TrialWithoutCard};
 use rstest::rstest;
 
 use super::phases::{at, day, documents, seed_annual_platform};
 use crate::data::ids::*;
 use crate::harness::{TestEnv, subscription, test_env};
 
-async fn offer(
+/// Two weeks free, a card asked, without one awaiting payment.
+fn two_weeks(end_action: TrialEndAction) -> OfferTrial {
+    OfferTrial {
+        days: 14,
+        free: true,
+        trial_plan_id: None,
+        card_required: true,
+        end_action,
+        without_card: TrialWithoutCard::AwaitPayment,
+    }
+}
+
+/// A catalog offer giving `trial` only.
+async fn trial_offer(
     env: &TestEnv,
-    end_action: TrialEndAction,
+    name: &str,
+    trial: OfferTrial,
     eligibility: TrialEligibility,
-) -> common_domain::ids::TrialOfferId {
+) -> OfferId {
     env.services()
-        .create_trial_offer(
+        .create_offer(
             TENANT_ID,
-            TrialOfferNew {
-                name: "Two weeks free".to_string(),
-                code: None,
-                duration_days: 14,
-                free: true,
-                trial_plan_id: None,
-                card_required: true,
-                end_action,
-                without_card: meteroid_store::domain::trials::TrialWithoutCard::AwaitPayment,
+            OfferNew {
+                name: name.to_string(),
+                description: None,
+                trial: Some(trial),
+                grants: vec![],
                 eligibility,
             },
         )
@@ -34,9 +46,44 @@ async fn offer(
         .id
 }
 
+async fn offer(
+    env: &TestEnv,
+    end_action: TrialEndAction,
+    eligibility: TrialEligibility,
+) -> OfferId {
+    trial_offer(env, "Two weeks free", two_weeks(end_action), eligibility).await
+}
+
+/// The offer's trial edited, for subscriptions to come.
+async fn edit_trial(env: &TestEnv, id: OfferId, trial: OfferTrial) {
+    env.services()
+        .update_offer(
+            TENANT_ID,
+            id,
+            OfferPatch {
+                trial: Some(Some(trial)),
+                ..OfferPatch::default()
+            },
+        )
+        .await
+        .expect("the offer edited");
+}
+
+async fn starter_start_offer(env: &TestEnv, offer: OfferId) {
+    env.services()
+        .set_plan_start_offer(
+            Actor::System,
+            TENANT_ID,
+            PLAN_STARTER_ID,
+            StartOfferChange::Catalog(offer),
+        )
+        .await
+        .expect("Starter's trial");
+}
+
 async fn redeem(
     env: &TestEnv,
-    offer: common_domain::ids::TrialOfferId,
+    offer: common_domain::ids::OfferId,
 ) -> meteroid_store::StoreResult<meteroid_store::domain::CreatedSubscription> {
     env.services()
         .insert_subscription(
@@ -369,6 +416,7 @@ pub(super) async fn draft_quote(
                 allow_change_requests: true,
                 allow_decline: true,
                 plan_option: None,
+                offer: None,
             },
             vec![QuotePriceComponentNew {
                 name: "Platform Fee".to_string(),
@@ -540,10 +588,7 @@ async fn a_plans_trial_offer_gives_every_subscription_its_trial(#[future] test_e
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
     let plan_trial = offer(&env, TrialEndAction::Convert, TrialEligibility::None).await;
-    env.services()
-        .set_plan_trial_offer(Actor::System, TENANT_ID, PLAN_STARTER_ID, Some(plan_trial))
-        .await
-        .expect("Starter's trial");
+    starter_start_offer(&env, plan_trial).await;
     let starter = || {
         subscription()
             .plan_version(PLAN_VERSION_STARTER_ID)
@@ -619,25 +664,16 @@ async fn a_reverse_trial_gives_the_offers_plan_and_only_it(#[future] test_env: T
         )
         .await
         .expect("Pro turns it on");
-    let reverse = env
-        .services()
-        .create_trial_offer(
-            TENANT_ID,
-            TrialOfferNew {
-                name: "Two weeks of Pro".to_string(),
-                code: None,
-                duration_days: 14,
-                free: true,
-                trial_plan_id: Some(PLAN_PRO_ID),
-                card_required: true,
-                end_action: TrialEndAction::Convert,
-                without_card: meteroid_store::domain::trials::TrialWithoutCard::AwaitPayment,
-                eligibility: TrialEligibility::None,
-            },
-        )
-        .await
-        .expect("a reverse trial")
-        .id;
+    let reverse = trial_offer(
+        &env,
+        "Two weeks of Pro",
+        OfferTrial {
+            trial_plan_id: Some(PLAN_PRO_ID),
+            ..two_weeks(TrialEndAction::Convert)
+        },
+        TrialEligibility::None,
+    )
+    .await;
     let reversed = subscription()
         .customer(CUST_UBER_ID)
         .plan_version(PLAN_VERSION_STARTER_ID)
@@ -681,17 +717,7 @@ async fn a_reverse_trial_gives_the_offers_plan_and_only_it(#[future] test_env: T
         enabled(CUST_UBER_ID).await,
         "Pro's feature during the trial"
     );
-    env.services()
-        .update_trial_offer(
-            TENANT_ID,
-            reverse,
-            meteroid_store::domain::trials::TrialOfferPatch {
-                trial_plan_id: Some(None),
-                ..Default::default()
-            },
-        )
-        .await
-        .expect("the offer gives no plan from now on");
+    edit_trial(&env, reverse, two_weeks(TrialEndAction::Convert)).await;
     assert_eq!(
         effective(reversed).await.plan_id,
         PLAN_PRO_ID,
@@ -712,13 +738,10 @@ async fn an_archived_offer_leaves_its_plans_without_a_trial(#[future] test_env: 
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
     let plan_trial = offer(&env, TrialEndAction::Convert, TrialEligibility::None).await;
-    env.services()
-        .set_plan_trial_offer(Actor::System, TENANT_ID, PLAN_STARTER_ID, Some(plan_trial))
-        .await
-        .expect("Starter's trial");
+    starter_start_offer(&env, plan_trial).await;
     let plans = env
         .services()
-        .archive_trial_offer(TENANT_ID, plan_trial)
+        .archive_offer(TENANT_ID, plan_trial)
         .await
         .expect("archived");
     assert_eq!(plans, vec![PLAN_STARTER_ID]);
@@ -786,10 +809,7 @@ async fn a_plans_trial_is_the_trial_its_screens_show(#[future] test_env: TestEnv
     assert_eq!(shown_trial(&env).await, (None, None), "no trial yet");
 
     let plan_trial = offer(&env, TrialEndAction::Convert, TrialEligibility::None).await;
-    env.services()
-        .set_plan_trial_offer(Actor::System, TENANT_ID, PLAN_STARTER_ID, Some(plan_trial))
-        .await
-        .expect("Starter's trial");
+    starter_start_offer(&env, plan_trial).await;
     assert_eq!(shown_trial(&env).await, (Some((14, true)), Some(14)));
     assert_eq!(
         env.store()
@@ -801,7 +821,7 @@ async fn a_plans_trial_is_the_trial_its_screens_show(#[future] test_env: TestEnv
     );
 
     env.services()
-        .archive_trial_offer(TENANT_ID, plan_trial)
+        .archive_offer(TENANT_ID, plan_trial)
         .await
         .expect("archived");
     assert_eq!(shown_trial(&env).await, (None, None), "none again");
@@ -816,7 +836,7 @@ async fn a_plans_trial_is_the_trial_its_screens_show(#[future] test_env: TestEnv
 async fn a_trial_is_extended_or_ended_and_an_edited_offer_holds_for_what_comes(
     #[future] test_env: TestEnv,
 ) {
-    use meteroid_store::domain::trials::{SubscriptionTrial, TrialEnd, TrialMove, TrialOfferPatch};
+    use meteroid_store::domain::trials::{SubscriptionTrial, TrialEnd, TrialMove};
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
     let trial = offer(&env, TrialEndAction::Convert, TrialEligibility::None).await;
@@ -830,17 +850,15 @@ async fn a_trial_is_extended_or_ended_and_an_edited_offer_holds_for_what_comes(
     let extended = starter().create(env.services()).await;
     let ended = starter().create(env.services()).await;
     let kept = starter().create(env.services()).await;
-    env.services()
-        .update_trial_offer(
-            TENANT_ID,
-            trial,
-            TrialOfferPatch {
-                duration_days: Some(21),
-                ..TrialOfferPatch::default()
-            },
-        )
-        .await
-        .expect("three weeks from now on");
+    edit_trial(
+        &env,
+        trial,
+        OfferTrial {
+            days: 21,
+            ..two_weeks(TrialEndAction::Convert)
+        },
+    )
+    .await;
     let longer = starter().create(env.services()).await;
 
     env.set_now(at(1, 5, 12));
@@ -1016,32 +1034,25 @@ async fn without_card_offer(
     env: &TestEnv,
     end_action: TrialEndAction,
     without_card: meteroid_store::domain::trials::TrialWithoutCard,
-) -> common_domain::ids::TrialOfferId {
-    env.services()
-        .create_trial_offer(
-            TENANT_ID,
-            TrialOfferNew {
-                name: "Two weeks, no card".to_string(),
-                code: None,
-                duration_days: 14,
-                free: true,
-                trial_plan_id: None,
-                card_required: false,
-                end_action,
-                without_card,
-                eligibility: TrialEligibility::None,
-            },
-        )
-        .await
-        .expect("an offer")
-        .id
+) -> common_domain::ids::OfferId {
+    trial_offer(
+        env,
+        "Two weeks, no card",
+        OfferTrial {
+            card_required: false,
+            without_card,
+            ..two_weeks(end_action)
+        },
+        TrialEligibility::None,
+    )
+    .await
 }
 
 /// Starter from January 1 on `offer`, charged automatically through the mock card provider, the
 /// customer holding no payment method.
 async fn without_a_card(
     env: &TestEnv,
-    offer: common_domain::ids::TrialOfferId,
+    offer: common_domain::ids::OfferId,
 ) -> common_domain::ids::SubscriptionId {
     subscription()
         .plan_version(PLAN_VERSION_STARTER_ID)

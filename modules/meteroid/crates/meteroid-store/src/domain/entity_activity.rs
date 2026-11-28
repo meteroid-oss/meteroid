@@ -365,6 +365,12 @@ pub enum ActivityType {
     #[strum(serialize = "subscription.coupon_applied")]
     #[serde(rename = "subscription.coupon_applied")]
     SubscriptionCouponApplied,
+    #[strum(serialize = "subscription.offer_applied")]
+    #[serde(rename = "subscription.offer_applied")]
+    SubscriptionOfferApplied,
+    #[strum(serialize = "subscription.grant_ended")]
+    #[serde(rename = "subscription.grant_ended")]
+    SubscriptionGrantEnded,
     #[strum(serialize = "subscription.plan_change_scheduled")]
     #[serde(rename = "subscription.plan_change_scheduled")]
     SubscriptionPlanChangeScheduled,
@@ -860,7 +866,7 @@ impl From<&OutboxEvent> for Option<Activity> {
             | OutboxEvent::SubscriptionTrialEndingSoon(_)
             | OutboxEvent::SubscriptionTrialEnded(_)
             | OutboxEvent::OfferApplied(_)
-            | OutboxEvent::GrantEnded(_)
+            | OutboxEvent::OfferGrantEnded(_)
             | OutboxEvent::RetentionSessionCompleted(_)
             | OutboxEvent::SqlScheduledRunCompleted(_)
             | OutboxEvent::WorkflowRunStarted(_)

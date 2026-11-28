@@ -1,32 +1,45 @@
-//! `/api/v2/coupons`: discounts and promotional credit redeemed by code. A coupon is addressed by
-//! its id or its code: the live coupon of that code, else the newest archived one (a code is free
-//! again once its coupon is archived).
+//! `/api/v2/coupons`: codes customers redeem, each giving its own discount or promotional credit,
+//! or a catalog offer (Enterprise). A coupon is addressed by its id or its code: the live coupon
+//! of that code, else the newest archived one (a code is free again once its coupon is archived).
 use crate::AppState;
 use crate::v2::Reader;
 use crate::v2::extract::{Body, Path, Query};
 use crate::v2::idempotency::committed_write;
 use crate::v2::ids;
+use crate::v2::offers::{
+    OFFER_COUPONS_NOT_IN_PLAN, OfferRef, RUNNING_OFFERS_NOT_IN_PLAN, discount_value_in,
+    discount_value_out, offer_ref, offer_refs, offers_included,
+};
 use crate::v2::pagination::{PageQuery, keyset};
 use crate::v2::problem::{Problem, ProblemCode};
+use crate::v2::refs::CouponRef;
+use crate::v2::subscriptions::resolve::{not_found_at, option_named, published_version, sale};
+use crate::v2::vocab::{
+    CreditScope, DiscountValue, FixedDiscount, ForeverDuration, InvoicesDuration, MonthsDuration,
+    PercentageDiscount, TermDuration, TermDurationInput,
+};
 use axum::Extension;
 use axum::Json;
 use axum::extract::State;
 use axum::response::Response;
-use common_domain::ids::{AddOnId, BaseId, CouponId, PlanId, TenantId};
+use common_domain::ids::{AddOnId, BaseId, CouponId, OfferId, PlanId, SubscriptionId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
+use error_stack::Report;
 use http::StatusCode;
 use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::domain::coupons::{
-    Coupon as DomainCoupon, CouponCreditScope, CouponDiscount, CouponDuration, CouponFilter,
-    CouponNew, CouponPatch, CouponStatusPatch, CouponTerms, MAX_COUPON_DURATION_MONTHS,
+    Coupon as DomainCoupon, CouponDiscount, CouponDuration, CouponFilter, CouponNew, CouponOptions,
+    CouponPatch, CouponShape, CouponStatusPatch, CouponTerms, MAX_COUPON_DURATION_MONTHS,
 };
 use meteroid_store::domain::eligibility::{
     Eligibility as DomainEligibility, PropertyMatch as DomainPropertyMatch,
 };
-use meteroid_store::errors::StoreError;
+use meteroid_store::domain::offers::GrantDefinition;
+use meteroid_store::errors::{NotApplicable, NotRedeemable, OfferRefusal, StoreError};
 use meteroid_store::repositories::CatalogCodesInterface;
 use meteroid_store::repositories::add_ons::AddOnInterfaceAuto;
 use meteroid_store::repositories::coupons::CouponInterface;
+use meteroid_store::services::{CodeAsk, CodeContext, CodeRefusal, CodeUse};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -35,50 +48,6 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 // ── Model ───────────────────────────────────────────────────────────
-
-/// Which subscriptions a promotional credit pays.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[serde(rename_all = "snake_case")]
-#[schema(as = CouponCreditScope)]
-pub enum CreditScope {
-    /// Any of the customer's.
-    #[default]
-    Customer,
-    /// Only the subscription it is redeemed on, ending with it.
-    Subscription,
-}
-
-/// A percentage off each invoice it discounts.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct PercentageDiscount {
-    /// Above 0, at most 100.
-    #[schema(value_type = String, format = "decimal", example = "20")]
-    pub percentage: Decimal,
-}
-
-/// An amount off each invoice it discounts, in the subscription's currency.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct FixedDiscount {
-    pub currency: String,
-    /// In the major unit of `currency`.
-    #[schema(value_type = String, format = "decimal", example = "10")]
-    pub amount: Decimal,
-    /// The amount in other currencies, by ISO 4217 code: a subscription in a currency with no
-    /// amount cannot redeem it.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    #[schema(schema_with = other_amounts)]
-    pub amounts: BTreeMap<String, Decimal>,
-}
-
-fn other_amounts() -> utoipa::openapi::RefOr<utoipa::openapi::Schema> {
-    crate::v2::charges::decimal_map(
-        "The amount in other currencies, by ISO 4217 code: a subscription in a currency with no \
-         amount cannot redeem it.",
-        false,
-    )
-}
 
 /// Credit added to the customer's balance when the subscription it is redeemed on starts; never
 /// an invoice discount. Redeemed once per customer, its code matched whatever the case.
@@ -91,7 +60,9 @@ pub struct CreditDiscount {
     pub amount: Decimal,
     /// Days the credit stays spendable, 1 to 3660; none: it never expires.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(minimum = 1, maximum = 3660)]
     pub expires_in_days: Option<u32>,
+    /// `customer` when left out.
     #[serde(default)]
     pub scope: CreditScope,
 }
@@ -107,41 +78,8 @@ pub enum Discount {
     Credit(CreditDiscount),
 }
 
-/// Every billing period of the subscription.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct ForeverDuration {}
-
-/// The billing periods starting within this many months of the first paid period.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct MonthsDuration {
-    /// 1 to 120.
-    pub months: i32,
-}
-
-/// The first invoices of a subscription: how coupons made before durations in months last.
-/// Read only.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct InvoicesDuration {
-    /// How many invoices it discounts.
-    pub invoices: i32,
-}
-
-/// How long a coupon discounts a subscription it is redeemed on; a redemption keeps the
-/// duration it was made with.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
-#[serde(tag = "type", rename_all = "snake_case")]
-#[schema(as = CouponDuration)]
-pub enum DiscountDuration {
-    Forever(ForeverDuration),
-    Months(MonthsDuration),
-    Invoices(InvoicesDuration),
-}
-
 /// What a coupon may be redeemed with. Neither plans nor add-ons: anything. Scoped to add-ons
-/// only, it discounts their lines alone.
+/// only, it discounts their lines alone. A coupon giving an offer is scoped to plans only.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Default)]
 #[schema(as = CouponAppliesTo)]
 #[serde(deny_unknown_fields)]
@@ -191,7 +129,8 @@ pub struct Eligibility {
     pub properties: Vec<PropertyMatch>,
 }
 
-/// A discount or promotional credit redeemed by code on a subscription.
+/// A code customers redeem: it gives its own discount or promotional credit, or a catalog offer
+/// (Enterprise), fixed when it is created.
 #[derive(Serialize, ToSchema, Debug, Clone)]
 pub struct Coupon {
     #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
@@ -201,10 +140,13 @@ pub struct Coupon {
     pub code: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// What it takes off.
-    pub discount: Discount,
-    /// How long it discounts a subscription it is redeemed on.
-    pub duration: DiscountDuration,
+    /// What it takes off; null for a coupon giving an offer.
+    pub discount: Option<Discount>,
+    /// How long it discounts a subscription it is redeemed on; null for promotional credit and a
+    /// coupon giving an offer (its grants have their windows).
+    pub duration: Option<TermDuration>,
+    /// The catalog offer it gives; null for a coupon with a discount of its own.
+    pub offer: Option<OfferRef>,
     /// The plans and add-ons it may be redeemed with.
     pub applies_to: AppliesTo,
     /// None: anyone with the code.
@@ -213,7 +155,8 @@ pub struct Coupon {
     /// Not redeemable before; none: from its creation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub valid_from: Option<ApiDateTime>,
-    /// Not redeemable from then on; its redemptions keep discounting. None: it never expires.
+    /// Not redeemable from then on; its redemptions keep what they were given. None: it never
+    /// expires.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<ApiDateTime>,
     /// How many subscriptions may redeem it; none: no limit.
@@ -226,7 +169,7 @@ pub struct Coupon {
     /// None: never redeemed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_redemption_at: Option<ApiDateTime>,
-    /// Not redeemable until enabled again; its redemptions keep discounting.
+    /// Not redeemable until enabled again; its redemptions keep what they were given.
     pub disabled: bool,
     /// Archived: no longer redeemable, its code free for a new coupon.
     pub archived: bool,
@@ -259,7 +202,8 @@ pub struct CouponListQuery {
     pub after: Option<String>,
 }
 
-/// A coupon to create. Its code, redemption limit and `reusable` never change after.
+/// A coupon to create: exactly one of `discount` and `offer`. Its code, what it gives, its
+/// redemption limit and `reusable` never change after, but the offer a coupon gives.
 #[derive(Deserialize, ToSchema, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct CreateCoupon {
@@ -267,11 +211,18 @@ pub struct CreateCoupon {
     pub code: String,
     #[serde(default)]
     pub description: Option<String>,
-    pub discount: Discount,
-    /// Forever when left out; `months` otherwise (`invoices` is refused).
+    /// Its own discount or promotional credit.
     #[serde(default)]
-    pub duration: Option<DiscountDuration>,
-    /// The plans and add-ons it may be redeemed with; anything when left out.
+    pub discount: Option<Discount>,
+    /// With a discount: `forever` when left out, else `months`. Promotional credit and a coupon
+    /// giving an offer take none.
+    #[serde(default)]
+    pub duration: Option<TermDurationInput>,
+    /// The catalog offer it gives, `ofr_…` (Enterprise): live, not archived.
+    #[serde(default)]
+    pub offer: Option<String>,
+    /// The plans and add-ons it may be redeemed with; anything when left out. A coupon giving
+    /// an offer is scoped to plans only.
     #[serde(default)]
     pub applies_to: AppliesTo,
     /// Who may redeem it; anyone with the code when left out.
@@ -285,15 +236,17 @@ pub struct CreateCoupon {
     pub expires_at: Option<ApiDateTime>,
     /// How many subscriptions may redeem it, 1 at least; no limit when left out.
     #[serde(default)]
+    #[schema(minimum = 1)]
     pub redemption_limit: Option<i32>,
-    /// Never on promotional credit.
+    /// Never on promotional credit, nor on a coupon giving an offer that gives credit.
     #[serde(default)]
     pub reusable: bool,
 }
 
 /// A merge patch: a field left out is unchanged, `null` clears it. The code, the redemption
-/// limit and `reusable` never change; `discount` replaces the discount whole (it cannot switch
-/// between promotional credit and an invoice discount).
+/// limit and `reusable` never change. A coupon with a discount takes `discount` (replaced whole,
+/// never switching between promotional credit and an invoice discount) and `duration`; a coupon
+/// giving an offer takes `offer`.
 #[derive(Deserialize, ToSchema, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateCoupon {
@@ -304,7 +257,11 @@ pub struct UpdateCoupon {
     pub discount: Option<Discount>,
     /// `forever` or `months`; past redemptions keep theirs.
     #[serde(default)]
-    pub duration: Option<DiscountDuration>,
+    pub duration: Option<TermDurationInput>,
+    /// The catalog offer it gives from its next redemption, `ofr_…` (Enterprise); past
+    /// redemptions keep what they were given.
+    #[serde(default)]
+    pub offer: Option<String>,
     #[serde(default)]
     pub applies_to: Option<AppliesToPatch>,
     #[serde(default, with = "::serde_with::rust::double_option")]
@@ -318,22 +275,100 @@ pub struct UpdateCoupon {
     pub expires_at: Option<Option<ApiDateTime>>,
 }
 
+/// What a code is checked for. With `subscription`, its redemption on that running subscription
+/// (Enterprise); else with `plan`, a new subscription's; else the code alone, and the customer's
+/// when named.
+#[derive(Deserialize, ToSchema, Debug, Clone, Default)]
+#[serde(deny_unknown_fields)]
+pub struct CheckCoupon {
+    /// The customer redeeming it, by id or `ext:<alias>`: its eligibility and its past
+    /// redemptions are checked.
+    #[serde(default)]
+    pub customer: Option<String>,
+    /// A running subscription it would be redeemed on, by id or external id; its customer,
+    /// plan, currency and add-ons are the subscription's.
+    #[serde(default)]
+    pub subscription: Option<String>,
+    /// The plan of a new subscription, by code or id.
+    #[serde(default)]
+    pub plan: Option<String>,
+    /// With `plan`: a published version's number; the active one when left out.
+    #[serde(default)]
+    pub version: Option<i32>,
+    /// With `plan`: the option sold, by alias.
+    #[serde(default)]
+    pub option: Option<String>,
+    /// ISO 4217; with `plan`, the currency the subscription would be sold in when left out.
+    #[serde(default)]
+    pub currency: Option<String>,
+    /// The add-ons bought with it, by code or id.
+    #[serde(default)]
+    pub add_ons: Vec<String>,
+}
+
+/// Why a code is refused: `not_found` no live coupon has it; `ambiguous` several match it, none
+/// exactly; `not_redeemable` not now (see `reason`); `already_redeemed` the customer already
+/// redeemed it, or had its offer; `already_applied` its offer is already the subscription's;
+/// `not_eligible` the customer is outside its eligibility; `not_applicable` not for this
+/// purchase (see `reason`).
+#[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CouponRefusalCode {
+    NotFound,
+    Ambiguous,
+    NotRedeemable,
+    AlreadyRedeemed,
+    AlreadyApplied,
+    NotEligible,
+    NotApplicable,
+}
+
+/// What a `not_redeemable` or `not_applicable` refusal is about: `not_yet_valid`, `expired`,
+/// `archived` (the coupon or its offer), `disabled`, `limit_reached`; `plan`, `add_ons`,
+/// `currency` (credit in another), `no_amount_in` (a fixed amount missing in the currency),
+/// `trial` (an offer with a trial on a running subscription), `ends_before` (the subscription
+/// ends before its discounts would start).
+#[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CouponRefusalReason {
+    NotYetValid,
+    Expired,
+    Archived,
+    Disabled,
+    LimitReached,
+    Plan,
+    AddOns,
+    Currency,
+    NoAmountIn,
+    Trial,
+    EndsBefore,
+}
+
+/// A code's refusal, as its redemption would answer it.
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq, Eq)]
+pub struct CouponRefusal {
+    pub code: CouponRefusalCode,
+    pub reason: Option<CouponRefusalReason>,
+    /// What is wrong, in English, for a person to read; it may change at any time.
+    pub message: String,
+}
+
+/// Whether a code would be redeemed, what it names and gives, or why it is refused.
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq, Eq)]
+pub struct CouponCheck {
+    pub valid: bool,
+    /// The coupon the code names; null when it names none.
+    pub coupon: Option<CouponRef>,
+    /// The catalog offer the coupon gives; null for a coupon with a discount of its own.
+    pub offer: Option<OfferRef>,
+    /// Null when `valid`.
+    pub refusal: Option<CouponRefusal>,
+}
+
 // ── Reading ─────────────────────────────────────────────────────────
 
-fn discount_to_api(coupon: &DomainCoupon) -> Discount {
-    match &coupon.discount {
-        CouponDiscount::Percentage(percentage) => Discount::Percentage(PercentageDiscount {
-            percentage: percentage.normalize(),
-        }),
-        CouponDiscount::Fixed { currency, amount } => Discount::Fixed(FixedDiscount {
-            currency: currency.clone(),
-            amount: amount.normalize(),
-            amounts: coupon
-                .fixed_amounts
-                .iter()
-                .map(|(currency, amount)| (currency.clone(), amount.normalize()))
-                .collect(),
-        }),
+fn discount_to_api(coupon: &DomainCoupon) -> Option<Discount> {
+    Some(match coupon.discount.as_ref()? {
         CouponDiscount::Credit {
             currency,
             amount,
@@ -343,33 +378,54 @@ fn discount_to_api(coupon: &DomainCoupon) -> Discount {
             currency: currency.clone(),
             amount: amount.normalize(),
             expires_in_days: *expires_in_days,
-            scope: match scope {
-                CouponCreditScope::Customer => CreditScope::Customer,
-                CouponCreditScope::Subscription => CreditScope::Subscription,
-            },
+            scope: (*scope).into(),
         }),
-    }
+        discount => match discount_value_out(discount, &coupon.fixed_amounts) {
+            DiscountValue::Percentage(percentage) => Discount::Percentage(percentage),
+            DiscountValue::Fixed(fixed) => Discount::Fixed(fixed),
+        },
+    })
 }
 
-fn duration_to_api(coupon: &DomainCoupon) -> DiscountDuration {
-    let count = |n: u32| i32::try_from(n).unwrap_or(i32::MAX);
-    match coupon.duration() {
-        CouponDuration::Forever => DiscountDuration::Forever(ForeverDuration {}),
-        CouponDuration::Months(months) => DiscountDuration::Months(MonthsDuration {
-            months: count(months),
-        }),
-        CouponDuration::Invoices(invoices) => DiscountDuration::Invoices(InvoicesDuration {
-            invoices: count(invoices),
-        }),
+/// How long a coupon with an invoice discount discounts; none for credit and a coupon giving an
+/// offer.
+pub fn duration_out(coupon: &DomainCoupon) -> Option<TermDuration> {
+    if coupon.is_credit() || coupon.shape() == CouponShape::Offer {
+        return None;
     }
+    Some(match coupon.duration() {
+        CouponDuration::Forever => TermDuration::Forever(ForeverDuration {}),
+        CouponDuration::Months(months) => TermDuration::Months(MonthsDuration { months }),
+        CouponDuration::Invoices(invoices) => TermDuration::Invoices(InvoicesDuration { invoices }),
+    })
 }
 
-/// The codes of the plans and add-ons `coupons` are scoped to.
-async fn scope_codes(
+/// The catalog offer a coupon gives, its id when not read; none for a coupon with a discount.
+fn offer_of(coupon: &DomainCoupon, offers: &HashMap<OfferId, OfferRef>) -> Option<OfferRef> {
+    if coupon.shape() != CouponShape::Offer {
+        return None;
+    }
+    coupon.offer_id.map(|id| {
+        offers
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| offer_ref(id, id.to_string()))
+    })
+}
+
+/// The codes of the plans and add-ons `coupons` are scoped to, and the offers they give.
+#[derive(Default)]
+struct CouponNames {
+    plans: HashMap<PlanId, String>,
+    add_ons: HashMap<AddOnId, String>,
+    offers: HashMap<OfferId, OfferRef>,
+}
+
+async fn names(
     state: &impl Reader,
     tenant_id: TenantId,
     coupons: &[DomainCoupon],
-) -> Result<(HashMap<PlanId, String>, HashMap<AddOnId, String>), Problem> {
+) -> Result<CouponNames, Problem> {
     let mut plan_ids: Vec<PlanId> = coupons.iter().flat_map(|c| c.plan_ids.clone()).collect();
     plan_ids.sort_by_key(|id| id.as_uuid());
     plan_ids.dedup();
@@ -392,28 +448,47 @@ async fn scope_codes(
             .map(|add_on| (add_on.id, add_on.code))
             .collect()
     };
-    Ok((plans, add_ons))
+    let offer_ids: Vec<OfferId> = coupons
+        .iter()
+        .filter(|coupon| coupon.shape() == CouponShape::Offer)
+        .filter_map(|coupon| coupon.offer_id)
+        .collect();
+    let offers = offer_refs(state, tenant_id, &offer_ids).await?;
+    Ok(CouponNames {
+        plans,
+        add_ons,
+        offers,
+    })
 }
 
-fn to_api(
-    coupon: DomainCoupon,
-    plans: &HashMap<PlanId, String>,
-    add_ons: &HashMap<AddOnId, String>,
-) -> Coupon {
+fn to_api(coupon: DomainCoupon, names: &CouponNames) -> Coupon {
     let discount = discount_to_api(&coupon);
-    let duration = duration_to_api(&coupon);
+    let duration = duration_out(&coupon);
+    let offer = offer_of(&coupon, &names.offers);
     Coupon {
         id: coupon.id,
         applies_to: AppliesTo {
             plans: coupon
                 .plan_ids
                 .iter()
-                .map(|id| plans.get(id).cloned().unwrap_or_else(|| id.to_string()))
+                .map(|id| {
+                    names
+                        .plans
+                        .get(id)
+                        .cloned()
+                        .unwrap_or_else(|| id.to_string())
+                })
                 .collect(),
             add_ons: coupon
                 .add_on_ids
                 .iter()
-                .map(|id| add_ons.get(id).cloned().unwrap_or_else(|| id.to_string()))
+                .map(|id| {
+                    names
+                        .add_ons
+                        .get(id)
+                        .cloned()
+                        .unwrap_or_else(|| id.to_string())
+                })
                 .collect(),
         },
         eligibility: coupon.eligibility.map(|rule| Eligibility {
@@ -431,6 +506,7 @@ fn to_api(
         description: Some(coupon.description).filter(|d| !d.is_empty()),
         discount,
         duration,
+        offer,
         valid_from: coupon.valid_from.map(Into::into),
         expires_at: coupon.expires_at.map(Into::into),
         redemption_limit: coupon.redemption_limit,
@@ -449,12 +525,12 @@ pub(crate) async fn one(
     tenant_id: TenantId,
     coupon: DomainCoupon,
 ) -> Result<Coupon, Problem> {
-    let (plans, add_ons) = scope_codes(state, tenant_id, std::slice::from_ref(&coupon)).await?;
-    Ok(to_api(coupon, &plans, &add_ons))
+    let names = names(state, tenant_id, std::slice::from_ref(&coupon)).await?;
+    Ok(to_api(coupon, &names))
 }
 
-/// A coupon written, as it reads; its scope by id when the codes are not read back (the write is
-/// made all the same: a write committed never answers an error).
+/// A coupon written, as it reads; its scope and offer by id when their keys are not read back
+/// (the write is made all the same: a write committed never answers an error).
 async fn written(
     state: &AppState,
     tenant_id: TenantId,
@@ -463,7 +539,7 @@ async fn written(
 ) -> Response {
     let known = coupon.clone();
     committed_write(status, one(state, tenant_id, coupon).await, || {
-        to_api(known, &HashMap::new(), &HashMap::new())
+        to_api(known, &CouponNames::default())
     })
 }
 
@@ -527,10 +603,14 @@ fn check_code(code: &str) -> Result<(), Problem> {
 
 fn currency(raw: &str, path: &str) -> Result<String, Problem> {
     let code = raw.trim().to_ascii_uppercase();
-    if code.len() == 3 && code.chars().all(|c| c.is_ascii_uppercase()) {
+    if meteroid_store::constants::Currencies::resolve_currency(&code).is_some() {
         Ok(code)
     } else {
-        Err(Problem::field(path, "invalid", "An ISO 4217 currency code"))
+        Err(Problem::field(
+            path,
+            "invalid",
+            format!("`{}` is not an ISO 4217 currency", raw.trim()),
+        ))
     }
 }
 
@@ -540,58 +620,14 @@ fn discount_to_domain(
     path: &str,
 ) -> Result<(CouponDiscount, BTreeMap<String, Decimal>), Problem> {
     match discount {
-        Discount::Percentage(p) => {
-            if p.percentage <= Decimal::ZERO || p.percentage > Decimal::ONE_HUNDRED {
-                return Err(Problem::field(
-                    format!("{path}/percentage"),
-                    "invalid",
-                    "A percentage is above 0 and at most 100",
-                ));
-            }
-            Ok((CouponDiscount::Percentage(p.percentage), BTreeMap::new()))
-        }
-        Discount::Fixed(f) => {
-            let own = currency(&f.currency, &format!("{path}/currency"))?;
-            if f.amount <= Decimal::ZERO {
-                return Err(Problem::field(
-                    format!("{path}/amount"),
-                    "invalid",
-                    "The amount is positive",
-                ));
-            }
-            let mut amounts = BTreeMap::new();
-            for (code, amount) in &f.amounts {
-                let at = format!("{path}/amounts/{code}");
-                let code = currency(code, &at)?;
-                if code == own {
-                    return Err(Problem::field(
-                        at,
-                        "invalid",
-                        format!("The discount is already in {own}: `amount`"),
-                    ));
-                }
-                if *amount <= Decimal::ZERO {
-                    return Err(Problem::field(at, "invalid", "The amount is positive"));
-                }
-                amounts.insert(code, *amount);
-            }
-            Ok((
-                CouponDiscount::Fixed {
-                    currency: own,
-                    amount: f.amount,
-                },
-                amounts,
-            ))
-        }
+        Discount::Percentage(p) => discount_value_in(&DiscountValue::Percentage(p.clone()), path),
+        Discount::Fixed(f) => discount_value_in(&DiscountValue::Fixed(f.clone()), path),
         Discount::Credit(c) => {
             let discount = CouponDiscount::Credit {
                 currency: currency(&c.currency, &format!("{path}/currency"))?,
                 amount: c.amount,
                 expires_in_days: c.expires_in_days,
-                scope: match c.scope {
-                    CreditScope::Customer => CouponCreditScope::Customer,
-                    CreditScope::Subscription => CouponCreditScope::Subscription,
-                },
+                scope: c.scope.into(),
             };
             discount.validate().map_err(|error| {
                 Problem::field(path, "invalid", crate::v2::problem::store_message(&error))
@@ -601,26 +637,29 @@ fn discount_to_domain(
     }
 }
 
-/// `None`: forever; the months otherwise. Counting invoices is refused.
-fn months_of(duration: &DiscountDuration, path: &str) -> Result<Option<i32>, Problem> {
+/// A discount's duration: `None` forever, the months otherwise; days and until billing starts
+/// are refused.
+fn months_of(duration: &TermDurationInput, path: &str) -> Result<Option<i32>, Problem> {
     match duration {
-        DiscountDuration::Forever(_) => Ok(None),
-        DiscountDuration::Months(m) => {
-            if !(1..=MAX_COUPON_DURATION_MONTHS).contains(&m.months) {
+        TermDurationInput::Forever(_) => Ok(None),
+        TermDurationInput::Months(m) => {
+            let months = i32::try_from(m.months).unwrap_or(i32::MAX);
+            if !(1..=MAX_COUPON_DURATION_MONTHS).contains(&months) {
                 return Err(Problem::field(
                     format!("{path}/months"),
                     "invalid",
                     format!("A coupon lasts 1 to {MAX_COUPON_DURATION_MONTHS} months"),
                 ));
             }
-            Ok(Some(m.months))
+            Ok(Some(months))
         }
-        DiscountDuration::Invoices(_) => Err(Problem::field(
-            format!("{path}/type"),
-            "invalid",
-            "A coupon lasts `forever` or a number of `months`; `invoices` is how coupons made \
-             before durations in months read",
-        )),
+        TermDurationInput::Days(_) | TermDurationInput::UntilBillingStarts(_) => {
+            Err(Problem::field(
+                path,
+                "invalid",
+                "A coupon lasts `forever` or a number of `months`",
+            ))
+        }
     }
 }
 
@@ -653,17 +692,7 @@ async fn plan_ids_of(
     for (index, plan) in plans.iter().enumerate() {
         let id = ids::plan_id(state, tenant_id, plan)
             .await
-            .map_err(|problem| {
-                if problem.status == 404 {
-                    Problem::field(
-                        format!("{path}/plans/{index}"),
-                        "not_found",
-                        format!("plan {plan} not found"),
-                    )
-                } else {
-                    problem
-                }
-            })?;
+            .map_err(not_found_at(format!("{path}/plans/{index}"), "plan", plan))?;
         if !found.contains(&id) {
             found.push(id);
         }
@@ -681,17 +710,11 @@ async fn add_on_ids_of(
     for (index, add_on) in add_ons.iter().enumerate() {
         let id = ids::add_on_id(state, tenant_id, add_on)
             .await
-            .map_err(|problem| {
-                if problem.status == 404 {
-                    Problem::field(
-                        format!("{path}/add_ons/{index}"),
-                        "not_found",
-                        format!("add-on {add_on} not found"),
-                    )
-                } else {
-                    problem
-                }
-            })?;
+            .map_err(not_found_at(
+                format!("{path}/add_ons/{index}"),
+                "add-on",
+                add_on,
+            ))?;
         if !found.contains(&id) {
             found.push(id);
         }
@@ -713,6 +736,61 @@ fn refuse_valid_after_expiry(
         ));
     }
     Ok(())
+}
+
+/// The catalog offer a coupon is made to give, at `/offer`: Enterprise, live, and not giving
+/// credit to a reusable code.
+async fn offer_given(
+    state: &AppState,
+    auth: &AuthorizedAsTenant,
+    raw: &str,
+    reusable: bool,
+) -> Result<OfferId, Problem> {
+    if !offers_included(state, auth).await {
+        return Err(Problem::feature_not_available(OFFER_COUPONS_NOT_IN_PLAN));
+    }
+    let raw = raw.trim();
+    let id = ids::parse_id::<OfferId>(raw).ok_or_else(|| {
+        Problem::field(
+            "/offer",
+            "invalid",
+            format!("`{raw}` is not an offer's id, `ofr_…`"),
+        )
+    })?;
+    let not_found = || Problem::field("/offer", "not_found", format!("No catalog offer {raw}"));
+    let offer = match state.services.find_offer(auth.tenant_id, id).await {
+        Ok(offer) => offer,
+        Err(error) if matches!(error.current_context(), StoreError::ValueNotFound(_)) => {
+            return Err(not_found());
+        }
+        Err(error) => return Err(error.into()),
+    };
+    if !offer.standalone {
+        return Err(not_found());
+    }
+    if offer.archived_at.is_some() {
+        return Err(Problem::field(
+            "/offer",
+            "archived",
+            format!("The offer {} is archived", offer.name),
+        ));
+    }
+    if reusable
+        && offer
+            .grants
+            .iter()
+            .any(|grant| matches!(grant.definition, GrantDefinition::Credit(_)))
+    {
+        return Err(Problem::field(
+            "/reusable",
+            "invalid",
+            format!(
+                "The offer {} gives credit, redeemed once per customer: its code is not reusable",
+                offer.name
+            ),
+        ));
+    }
+    Ok(offer.id)
 }
 
 async fn set_status(
@@ -754,6 +832,170 @@ async fn set_status(
         )
         .await?;
     Ok(written(state, auth.tenant_id, StatusCode::OK, updated).await)
+}
+
+// ── Checking a code ─────────────────────────────────────────────────
+
+fn refusal_out(refusal: OfferRefusal, message: String) -> CouponRefusal {
+    use CouponRefusalReason as Reason;
+    let code = match refusal {
+        OfferRefusal::Unavailable | OfferRefusal::CodeUnknown => CouponRefusalCode::NotFound,
+        OfferRefusal::CodeAmbiguous => CouponRefusalCode::Ambiguous,
+        OfferRefusal::NotRedeemable(_) => CouponRefusalCode::NotRedeemable,
+        OfferRefusal::AlreadyGiven | OfferRefusal::CodeAlreadyRedeemed => {
+            CouponRefusalCode::AlreadyRedeemed
+        }
+        OfferRefusal::AlreadyApplied => CouponRefusalCode::AlreadyApplied,
+        OfferRefusal::NotEligible => CouponRefusalCode::NotEligible,
+        OfferRefusal::NotApplicable(_) | OfferRefusal::TrialNotApplicable => {
+            CouponRefusalCode::NotApplicable
+        }
+    };
+    let reason = match refusal {
+        OfferRefusal::NotRedeemable(reason) => Some(match reason {
+            NotRedeemable::NotYetValid => Reason::NotYetValid,
+            NotRedeemable::Expired => Reason::Expired,
+            NotRedeemable::Archived => Reason::Archived,
+            NotRedeemable::Disabled => Reason::Disabled,
+            NotRedeemable::LimitReached => Reason::LimitReached,
+        }),
+        OfferRefusal::NotApplicable(reason) => match reason {
+            NotApplicable::Plan => Some(Reason::Plan),
+            NotApplicable::AddOns => Some(Reason::AddOns),
+            NotApplicable::Currency => Some(Reason::Currency),
+            NotApplicable::NoAmountIn => Some(Reason::NoAmountIn),
+            NotApplicable::Trial => Some(Reason::Trial),
+            NotApplicable::EndsBefore => Some(Reason::EndsBefore),
+            NotApplicable::NothingWritten => None,
+        },
+        OfferRefusal::TrialNotApplicable => Some(Reason::Trial),
+        OfferRefusal::Unavailable
+        | OfferRefusal::AlreadyGiven
+        | OfferRefusal::AlreadyApplied
+        | OfferRefusal::CodeUnknown
+        | OfferRefusal::CodeAmbiguous
+        | OfferRefusal::CodeAlreadyRedeemed
+        | OfferRefusal::NotEligible => None,
+    };
+    CouponRefusal {
+        code,
+        reason,
+        message,
+    }
+}
+
+/// What a check answers of `checked`.
+async fn check_out(
+    state: &AppState,
+    tenant_id: TenantId,
+    checked: Result<meteroid_store::services::CheckedCode, CodeRefusal>,
+) -> Result<CouponCheck, Problem> {
+    Ok(match checked {
+        Ok(checked) => CouponCheck {
+            valid: true,
+            coupon: Some(CouponRef {
+                id: checked.coupon.id,
+                code: checked.coupon.code.clone(),
+            }),
+            offer: (checked.coupon.shape() == CouponShape::Offer)
+                .then(|| offer_ref(checked.offer.id, checked.offer.name.clone())),
+            refusal: None,
+        },
+        Err(refused) => {
+            let offer = match refused.coupon.as_deref() {
+                Some(coupon) => {
+                    let offer_ids: Vec<OfferId> = coupon
+                        .offer_id
+                        .filter(|_| coupon.shape() == CouponShape::Offer)
+                        .into_iter()
+                        .collect();
+                    let offers = offer_refs(state, tenant_id, &offer_ids).await?;
+                    offer_of(coupon, &offers)
+                }
+                None => None,
+            };
+            CouponCheck {
+                valid: false,
+                coupon: refused.coupon.as_deref().map(|coupon| CouponRef {
+                    id: coupon.id,
+                    code: coupon.code.clone(),
+                }),
+                offer,
+                refusal: Some(refusal_out(refused.refusal, refused.message)),
+            }
+        }
+    })
+}
+
+/// A field a subscription's check takes from the subscription, refused when sent beside it.
+fn refuse_beside_subscription(body: &CheckCoupon) -> Result<(), Problem> {
+    for (pointer, sent) in [
+        ("/customer", body.customer.is_some()),
+        ("/plan", body.plan.is_some()),
+        ("/version", body.version.is_some()),
+        ("/option", body.option.is_some()),
+        ("/currency", body.currency.is_some()),
+        ("/add_ons", !body.add_ons.is_empty()),
+    ] {
+        if sent {
+            return Err(Problem::field(
+                pointer,
+                "invalid",
+                "A subscription's check reads its customer, plan, currency and add-ons from it",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The code `raw` names: an id names that coupon, anything else a code.
+fn ask_of(raw: &str) -> CodeAsk<'_> {
+    match parse_id(raw) {
+        Some(id) => CodeAsk::Id(id),
+        None => CodeAsk::Code(raw),
+    }
+}
+
+/// `raw` checked in `ctx`; an id naming no coupon is checked as a code, as a path reads it.
+async fn run_check(
+    state: &AppState,
+    tenant_id: TenantId,
+    raw: &str,
+    ctx: CodeContext<'_>,
+) -> Result<Result<meteroid_store::services::CheckedCode, CodeRefusal>, Problem> {
+    let first = state
+        .services
+        .check_coupon_code(tenant_id, ask_of(raw), ctx)
+        .await?;
+    match (&first, ask_of(raw)) {
+        (Err(refused), CodeAsk::Id(_)) if refused.refusal == OfferRefusal::CodeUnknown => Ok(state
+            .services
+            .check_coupon_code(tenant_id, CodeAsk::Code(raw), ctx)
+            .await?),
+        _ => Ok(first),
+    }
+}
+
+/// [`run_check`] on the running subscription `subscription_id`, as `redeem_now` would redeem it.
+async fn run_check_now(
+    state: &AppState,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    raw: &str,
+) -> Result<Result<meteroid_store::services::CheckedCode, CodeRefusal>, Report<StoreError>> {
+    let first = state
+        .services
+        .check_redeem_now(tenant_id, subscription_id, ask_of(raw))
+        .await?;
+    match (&first, ask_of(raw)) {
+        (Err(refused), CodeAsk::Id(_)) if refused.refusal == OfferRefusal::CodeUnknown => {
+            state
+                .services
+                .check_redeem_now(tenant_id, subscription_id, CodeAsk::Code(raw))
+                .await
+        }
+        _ => Ok(first),
+    }
 }
 
 // ── Handlers ────────────────────────────────────────────────────────
@@ -804,10 +1046,8 @@ pub async fn list_coupons(
         )
         .await?;
     let paged = keyset(rows, limit, |coupon| coupon.id.as_uuid());
-    let (plans, add_ons) = scope_codes(&state, auth.tenant_id, &paged.data).await?;
-    Ok(Json(
-        paged.map(|coupon| to_api(coupon, &plans, &add_ons)).into(),
-    ))
+    let names = names(&state, auth.tenant_id, &paged.data).await?;
+    Ok(Json(paged.map(|coupon| to_api(coupon, &names)).into()))
 }
 
 /// Get a coupon
@@ -835,16 +1075,25 @@ pub async fn get_coupon(
 
 /// Create a coupon
 ///
-/// Answers the coupon created, enabled. A code a live coupon holds, ignoring case, is refused
-/// (`409 code_taken`). Promotional credit takes no duration and is never `reusable`; a
-/// `valid_from` after `expires_at` is refused.
+/// Answers the coupon created, enabled: one with its own `discount` (or promotional credit), or
+/// one giving a catalog `offer` (Enterprise), never both. A code a live coupon holds, ignoring
+/// case, is refused (`409 code_taken`). Promotional credit takes no duration and is never
+/// `reusable`; a coupon giving an offer takes no duration and no add-ons, and is not `reusable`
+/// when its offer gives credit; a `valid_from` after `expires_at` is refused.
 #[utoipa::path(
     post,
     tag = "Coupons",
     path = "/api/v2/coupons",
-    request_body = CreateCoupon,
+    request_body(content = CreateCoupon, examples(
+        ("discount" = (summary = "A coupon with a discount of its own", value = json!(examples::create_discount_request()))),
+        ("offer" = (summary = "A coupon giving a catalog offer (Enterprise)", value = json!(examples::create_offer_request()))),
+    )),
     responses(
-        (status = 201, description = "Created", body = Coupon),
+        (status = 201, description = "Created", body = Coupon, examples(
+            ("discount" = (summary = "A coupon with a discount of its own", value = json!(examples::discount_coupon()))),
+            ("offer" = (summary = "A coupon giving a catalog offer (Enterprise)", value = json!(examples::offer_coupon()))),
+        )),
+        (status = 403, description = "Coupons giving an offer are not included in the organization's plan", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "A live coupon holds the code", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
     ),
@@ -859,27 +1108,69 @@ pub async fn create_coupon(
     let code = body.code.trim().to_owned();
     check_code(&code)?;
     crate::v2::bounds::description(body.description.as_deref(), "/description")?;
-    let (discount, fixed_amounts) = discount_to_domain(&body.discount, "/discount")?;
-    let duration_months = match &body.duration {
-        None => None,
-        Some(duration) => months_of(duration, "/duration")?,
+    let (terms, fixed_amounts, duration_months) = match (&body.discount, &body.offer) {
+        (None, None) => {
+            return Err(Problem::field(
+                "/discount",
+                "required",
+                "A coupon gives a discount of its own, or a catalog `offer`",
+            ));
+        }
+        (Some(_), Some(_)) => {
+            return Err(Problem::field(
+                "/offer",
+                "invalid",
+                "A coupon gives a discount of its own or a catalog offer, not both",
+            ));
+        }
+        (Some(discount), None) => {
+            let (discount, fixed_amounts) = discount_to_domain(discount, "/discount")?;
+            let duration_months = match &body.duration {
+                None => None,
+                Some(duration) => months_of(duration, "/duration")?,
+            };
+            if discount.is_credit() {
+                if body.duration.is_some() {
+                    return Err(Problem::field(
+                        "/duration",
+                        "invalid",
+                        "Promotional credit has no duration",
+                    ));
+                }
+                if body.reusable {
+                    return Err(Problem::field(
+                        "/reusable",
+                        "invalid",
+                        "Promotional credit is redeemed once per customer: it is never reusable",
+                    ));
+                }
+            }
+            (
+                CouponTerms::Discount(discount),
+                fixed_amounts,
+                duration_months,
+            )
+        }
+        (None, Some(raw)) => {
+            if !offers_included(&state, &auth).await {
+                return Err(Problem::feature_not_available(OFFER_COUPONS_NOT_IN_PLAN));
+            }
+            if body.duration.is_some() {
+                return Err(Problem::not_expressible(
+                    "/duration",
+                    "A coupon giving an offer lasts as its offer's grants do",
+                ));
+            }
+            if !body.applies_to.add_ons.is_empty() {
+                return Err(Problem::not_expressible(
+                    "/applies_to/add_ons",
+                    "A coupon giving an offer is scoped to plans only",
+                ));
+            }
+            let offer_id = offer_given(&state, &auth, raw, body.reusable).await?;
+            (CouponTerms::Offer(offer_id), BTreeMap::new(), None)
+        }
     };
-    if discount.is_credit() {
-        if duration_months.is_some() {
-            return Err(Problem::field(
-                "/duration",
-                "invalid",
-                "Promotional credit has no duration",
-            ));
-        }
-        if body.reusable {
-            return Err(Problem::field(
-                "/reusable",
-                "invalid",
-                "Promotional credit is redeemed once per customer: it is never reusable",
-            ));
-        }
-    }
     if body.redemption_limit.is_some_and(|limit| limit < 1) {
         return Err(Problem::field(
             "/redemption_limit",
@@ -905,14 +1196,14 @@ pub async fn create_coupon(
                 code: code.clone(),
                 description: body.description.unwrap_or_default(),
                 tenant_id,
-                discount,
+                terms,
                 expires_at,
                 redemption_limit: body.redemption_limit,
                 recurring_value: None,
                 reusable: body.reusable,
                 plan_ids,
             },
-            CouponTerms {
+            CouponOptions {
                 add_on_ids,
                 eligibility,
                 valid_from,
@@ -921,15 +1212,19 @@ pub async fn create_coupon(
             },
         )
         .await
-        .map_err(|error| Problem::from(error).code_taken(&code))?;
+        .map_err(|error| match OfferRefusal::of(&error) {
+            Some(_) => Problem::at("/offer", error),
+            None => Problem::from(error).code_taken(&code),
+        })?;
     Ok(written(&state, tenant_id, StatusCode::CREATED, created).await)
 }
 
 /// Update a coupon
 ///
-/// A JSON merge patch. The code, the redemption limit and `reusable` never change. A change of
-/// discount or duration reaches later redemptions only, and is refused while an open quote
-/// offers the coupon.
+/// A JSON merge patch. The code, the redemption limit and `reusable` never change, nor does what
+/// a coupon gives: a discount of its own (changed, it reaches later redemptions only, and is
+/// refused while an open quote offers the coupon) or a catalog offer (another reaches later
+/// redemptions only).
 #[utoipa::path(
     patch,
     tag = "Coupons",
@@ -938,6 +1233,7 @@ pub async fn create_coupon(
     request_body(content = UpdateCoupon, content_type = "application/merge-patch+json"),
     responses(
         (status = 200, description = "Updated", body = Coupon),
+        (status = 403, description = "Coupons giving an offer are not included in the organization's plan", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "An open quote offers the coupon", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
@@ -956,6 +1252,44 @@ pub async fn update_coupon(
         "/description",
     )?;
     let current = coupon(&state, tenant_id, &id_or_code).await?;
+    let gives_offer = current.shape() == CouponShape::Offer;
+    let scope = body.applies_to.clone().unwrap_or_default();
+    if gives_offer {
+        if body.discount.is_some() {
+            return Err(Problem::field(
+                "/discount",
+                "invalid",
+                "A coupon giving an offer has no discount of its own",
+            ));
+        }
+        if body.duration.is_some() {
+            return Err(Problem::field(
+                "/duration",
+                "invalid",
+                "A coupon giving an offer lasts as its offer's grants do",
+            ));
+        }
+        if scope
+            .add_ons
+            .as_ref()
+            .is_some_and(|add_ons| !add_ons.is_empty())
+        {
+            return Err(Problem::not_expressible(
+                "/applies_to/add_ons",
+                "A coupon giving an offer is scoped to plans only",
+            ));
+        }
+    } else if body.offer.is_some() {
+        return Err(Problem::field(
+            "/offer",
+            "invalid",
+            "A coupon with a discount of its own gives no catalog offer",
+        ));
+    }
+    let offer_id = match &body.offer {
+        Some(raw) => Some(offer_given(&state, &auth, raw, current.reusable).await?),
+        None => None,
+    };
     let (discount, fixed_amounts) = match &body.discount {
         None => (None, None),
         Some(discount) => {
@@ -985,7 +1319,6 @@ pub async fn update_coupon(
         Some(None) => Some(None),
         Some(Some(rule)) => Some(Some(eligibility_to_domain(rule, "/eligibility")?)),
     };
-    let scope = body.applies_to.unwrap_or_default();
     let plan_ids = match &scope.plans {
         None => None,
         Some(plans) => Some(plan_ids_of(&state, tenant_id, plans, "/applies_to").await?),
@@ -1012,16 +1345,152 @@ pub async fn update_coupon(
                 expires_at,
                 fixed_amounts,
                 duration_months,
+                offer_id,
             },
         )
-        .await?;
+        .await
+        .map_err(|error| {
+            if OfferRefusal::of(&error).is_some() {
+                Problem::at("/offer", error)
+            } else {
+                Problem::from(error)
+            }
+        })?;
     Ok(written(&state, tenant_id, StatusCode::OK, updated).await)
+}
+
+/// Check a code
+///
+/// Whether the code would be redeemed now, and what it would give, with every check its
+/// redemption takes; nothing is written or held. With `subscription`, on that running
+/// subscription (Enterprise); with `plan`, on a new subscription of it; else the code alone, and
+/// the customer's redemptions and eligibility when `customer` is sent. Always `200` for a
+/// well-formed request, a code naming no coupon included (`valid: false`, `not_found`).
+#[utoipa::path(
+    post,
+    tag = "Coupons",
+    path = "/api/v2/coupons/{id_or_code}/check",
+    params(("id_or_code" = String, Path, description = "Coupon id or code")),
+    request_body(content = CheckCoupon, example = json!(examples::check_request())),
+    responses(
+        (status = 200, description = "Whether the code would be redeemed, or why not", body = CouponCheck, examples(
+            ("valid" = (summary = "A code that would be redeemed", value = json!(examples::check_valid()))),
+            ("refused" = (summary = "A code refused", value = json!(examples::check_refused()))),
+        )),
+        (status = 403, description = "Applying offers to running subscriptions is not included in the organization's plan", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The subscription has a cancellation or a plan change pending", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "The customer, subscription, plan, option or an add-on is unknown, or the subscription is not running", body = Problem, content_type = "application/problem+json"),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn check_coupon(
+    Extension(auth): Extension<AuthorizedAsTenant>,
+    State(state): State<AppState>,
+    Path(id_or_code): Path<String>,
+    Body(body): Body<CheckCoupon>,
+) -> Result<Json<CouponCheck>, Problem> {
+    let tenant_id = auth.tenant_id;
+    let raw = id_or_code.trim();
+    let at = common_clock::now();
+    crate::v2::bounds::count(
+        body.add_ons.len(),
+        crate::v2::bounds::MAX_ADD_ONS,
+        "/add_ons",
+        "add-ons",
+    )?;
+
+    if let Some(sent) = body.subscription.as_deref() {
+        refuse_beside_subscription(&body)?;
+        if !offers_included(&state, &auth).await {
+            return Err(Problem::feature_not_available(RUNNING_OFFERS_NOT_IN_PLAN));
+        }
+        let not_found = not_found_at("/subscription".to_owned(), "subscription", sent);
+        let id = ids::subscription_id(&state, tenant_id, sent)
+            .await
+            .map_err(not_found)?;
+        let checked = run_check_now(&state, tenant_id, id, raw)
+            .await
+            .map_err(|error| {
+                not_found_at("/subscription".to_owned(), "subscription", sent)(Problem::at(
+                    "/subscription",
+                    error,
+                ))
+            })?;
+        return Ok(Json(check_out(&state, tenant_id, checked).await?));
+    }
+
+    if body.plan.is_none() {
+        for (pointer, sent) in [
+            ("/version", body.version.is_some()),
+            ("/option", body.option.is_some()),
+        ] {
+            if sent {
+                return Err(Problem::field(
+                    pointer,
+                    "invalid",
+                    "Sent with a `plan` only",
+                ));
+            }
+        }
+    }
+    let customer = match body.customer.as_deref() {
+        Some(sent) => Some(
+            ids::customer(&state, tenant_id, sent)
+                .await
+                .map_err(not_found_at("/customer".to_owned(), "customer", sent))?,
+        ),
+        None => None,
+    };
+    let add_on_ids = add_on_ids_of(&state, tenant_id, &body.add_ons, "").await?;
+    let sent_currency = body
+        .currency
+        .as_deref()
+        .map(|sent| currency(sent, "/currency"))
+        .transpose()?;
+    let (plan, currency) = match body.plan.as_deref() {
+        Some(sent) => {
+            let plan_id = ids::plan_id(&state, tenant_id, sent)
+                .await
+                .map_err(not_found_at("/plan".to_owned(), "plan", sent))?;
+            let fp = published_version(&state, tenant_id, plan_id, body.version, "").await?;
+            let named = match body.option.as_deref() {
+                Some(alias) => Some(option_named(&fp, alias, "/option")?),
+                None => None,
+            };
+            let currency = match sent_currency {
+                Some(currency) => currency,
+                None => {
+                    let buyer = customer
+                        .as_ref()
+                        .map_or(fp.version.currency.as_str(), |c| c.currency.as_str());
+                    sale(buyer, &fp, named).0
+                }
+            };
+            (Some((plan_id, fp.version.id)), Some(currency))
+        }
+        None => (None, sent_currency),
+    };
+    let ctx = CodeContext {
+        tenant_id,
+        customer: customer.as_ref().map(|customer| customer.id),
+        plan,
+        add_on_ids: &add_on_ids,
+        currency: currency.as_deref(),
+        at,
+        use_: if plan.is_some() {
+            CodeUse::Create
+        } else {
+            CodeUse::Preview
+        },
+    };
+    let checked = run_check(&state, tenant_id, raw, ctx).await?;
+    Ok(Json(check_out(&state, tenant_id, checked).await?))
 }
 
 /// Archive a coupon
 ///
 /// It can no longer be redeemed, and its code is free for a new coupon; its redemptions keep
-/// discounting.
+/// what they were given.
 #[utoipa::path(
     post,
     tag = "Coupons",
@@ -1067,7 +1536,7 @@ pub async fn unarchive_coupon(
 
 /// Disable a coupon
 ///
-/// Not redeemable until enabled again; its redemptions keep discounting.
+/// Not redeemable until enabled again; its redemptions keep what they were given.
 #[utoipa::path(
     post,
     tag = "Coupons",
@@ -1114,8 +1583,194 @@ pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_coupons, create_coupon))
         .routes(routes!(get_coupon, update_coupon))
+        .routes(routes!(check_coupon))
         .routes(routes!(archive_coupon))
         .routes(routes!(unarchive_coupon))
         .routes(routes!(disable_coupon))
         .routes(routes!(enable_coupon))
+}
+
+/// The examples the coupon operations are shown with: the tenant's `WINTER20` and `LAUNCH`, on
+/// the plan `growth`.
+mod examples {
+    use serde_json::{Value, json};
+
+    const WINTER20: &str = "cou_2Wd8kQ5rT1vX9yZ3bN7cP4";
+    const LAUNCH: &str = "cou_6Hj3nP9sV2wB5xM8qL1tR7";
+    const OFFER: &str = "ofr_7n42DGM5Tflk9n8mt7Fhc7";
+    const AT: &str = "2026-12-01T09:00:00.000Z";
+
+    pub fn create_discount_request() -> Value {
+        json!({
+            "code": "WINTER20",
+            "description": "Winter promotion",
+            "discount": {"type": "percentage", "percentage": "20"},
+            "duration": {"type": "months", "months": 3},
+            "applies_to": {"plans": ["growth"]},
+            "expires_at": "2027-01-31T23:59:59Z",
+            "redemption_limit": 100
+        })
+    }
+
+    pub fn create_offer_request() -> Value {
+        json!({
+            "code": "LAUNCH",
+            "offer": OFFER,
+            "applies_to": {"plans": ["growth"]},
+            "redemption_limit": 500
+        })
+    }
+
+    pub fn discount_coupon() -> Value {
+        json!({
+            "id": WINTER20,
+            "code": "WINTER20",
+            "description": "Winter promotion",
+            "discount": {"type": "percentage", "percentage": "20"},
+            "duration": {"type": "months", "months": 3},
+            "offer": null,
+            "applies_to": {"plans": ["growth"], "add_ons": []},
+            "expires_at": "2027-01-31T23:59:59.000Z",
+            "redemption_limit": 100,
+            "reusable": false,
+            "redemption_count": 0,
+            "disabled": false,
+            "archived": false,
+            "created_at": AT,
+            "updated_at": AT
+        })
+    }
+
+    pub fn offer_coupon() -> Value {
+        json!({
+            "id": LAUNCH,
+            "code": "LAUNCH",
+            "discount": null,
+            "duration": null,
+            "offer": {"id": OFFER, "name": "Launch"},
+            "applies_to": {"plans": ["growth"], "add_ons": []},
+            "redemption_limit": 500,
+            "reusable": false,
+            "redemption_count": 0,
+            "disabled": false,
+            "archived": false,
+            "created_at": AT,
+            "updated_at": AT
+        })
+    }
+
+    pub fn check_request() -> Value {
+        json!({"customer": "ext:northwind", "plan": "growth"})
+    }
+
+    pub fn check_valid() -> Value {
+        json!({
+            "valid": true,
+            "coupon": {"id": LAUNCH, "code": "LAUNCH"},
+            "offer": {"id": OFFER, "name": "Launch"},
+            "refusal": null
+        })
+    }
+
+    pub fn check_refused() -> Value {
+        json!({
+            "valid": false,
+            "coupon": {"id": WINTER20, "code": "WINTER20"},
+            "offer": null,
+            "refusal": {
+                "code": "not_redeemable",
+                "reason": "limit_reached",
+                "message": "Coupon WINTER20 has reached its redemption limit"
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Rules: R-181.
+    #[test]
+    fn every_refusal_reads_as_its_field_code_and_reason() {
+        use NotApplicable as A;
+        use NotRedeemable as R;
+        let mut all = vec![
+            OfferRefusal::Unavailable,
+            OfferRefusal::AlreadyGiven,
+            OfferRefusal::AlreadyApplied,
+            OfferRefusal::TrialNotApplicable,
+            OfferRefusal::CodeUnknown,
+            OfferRefusal::CodeAmbiguous,
+            OfferRefusal::CodeAlreadyRedeemed,
+            OfferRefusal::NotEligible,
+        ];
+        all.extend(
+            [
+                R::NotYetValid,
+                R::Expired,
+                R::Archived,
+                R::Disabled,
+                R::LimitReached,
+            ]
+            .map(OfferRefusal::NotRedeemable),
+        );
+        all.extend(
+            [
+                A::Plan,
+                A::AddOns,
+                A::Currency,
+                A::NoAmountIn,
+                A::Trial,
+                A::EndsBefore,
+                A::NothingWritten,
+            ]
+            .map(OfferRefusal::NotApplicable),
+        );
+        for refusal in all {
+            let read = serde_json::to_value(refusal_out(refusal, "refused".to_owned())).unwrap();
+            assert_eq!(read["code"], refusal.field_code(), "{refusal:?}");
+            assert_eq!(
+                read["reason"],
+                refusal.reason().map_or(json!(null), |reason| json!(reason)),
+                "{refusal:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_coupon_duration_takes_forever_or_months() {
+        let months: TermDurationInput =
+            serde_json::from_value(json!({"type": "months", "months": 3})).unwrap();
+        assert_eq!(months_of(&months, "/duration").unwrap(), Some(3));
+        let forever: TermDurationInput =
+            serde_json::from_value(json!({"type": "forever"})).unwrap();
+        assert_eq!(months_of(&forever, "/duration").unwrap(), None);
+        let days: TermDurationInput =
+            serde_json::from_value(json!({"type": "days", "days": 30})).unwrap();
+        let refused = months_of(&days, "/duration").unwrap_err();
+        assert_eq!(refused.errors[0].path, "/duration");
+        let long: TermDurationInput =
+            serde_json::from_value(json!({"type": "months", "months": 121})).unwrap();
+        assert_eq!(
+            months_of(&long, "/duration").unwrap_err().errors[0].path,
+            "/duration/months"
+        );
+    }
+
+    #[test]
+    fn a_check_names_a_coupon_by_id_or_code() {
+        let id = CouponId::new();
+        assert!(matches!(ask_of(&id.to_string()), CodeAsk::Id(found) if found == id));
+        assert!(matches!(ask_of("WINTER20"), CodeAsk::Code("WINTER20")));
+        let body: CheckCoupon = serde_json::from_value(json!({})).unwrap();
+        assert!(refuse_beside_subscription(&body).is_ok());
+        let both: CheckCoupon =
+            serde_json::from_value(json!({"subscription": "sub_1", "plan": "growth"})).unwrap();
+        assert_eq!(
+            refuse_beside_subscription(&both).unwrap_err().errors[0].path,
+            "/plan"
+        );
+    }
 }

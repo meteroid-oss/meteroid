@@ -582,6 +582,8 @@ export interface ComponentSlots {
   'planDetail.minimumCommitment': PlanMinimumCommitmentContext
   /** In the subscription creation's Start offer card, once "Catalog offer" is chosen; without one, no such choice. */
   'subscriptionCreate.offer': StartOfferFieldContext
+  /** In the quote editor's subscription terms, once "Catalog offer" is chosen; without one, the choice is locked. */
+  'quoteCreate.offer': StartOfferFieldContext
   /** The Offers page's editor of a catalog offer; the first one is used. Without one, offers are read only. */
   'offers.editor': OfferEditorContext
   /** In the plan's Start offer form, after its grants and before its actions; without one, eligibility shows read-only. */
