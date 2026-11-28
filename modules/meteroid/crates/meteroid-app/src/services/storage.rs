@@ -39,6 +39,8 @@ pub enum ObjectKind {
     QuoteAttachment,
     /// The CSV of an exported or scheduled SQL query run.
     SqlResult,
+    /// A finished workflow run's trigger and step payloads, gzipped JSON.
+    WorkflowRun,
 }
 
 impl ObjectKind {
@@ -60,6 +62,7 @@ impl ObjectKind {
             ObjectKind::QuotePdf => "quote_pdf".to_string(),
             ObjectKind::QuoteAttachment => "quote_attachment".to_string(),
             ObjectKind::SqlResult => "sql_result".to_string(),
+            ObjectKind::WorkflowRun => "workflow_run".to_string(),
         }
     }
 
@@ -79,6 +82,7 @@ impl ObjectKind {
             ObjectKind::QuotePdf => StoredObjectKindEnum::QuotePdf,
             ObjectKind::QuoteAttachment => StoredObjectKindEnum::QuoteAttachment,
             ObjectKind::SqlResult => StoredObjectKindEnum::SqlResult,
+            ObjectKind::WorkflowRun => StoredObjectKindEnum::WorkflowRun,
         }
     }
 

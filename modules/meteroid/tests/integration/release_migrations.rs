@@ -76,6 +76,7 @@ async fn release_migrations_revert_exactly_and_reapply_identically() -> TestResu
         "enum StoredObjectKindEnum 11 QUOTE_PDF",
         "enum StoredObjectKindEnum 12 QUOTE_ATTACHMENT",
         "enum StoredObjectKindEnum 13 SQL_RESULT",
+        "enum StoredObjectKindEnum 14 WORKFLOW_RUN",
     ];
     // Appended after the type's own labels, whatever their count.
     let final_invoice = |l: &str| {

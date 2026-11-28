@@ -707,6 +707,7 @@ pub enum StoredObjectKindEnum {
     QuotePdf,
     QuoteAttachment,
     SqlResult,
+    WorkflowRun,
 }
 
 #[derive(o2o, Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]

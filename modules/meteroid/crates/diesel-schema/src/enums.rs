@@ -1021,6 +1021,7 @@ pub enum StoredObjectKindEnum {
     QuotePdf,
     QuoteAttachment,
     SqlResult,
+    WorkflowRun,
 }
 
 /// Canonical organization activation milestones: the single source

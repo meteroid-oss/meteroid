@@ -100,6 +100,7 @@ pub struct ModuleRestState {
     pub store: Store,
     pub services: Services,
     pub feature_resolver: Arc<dyn Entitlements>,
+    pub object_store: Arc<dyn ObjectStoreService>,
     /// `REST_API_EXTERNAL_URL`, without a trailing slash.
     pub api_url: String,
 }
@@ -110,6 +111,7 @@ impl ModuleRestState {
             store: ctx.store.clone(),
             services: ctx.services.clone(),
             feature_resolver: ctx.feature_resolver.clone(),
+            object_store: ctx.object_store.clone(),
             api_url: ctx
                 .config
                 .rest_api_external_url
