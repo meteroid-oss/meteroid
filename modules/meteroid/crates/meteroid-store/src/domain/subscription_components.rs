@@ -274,6 +274,9 @@ pub enum SubscriptionFee {
         /// Granted once per subscription (R16).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         once: bool,
+        /// The products whose charges the credit pays, sorted; empty pays for any.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pays_for: Vec<common_domain::ids::ProductId>,
     },
     Recurring {
         rate: rust_decimal::Decimal,
@@ -339,6 +342,7 @@ golden::golden!(SubscriptionFee, {
         credit_unit: None,
         rollover: None,
         once: false,
+        pays_for: Vec::new(),
     },
     "recurring" => SubscriptionFee::Recurring {
         rate: rust_decimal::Decimal::new(100, 2),

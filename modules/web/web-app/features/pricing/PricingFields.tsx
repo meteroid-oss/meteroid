@@ -1,6 +1,9 @@
 import { skipToken } from '@connectrpc/connect-query'
 import {
   Button,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
@@ -22,9 +25,10 @@ import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
+  cn,
 } from '@md/ui'
 import { ColumnDef } from '@tanstack/react-table'
-import { HelpCircleIcon, PlusIcon, XIcon } from 'lucide-react'
+import { ChevronRightIcon, HelpCircleIcon, PlusIcon, XIcon } from 'lucide-react'
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Control,
@@ -39,6 +43,7 @@ import {
 import { Gate } from '@/components/Gate'
 import { UncontrolledPriceInput } from '@/components/form/PriceInput'
 import { SimpleTable } from '@/components/table/SimpleTable'
+import { ProductMultiSelect } from '@/features/credit/ProductScopeField'
 import { NewRateCardDialog } from '@/features/productCatalog/ratecards/NewRateCardDialog'
 import { RateCardSheet } from '@/features/productCatalog/ratecards/RateCardSheet'
 import { cardRatesForPrice } from '@/features/productCatalog/ratecards/bridge'
@@ -993,6 +998,43 @@ const CREDIT_GRANT_OPTIONS = [
   { value: 'once', label: 'Once at start', hint: 'On the first invoice only.' },
 ] as const
 
+/** Behind one disclosure, open when some products are named: the credit pays only for them. */
+function PaysForField({ control }: { control: Control<FieldValues> }) {
+  const named = (useWatch({ control, name: 'paysForProductIds' }) as string[] | undefined) ?? []
+  const [open, setOpen] = useState(named.length > 0)
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className="space-y-3">
+      <CollapsibleTrigger asChild>
+        <button
+          type="button"
+          className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+        >
+          <ChevronRightIcon size={12} className={cn('transition-transform', open && 'rotate-90')} />
+          Pay only for some products…
+        </button>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <FormField
+          control={control}
+          name="paysForProductIds"
+          render={({ field }) => (
+            <FormItem className="max-w-md">
+              <FormLabel>Pays for</FormLabel>
+              <FormControl>
+                <ProductMultiSelect value={field.value ?? []} onChange={field.onChange} />
+              </FormControl>
+              <p className="text-xs text-muted-foreground">
+                The credit pays only these products&apos; charges. Leave empty to pay for any.
+              </p>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}
+
 function CreditPricingFields({
   control,
   currency,
@@ -1168,6 +1210,7 @@ function CreditPricingFields({
           />
         </div>
       )}
+      {!grantedUnit && <PaysForField control={control} />}
       <p className="text-xs text-muted-foreground max-w-md">
         {included
           ? once

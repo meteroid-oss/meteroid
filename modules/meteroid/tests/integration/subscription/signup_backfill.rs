@@ -494,6 +494,7 @@ async fn a_plan_including_credit_starts_no_existing_customer() {
         credit_unit_id: None,
         rollover: None,
         once: false,
+        pays_for: Vec::new(),
     };
     PlanSeed::new(plan, "Hobby with credits", version)
         .components(vec![credits])

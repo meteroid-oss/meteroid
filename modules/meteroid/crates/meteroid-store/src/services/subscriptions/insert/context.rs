@@ -1459,6 +1459,7 @@ mod quoted_lines_tests {
             credit_unit: None,
             rollover: None,
             once: false,
+            pays_for: Vec::new(),
         };
         let lines = quoted_lines(
             &[

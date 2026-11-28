@@ -334,4 +334,6 @@ pub struct PackGrant {
     pub expiry: Option<crate::domain::price_components::CreditExpiry>,
     pub included: bool,
     pub rollover: Option<crate::domain::credit::GrantRollover>,
+    /// The products whose charges the credit pays; empty pays for any.
+    pub products: Vec<common_domain::ids::ProductId>,
 }

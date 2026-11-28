@@ -1440,6 +1440,10 @@ pub(super) fn render(
         )?),
         _ => None,
     };
+    let credit_grant_products = match &fee.fee {
+        SubscriptionFee::Credit { pays_for, .. } => pays_for.clone(),
+        _ => Vec::new(),
+    };
     let usage_ends_at = charge
         .usage
         .map(|usage| usage.until)
@@ -1482,6 +1486,7 @@ pub(super) fn render(
         credit_unit,
         credit_grant_unit,
         credit_grant_rollover,
+        credit_grant_products,
         promotional_credit: None,
         subscription_id: Some(subscription),
         usage_ends_at,

@@ -97,6 +97,7 @@ pub async fn halyard(env: &TestEnv, scale_expiry: CreditExpiry) {
             credit_unit_id: None,
             rollover: None,
             once: false,
+            pays_for: Vec::new(),
         },
     )
     .await;
@@ -113,6 +114,7 @@ pub async fn halyard(env: &TestEnv, scale_expiry: CreditExpiry) {
             credit_unit_id: None,
             rollover: None,
             once: true,
+            pays_for: Vec::new(),
         },
     )
     .await;
@@ -132,6 +134,7 @@ pub async fn halyard(env: &TestEnv, scale_expiry: CreditExpiry) {
                 expiry: CreditExpiry::Month(1),
             }),
             once: false,
+            pays_for: Vec::new(),
         },
     )
     .await;

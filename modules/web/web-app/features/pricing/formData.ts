@@ -190,6 +190,7 @@ export function buildDefaults(
           rolloverExpiryUnit: 'MONTH',
           rolloverExpiryValue: 1,
           once: false,
+          paysForProductIds: [],
         }
     }
   }

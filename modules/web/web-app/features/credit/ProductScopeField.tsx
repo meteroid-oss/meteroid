@@ -133,7 +133,7 @@ export const ProductScopeField = <T extends FieldValues & ScopeForm>({
   )
 }
 
-const ProductMultiSelect = ({
+export const ProductMultiSelect = ({
   value,
   onChange,
   allowedProductIds,

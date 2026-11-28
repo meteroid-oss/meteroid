@@ -199,6 +199,7 @@ const CREDIT_PACK_KEYS = [
   'rolloverMaxAmount',
   'rolloverExpiryUnit',
   'rolloverExpiryValue',
+  'paysForProductIds',
 ]
 
 /** The usage model rates by dimension store: the plan's own rates, or a rate card's. */

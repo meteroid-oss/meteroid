@@ -90,6 +90,7 @@ pub(super) async fn large(env: &TestEnv) {
             credit_unit_id: None,
             rollover: None,
             once: false,
+            pays_for: Vec::new(),
         },
     )
     .await;
@@ -1773,6 +1774,7 @@ async fn legacy_pending_adjustment(
         credit_unit: None,
         credit_grant_unit: None,
         credit_grant_rollover: None,
+        credit_grant_products: Vec::new(),
         promotional_credit: None,
         subscription_id: None,
         usage_ends_at: None,
@@ -1954,6 +1956,7 @@ async fn a_late_payment_ends_with_the_change_that_removed_the_pack(#[future] tes
             credit_unit_id: None,
             rollover: None,
             once: false,
+            pays_for: Vec::new(),
         },
     )
     .await;
@@ -2167,6 +2170,7 @@ async fn a_pack_billed_on_a_longer_cadence_is_found(#[future] test_env: TestEnv)
                     credit_unit_id: None,
                     rollover: None,
                     once: false,
+                    pays_for: Vec::new(),
                 },
                 credit_unit: None,
             })],
@@ -2931,6 +2935,7 @@ async fn a_longer_cadence_pack_on_an_older_draft_is_settled_when_issued() {
                     credit_unit_id: None,
                     rollover: None,
                     once: false,
+                    pays_for: Vec::new(),
                 },
                 credit_unit: None,
             })],
@@ -4053,6 +4058,7 @@ async fn a_mid_period_start_prorates_by_exact_days(#[future] test_env: TestEnv) 
             credit_unit_id: None,
             rollover: None,
             once: false,
+            pays_for: Vec::new(),
         },
     )
     .await;

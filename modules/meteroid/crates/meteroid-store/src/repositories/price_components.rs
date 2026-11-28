@@ -190,6 +190,12 @@ pub(crate) async fn ensure_prices_fit_charge<'a>(
 
     let pricings: Vec<&Pricing> = pricings.into_iter().collect();
     ensure_dimension_rates_add_up(conn, tenant_id, structure, pricings.iter().copied()).await?;
+    crate::services::credit::unit_wallets::ensure_pack_products_known(
+        conn,
+        tenant_id,
+        pricings.iter().copied(),
+    )
+    .await?;
     for pricing in pricings {
         crate::domain::prices::validate_pricing_fits(structure, pricing)?;
         if let Pricing::Usage(UsagePricingModel::RateCard { rate_card_id, .. }) = pricing {

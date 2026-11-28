@@ -57,6 +57,7 @@ const ChargeFormBase = z.object({
   rolloverExpiryValue: z.coerce.number().int().min(1).max(3660).default(1),
   // Mirrors the When answer of a credit pack; the compiler reads the answer.
   once: z.boolean().default(false),
+  paysForProductIds: z.array(z.string()).max(20, 'At most 20 products').default([]),
 })
 export type ChargeFormData = z.infer<typeof ChargeFormBase>
 

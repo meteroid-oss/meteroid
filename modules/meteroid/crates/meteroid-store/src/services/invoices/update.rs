@@ -383,6 +383,9 @@ impl Services {
                     // An edited pack keeps funding the unit it sold.
                     credit_grant_unit: existing_line.and_then(|l| l.credit_grant_unit.clone()),
                     credit_grant_rollover: existing_line.and_then(|l| l.credit_grant_rollover),
+                    credit_grant_products: existing_line
+                        .map(|l| l.credit_grant_products.clone())
+                        .unwrap_or_default(),
                     promotional_credit: None,
                     // An edit never changes which subscription the line bills.
                     subscription_id: existing_line.and_then(|l| l.subscription_id),

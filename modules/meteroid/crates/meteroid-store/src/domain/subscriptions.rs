@@ -678,6 +678,7 @@ mod default_net_terms_tests {
             credit_unit_id: None,
             rollover: None,
             once: false,
+            pays_for: Vec::new(),
         }
     }
 
@@ -690,6 +691,7 @@ mod default_net_terms_tests {
             credit_unit: None,
             rollover: None,
             once: false,
+            pays_for: Vec::new(),
         }
     }
 

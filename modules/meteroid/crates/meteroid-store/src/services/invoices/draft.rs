@@ -114,6 +114,11 @@ fn proration_lines_to_invoice_lines(
                 credit_unit: None,
                 credit_grant_unit: line.pack.as_ref().and_then(|pack| pack.unit.clone()),
                 credit_grant_rollover: line.pack.as_ref().and_then(|pack| pack.rollover),
+                credit_grant_products: line
+                    .pack
+                    .as_ref()
+                    .map(|pack| pack.products.clone())
+                    .unwrap_or_default(),
                 promotional_credit: None,
                 subscription_id: None,
                 usage_ends_at: None,

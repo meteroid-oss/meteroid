@@ -468,6 +468,14 @@ pub struct CreditGrant {
     /// What is left at expiry carried into a new grant; none: nothing carries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rollover: Option<Rollover>,
+    /// The products whose charges the credit pays; empty pays for any. Not for credit units.
+    #[serde(
+        default,
+        with = "common_domain::ids::string_serde_vec",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    #[schema(value_type = Vec<String>)]
+    pub applicable_product_ids: Vec<ProductId>,
 }
 
 /// A price of a charge in an option, a currency and a cadence.
@@ -1254,6 +1262,7 @@ pub fn to_domain(charge: &Charge, refs: &ChargeRefs, path: &str) -> Result<Domai
                                     })
                                     .transpose()?,
                                 once,
+                                pays_for: grant.applicable_product_ids.clone(),
                             },
                         )
                     })
@@ -1738,6 +1747,7 @@ pub fn render(
                         credit_unit_id,
                         rollover,
                         once,
+                        pays_for,
                     } => Ok((
                         api(
                             price,
@@ -1752,6 +1762,7 @@ pub fn render(
                                     max_amount: r.max_amount.map(|m| m.normalize()),
                                     expires_after: api_expiry(r.expiry),
                                 }),
+                                applicable_product_ids: pays_for.clone(),
                             }),
                         ),
                         *quantity,

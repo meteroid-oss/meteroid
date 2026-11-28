@@ -500,6 +500,7 @@ async fn ensure_credit_units_kept(
         filters.push(PlanVersionFilter::Draft);
     }
     let mut priced: Vec<(ProductId, String, CreditUnitId)> = Vec::new();
+    let mut scoped: Vec<(ProductId, String)> = Vec::new();
     for filter in filters {
         let current = app_state
             .store
@@ -514,7 +515,27 @@ async fn ensure_credit_units_kept(
             if let (Some(product_id), Some(unit)) = (component.product_id, unit) {
                 priced.push((product_id, component.name.clone(), unit.unit_id));
             }
+            let pays_for_some = component.prices.iter().any(|price| {
+                matches!(
+                    &price.pricing,
+                    meteroid_store::domain::Pricing::Credit { pays_for, .. } if !pays_for.is_empty()
+                )
+            });
+            if let (Some(product_id), true) = (component.product_id, pays_for_some) {
+                scoped.push((product_id, component.name.clone()));
+            }
         }
+    }
+    // API v1 has no field for the products a pack pays for: resending it, under its product or
+    // its name, would widen its credit.
+    if let Some((_, name)) = scoped.iter().find(|(product_id, name)| {
+        components
+            .iter()
+            .any(|input| input.product_id == Some(*product_id) || input.name == *name)
+    }) {
+        return Err(RestApiError::InvalidInput(format!(
+            "Component '{name}' pays only for some products, which API v1 cannot carry: edit it with API v2 or in the app, or remove the component"
+        )));
     }
     for (product_id, name, unit_id) in priced {
         let dropped = components.iter().any(|input| {

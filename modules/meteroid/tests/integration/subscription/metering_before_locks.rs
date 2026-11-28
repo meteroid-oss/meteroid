@@ -605,6 +605,7 @@ async fn scale_with_a_quarterly_pack(with_usage: bool) -> (TestEnv, Arc<HeldUsag
                     credit_unit_id: None,
                     rollover: None,
                     once: false,
+                    pays_for: Vec::new(),
                 },
                 credit_unit: None,
             })],

@@ -22,7 +22,9 @@ use common_domain::ids::{
     WalletId,
 };
 use diesel_models::credit_units::{CreditUnitPriceRow, CreditUnitRow};
-use diesel_models::customer_credit::{CustomerCreditAccountRow, CustomerCreditOperationRow};
+use diesel_models::customer_credit::{
+    CustomerCreditAccountRow, CustomerCreditGrantProductRow, CustomerCreditOperationRow,
+};
 use diesel_models::customers::CustomerRow;
 use diesel_models::enums::CreditExhaustedRuleEnum;
 use diesel_models::plan_versions::PlanVersionRow;
@@ -657,14 +659,42 @@ impl Services {
     }
 }
 
+/// Refuses a credit pack paying for a product the tenant does not have: its grant could not be
+/// minted, or would name another tenant's product.
+pub(crate) async fn ensure_pack_products_known<'a>(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    pricings: impl IntoIterator<Item = &'a Pricing>,
+) -> StoreResult<()> {
+    let named = crate::domain::credit::sorted_products(
+        pricings
+            .into_iter()
+            .flat_map(|pricing| match pricing {
+                Pricing::Credit { pays_for, .. } => pays_for.as_slice(),
+                _ => &[],
+            })
+            .copied()
+            .collect(),
+    );
+    let known = CustomerCreditGrantProductRow::existing_products(conn, tenant_id, &named)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+    match named.iter().find(|id| !known.contains(id)) {
+        Some(unknown) => Err(invalid(format!("product {unknown} does not exist"))),
+        None => Ok(()),
+    }
+}
+
 /// Refuses a credit pack granting a unit the tenant does not have or archived, or an amount (or
-/// a rollover cap) finer than that unit's precision.
+/// a rollover cap) finer than that unit's precision, or paying for a product the tenant lacks.
 pub(crate) async fn ensure_credit_packs_usable<'a>(
     conn: &mut PgConn,
     tenant_id: TenantId,
     currency: &str,
     pricings: impl IntoIterator<Item = &'a Pricing>,
 ) -> StoreResult<()> {
+    let pricings: Vec<&Pricing> = pricings.into_iter().collect();
+    ensure_pack_products_known(conn, tenant_id, pricings.iter().copied()).await?;
     let packs: Vec<_> = pricings
         .into_iter()
         .filter(|pricing| {

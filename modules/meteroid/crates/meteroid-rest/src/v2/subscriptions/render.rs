@@ -97,6 +97,7 @@ fn structure_of(fee: &SubscriptionFee) -> (FeeStructure, Pricing, Option<PriceCr
             credit_unit,
             rollover,
             once,
+            pays_for,
         } => (
             FeeStructure::Credit {},
             Pricing::Credit {
@@ -107,6 +108,7 @@ fn structure_of(fee: &SubscriptionFee) -> (FeeStructure, Pricing, Option<PriceCr
                 credit_unit_id: credit_unit.as_ref().map(|unit| unit.unit_id),
                 rollover: *rollover,
                 once: *once,
+                pays_for: pays_for.clone(),
             },
             None,
         ),

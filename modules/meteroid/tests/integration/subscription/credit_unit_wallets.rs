@@ -77,6 +77,7 @@ async fn pack_scenario_with(reduced_unit_product: bool) -> PackScenario {
             credit_unit_id: Some(unit_id),
             rollover: None,
             once: false,
+            pays_for: Vec::new(),
         },
     )
     .await
@@ -95,6 +96,7 @@ async fn pack_scenario_with(reduced_unit_product: bool) -> PackScenario {
                 expiry: CreditExpiry::Month(1),
             }),
             once: false,
+            pays_for: Vec::new(),
         },
     )
     .await
@@ -446,6 +448,7 @@ async fn a_pack_grants_whole_minor_units_of_an_active_unit() {
         credit_unit_id: Some(unit),
         rollover: None,
         once: false,
+        pays_for: Vec::new(),
     };
     let refused = add_pack(&s.env, "Too fine", pack(dec!(0.001), s.unit_id))
         .await

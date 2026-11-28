@@ -248,10 +248,14 @@ pub(crate) async fn grant_ended_at_tx(
     Ok((end < line.end_date).then(|| midnight(end)))
 }
 
-/// A pack line's credit pays only its subscription's usage; there is no customer-wide fallback.
+/// A pack line's credit pays only its subscription's usage, of the products it names if any;
+/// there is no customer-wide fallback.
 fn pack_scope(invoice: &Invoice, line: &LineItem, owners: &LineOwners) -> StoreResult<GrantScope> {
     line_subscription(line, invoice.subscription_id, owners)
-        .map(GrantScope::subscription_usage)
+        .map(|subscription| {
+            GrantScope::subscription_usage(subscription)
+                .with_products(line.credit_grant_products.clone())
+        })
         .ok_or_else(|| precondition("a credit pack line names no subscription"))
 }
 

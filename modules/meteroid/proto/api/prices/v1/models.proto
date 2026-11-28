@@ -179,6 +179,8 @@ message CreditPricing {
   optional string credit_unit_id = 6;
   // Granted once, on the subscription's first invoice, instead of every period. Never rolls over.
   bool once = 7;
+  // The products whose charges the credit pays; empty pays for any. Money credit only.
+  repeated string pays_for_product_ids = 8;
 }
 
 message CreditPackRollover {

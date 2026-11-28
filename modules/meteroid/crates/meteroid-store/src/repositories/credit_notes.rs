@@ -604,6 +604,11 @@ fn negate_line_items(
                 tax_inclusive_quote: None,
                 credit_unit: None,
                 credit_grant_unit: item.credit_grant_unit.clone().filter(|_| keeps),
+                credit_grant_products: if keeps {
+                    item.credit_grant_products.clone()
+                } else {
+                    Vec::new()
+                },
                 credit_grant_rollover: None,
                 promotional_credit: credited.promotional_credit,
                 subscription_id: item.subscription_id,
@@ -2653,6 +2658,7 @@ mod tests {
             credit_unit: None,
             credit_grant_unit: None,
             credit_grant_rollover: None,
+            credit_grant_products: Vec::new(),
             promotional_credit: None,
             subscription_id: None,
             usage_ends_at: None,

@@ -317,10 +317,12 @@ async fn check_charge_refs_tx(
                     rate_cards.insert(*rate_card_id);
                 }
                 Pricing::Credit {
-                    credit_unit_id: Some(unit),
+                    credit_unit_id,
+                    pays_for,
                     ..
                 } => {
-                    credit_units.insert(*unit);
+                    credit_units.extend(*credit_unit_id);
+                    products.extend(pays_for.iter().copied());
                 }
                 _ => {}
             }

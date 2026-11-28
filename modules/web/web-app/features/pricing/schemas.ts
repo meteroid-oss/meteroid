@@ -268,6 +268,8 @@ export const CreditPricingSchema = z.object({
   rolloverExpiryValue: z.coerce.number().int().min(1).max(3660).default(1),
   // Granted on the subscription's first invoice only; such a grant never rolls over.
   once: z.boolean().default(false),
+  // The products whose charges the credit pays; empty pays for any. Money credit only.
+  paysForProductIds: z.array(z.string()).max(20, 'At most 20 products').default([]),
 })
 export type CreditPricingData = z.infer<typeof CreditPricingSchema>
 
@@ -405,6 +407,7 @@ export function pricingDefaults(pricingType: PricingType): Record<string, unknow
         rolloverExpiryUnit: 'MONTH',
         rolloverExpiryValue: 1,
         once: false,
+        paysForProductIds: [],
       }
   }
 }

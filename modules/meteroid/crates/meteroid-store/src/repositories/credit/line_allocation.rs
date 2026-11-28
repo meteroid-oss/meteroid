@@ -104,6 +104,7 @@ mod tests {
             credit_unit: None,
             credit_grant_unit: None,
             credit_grant_rollover: None,
+            credit_grant_products: Vec::new(),
             promotional_credit: None,
             subscription_id: None,
             usage_ends_at: None,

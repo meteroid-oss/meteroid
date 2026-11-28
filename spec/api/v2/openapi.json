@@ -30371,6 +30371,13 @@
             "format": "decimal",
             "description": "Positive, a decimal string in the price's currency (major unit), or in `credit_unit`\nwhen set."
           },
+          "applicable_product_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The products whose charges the credit pays; empty pays for any. Not for credit units."
+          },
           "credit_unit": {
             "oneOf": [
               {

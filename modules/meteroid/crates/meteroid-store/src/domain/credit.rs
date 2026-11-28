@@ -102,12 +102,16 @@ impl GrantScope {
     }
 
     /// `product_ids` sorted and deduplicated, as stored.
-    pub fn with_products(mut self, mut product_ids: Vec<ProductId>) -> Self {
-        product_ids.sort_by_key(|id| id.as_uuid());
-        product_ids.dedup();
-        self.product_ids = product_ids;
+    pub fn with_products(mut self, product_ids: Vec<ProductId>) -> Self {
+        self.product_ids = sorted_products(product_ids);
         self
     }
+}
+
+pub fn sorted_products(mut product_ids: Vec<ProductId>) -> Vec<ProductId> {
+    product_ids.sort_by_key(|id| id.as_uuid());
+    product_ids.dedup();
+    product_ids
 }
 
 /// Grant listing filter by the subscription a grant belongs to.

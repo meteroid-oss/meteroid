@@ -1844,6 +1844,7 @@ mod credit_unit_fee_tests {
             }),
             rollover: None,
             once: false,
+            pays_for: Vec::new(),
         };
         let granted = subscription_fee_to_grpc(&pack, BillingPeriodEnum::Monthly)
             .credit_unit

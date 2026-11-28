@@ -111,6 +111,7 @@ pub mod prices {
                 rollover,
                 credit_unit_id,
                 once,
+                pays_for,
             } => Some(proto::price::Pricing::CreditPricing(proto::CreditPricing {
                 unit_price: unit_price.as_proto(),
                 quantity: *quantity,
@@ -119,6 +120,7 @@ pub mod prices {
                 rollover: rollover.as_ref().map(credit_rollover_to_proto),
                 credit_unit_id: credit_unit_id.map(|id| id.as_proto()),
                 once: *once,
+                pays_for_product_ids: pays_for.iter().map(|id| id.as_proto()).collect(),
             })),
         }
     }
@@ -401,6 +403,11 @@ pub mod prices {
                     .map(credit_rollover_from_proto)
                     .transpose()?,
                 once: p.once,
+                pays_for: p
+                    .pays_for_product_ids
+                    .iter()
+                    .map(common_domain::ids::ProductId::from_proto)
+                    .collect::<Result<_, _>>()?,
             }),
             None => Err(Status::invalid_argument("pricing is required")),
         }

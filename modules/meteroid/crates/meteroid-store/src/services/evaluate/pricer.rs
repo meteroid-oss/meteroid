@@ -1018,6 +1018,7 @@ mod tests {
             credit_unit: None,
             rollover: None,
             once,
+            pays_for: Vec::new(),
         })
     }
 
@@ -1505,6 +1506,7 @@ mod tests {
                     credit_unit: None,
                     rollover: None,
                     once: false,
+                    pays_for: Vec::new(),
                 }),
                 resolved(),
             )
@@ -1556,6 +1558,7 @@ mod tests {
             credit_unit: None,
             credit_grant_unit: None,
             credit_grant_rollover: None,
+            credit_grant_products: Vec::new(),
             promotional_credit: None,
             subscription_id: None,
             usage_ends_at: None,
@@ -1632,6 +1635,7 @@ mod tests {
             }),
             rollover: None,
             once: false,
+            pays_for: Vec::new(),
         });
         let rate = only(rates_of(&fee, None));
         assert_eq!(rate.denomination, Denomination::Money);

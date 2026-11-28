@@ -143,6 +143,7 @@ async fn a_plan_including_credit_opens_its_zero_invoice(#[case] typed_free: bool
         credit_unit_id: None,
         rollover: None,
         once: false,
+        pays_for: Vec::new(),
     };
     let seed = PlanSeed::new(plan, "Hobby with credits", version);
     let seed = if typed_free { seed.free() } else { seed };

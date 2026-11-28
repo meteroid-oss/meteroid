@@ -1974,6 +1974,7 @@ mod charges_nothing_tests {
                     credit_unit_id: None,
                     rollover: None,
                     once: false,
+                    pays_for: Vec::new(),
                 },
             ),
             price(

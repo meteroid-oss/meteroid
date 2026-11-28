@@ -330,6 +330,7 @@ async fn a_plan_pack_paid_after_its_period_pays_that_periods_usage() {
             credit_unit_id: None,
             rollover: None,
             once: false,
+            pays_for: Vec::new(),
         }),
     )
     .await;

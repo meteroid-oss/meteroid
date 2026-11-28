@@ -336,6 +336,7 @@ fn v2_component_to_fee(structure: &FeeStructure, prices: &[Price]) -> Option<Fee
                     rollover,
                     credit_unit_id,
                     once,
+                    ..
                 } => Some(Fee::Credit(CreditPlanFee {
                     unit_price: *unit_price,
                     quantity: *quantity,
@@ -725,6 +726,7 @@ fn fee_to_domain(
                         .map(credit_rollover_to_domain)
                         .transpose()?,
                     once: f.once,
+                    pays_for: Vec::new(),
                 },
                 credit_unit: None,
             })];

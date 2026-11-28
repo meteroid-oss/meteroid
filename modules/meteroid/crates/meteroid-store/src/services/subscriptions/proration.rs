@@ -774,6 +774,7 @@ mod tests {
                 expiry: CreditExpiry::Month(1),
             }),
             once: false,
+            pays_for: Vec::new(),
         }
     }
 

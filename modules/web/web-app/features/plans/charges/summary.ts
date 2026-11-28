@@ -95,9 +95,11 @@ export function summarizeCharge(
           const packs = Number(values.quantity ?? 1)
           const what = `${count(packs)} ${packs === 1 ? 'pack' : 'packs'} of ${count(values.creditAmount)} credit`
           const when = s.recurrence === 'one_time' ? 'once at start' : per
+          const named = (values.paysForProductIds as string[] | undefined)?.length ?? 0
+          const only = named ? `, for ${named === 1 ? '1 product' : `${named} products`}` : ''
           return Number(values.unitPrice ?? 0) === 0
-            ? `${what} included ${when}`
-            : `${what} at ${m(values.unitPrice)} ${when}`
+            ? `${what} included ${when}${only}`
+            : `${what} at ${m(values.unitPrice)} ${when}${only}`
         }
         default:
           return ''

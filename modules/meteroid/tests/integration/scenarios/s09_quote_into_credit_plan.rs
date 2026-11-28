@@ -70,6 +70,7 @@ async fn converted_quote(h: &Halyard) -> (CustomerId, SubscriptionId, Invoice) {
                     credit_unit_id: None,
                     rollover: None,
                     once: false,
+                    pays_for: Vec::new(),
                 },
                 credit_unit: None,
             }),

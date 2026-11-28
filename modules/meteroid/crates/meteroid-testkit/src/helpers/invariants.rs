@@ -112,22 +112,32 @@ const CHECKS: &[(&str, &str)] = &[
            AND t.id IS NULL",
     ),
     (
-        "I8 plan credit pays its own subscription's usage only",
+        "I8 plan credit pays its own subscription's usage only, of the products its line names",
         "WITH products AS (
-             SELECT grant_id, count(*) AS n FROM customer_credit_grant_product
-             WHERE tenant_id = $1 GROUP BY grant_id)
-         SELECT format('%s grant %s: subscription %s, application %s, %s product(s)',
+             SELECT grant_id, array_agg(product_id ORDER BY product_id) AS ids
+             FROM customer_credit_grant_product WHERE tenant_id = $1 GROUP BY grant_id),
+         named AS (
+             SELECT g.id AS grant_id,
+                    (SELECT array_agg(x::uuid ORDER BY x::uuid)
+                     FROM jsonb_array_elements_text(e -> 'credit_grant_products') x) AS ids
+             FROM customer_credit_grant g
+             JOIN invoice i ON i.id = g.invoice_id
+             CROSS JOIN LATERAL jsonb_array_elements(i.line_items) e
+             WHERE g.tenant_id = $1 AND e ->> 'local_id' = g.line_local_id)
+         SELECT format('%s grant %s: subscription %s, application %s, products %s, line names %s',
                        g.source_kind, g.id, g.subscription_id, g.application,
-                       coalesce(p.n, 0)) AS message
+                       coalesce(p.ids, '{}'), coalesce(n.ids, '{}')) AS message
          FROM customer_credit_grant g
          JOIN customer_credit_account a ON a.id = g.account_id
          LEFT JOIN products p ON p.grant_id = g.id
+         LEFT JOIN named n ON n.grant_id = g.id
          WHERE g.tenant_id = $1 AND a.credit_unit_id IS NULL
            AND (g.source_kind = 'INCLUDED_CREDIT'
                 OR (g.source_kind = 'CREDIT_PURCHASE' AND g.subscription_id IS NOT NULL
                     AND g.invoice_id IN (SELECT id FROM invoice WHERE tenant_id = $1
                                          AND invoice_type <> 'ONE_OFF')))
-           AND (g.subscription_id IS NULL OR g.application <> 'USAGE' OR p.n IS NOT NULL)",
+           AND (g.subscription_id IS NULL OR g.application <> 'USAGE'
+                OR coalesce(p.ids, '{}') IS DISTINCT FROM coalesce(n.ids, '{}'))",
     ),
     (
         "R7 credit notes, voids, negative invoices and overpayments are customer-wide",

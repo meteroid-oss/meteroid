@@ -18,6 +18,7 @@ mod coupons;
 mod credit_activity;
 mod credit_dated_usage;
 mod credit_expiry_settlement;
+mod credit_pays_for;
 mod credit_plan_change;
 mod credit_priced_usage;
 mod credit_scope;

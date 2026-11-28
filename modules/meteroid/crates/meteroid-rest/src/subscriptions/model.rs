@@ -798,6 +798,7 @@ impl From<meteroid_store::domain::subscription_components::SubscriptionFee> for 
                 once,
                 credit_unit,
                 rollover,
+                ..
             } => SubscriptionFee::Credit(CreditFee {
                 unit_price: rate,
                 quantity,
@@ -885,6 +886,7 @@ impl TryFrom<SubscriptionFee> for meteroid_store::domain::subscription_component
                 credit_unit: None,
                 rollover: None,
                 once: f.once,
+                pays_for: Vec::new(),
             },
         })
     }

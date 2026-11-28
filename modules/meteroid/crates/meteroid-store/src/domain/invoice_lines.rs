@@ -134,6 +134,10 @@ pub struct LineItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credit_grant_rollover: Option<crate::domain::credit::GrantRollover>,
 
+    /// The products whose charges the credit this line funds pays; empty pays for any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub credit_grant_products: Vec<ProductId>,
+
     /// Promotional credit drawn against this line before tax, already taken off its taxable
     /// amount; in the figures the line was quoted in (tax included on a tax-inclusive line).
     #[serde(default, skip_serializing_if = "Option::is_none")]

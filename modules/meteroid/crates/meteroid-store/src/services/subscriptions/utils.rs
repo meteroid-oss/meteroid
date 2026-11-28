@@ -522,6 +522,7 @@ pub(crate) fn scale_fee(fee: &SubscriptionFee, quantity: i32) -> SubscriptionFee
             credit_unit,
             rollover,
             once,
+            pays_for,
         } => SubscriptionFee::Credit {
             rate: *rate,
             quantity: inner_qty * quantity.max(0) as u32,
@@ -530,6 +531,7 @@ pub(crate) fn scale_fee(fee: &SubscriptionFee, quantity: i32) -> SubscriptionFee
             credit_unit: credit_unit.clone(),
             rollover: *rollover,
             once: *once,
+            pays_for: pays_for.clone(),
         },
         SubscriptionFee::Recurring {
             rate,
@@ -1411,9 +1413,11 @@ pub fn process_create_subscription_components(
             credit_unit,
             rollover,
             once,
+            pays_for,
         } = &component.fee
         {
             crate::domain::prices::validate_credit_once(*once, rollover.as_ref())?;
+            crate::domain::prices::validate_pays_for(pays_for, credit_unit.is_some())?;
             // A one-time credit is granted once per product, which needs the product.
             if *once
                 && component.product_id.is_none()
@@ -1858,6 +1862,7 @@ mod credit_pack_mrr_tests {
             credit_unit,
             rollover: None,
             once: false,
+            pays_for: Vec::new(),
         }
     }
 
@@ -1942,6 +1947,7 @@ mod credit_pack_mrr_tests {
             credit_unit: None,
             rollover: None,
             once: true,
+            pays_for: Vec::new(),
         };
         assert_eq!(calculate_mrr(&once, &MONTHLY, 2), 0);
         assert_eq!(

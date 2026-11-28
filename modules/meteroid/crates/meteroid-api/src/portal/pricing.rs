@@ -351,6 +351,7 @@ pub fn subscription_plan_price(
                 credit_unit,
                 rollover,
                 once: false,
+                ..
             } => builder.add_pack(
                 cadence,
                 Pack {
@@ -422,6 +423,7 @@ fn add_plan_pricing(
             credit_unit_id,
             rollover,
             once: false,
+            ..
         } => builder.add_pack(
             cadence,
             Pack {

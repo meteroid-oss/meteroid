@@ -1126,3 +1126,42 @@ async fn a_subscription_credit_coupon_funds_that_subscription_only() {
     );
     assert_eq!(funded["subscription_id"], a.as_base62());
 }
+
+/// A pack paying for some products cannot round-trip through API v1, which has no field for
+/// them: resending it is refused rather than widened to every product, and the plan is unchanged.
+#[tokio::test]
+async fn a_rest_v1_resend_of_a_pack_paying_for_some_products_is_refused() {
+    let env = test_env_with_seed(SeedLevel::PLANS).await;
+    super::credit_plan_change::add_component(
+        &env,
+        "Included credit",
+        super::credit_plan_change::LARGE,
+        super::credit_plan_change::new_pack_product("Included credit"),
+        meteroid_store::domain::prices::Pricing::Credit {
+            unit_price: Decimal::ZERO,
+            quantity: 1,
+            credit_amount: Decimal::new(20, 0),
+            expiry: None,
+            credit_unit_id: None,
+            rollover: None,
+            once: false,
+            pays_for: vec![PRODUCT_BANDWIDTH_ID],
+        },
+    )
+    .await;
+    let rest = Rest::new(&env).await;
+    let plan_path = format!("/api/v1/plans/{}", PLAN_ENTERPRISE_ID.as_base62());
+    let (status, read_back) = rest.get(&plan_path).await;
+    assert_eq!(status, StatusCode::OK, "{read_back}");
+
+    let (status, refused) = rest.put(&plan_path, replacement_of(&read_back)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert!(
+        refused["message"].as_str().is_some_and(|message| {
+            message.contains("'Included credit' pays only for some products")
+        }),
+        "{refused}"
+    );
+    let (_, unchanged) = rest.get(&plan_path).await;
+    assert_eq!(unchanged["version_id"], read_back["version_id"]);
+}

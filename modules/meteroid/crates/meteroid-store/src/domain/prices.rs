@@ -240,6 +240,10 @@ pub enum Pricing {
         /// Billed on the subscription's first invoice only; never rolls over.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         once: bool,
+        /// The products whose charges the credit pays, sorted; empty pays for any. Money only:
+        /// credit in a unit already pays only usage priced in it.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pays_for: Vec<ProductId>,
     },
 }
 
@@ -366,11 +370,13 @@ pub fn validate_pricing(pricing: &Pricing, currency: &str) -> Result<(), StoreEr
         credit_unit_id,
         rollover,
         once,
+        pays_for,
     } = pricing
     else {
         return Ok(());
     };
     validate_credit_once(*once, rollover.as_ref())?;
+    validate_pays_for(pays_for, credit_unit_id.is_some())?;
     // A unit's own precision is checked once the unit is loaded (`ensure_credit_packs_usable`).
     let unit_precision = credit_unit_id.map(|_| super::credit_units::CREDIT_UNIT_MAX_PRECISION);
     let precision = validate_credit_pack(
@@ -418,6 +424,29 @@ fn validate_usage_model(model: &UsagePricingModel) -> Result<(), StoreError> {
         }
         _ => Ok(()),
     }
+}
+
+/// Most products a pack's credit may be restricted to.
+pub const MAX_PAYS_FOR: usize = 20;
+
+/// Products are named once each, at most [`MAX_PAYS_FOR`], and only for money credit.
+pub fn validate_pays_for(pays_for: &[ProductId], in_credit_unit: bool) -> Result<(), StoreError> {
+    let invalid = |message: &str| Err(StoreError::InvalidArgument(message.to_owned()));
+    if pays_for.is_empty() {
+        return Ok(());
+    }
+    if in_credit_unit {
+        return invalid(
+            "credit in a credit unit pays for every product; it cannot be restricted to products",
+        );
+    }
+    if pays_for.len() > MAX_PAYS_FOR {
+        return invalid("a credit pack pays for at most 20 products");
+    }
+    if super::credit::sorted_products(pays_for.to_vec()).len() != pays_for.len() {
+        return invalid("a credit pack names each product it pays for once");
+    }
+    Ok(())
 }
 
 /// A one-time grant has no next period to carry its credit into.
@@ -847,6 +876,7 @@ fn resolve_fee_shape(
                 credit_unit_id: _,
                 rollover,
                 once,
+                pays_for,
             },
         ) => Ok(SubscriptionFee::Credit {
             rate: *unit_price,
@@ -856,6 +886,7 @@ fn resolve_fee_shape(
             credit_unit: None,
             rollover: *rollover,
             once: *once,
+            pays_for: crate::domain::credit::sorted_products(pays_for.clone()),
         }),
         _ => Err(StoreError::InvalidArgument(format!(
             "A {} price cannot price a {} fee",
@@ -1006,6 +1037,7 @@ pub fn extract_pricing(fee: &FeeType) -> Vec<(BillingPeriodEnum, Pricing)> {
                     credit_unit_id: None,
                     rollover: None,
                     once: *once,
+                    pays_for: Vec::new(),
                 },
             )]
         }
@@ -1242,6 +1274,7 @@ mod tests {
             credit_unit_id: Some(unit.id),
             rollover: None,
             once: false,
+            pays_for: Vec::new(),
         };
         let fee = resolve_subscription_fee(&FeeStructure::Credit {}, &pricing, None, &units, None)
             .unwrap();
@@ -1276,6 +1309,7 @@ mod tests {
             credit_unit_id: Some(unit.id),
             rollover: None,
             once: false,
+            pays_for: Vec::new(),
         };
         assert!(
             resolve_subscription_fee(&FeeStructure::Credit {}, &pack, None, &no_units(), None)
@@ -1909,6 +1943,7 @@ mod tests {
             credit_unit_id: None,
             rollover: Some(rollover),
             once: false,
+            pays_for: Vec::new(),
         }
     }
 
@@ -1923,6 +1958,7 @@ mod tests {
             credit_unit_id,
             rollover: None,
             once: false,
+            pays_for: Vec::new(),
         };
         assert!(validate_pricing(&pack(dec!(500), None), "USD").is_ok());
         assert!(validate_pricing(&pack(dec!(550), None), "USD").is_ok());
@@ -2080,6 +2116,7 @@ mod tests {
             credit_unit_id: None,
             rollover: Some(rollover),
             once: false,
+            pays_for: Vec::new(),
         };
         assert!(
             validate_pricing(&paid, "EUR").is_err(),
@@ -2097,6 +2134,7 @@ mod tests {
             credit_unit_id: None,
             rollover: Some(rollover),
             once: true,
+            pays_for: Vec::new(),
         };
         assert!(
             validate_pricing(&once, "EUR").is_err(),
@@ -2258,5 +2296,55 @@ mod tests {
         .unwrap();
         assert_eq!(old.quantity_id(), None);
         assert_eq!(old.fee_type(), FeeTypeEnum::Slot);
+    }
+
+    fn pack(pays_for: Vec<ProductId>, credit_unit_id: Option<CreditUnitId>) -> Pricing {
+        Pricing::Credit {
+            unit_price: dec!(0),
+            quantity: 1,
+            credit_amount: dec!(20),
+            expiry: Some(CreditExpiry::BillingPeriod),
+            credit_unit_id,
+            rollover: None,
+            once: false,
+            pays_for,
+        }
+    }
+
+    #[test]
+    fn a_pack_pays_for_products_once_each_in_money_only() {
+        let (a, b) = (ProductId::new(), ProductId::new());
+        assert!(validate_pricing(&pack(vec![a, b], None), "EUR").is_ok());
+        assert!(validate_pricing(&pack(vec![a, a], None), "EUR").is_err());
+        assert!(validate_pricing(&pack(vec![a], Some(CreditUnitId::new())), "EUR").is_err());
+        let many = (0..=MAX_PAYS_FOR).map(|_| ProductId::new()).collect();
+        assert!(validate_pricing(&pack(many, None), "EUR").is_err());
+    }
+
+    #[test]
+    fn a_stored_pack_without_products_pays_for_any_and_stores_unchanged() {
+        let stored = serde_json::json!({
+            "type": "Credit", "unit_price": "0", "quantity": 1, "credit_amount": "20"
+        });
+        let pricing: Pricing = serde_json::from_value(stored.clone()).unwrap();
+        assert!(matches!(&pricing, Pricing::Credit { pays_for, .. } if pays_for.is_empty()));
+        assert_eq!(serde_json::to_value(&pricing).unwrap(), stored);
+    }
+
+    #[test]
+    fn a_subscription_pack_keeps_its_products_sorted() {
+        let (a, b) = (ProductId::new(), ProductId::new());
+        let fee = resolve_subscription_fee(
+            &FeeStructure::Credit {},
+            &pack(vec![b, a], None),
+            None,
+            &Default::default(),
+            None,
+        )
+        .unwrap();
+        let SubscriptionFee::Credit { pays_for, .. } = fee else {
+            panic!("a pack");
+        };
+        assert_eq!(pays_for, crate::domain::credit::sorted_products(vec![a, b]));
     }
 }

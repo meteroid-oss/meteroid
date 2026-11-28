@@ -1786,6 +1786,7 @@ async fn a_free_plans_included_credit_renews(
         credit_unit_id: None,
         rollover: None,
         once: false,
+        pays_for: Vec::new(),
     };
     let seed = PlanSeed::new(PlanId::new(), "Free with credits", version);
     let seed = if typed_free { seed.free() } else { seed };

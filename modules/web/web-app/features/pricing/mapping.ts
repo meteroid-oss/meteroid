@@ -269,6 +269,8 @@ export function formDataToProtoPricing(
                 }
               : undefined,
           once: d.once,
+          // A credit unit already pays only usage priced in it.
+          paysForProductIds: d.grantCreditUnitId ? [] : d.paysForProductIds,
         }),
       };
     }
@@ -412,6 +414,7 @@ export function protoPricingToFormData(pricing: Price['pricing']): {
           rolloverExpiryUnit: rolloverUnit === 'DAY' ? 'DAY' : 'MONTH',
           rolloverExpiryValue: rollover?.expiry?.value ?? 1,
           once: pricing.value.once,
+          paysForProductIds: [...pricing.value.paysForProductIds],
         },
       }
     }

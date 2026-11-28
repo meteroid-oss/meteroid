@@ -31,6 +31,7 @@ fn once_credit(credit_amount: Decimal) -> Pricing {
         credit_unit_id: None,
         rollover: None,
         once: true,
+        pays_for: Vec::new(),
     }
 }
 
@@ -219,6 +220,7 @@ async fn a_once_credit_cannot_roll_over(#[future] test_env: TestEnv) {
                         expiry: meteroid_store::domain::price_components::CreditExpiry::Month(1),
                     }),
                     once: true,
+                    pays_for: Vec::new(),
                 },
                 credit_unit: None,
             })],

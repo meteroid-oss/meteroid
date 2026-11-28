@@ -53,6 +53,7 @@ async fn scale_v2(h: &Halyard) -> PlanVersionId {
                     credit_unit_id: None,
                     rollover: None,
                     once: false,
+                    pays_for: Vec::new(),
                 },
                 credit_unit: None,
             })],

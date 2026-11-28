@@ -163,6 +163,7 @@ async fn included_credit_plan(env: &TestEnv, with_usage: bool) {
             credit_unit_id: None,
             rollover: None,
             once: false,
+            pays_for: Vec::new(),
         },
     )
     .await;
@@ -1703,6 +1704,7 @@ async fn a_once_credit_billed_on_a_consolidated_invoice_is_never_billed_again(
                                 credit_unit_id: None,
                                 rollover: None,
                                 once: true,
+                                pays_for: Vec::new(),
                             },
                             credit_unit: None,
                         }),
@@ -2093,6 +2095,7 @@ async fn a_quarterly_pack_never_reaches_back_to_earlier_minimums(#[future] test_
                     credit_unit_id: None,
                     rollover: None,
                     once: false,
+                    pays_for: Vec::new(),
                 },
                 credit_unit: None,
             })],
