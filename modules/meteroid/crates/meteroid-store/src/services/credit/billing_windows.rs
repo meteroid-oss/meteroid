@@ -397,7 +397,8 @@ async fn rate_windows(
         MeteredFee::Usage(crate::domain::UsagePricingModel::RateCard {
             rate_card_id,
             multiplier,
-        }) => Some((*rate_card_id, *multiplier)),
+            overrides,
+        }) => Some((*rate_card_id, (*multiplier, overrides.clone()))),
         _ => None,
     };
     let ids: Vec<_> = planned
@@ -411,7 +412,7 @@ async fn rate_windows(
         crate::services::evaluate::load::card_rates(conn, tenant_id, ids.into_iter(), currency)
             .await?;
     for window in planned.iter_mut() {
-        let Some((id, multiplier)) = card_of(window) else {
+        let Some((id, (multiplier, overrides))) = card_of(window) else {
             continue;
         };
         let Some(card) = cards.get(&id) else {
@@ -423,9 +424,10 @@ async fn rate_windows(
             }
         }
         window.card = Some(billing_core::pricing::CardRates {
-            multiplier: multiplier.unwrap_or(rust_decimal::Decimal::ONE),
             on: window.start.date(),
-            ..card.clone()
+            ..crate::domain::price_components::card_rates_with_overrides(
+                card, multiplier, &overrides,
+            )
         });
     }
     Ok(())

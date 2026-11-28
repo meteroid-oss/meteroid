@@ -248,3 +248,11 @@ trial-ended-switched-intro = La tua prova è terminata il { $date }. Il tuo abbo
 trial-ended-awaiting-payment-intro = La tua prova di { $plan } è terminata il { $date }. Aggiungi un metodo di pagamento e paga la tua prima fattura per continuare l'abbonamento.
 manage-subscription = Gestisci l'abbonamento
 view-plans = Vedi i piani
+## Price change notice (kind price_change_notice). $plan is the plan name, $date a long localized date.
+price-change-notice-subject = I prezzi di { $company } cambiano il { $date }
+price-change-notice-heading = I tuoi prezzi stanno cambiando
+price-change-notice-intro = Dal { $date } il tuo abbonamento { $plan } verrà fatturato ai nuovi prezzi.
+price-change-notice-caption = In base al tuo utilizzo recente, al mese, tasse escluse
+price-change-notice-today = Oggi
+price-change-notice-from = Dal { $date }
+price-change-notice-questions = Hai domande? Rispondi a questa email e ti aiuteremo.

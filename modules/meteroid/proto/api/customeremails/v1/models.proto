@@ -31,6 +31,8 @@ enum EmailKind {
   TRIAL_STARTED = 18;
   // A trial ended without converting: cancelled, switched or awaiting payment.
   TRIAL_ENDED = 19;
+  // A subscription moves to new prices on a set date.
+  PRICE_CHANGE_NOTICE = 20;
 }
 
 enum EmailAudienceMode {

@@ -9,21 +9,24 @@ const isPrecise = (str: string, precision: number) => {
   return parts.length < 2 || parts[1].length <= precision
 }
 
-export const pricePrecision2 = z.string().refine(
-  v => isValidNumber(v) && isPrecise(v, 2),
-  { message: 'Must be a valid price (max 2 decimal places)' }
-)
+export const pricePrecision2 = z
+  .string()
+  .refine(v => isValidNumber(v) && isPrecise(v, 2), {
+    message: 'Must be a valid price (max 2 decimal places)',
+  })
 
 // Credit is checked against its unit's own precision (0 to 6) by the server.
-export const creditPrecision6 = z.string().refine(
-  v => isValidNumber(v) && isPrecise(v, 6),
-  { message: 'Must be a valid amount (max 6 decimal places)' }
-)
+export const creditPrecision6 = z
+  .string()
+  .refine(v => isValidNumber(v) && isPrecise(v, 6), {
+    message: 'Must be a valid amount (max 6 decimal places)',
+  })
 
-export const pricePrecision8 = z.string().refine(
-  v => isValidNumber(v) && isPrecise(v, 8),
-  { message: 'Must be a valid price (max 8 decimal places)' }
-)
+export const pricePrecision8 = z
+  .string()
+  .refine(v => isValidNumber(v) && isPrecise(v, 8), {
+    message: 'Must be a valid price (max 8 decimal places)',
+  })
 
 // Rate — flat rate per billing period
 export const RatePricingSchema = z.object({
@@ -45,7 +48,6 @@ export const SlotPricingSchema = z.object({
   maxSlots: z.coerce.number().int().positive().optional(),
 })
 export type SlotPricingData = z.infer<typeof SlotPricingSchema>
-
 
 // Capacity — committed capacity with overage
 export const CapacityPricingSchema = z.object({
@@ -122,6 +124,16 @@ export const RateCardPricingSchema = z.object({
     .optional()
     .refine(v => !v?.trim() || /^-?\d+(\.\d+)?$/.test(v.trim()), 'A percentage, such as 20 or -20')
     .refine(v => !v?.trim() || Number(v) >= -100, 'At most 100% off'),
+  // The price's own rate for exact keys, over the card's (unscaled by the markup).
+  overrides: z
+    .array(
+      z.object({
+        key: z.array(z.string()),
+        rate: z.string().regex(/^\d+(\.\d+)?$/, 'A rate is a positive decimal'),
+        label: z.string().optional(),
+      })
+    )
+    .optional(),
 })
 export type RateCardPricingData = z.infer<typeof RateCardPricingSchema>
 
@@ -151,7 +163,11 @@ export const DimensionRatesPricingSchema = z
       if (!name) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['dimensions', i], message: 'Name it' })
       } else if (names.indexOf(name) !== i) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['dimensions', i], message: 'Named twice' })
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['dimensions', i],
+          message: 'Named twice',
+        })
       }
     })
     if (!(Number(data.unitSize || '1') > 0)) {

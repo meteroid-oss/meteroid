@@ -248,3 +248,11 @@ trial-ended-switched-intro = Ihre Testphase endete am { $date }. Ihr Abonnement 
 trial-ended-awaiting-payment-intro = Ihre Testphase für { $plan } endete am { $date }. Fügen Sie eine Zahlungsmethode hinzu und begleichen Sie Ihre erste Rechnung, um Ihr Abonnement fortzusetzen.
 manage-subscription = Abonnement verwalten
 view-plans = Tarife ansehen
+## Price change notice (kind price_change_notice). $plan is the plan name, $date a long localized date.
+price-change-notice-subject = Ihre Preise bei { $company } ändern sich am { $date }
+price-change-notice-heading = Ihre Preise ändern sich
+price-change-notice-intro = Ab dem { $date } wird Ihr Abonnement { $plan } zu neuen Preisen abgerechnet.
+price-change-notice-caption = Auf Basis Ihrer aktuellen Nutzung, pro Monat netto
+price-change-notice-today = Heute
+price-change-notice-from = Ab dem { $date }
+price-change-notice-questions = Fragen? Antworten Sie einfach auf diese E-Mail, wir helfen Ihnen gerne weiter.

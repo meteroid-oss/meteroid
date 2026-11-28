@@ -968,6 +968,7 @@ mod tests {
         let rate_card = UnitPrice::of_usage(&UsagePricingModel::RateCard {
             rate_card_id: common_domain::ids::RateCardId::new(),
             multiplier: None,
+            overrides: Vec::new(),
         });
         assert_eq!(rate_card.amount, None, "a rate card has no one price");
     }
@@ -1059,6 +1060,7 @@ mod tests {
                     Pricing::Usage(UsagePricingModel::RateCard {
                         rate_card_id: common_domain::ids::RateCardId::new(),
                         multiplier: None,
+                        overrides: Vec::new(),
                     }),
                 ),
             )],

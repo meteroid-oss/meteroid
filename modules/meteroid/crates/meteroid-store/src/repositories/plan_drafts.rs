@@ -300,6 +300,10 @@ async fn check_charge_refs_tx(
     let mut products: HashSet<ProductId> = HashSet::new();
     let mut metrics: HashSet<BillableMetricId> = HashSet::new();
     let mut rate_cards: HashSet<RateCardId> = HashSet::new();
+    let mut overridden: Vec<(
+        RateCardId,
+        &[crate::domain::price_components::DimensionRate],
+    )> = Vec::new();
     let mut credit_units: HashSet<CreditUnitId> = HashSet::new();
     for charge in charges {
         products.insert(charge.product_id);
@@ -313,8 +317,15 @@ async fn check_charge_refs_tx(
                 credit_units.insert(unit.unit_id);
             }
             match &price.price.pricing {
-                Pricing::Usage(UsagePricingModel::RateCard { rate_card_id, .. }) => {
+                Pricing::Usage(UsagePricingModel::RateCard {
+                    rate_card_id,
+                    overrides,
+                    ..
+                }) => {
                     rate_cards.insert(*rate_card_id);
+                    if !overrides.is_empty() {
+                        overridden.push((*rate_card_id, overrides));
+                    }
                 }
                 Pricing::Credit {
                     credit_unit_id,
@@ -349,6 +360,11 @@ async fn check_charge_refs_tx(
             return Err(Report::new(
                 crate::domain::rate_cards::cost_card_never_prices(&card.code),
             ));
+        }
+        let dimensions: Vec<String> = card.dimensions.iter().flatten().cloned().collect();
+        for (_, overrides) in overridden.iter().filter(|(card_id, _)| *card_id == id) {
+            crate::domain::price_components::validate_overrides(&dimensions, overrides)
+                .map_err(Report::new)?;
         }
     }
     for id in credit_units {

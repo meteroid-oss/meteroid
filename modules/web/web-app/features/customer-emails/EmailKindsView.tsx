@@ -148,6 +148,15 @@ export const EMAIL_KIND_META: EmailKindMeta[] = [
     attachesDocument: false,
   },
   {
+    kind: EmailKind.PRICE_CHANGE_NOTICE,
+    label: 'Price change notice',
+    description:
+      'Sent before a subscription moves to new prices, with its monthly amount today and on the new prices.',
+    editableCopy: false,
+    attachesDocument: false,
+    sentByModule: true,
+  },
+  {
     kind: EmailKind.WALLET_BALANCE_LOW,
     label: 'Low balance',
     description: "Sent when a customer's prepaid balance falls below its alert threshold.",
@@ -218,6 +227,7 @@ const GROUPS: KindGroup[] = [
       EmailKind.SUBSCRIPTION_CANCELLED,
       EmailKind.PAYMENT_METHOD_EXPIRING,
       EmailKind.RENEWAL_REMINDER,
+      EmailKind.PRICE_CHANGE_NOTICE,
     ].map(k => byKind(k)!),
   },
   {

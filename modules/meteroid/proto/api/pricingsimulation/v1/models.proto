@@ -1,0 +1,425 @@
+syntax = "proto3";
+
+package meteroid.api.pricingsimulation.v1;
+
+enum ExperimentStatus {
+  EXPERIMENT_STATUS_UNSPECIFIED = 0;
+  EXPERIMENT_STATUS_PENDING = 1;
+  EXPERIMENT_STATUS_RUNNING = 2;
+  EXPERIMENT_STATUS_COMPLETED = 3;
+  EXPERIMENT_STATUS_FAILED = 4;
+  EXPERIMENT_STATUS_CANCELLED = 5;
+}
+
+enum ReplayStatus {
+  REPLAY_STATUS_UNSPECIFIED = 0;
+  REPLAY_STATUS_REPLAYED = 1;
+  REPLAY_STATUS_EXCLUDED = 2;
+  REPLAY_STATUS_FAILED = 3;
+}
+
+// Why a subscription was not replayed on a scenario.
+enum ExclusionReason {
+  EXCLUSION_REASON_UNSPECIFIED = 0;
+  EXCLUSION_REASON_ALREADY_ON_CANDIDATE = 1;
+  // Its past cycles have no counterpart on the scenario version's cadence.
+  EXCLUSION_REASON_CADENCE_CHANGE = 2;
+  // Currency, tax basis or status: the plan change itself is refused.
+  EXCLUSION_REASON_CHANGE_REFUSED = 3;
+  EXCLUSION_REASON_NO_INVOICE = 4;
+  EXCLUSION_REASON_FAILED = 5;
+  // On another plan of the cohort: a scenario reprices its own plan's subscriptions only.
+  EXCLUSION_REASON_OTHER_PLAN = 6;
+}
+
+// A price change laid over the scenario's version. Amounts are decimal strings in the
+// subscription's currency, per billing period of the fee (a minimum: per month).
+message Lever {
+  message UnitPrice {
+    string product_id = 1;
+    string price = 2;
+  }
+  message UsageRate {
+    string product_id = 1;
+    string rate = 2;
+  }
+  message IncludedUnits {
+    string product_id = 1;
+    uint64 units = 2;
+  }
+  message Minimum {
+    string amount = 1;
+  }
+  // Every rate of a usage price times `factor`; with `filter`, a pattern per dimension, only the
+  // keys it covers. A rate card's rates move through the price's multiplier, all of them.
+  message ScaleRates {
+    string product_id = 1;
+    repeated string filter = 2;
+    string factor = 3;
+    optional string round_to = 4;
+  }
+  // Rates by dimension set by key: an existing key's replaced, a new key added.
+  message SetRates {
+    string product_id = 1;
+    repeated KeyRate rates = 2;
+  }
+  oneof kind {
+    UnitPrice unit_price = 1;
+    UsageRate usage_rate = 2;
+    IncludedUnits included_units = 3;
+    Minimum minimum = 4;
+    ScaleRates scale_rates = 5;
+    SetRates set_rates = 6;
+  }
+}
+
+message ScenarioSpec {
+  string name = 1;
+  // The version the subscriptions move to: their own plan's current one for a pure lever change.
+  string plan_version_id = 2;
+  // At most 8, applied in order.
+  repeated Lever levers = 3;
+}
+
+message PlanVersionRef {
+  string plan_version_id = 1;
+  string plan_id = 2;
+  string plan_name = 3;
+  uint32 version = 4;
+  bool is_draft = 5;
+}
+
+message ExclusionCount {
+  ExclusionReason reason = 1;
+  uint32 count = 2;
+}
+
+// What one step of a scenario adds, alone, after the steps before it: the move to its version
+// first, then each lever. Monthly, in the reporting currency, weighted to the cohort.
+message StepEffect {
+  string label = 1;
+  int64 monthly_cents = 2;
+  // Accounts whose bill this step changes.
+  uint32 accounts = 3;
+}
+
+message LargestIncrease {
+  string subscription_id = 1;
+  string customer_name = 2;
+  // Decimal string, e.g. "9.71" for +971%.
+  string ratio = 3;
+}
+
+message Scenario {
+  string id = 1;
+  string name = 2;
+  uint32 position = 3;
+  PlanVersionRef plan_version = 4;
+  repeated Lever levers = 5;
+  // Monthly, in the reporting currency, weighted to the cohort, over the subscriptions replayed.
+  int64 baseline_monthly_cents = 6;
+  int64 candidate_monthly_cents = 7;
+  uint32 replayed = 8;
+  uint32 pay_more = 9;
+  uint32 pay_less = 10;
+  uint32 unchanged = 11;
+  uint32 shocks = 12;
+  uint32 protected = 13;
+  // Decimal string: the share of the change from the ten accounts that change most.
+  optional string top_share = 14;
+  repeated StepEffect steps = 15;
+  // Monthly revenue for each month of `Experiment.horizon`, each account moving at its renewal or
+  // term end.
+  repeated int64 series_cents = 16;
+  int64 realised_cents = 17;
+  optional LargestIncrease largest_increase = 18;
+  repeated ExclusionCount exclusions = 19;
+  // Its rollout, unless cancelled.
+  optional string rollout_id = 20;
+  // Monthly, in the reporting currency, when unit economics costs the cohort's usage: the cost of
+  // the replayed accounts' usage (the same on every scenario, usage held as it was), and the
+  // margin today and on the scenario (ratio costs follow revenue).
+  optional int64 cost_monthly_cents = 21;
+  optional int64 baseline_margin_monthly_cents = 22;
+  optional int64 margin_monthly_cents = 23;
+  // The scenario's rates below what their usage costs.
+  repeated BelowCost below_cost = 24;
+}
+
+message BelowCost {
+  string product_id = 1;
+  string product_name = 2;
+  // The cost card's key: a value per dimension.
+  repeated string key = 3;
+  // Per unit of usage, in `currency`.
+  string price_per_unit = 4;
+  string cost_per_unit = 5;
+  string currency = 6;
+  // The price's own key, in its dimensions, that a rate set would replace; empty on a flat price.
+  repeated string price_key = 7;
+}
+
+message Experiment {
+  string id = 1;
+  // None: the plan builder's revenue impact, not saved.
+  optional string name = 2;
+  repeated string plan_ids = 3;
+  repeated string plan_names = 4;
+  repeated string plan_version_ids = 5;
+  repeated string customer_ids = 6;
+  uint32 lookback_months = 7;
+  uint32 sample_size = 8;
+  uint32 shock_percent = 9;
+  ExperimentStatus status = 10;
+  optional uint32 cohort_size = 11;
+  optional uint32 sampled = 12;
+  uint32 processed = 13;
+  // Subscriptions of the sample replayed exactly: the largest by MRR.
+  uint32 exact = 14;
+  optional string reporting_currency = 15;
+  optional string error = 16;
+  string created_at = 17;
+  optional string started_at = 18;
+  optional string completed_at = 19;
+  repeated Scenario scenarios = 20;
+  // First day of each month the series cover, YYYY-MM-DD.
+  repeated string horizon = 21;
+  repeated string rollout_ids = 22;
+  // Why no scenario shows a margin: unit economics is off, or no cost card costs this usage.
+  optional string margin_unavailable = 23;
+  // Of the replayed accounts' revenue over the window, the share no card or ratio costs.
+  optional string uncosted_share = 24;
+}
+
+enum AccountFilter {
+  ACCOUNT_FILTER_ALL = 0;
+  ACCOUNT_FILTER_SHOCK = 1;
+  ACCOUNT_FILTER_PROTECTED = 2;
+  ACCOUNT_FILTER_RENEWING_SOON = 3;
+  ACCOUNT_FILTER_PAY_LESS = 4;
+  ACCOUNT_FILTER_WITH_SIGNALS = 5;
+  ACCOUNT_FILTER_NOT_REPLAYED = 6;
+}
+
+// One subscription on one scenario. Monthly amounts in the subscription's currency, except the
+// *_reporting ones.
+message Account {
+  string subscription_id = 1;
+  string customer_id = 2;
+  string customer_name = 3;
+  string currency = 4;
+  bool exact = 5;
+  ReplayStatus status = 6;
+  optional ExclusionReason reason = 7;
+  optional int64 baseline_monthly_cents = 8;
+  optional int64 candidate_monthly_cents = 9;
+  optional int64 baseline_monthly_reporting_cents = 10;
+  optional int64 candidate_monthly_reporting_cents = 11;
+  // Decimal string; absent from nothing.
+  optional string change_ratio = 12;
+  bool shock = 13;
+  bool protected = 14;
+  optional string effective_date = 15;
+  // The step that moves this bill most: an index into `Scenario.steps`.
+  optional uint32 driver = 16;
+  uint32 open_signals = 17;
+}
+
+message AccountCounts {
+  uint32 all = 1;
+  uint32 shock = 2;
+  uint32 protected = 3;
+  uint32 renewing_soon = 4;
+  uint32 pay_less = 5;
+  uint32 with_signals = 6;
+  uint32 not_replayed = 7;
+}
+
+message HistogramBin {
+  // Decimal strings bounding the change ratio; absent for an open end.
+  optional string from = 1;
+  optional string to = 2;
+  uint32 accounts = 3;
+  bool shock = 4;
+}
+
+message ScatterPoint {
+  string subscription_id = 1;
+  string customer_name = 2;
+  string change_ratio = 3;
+  int64 change_reporting_cents = 4;
+  int64 baseline_reporting_cents = 5;
+  bool protected = 6;
+  bool shock = 7;
+}
+
+// The base version's charges a lever can change, at today's prices in the version's currency.
+message LeverTarget {
+  string product_id = 1;
+  string name = 2;
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_FIXED = 1;
+    KIND_SEAT = 2;
+    KIND_USAGE = 3;
+  }
+  Kind kind = 3;
+  optional string price = 4;
+  optional string usage_rate = 5;
+  uint64 included_units = 6;
+  string cadence = 7;
+  // Lever kinds this charge takes, by the oneof field name.
+  repeated string levers = 8;
+  // A usage price's shape: per_unit, tiered, volume, package, dimension_rates, rate_card.
+  optional string usage_model = 9;
+  // Rates by dimension, or a rate card's in force today in the version's currency.
+  repeated string dimensions = 10;
+  repeated KeyRate rates = 11;
+  optional string unit_size = 12;
+  optional string rate_card_name = 13;
+  optional string multiplier = 14;
+}
+
+message KeyRate {
+  // A pattern per dimension: a value, a prefix ending in `*`, or `*`.
+  repeated string key = 1;
+  string rate = 2;
+  optional string label = 3;
+  // On a rate card: the price's own rate for this key, over the card's.
+  bool overridden = 4;
+}
+
+message UsageBucket {
+  string from = 1;
+  optional string to = 2;
+  uint32 accounts = 3;
+}
+
+message ReplayedLine {
+  string name = 1;
+  int64 baseline_cents = 2;
+  // One per scenario of the request, in its order; 0 when the scenario does not bill it.
+  repeated int64 candidate_cents = 3;
+  optional string quantity = 4;
+}
+
+message OptionalCents {
+  optional int64 cents = 1;
+}
+
+message ReplayedPeriod {
+  string invoice_id = 1;
+  string invoice_number = 2;
+  string invoice_date = 3;
+  string period_start = 4;
+  uint32 months = 5;
+  int64 issued_cents = 6;
+  int64 baseline_cents = 7;
+  // One per scenario of the request, in its order; absent where it was not replayed.
+  repeated OptionalCents candidate_cents = 8;
+  repeated ReplayedLine lines = 9;
+}
+
+message ScenarioReplay {
+  string name = 1;
+  PlanVersionRef plan_version = 2;
+  ReplayStatus status = 3;
+  optional ExclusionReason reason = 4;
+  optional string detail = 5;
+  optional int64 monthly_cents = 6;
+  // Monthly, in the subscription's currency, per step.
+  repeated int64 step_monthly_cents = 7;
+}
+
+enum RolloutStatus {
+  ROLLOUT_STATUS_UNSPECIFIED = 0;
+  ROLLOUT_STATUS_DRAFT = 1;
+  ROLLOUT_STATUS_PENDING_APPROVAL = 2;
+  ROLLOUT_STATUS_APPROVED = 3;
+  ROLLOUT_STATUS_SCHEDULED = 4;
+  ROLLOUT_STATUS_CANCELLED = 5;
+}
+
+enum RolloutGroup {
+  ROLLOUT_GROUP_UNSPECIFIED = 0;
+  ROLLOUT_GROUP_PAY_LESS = 1;
+  ROLLOUT_GROUP_AT_RENEWAL = 2;
+  ROLLOUT_GROUP_RAMP = 3;
+  ROLLOUT_GROUP_GRANDFATHERED = 4;
+  ROLLOUT_GROUP_SALES_LED = 5;
+  ROLLOUT_GROUP_PROTECTED = 6;
+  ROLLOUT_GROUP_LEFT_OUT = 7;
+}
+
+message RolloutGroupSummary {
+  RolloutGroup group = 1;
+  uint32 accounts = 2;
+  // Monthly, in the reporting currency.
+  int64 change_cents = 3;
+  optional string first_effective = 4;
+  optional string last_effective = 5;
+  uint32 scheduled = 6;
+  uint32 failed = 7;
+}
+
+message RolloutApproval {
+  string user_id = 1;
+  string user_name = 2;
+  bool approved = 3;
+  optional string comment = 4;
+  string decided_at = 5;
+}
+
+message Rollout {
+  string id = 1;
+  string experiment_id = 2;
+  string scenario_id = 3;
+  string scenario_name = 4;
+  RolloutStatus status = 5;
+  optional PlanVersionRef target = 6;
+  uint32 notice_days = 7;
+  optional string ramp_start = 8;
+  uint32 grandfather_months = 9;
+  int64 sales_led_cents = 10;
+  optional string reporting_currency = 11;
+  repeated RolloutGroupSummary groups = 12;
+  repeated RolloutApproval approvals = 13;
+  optional string requested_by_name = 14;
+  optional string requested_at = 15;
+  optional string scheduled_at = 16;
+  // Monthly revenue for each month of the horizon once every group has moved as planned.
+  repeated int64 series_cents = 17;
+  repeated string horizon = 18;
+  // Whether the caller may decide on it: not its requester.
+  bool can_decide = 19;
+}
+
+message RolloutAssignment {
+  string subscription_id = 1;
+  string customer_id = 2;
+  string customer_name = 3;
+  RolloutGroup group = 4;
+  bool overridden = 5;
+  string effective_date = 6;
+  optional string ramp_from = 7;
+  optional string notice_on = 8;
+  string currency = 9;
+  int64 baseline_monthly_cents = 10;
+  int64 candidate_monthly_cents = 11;
+  optional string scheduled_at = 12;
+  optional string schedule_error = 13;
+  optional string notice_sent_at = 14;
+}
+
+message NoticePreview {
+  string customer_name = 1;
+  string plan_name = 2;
+  string effective_date = 3;
+  string currency = 4;
+  int64 current_monthly_cents = 5;
+  int64 new_monthly_cents = 6;
+  string notice_on = 7;
+  // A ramp's second step: the full new prices from this date.
+  optional string then_date = 8;
+  optional int64 then_monthly_cents = 9;
+}

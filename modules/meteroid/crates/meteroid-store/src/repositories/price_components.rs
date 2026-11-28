@@ -198,7 +198,12 @@ pub(crate) async fn ensure_prices_fit_charge<'a>(
     .await?;
     for pricing in pricings {
         crate::domain::prices::validate_pricing_fits(structure, pricing)?;
-        if let Pricing::Usage(UsagePricingModel::RateCard { rate_card_id, .. }) = pricing {
+        if let Pricing::Usage(UsagePricingModel::RateCard {
+            rate_card_id,
+            overrides,
+            ..
+        }) = pricing
+        {
             let card = RateCardRow::find(conn, tenant_id, *rate_card_id)
                 .await?
                 .ok_or_else(|| {
@@ -217,6 +222,9 @@ pub(crate) async fn ensure_prices_fit_charge<'a>(
                     card.code
                 ))));
             }
+            let dimensions: Vec<String> = card.dimensions.iter().flatten().cloned().collect();
+            crate::domain::price_components::validate_overrides(&dimensions, overrides)
+                .map_err(Report::new)?;
         }
     }
     Ok(())

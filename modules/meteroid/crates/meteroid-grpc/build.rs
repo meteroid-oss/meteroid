@@ -57,6 +57,7 @@ fn generate_grpc_types(root: &Path) -> Result<(), Report<BuildError>> {
         "paymentreminders",
         "plans",
         "pricecomponents",
+        "pricingsimulation",
         "prices",
         "notifications",
         "productfamilies",

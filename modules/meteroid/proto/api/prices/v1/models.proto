@@ -113,6 +113,8 @@ message UsagePricing {
     string rate_card_id = 1;
     // Scales every rate of the card, e.g. "0.8" for 20% off; 1 when unset.
     optional string multiplier = 2;
+    // The price's own rate for these exact keys, unscaled, whatever the card holds for them.
+    repeated DimensionRatesPricing.DimensionRate overrides = 3;
   }
 
   message TieredAndVolumePricing {

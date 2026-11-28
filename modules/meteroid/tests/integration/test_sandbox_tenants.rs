@@ -352,7 +352,7 @@ async fn the_currencies_and_coupons_preset_prices_three_currencies_and_applies_c
         assert!(
             llm.prices.iter().all(|price| matches!(
                 &price.pricing,
-                Pricing::Usage(UsagePricingModel::RateCard { rate_card_id, multiplier: m })
+                Pricing::Usage(UsagePricingModel::RateCard { rate_card_id, multiplier: m, .. })
                     if *rate_card_id == card.id && *m == multiplier
             )),
             "{name} prices LLM tokens by the card"

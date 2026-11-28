@@ -1159,8 +1159,13 @@ impl MeteredFee {
             Self::Usage(UsagePricingModel::DimensionRates(rates)) => {
                 rates.rates.iter().all(|rate| rate.rate.is_zero())
             }
-            Self::Usage(UsagePricingModel::RateCard { multiplier, .. }) => {
+            Self::Usage(UsagePricingModel::RateCard {
+                multiplier,
+                overrides,
+                ..
+            }) => {
                 multiplier.is_some_and(|m| m.is_zero())
+                    && overrides.iter().all(|o| o.rate.is_zero())
             }
             Self::Usage(UsagePricingModel::Percentage { percent, .. }) => zero(percent),
             Self::Usage(UsagePricingModel::Dynamic) => false,

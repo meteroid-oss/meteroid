@@ -29,6 +29,7 @@ use meteroid_grpc::meteroid::api::organizations::v1::organizations_service_clien
 use meteroid_grpc::meteroid::api::paymentreminders::v1::payment_reminders_service_client::PaymentRemindersServiceClient;
 use meteroid_grpc::meteroid::api::plans::v1::plans_service_client::PlansServiceClient;
 use meteroid_grpc::meteroid::api::pricingpage::v1::pricing_page_service_client::PricingPageServiceClient;
+use meteroid_grpc::meteroid::api::pricingsimulation::v1::pricing_simulation_service_client::PricingSimulationServiceClient;
 use meteroid_grpc::meteroid::api::productfamilies::v1::product_families_service_client::ProductFamiliesServiceClient;
 use meteroid_grpc::meteroid::api::products::v1::products_service_client::ProductsServiceClient;
 use meteroid_grpc::meteroid::api::quoteanalytics::v1::quote_analytics_service_client::QuoteAnalyticsServiceClient;
@@ -77,6 +78,7 @@ pub struct AllClients {
     pub products: ProductsServiceClient<TestLayeredClientService>,
     pub subscriptions: SubscriptionsServiceClient<TestLayeredClientService>,
     pub subscription_phases: SubscriptionPhasesServiceClient<TestLayeredClientService>,
+    pub pricing_simulation: PricingSimulationServiceClient<TestLayeredClientService>,
     pub signals: SignalsServiceClient<TestLayeredClientService>,
     pub targets: TargetsServiceClient<TestLayeredClientService>,
     pub tenants: TenantsServiceClient<TestLayeredClientService>,
@@ -129,6 +131,7 @@ impl AllClients {
             price_components: PriceComponentsServiceClient::new(service.clone()),
             product_families: ProductFamiliesServiceClient::new(service.clone()),
             products: ProductsServiceClient::new(service.clone()),
+            pricing_simulation: PricingSimulationServiceClient::new(service.clone()),
             signals: SignalsServiceClient::new(service.clone()),
             targets: TargetsServiceClient::new(service.clone()),
             subscriptions: SubscriptionsServiceClient::new(service.clone()),

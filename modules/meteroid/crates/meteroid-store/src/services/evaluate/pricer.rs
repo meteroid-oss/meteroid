@@ -197,13 +197,14 @@ pub fn fee_of<T: SubscriptionFeeInterface>(
             UsagePricingModel::RateCard {
                 rate_card_id,
                 multiplier,
-            } => resolved
-                .rate_cards
-                .get(rate_card_id)
-                .map(|card| pricing::CardRates {
-                    multiplier: multiplier.unwrap_or(Decimal::ONE),
-                    ..card.clone()
-                }),
+                overrides,
+            } => resolved.rate_cards.get(rate_card_id).map(|card| {
+                crate::domain::price_components::card_rates_with_overrides(
+                    card,
+                    *multiplier,
+                    overrides,
+                )
+            }),
             UsagePricingModel::DimensionRates(rates) => Some(rates.card_rates()),
             _ => None,
         };

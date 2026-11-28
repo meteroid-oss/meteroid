@@ -258,9 +258,20 @@ pub mod prices {
             UsagePricingModel::RateCard {
                 rate_card_id,
                 multiplier,
+                overrides,
             } => proto::usage_pricing::Model::RateCard(proto::usage_pricing::RateCardPricing {
                 rate_card_id: rate_card_id.as_proto(),
                 multiplier: multiplier.map(|m| m.as_proto()),
+                overrides: overrides
+                    .iter()
+                    .map(
+                        |rate| proto::usage_pricing::dimension_rates_pricing::DimensionRate {
+                            key: rate.key.clone(),
+                            rate: rate.rate.as_proto(),
+                            label: rate.label.clone(),
+                        },
+                    )
+                    .collect(),
             }),
             UsagePricingModel::Percentage { percent } => {
                 proto::usage_pricing::Model::Percentage(proto::usage_pricing::PercentagePricing {
@@ -457,6 +468,17 @@ pub mod prices {
                     .as_ref()
                     .map(Decimal::from_proto_ref)
                     .transpose()?,
+                overrides: card
+                    .overrides
+                    .iter()
+                    .map(|rate| {
+                        Ok(DimensionRate {
+                            key: rate.key.iter().map(|k| k.trim().to_string()).collect(),
+                            rate: Decimal::from_proto_ref(&rate.rate)?,
+                            label: rate.label.clone(),
+                        })
+                    })
+                    .collect::<Result<_, Status>>()?,
             }),
             Some(proto::usage_pricing::Model::DimensionRates(rates)) => Ok(
                 UsagePricingModel::DimensionRates(dimension_rates_from_proto(rates)?),

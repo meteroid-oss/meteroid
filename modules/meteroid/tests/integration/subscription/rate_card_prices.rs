@@ -146,6 +146,16 @@ async fn rated_plan(env: &TestEnv, on_unmatched: RateCardUnmatched) -> (RateCard
 
 /// A monthly plan in `currency` billing the card's usage at half its rates.
 async fn card_plan(env: &TestEnv, card: RateCardId, currency: &'static str) -> PlanVersionId {
+    card_plan_with(env, card, currency, Vec::new()).await
+}
+
+/// [`card_plan`] with the price's own rates for some keys.
+async fn card_plan_with(
+    env: &TestEnv,
+    card: RateCardId,
+    currency: &'static str,
+    overrides: Vec<meteroid_store::domain::price_components::DimensionRate>,
+) -> PlanVersionId {
     let product = env
         .store()
         .create_product(
@@ -177,6 +187,7 @@ async fn card_plan(env: &TestEnv, card: RateCardId, currency: &'static str) -> P
             UsagePricingModel::RateCard {
                 rate_card_id: card,
                 multiplier: Some(dec!(0.5)),
+                overrides,
             },
         )])
         .seed(&mut env.conn().await)
@@ -247,6 +258,74 @@ async fn rate_card_usage_bills_each_part_at_its_entries() {
             "Tokens 2025-01-15..2025-02-01 650",
             "  a/x 100 x 0.050 = 500",
             "  b 10 x 0.150 = 150",
+        ]
+    );
+}
+
+/// The price holds b at 0.12 of its own: the card's b, halved, never rates it, its move to
+/// 0.30 on Jan 15 included, while a/x stays at half the card's a/*.
+/// Rules: R-132
+#[tokio::test]
+async fn an_overridden_key_bills_at_the_prices_rate_through_a_card_change() {
+    let usage = MutableMockUsageClient::new();
+    let env = test_env_with_seed_and_usage(SeedLevel::PLANS, Arc::new(usage.clone())).await;
+    let card = rate_card(&env, "models", Decimal::ONE, RateCardUnmatched::Hold).await;
+    set_rates(
+        &env,
+        card,
+        day(1, 1),
+        vec![rate("a/*", dec!(0.10)), rate("b", dec!(0.20))],
+        day(1, 1),
+    )
+    .await;
+    let version = card_plan_with(
+        &env,
+        card,
+        "EUR",
+        vec![meteroid_store::domain::price_components::DimensionRate {
+            key: vec!["b".into()],
+            rate: dec!(0.12),
+            label: None,
+        }],
+    )
+    .await;
+    set_usage(&usage, day(1, 1), day(1, 15), &[("a/x", 100), ("b", 10)]);
+    set_usage(&usage, day(1, 15), day(2, 1), &[("a/x", 100), ("b", 10)]);
+
+    env.set_now(at(1, 1));
+    let sub_id = subscription()
+        .plan_version(version)
+        .start_date(day(1, 1))
+        .on_start()
+        .no_trial()
+        .create(env.services())
+        .await;
+    env.set_now(at(1, 10));
+    set_rates(
+        &env,
+        card,
+        day(1, 15),
+        vec![rate("b", dec!(0.30))],
+        day(1, 10),
+    )
+    .await;
+    env.run_until(day(2, 2)).await;
+
+    let lines: Vec<String> = env
+        .get_invoices(sub_id)
+        .await
+        .iter()
+        .flat_map(describe)
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            "Tokens 2025-01-01..2025-01-15 620",
+            "  a/x 100 x 0.050 = 500",
+            "  b 10 x 0.12 = 120",
+            "Tokens 2025-01-15..2025-02-01 620",
+            "  a/x 100 x 0.050 = 500",
+            "  b 10 x 0.12 = 120",
         ]
     );
 }
@@ -499,6 +578,7 @@ async fn a_rate_card_price_is_refused_on_a_charge_of_another_metric() {
         pricing: Pricing::Usage(UsagePricingModel::RateCard {
             rate_card_id: card,
             multiplier: None,
+            overrides: Vec::new(),
         }),
         credit_unit: None,
     };

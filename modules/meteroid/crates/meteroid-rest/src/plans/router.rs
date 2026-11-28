@@ -501,6 +501,8 @@ async fn ensure_credit_units_kept(
     }
     let mut priced: Vec<(ProductId, String, CreditUnitId)> = Vec::new();
     let mut scoped: Vec<(ProductId, String)> = Vec::new();
+    // API v1 cannot carry a rate card price's own rates: resending one would drop them.
+    let mut overridden: Vec<(ProductId, String)> = Vec::new();
     for filter in filters {
         let current = app_state
             .store
@@ -524,7 +526,27 @@ async fn ensure_credit_units_kept(
             if let (Some(product_id), true) = (component.product_id, pays_for_some) {
                 scoped.push((product_id, component.name.clone()));
             }
+            let own_rates = component.prices.iter().any(|price| {
+                matches!(
+                    &price.pricing,
+                    meteroid_store::domain::prices::Pricing::Usage(
+                        meteroid_store::domain::UsagePricingModel::RateCard { overrides, .. }
+                    ) if !overrides.is_empty()
+                )
+            });
+            if let (Some(product_id), true) = (component.product_id, own_rates) {
+                overridden.push((product_id, component.name.clone()));
+            }
         }
+    }
+    if let Some((_, name)) = overridden
+        .iter()
+        .find(|(product_id, _)| components.iter().any(|c| c.product_id == Some(*product_id)))
+    {
+        return Err(RestApiError::InvalidInput(format!(
+            "Component '{name}' sets its own rates over its rate card, which API v1 cannot carry: \
+             edit it with API v2 or in the app, or remove the component"
+        )));
     }
     // API v1 has no field for the products a pack pays for: resending it, under its product or
     // its name, would widen its credit.

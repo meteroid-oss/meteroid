@@ -39347,6 +39347,13 @@
             "format": "decimal",
             "description": "Scales every rate of the card (1.2: 20% over the card)."
           },
+          "overrides": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DimensionRate"
+            },
+            "description": "The price's own rate for these exact keys, in the card's dimensions, unscaled: it wins over\nthe card's entry of the same key, never over a more specific one."
+          },
           "rate_card": {
             "type": "string",
             "description": "The rate card, by code or id."

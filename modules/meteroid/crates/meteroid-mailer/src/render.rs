@@ -7,9 +7,9 @@ use crate::l10n::{EmailL10N, email_l10n};
 use crate::template::{
     AuthenticationRequiredContent, BudgetAlertContent, ButtonTemplate, CreditNoteIssuedContent,
     CustomBodyContent, EmailColors, HeaderTemplate, InvoicePaidContent, InvoiceReadyContent,
-    LayoutTemplate, PaymentFailedContent, PaymentMethodRequestContent, QuoteReadyContent,
-    QuoteSignatureCodeContent, StatusBadge, SummaryBoxTemplate, SummaryHero, WalletNoticeContent,
-    render_layout,
+    LayoutTemplate, PaymentFailedContent, PaymentMethodRequestContent, PriceChangeNoticeContent,
+    QuoteReadyContent, QuoteSignatureCodeContent, StatusBadge, SummaryBoxTemplate, SummaryHero,
+    WalletNoticeContent, render_layout,
 };
 use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::l10n::long_date;
@@ -244,6 +244,16 @@ pub enum Body {
         ended_on: NaiveDate,
         outcome: TrialEndedOutcome,
         cta: Cta,
+    },
+    /// New prices from `effective_date`; monthly amounts before tax, recent vs on the new prices.
+    PriceChangeNotice {
+        plan_name: String,
+        effective_date: NaiveDate,
+        currency: String,
+        current_monthly_minor: i64,
+        new_monthly_minor: i64,
+        /// A second step: from this date, this monthly amount.
+        then: Option<(NaiveDate, i64)>,
     },
     /// `html_fragment` comes from `copy::to_html` only; it is inserted unescaped.
     Custom {
@@ -1318,6 +1328,51 @@ pub fn render(
                 render_layout(lang, subject, Some(intro), header, footer, &l10n, content)?,
             )
         }
+        Body::PriceChangeNotice {
+            plan_name,
+            effective_date,
+            currency,
+            current_monthly_minor,
+            new_monthly_minor,
+            then,
+        } => {
+            let when = long_date(lang, &effective_date);
+            let later = then.map(|(date, minor)| {
+                row(
+                    l10n.price_change_notice_from(long_date(lang, &date)),
+                    format_currency(minor, &currency),
+                )
+            });
+            let content = PriceChangeNoticeContent {
+                heading: l10n.price_change_notice_heading().to_string(),
+                intro: l10n
+                    .price_change_notice_intro(&when, &plan_name)
+                    .to_string(),
+                caption: l10n.price_change_notice_caption().to_string(),
+                summary: SummaryBoxTemplate {
+                    hero: None,
+                    rows: vec![
+                        row(
+                            l10n.price_change_notice_today(),
+                            format_currency(current_monthly_minor, &currency),
+                        ),
+                        row(
+                            l10n.price_change_notice_from(&when),
+                            format_currency(new_monthly_minor, &currency),
+                        ),
+                    ]
+                    .into_iter()
+                    .chain(later)
+                    .collect(),
+                },
+                note: l10n.price_change_notice_questions().to_string(),
+            };
+            let subject = l10n.price_change_notice_subject(company, &when).to_string();
+            (
+                subject.clone(),
+                render_layout(lang, subject, None, header, footer, &l10n, content)?,
+            )
+        }
         Body::Custom {
             html_fragment,
             summary,
@@ -1723,6 +1778,7 @@ mod tests {
                     cta: Cta::new("https://portal.example/customer"),
                 },
             ),
+            ("price_change_notice", price_change_notice()),
         ]
     }
 
@@ -1739,6 +1795,17 @@ mod tests {
             ends_on: NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
             follow_up,
             cta: Cta::new("https://portal.example/customer?page=subscriptions"),
+        }
+    }
+
+    fn price_change_notice() -> Body {
+        Body::PriceChangeNotice {
+            plan_name: "Scale".into(),
+            effective_date: NaiveDate::from_ymd_opt(2027, 1, 1).unwrap(),
+            currency: "EUR".into(),
+            current_monthly_minor: 120_000,
+            new_monthly_minor: 132_500,
+            then: None,
         }
     }
 
@@ -1809,6 +1876,7 @@ mod tests {
                 if !kind.starts_with("quote_")
                     && kind != "subscription_cancelled"
                     && !kind.starts_with("renewal_reminder")
+                    && kind != "price_change_notice"
                 {
                     let no_hero = [
                         "payment_method_requested",
@@ -1901,6 +1969,7 @@ mod tests {
                     "trial_ended_cancelled" => {
                         (l10n.trial_ended_heading(), Some(l10n.view_plans()))
                     }
+                    "price_change_notice" => (l10n.price_change_notice_heading(), None),
                     _ => unreachable!(),
                 };
                 assert!(
@@ -1989,6 +2058,60 @@ mod tests {
         );
         let fr = render(&layout("fr-FR"), Subject::Fixed, body).unwrap();
         assert!(fr.body_html.contains("par mois"), "{}", fr.body_html);
+    }
+
+    #[test]
+    fn a_price_change_notice_compares_today_with_the_new_prices() {
+        let en = render(&layout("en-US"), Subject::Fixed, price_change_notice()).unwrap();
+        assert_eq!(en.subject, "Your Acme prices change on January 1, 2027");
+        let html = &en.body_html;
+        assert!(
+            html.contains("From January 1, 2027, your Scale subscription is billed at new prices."),
+            "{html}"
+        );
+        assert!(html.contains(">Based on your recent usage, per month before tax</td>"));
+        assert!(html.contains(">Today</td>"));
+        assert!(html.contains(&format!(">{}</td>", esc(&format_currency(120_000, "EUR")))));
+        assert!(html.contains(">From January 1, 2027</td>"));
+        assert!(html.contains(&format!(">{}</td>", esc(&format_currency(132_500, "EUR")))));
+        assert!(html.contains("Reply to this email and we will help."));
+        assert!(!html.contains("class=\"button\""));
+
+        let de = render(&layout("de-DE"), Subject::Fixed, price_change_notice()).unwrap();
+        assert_eq!(
+            de.subject,
+            "Ihre Preise bei Acme ändern sich am 1. Januar 2027"
+        );
+        assert!(de.body_html.contains("Ihr Abonnement Scale"));
+    }
+
+    #[test]
+    fn a_price_change_in_two_steps_gives_each_step() {
+        let Body::PriceChangeNotice {
+            plan_name,
+            effective_date,
+            currency,
+            current_monthly_minor,
+            ..
+        } = price_change_notice()
+        else {
+            unreachable!()
+        };
+        let ramp = Body::PriceChangeNotice {
+            plan_name,
+            effective_date,
+            currency,
+            current_monthly_minor,
+            new_monthly_minor: 126_250,
+            then: Some((NaiveDate::from_ymd_opt(2027, 4, 1).unwrap(), 132_500)),
+        };
+        let html = render(&layout("en-US"), Subject::Fixed, ramp)
+            .unwrap()
+            .body_html;
+        assert!(html.contains(">From January 1, 2027</td>"));
+        assert!(html.contains(&format!(">{}</td>", esc(&format_currency(126_250, "EUR")))));
+        assert!(html.contains(">From April 1, 2027</td>"));
+        assert!(html.contains(&format!(">{}</td>", esc(&format_currency(132_500, "EUR")))));
     }
 
     #[test]

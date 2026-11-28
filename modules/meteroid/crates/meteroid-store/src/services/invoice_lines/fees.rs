@@ -64,16 +64,24 @@ impl From<&UsagePricingModel> for pricing::UsageModel {
                 pricing::UsageModel::RateCard(rates.card_rates())
             }
             // The loader resolves the card's entries; unresolved, every row is unrated.
-            UsagePricingModel::RateCard { multiplier, .. } => {
-                pricing::UsageModel::RateCard(pricing::CardRates {
-                    dimensions: Vec::new(),
-                    entries: Vec::new(),
-                    unit_size: Decimal::ONE,
-                    multiplier: multiplier.unwrap_or(Decimal::ONE),
-                    ignore_unrated: false,
-                    on: chrono::NaiveDate::MIN,
-                })
-            }
+            UsagePricingModel::RateCard {
+                multiplier,
+                overrides,
+                ..
+            } => pricing::UsageModel::RateCard(
+                crate::domain::price_components::card_rates_with_overrides(
+                    &pricing::CardRates {
+                        dimensions: Vec::new(),
+                        entries: Vec::new(),
+                        unit_size: Decimal::ONE,
+                        multiplier: Decimal::ONE,
+                        ignore_unrated: false,
+                        on: chrono::NaiveDate::MIN,
+                    },
+                    *multiplier,
+                    overrides,
+                ),
+            ),
             UsagePricingModel::Percentage { percent } => pricing::UsageModel::Percentage {
                 rate: *percent / Decimal::ONE_HUNDRED,
             },

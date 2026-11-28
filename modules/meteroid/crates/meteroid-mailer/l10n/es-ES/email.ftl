@@ -248,3 +248,11 @@ trial-ended-switched-intro = Su prueba terminó el { $date }. Su suscripción es
 trial-ended-awaiting-payment-intro = Su prueba de { $plan } terminó el { $date }. Añada un método de pago y pague su primera factura para continuar con su suscripción.
 manage-subscription = Gestionar la suscripción
 view-plans = Ver planes
+## Price change notice (kind price_change_notice). $plan is the plan name, $date a long localized date.
+price-change-notice-subject = Los precios de { $company } cambian el { $date }
+price-change-notice-heading = Sus precios van a cambiar
+price-change-notice-intro = A partir del { $date }, su suscripción { $plan } se facturará con los nuevos precios.
+price-change-notice-caption = Según su uso reciente, al mes, impuestos no incluidos
+price-change-notice-today = Hoy
+price-change-notice-from = A partir del { $date }
+price-change-notice-questions = ¿Tiene alguna pregunta? Responda a este correo y le ayudaremos.

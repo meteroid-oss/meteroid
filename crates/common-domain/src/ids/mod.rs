@@ -136,6 +136,9 @@ id_type!(BudgetId, "bdgt_");
 id_type!(RetentionOfferId, "rofr_");
 id_type!(RetentionReasonId, "rrsn_");
 id_type!(RetentionSessionId, "rses_");
+id_type!(PricingExperimentId, "pexp_");
+id_type!(PricingExperimentCandidateId, "pexc_");
+id_type!(PricingRolloutId, "prol_");
 // A tenant-defined credit denomination that prices usage instead of money.
 id_type!(CreditUnitId, "cun_");
 // A credit unit's selling price in one currency.

@@ -1,0 +1,312 @@
+syntax = "proto3";
+
+package meteroid.api.pricingsimulation.v1;
+
+import "api/pricingsimulation/v1/models.proto";
+
+message CreateExperimentRequest {
+  // None: the plan builder's revenue impact, replacing that version's previous unsaved run.
+  optional string name = 1;
+  // 1 to 10 plans; the cohort is their live subscriptions.
+  repeated string plan_ids = 2;
+  repeated string plan_version_ids = 3;
+  repeated string customer_ids = 4;
+  // 1 to 4.
+  repeated ScenarioSpec scenarios = 5;
+  uint32 lookback_months = 6;
+  uint32 sample_size = 7;
+  uint32 shock_percent = 8;
+}
+
+message CreateExperimentResponse {
+  Experiment experiment = 1;
+}
+
+message ListExperimentsRequest {
+  // Saved experiments only, unless a scenario version is named.
+  optional string plan_version_id = 1;
+}
+
+message ListExperimentsResponse {
+  repeated Experiment experiments = 1;
+}
+
+message GetExperimentRequest {
+  string id = 1;
+}
+
+message GetExperimentResponse {
+  Experiment experiment = 1;
+}
+
+message UpdateExperimentRequest {
+  string id = 1;
+  optional string name = 2;
+  repeated string plan_ids = 3;
+  repeated string plan_version_ids = 4;
+  repeated string customer_ids = 5;
+  optional uint32 lookback_months = 6;
+  optional uint32 sample_size = 7;
+  optional uint32 shock_percent = 8;
+  // Cohort fields are replaced only when set.
+  bool replace_cohort = 9;
+}
+
+message UpdateExperimentResponse {
+  Experiment experiment = 1;
+}
+
+message AddScenarioRequest {
+  string experiment_id = 1;
+  ScenarioSpec scenario = 2;
+}
+
+message AddScenarioResponse {
+  Experiment experiment = 1;
+}
+
+message UpdateScenarioRequest {
+  string scenario_id = 1;
+  ScenarioSpec scenario = 2;
+}
+
+message UpdateScenarioResponse {
+  Experiment experiment = 1;
+}
+
+message RemoveScenarioRequest {
+  string scenario_id = 1;
+}
+
+message RemoveScenarioResponse {
+  Experiment experiment = 1;
+}
+
+message ListLeverTargetsRequest {
+  string plan_version_id = 1;
+}
+
+message ListLeverTargetsResponse {
+  string currency = 1;
+  repeated LeverTarget targets = 2;
+}
+
+message GetScenarioImpactRequest {
+  string scenario_id = 1;
+}
+
+message GetScenarioImpactResponse {
+  repeated HistogramBin histogram = 1;
+  // At most 500, the largest changes first.
+  repeated ScatterPoint points = 2;
+  optional string median_change_ratio = 3;
+}
+
+message ListAccountsRequest {
+  string scenario_id = 1;
+  AccountFilter filter = 2;
+  uint32 limit = 3;
+  uint32 offset = 4;
+  optional string search = 5;
+}
+
+message ListAccountsResponse {
+  repeated Account accounts = 1;
+  uint32 total = 2;
+  AccountCounts counts = 3;
+}
+
+message GetUsageDistributionRequest {
+  string scenario_id = 1;
+  string product_id = 2;
+}
+
+message GetUsageDistributionResponse {
+  repeated UsageBucket buckets = 1;
+  optional string median = 2;
+}
+
+message ReplaySubscriptionRequest {
+  string subscription_id = 1;
+  // At most 4. A scenario of an experiment by id, or one given in full.
+  repeated string scenario_ids = 2;
+  repeated ScenarioSpec scenarios = 3;
+  uint32 lookback_months = 4;
+}
+
+message ReplaySubscriptionResponse {
+  string currency = 1;
+  string customer_id = 2;
+  string customer_name = 3;
+  string plan_name = 4;
+  uint32 plan_version = 5;
+  repeated ScenarioReplay scenarios = 6;
+  // Newest first.
+  repeated ReplayedPeriod periods = 7;
+  optional int64 issued_monthly_cents = 8;
+  optional int64 baseline_monthly_cents = 9;
+  string effective_date = 10;
+  bool protected = 11;
+  optional string term_end = 12;
+  uint32 open_signals = 13;
+}
+
+message RerunExperimentRequest {
+  string id = 1;
+}
+
+message RerunExperimentResponse {
+  Experiment experiment = 1;
+}
+
+message CancelExperimentRequest {
+  string id = 1;
+}
+
+message CancelExperimentResponse {
+  Experiment experiment = 1;
+}
+
+message DeleteExperimentRequest {
+  string id = 1;
+}
+
+message DeleteExperimentResponse {}
+
+message SaveScenarioAsDraftRequest {
+  string scenario_id = 1;
+}
+
+message SaveScenarioAsDraftResponse {
+  PlanVersionRef draft = 1;
+}
+
+message CreateRolloutRequest {
+  string scenario_id = 1;
+}
+
+message CreateRolloutResponse {
+  Rollout rollout = 1;
+}
+
+message GetRolloutRequest {
+  string id = 1;
+}
+
+message GetRolloutResponse {
+  Rollout rollout = 1;
+}
+
+message UpdateRolloutRequest {
+  string id = 1;
+  optional uint32 notice_days = 2;
+  optional string ramp_start = 3;
+  bool clear_ramp_start = 4;
+  optional uint32 grandfather_months = 5;
+  optional int64 sales_led_cents = 6;
+  optional string target_plan_version_id = 7;
+}
+
+message UpdateRolloutResponse {
+  Rollout rollout = 1;
+}
+
+message ListRolloutAssignmentsRequest {
+  string id = 1;
+  optional RolloutGroup group = 2;
+  uint32 limit = 3;
+  uint32 offset = 4;
+}
+
+message ListRolloutAssignmentsResponse {
+  repeated RolloutAssignment assignments = 1;
+  uint32 total = 2;
+}
+
+message MoveRolloutAssignmentRequest {
+  string id = 1;
+  string subscription_id = 2;
+  RolloutGroup group = 3;
+}
+
+message MoveRolloutAssignmentResponse {
+  Rollout rollout = 1;
+}
+
+message RequestRolloutApprovalRequest {
+  string id = 1;
+}
+
+message RequestRolloutApprovalResponse {
+  Rollout rollout = 1;
+}
+
+message DecideRolloutRequest {
+  string id = 1;
+  bool approve = 2;
+  optional string comment = 3;
+  // Approving a scenario that sells rates below cost says so, with the comment as the reason.
+  bool accept_below_cost = 4;
+}
+
+message DecideRolloutResponse {
+  Rollout rollout = 1;
+}
+
+message ScheduleRolloutRequest {
+  string id = 1;
+}
+
+message ScheduleRolloutResponse {
+  Rollout rollout = 1;
+}
+
+message CancelRolloutRequest {
+  string id = 1;
+}
+
+message CancelRolloutResponse {
+  Rollout rollout = 1;
+}
+
+message GetNoticePreviewRequest {
+  string id = 1;
+  string subscription_id = 2;
+}
+
+message GetNoticePreviewResponse {
+  NoticePreview preview = 1;
+}
+
+// The Pricing Lab (ADR-0023): past billing replayed on scenarios, and the rollout of one.
+service PricingSimulationService {
+  rpc CreateExperiment(CreateExperimentRequest) returns (CreateExperimentResponse) {}
+  rpc ListExperiments(ListExperimentsRequest) returns (ListExperimentsResponse) {}
+  rpc GetExperiment(GetExperimentRequest) returns (GetExperimentResponse) {}
+  rpc UpdateExperiment(UpdateExperimentRequest) returns (UpdateExperimentResponse) {}
+  rpc RerunExperiment(RerunExperimentRequest) returns (RerunExperimentResponse) {}
+  rpc CancelExperiment(CancelExperimentRequest) returns (CancelExperimentResponse) {}
+  rpc DeleteExperiment(DeleteExperimentRequest) returns (DeleteExperimentResponse) {}
+
+  rpc AddScenario(AddScenarioRequest) returns (AddScenarioResponse) {}
+  rpc UpdateScenario(UpdateScenarioRequest) returns (UpdateScenarioResponse) {}
+  rpc RemoveScenario(RemoveScenarioRequest) returns (RemoveScenarioResponse) {}
+  rpc ListLeverTargets(ListLeverTargetsRequest) returns (ListLeverTargetsResponse) {}
+  rpc SaveScenarioAsDraft(SaveScenarioAsDraftRequest) returns (SaveScenarioAsDraftResponse) {}
+
+  rpc GetScenarioImpact(GetScenarioImpactRequest) returns (GetScenarioImpactResponse) {}
+  rpc ListAccounts(ListAccountsRequest) returns (ListAccountsResponse) {}
+  rpc GetUsageDistribution(GetUsageDistributionRequest) returns (GetUsageDistributionResponse) {}
+  rpc ReplaySubscription(ReplaySubscriptionRequest) returns (ReplaySubscriptionResponse) {}
+
+  rpc CreateRollout(CreateRolloutRequest) returns (CreateRolloutResponse) {}
+  rpc GetRollout(GetRolloutRequest) returns (GetRolloutResponse) {}
+  rpc UpdateRollout(UpdateRolloutRequest) returns (UpdateRolloutResponse) {}
+  rpc ListRolloutAssignments(ListRolloutAssignmentsRequest) returns (ListRolloutAssignmentsResponse) {}
+  rpc MoveRolloutAssignment(MoveRolloutAssignmentRequest) returns (MoveRolloutAssignmentResponse) {}
+  rpc RequestRolloutApproval(RequestRolloutApprovalRequest) returns (RequestRolloutApprovalResponse) {}
+  rpc DecideRollout(DecideRolloutRequest) returns (DecideRolloutResponse) {}
+  rpc ScheduleRollout(ScheduleRolloutRequest) returns (ScheduleRolloutResponse) {}
+  rpc CancelRollout(CancelRolloutRequest) returns (CancelRolloutResponse) {}
+  rpc GetNoticePreview(GetNoticePreviewRequest) returns (GetNoticePreviewResponse) {}
+}

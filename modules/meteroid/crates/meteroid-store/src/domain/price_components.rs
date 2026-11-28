@@ -477,11 +477,15 @@ pub enum UsagePricingModel {
     /// Rated by its dimensions at rates the price holds; reads a matrix stored before them.
     #[serde(alias = "Matrix")]
     DimensionRates(DimensionRates),
-    /// Rated by a rate card's entries in force each day, each rate scaled by `multiplier`.
+    /// Rated by a rate card's entries in force each day, each rate scaled by `multiplier`, except
+    /// the keys `overrides` names: those at the price's own rate, unscaled, whatever the card
+    /// holds for that exact key. A more specific card key still rates the usage it covers.
     RateCard {
         rate_card_id: common_domain::ids::RateCardId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         multiplier: Option<rust_decimal::Decimal>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        overrides: Vec<DimensionRate>,
     },
     /// `percent` of the amount the metric sums (2.9 of payment volume). A free tier is a
     /// credit the plan grants.
@@ -491,6 +495,78 @@ pub enum UsagePricingModel {
     /// The amount the metric sums, in major units of the price currency (12.34, not 1234), billed
     /// as is: each event carries its own price.
     Dynamic,
+}
+
+/// A card's rates as this price rates usage: the card's entries scaled by `multiplier`, those of
+/// an overridden key dropped (every day's), and each override in force from always, unscaled.
+pub fn card_rates_with_overrides(
+    card: &billing_core::pricing::CardRates,
+    multiplier: Option<rust_decimal::Decimal>,
+    overrides: &[DimensionRate],
+) -> billing_core::pricing::CardRates {
+    use billing_core::rate_card::{Entry, Pattern};
+    let multiplier = multiplier.unwrap_or(rust_decimal::Decimal::ONE);
+    if overrides.is_empty() {
+        return billing_core::pricing::CardRates {
+            multiplier,
+            ..card.clone()
+        };
+    }
+    let keys: Vec<Vec<Pattern>> = overrides
+        .iter()
+        .map(|o| o.key.iter().map(|p| Pattern::parse(p)).collect())
+        .collect();
+    let entries = card
+        .entries
+        .iter()
+        .filter(|e| !keys.contains(&e.key))
+        .map(|e| Entry {
+            key: e.key.clone(),
+            effective_from: e.effective_from,
+            // Out of range, the key has no rate: billing holds it rather than misprice it.
+            rate: e.rate.and_then(|r| r.checked_mul(multiplier)),
+        })
+        .chain(
+            overrides
+                .iter()
+                .zip(keys.iter().cloned())
+                .map(|(o, key)| Entry {
+                    key,
+                    effective_from: chrono::NaiveDate::MIN,
+                    rate: Some(o.rate),
+                }),
+        )
+        .collect();
+    billing_core::pricing::CardRates {
+        entries,
+        multiplier: rust_decimal::Decimal::ONE,
+        ..card.clone()
+    }
+}
+
+/// Refuses overrides billing could not resolve against a card of `dimensions`: a key of another
+/// length or an empty value, two overrides of one key, a negative rate.
+pub fn validate_overrides(
+    dimensions: &[String],
+    overrides: &[DimensionRate],
+) -> Result<(), StoreError> {
+    let invalid = |message: &str| Err(StoreError::InvalidArgument(message.to_owned()));
+    let mut keys = std::collections::HashSet::new();
+    for o in overrides {
+        if o.key.len() != dimensions.len() {
+            return invalid("an override's key has a value per dimension of its rate card");
+        }
+        if o.key.iter().any(|p| p.trim().is_empty()) {
+            return invalid("a key's value is a value, a prefix ending in `*`, or `*`");
+        }
+        if o.rate < rust_decimal::Decimal::ZERO {
+            return invalid("a rate is not negative");
+        }
+        if !keys.insert(&o.key) {
+            return invalid("two overrides have the same key");
+        }
+    }
+    Ok(())
 }
 
 impl UsagePricingModel {
@@ -510,8 +586,13 @@ impl UsagePricingModel {
             UsagePricingModel::DimensionRates(rates) => {
                 rates.rates.iter().any(|rate| positive(&rate.rate))
             }
-            UsagePricingModel::RateCard { multiplier, .. } => {
+            UsagePricingModel::RateCard {
+                multiplier,
+                overrides,
+                ..
+            } => {
                 multiplier.is_none_or(|multiplier| !multiplier.is_zero())
+                    || overrides.iter().any(|o| positive(&o.rate))
             }
             UsagePricingModel::Percentage { percent } => positive(percent),
             UsagePricingModel::Dynamic => true,
@@ -1982,6 +2063,7 @@ mod charges_nothing_tests {
                 usage(UsagePricingModel::RateCard {
                     rate_card_id: RateCardId::new(),
                     multiplier: Some(dec!(0)),
+                    overrides: Vec::new(),
                 }),
             ),
         ];
@@ -2020,6 +2102,7 @@ mod charges_nothing_tests {
             charges(usage(UsagePricingModel::RateCard {
                 rate_card_id: RateCardId::new(),
                 multiplier: None,
+                overrides: Vec::new(),
             })),
             "a rate card's rates are not read here"
         );
@@ -2268,5 +2351,162 @@ mod dimension_rates_tests {
         };
         assert!(!UsagePricingModel::DimensionRates(free).charges());
         assert!(UsagePricingModel::DimensionRates(rates(&[&["a", "*"]])).charges());
+    }
+}
+
+#[cfg(test)]
+mod override_tests {
+    use super::*;
+    use billing_core::rate_card::{Entry, Pattern, resolve};
+    use rust_decimal_macros::dec;
+    use std::collections::BTreeMap;
+
+    fn card() -> billing_core::pricing::CardRates {
+        let entry = |key: &str, from: (i32, u32), rate: Option<rust_decimal::Decimal>| Entry {
+            key: vec![Pattern::parse(key)],
+            effective_from: chrono::NaiveDate::from_ymd_opt(from.0, from.1, 1).unwrap(),
+            rate,
+        };
+        billing_core::pricing::CardRates {
+            dimensions: vec!["model".into()],
+            entries: vec![
+                entry("gpt-*", (2026, 1), Some(dec!(10))),
+                entry("gpt-4o", (2026, 1), Some(dec!(8))),
+                entry("gpt-4o", (2026, 6), Some(dec!(9))),
+                entry("gpt-4o-mini", (2026, 1), Some(dec!(1))),
+                entry("llama", (2026, 1), Some(dec!(2))),
+                entry("llama", (2026, 6), None),
+            ],
+            unit_size: dec!(1000000),
+            multiplier: rust_decimal::Decimal::ONE,
+            ignore_unrated: false,
+            on: chrono::NaiveDate::MIN,
+        }
+    }
+
+    fn rate(
+        rates: &billing_core::pricing::CardRates,
+        model: &str,
+        month: u32,
+    ) -> Option<rust_decimal::Decimal> {
+        let values = BTreeMap::from([("model".to_string(), model.to_string())]);
+        let on = chrono::NaiveDate::from_ymd_opt(2026, month, 15).unwrap();
+        resolve(&rates.dimensions, &rates.entries, &values, on).map(|r| *r * rates.multiplier)
+    }
+
+    fn over(key: &str, rate: rust_decimal::Decimal) -> DimensionRate {
+        DimensionRate {
+            key: vec![key.into()],
+            rate,
+            label: None,
+        }
+    }
+
+    #[test]
+    fn an_override_holds_its_key_unscaled_whatever_the_card_does_there() {
+        let rates = card_rates_with_overrides(
+            &card(),
+            Some(dec!(1.5)),
+            &[
+                over("gpt-4o", dec!(7)),
+                over("llama", dec!(3)),
+                over("claude", dec!(4)),
+            ],
+        );
+        assert_eq!(rate(&rates, "gpt-4o", 3), Some(dec!(7)), "not 8 × 1.5");
+        assert_eq!(
+            rate(&rates, "gpt-4o", 7),
+            Some(dec!(7)),
+            "nor the card's later 9"
+        );
+        assert_eq!(
+            rate(&rates, "llama", 7),
+            Some(dec!(3)),
+            "a card removal leaves it"
+        );
+        assert_eq!(
+            rate(&rates, "claude", 3),
+            Some(dec!(4)),
+            "a key the card lacks"
+        );
+        assert_eq!(
+            rate(&rates, "gpt-5", 3),
+            Some(dec!(15)),
+            "the card's other keys are scaled"
+        );
+        assert_eq!(
+            rate(&rates, "gpt-4o-mini", 3),
+            Some(dec!(1.5)),
+            "a more specific card key still rates its usage"
+        );
+    }
+
+    #[test]
+    fn a_card_key_more_specific_than_an_override_still_rates_its_usage() {
+        let rates = card_rates_with_overrides(&card(), None, &[over("gpt-4o*", dec!(3))]);
+        assert_eq!(
+            rate(&rates, "gpt-4o-mini", 3),
+            Some(dec!(1)),
+            "the card's exact key"
+        );
+        assert_eq!(
+            rate(&rates, "gpt-4o-audio", 3),
+            Some(dec!(3)),
+            "the override's prefix"
+        );
+        assert_eq!(
+            rate(&rates, "gpt-4o", 3),
+            Some(dec!(8)),
+            "the card's exact gpt-4o"
+        );
+    }
+
+    #[test]
+    fn a_rate_out_of_range_once_scaled_is_unrated_not_a_panic() {
+        let huge = card_rates_with_overrides(
+            &card(),
+            Some(rust_decimal::Decimal::MAX),
+            &[over("llama", dec!(1))],
+        );
+        assert_eq!(rate(&huge, "gpt-5", 3), None);
+    }
+
+    #[test]
+    fn no_override_keeps_the_card_and_its_multiplier_as_they_were() {
+        let rates = card_rates_with_overrides(&card(), Some(dec!(0.8)), &[]);
+        assert_eq!(rates.entries, card().entries);
+        assert_eq!(rates.multiplier, dec!(0.8));
+    }
+
+    #[test]
+    fn an_override_charges_on_a_card_scaled_to_nothing_and_old_prices_read() {
+        let model = UsagePricingModel::RateCard {
+            rate_card_id: Default::default(),
+            multiplier: Some(rust_decimal::Decimal::ZERO),
+            overrides: vec![over("gpt-4o", dec!(7))],
+        };
+        assert!(model.charges());
+        let stored = serde_json::json!({"RateCard": {"rate_card_id": uuid::Uuid::nil(), "multiplier": "0.5"}});
+        let read: UsagePricingModel = serde_json::from_value(stored).unwrap();
+        assert!(
+            matches!(read, UsagePricingModel::RateCard { ref overrides, .. } if overrides.is_empty())
+        );
+        assert!(!serde_json::to_string(&read).unwrap().contains("overrides"));
+    }
+
+    #[test]
+    fn overrides_are_refused_that_billing_could_not_resolve() {
+        let dims = vec!["model".to_string()];
+        assert!(validate_overrides(&dims, &[over("gpt-4o", dec!(1))]).is_ok());
+        assert!(validate_overrides(&dims, &[over("gpt-4o", dec!(-1))]).is_err());
+        assert!(
+            validate_overrides(&dims, &[over("gpt-4o", dec!(1)), over("gpt-4o", dec!(2))]).is_err()
+        );
+        let two = DimensionRate {
+            key: vec!["gpt-4o".into(), "input".into()],
+            rate: dec!(1),
+            label: None,
+        };
+        assert!(validate_overrides(&dims, &[two]).is_err());
     }
 }

@@ -3251,6 +3251,126 @@ diesel::table! {
 }
 
 diesel::table! {
+    pricing_experiment (id) {
+        id -> Uuid,
+        tenant_id -> Uuid,
+        name -> Nullable<Text>,
+        plan_ids -> Array<Nullable<Uuid>>,
+        plan_version_ids -> Array<Nullable<Uuid>>,
+        customer_ids -> Array<Nullable<Uuid>>,
+        lookback_months -> Int4,
+        sample_size -> Int4,
+        shock_percent -> Int4,
+        status -> Text,
+        cohort_size -> Nullable<Int4>,
+        sampled -> Nullable<Int4>,
+        processed -> Int4,
+        reporting_currency -> Nullable<Text>,
+        error -> Nullable<Text>,
+        created_by -> Nullable<Uuid>,
+        created_at -> Timestamptz,
+        updated_at -> Timestamptz,
+        started_at -> Nullable<Timestamptz>,
+        completed_at -> Nullable<Timestamptz>,
+        run_id -> Nullable<Uuid>,
+        locked_at -> Nullable<Timestamptz>,
+    }
+}
+
+diesel::table! {
+    pricing_experiment_candidate (id) {
+        id -> Uuid,
+        experiment_id -> Uuid,
+        tenant_id -> Uuid,
+        plan_version_id -> Uuid,
+        position -> Int4,
+        name -> Text,
+        levers -> Jsonb,
+    }
+}
+
+diesel::table! {
+    pricing_experiment_result (candidate_id, subscription_id) {
+        candidate_id -> Uuid,
+        subscription_id -> Uuid,
+        experiment_id -> Uuid,
+        tenant_id -> Uuid,
+        customer_id -> Uuid,
+        currency -> Text,
+        exact -> Bool,
+        weight -> Numeric,
+        status -> Text,
+        reason -> Nullable<Text>,
+        invoices -> Int4,
+        months -> Int4,
+        issued_cents -> Nullable<Int8>,
+        baseline_cents -> Nullable<Int8>,
+        candidate_cents -> Nullable<Int8>,
+        baseline_monthly_reporting -> Nullable<Int8>,
+        candidate_monthly_reporting -> Nullable<Int8>,
+        step_monthly_reporting -> Array<Nullable<Int8>>,
+        effective_date -> Nullable<Date>,
+        protected -> Bool,
+        quantities -> Jsonb,
+    }
+}
+
+diesel::table! {
+    pricing_rollout (id) {
+        id -> Uuid,
+        tenant_id -> Uuid,
+        experiment_id -> Uuid,
+        candidate_id -> Uuid,
+        status -> Text,
+        target_plan_version_id -> Nullable<Uuid>,
+        notice_days -> Int4,
+        ramp_start -> Nullable<Date>,
+        grandfather_months -> Int4,
+        sales_led_cents -> Int8,
+        requested_by -> Nullable<Uuid>,
+        requested_at -> Nullable<Timestamptz>,
+        scheduled_by -> Nullable<Uuid>,
+        scheduled_at -> Nullable<Timestamptz>,
+        scheduling_until -> Nullable<Timestamptz>,
+        scheduling_holder -> Nullable<Uuid>,
+        created_by -> Nullable<Uuid>,
+        created_at -> Timestamptz,
+        updated_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
+    pricing_rollout_approval (rollout_id, user_id) {
+        rollout_id -> Uuid,
+        tenant_id -> Uuid,
+        user_id -> Uuid,
+        decision -> Text,
+        comment -> Nullable<Text>,
+        decided_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
+    pricing_rollout_assignment (rollout_id, subscription_id) {
+        rollout_id -> Uuid,
+        subscription_id -> Uuid,
+        tenant_id -> Uuid,
+        customer_id -> Uuid,
+        rollout_group -> Text,
+        overridden -> Bool,
+        effective_date -> Date,
+        ramp_from -> Nullable<Date>,
+        notice_on -> Nullable<Date>,
+        baseline_monthly_cents -> Int8,
+        candidate_monthly_cents -> Int8,
+        currency -> Text,
+        scheduled_at -> Nullable<Timestamptz>,
+        schedule_error -> Nullable<Text>,
+        notice_sent_at -> Nullable<Timestamptz>,
+    }
+}
+
+diesel::table! {
     use diesel::sql_types::*;
     use super::sql_types::FeeTypeEnum;
 
@@ -5253,6 +5373,25 @@ diesel::joinable!(price -> tenant (tenant_id));
 diesel::joinable!(price_component -> billable_metric (billable_metric_id));
 diesel::joinable!(price_component -> plan_version (plan_version_id));
 diesel::joinable!(price_component -> product (product_id));
+diesel::joinable!(pricing_experiment -> tenant (tenant_id));
+diesel::joinable!(pricing_experiment_candidate -> plan_version (plan_version_id));
+diesel::joinable!(pricing_experiment_candidate -> pricing_experiment (experiment_id));
+diesel::joinable!(pricing_experiment_candidate -> tenant (tenant_id));
+diesel::joinable!(pricing_experiment_result -> customer (customer_id));
+diesel::joinable!(pricing_experiment_result -> pricing_experiment (experiment_id));
+diesel::joinable!(pricing_experiment_result -> pricing_experiment_candidate (candidate_id));
+diesel::joinable!(pricing_experiment_result -> subscription (subscription_id));
+diesel::joinable!(pricing_experiment_result -> tenant (tenant_id));
+diesel::joinable!(pricing_rollout -> plan_version (target_plan_version_id));
+diesel::joinable!(pricing_rollout -> pricing_experiment (experiment_id));
+diesel::joinable!(pricing_rollout -> pricing_experiment_candidate (candidate_id));
+diesel::joinable!(pricing_rollout -> tenant (tenant_id));
+diesel::joinable!(pricing_rollout_approval -> pricing_rollout (rollout_id));
+diesel::joinable!(pricing_rollout_approval -> tenant (tenant_id));
+diesel::joinable!(pricing_rollout_assignment -> customer (customer_id));
+diesel::joinable!(pricing_rollout_assignment -> pricing_rollout (rollout_id));
+diesel::joinable!(pricing_rollout_assignment -> subscription (subscription_id));
+diesel::joinable!(pricing_rollout_assignment -> tenant (tenant_id));
 diesel::joinable!(product -> product_family (product_family_id));
 diesel::joinable!(product -> tax_category (tax_category_id));
 diesel::joinable!(product -> tenant (tenant_id));

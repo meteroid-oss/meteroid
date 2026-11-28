@@ -482,6 +482,17 @@ pub struct WalletNoticeContent {
     pub summary: SummaryBoxTemplate,
 }
 
+/// New prices from a date: the monthly amount today and on the new prices, under a caption.
+#[derive(TemplateSimple)]
+#[template(path = "price_change_notice.stpl")]
+pub struct PriceChangeNoticeContent {
+    pub heading: String,
+    pub intro: String,
+    pub caption: String,
+    pub summary: SummaryBoxTemplate,
+    pub note: String,
+}
+
 #[derive(TemplateSimple)]
 #[template(path = "budget_alert.stpl")]
 pub struct BudgetAlertContent {

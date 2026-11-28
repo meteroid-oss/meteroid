@@ -1,6 +1,6 @@
-import { create } from '@bufbuild/protobuf';
+import { create } from '@bufbuild/protobuf'
 
-import { markupToMultiplier, multiplierToMarkup } from '@/features/productCatalog/ratecards/markup';
+import { markupToMultiplier, multiplierToMarkup } from '@/features/productCatalog/ratecards/markup'
 import {
   CapacityPricingSchema,
   CreditPackExpiry_Unit,
@@ -22,8 +22,8 @@ import {
   type UsagePricing,
   type UsagePricing_DimensionRatesPricing,
   type UsagePricing_MatrixPricing,
-} from '@/rpc/api/prices/v1/models_pb';
-import { RateCardUnmatched } from '@/rpc/api/ratecards/v1/models_pb';
+} from '@/rpc/api/prices/v1/models_pb'
+import { RateCardUnmatched } from '@/rpc/api/ratecards/v1/models_pb'
 
 import {
   packRollsOver,
@@ -57,7 +57,7 @@ export function formDataToProtoPricing(
       return {
         case: 'ratePricing',
         value: create(RatePricingSchema, { rate: d.rate }),
-      };
+      }
     }
     case 'slot': {
       const d = data as SlotPricingData
@@ -74,7 +74,7 @@ export function formDataToProtoPricing(
           maxSlots: d.maxSlots,
           model: priced?.case === 'usagePricing' ? priced.value : undefined,
         }),
-      };
+      }
     }
     case 'capacity': {
       const d = data as CapacityPricingData
@@ -85,7 +85,7 @@ export function formDataToProtoPricing(
           included: BigInt(d.included),
           overageRate: d.overageRate,
         }),
-      };
+      }
     }
     case 'perUnit': {
       const d = data as PerUnitPricingData
@@ -94,7 +94,7 @@ export function formDataToProtoPricing(
         value: create(UsagePricingSchema, {
           model: { case: 'perUnit', value: d.unitPrice },
         }),
-      };
+      }
     }
     case 'tiered': {
       const d = data as TieredPricingData
@@ -104,19 +104,18 @@ export function formDataToProtoPricing(
           model: {
             case: 'tiered',
             value: create(UsagePricing_TieredAndVolumePricingSchema, {
-              rows: d.rows.map(
-                r =>
-                  create(UsagePricing_TieredAndVolumePricing_TierRowSchema, {
-                    firstUnit: BigInt(r.firstUnit),
-                    unitPrice: r.unitPrice,
-                    flatFee: r.flatFee,
-                    flatCap: r.flatCap,
-                  })
+              rows: d.rows.map(r =>
+                create(UsagePricing_TieredAndVolumePricing_TierRowSchema, {
+                  firstUnit: BigInt(r.firstUnit),
+                  unitPrice: r.unitPrice,
+                  flatFee: r.flatFee,
+                  flatCap: r.flatCap,
+                })
               ),
             }),
           },
         }),
-      };
+      }
     }
     case 'volume': {
       const d = data as TieredPricingData
@@ -126,19 +125,18 @@ export function formDataToProtoPricing(
           model: {
             case: 'volume',
             value: create(UsagePricing_TieredAndVolumePricingSchema, {
-              rows: d.rows.map(
-                r =>
-                  create(UsagePricing_TieredAndVolumePricing_TierRowSchema, {
-                    firstUnit: BigInt(r.firstUnit),
-                    unitPrice: r.unitPrice,
-                    flatFee: r.flatFee,
-                    flatCap: r.flatCap,
-                  })
+              rows: d.rows.map(r =>
+                create(UsagePricing_TieredAndVolumePricing_TierRowSchema, {
+                  firstUnit: BigInt(r.firstUnit),
+                  unitPrice: r.unitPrice,
+                  flatFee: r.flatFee,
+                  flatCap: r.flatCap,
+                })
               ),
             }),
           },
         }),
-      };
+      }
     }
     case 'package': {
       const d = data as PackagePricingData
@@ -153,7 +151,7 @@ export function formDataToProtoPricing(
             }),
           },
         }),
-      };
+      }
     }
     case 'dimensionRates': {
       const d = data as DimensionRatesPricingData
@@ -179,7 +177,7 @@ export function formDataToProtoPricing(
             }),
           },
         }),
-      };
+      }
     }
     case 'rateCard': {
       const d = data as RateCardPricingData
@@ -191,10 +189,15 @@ export function formDataToProtoPricing(
             value: create(UsagePricing_RateCardPricingSchema, {
               rateCardId: d.rateCardId,
               multiplier: markupToMultiplier(d.markup),
+              overrides: (d.overrides ?? []).map(o => ({
+                key: o.key,
+                rate: o.rate.trim(),
+                label: o.label?.trim() || undefined,
+              })),
             }),
           },
         }),
-      };
+      }
     }
     case 'percentage': {
       const d = data as PercentagePricingData
@@ -227,7 +230,7 @@ export function formDataToProtoPricing(
           quantity: d.quantity,
           model,
         }),
-      };
+      }
     }
     case 'oneTime': {
       const d = data as OneTimePricingData
@@ -239,7 +242,7 @@ export function formDataToProtoPricing(
           quantity: d.quantity,
           model,
         }),
-      };
+      }
     }
     case 'credit': {
       const d = data as CreditPricingData
@@ -258,21 +261,20 @@ export function formDataToProtoPricing(
                   value: d.expiryUnit === 'BILLING_PERIOD' ? 1 : d.expiryValue,
                 },
           // Only an included (free) pack that expires rolls over; the switch is disabled otherwise.
-          rollover:
-            packRollsOver(d)
-              ? {
-                  maxAmount: d.rolloverMaxAmount.trim() === '' ? undefined : d.rolloverMaxAmount,
-                  expiry: {
-                    unit: CreditPackExpiry_Unit[d.rolloverExpiryUnit],
-                    value: d.rolloverExpiryValue,
-                  },
-                }
-              : undefined,
+          rollover: packRollsOver(d)
+            ? {
+                maxAmount: d.rolloverMaxAmount.trim() === '' ? undefined : d.rolloverMaxAmount,
+                expiry: {
+                  unit: CreditPackExpiry_Unit[d.rolloverExpiryUnit],
+                  value: d.rolloverExpiryValue,
+                },
+              }
+            : undefined,
           once: d.once,
           // A credit unit already pays only usage priced in it.
           paysForProductIds: d.grantCreditUnitId ? [] : d.paysForProductIds,
         }),
-      };
+      }
     }
   }
 }
@@ -293,9 +295,7 @@ export function protoPricingToFormData(pricing: Price['pricing']): {
     case 'slotPricing': {
       const seats = { minSlots: pricing.value.minSlots, maxSlots: pricing.value.maxSlots }
       const model = pricing.value.model
-      const priced = model
-        ? protoPricingToFormData({ case: 'usagePricing', value: model })
-        : null
+      const priced = model ? protoPricingToFormData({ case: 'usagePricing', value: model }) : null
       if (!priced) {
         return {
           pricingType: 'slot',
@@ -362,6 +362,11 @@ export function protoPricingToFormData(pricing: Price['pricing']): {
             data: {
               rateCardId: model.value.rateCardId,
               markup: multiplierToMarkup(model.value.multiplier),
+              overrides: model.value.overrides.map(o => ({
+                key: o.key,
+                rate: o.rate,
+                label: o.label,
+              })),
             },
           }
         case 'percentage':
@@ -375,7 +380,10 @@ export function protoPricingToFormData(pricing: Price['pricing']): {
           return { pricingType: 'dimensionRates', data: dimensionRatesToForm(model.value) }
         // A matrix is read by the server as rates by dimension; kept for data cached before.
         case 'matrix':
-          return { pricingType: 'dimensionRates', data: dimensionRatesToForm(matrixAsRates(model.value)) }
+          return {
+            pricingType: 'dimensionRates',
+            data: dimensionRatesToForm(matrixAsRates(model.value)),
+          }
         default:
           return null
       }
@@ -399,7 +407,9 @@ export function protoPricingToFormData(pricing: Price['pricing']): {
     case 'creditPricing': {
       const expiry = pricing.value.expiry
       const rollover = pricing.value.rollover
-      const rolloverUnit = rollover?.expiry ? CreditPackExpiry_Unit[rollover.expiry.unit] : undefined
+      const rolloverUnit = rollover?.expiry
+        ? CreditPackExpiry_Unit[rollover.expiry.unit]
+        : undefined
       return {
         pricingType: 'credit',
         data: {
@@ -443,7 +453,12 @@ function quantityModelToForm(
   return { quantityModel: priced.pricingType, unitPrice: unitPrice || '0.00', ...priced.data }
 }
 
-function dimensionRatesToForm(rates: Pick<UsagePricing_DimensionRatesPricing, 'dimensions' | 'rates' | 'unitSize' | 'onUnmatched'>) {
+function dimensionRatesToForm(
+  rates: Pick<
+    UsagePricing_DimensionRatesPricing,
+    'dimensions' | 'rates' | 'unitSize' | 'onUnmatched'
+  >
+) {
   return {
     dimensions: [...rates.dimensions],
     keyRates: rates.rates.map(r => ({ key: [...r.key], rate: r.rate, label: r.label })),

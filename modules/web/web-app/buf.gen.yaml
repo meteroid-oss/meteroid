@@ -26,6 +26,7 @@ types:
     - meteroid.api.creditunits.v1.CreditUnitsService
     - meteroid.api.quantities.v1.ManagedQuantitiesService
     - meteroid.api.ratecards.v1.RateCardsService
+    - meteroid.api.pricingsimulation.v1.PricingSimulationService
     - meteroid.api.pricingpage.v1.PricingPageService
     - meteroid.api.selfserve.v1.SelfServeJourneyService
     - meteroid.api.events.v1.EventsService

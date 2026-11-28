@@ -80,6 +80,55 @@ impl Services {
     }
 }
 
+impl Services {
+    /// Writes `phases` on a subscription with none starting after today, then runs `then` in the
+    /// same transaction: the caller's record of the write commits with it or not at all.
+    pub(in crate::services) async fn schedule_subscription_phases<'a, F>(
+        &self,
+        actor: Actor,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+        phases: Vec<SubscriptionPhaseInput>,
+        then: F,
+    ) -> StoreResult<()>
+    where
+        F: for<'r> FnOnce(
+                &'r mut PgConn,
+            ) -> scoped_futures::ScopedBoxFuture<'a, 'r, StoreResult<()>>
+            + Send
+            + 'a,
+    {
+        self.store
+            .transaction(|conn| {
+                async move {
+                    let lock = SubscriptionRow::lock_subscription_for_update(conn, subscription_id)
+                        .await?;
+                    let today = common_clock::now().date_naive();
+                    if list_phases_tx(conn, tenant_id, subscription_id)
+                        .await?
+                        .iter()
+                        .any(|p| p.start_date > today)
+                    {
+                        return Err(invalid("The subscription has changes scheduled already."));
+                    }
+                    diesel_models::query::credit_inputs::bump_customer(conn, &lock).await?;
+                    set_phases_tx(self, conn, &actor, tenant_id, subscription_id, &phases).await?;
+                    self.derive_state_tx(
+                        conn,
+                        &actor,
+                        tenant_id,
+                        subscription_id,
+                        common_clock::now(),
+                    )
+                    .await?;
+                    then(conn).await
+                }
+                .scope_boxed()
+            })
+            .await
+    }
+}
+
 /// Sets the phases starting after today inside the caller's transaction, under its lock: those
 /// unchanged are kept, the first changed one and every later one withdrawn newest first and
 /// written again (R-146). The subscription's state is derived by the caller.

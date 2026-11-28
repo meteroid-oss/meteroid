@@ -39,6 +39,7 @@ const ChargeFormBase = z.object({
   rateSource: z.enum(['plan', 'card']).optional(),
   rateCardId: z.string().optional(),
   markup: z.string().optional(),
+  overrides: z.array(z.any()).optional(),
   dimensions: z.array(z.string()).optional(),
   keyRates: z.array(z.any()).optional(),
   unitSize: z.string().optional(),
@@ -72,7 +73,12 @@ function check(schema: z.ZodType, data: unknown, ctx: z.RefinementCtx) {
   }
 }
 
-function requireText(value: string | undefined, path: string, message: string, ctx: z.RefinementCtx) {
+function requireText(
+  value: string | undefined,
+  path: string,
+  message: string,
+  ctx: z.RefinementCtx
+) {
   if (!value?.trim()) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message })
 }
 

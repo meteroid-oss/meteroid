@@ -7,6 +7,7 @@ use std::sync::Arc;
 use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::ids::{BillableMetricId, PlanVersionId, SubscriptionId, TenantId};
 
+use crate::domain::customer_emails::{EmailContext, EmailKind};
 use crate::domain::{BillableMetric, ComponentParameterization, Invoice, SubscriptionDetails};
 use crate::services::clients::usage::UsageClient;
 use crate::services::invoice_lines::invoice_lines::ComputedInvoiceContent;
@@ -23,6 +24,20 @@ pub use super::subscriptions::utils::{
     MrrLine, calculate_mrr, floor_subscription_mrr, monthly_share,
 };
 pub use crate::domain::credit::stop_reason_of;
+
+/// Queues a customer email inside the caller's transaction; `dedupe_key` collapses repeats.
+pub async fn enqueue_customer_email_on_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    kind: EmailKind,
+    context: EmailContext,
+    dedupe_key: String,
+) -> StoreResult<()> {
+    crate::repositories::customer_emails::enqueue_customer_email_on_tx(
+        conn, tenant_id, kind, context, dedupe_key,
+    )
+    .await
+}
 
 /// The services a signal reads billing through: metering, plan-change previews, invoice compute.
 #[derive(Clone)]
@@ -88,6 +103,42 @@ impl SignalServices {
                 component_params,
                 change_date,
             )
+            .await
+    }
+
+    /// Phases written on a subscription with none ahead, and `then` in the same transaction.
+    pub async fn schedule_subscription_phases<'a, F>(
+        &self,
+        actor: common_domain::actor::Actor,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+        phases: Vec<crate::domain::subscription_phases::SubscriptionPhaseInput>,
+        then: F,
+    ) -> StoreResult<()>
+    where
+        F: for<'r> FnOnce(
+                &'r mut PgConn,
+            ) -> scoped_futures::ScopedBoxFuture<'a, 'r, StoreResult<()>>
+            + Send
+            + 'a,
+    {
+        self.0
+            .schedule_subscription_phases(actor, tenant_id, subscription_id, phases, then)
+            .await
+    }
+
+    /// [`Self::prepare_plan_change_readonly`] to a version that may still be a draft: a
+    /// simulation's, never applied.
+    pub async fn prepare_plan_change_simulated(
+        &self,
+        conn: &mut PgConn,
+        subscription_id: SubscriptionId,
+        tenant_id: TenantId,
+        target: PlanVersionId,
+        change_date: NaiveDate,
+    ) -> StoreResult<PreparedPlanChange> {
+        self.0
+            .prepare_plan_change_simulated(conn, subscription_id, tenant_id, target, change_date)
             .await
     }
 

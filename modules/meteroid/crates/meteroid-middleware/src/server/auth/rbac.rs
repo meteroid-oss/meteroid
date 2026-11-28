@@ -190,6 +190,37 @@ pub fn method_auth(sm: &GrpcServiceMethod) -> Option<RouteAuth> {
         | "ActivityFeedService"
         | "SavedViewsService"
         | "ActivationService" => RouteAuth::Requires(AnalyticsRead),
+        // The Pricing Lab reads revenue per customer and writes nothing that bills, except a plan
+        // draft from a scenario and a rollout's scheduled changes to subscriptions.
+        "PricingSimulationService" => match method {
+            "SaveScenarioAsDraft" => RouteAuth::Requires(CatalogManage),
+            "CreateRollout"
+            | "UpdateRollout"
+            | "MoveRolloutAssignment"
+            | "RequestRolloutApproval"
+            | "DecideRollout"
+            | "ScheduleRollout"
+            | "CancelRollout" => RouteAuth::Requires(SubscriptionsManage),
+            "CreateExperiment"
+            | "ListExperiments"
+            | "GetExperiment"
+            | "UpdateExperiment"
+            | "RerunExperiment"
+            | "CancelExperiment"
+            | "DeleteExperiment"
+            | "AddScenario"
+            | "UpdateScenario"
+            | "RemoveScenario"
+            | "ListLeverTargets"
+            | "GetScenarioImpact"
+            | "ListAccounts"
+            | "GetUsageDistribution"
+            | "ReplaySubscription"
+            | "GetRollout"
+            | "ListRolloutAssignments"
+            | "GetNoticePreview" => RouteAuth::Requires(AnalyticsRead),
+            _ => return None,
+        },
 
         // SQL reads every billing table, beyond the per-area read permissions.
         "SqlQueriesService" => RouteAuth::Requires(SqlQuery),

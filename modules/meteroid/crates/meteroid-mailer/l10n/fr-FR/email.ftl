@@ -248,3 +248,11 @@ trial-ended-switched-intro = Votre essai s'est terminé le { $date }. Votre abon
 trial-ended-awaiting-payment-intro = Votre essai { $plan } s'est terminé le { $date }. Ajoutez un moyen de paiement et réglez votre première facture pour poursuivre votre abonnement.
 manage-subscription = Gérer l'abonnement
 view-plans = Voir les offres
+## Price change notice (kind price_change_notice). $plan is the plan name, $date a long localized date.
+price-change-notice-subject = Les tarifs de { $company } évoluent le { $date }
+price-change-notice-heading = Vos tarifs évoluent
+price-change-notice-intro = À partir du { $date }, votre abonnement { $plan } sera facturé aux nouveaux tarifs.
+price-change-notice-caption = D'après votre utilisation récente, par mois, hors taxes
+price-change-notice-today = Aujourd'hui
+price-change-notice-from = À partir du { $date }
+price-change-notice-questions = Une question ? Répondez simplement à cet e-mail, nous vous aiderons.

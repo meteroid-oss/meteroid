@@ -513,7 +513,10 @@ impl Services {
             | EmailContext::RenewalReminder { customer_id, .. }
             | EmailContext::TrialEnding { customer_id, .. }
             | EmailContext::TrialStarted { customer_id, .. }
-            | EmailContext::TrialEnded { customer_id, .. } => Ok(customer_target(*customer_id)),
+            | EmailContext::TrialEnded { customer_id, .. }
+            | EmailContext::PriceChangeNotice { customer_id, .. } => {
+                Ok(customer_target(*customer_id))
+            }
             other => {
                 let invoice_id = other.invoice_id().ok_or_else(|| {
                     Report::new(StoreError::InvalidArgument(
@@ -1251,6 +1254,25 @@ impl Services {
                 Ok(body) => body,
                 Err(reason) => return Ok(BuildOutcome::Skip(reason, target)),
             },
+            (
+                EmailKind::PriceChangeNotice,
+                EmailContext::PriceChangeNotice {
+                    plan_name,
+                    effective_date,
+                    currency,
+                    current_monthly_cents,
+                    new_monthly_cents,
+                    then,
+                    ..
+                },
+            ) => Body::PriceChangeNotice {
+                plan_name: plan_name.clone(),
+                effective_date: *effective_date,
+                currency: currency.clone(),
+                current_monthly_minor: *current_monthly_cents,
+                new_monthly_minor: *new_monthly_cents,
+                then: then.as_ref().map(|s| (s.date, s.monthly_cents)),
+            },
             (kind, context) => {
                 return Err(Report::new(StoreError::InvalidArgument(format!(
                     "{kind} cannot be rendered from a {} context",
@@ -1592,6 +1614,18 @@ impl Services {
                 },
                 vec![],
             ),
+            EmailKind::PriceChangeNotice => (
+                Subject::Fixed,
+                Body::PriceChangeNotice {
+                    plan_name: "Starter".to_string(),
+                    effective_date: today + chrono::Months::new(1),
+                    currency,
+                    current_monthly_minor: 120_000,
+                    new_monthly_minor: 132_500,
+                    then: None,
+                },
+                vec![],
+            ),
             EmailKind::SubscriptionCancelled => (
                 Subject::Fixed,
                 Body::SubscriptionCancelled {
@@ -1751,6 +1785,7 @@ fn context_name(context: &EmailContext) -> &'static str {
         EmailContext::TrialEnding { .. } => "trial_ending",
         EmailContext::TrialStarted { .. } => "trial_started",
         EmailContext::TrialEnded { .. } => "trial_ended",
+        EmailContext::PriceChangeNotice { .. } => "price_change_notice",
     }
 }
 

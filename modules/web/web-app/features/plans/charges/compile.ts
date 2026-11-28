@@ -122,7 +122,11 @@ export function normalizeShape(shape: ChargeShape): ChargeShape {
   const recurrence = recurrences.includes(shape.recurrence) ? shape.recurrence : recurrences[0]
   const billings = billingsFor({ source: shape.source, model, recurrence })
   const billing =
-    billings.length === 0 ? 'advance' : billings.includes(shape.billing) ? shape.billing : billings[0]
+    billings.length === 0
+      ? 'advance'
+      : billings.includes(shape.billing)
+        ? shape.billing
+        : billings[0]
   return { source: shape.source, model, recurrence, billing }
 }
 
@@ -155,7 +159,8 @@ export function shapeFits(shape: ChargeShape, lock?: ChargeLock): boolean {
   if (!lock) return true
   const target = chargeTarget(shape, lock)
   if (target.feeType !== lock.feeType) return false
-  if (lock.billingType && target.billingType && target.billingType !== lock.billingType) return false
+  if (lock.billingType && target.billingType && target.billingType !== lock.billingType)
+    return false
   return true
 }
 
@@ -176,7 +181,13 @@ export function bestFit(
     for (const recurrence of recurrencesFor(first)) {
       const billings = billingsFor({ source: first.source, model, recurrence })
       for (const billing of billings.length ? billings : (['advance'] as Billing[])) {
-        const candidate = normalizeShape({ source: first.source, model, recurrence, billing, ...change })
+        const candidate = normalizeShape({
+          source: first.source,
+          model,
+          recurrence,
+          billing,
+          ...change,
+        })
         if (keeps(candidate) && shapeFits(candidate, lock)) return candidate
       }
     }
@@ -187,7 +198,12 @@ export function bestFit(
 const pick = (values: ChargeValues, keys: string[]) =>
   Object.fromEntries(keys.filter(key => values[key] !== undefined).map(key => [key, values[key]]))
 
-const CREDIT_UNIT_KEYS = ['creditUnitId', 'creditUnitRate', 'creditRateOptional', 'creditUnitValued']
+const CREDIT_UNIT_KEYS = [
+  'creditUnitId',
+  'creditUnitRate',
+  'creditRateOptional',
+  'creditUnitValued',
+]
 const CREDIT_PACK_KEYS = [
   'unitPrice',
   'quantity',
@@ -217,7 +233,7 @@ function modelFields(model: RatingModel, values: ChargeValues): ChargeValues {
       return pick(values, ['percent'])
     case 'by_dimension':
       return values.rateSource === 'card'
-        ? pick(values, ['rateCardId', 'markup'])
+        ? pick(values, ['rateCardId', 'markup', 'overrides'])
         : {
             dimensions: values.dimensions ?? [],
             keyRates: values.keyRates ?? [],
@@ -375,7 +391,12 @@ export function decompileCharge(
           )
         : formData.thresholds
       return {
-        shape: { source: 'metered', model: 'included', recurrence: 'recurring', billing: 'advance' },
+        shape: {
+          source: 'metered',
+          model: 'included',
+          recurrence: 'recurring',
+          billing: 'advance',
+        },
         values: flat
           ? {
               ...base,
@@ -444,13 +465,7 @@ export function valuesForShape(
 }
 
 export type PresetId =
-  | 'platform'
-  | 'seat'
-  | 'usage'
-  | 'usage_included'
-  | 'setup'
-  | 'credit'
-  | 'include'
+  'platform' | 'seat' | 'usage' | 'usage_included' | 'setup' | 'credit' | 'include'
 
 export interface ChargePreset {
   id: PresetId

@@ -1,5 +1,9 @@
 import { cardRatesLabel } from '@/features/productCatalog/ratecards/markup'
-import { dimensionName, listNames, unitSizeLabel } from '@/features/productCatalog/ratecards/rateTable'
+import {
+  dimensionName,
+  listNames,
+  unitSizeLabel,
+} from '@/features/productCatalog/ratecards/rateTable'
 
 import { normalizeShape } from './compile'
 
@@ -150,7 +154,9 @@ export function summarizeCharge(
         case 'by_dimension': {
           if (values.rateSource === 'card') {
             const rates = cardRatesLabel(String(values.markup ?? ''))
-            return `Usage${of} at its rate card's rates${rates === 'card rates' ? '' : ` (${rates})`}, ${arrears}`
+            const own = ((values.overrides as unknown[] | undefined) ?? []).length
+            const plus = own ? `, its own rate for ${own} ${own === 1 ? 'key' : 'keys'}` : ''
+            return `Usage${of} at its rate card's rates${rates === 'card rates' ? '' : ` (${rates})`}${plus}, ${arrears}`
           }
           // "Usage of Tokens by Model and Token type, 3 rates per 1M units, billed ..."
           const names = ((values.dimensions as string[] | undefined) ?? []).filter(d => d.trim())

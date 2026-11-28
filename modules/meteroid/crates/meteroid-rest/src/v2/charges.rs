@@ -318,6 +318,10 @@ pub struct RateCardModel {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>, format = "decimal")]
     pub multiplier: Option<Decimal>,
+    /// The price's own rate for these exact keys, in the card's dimensions, unscaled: it wins over
+    /// the card's entry of the same key, never over a more specific one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overrides: Vec<DimensionRate>,
 }
 
 /// A share of the amount the metric sums (payment volume), in major units of the price currency.
@@ -1051,6 +1055,15 @@ fn usage_model(
                 )
             })?,
             multiplier: m.multiplier,
+            overrides: m
+                .overrides
+                .iter()
+                .map(|rate| DomainRate {
+                    key: rate.key.iter().map(|k| k.trim().to_string()).collect(),
+                    rate: rate.unit_price,
+                    label: rate.label.clone(),
+                })
+                .collect(),
         }),
         PriceModel::Percentage(m) => Ok(UsagePricingModel::Percentage { percent: m.percent }),
         PriceModel::Dynamic(_) => Ok(UsagePricingModel::Dynamic),
@@ -1595,9 +1608,18 @@ fn api_usage_model(
         UsagePricingModel::RateCard {
             rate_card_id,
             multiplier,
+            overrides,
         } => PriceModel::RateCard(RateCardModel {
             rate_card: names.rate_card(*rate_card_id),
             multiplier: multiplier.map(|m| m.normalize()),
+            overrides: overrides
+                .iter()
+                .map(|rate| DimensionRate {
+                    key: rate.key.clone(),
+                    unit_price: rate.rate.normalize(),
+                    label: rate.label.clone(),
+                })
+                .collect(),
         }),
         UsagePricingModel::Percentage { percent } => PriceModel::Percentage(PercentageModel {
             percent: percent.normalize(),

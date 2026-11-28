@@ -42,6 +42,7 @@ pub fn kind_to_proto(kind: EmailKind) -> server::EmailKind {
         EmailKind::TrialEnding => server::EmailKind::TrialEnding,
         EmailKind::TrialStarted => server::EmailKind::TrialStarted,
         EmailKind::TrialEnded => server::EmailKind::TrialEnded,
+        EmailKind::PriceChangeNotice => server::EmailKind::PriceChangeNotice,
     }
 }
 
@@ -69,6 +70,7 @@ pub fn kind_from_proto(raw: i32) -> Result<EmailKind, Status> {
         server::EmailKind::TrialEnding => Ok(EmailKind::TrialEnding),
         server::EmailKind::TrialStarted => Ok(EmailKind::TrialStarted),
         server::EmailKind::TrialEnded => Ok(EmailKind::TrialEnded),
+        server::EmailKind::PriceChangeNotice => Ok(EmailKind::PriceChangeNotice),
     }
 }
 

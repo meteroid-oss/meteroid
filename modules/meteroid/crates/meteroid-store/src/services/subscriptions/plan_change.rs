@@ -126,14 +126,31 @@ impl ValidatedPlanChangeContext {
     }
 }
 
+/// Whether a change may target a draft version: only a simulation, which writes nothing, does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DraftTarget {
+    Refused,
+    Simulated,
+}
+
 async fn load_validated_plan_change_context(
     conn: &mut PgConn,
     store: &crate::Store,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     target: PlanTarget,
+    drafts: DraftTarget,
 ) -> StoreResult<ValidatedPlanChangeContext> {
-    load_plan_change_context(conn, store, tenant_id, subscription_id, target, None).await
+    load_plan_change_context(
+        conn,
+        store,
+        tenant_id,
+        subscription_id,
+        target,
+        None,
+        drafts,
+    )
+    .await
 }
 
 /// The plan version and fees a switch written ahead starts from: those in force on its day,
@@ -151,6 +168,7 @@ async fn load_plan_change_context(
     subscription_id: SubscriptionId,
     target: PlanTarget,
     from: Option<SwitchFrom>,
+    drafts: DraftTarget,
 ) -> StoreResult<ValidatedPlanChangeContext> {
     let new_plan_version_id = target.version;
     let prices = target.prices.clone();
@@ -214,7 +232,7 @@ async fn load_plan_change_context(
         ))
     })?;
 
-    if target_version.is_draft_version {
+    if target_version.is_draft_version && drafts == DraftTarget::Refused {
         return Err(Report::new(StoreError::InvalidArgument(
             "Cannot switch to a draft plan version".to_string(),
         )));
@@ -485,6 +503,7 @@ impl Services {
             tenant_id,
             subscription_id,
             target,
+            DraftTarget::Refused,
         )
         .await?;
         let customer_id = ctx.subscription_details.subscription.customer_id;
@@ -671,6 +690,7 @@ impl Services {
                 tenant_id,
                 subscription_id,
                 target.clone(),
+                DraftTarget::Refused,
             )
             .await?;
 
@@ -696,6 +716,7 @@ impl Services {
                         target,
                         &component_params,
                         effective_date,
+                        DraftTarget::Refused,
                     )
                     .await?;
                 prepared.ensure_immediate_allowed()?;
@@ -805,6 +826,7 @@ impl Services {
                         target,
                         &component_params,
                         effective_date,
+                        DraftTarget::Refused,
                     )
                     .await
                 {
@@ -1416,6 +1438,7 @@ impl Services {
                     target,
                     component_params,
                     change_date,
+                    DraftTarget::Refused,
                 )
                 .await?;
             prepared.ensure_immediate_allowed()?;
@@ -1442,6 +1465,29 @@ impl Services {
             target,
             component_params,
             change_date,
+            DraftTarget::Refused,
+        )
+        .await
+    }
+
+    /// [`Self::prepare_plan_change_readonly`] to a version that may still be a draft, for a
+    /// simulation: what it prepares is never applied.
+    pub(in crate::services) async fn prepare_plan_change_simulated(
+        &self,
+        conn: &mut PgConn,
+        subscription_id: SubscriptionId,
+        tenant_id: TenantId,
+        target: PlanVersionId,
+        change_date: NaiveDate,
+    ) -> StoreResult<PreparedPlanChange> {
+        self.prepare_plan_change_inner(
+            conn,
+            subscription_id,
+            tenant_id,
+            target.into(),
+            &[],
+            change_date,
+            DraftTarget::Simulated,
         )
         .await
     }
@@ -1454,6 +1500,7 @@ impl Services {
         target: PlanTarget,
         component_params: &[ComponentParameterization],
         change_date: NaiveDate,
+        drafts: DraftTarget,
     ) -> StoreResult<PreparedPlanChange> {
         let ctx = load_validated_plan_change_context(
             conn,
@@ -1461,6 +1508,7 @@ impl Services {
             tenant_id,
             subscription_id,
             target,
+            drafts,
         )
         .await?;
 
@@ -2271,8 +2319,16 @@ pub(crate) async fn switch_mappings_tx(
     Vec<ComponentMapping>,
     Option<common_domain::ids::PlanOptionId>,
 )> {
-    let ctx = load_plan_change_context(conn, store, tenant_id, subscription_id, target, Some(from))
-        .await?;
+    let ctx = load_plan_change_context(
+        conn,
+        store,
+        tenant_id,
+        subscription_id,
+        target,
+        Some(from),
+        DraftTarget::Refused,
+    )
+    .await?;
     let mappings = build_component_mappings(
         &ctx.subscription_details.price_components,
         &ctx.target_components,

@@ -405,6 +405,12 @@ pub mod meteroid {
             }
         }
 
+        pub mod pricingsimulation {
+            pub mod v1 {
+                tonic::include_proto!("meteroid.api.pricingsimulation.v1");
+            }
+        }
+
         pub mod savedviews {
             pub mod v1 {
                 tonic::include_proto!("meteroid.api.savedviews.v1");

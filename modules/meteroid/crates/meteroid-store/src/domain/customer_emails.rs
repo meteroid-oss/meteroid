@@ -63,6 +63,8 @@ pub enum EmailKind {
     TrialStarted,
     /// A trial ended without converting: cancelled, switched or awaiting payment.
     TrialEnded,
+    /// A subscription moves to new prices on a set date.
+    PriceChangeNotice,
 }
 
 impl EmailKind {
@@ -111,6 +113,7 @@ impl EmailKind {
                 | Self::TrialEnding
                 | Self::TrialStarted
                 | Self::TrialEnded
+                | Self::PriceChangeNotice
         )
     }
 
@@ -445,6 +448,19 @@ pub enum EmailContext {
         ended_on: chrono::NaiveDate,
         outcome: TrialEndedOutcome,
     },
+    /// Monthly amounts before tax: recent average billed vs the same usage on the new prices.
+    PriceChangeNotice {
+        customer_id: CustomerId,
+        subscription_id: SubscriptionId,
+        plan_name: String,
+        effective_date: chrono::NaiveDate,
+        currency: String,
+        current_monthly_cents: i64,
+        new_monthly_cents: i64,
+        /// A change in two steps: `new_monthly_cents` from `effective_date`, then this.
+        #[serde(default)]
+        then: Option<PriceStep>,
+    },
 }
 
 /// How a trial that did not convert ended.
@@ -466,6 +482,13 @@ impl From<TrialEndedOutcome> for meteroid_mailer::render::TrialEndedOutcome {
             TrialEndedOutcome::AwaitingPayment => Self::AwaitingPayment,
         }
     }
+}
+
+/// One later step of a price change: the date it bills from and the monthly amount then.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PriceStep {
+    pub date: chrono::NaiveDate,
+    pub monthly_cents: i64,
 }
 
 /// How the customer paid the previous provider: says why a new payment method is needed.
@@ -519,6 +542,7 @@ impl EmailContext {
             | Self::TrialEnding { .. }
             | Self::TrialStarted { .. }
             | Self::TrialEnded { .. } => None,
+            Self::PriceChangeNotice { .. } => None,
         }
     }
 
@@ -535,6 +559,7 @@ impl EmailContext {
             | Self::TrialEnding { customer_id, .. }
             | Self::TrialStarted { customer_id, .. }
             | Self::TrialEnded { customer_id, .. } => Some(*customer_id),
+            Self::PriceChangeNotice { customer_id, .. } => Some(*customer_id),
             _ => None,
         }
     }

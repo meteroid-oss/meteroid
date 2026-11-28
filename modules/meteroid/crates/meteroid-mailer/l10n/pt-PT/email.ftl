@@ -248,3 +248,11 @@ trial-ended-switched-intro = O seu período experimental terminou a { $date }. A
 trial-ended-awaiting-payment-intro = O seu período experimental do { $plan } terminou a { $date }. Adicione um método de pagamento e pague a sua primeira fatura para continuar a sua subscrição.
 manage-subscription = Gerir subscrição
 view-plans = Ver planos
+## Price change notice (kind price_change_notice). $plan is the plan name, $date a long localized date.
+price-change-notice-subject = Os seus preços na { $company } mudam a { $date }
+price-change-notice-heading = Os seus preços vão mudar
+price-change-notice-intro = A partir de { $date }, a sua subscrição { $plan } passa a ser faturada aos novos preços.
+price-change-notice-caption = Com base na sua utilização recente, por mês, sem impostos
+price-change-notice-today = Hoje
+price-change-notice-from = A partir de { $date }
+price-change-notice-questions = Tem dúvidas? Responda a este e-mail e teremos todo o gosto em ajudar.

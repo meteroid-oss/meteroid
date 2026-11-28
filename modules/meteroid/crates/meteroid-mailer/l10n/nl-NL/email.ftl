@@ -248,3 +248,11 @@ trial-ended-switched-intro = Je proefperiode is op { $date } afgelopen. Je abonn
 trial-ended-awaiting-payment-intro = Je proefperiode voor { $plan } is op { $date } afgelopen. Voeg een betaalmethode toe en betaal je eerste factuur om je abonnement voort te zetten.
 manage-subscription = Abonnement beheren
 view-plans = Abonnementen bekijken
+## Price change notice (kind price_change_notice). $plan is the plan name, $date a long localized date.
+price-change-notice-subject = Je prijzen bij { $company } wijzigen op { $date }
+price-change-notice-heading = Je prijzen veranderen
+price-change-notice-intro = Vanaf { $date } wordt je abonnement { $plan } tegen nieuwe prijzen gefactureerd.
+price-change-notice-caption = Op basis van je recente gebruik, per maand, excl. btw
+price-change-notice-today = Nu
+price-change-notice-from = Vanaf { $date }
+price-change-notice-questions = Vragen? Beantwoord deze e-mail en we helpen je graag verder.

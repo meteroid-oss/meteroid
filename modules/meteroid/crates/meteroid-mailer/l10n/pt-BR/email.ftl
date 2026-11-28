@@ -248,3 +248,11 @@ trial-ended-switched-intro = Seu teste terminou em { $date }. Sua assinatura ago
 trial-ended-awaiting-payment-intro = Seu teste do { $plan } terminou em { $date }. Adicione uma forma de pagamento e pague sua primeira fatura para continuar sua assinatura.
 manage-subscription = Gerenciar assinatura
 view-plans = Ver planos
+## Price change notice (kind price_change_notice). $plan is the plan name, $date a long localized date.
+price-change-notice-subject = Seus preços na { $company } mudam em { $date }
+price-change-notice-heading = Seus preços vão mudar
+price-change-notice-intro = A partir de { $date }, sua assinatura { $plan } passa a ser cobrada com os novos preços.
+price-change-notice-caption = Com base no seu uso recente, por mês, sem impostos
+price-change-notice-today = Hoje
+price-change-notice-from = A partir de { $date }
+price-change-notice-questions = Dúvidas? É só responder a este e-mail que a gente ajuda.

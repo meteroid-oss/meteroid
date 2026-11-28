@@ -502,6 +502,7 @@ fn usage_pricing_to_rest(
         domain::price_components::UsagePricingModel::RateCard {
             rate_card_id,
             multiplier,
+            ..
         } => UsagePricingModel::RateCard(RateCardPlanPricing {
             rate_card_id: *rate_card_id,
             multiplier: *multiplier,
@@ -864,6 +865,7 @@ fn rest_usage_pricing_to_domain(
         UsagePricingModel::RateCard(p) => D::RateCard {
             rate_card_id: p.rate_card_id,
             multiplier: p.multiplier,
+            overrides: Vec::new(),
         },
         UsagePricingModel::Percentage(p) => D::Percentage { percent: p.percent },
         UsagePricingModel::Dynamic => D::Dynamic,

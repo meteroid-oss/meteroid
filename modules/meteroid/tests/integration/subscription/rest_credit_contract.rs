@@ -1165,3 +1165,69 @@ async fn a_rest_v1_resend_of_a_pack_paying_for_some_products_is_refused() {
     let (_, unchanged) = rest.get(&plan_path).await;
     assert_eq!(unchanged["version_id"], read_back["version_id"]);
 }
+
+/// A rate card price holding its own rates for some keys cannot be resent through API v1, which
+/// has no field for them: the replacement is refused rather than dropping them.
+#[tokio::test]
+async fn a_rest_v1_replacement_does_not_drop_a_rate_card_prices_own_rates() {
+    use meteroid_store::domain::rate_cards::{
+        RateCardDenomination, RateCardNew, RateCardPurpose, RateCardUnmatched,
+    };
+    use meteroid_store::repositories::RateCardsInterface;
+
+    let env = test_env_with_seed(SeedLevel::PLANS).await;
+    let rest = Rest::new(&env).await;
+    let card = env
+        .store()
+        .create_rate_card(
+            Actor::System,
+            RateCardNew {
+                tenant_id: TENANT_ID,
+                code: "models".into(),
+                name: "Models".into(),
+                metric_id: METRIC_BANDWIDTH,
+                dimensions: vec!["model".into()],
+                denomination: RateCardDenomination::Money,
+                unit_size: Decimal::ONE,
+                on_unmatched: RateCardUnmatched::Hold,
+                purpose: RateCardPurpose::Price,
+            },
+        )
+        .await
+        .unwrap();
+    // Rated by the card, with gpt-4o at the plan's own 7.
+    let plan_id = common_domain::ids::PlanId::new();
+    crate::data::plans::PlanSeed::new(plan_id, "Inference", PlanVersionId::new())
+        .components(vec![crate::data::plans::SeedComp::usage(
+            common_domain::ids::PriceComponentId::new(),
+            "Tokens",
+            PRODUCT_BANDWIDTH_ID,
+            METRIC_BANDWIDTH,
+            common_domain::ids::PriceId::new(),
+            diesel_models::enums::BillingPeriodEnum::Monthly,
+            meteroid_store::domain::price_components::UsagePricingModel::RateCard {
+                rate_card_id: card.id,
+                multiplier: None,
+                overrides: vec![meteroid_store::domain::price_components::DimensionRate {
+                    key: vec!["gpt-4o".into()],
+                    rate: Decimal::from(7),
+                    label: None,
+                }],
+            },
+        )])
+        .seed(&mut env.conn().await)
+        .await
+        .unwrap();
+    let plan_path = format!("/api/v1/plans/{}", plan_id.as_base62());
+    let (status, read_back) = rest.get(&plan_path).await;
+    assert_eq!(status, StatusCode::OK, "{read_back}");
+
+    let (status, refused) = rest.put(&plan_path, replacement_of(&read_back)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert!(
+        refused["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("'Tokens' sets its own rates")),
+        "{refused}"
+    );
+}

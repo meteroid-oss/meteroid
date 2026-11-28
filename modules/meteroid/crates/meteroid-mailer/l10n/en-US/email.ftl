@@ -248,3 +248,11 @@ trial-ended-switched-intro = Your trial ended on { $date }. Your subscription is
 trial-ended-awaiting-payment-intro = Your { $plan } trial ended on { $date }. Add a payment method and pay your first invoice to continue your subscription.
 manage-subscription = Manage subscription
 view-plans = View plans
+## Price change notice (kind price_change_notice). $plan is the plan name, $date a long localized date.
+price-change-notice-subject = Your { $company } prices change on { $date }
+price-change-notice-heading = Your prices are changing
+price-change-notice-intro = From { $date }, your { $plan } subscription is billed at new prices.
+price-change-notice-caption = Based on your recent usage, per month before tax
+price-change-notice-today = Today
+price-change-notice-from = From { $date }
+price-change-notice-questions = Questions? Reply to this email and we will help.

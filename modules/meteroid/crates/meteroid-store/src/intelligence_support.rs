@@ -20,8 +20,9 @@ pub use crate::repositories::credit::customer_credit::give_back_source;
 pub use crate::services::credit::scope::{LineOwners, line_subscription};
 pub use crate::services::intelligence_support::{
     DUNNING_RETRY_SCHEDULE_DAYS, LimitedUsage, MrrLine, PreparedPlanChange, SignalServices,
-    SubscriptionCycle, USAGE_FETCH_CONCURRENCY, calculate_mrr, floor_subscription_mrr,
-    load_period_true_up, monthly_share, stop_reason_of, upcoming_invoice_details,
+    SubscriptionCycle, USAGE_FETCH_CONCURRENCY, calculate_mrr, enqueue_customer_email_on_tx,
+    floor_subscription_mrr, load_period_true_up, monthly_share, stop_reason_of,
+    upcoming_invoice_details,
 };
 pub use crate::services::invoice_lines::minimum::{
     UpFrontShortfall, is_up_front, load_up_front_shortfalls,

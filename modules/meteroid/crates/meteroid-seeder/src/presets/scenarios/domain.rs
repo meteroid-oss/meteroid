@@ -381,6 +381,7 @@ impl Plan {
                 pricing: UsagePricingModel::RateCard {
                     rate_card_id,
                     multiplier: *multiplier,
+                    overrides: Vec::new(),
                 },
                 cadence: *cadence,
                 credit_unit: None,

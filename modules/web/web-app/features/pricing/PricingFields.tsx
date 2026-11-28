@@ -152,7 +152,9 @@ const LabelHint = ({ text }: { text: string }) => (
     <TooltipTrigger asChild>
       <HelpCircleIcon size={12} aria-label={text} className="cursor-help text-muted-foreground" />
     </TooltipTrigger>
-    <TooltipContent multiline className="max-w-64 text-xs">{text}</TooltipContent>
+    <TooltipContent multiline className="max-w-64 text-xs">
+      {text}
+    </TooltipContent>
   </Tooltip>
 )
 
@@ -178,7 +180,8 @@ export function RateCardPricingFields({
   )
   const { field } = useController({ control, name: 'rateCardId' })
   const rateCardId = field.value as string | undefined
-  const creditUnitId = (useWatch({ control, name: 'creditUnitId' }) as string | undefined) || undefined
+  const creditUnitId =
+    (useWatch({ control, name: 'creditUnitId' }) as string | undefined) || undefined
   const [creating, setCreating] = useState(false)
   const [openId, setOpenId] = useState<string | null>(null)
 
@@ -223,7 +226,7 @@ export function RateCardPricingFields({
           <p className="text-sm text-muted-foreground">
             {metricCards.length
               ? creditUnitId
-                ? 'No rate card of this metric rates in the price\'s credit unit.'
+                ? "No rate card of this metric rates in the price's credit unit."
                 : 'No rate card of this metric rates in money.'
               : 'No rate card for this metric yet.'}
           </p>
@@ -294,7 +297,7 @@ export function RateCardPricingFields({
           {selected && !fits(selected) && (
             <p className="text-xs text-destructive">
               {selected.creditUnitId
-                ? 'This card rates in a credit unit, not in the price\'s.'
+                ? "This card rates in a credit unit, not in the price's."
                 : 'This card rates in money, the price in credits.'}
             </p>
           )}
@@ -311,6 +314,7 @@ export function RateCardPricingFields({
         }
         containerClassName="max-w-xs"
       />
+      {selected && <CardOverridesField control={control} dimensions={selected.dimensions} />}
       {creating && (
         <NewRateCardDialog
           metricId={metricId}
@@ -324,6 +328,118 @@ export function RateCardPricingFields({
         />
       )}
       {openId && <RateCardSheet id={openId} onClose={() => setOpenId(null)} />}
+    </div>
+  )
+}
+
+interface CardOverride {
+  key: string[]
+  rate: string
+  label?: string
+}
+
+/**
+ * The price's own rates over its card's, for exact keys: collapsed while there are none. A
+ * key's own rate is not scaled by the markup and does not follow the card's changes.
+ */
+function CardOverridesField({
+  control,
+  dimensions,
+}: {
+  control: Control<FieldValues>
+  dimensions: string[]
+}) {
+  const { field } = useController({ control, name: 'overrides' })
+  const overrides = (field.value as CardOverride[] | undefined) ?? []
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState<CardOverride>({ key: dimensions.map(() => ''), rate: '' })
+  const set = (next: CardOverride[]) => field.onChange(next)
+  const same = (a: string[], b: string[]) => a.join('|') === b.join('|')
+  const key = draft.key.map(k => k.trim() || '*')
+  const canAdd =
+    draft.key.some(k => k.trim()) &&
+    /^\d+(\.\d+)?$/.test(draft.rate.trim()) &&
+    !overrides.some(o => same(o.key, key))
+  const wrongWidth = overrides.some(o => o.key.length !== dimensions.length)
+
+  if (!open && !overrides.length) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="text-xs font-medium text-foreground hover:underline"
+      >
+        Set this plan&apos;s own rate for some keys…
+      </button>
+    )
+  }
+  return (
+    <div className="space-y-2 rounded-md border border-border p-3">
+      <div className="flex items-center gap-1 text-sm font-medium">
+        This plan&apos;s own rates
+        <LabelHint text="For these exact keys the plan bills its own rate: the markup does not apply to it and the card's changes do not reach it. A more specific key of the card still rates its usage." />
+      </div>
+      {wrongWidth && (
+        <p className="text-xs text-destructive">
+          Some keys do not have a value per dimension of this card: remove them.
+        </p>
+      )}
+      {overrides.map((o, i) => (
+        <div key={o.key.join('|')} className="flex items-center gap-2 text-sm">
+          <span className="flex-1 truncate">{o.key.join(' · ')}</span>
+          <input
+            value={o.rate}
+            inputMode="decimal"
+            aria-label={`Rate of ${o.key.join(' · ')}`}
+            onChange={ev =>
+              set(overrides.map((x, j) => (j === i ? { ...x, rate: ev.target.value } : x)))
+            }
+            className="h-8 w-28 rounded-md border border-border bg-background px-2 text-right tabular-nums"
+          />
+          <button
+            type="button"
+            aria-label={`Remove ${o.key.join(' · ')}`}
+            onClick={() => set(overrides.filter((_, j) => j !== i))}
+            className="text-muted-foreground hover:text-foreground"
+          >
+            <XIcon size={14} />
+          </button>
+        </div>
+      ))}
+      <div className="flex items-center gap-2">
+        {dimensions.map((d, j) => (
+          <input
+            key={d}
+            value={draft.key[j] ?? ''}
+            placeholder={dimensionName(d)}
+            aria-label={`New key's ${dimensionName(d)}`}
+            onChange={ev =>
+              setDraft({ ...draft, key: draft.key.map((k, i) => (i === j ? ev.target.value : k)) })
+            }
+            className="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-sm"
+          />
+        ))}
+        <input
+          value={draft.rate}
+          placeholder="rate"
+          inputMode="decimal"
+          aria-label="New key's rate"
+          onChange={ev => setDraft({ ...draft, rate: ev.target.value.replace(',', '.') })}
+          className="h-8 w-28 rounded-md border border-border bg-background px-2 text-right text-sm tabular-nums"
+        />
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={!canAdd}
+          onClick={() => {
+            set([...overrides, { key, rate: draft.rate.trim() }])
+            setDraft({ key: dimensions.map(() => ''), rate: '' })
+          }}
+        >
+          Add
+        </Button>
+      </div>
     </div>
   )
 }
@@ -778,9 +894,7 @@ function DimensionRatesFields({
   const metric = useQuery(getBillableMetric, metricId ? { id: metricId } : skipToken).data
     ?.billableMetric
   const { dimensionHeaders, validCombinations } = useMatrixDimensions(metric)
-  const [more, setMore] = useState(
-    () => (unitSize ?? '1') !== '1' || onUnmatched === 'ignore'
-  )
+  const [more, setMore] = useState(() => (unitSize ?? '1') !== '1' || onUnmatched === 'ignore')
   const { errors } = useFormState({ control, name: 'keyRates' })
   const keyRatesError = (errors.keyRates ?? {}) as {
     message?: string
@@ -816,8 +930,7 @@ function DimensionRatesFields({
     replace(
       rows.map(row => ({
         ...row,
-        key:
-          at === undefined ? [...row.key, '*'] : row.key.filter((_, index) => index !== at),
+        key: at === undefined ? [...row.key, '*'] : row.key.filter((_, index) => index !== at),
       }))
     )
   }
@@ -848,7 +961,12 @@ function DimensionRatesFields({
                       <button
                         type="button"
                         aria-label="Remove the dimension"
-                        onClick={() => resize(dimensions.filter((_, i) => i !== d), d)}
+                        onClick={() =>
+                          resize(
+                            dimensions.filter((_, i) => i !== d),
+                            d
+                          )
+                        }
                         className="text-muted-foreground hover:text-foreground"
                       >
                         <XIcon size={12} />
@@ -920,7 +1038,13 @@ function DimensionRatesFields({
           Add a rate
         </Button>
         {dimensions.length < MAX_DIMENSIONS && (
-          <Button type="button" variant="ghost" size="sm" hasIcon onClick={() => resize([...dimensions, ''])}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            hasIcon
+            onClick={() => resize([...dimensions, ''])}
+          >
             <PlusIcon className="h-4 w-4" />
             Add a dimension
           </Button>
@@ -1087,7 +1211,9 @@ function CreditPricingFields({
       <GenericFormField
         control={control}
         name="creditAmount"
-        label={grantedUnit ? `${grantedUnit.pluralName} granted per pack` : 'Credit granted per pack'}
+        label={
+          grantedUnit ? `${grantedUnit.pluralName} granted per pack` : 'Credit granted per pack'
+        }
         render={({ field }) => (
           <UncontrolledPriceInput
             {...field}
@@ -1157,7 +1283,9 @@ function CreditPricingFields({
         <SelectItem value="NONE">Never</SelectItem>
         <SelectItem value="BILLING_PERIOD">At the end of the billing period</SelectItem>
         <SelectItem value="DAY">Days after {included ? 'the period starts' : 'payment'}</SelectItem>
-        <SelectItem value="MONTH">Months after {included ? 'the period starts' : 'payment'}</SelectItem>
+        <SelectItem value="MONTH">
+          Months after {included ? 'the period starts' : 'payment'}
+        </SelectItem>
       </SelectFormField>
       {(expiryUnit === 'DAY' || expiryUnit === 'MONTH') && (
         <InputFormField
@@ -1196,7 +1324,11 @@ function CreditPricingFields({
               />
             )}
           />
-          <SelectFormField control={control} name="rolloverExpiryUnit" label="Rolled credit expires">
+          <SelectFormField
+            control={control}
+            name="rolloverExpiryUnit"
+            label="Rolled credit expires"
+          >
             <SelectItem value="DAY">Days after the original expiry</SelectItem>
             <SelectItem value="MONTH">Months after the original expiry</SelectItem>
           </SelectFormField>

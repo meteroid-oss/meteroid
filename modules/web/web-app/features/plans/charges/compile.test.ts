@@ -58,7 +58,11 @@ describe('compileCharge', () => {
     }
     const compiled = compileCharge(shape, { unitPrice: '5.00', quantity: 3 })
     expect(compiled.feeType).toBe('extraRecurring')
-    expect(compiled.formData).toMatchObject({ billingType: 'ADVANCE', unitPrice: '5.00', quantity: 3 })
+    expect(compiled.formData).toMatchObject({
+      billingType: 'ADVANCE',
+      unitPrice: '5.00',
+      quantity: 3,
+    })
     const pricing = formDataToProtoPricing(compiled.pricingType, compiled.formData)
     expect(pricing.case).toBe('extraRecurringPricing')
     if (pricing.case !== 'extraRecurringPricing') return
@@ -101,6 +105,20 @@ describe('compileCharge', () => {
     const tiered = compileCharge({ ...preset('seat'), model: 'tiered' }, { rows, minSlots: 3 })
     expect(tiered.formData).toMatchObject({ seatModel: 'tiered', rows, minSlots: 3 })
     expect(tiered.formData.unitRate).toBeUndefined()
+  })
+
+  it('a rate card price keeps its own rates for some keys through the plan editor', () => {
+    const overrides = [{ key: ['gpt-4o'], rate: '7' }]
+    const compiled = compileCharge(
+      { ...preset('usage'), model: 'by_dimension' },
+      { metricId: 'm1', rateSource: 'card', rateCardId: 'rc1', markup: '', overrides }
+    )
+    expect(compiled.formData).toMatchObject({ overrides })
+    const pricing = formDataToProtoPricing(compiled.pricingType, compiled.formData)
+    const model = pricing.case === 'usagePricing' ? pricing.value.model : undefined
+    expect(model?.case === 'rateCard' && model.value.overrides.map(o => [o.key, o.rate])).toEqual([
+      [['gpt-4o'], '7'],
+    ])
   })
 
   it('usage by dimension from a rate card compiles to a usage fee naming the card', () => {
@@ -194,7 +212,10 @@ describe('compileCharge', () => {
     // Read back, it is the same charge.
     const form = protoPricingToFormData(pricing)
     expect(form?.pricingType).toBe('dimensionRates')
-    const { shape, values } = decompileCharge('usage', { ...form!.data, usageModel: 'dimension_rates' })
+    const { shape, values } = decompileCharge('usage', {
+      ...form!.data,
+      usageModel: 'dimension_rates',
+    })
     expect(shape.model).toBe('by_dimension')
     expect(values).toMatchObject({
       rateSource: 'plan',
@@ -284,11 +305,20 @@ describe('valid shapes', () => {
       normalizeShape({ source: 'seats', model: 'flat', recurrence: 'one_time', billing: 'arrears' })
     ).toEqual({ source: 'seats', model: 'per_unit', recurrence: 'recurring', billing: 'advance' })
     expect(
-      normalizeShape({ source: 'metered', model: 'flat', recurrence: 'recurring', billing: 'advance' })
+      normalizeShape({
+        source: 'metered',
+        model: 'flat',
+        recurrence: 'recurring',
+        billing: 'advance',
+      })
     ).toEqual({ source: 'metered', model: 'per_unit', recurrence: 'recurring', billing: 'arrears' })
     expect(
-      normalizeShape({ source: 'fixed', model: 'by_dimension', recurrence: 'recurring', billing: 'advance' })
-        .model
+      normalizeShape({
+        source: 'fixed',
+        model: 'by_dimension',
+        recurrence: 'recurring',
+        billing: 'advance',
+      }).model
     ).toBe('flat')
   })
 
@@ -300,12 +330,12 @@ describe('valid shapes', () => {
 
     const erLock = { feeType: 'extraRecurring' as const, billingType: 'ARREAR' as const }
     // A flat amount on an extra recurring product stays extra recurring.
-    expect(compileCharge(
-      { ...preset('platform'), billing: 'arrears' },
-      { rate: '1.00' },
-      erLock
-    ).feeType).toBe('extraRecurring')
-    expect(bestFit({ ...preset('platform'), billing: 'arrears' }, { model: 'tiered' }, erLock)).toEqual({
+    expect(
+      compileCharge({ ...preset('platform'), billing: 'arrears' }, { rate: '1.00' }, erLock).feeType
+    ).toBe('extraRecurring')
+    expect(
+      bestFit({ ...preset('platform'), billing: 'arrears' }, { model: 'tiered' }, erLock)
+    ).toEqual({
       source: 'fixed',
       model: 'tiered',
       recurrence: 'recurring',
@@ -346,13 +376,21 @@ describe('decompileCharge', () => {
       [preset('platform'), { rate: '10.00' }],
       [preset('setup'), { rate: '500.00' }],
       [preset('seat'), { unitPrice: '12.00' }],
-      [{ ...preset('usage'), model: 'volume' }, { metricId: 'm', rows }],
+      [
+        { ...preset('usage'), model: 'volume' },
+        { metricId: 'm', rows },
+      ],
       [preset('usage_included'), { metricId: 'm', thresholds: [] }],
-      [{ ...preset('platform'), model: 'package' }, { quantity: 4, packagePrice: '9', blockSize: 2 }],
+      [
+        { ...preset('platform'), model: 'package' },
+        { quantity: 4, packagePrice: '9', blockSize: 2 },
+      ],
     ]
     for (const [shape, values] of cases) {
       const compiled = compileCharge(shape, values)
-      expect(decompileCharge(compiled.feeType, compiled.formData).shape).toEqual(normalizeShape(shape))
+      expect(decompileCharge(compiled.feeType, compiled.formData).shape).toEqual(
+        normalizeShape(shape)
+      )
     }
   })
 })
@@ -360,7 +398,12 @@ describe('decompileCharge', () => {
 describe('valuesForShape', () => {
   it('keeps what was entered and fills the new fields', () => {
     const values = valuesForShape(preset('seat'), { term: 'ANNUAL', rate: '10.00' })
-    expect(values).toMatchObject({ term: 'ANNUAL', rate: '10.00', unitPrice: '0.00', slotUnitName: 'Seats' })
+    expect(values).toMatchObject({
+      term: 'ANNUAL',
+      rate: '10.00',
+      unitPrice: '0.00',
+      slotUnitName: 'Seats',
+    })
   })
 
   it('by dimension starts with rates in this plan, the tiers kept apart', () => {

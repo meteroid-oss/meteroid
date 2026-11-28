@@ -1002,6 +1002,7 @@ impl From<meteroid_store::domain::price_components::UsagePricingModel> for Usage
             DomainModel::RateCard {
                 rate_card_id,
                 multiplier,
+                ..
             } => UsagePricingModel::RateCard(RateCardPricing {
                 rate_card_id,
                 multiplier,
@@ -1038,6 +1039,7 @@ impl From<UsagePricingModel> for meteroid_store::domain::price_components::Usage
             UsagePricingModel::RateCard(p) => DomainModel::RateCard {
                 rate_card_id: p.rate_card_id,
                 multiplier: p.multiplier,
+                overrides: Vec::new(),
             },
             UsagePricingModel::Percentage(p) => DomainModel::Percentage { percent: p.percent },
             UsagePricingModel::Dynamic => DomainModel::Dynamic,
