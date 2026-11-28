@@ -5046,6 +5046,17 @@ diesel::table! {
 }
 
 diesel::table! {
+    workflow_usage (id) {
+        id -> Uuid,
+        tenant_id -> Uuid,
+        workflow_id -> Uuid,
+        run_id -> Uuid,
+        steps -> Int4,
+        recorded_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
     workflow_version (id) {
         id -> Uuid,
         tenant_id -> Uuid,
@@ -5603,4 +5614,5 @@ diesel::joinable!(workflow_run -> workflow_version (version_id));
 diesel::joinable!(workflow_event_sample -> tenant (tenant_id));
 diesel::joinable!(workflow_step_run -> tenant (tenant_id));
 diesel::joinable!(workflow_step_run -> workflow_run (run_id));
+diesel::joinable!(workflow_usage -> tenant (tenant_id));
 diesel::joinable!(workflow_version -> tenant (tenant_id));

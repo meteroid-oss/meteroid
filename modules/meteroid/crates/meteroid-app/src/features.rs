@@ -216,6 +216,9 @@ pub struct FeatureEntitlement {
     pub limit: Option<Decimal>,
     pub remaining: Option<Decimal>,
     pub config: Option<serde_json::Value>,
+    /// Where a metered limit's current window began, when its reset period tells: what a
+    /// caller counting its own usage counts from.
+    pub window_start: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 impl FeatureEntitlement {
@@ -232,6 +235,7 @@ impl FeatureEntitlement {
             limit: None,
             remaining: None,
             config: None,
+            window_start: None,
         }
     }
 
@@ -818,6 +822,7 @@ mod tests {
             limit: None,
             remaining: None,
             config: None,
+            window_start: None,
         }
     }
 
