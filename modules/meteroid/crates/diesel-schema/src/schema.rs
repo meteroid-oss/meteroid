@@ -1654,6 +1654,41 @@ diesel::table! {
 }
 
 diesel::table! {
+    data_pipeline_destination (tenant_id) {
+        tenant_id -> Uuid,
+        endpoint -> Text,
+        region -> Text,
+        bucket -> Text,
+        prefix -> Text,
+        path_style -> Bool,
+        access_key_id -> Text,
+        secret_access_key -> Text,
+        enabled -> Bool,
+        hour_utc -> Int2,
+        next_run_at -> Timestamp,
+        verified_at -> Nullable<Timestamp>,
+        created_by -> Nullable<Uuid>,
+        created_at -> Timestamp,
+        updated_at -> Timestamp,
+    }
+}
+
+diesel::table! {
+    data_pipeline_run (id) {
+        id -> Uuid,
+        tenant_id -> Uuid,
+        trigger -> Text,
+        started_at -> Timestamp,
+        finished_at -> Nullable<Timestamp>,
+        succeeded -> Bool,
+        error -> Nullable<Text>,
+        location -> Nullable<Text>,
+        tables -> Jsonb,
+        bytes -> Nullable<Int8>,
+    }
+}
+
+diesel::table! {
     use diesel::sql_types::*;
     use super::sql_types::DeadLetterStatusEnum;
 
@@ -5040,6 +5075,9 @@ diesel::joinable!(customer_milestone -> customer (customer_id));
 diesel::joinable!(customer_milestone -> tenant (tenant_id));
 diesel::joinable!(customer_payment_method -> customer_connection (connection_id));
 diesel::joinable!(customer_payment_method -> tenant (tenant_id));
+diesel::joinable!(data_pipeline_destination -> tenant (tenant_id));
+diesel::joinable!(data_pipeline_destination -> user (created_by));
+diesel::joinable!(data_pipeline_run -> tenant (tenant_id));
 diesel::joinable!(dead_letter_message -> tenant (tenant_id));
 diesel::joinable!(dunning_policy -> tenant (tenant_id));
 diesel::joinable!(email_kind_audience -> invoicing_entity (invoicing_entity_id));

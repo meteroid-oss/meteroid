@@ -223,7 +223,8 @@ pub fn method_auth(sm: &GrpcServiceMethod) -> Option<RouteAuth> {
         | "BatchJobsService"
         | "CustomPropertiesService"
         | "CustomPropertyDefinitionsService"
-        | "CreditUnitsService" => rw(method, SettingsRead, SettingsManage),
+        | "CreditUnitsService"
+        | "DataPipelineService" => rw(method, SettingsRead, SettingsManage),
         // A workflow acts with the tenant's authority, as an API key does; its definitions and
         // runs hold customer and invoice data and secrets, so reading them is managing too.
         "WorkflowsService" => match method {

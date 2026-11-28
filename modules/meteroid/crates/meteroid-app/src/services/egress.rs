@@ -12,15 +12,20 @@ use crate::config::WebhookOutConfig;
 
 pub const ALERTS_USER_AGENT: &str = "Meteroid-Alerts/1.0";
 pub const SSO_USER_AGENT: &str = "Meteroid-SSO/1.0";
+pub const DATA_PIPELINE_USER_AGENT: &str = "Meteroid-DataPipeline/1.0";
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const TIMEOUT: Duration = Duration::from_secs(15);
+/// An export uploads parts of several MiB to a tenant's bucket.
+const DATA_PIPELINE_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EgressPurpose {
     Webhooks,
     Alerts,
     Sso,
+    /// A tenant's warehouse export, to its own S3-compatible bucket.
+    DataPipeline,
 }
 
 impl EgressPurpose {
@@ -29,6 +34,14 @@ impl EgressPurpose {
             EgressPurpose::Webhooks => WEBHOOKS_USER_AGENT,
             EgressPurpose::Alerts => ALERTS_USER_AGENT,
             EgressPurpose::Sso => SSO_USER_AGENT,
+            EgressPurpose::DataPipeline => DATA_PIPELINE_USER_AGENT,
+        }
+    }
+
+    fn timeout(self) -> Duration {
+        match self {
+            EgressPurpose::DataPipeline => DATA_PIPELINE_TIMEOUT,
+            EgressPurpose::Webhooks | EgressPurpose::Alerts | EgressPurpose::Sso => TIMEOUT,
         }
     }
 
@@ -36,7 +49,9 @@ impl EgressPurpose {
     /// told otherwise and keep working through a proxy outage.
     pub fn proxy_url(self, config: &WebhookOutConfig) -> Option<String> {
         match self {
-            EgressPurpose::Webhooks | EgressPurpose::Alerts => config.egress_proxy_url.clone(),
+            EgressPurpose::Webhooks | EgressPurpose::Alerts | EgressPurpose::DataPipeline => {
+                config.egress_proxy_url.clone()
+            }
             EgressPurpose::Sso => config
                 .sso_use_proxy
                 .then(|| config.egress_proxy_url.clone())
@@ -89,7 +104,7 @@ impl Egress {
             policy,
             proxy_url: purpose.proxy_url(&self.0.config),
             connect_timeout: CONNECT_TIMEOUT,
-            timeout: TIMEOUT,
+            timeout: purpose.timeout(),
             user_agent: purpose.user_agent().to_string(),
         })
     }
@@ -116,7 +131,11 @@ mod tests {
             ..WebhookOutConfig::default()
         };
         assert_eq!(EgressPurpose::Sso.proxy_url(&config), None);
-        for purpose in [EgressPurpose::Webhooks, EgressPurpose::Alerts] {
+        for purpose in [
+            EgressPurpose::Webhooks,
+            EgressPurpose::Alerts,
+            EgressPurpose::DataPipeline,
+        ] {
             assert_eq!(
                 purpose.proxy_url(&config),
                 config.egress_proxy_url,

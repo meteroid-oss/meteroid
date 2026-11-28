@@ -108,6 +108,7 @@ id_type!(EntityListViewId, "elv_");
 id_type!(SqlQueryId, "sqlq_");
 id_type!(SqlQueryRunId, "sqlr_");
 id_type!(SqlQueryScheduleId, "sqls_");
+id_type!(DataPipelineRunId, "dpr_");
 id_type!(DashboardShareId, "dsh_");
 id_type!(PortalTokenId, "ptok_");
 id_type!(SegmentId, "seg_");

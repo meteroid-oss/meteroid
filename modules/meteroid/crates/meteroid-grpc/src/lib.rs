@@ -417,6 +417,12 @@ pub mod meteroid {
             }
         }
 
+        pub mod datapipeline {
+            pub mod v1 {
+                tonic::include_proto!("meteroid.api.datapipeline.v1");
+            }
+        }
+
         pub mod notifications {
             pub mod v1 {
                 tonic::include_proto!("meteroid.api.notifications.v1");

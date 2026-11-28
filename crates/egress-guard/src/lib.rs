@@ -33,7 +33,9 @@ impl DestinationGuard {
     /// its own so an internal IdP can be allowed without opening webhooks.
     pub fn allows_private_destinations(&self, purpose: EgressPurpose) -> bool {
         match purpose {
-            EgressPurpose::Webhooks | EgressPurpose::Alerts => self.allow_private_destinations,
+            EgressPurpose::Webhooks | EgressPurpose::Alerts | EgressPurpose::DataPipeline => {
+                self.allow_private_destinations
+            }
             EgressPurpose::Sso => self
                 .sso_allow_private_destinations
                 .unwrap_or(self.allow_private_destinations),
@@ -129,6 +131,7 @@ pub(crate) mod tests {
         assert!(guard.allows_private_destinations(EgressPurpose::Sso));
         assert!(!guard.allows_private_destinations(EgressPurpose::Webhooks));
         assert!(!guard.allows_private_destinations(EgressPurpose::Alerts));
+        assert!(!guard.allows_private_destinations(EgressPurpose::DataPipeline));
     }
 
     #[test]

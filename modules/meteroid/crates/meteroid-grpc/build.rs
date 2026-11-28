@@ -37,6 +37,7 @@ fn generate_grpc_types(root: &Path) -> Result<(), Report<BuildError>> {
         "entitlements",
         "customers",
         "customerhierarchy",
+        "datapipeline",
         "coupons",
         "creditnotes",
         "customeremails",

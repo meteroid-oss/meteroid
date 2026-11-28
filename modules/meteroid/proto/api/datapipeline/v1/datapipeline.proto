@@ -1,0 +1,64 @@
+syntax = "proto3";
+
+package meteroid.api.datapipeline.v1;
+
+import "api/datapipeline/v1/models.proto";
+
+message GetDataPipelineRequest {}
+
+message GetDataPipelineResponse {
+  optional DataPipelineDestination destination = 1;
+  // The views each snapshot holds, in the `meteroid_public` schema of SQL access.
+  repeated string views = 2;
+  string schema_version = 3;
+}
+
+message SetDataPipelineDestinationRequest {
+  string endpoint = 1;
+  string region = 2;
+  string bucket = 3;
+  string prefix = 4;
+  bool path_style = 5;
+  string access_key_id = 6;
+  // Unset keeps the saved one; required for a first save.
+  optional string secret_access_key = 7;
+  bool enabled = 8;
+  uint32 hour_utc = 9;
+}
+
+message SetDataPipelineDestinationResponse {
+  DataPipelineDestination destination = 1;
+}
+
+message DeleteDataPipelineDestinationRequest {}
+
+message DeleteDataPipelineDestinationResponse {}
+
+// Writes a small object under the prefix: the credentials, the bucket and the network all work.
+message TestDataPipelineDestinationRequest {}
+
+message TestDataPipelineDestinationResponse {
+  optional string error = 1;
+}
+
+// Exports now, instead of waiting for the next daily run.
+message RunDataPipelineRequest {}
+
+message RunDataPipelineResponse {}
+
+message ListDataPipelineRunsRequest {
+  uint32 limit = 1;
+}
+
+message ListDataPipelineRunsResponse {
+  repeated DataPipelineRun runs = 1;
+}
+
+service DataPipelineService {
+  rpc GetDataPipeline(GetDataPipelineRequest) returns (GetDataPipelineResponse) {}
+  rpc SetDataPipelineDestination(SetDataPipelineDestinationRequest) returns (SetDataPipelineDestinationResponse) {}
+  rpc DeleteDataPipelineDestination(DeleteDataPipelineDestinationRequest) returns (DeleteDataPipelineDestinationResponse) {}
+  rpc TestDataPipelineDestination(TestDataPipelineDestinationRequest) returns (TestDataPipelineDestinationResponse) {}
+  rpc RunDataPipeline(RunDataPipelineRequest) returns (RunDataPipelineResponse) {}
+  rpc ListDataPipelineRuns(ListDataPipelineRunsRequest) returns (ListDataPipelineRunsResponse) {}
+}

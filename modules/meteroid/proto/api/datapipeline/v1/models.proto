@@ -1,0 +1,47 @@
+syntax = "proto3";
+
+package meteroid.api.datapipeline.v1;
+
+// A tenant's S3-compatible bucket: AWS, GCS through its S3 API (HMAC keys), R2, MinIO, …
+// The secret access key is write-only: never returned.
+message DataPipelineDestination {
+  // e.g. https://s3.eu-west-3.amazonaws.com, https://storage.googleapis.com
+  string endpoint = 1;
+  string region = 2;
+  string bucket = 3;
+  // Where the exports go inside the bucket; empty for its root.
+  string prefix = 4;
+  // Path-style requests (`endpoint/bucket/key`), which most non-AWS providers need.
+  bool path_style = 5;
+  string access_key_id = 6;
+  bool enabled = 7;
+  // The hour (UTC) of the daily export.
+  uint32 hour_utc = 8;
+  string next_run_at = 9;
+  optional string verified_at = 10;
+  string updated_at = 11;
+}
+
+message DataPipelineTable {
+  string view = 1;
+  string path = 2;
+  uint64 bytes = 3;
+}
+
+message DataPipelineRun {
+  enum Trigger {
+    SCHEDULE = 0;
+    MANUAL = 1;
+  }
+  string id = 1;
+  Trigger trigger = 2;
+  string started_at = 3;
+  optional string finished_at = 4;
+  bool running = 5;
+  bool succeeded = 6;
+  optional string error = 7;
+  // The snapshot's location, `s3://bucket/prefix/…`.
+  optional string location = 8;
+  repeated DataPipelineTable tables = 9;
+  uint64 bytes = 10;
+}
