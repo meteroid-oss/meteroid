@@ -19,7 +19,8 @@ The chart deploys the application only. It connects to:
   `ghcr.io/meteroid-oss/meteroid-postgres:18.3-standard`.
 - **Kafka**. The defaults expect SASL/SCRAM-SHA-512 (`global.kafka.*`).
 - **ClickHouse** with Keeper (or ZooKeeper). The migrations create `Replicated*MergeTree` tables `ON CLUSTER`
-  `global.clickhouse.clusterName`, and the ClickHouse user needs `named_collection_control`.
+  `global.clickhouse.clusterName`, and the ClickHouse user needs `named_collection_control` and, for SQL access,
+  `access_management` (it creates the per-tenant users, roles and row policies).
 - **S3-compatible object storage** (`global.objectStore.*`).
 - **Traefik** for the default `IngressRoute`s, or set `ingress.useIngressRoute: false` for a standard `Ingress`.
 
