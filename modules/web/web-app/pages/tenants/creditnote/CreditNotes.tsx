@@ -6,6 +6,7 @@ import { useCustomPropertyColumns } from '@/features/customproperties/useCustomP
 import { FilterBar, optionField } from '@/features/filters/FilterBar'
 import { useEntityFilters } from '@/features/filters/useEntityFilters'
 import { useRequestFilters } from '@/features/filters/useRequestFilters'
+import { InvoicesTabs } from '@/features/invoices/InvoicesTabs'
 import { ViewsBar } from '@/features/listviews/ViewsBar'
 import { useSavedViews } from '@/features/listviews/useSavedViews'
 import { useDebounceValue } from '@/hooks/useDebounce'
@@ -97,7 +98,8 @@ export const CreditNotes = () => {
 
   return (
     <ListPageLayout
-      title="Credit notes"
+      title="Invoices"
+      tabs={<InvoicesTabs />}
       footer={<ViewsBar views={savedViews} entityLabel="credit notes" />}
       toolbar={
         <>

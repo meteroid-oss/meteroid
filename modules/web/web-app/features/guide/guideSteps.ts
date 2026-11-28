@@ -136,7 +136,7 @@ export const GUIDE_TRACKS: GuideTrack[] = [
         title: 'Send usage events',
         description:
           'Report usage from your application through the API. Create an API key, then send an event for each billable action.',
-        cta: { label: 'Create an API key', to: 'settings/api-keys' },
+        cta: { label: 'Create an API key', to: 'developers/api-keys' },
         signal: 'events',
       },
       {

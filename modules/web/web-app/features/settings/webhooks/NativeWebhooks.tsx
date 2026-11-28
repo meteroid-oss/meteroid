@@ -18,7 +18,7 @@ import { useConfirmationModal } from 'providers/ConfirmationProvider'
 type View =
   { kind: 'list' } | { kind: 'endpoint'; id: string; tab?: EndpointTab } | { kind: 'catalog' }
 
-/** settings/webhooks, settings/webhooks/endpoints/<id>[?tab=…], settings/webhooks/catalog */
+/** developers/webhooks, developers/webhooks/endpoints/<id>[?tab=…], developers/webhooks/catalog */
 const useView = (): View => {
   const { pathname, search } = useLocation()
   const endpoint = pathname.match(/\/webhooks\/endpoints\/([^/]+)\/?$/)
@@ -45,11 +45,11 @@ export const NativeWebhooks = () => {
   const [secretDialog, setSecretDialog] = useState<SecretDialogState | null>(null)
   const [settingUp, setSettingUp] = useState<WebhookEndpoint | null>(null)
 
-  // Relative to the settings tab route, so these stay inside the settings modal.
+  // Relative to the page's route, which renders its subpages in place.
   const toList = () => navigate('.')
   const toEndpoint = (id: string, tab?: EndpointTab) =>
     navigate(tab ? `endpoints/${id}?tab=${tab}` : `endpoints/${id}`)
-  // The page's own tabs: switching them replaces the entry, as switching settings tabs does.
+  // The page's own tabs: switching them replaces the entry.
   const showTab = (tab: string) => navigate(tab === 'catalog' ? 'catalog' : '.', { replace: true })
 
   const openEditor = (endpoint?: WebhookEndpoint) => {

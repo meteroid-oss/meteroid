@@ -9,7 +9,6 @@ import {
   CreditCard,
   FileText,
   FlaskConical,
-  KeyRound,
   Landmark,
   Layers,
   Mail,
@@ -19,7 +18,6 @@ import {
   Settings2,
   ShieldCheck,
   Users,
-  Webhook,
   type LucideIcon,
 } from 'lucide-react'
 import { FunctionComponent, ReactNode, useCallback, useEffect, useRef, useState } from 'react'
@@ -35,7 +33,6 @@ import { SecuritySection } from '@/features/settings/SecuritySection'
 import { SettingsSearch } from '@/features/settings/SettingsSearch'
 import { findSettingsText, type SettingsSearchEntry } from '@/features/settings/settingsSearchIndex'
 import { ApiDocsTab } from '@/features/settings/tabs/ApiDocsTab'
-import { ApiKeysTab } from '@/features/settings/tabs/ApiKeysTab'
 import { BrandingTab } from '@/features/settings/tabs/BrandingTab'
 import { CompanyTab } from '@/features/settings/tabs/CompanyTab'
 import { CreditTab } from '@/features/settings/tabs/CreditTab'
@@ -48,7 +45,6 @@ import { RenewalsTab } from '@/features/settings/tabs/RenewalsTab'
 import { ResourceTypesTab } from '@/features/settings/tabs/ResourceTypesTab'
 import { TaxesTab } from '@/features/settings/tabs/TaxesTab'
 import { UsersTab } from '@/features/settings/tabs/UsersTab'
-import { WebhooksTab } from '@/features/settings/tabs/WebhooksTab'
 import { useBasePath } from '@/hooks/useBasePath'
 import {
   useExpressOrganizationState,
@@ -92,12 +88,18 @@ export const SettingsIndexRedirect: FunctionComponent = () => {
 
 // Renamed tabs: bookmarks and older links land on the new path.
 const RENAMED_TABS = new Map([['upgrade', 'enterprise']])
+// Tabs that became pages of Developers; their subpages (`webhooks/endpoints/x`) follow them.
+const MOVED_TABS = new Map([
+  ['api-keys', 'developers/api-keys'],
+  ['webhooks', 'developers/webhooks'],
+])
 
 export const TenantSettings: FunctionComponent = () => {
   const navigate = useNavigate()
   const basePath = useBasePath()
   const isExpress = useIsExpressOrganization()
   const { tab } = useParams()
+  const { pathname, search, hash } = useLocation()
   // replace: tab switches shouldn't pile up history entries the close handler has to step back through
   const setTab = (value: string) => navigate(`../${value}`, { replace: true })
   const close = useCloseOverlay(basePath)
@@ -172,9 +174,7 @@ export const TenantSettings: FunctionComponent = () => {
     {
       title: 'Developers',
       items: [
-        { value: 'api-keys', label: 'API keys', icon: KeyRound, show: true, content: <ApiKeysTab /> },
         { value: 'api-docs', label: 'API docs', icon: FileText, show: true, content: <ApiDocsTab /> },
-        { value: 'webhooks', label: 'Webhooks', icon: Webhook, show: true, content: <WebhooksTab /> },
         { value: 'test-check', label: 'Test a check', icon: FlaskConical, show: !isExpress && env.entitlementsEnabled, content: <CheckPlayground /> },
       ],
     },
@@ -250,6 +250,11 @@ export const TenantSettings: FunctionComponent = () => {
 
   const renamedTab = tab && RENAMED_TABS.get(tab)
   if (renamedTab) return <Navigate to={`../${renamedTab}`} replace />
+  const movedTab = tab && MOVED_TABS.get(tab)
+  if (movedTab) {
+    const subpath = pathname.slice(pathname.indexOf(`/settings/${tab}`) + `/settings/${tab}`.length)
+    return <Navigate to={{ pathname: `${basePath}/${movedTab}${subpath}`, search, hash }} replace />
+  }
 
   return (
     <Dialog open onOpenChange={open => !open && close()}>

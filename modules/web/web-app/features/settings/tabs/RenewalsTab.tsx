@@ -172,7 +172,7 @@ export const RenewalsTab: FunctionComponent = () => {
         title="Team notices"
         description="Sent as the subscription.renewal_upcoming webhook, once at each checkpoint. A checkpoint already behind when a renewal is first tracked is skipped."
         action={
-          <Link to={`${basePath}/settings/webhooks`} className="text-sm font-medium hover:underline">
+          <Link to={`${basePath}/developers/webhooks`} className="text-sm font-medium hover:underline">
             Webhook settings
           </Link>
         }

@@ -50,6 +50,10 @@ const NavItemIcon = ({
   </span>
 )
 
+/** The paths an item is selected on: its own and the ones it names. */
+const subPaths = (subItem: { url?: To; also?: string[] }) =>
+  [(subItem.url as string) ?? '', ...(subItem.also ?? [])].filter(path => path !== '')
+
 function Tree({
   item,
 }: {
@@ -60,6 +64,8 @@ function Tree({
     disabled?: boolean
     preview?: boolean
     new?: boolean
+    /** Other paths the entry stays selected on, e.g. its page's tabs. */
+    also?: string[]
     items?: {
       title: string
       url: To
@@ -69,6 +75,8 @@ function Tree({
       new?: boolean
       /** What waits on the caller there. */
       count?: number
+      /** Other paths the entry stays selected on. */
+      also?: string[]
     }[]
   }
 }) {
@@ -76,8 +84,8 @@ function Tree({
   const { toggleSidebar, state, isMobile } = useSidebar()
   const [isOpen, setIsOpen] = useState(
     item.url
-      ? pathname.includes((item.url as string) ?? '')
-      : item.items?.some(subItem => pathname.includes((subItem.url as string) ?? ''))
+      ? subPaths(item).some(path => pathname.includes(path))
+      : item.items?.some(subItem => subPaths(subItem).some(path => pathname.includes(path)))
   )
 
   const panelId = useId()
@@ -90,13 +98,16 @@ function Tree({
   const isActive = isHome
     ? isHomeActive
     : item.url
-      ? pathname.includes((item.url as string) ?? '')
+      ? subPaths(item).some(path => pathname.includes(path))
       : false
-  const currentSubUrl = item.items
-    ?.map(subItem => (subItem.url as string) ?? '')
-    .filter(url => url && pathname.includes(url))
-    .sort((a, b) => b.length - a.length)[0]
-  const isSubActive = currentSubUrl !== undefined
+  const currentSub = item.items
+    ?.flatMap(subItem =>
+      subPaths(subItem)
+        .filter(path => pathname.includes(path))
+        .map(path => ({ subItem, length: path.length }))
+    )
+    .sort((a, b) => b.length - a.length)[0]?.subItem
+  const isSubActive = currentSub !== undefined
 
   const handCollapsibleClick = () => {
     if (state === 'collapsed') {
@@ -136,7 +147,7 @@ function Tree({
               {item.title}
             </div>
             {item.items.map((subItem, index) => {
-              const current = subItem.url === currentSubUrl
+              const current = subItem === currentSub
               return (
                 <NavLink
                   key={index}
@@ -207,7 +218,7 @@ function Tree({
         <div id={panelId} className="mt-nav-group-panel">
           <div className="mt-nav-group-inner">
             {item.items.map((subItem, index) => {
-              const isSubActive = subItem.url === currentSubUrl
+              const isSubActive = subItem === currentSub
 
               return (
                 <div
@@ -270,6 +281,7 @@ export function NavMain({
     isActive?: boolean
     disabled?: boolean
     new?: boolean
+    also?: string[]
     items?: {
       title: string
       url: To
@@ -278,6 +290,7 @@ export function NavMain({
       beta?: boolean
       new?: boolean
       count?: number
+      also?: string[]
     }[]
   }[]
 }) {

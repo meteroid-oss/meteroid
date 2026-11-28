@@ -55,6 +55,7 @@ import {
   SIDEBAR_MENU_SEPARATOR,
 } from '@/components/layouts/shared/sidebarMenuStyles'
 import { Slot, slotItems, useNavMainSections, useVisibleItems } from '@/edition'
+import { useDeveloperTabs } from '@/features/developers/DeveloperTabs'
 import { LaunchPad } from '@/features/guide/LaunchPad'
 import { useGuidePrefs } from '@/features/guide/useGuidePrefs'
 import { usePrefetchListViews } from '@/features/listviews/useListViews'
@@ -65,6 +66,7 @@ import { usePermissions } from '@/hooks/usePermissions'
 import { useTenant } from '@/hooks/useTenant'
 import { useQuery } from '@/lib/connectrpc'
 import { setCreditUnitPrecisions, setCurrencyPrecisions } from '@/lib/data/currency-precision'
+import { isTyping } from '@/lib/utils/keyboard'
 import { useTypedParams } from '@/lib/utils/params'
 import { listCreditUnits } from '@/rpc/api/creditunits/v1/creditunits-CreditUnitsService_connectquery'
 import {
@@ -194,12 +196,28 @@ export const TenantLayoutOutlet = () => {
   const canView = (code: string) => permsLoading || has(code)
   const moduleNavSecondary = useVisibleItems(slotItems('layout.navSecondary'), undefined)
   const moduleNavMain = useNavMainSections()
+  const developerPaths = useDeveloperTabs().map(tab => tab.path)
   const filteredSidebarItems = getFilteredSidebarItems(
     isExpress,
     canView,
     moduleNavSecondary,
-    moduleNavMain
+    moduleNavMain,
+    developerPaths
   )
+
+  // `~` opens Developers › Events, as in Stripe's Workbench.
+  const developersHome = developerPaths.includes('events') ? 'events' : developerPaths[0]
+  useEffect(() => {
+    if (!developersHome) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== '~' || event.metaKey || event.ctrlKey || event.altKey) return
+      if (isTyping(event.target)) return
+      event.preventDefault()
+      navigate(`${basePath}/${developersHome}`)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [basePath, developersHome, navigate])
 
   // The longest match wins, so `settings/enterprise` doesn't also light up Settings.
   const footerItems = [...filteredSidebarItems.navSecondary, ...filteredSidebarItems.navTrailing]

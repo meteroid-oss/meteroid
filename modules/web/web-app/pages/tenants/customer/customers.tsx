@@ -1,4 +1,4 @@
-import { Button, Tabs, TabsList, TabsTrigger } from '@md/ui'
+import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@md/ui'
 import { Fragment, FunctionComponent, useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -16,6 +16,7 @@ import { MemberPicker } from '@/features/accounts/components/MemberPicker'
 import { useAssignOwner } from '@/features/accounts/hooks/useAssignOwner'
 import { useMembers } from '@/features/accounts/hooks/useMembers'
 import { CustomersCreatePanel, CustomersTable } from '@/features/customers'
+import { CustomersTabs } from '@/features/customers/CustomersTabs'
 import { CustomersExportModal } from '@/features/customers/modals/CustomersExportModal'
 import { CustomersImportModal } from '@/features/customers/modals/CustomersImportModal'
 import { ArchivedScope } from '@/features/customers/table/CustomerStatusFilter'
@@ -76,22 +77,27 @@ const LEGACY_QUICK = {
   country: (raw: string): AppFilter => ({ field: 'country', op: 'in', values: raw.split(',') }),
 }
 
-// The header tabs are shortcuts over the Status filter: "All" is the default (every customer that
-// isn't archived), Active and Inactive pick a lifecycle bucket, Archived switches the records scope.
-// A Status combination none of them covers leaves no tab selected.
-type CustomerTab = 'all' | 'active' | 'inactive' | 'archived'
+// The status picker is a shortcut over the Records and Lifecycle filters: "All" is the default
+// (every customer that isn't archived), Active and Inactive pick a lifecycle bucket, Archived
+// switches the records scope. A combination none of them covers shows as "Custom status".
+type CustomerStatus = 'all' | 'active' | 'inactive' | 'archived'
 const bucketStates = (key: string) => LIFECYCLE_BUCKETS.find(b => b.key === key)?.states ?? []
-const TAB_FILTERS: Record<CustomerTab, { records: ArchivedScope; lifecycle: string[] }> = {
-  all: { records: 'active', lifecycle: [] },
-  active: { records: 'active', lifecycle: bucketStates('active') },
-  inactive: { records: 'active', lifecycle: bucketStates('churned') },
-  archived: { records: 'archived', lifecycle: [] },
+const STATUS_FILTERS: Record<
+  CustomerStatus,
+  { label: string; records: ArchivedScope; lifecycle: string[] }
+> = {
+  all: { label: 'All customers', records: 'active', lifecycle: [] },
+  active: { label: 'Active', records: 'active', lifecycle: bucketStates('active') },
+  inactive: { label: 'Inactive', records: 'active', lifecycle: bucketStates('churned') },
+  archived: { label: 'Archived', records: 'archived', lifecycle: [] },
 }
 const sameStates = (a: string[], b: string[]) =>
   a.length === b.length && a.every(state => b.includes(state))
-const tabFor = (records: ArchivedScope, lifecycle: string[]): CustomerTab | '' =>
-  (Object.keys(TAB_FILTERS) as CustomerTab[]).find(
-    tab => TAB_FILTERS[tab].records === records && sameStates(TAB_FILTERS[tab].lifecycle, lifecycle)
+const statusFor = (records: ArchivedScope, lifecycle: string[]): CustomerStatus | '' =>
+  (Object.keys(STATUS_FILTERS) as CustomerStatus[]).find(
+    status =>
+      STATUS_FILTERS[status].records === records &&
+      sameStates(STATUS_FILTERS[status].lifecycle, lifecycle)
   ) ?? ''
 
 export const Customers: FunctionComponent = () => {
@@ -188,23 +194,7 @@ export const Customers: FunctionComponent = () => {
       <TenantPageLayout>
         <ListPageLayout
           title="Customers"
-          tabs={
-            <Tabs
-              value={tabFor(records, lifecycle)}
-              onValueChange={value => {
-                const tab = TAB_FILTERS[value as CustomerTab]
-                setRecords(tab.records)
-                setLifecycle(tab.lifecycle)
-              }}
-            >
-              <TabsList variant="ghost">
-                <TabsTrigger value="all">All</TabsTrigger>
-                <TabsTrigger value="active">Active</TabsTrigger>
-                <TabsTrigger value="inactive">Inactive</TabsTrigger>
-                <TabsTrigger value="archived">Archived</TabsTrigger>
-              </TabsList>
-            </Tabs>
-          }
+          tabs={<CustomersTabs />}
           actions={
             isExpress ? undefined : (
               <>
@@ -229,6 +219,28 @@ export const Customers: FunctionComponent = () => {
           toolbar={
             <>
               <ListToolbarSearch value={search} onChange={setSearch} />
+              <Select
+                value={statusFor(records, lifecycle)}
+                onValueChange={value => {
+                  const status = STATUS_FILTERS[value as CustomerStatus]
+                  setRecords(status.records)
+                  setLifecycle(status.lifecycle)
+                }}
+              >
+                <SelectTrigger
+                  aria-label="Status"
+                  className="h-[30px] w-auto gap-1.5 border-0 bg-transparent px-2 text-[13px] font-normal text-muted-foreground shadow-none hover:bg-foreground/[0.06] hover:text-foreground"
+                >
+                  <SelectValue placeholder="Custom status" />
+                </SelectTrigger>
+                <SelectContent align="start">
+                  {(Object.keys(STATUS_FILTERS) as CustomerStatus[]).map(status => (
+                    <SelectItem key={status} value={status}>
+                      {STATUS_FILTERS[status].label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <FilterBar
                 entityType={CustomPropertyEntityType.CUSTOMER}
                 filters={filters}

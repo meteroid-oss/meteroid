@@ -10,6 +10,7 @@ import {
   TableFooterSlotProvider,
   TableToolbarSlotProvider,
 } from '@/components/table/TableToolbarSlot'
+import { isTyping } from '@/lib/utils/keyboard'
 
 import { ListWithPanel } from './SidePanel'
 
@@ -155,10 +156,6 @@ interface ListToolbarSearchProps {
 
 // Where the toolbar's search goes: among the actions on the card's right.
 const ToolbarSearchSlotContext = createContext<HTMLElement | null>(null)
-
-const isTyping = (target: EventTarget | null) =>
-  target instanceof HTMLElement &&
-  (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
 
 /**
  * The list's search: an icon among the toolbar's actions on the right, opening into a field.

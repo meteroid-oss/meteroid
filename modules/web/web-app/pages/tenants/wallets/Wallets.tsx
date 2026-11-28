@@ -10,6 +10,7 @@ import {
   liveUpdatingLabel,
   walletHealthDescription,
 } from '@/features/credit/walletStatus'
+import { CustomersTabs } from '@/features/customers/CustomersTabs'
 import { FilterBar } from '@/features/filters/FilterBar'
 import { useBasePath } from '@/hooks/useBasePath'
 import { useDebounceValue } from '@/hooks/useDebounce'
@@ -113,7 +114,8 @@ export const Wallets = () => {
 
   return (
     <ListPageLayout
-      title="Wallets"
+      title="Customers"
+      tabs={<CustomersTabs />}
       toolbar={
         <>
           <ListToolbarSearch

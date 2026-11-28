@@ -72,7 +72,7 @@ export const EnvironmentBanner = ({
           size="content"
           className="h-7 rounded-[4px] bg-white/12 px-2.5 text-[13px] tracking-[-0.13px] text-[#fafafa] hover:bg-white/20 hover:text-[#fafafa]"
         >
-          <Link to={`${basePath}/settings/api-keys`}>Integrate</Link>
+          <Link to={`${basePath}/developers/api-keys`}>Integrate</Link>
         </Button>
         <Button
           variant="ghost"

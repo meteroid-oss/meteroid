@@ -58,13 +58,6 @@ service AnalyticsService {
   // tenant-agnostic data (auth still required).
   rpc ListMetrics(ListMetricsRequest) returns (ListMetricsResponse);
 
-  // The intelligence / steering surface: the server scans a curated set of
-  // catalog metrics, runs anomaly / trend / segment-movement detection over the
-  // same Explore series the charts show, and returns the ranked findings worth a
-  // human's attention (risk, opportunity, anomaly, trend). Tenant scope is taken
-  // from the authenticated request.
-  rpc ListInsights(ListInsightsRequest) returns (ListInsightsResponse);
-
   // Cheap, cached per-metric preview series for the /reports catalog cards: a
   // coarse (weekly) sampling of each accessible metric over a trailing window,
   // returned as bare y-values for a decorative mini chart — not the interactive
@@ -344,55 +337,4 @@ message ListSignalMembersResponse {
   int64 total_mrr = 2;
 }
 
-// What class of finding an insight is — drives icon/colour and the steering tabs.
-enum InsightKind {
-  INSIGHT_KIND_UNSPECIFIED = 0;
-  INSIGHT_KIND_OPPORTUNITY = 1;
-  INSIGHT_KIND_RISK = 2;
-  INSIGHT_KIND_ANOMALY = 3;
-  INSIGHT_KIND_TREND = 4;
-}
 
-enum InsightSeverity {
-  INSIGHT_SEVERITY_UNSPECIFIED = 0;
-  INSIGHT_SEVERITY_INFO = 1;
-  INSIGHT_SEVERITY_WARNING = 2;
-  INSIGHT_SEVERITY_CRITICAL = 3;
-}
-
-message ListInsightsRequest {
-  // Trailing window the scan covers, in days. 0 => server default (30).
-  uint32 lookback_days = 1;
-  // Max insights to return. 0 => server default (12).
-  uint32 limit = 2;
-}
-
-// One ranked finding about one metric (optionally one of its segments). The FE
-// deep-links the explorer using metric_key + breakdown, and can seed an alert.
-message Insight {
-  InsightKind kind = 1;
-  InsightSeverity severity = 2;
-  string metric_key = 3;
-  string metric_label = 4;
-  // The breakdown dimension key when this is a per-segment insight (e.g. country).
-  optional string breakdown = 5;
-  // The segment label when per-segment (e.g. "country=US").
-  optional string segment = 6;
-  string title = 7;
-  string detail = 8;
-  // Value at window_start; the FE formats it by the metric's unit.
-  double value = 9;
-  optional double change_pct = 10;
-  // Anomaly z-score, when this came from the outlier detector.
-  optional double score = 11;
-  // ISO-8601 date (yyyy-mm-dd) of the window the finding is anchored at.
-  string window_start = 12;
-  // Cross-metric ranking score in [0, 1]; results are returned highest first.
-  double rank = 13;
-}
-
-message ListInsightsResponse {
-  // Currency the money-metric `value`s are expressed in (tenant reporting currency).
-  string currency = 1;
-  repeated Insight insights = 2;
-}

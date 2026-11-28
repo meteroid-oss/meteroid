@@ -76,13 +76,15 @@ import {
 import { TenantEnvironmentEnum } from '@/rpc/api/tenants/v1/models_pb'
 import { useTypedParams } from '@/utils/params'
 
-// Former ids of the module tabs, each to the tab it now names.
-const tabAliases = (): Record<string, string> =>
-  Object.fromEntries(
+// Former ids of tabs, each to the tab it now names. Analytics joined Usage & revenue.
+const tabAliases = (): Record<string, string> => ({
+  analytics: 'usage',
+  ...Object.fromEntries(
     slotItems('customerDetail.tabs').flatMap(tab =>
       (tab.aliases ?? []).map(alias => [alias, tab.id])
     )
-  )
+  ),
+})
 
 export const Customer = () => {
   const { customerId } = useTypedParams<{ customerId: string }>()
@@ -118,7 +120,7 @@ export const Customer = () => {
   // Module tabs follow the core content tabs unless they name the tab they follow.
   const contentTabs = [
     { id: 'overview', label: 'Overview' },
-    { id: 'usage', label: 'Usage' },
+    { id: 'usage', label: 'Usage & revenue' },
     ...resourceTypes.map(t => ({ id: `resources-${t.code}`, label: t.pluralName })),
     ...(showEntitlements ? [{ id: 'entitlements', label: 'Entitlements' }] : []),
   ]
@@ -368,8 +370,9 @@ export const Customer = () => {
                       </ContainedTableSection>
                     )}
                   </TabsContent>
-                  <TabsContent value="usage" className="mt-4">
+                  <TabsContent value="usage" className="mt-4 flex flex-col gap-8">
                     <CustomerUsageCard customerId={data.id} />
+                    <Slot name="customerUsage.sections" customerId={data.id} />
                   </TabsContent>
                   {tabs.includes('entitlements') && (
                     <TabsContent value="entitlements" className="mt-4 flex flex-col gap-8">

@@ -12,18 +12,20 @@ export const usePageIcon = () => useContext(PageIconContext)
 interface NavEntry {
   url?: unknown
   icon?: PageIcon
-  items?: { url?: unknown }[]
+  also?: string[]
+  items?: { url?: unknown; also?: string[] }[]
 }
 
 /**
  * The icon of the nav entry the current path belongs to. Matches like the nav does (the path
- * contains the entry's url); of several matches the longest url wins. Sub-items have no icon of
- * their own and take their section's. Home, and anything without a match, gets the home icon.
+ * contains the entry's url or one of its `also` paths); of several matches the longest url wins.
+ * Sub-items have no icon of their own and take their section's. Home, and anything without a
+ * match, gets the home icon.
  */
 export const resolvePageIcon = (pathname: string, entries: NavEntry[]): PageIcon => {
-  const candidates = entries.flatMap(({ url, icon, items }) =>
+  const candidates = entries.flatMap(({ url, icon, also, items }) =>
     icon
-      ? [url, ...(items ?? []).map(sub => sub.url)]
+      ? [url, ...(also ?? []), ...(items ?? []).flatMap(sub => [sub.url, ...(sub.also ?? [])])]
           .filter((u): u is string => typeof u === 'string' && u !== '')
           .map(u => ({ url: u, icon }))
       : []

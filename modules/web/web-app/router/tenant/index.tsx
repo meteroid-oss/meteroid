@@ -1,10 +1,11 @@
 import { SidebarProvider } from '@ui/components'
-import { RouteObject } from 'react-router'
+import { Navigate, RouteObject } from 'react-router'
 
 import { StandardOnly } from '@/components/StandardOnly'
-import { TenantLayoutOutlet } from '@/components/layouts'
+import { SectionLanding, TenantLayoutOutlet } from '@/components/layouts'
 import { editionTenantRoutes } from '@/edition'
 import { NotFound } from '@/features/NotFound'
+import { ApiKeysPage, WebhooksPage } from '@/features/developers/DeveloperPages'
 import { ManageConnectorModal } from '@/features/payments/ManageConnectorModal'
 import { PaymentProviderConnectModal } from '@/features/payments/PaymentProviderConnectModal'
 import { UpdateCredentialsModal } from '@/features/payments/UpdateCredentialsModal'
@@ -46,7 +47,7 @@ export const tenantRoutes: RouteObject = {
           path: ':tab',
           element: <TenantSettings />,
           children: [
-            // Webhooks subpages: the tab reads the URL and renders them in place.
+            // Moved tabs' subpages, redirected with their tab (see MOVED_TABS).
             { path: 'endpoints/:endpointId' },
             { path: 'catalog' },
             {
@@ -95,11 +96,27 @@ export const tenantRoutes: RouteObject = {
     billingRoutes,
     productCatalogRoutes,
     {
-      element: <StandardOnly />,
+      path: 'finance',
+      children: [{ index: true, element: <SectionLanding name="finance.tabs" /> }],
+    },
+    {
+      path: 'developers',
       children: [
+        { index: true, element: <Navigate to="../events" relative="path" replace /> },
         {
-          path: 'developers',
-          handle: { title: 'Batch job' },
+          path: 'webhooks',
+          element: <WebhooksPage />,
+          handle: { title: 'Webhooks' },
+          // The page reads the URL and renders these in place.
+          children: [{ path: 'endpoints/:endpointId' }, { path: 'catalog' }],
+        },
+        {
+          path: 'api-keys',
+          element: <ApiKeysPage />,
+          handle: { title: 'API keys' },
+        },
+        {
+          element: <StandardOnly />,
           children: [
             {
               path: 'batch-jobs/:batchJobId',
@@ -108,6 +125,11 @@ export const tenantRoutes: RouteObject = {
             },
           ],
         },
+      ],
+    },
+    {
+      element: <StandardOnly />,
+      children: [
         {
           path: 'events',
           element: <EventsPage />,

@@ -182,13 +182,18 @@ export interface NavMainItem {
   icon?: LucideIcon
   beta?: boolean
   new?: boolean
-  /** Read permission the entry requires. */
-  permission?: string
-  /** Title of the entry it follows, from another module's section of the same title. */
+  /** Read permission the entry requires; of several, any one. */
+  permission?: string | string[]
+  /** Title of the entry it follows, in its section (a core one, or another module's of the same title). */
   after?: string
+  /** Other paths the entry stays selected on, e.g. a tab of its page that has its own URL. */
+  also?: string[]
 }
 
-/** A section of the sidebar's main navigation, outside Express organizations; hidden when no entry is left. */
+/**
+ * A section of the sidebar's main navigation, outside Express organizations; hidden when no entry
+ * is left. A section titled like a core folder (Billing, Catalog) adds its entries to that folder.
+ */
 export interface NavMainSection {
   title: string
   icon: LucideIcon
@@ -411,6 +416,18 @@ export interface QuoteViewAttachmentsContext {
 }
 
 /** A tab of the quotes page, after Quotes. */
+/** A tab of a section page modules contribute to (Analytics, Retention, Finance, Customers, Developers), each its own route. */
+export interface SectionTab {
+  label: string
+  /** Under the tenant, e.g. `analytics/usage`; also the start of the paths the tab stays active on. */
+  path: string
+  /** Label of the tab it follows. */
+  after?: string
+  beta?: boolean
+  /** Whether the tab shows; shown when unset. */
+  useVisible?: () => boolean
+}
+
 export interface QuoteListTab {
   label: string
   /** Under `quotes/`, e.g. `templates`; also the start of the paths the tab stays active on. */
@@ -508,10 +525,16 @@ export interface ComponentSlots {
   'layout.sidebarActions': Record<never, never>
   /** Above the rows of the invoice and subscription lists; without one, no chart toggle. */
   'listPage.metricStrip': ListMetricStripContext
+  /** On the Margin page (Overview and Costs), above the figures: e.g. usage no cost prices. */
+  'margin.panels': Record<never, never>
+  /** On Margin › Costs, before the cost cards: a module's own view of some of them. */
+  'margin.costs': Record<never, never>
   /** Account settings fields of the customer creation form, after the currency. */
   'customerCreate.fields': CustomerCreateFieldsContext
   /** At the top of the customer's overview tab. */
   'customerDetail.attention': CustomerDetailContext
+  /** On the customer's Usage & revenue tab, after the usage. */
+  'customerUsage.sections': CustomerDetailContext
   /** Above the subscription, after the core notices. */
   'subscriptionDetail.attention': SubscriptionDetailContext
   /** At the end of the subscription's main column, after the core sections. */
@@ -643,6 +666,16 @@ export type Slots = {
   'quoteList.tabs': QuoteListTab
   /** Tabs of the Offers page, after Offers and Coupons. */
   'offers.tabs': OffersTab
+  /** Tabs of the Analytics pages (Intelligence › Analytics). */
+  'analytics.tabs': SectionTab
+  /** Tabs of the Retention pages (Billing › Retention). */
+  'retention.tabs': SectionTab
+  /** Tabs of the Finance pages (Intelligence › Finance). */
+  'finance.tabs': SectionTab
+  /** Tabs of the Customers pages, after Customers and Wallets. */
+  'customers.tabs': SectionTab
+  /** Tabs of the Developers pages, after Events, Webhooks and API keys. */
+  'developers.tabs': SectionTab
   /** Entries of the subscription's action menu, after Edit Billing Settings. */
   'subscriptionDetail.actions': DetailAction<SubscriptionDetailContext>
   'eventList.selectionActions': EventSelectionAction

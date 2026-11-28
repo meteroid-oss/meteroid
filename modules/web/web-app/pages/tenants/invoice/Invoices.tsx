@@ -14,6 +14,7 @@ import { useEntityFilters } from '@/features/filters/useEntityFilters'
 import { useRequestFilters } from '@/features/filters/useRequestFilters'
 import { InvoicesTable } from '@/features/invoices'
 import { INVOICES_DEFAULT_HIDDEN } from '@/features/invoices/InvoicesTable'
+import { InvoicesTabs } from '@/features/invoices/InvoicesTabs'
 import { ViewsBar } from '@/features/listviews/ViewsBar'
 import { useSavedViews } from '@/features/listviews/useSavedViews'
 import { useDebounceValue } from '@/hooks/useDebounce'
@@ -169,6 +170,7 @@ export const Invoices = () => {
   return (
     <ListPageLayout
       title="Invoices"
+      tabs={<InvoicesTabs />}
       actions={
         isExpress ? undefined : (
           <>

@@ -1,15 +1,14 @@
-import { Briefcase } from 'lucide-react'
+import { Briefcase, SquareTerminal } from 'lucide-react'
 
 import {
   BillingIcon,
   CatalogIcon,
   CustomersIcon,
-  EventsIcon,
   HomeIcon,
   SettingsIcon,
   SupportIcon,
 } from '@/components/icons/AppIcons'
-import { editionId } from '@/edition'
+import { editionId, placeAfter } from '@/edition'
 import { env } from '@/lib/env'
 
 import type { NavMainItem, NavMainSection, NavSecondaryItem } from '@/edition/types'
@@ -18,9 +17,8 @@ import type { NavMainItem, NavMainSection, NavSecondaryItem } from '@/edition/ty
 // (Home) are always shown. Sub-items inherit their parent's permission unless
 // listed in NAV_SUB_READ_PERMISSION. Mirrors the backend RBAC classification.
 const NAV_READ_PERMISSION: Record<string, string> = {
-  'Product catalog': 'catalog:read',
+  Catalog: 'catalog:read',
   Customers: 'customers:read',
-  Events: 'events:read',
 }
 
 // Billing spans several permissions, so its sub-items are gated individually and
@@ -29,10 +27,27 @@ const NAV_SUB_READ_PERMISSION: Record<string, string> = {
   Subscriptions: 'billing:subscriptions:read',
   Invoices: 'billing:invoices:read',
   Quotes: 'billing:quotes:read',
-  'Credit notes': 'billing:invoices:read',
-  Wallets: 'billing:invoices:read',
   Accounts: 'alerts:read',
 }
+
+type NavSubItem = Omit<NavMainItem, 'permission'> & { disabled?: boolean; count?: number }
+
+/** The tabs of Developers the caller sees, in order (see DeveloperTabs), when none is passed. */
+export const CORE_DEVELOPER_PATHS = ['events', 'developers/webhooks', 'developers/api-keys']
+
+// One entry for every page of Developers: it opens the first tab the caller may see, stays
+// selected on the others, and leaves when there is none.
+const developersEntry = (paths: string[]) =>
+  paths.length === 0
+    ? []
+    : [
+        {
+          title: 'Developers',
+          url: paths[0],
+          icon: SquareTerminal,
+          also: [...paths.slice(1), 'developers'],
+        },
+      ]
 
 // The open-source edition lists what Meteroid Enterprise adds on one page, linked last in the nav.
 const enterpriseNav = () =>
@@ -42,7 +57,8 @@ export const getFilteredSidebarItems = (
   isExpress: boolean,
   canView: (permission: string) => boolean = () => true,
   moduleNavSecondary: NavSecondaryItem[] = [],
-  moduleNavMain: (NavMainSection & { counts: Record<string, number> })[] = []
+  moduleNavMain: (NavMainSection & { counts: Record<string, number> })[] = [],
+  developerPaths: string[] = CORE_DEVELOPER_PATHS
 ) => {
   const byPermission = (item: { title: string }) => {
     const required = NAV_READ_PERMISSION[item.title]
@@ -53,28 +69,41 @@ export const getFilteredSidebarItems = (
     return !required || canView(required)
   }
   if (!isExpress) {
-    const byItemPermission = (item: NavMainItem) => !item.permission || canView(item.permission)
-    const coreNav = sidebarItems.mainNav.filter(byPermission).map(item =>
-      'items' in item && item.items
-        ? {
-            ...item,
-            items: item.items.filter(bySubPermission),
-          }
-        : item
+    const byItemPermission = (item: NavMainItem) =>
+      !item.permission || [item.permission].flat().some(canView)
+    const moduleItems = (section: NavMainSection & { counts: Record<string, number> }) =>
+      section.items.filter(byItemPermission).map(({ permission: _, ...sub }) => ({
+        ...sub,
+        count: section.counts[sub.title],
+      }))
+    const coreFolders = new Set(
+      sidebarItems.mainNav.filter(item => 'items' in item && item.items).map(item => item.title)
     )
+    // A module section titled like a core folder adds its entries to the folder.
+    const coreNav = [...sidebarItems.mainNav, ...developersEntry(developerPaths)]
+      .filter(byPermission)
+      .map(item =>
+        'items' in item && item.items
+          ? {
+              ...item,
+              items: placeAfter<NavSubItem>(
+                item.items.filter(bySubPermission),
+                moduleNavMain.filter(section => section.title === item.title).flatMap(moduleItems),
+                sub => sub.title
+              ).map(({ after: _, ...sub }) => sub),
+            }
+          : item
+      )
     const mainNav = coreNav
       .flatMap(item => [
         item,
         ...moduleNavMain
-          .filter(section => section.after === item.title)
-          .map(({ title, icon, new: isNew, items, counts }) => ({
-            title,
-            icon,
-            new: isNew,
-            items: items.filter(byItemPermission).map(({ permission: _, ...sub }) => ({
-              ...sub,
-              count: counts[sub.title],
-            })),
+          .filter(section => section.after === item.title && !coreFolders.has(section.title))
+          .map(section => ({
+            title: section.title,
+            icon: section.icon,
+            new: section.new,
+            items: moduleItems(section),
           })),
       ])
       // A section whose sub-items are all gated out has nothing to open.
@@ -103,7 +132,7 @@ export const getFilteredSidebarItems = (
         icon: CustomersIcon,
       },
       {
-        title: 'Product catalog',
+        title: 'Catalog',
         icon: CatalogIcon,
         items: [
           {
@@ -130,6 +159,7 @@ export const getFilteredSidebarItems = (
           },
         ],
       },
+      ...developersEntry(developerPaths),
     ],
     navSecondary: [
       {
@@ -158,38 +188,8 @@ export const sidebarItems = {
       title: 'Customers',
       url: 'customers',
       icon: CustomersIcon,
-    },
-    {
-      title: 'Product catalog',
-      icon: CatalogIcon,
-      items: [
-        {
-          title: 'Plans',
-          url: 'plans',
-        },
-        {
-          title: 'Products',
-          url: 'items',
-        },
-
-        {
-          title: 'Metrics',
-          url: 'metrics',
-        },
-        {
-          title: 'Offers',
-          url: 'offers',
-        },
-        {
-          title: 'Addons',
-          url: 'addons',
-        },
-        {
-          title: 'Features',
-          url: 'features',
-          disabled: !env.entitlementsEnabled,
-        },
-      ],
+      // The tenant's wallets are a tab of Customers.
+      also: ['wallets'],
     },
     {
       title: 'Billing',
@@ -202,27 +202,46 @@ export const sidebarItems = {
         {
           title: 'Invoices',
           url: 'invoices',
+          // Credit notes are a tab of Invoices.
+          also: ['credit-notes'],
         },
         {
           title: 'Quotes',
           url: 'quotes',
         },
-
-        {
-          title: 'Credit notes',
-          url: 'credit-notes',
-        },
-        {
-          title: 'Wallets',
-          url: 'wallets',
-        },
       ],
     },
 
     {
-      title: 'Events',
-      url: 'events',
-      icon: EventsIcon,
+      title: 'Catalog',
+      icon: CatalogIcon,
+      items: [
+        {
+          title: 'Plans',
+          url: 'plans',
+        },
+        {
+          title: 'Products',
+          url: 'items',
+        },
+        {
+          title: 'Metrics',
+          url: 'metrics',
+        },
+        {
+          title: 'Offers',
+          url: 'offers',
+        },
+        {
+          title: 'Add-ons',
+          url: 'addons',
+        },
+        {
+          title: 'Features',
+          url: 'features',
+          disabled: !env.entitlementsEnabled,
+        },
+      ],
     },
   ],
   navSecondary: [
