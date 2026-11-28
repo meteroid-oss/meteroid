@@ -2064,6 +2064,27 @@ mod tests {
     }
 
     #[test]
+    fn a_credit_pack_keeps_the_products_it_pays_for() {
+        let bandwidth = ProductId::new();
+        let read = round_trip(serde_json::json!({
+            "product": "credit",
+            "preset": "credit_pack",
+            "prices": [{
+                "currency": "EUR",
+                "model": {"type": "flat", "amount": "0"},
+                "grants": {
+                    "amount": "20",
+                    "expires_after": {"unit": "billing_period"},
+                    "applicable_product_ids": [bandwidth.as_base62()]
+                }
+            }]
+        }));
+        assert_eq!(read.preset, Some(Preset::CreditPack));
+        let grant = read.prices[0].grants.as_ref().expect("a grant");
+        assert_eq!(grant.applicable_product_ids, vec![bandwidth]);
+    }
+
+    #[test]
     fn a_flat_fee_preset_reads_back_as_its_composition() {
         let read = round_trip(serde_json::json!({
             "product": "platform",

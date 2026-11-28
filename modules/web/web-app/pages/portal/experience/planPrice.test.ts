@@ -90,3 +90,30 @@ describe('credit unit wording', () => {
     ])
   })
 })
+
+describe('included credit paying for some charges', () => {
+  const included = (paysFor: string[]) =>
+    planPriceLines(
+      create(PlanPriceSchema, {
+        currency: 'EUR',
+        cadence: SubscriptionFeeBillingPeriod.MONTHLY,
+        amount: 0n,
+        includedCredits: [
+          {
+            amount: 2000n,
+            currency: 'EUR',
+            cadence: SubscriptionFeeBillingPeriod.MONTHLY,
+            paysFor,
+          },
+        ],
+      })
+    )[0]
+
+  it('names the charges it pays, and none when it pays any', () => {
+    expect(included([])).toBe('Includes €20.00 of credit every month')
+    expect(included(['Bandwidth'])).toBe('Includes €20.00 of credit every month, for Bandwidth')
+    expect(included(['Bandwidth', 'GPU', 'Storage'])).toBe(
+      'Includes €20.00 of credit every month, for Bandwidth, GPU and Storage'
+    )
+  })
+})

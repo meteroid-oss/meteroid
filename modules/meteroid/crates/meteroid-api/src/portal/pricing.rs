@@ -1,5 +1,5 @@
 //! A plan's recurring price as the portal shows it, from its price components (never MRR).
-use common_domain::ids::{BillableMetricId, CreditUnitId};
+use common_domain::ids::{BillableMetricId, CreditUnitId, ProductId};
 use common_utils::decimals::ToSubunit;
 use meteroid_grpc::meteroid::api::billablemetrics::v1::MetricUnitLabel;
 use meteroid_grpc::meteroid::api::subscriptions::v1 as sub_proto;
@@ -82,6 +82,20 @@ struct Pack<'a> {
     unit: Option<&'a CreditUnit>,
     expiry: Option<CreditExpiry>,
     rollover: Option<&'a CreditRollover>,
+    /// The names of the charges the credit pays; empty pays for any.
+    pays_for: Vec<String>,
+}
+
+/// The names `pays_for` reads as, among `named` charges: sorted, each once. A product no charge
+/// bills is left out, since the credit pays nothing of it here.
+fn charge_names(pays_for: &[ProductId], named: &HashMap<ProductId, String>) -> Vec<String> {
+    let mut names: Vec<String> = pays_for
+        .iter()
+        .filter_map(|id| named.get(id).cloned())
+        .collect();
+    names.sort();
+    names.dedup();
+    names
 }
 
 struct Builder {
@@ -248,6 +262,7 @@ impl Builder {
             purchased: pack.price > Decimal::ZERO,
             expiry: pack.expiry.map(credit_term),
             rollover,
+            pays_for: pack.pays_for,
         });
         Ok(())
     }
@@ -312,6 +327,11 @@ pub fn subscription_plan_price(
     units: &CreditUnitsById,
 ) -> Result<PlanPrice, Status> {
     let mut builder = Builder::new(currency, period.as_subscription_billing_period())?;
+    let named: HashMap<ProductId, String> = inputs
+        .components
+        .iter()
+        .filter_map(|c| c.product_id.map(|id| (id, c.name.clone())))
+        .collect();
     for component in &inputs.components {
         let cadence = component.period;
         match &component.fee {
@@ -351,7 +371,7 @@ pub fn subscription_plan_price(
                 credit_unit,
                 rollover,
                 once: false,
-                ..
+                pays_for,
             } => builder.add_pack(
                 cadence,
                 Pack {
@@ -360,6 +380,7 @@ pub fn subscription_plan_price(
                     unit: resolve_unit(units, credit_unit.as_ref().map(|unit| unit.unit_id))?,
                     expiry: *expiry,
                     rollover: rollover.as_ref(),
+                    pays_for: charge_names(pays_for, &named),
                 },
             )?,
             SubscriptionFee::Usage {
@@ -393,6 +414,7 @@ fn add_plan_pricing(
     pricing: &Pricing,
     usage: PlanUsage,
     units: &CreditUnitsById,
+    named: &HashMap<ProductId, String>,
 ) -> Result<(), Status> {
     match pricing {
         Pricing::Rate { rate } => builder.add(cadence, *rate),
@@ -423,7 +445,7 @@ fn add_plan_pricing(
             credit_unit_id,
             rollover,
             once: false,
-            ..
+            pays_for,
         } => builder.add_pack(
             cadence,
             Pack {
@@ -432,6 +454,7 @@ fn add_plan_pricing(
                 unit: resolve_unit(units, *credit_unit_id)?,
                 expiry: *expiry,
                 rollover: rollover.as_ref(),
+                pays_for: charge_names(pays_for, named),
             },
         )?,
         Pricing::Usage(model) => {
@@ -460,6 +483,11 @@ pub fn plan_price(
     metrics: &HashMap<BillableMetricId, BillableMetric>,
 ) -> Result<PlanPrice, Status> {
     let mut builder = Builder::new(currency, cadence.as_subscription_billing_period())?;
+    let named: HashMap<ProductId, String> = plan
+        .price_components
+        .iter()
+        .filter_map(|c| c.product_id.map(|id| (id, c.name.clone())))
+        .collect();
     for component in &plan.price_components {
         // The charge's own structure (a v1 component's included).
         let metric_id = component.structure().and_then(FeeStructure::metric_id);
@@ -483,6 +511,7 @@ pub fn plan_price(
                     credit_unit: price.credit_unit.as_ref().map(|unit| unit.unit_id),
                 },
                 units,
+                &named,
             )?;
             continue;
         }
@@ -503,6 +532,7 @@ pub fn plan_price(
                     credit_unit: None,
                 },
                 units,
+                &named,
             )?;
         }
     }
@@ -542,4 +572,25 @@ pub fn plan_credit_unit_ids(inputs: &PortalPlanInputs) -> Vec<CreditUnitId> {
         .collect::<HashSet<_>>()
         .into_iter()
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use common_domain::ids::BaseId;
+
+    #[test]
+    fn a_pack_names_the_charges_it_pays_and_skips_products_billed_elsewhere() {
+        let (bandwidth, storage, elsewhere) =
+            (ProductId::new(), ProductId::new(), ProductId::new());
+        let named = HashMap::from([
+            (bandwidth, "Bandwidth".to_owned()),
+            (storage, "Storage".to_owned()),
+        ]);
+        assert_eq!(
+            charge_names(&[storage, elsewhere, bandwidth], &named),
+            vec!["Bandwidth".to_owned(), "Storage".to_owned()]
+        );
+        assert!(charge_names(&[], &named).is_empty());
+    }
 }

@@ -344,6 +344,18 @@ golden::golden!(SubscriptionFee, {
         once: false,
         pays_for: Vec::new(),
     },
+    "credit_pays_for" => SubscriptionFee::Credit {
+        rate: rust_decimal::Decimal::ZERO,
+        quantity: 1,
+        credit_amount: rust_decimal::Decimal::new(2000, 2),
+        expiry: Some(crate::domain::price_components::CreditExpiry::BillingPeriod),
+        credit_unit: None,
+        rollover: None,
+        once: false,
+        pays_for: vec![common_domain::ids::ProductId::from_const(uuid::uuid!(
+            "019438e0-00a5-7000-8000-000000000001"
+        ))],
+    },
     "recurring" => SubscriptionFee::Recurring {
         rate: rust_decimal::Decimal::new(100, 2),
         quantity: 1,

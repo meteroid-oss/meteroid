@@ -525,6 +525,81 @@ pub(crate) async fn ensure_rated_beyond_credit(
     Ok(())
 }
 
+/// Refuses a version whose pack pays for a product none of its usage charges, nor its add-ons',
+/// bills: credit pays usage only, so that credit could never be spent.
+pub(crate) async fn ensure_packs_pay_billed_products(
+    conn: &mut PgConn,
+    version: &PlanVersionRow,
+) -> StoreResult<()> {
+    use crate::domain::prices::{FeeStructure, Pricing};
+    use std::collections::HashSet;
+    let components = crate::repositories::price_components::price_components_of(
+        conn,
+        version.id,
+        version.tenant_id,
+    )
+    .await?;
+    let named: Vec<(String, common_domain::ids::ProductId)> = components
+        .iter()
+        .flat_map(|component| {
+            component
+                .prices
+                .iter()
+                .flat_map(move |price| match &price.pricing {
+                    Pricing::Credit { pays_for, .. } => pays_for
+                        .iter()
+                        .map(|id| (component.name.clone(), *id))
+                        .collect::<Vec<_>>(),
+                    _ => Vec::new(),
+                })
+        })
+        .collect();
+    if named.is_empty() {
+        return Ok(());
+    }
+    let metered = |structure: Option<&FeeStructure>| {
+        matches!(
+            structure,
+            Some(FeeStructure::Usage { .. } | FeeStructure::Capacity { .. })
+        )
+    };
+    let mut billed: HashSet<common_domain::ids::ProductId> = components
+        .iter()
+        .filter(|component| metered(component.structure()))
+        .filter_map(|component| component.product_id)
+        .collect();
+    let offered: Vec<_> =
+        diesel_models::plan_version_add_ons::PlanVersionAddOnRow::list_by_plan_version_id(
+            conn,
+            version.id,
+            version.tenant_id,
+        )
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?
+        .into_iter()
+        .map(|row| row.add_on_id)
+        .collect();
+    let add_ons = diesel_models::add_ons::AddOnRow::list_by_ids(conn, &offered, &version.tenant_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+    for add_on in add_ons {
+        let structure = serde_json::from_value::<FeeStructure>(add_on.fee_structure).ok();
+        if metered(structure.as_ref()) {
+            billed.insert(add_on.product_id);
+        }
+    }
+    match named
+        .into_iter()
+        .find(|(_, product)| !billed.contains(product))
+    {
+        Some((pack, product)) => Err(Report::new(StoreError::InvalidArgument(format!(
+            "'{pack}' pays for product {product}, which no usage charge of this plan or its \
+             add-ons bills: its credit could never be spent"
+        )))),
+        None => Ok(()),
+    }
+}
+
 pub(crate) async fn load_plan_minimum(
     conn: &mut PgConn,
     plan_version_id: PlanVersionId,
@@ -724,6 +799,7 @@ impl PlansInterface for Store {
                         .await
                         .map_err(Into::<Report<StoreError>>::into)?;
                         ensure_rated_beyond_credit(conn, &row).await?;
+                        ensure_packs_pay_billed_products(conn, &row).await?;
                         inserted_plan_version_new = row.into();
                         inserted_plan_version_new.options = options;
                     }
@@ -1263,6 +1339,7 @@ impl PlansInterface for Store {
                         .await
                         .map_err(Into::<Report<StoreError>>::into)?;
                     ensure_rated_beyond_credit(conn, &published).await?;
+                    ensure_packs_pay_billed_products(conn, &published).await?;
 
                     PlanRow::activate(conn, published.plan_id, auth_tenant_id)
                         .await
@@ -2065,6 +2142,7 @@ impl PlansInterface for Store {
                                 .await
                                 .map_err(Into::<Report<StoreError>>::into)?;
                         ensure_rated_beyond_credit(conn, &published).await?;
+                        ensure_packs_pay_billed_products(conn, &published).await?;
 
                         PlanRow::activate(conn, plan_id, tenant_id)
                             .await

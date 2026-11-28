@@ -1,0 +1,13 @@
+{
+  "Credit": {
+    "rate": "0",
+    "quantity": 1,
+    "credit_amount": "20.00",
+    "expiry": {
+      "unit": "BILLING_PERIOD"
+    },
+    "pays_for": [
+      "019438e0-00a5-7000-8000-000000000001"
+    ]
+  }
+}

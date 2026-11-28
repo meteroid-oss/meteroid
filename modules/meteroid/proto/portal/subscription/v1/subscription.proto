@@ -177,6 +177,8 @@ message IncludedCredit {
   optional CreditTerm expiry = 6;
   // Set when unused credit rolls over once.
   optional CreditRolloverTerms rollover = 7;
+  // The charges the credit pays, by name; empty pays for any usage.
+  repeated string pays_for = 8;
 }
 
 // Exactly one is set.

@@ -108,9 +108,17 @@ const creditAmount = (credit: IncludedCredit) =>
     ? `${creditCount(credit.amount, credit.creditUnit)} ${unitNameFor(credit.amount, credit.creditUnit)}`
     : `${money(credit.amount, credit.currency)} of credit`
 
-/** "Includes $550.00 of credit every month" / "Includes 5,000 credits every month". */
+/** The names joined as prose: "Bandwidth", "Bandwidth and Storage", "A, B and C". */
+const listed = (names: readonly string[]) =>
+  names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+
+/**
+ * "Includes $550.00 of credit every month" / "Includes 5,000 credits every month", and what it
+ * pays when only some charges: "…every month, for Bandwidth".
+ */
 export const includedCreditLine = (credit: IncludedCredit) =>
-  `Includes ${creditAmount(credit)} ${everyCadence(credit.cadence)}`
+  `Includes ${creditAmount(credit)} ${everyCadence(credit.cadence)}` +
+  (credit.paysFor.length ? `, for ${listed(credit.paysFor)}` : '')
 
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
 
