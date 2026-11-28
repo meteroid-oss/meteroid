@@ -269,6 +269,7 @@ pub fn generate_spec(edition: EditionSpec, dir: &str) {
         WebhookOutOverrideEndingEvent,
         WebhookOutTrialEndingEvent,
         crate::webhooks::out_model::WebhookOutWorkflowRunEvent,
+        crate::webhooks::out_model::WebhookOutCustomerSignalEvent,
         WebhookOutTrialEndedEvent,
         WebhookOutOfferAppliedEvent,
         WebhookOutGrantEndedEvent,
@@ -1251,6 +1252,30 @@ impl Modify for WebhooksAddon {
                     })
                     .expect("Failed to serialize webhook example")
                 }
+                WebhookOutEventGroupEnum::CustomerSignal => serde_json::to_value(
+                    crate::webhooks::out_model::WebhookOutCustomerSignalEvent {
+                        id: EventId::default(),
+                        event_type: event,
+                        data: crate::webhooks::out_model::WebhookOutCustomerSignalEventData {
+                            signal_id: uuid::Uuid::nil().to_string(),
+                            customer_id: CustomerId::default(),
+                            customer_name: Some("Acme".to_string()),
+                            code: "usage_collapse".to_string(),
+                            name: "Usage collapse".to_string(),
+                            category: "risk".to_string(),
+                            severity: "warning".to_string(),
+                            peak_severity: Some("warning".to_string()),
+                            impact_cents: Some(-120_000),
+                            impact_currency: Some("EUR".to_string()),
+                            window_date: Default::default(),
+                            fired_at: Default::default(),
+                            occurred_at: Default::default(),
+                            evidence: None,
+                        },
+                        timestamp: Default::default(),
+                    },
+                )
+                .expect("Failed to serialize webhook example"),
                 WebhookOutEventGroupEnum::Checkout => {
                     let event = WebhookOutCheckoutPaymentKeptAsCreditEvent {
                         id: EventId::default(),

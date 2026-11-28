@@ -21,10 +21,11 @@ use meteroid_rest::webhooks::out_model::{
     WebhookOutAutoTopUpCapReachedEvent, WebhookOutAutoTopUpConsentChangedEvent,
     WebhookOutAutoTopUpEvent, WebhookOutBudgetAlertEvent,
     WebhookOutCheckoutPaymentKeptAsCreditEvent, WebhookOutCreditGrantExpiredEvent,
-    WebhookOutCreditGrantUpdatedEvent, WebhookOutEntitlementAlertEvent, WebhookOutGrantEndedEvent,
-    WebhookOutOfferAppliedEvent, WebhookOutOverrideEndingEvent, WebhookOutRenewalUpcomingEvent,
-    WebhookOutRetentionSessionEvent, WebhookOutSqlScheduledRunEvent, WebhookOutTooManyGroupsEvent,
-    WebhookOutTrialEndedEvent, WebhookOutTrialEndingEvent, WebhookOutWalletBalanceLowEvent,
+    WebhookOutCreditGrantUpdatedEvent, WebhookOutCustomerSignalEvent,
+    WebhookOutEntitlementAlertEvent, WebhookOutGrantEndedEvent, WebhookOutOfferAppliedEvent,
+    WebhookOutOverrideEndingEvent, WebhookOutRenewalUpcomingEvent, WebhookOutRetentionSessionEvent,
+    WebhookOutSqlScheduledRunEvent, WebhookOutTooManyGroupsEvent, WebhookOutTrialEndedEvent,
+    WebhookOutTrialEndingEvent, WebhookOutWalletBalanceLowEvent,
     WebhookOutWalletCreditRecoveredEvent, WebhookOutWalletCreditUnrecoveredEvent,
     WebhookOutWalletDebitedEvent, WebhookOutWalletDepletedEvent, WebhookOutWalletFundedEvent,
     WebhookOutWalletRecoveredEvent, WebhookOutWorkflowRunEvent,
@@ -397,6 +398,15 @@ pub(crate) fn to_webhook_message(
         }
         OutboxEvent::WorkflowRunFailed(e) => {
             typed!(WorkflowRunFailed, WebhookOutWorkflowRunEvent, e)
+        }
+        OutboxEvent::CustomerSignalRaised(e) => {
+            typed!(CustomerSignalRaised, WebhookOutCustomerSignalEvent, e)
+        }
+        OutboxEvent::CustomerSignalEscalated(e) => {
+            typed!(CustomerSignalEscalated, WebhookOutCustomerSignalEvent, e)
+        }
+        OutboxEvent::CustomerSignalResolved(e) => {
+            typed!(CustomerSignalResolved, WebhookOutCustomerSignalEvent, e)
         }
         OutboxEvent::SubscriptionTrialEnded(e) => {
             typed!(SubscriptionTrialEnded, WebhookOutTrialEndedEvent, e)

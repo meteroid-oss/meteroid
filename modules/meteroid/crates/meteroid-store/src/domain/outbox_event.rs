@@ -1,5 +1,6 @@
 use crate::domain::connectors::ConnectionMeta;
 use crate::domain::coupons::CouponDiscount;
+pub use crate::domain::customer_signal_events::CustomerSignalEvent;
 use crate::domain::einvoicing::{EInvoicingReport, EInvoicingStatus};
 use crate::domain::enums::FeeTypeEnum;
 use crate::domain::enums::{BillingPeriodEnum, InvoiceStatusEnum, PlanStatusEnum, PlanTypeEnum};
@@ -122,6 +123,9 @@ pub enum OutboxEvent {
     WorkflowRunStarted(Box<WorkflowRunEvent>),
     WorkflowRunSucceeded(Box<WorkflowRunEvent>),
     WorkflowRunFailed(Box<WorkflowRunEvent>),
+    CustomerSignalRaised(Box<CustomerSignalEvent>),
+    CustomerSignalEscalated(Box<CustomerSignalEvent>),
+    CustomerSignalResolved(Box<CustomerSignalEvent>),
     /// A paid self-serve checkout whose subscription its resource refused for good: the payment
     /// was kept as customer credit and the session cancelled.
     CheckoutPaymentKeptAsCredit(Box<CheckoutPaymentKeptAsCreditEvent>),
@@ -207,6 +211,9 @@ pub enum EventType {
     WorkflowRunStarted,
     WorkflowRunSucceeded,
     WorkflowRunFailed,
+    CustomerSignalRaised,
+    CustomerSignalEscalated,
+    CustomerSignalResolved,
     SubscriptionTrialEnded,
     OfferApplied,
     GrantEnded,
@@ -281,6 +288,9 @@ impl OutboxEvent {
             OutboxEvent::WorkflowRunStarted(event)
             | OutboxEvent::WorkflowRunSucceeded(event)
             | OutboxEvent::WorkflowRunFailed(event) => event.id,
+            OutboxEvent::CustomerSignalRaised(event)
+            | OutboxEvent::CustomerSignalEscalated(event)
+            | OutboxEvent::CustomerSignalResolved(event) => event.id,
             OutboxEvent::CheckoutPaymentKeptAsCredit(event) => event.id,
             OutboxEvent::SubscriptionRenewalUpcoming(event) => event.id,
             OutboxEvent::EntitlementOverrideEndingSoon(event)
@@ -358,6 +368,9 @@ impl OutboxEvent {
             OutboxEvent::WorkflowRunStarted(event)
             | OutboxEvent::WorkflowRunSucceeded(event)
             | OutboxEvent::WorkflowRunFailed(event) => event.tenant_id,
+            OutboxEvent::CustomerSignalRaised(event)
+            | OutboxEvent::CustomerSignalEscalated(event)
+            | OutboxEvent::CustomerSignalResolved(event) => event.tenant_id,
             OutboxEvent::CheckoutPaymentKeptAsCredit(event) => event.tenant_id,
             OutboxEvent::SubscriptionRenewalUpcoming(event) => event.tenant_id,
             OutboxEvent::EntitlementOverrideEndingSoon(event)
@@ -440,6 +453,10 @@ impl OutboxEvent {
             OutboxEvent::WorkflowRunStarted(_)
             | OutboxEvent::WorkflowRunSucceeded(_)
             | OutboxEvent::WorkflowRunFailed(_) => None,
+            // A signal reads the customer's state; it changes nothing.
+            OutboxEvent::CustomerSignalRaised(_)
+            | OutboxEvent::CustomerSignalEscalated(_)
+            | OutboxEvent::CustomerSignalResolved(_) => None,
             // Its credit is funded by the ledger, which reports it.
             | OutboxEvent::CheckoutPaymentKeptAsCredit(_)
             | OutboxEvent::SubscriptionRenewalUpcoming(_)
@@ -564,6 +581,9 @@ impl OutboxEvent {
             OutboxEvent::WorkflowRunStarted(event)
             | OutboxEvent::WorkflowRunSucceeded(event)
             | OutboxEvent::WorkflowRunFailed(event) => event.run_id.as_uuid(),
+            OutboxEvent::CustomerSignalRaised(event)
+            | OutboxEvent::CustomerSignalEscalated(event)
+            | OutboxEvent::CustomerSignalResolved(event) => event.signal_id,
             OutboxEvent::CheckoutPaymentKeptAsCredit(event) => event.checkout_session_id.as_uuid(),
             OutboxEvent::SubscriptionRenewalUpcoming(event) => event.subscription_id.as_uuid(),
             OutboxEvent::EntitlementOverrideEndingSoon(event)
@@ -641,6 +661,9 @@ impl OutboxEvent {
             OutboxEvent::WorkflowRunStarted(_)
             | OutboxEvent::WorkflowRunSucceeded(_)
             | OutboxEvent::WorkflowRunFailed(_) => "WorkflowRun".to_string(),
+            OutboxEvent::CustomerSignalRaised(_)
+            | OutboxEvent::CustomerSignalEscalated(_)
+            | OutboxEvent::CustomerSignalResolved(_) => "CustomerSignal".to_string(),
             OutboxEvent::CheckoutPaymentKeptAsCredit(_) => "CheckoutSession".to_string(),
             OutboxEvent::SubscriptionRenewalUpcoming(_)
             | OutboxEvent::SubscriptionTrialEndingSoon(_)
@@ -723,6 +746,9 @@ impl OutboxEvent {
             OutboxEvent::WorkflowRunStarted(_) => EventType::WorkflowRunStarted,
             OutboxEvent::WorkflowRunSucceeded(_) => EventType::WorkflowRunSucceeded,
             OutboxEvent::WorkflowRunFailed(_) => EventType::WorkflowRunFailed,
+            OutboxEvent::CustomerSignalRaised(_) => EventType::CustomerSignalRaised,
+            OutboxEvent::CustomerSignalEscalated(_) => EventType::CustomerSignalEscalated,
+            OutboxEvent::CustomerSignalResolved(_) => EventType::CustomerSignalResolved,
             OutboxEvent::CheckoutPaymentKeptAsCredit(_) => EventType::CheckoutPaymentKeptAsCredit,
             OutboxEvent::SubscriptionRenewalUpcoming(_) => EventType::SubscriptionRenewalUpcoming,
             OutboxEvent::EntitlementOverrideEndingSoon(_) => {
@@ -935,6 +961,19 @@ impl OutboxEvent {
             WorkflowRunTransition::Started => OutboxEvent::WorkflowRunStarted(Box::new(event)),
             WorkflowRunTransition::Succeeded => OutboxEvent::WorkflowRunSucceeded(Box::new(event)),
             WorkflowRunTransition::Failed => OutboxEvent::WorkflowRunFailed(Box::new(event)),
+        }
+    }
+
+    pub fn customer_signal(event: CustomerSignalEvent) -> OutboxEvent {
+        use crate::domain::customer_signal_events::CustomerSignalTransition;
+        match event.transition {
+            CustomerSignalTransition::Raised => OutboxEvent::CustomerSignalRaised(Box::new(event)),
+            CustomerSignalTransition::Escalated => {
+                OutboxEvent::CustomerSignalEscalated(Box::new(event))
+            }
+            CustomerSignalTransition::Resolved => {
+                OutboxEvent::CustomerSignalResolved(Box::new(event))
+            }
         }
     }
 
@@ -1703,6 +1742,9 @@ impl EventType {
             | EventType::WorkflowRunStarted
             | EventType::WorkflowRunSucceeded
             | EventType::WorkflowRunFailed
+            | EventType::CustomerSignalRaised
+            | EventType::CustomerSignalEscalated
+            | EventType::CustomerSignalResolved
             | EventType::SubscriptionRenewalUpcoming
             | EventType::EntitlementOverrideEndingSoon
             | EventType::EntitlementOverrideEnded
@@ -1788,6 +1830,9 @@ impl EventType {
             EventType::WorkflowRunStarted => WorkflowRunEvent::STARTED_ROUTING_KEY,
             EventType::WorkflowRunSucceeded => WorkflowRunEvent::SUCCEEDED_ROUTING_KEY,
             EventType::WorkflowRunFailed => WorkflowRunEvent::FAILED_ROUTING_KEY,
+            EventType::CustomerSignalRaised => CustomerSignalEvent::RAISED_ROUTING_KEY,
+            EventType::CustomerSignalEscalated => CustomerSignalEvent::ESCALATED_ROUTING_KEY,
+            EventType::CustomerSignalResolved => CustomerSignalEvent::RESOLVED_ROUTING_KEY,
             EventType::CheckoutPaymentKeptAsCredit => CheckoutPaymentKeptAsCreditEvent::ROUTING_KEY,
             EventType::SubscriptionRenewalUpcoming => RenewalUpcomingEvent::ROUTING_KEY,
             EventType::EntitlementOverrideEndingSoon => {
@@ -2082,6 +2127,21 @@ mod credit_inputs_tests {
             EventType::WorkflowRunFailed,
             false,
             "a notice: the run's actions carry their own events",
+        ),
+        (
+            EventType::CustomerSignalRaised,
+            false,
+            "a notice: a signal reads the customer's state",
+        ),
+        (
+            EventType::CustomerSignalEscalated,
+            false,
+            "a notice: a signal reads the customer's state",
+        ),
+        (
+            EventType::CustomerSignalResolved,
+            false,
+            "a notice: a signal reads the customer's state",
         ),
         (
             EventType::SubscriptionTrialEnded,

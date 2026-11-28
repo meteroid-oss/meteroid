@@ -82,6 +82,7 @@ pub mod credit_units;
 pub mod custom_property_definitions;
 pub mod customer_emails;
 pub mod customer_payment_methods;
+pub mod customer_signal_events;
 pub mod customer_signals;
 pub mod dead_letter;
 pub mod deciding_subscription;

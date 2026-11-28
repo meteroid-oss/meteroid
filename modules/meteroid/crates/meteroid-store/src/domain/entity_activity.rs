@@ -865,7 +865,10 @@ impl From<&OutboxEvent> for Option<Activity> {
             | OutboxEvent::SqlScheduledRunCompleted(_)
             | OutboxEvent::WorkflowRunStarted(_)
             | OutboxEvent::WorkflowRunSucceeded(_)
-            | OutboxEvent::WorkflowRunFailed(_) => return None,
+            | OutboxEvent::WorkflowRunFailed(_)
+            | OutboxEvent::CustomerSignalRaised(_)
+            | OutboxEvent::CustomerSignalEscalated(_)
+            | OutboxEvent::CustomerSignalResolved(_) => return None,
         };
         Some(activity)
     }

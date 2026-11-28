@@ -33733,6 +33733,9 @@
           "workflow_run.started",
           "workflow_run.succeeded",
           "workflow_run.failed",
+          "customer_signal.raised",
+          "customer_signal.escalated",
+          "customer_signal.resolved",
           "subscription.trial_ended",
           "offer.applied",
           "grant.ended"

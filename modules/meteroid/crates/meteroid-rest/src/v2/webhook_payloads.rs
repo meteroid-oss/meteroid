@@ -647,6 +647,35 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
                 finished_at: e.finished_at.map(Into::into),
             },
         }),
+        OutboxEvent::CustomerSignalRaised(e)
+        | OutboxEvent::CustomerSignalEscalated(e)
+        | OutboxEvent::CustomerSignalResolved(e) => {
+            let refs = refs(reader, tenant_id, |ids| ids.customers.push(e.customer_id)).await?;
+            let text = |value: Value| value.as_str().map(str::to_owned);
+            to_value(&CustomerSignalEventData {
+                customer: refs.customer(e.customer_id),
+                signal: CustomerSignalSummary {
+                    id: e.signal_id.to_string(),
+                    code: e.code.clone(),
+                    name: e.name.clone(),
+                    category: e.category.clone(),
+                    severity: serde_json::to_value(e.severity)
+                        .ok()
+                        .and_then(text)
+                        .unwrap_or_default(),
+                    peak_severity: e
+                        .peak_severity
+                        .and_then(|s| serde_json::to_value(s).ok())
+                        .and_then(text),
+                    impact: e.impact_cents,
+                    impact_currency: e.impact_currency.clone(),
+                    window_date: e.window_date,
+                    fired_at: e.fired_at.into(),
+                    occurred_at: e.occurred_at.into(),
+                    evidence: e.evidence.clone(),
+                },
+            })
+        }
         OutboxEvent::SubscriptionTrialEnded(e) => {
             let refs = refs(reader, tenant_id, |ids| ids.customers.push(e.customer_id)).await?;
             to_value(&TrialEndedEventData {
@@ -1709,6 +1738,42 @@ pub struct WorkflowRunError {
     pub step: Option<String>,
 }
 
+/// A customer's built-in signal raised, escalated or resolved.
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
+pub struct CustomerSignalEventData {
+    pub customer: CustomerRef,
+    pub signal: CustomerSignalSummary,
+}
+
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
+pub struct CustomerSignalSummary {
+    /// One per customer and window, raised then resolved.
+    pub id: String,
+    /// The built-in signal, e.g. `payment_failing` or `usage_collapse`.
+    pub code: String,
+    pub name: String,
+    /// expansion, risk, contracts or billing.
+    pub category: String,
+    /// info, warning or critical.
+    pub severity: String,
+    /// The highest severity it reached.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub peak_severity: Option<String>,
+    /// The revenue at stake, signed, in `impact_currency`'s minor units.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub impact: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub impact_currency: Option<String>,
+    pub window_date: NaiveDate,
+    pub fired_at: ApiDateTime,
+    /// When it was raised, escalated or resolved.
+    pub occurred_at: ApiDateTime,
+    /// What it measured, by signal.
+    #[schema(value_type = Option<Object>)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<Value>,
+}
+
 /// What the change behind an `*.updated` event replaced, beside its `data`.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 pub struct PreviousAttributes {
@@ -1798,6 +1863,9 @@ pub fn data_schema(event: WebhookOutEventTypeEnum) -> &'static str {
         E::WorkflowRunStarted | E::WorkflowRunSucceeded | E::WorkflowRunFailed => {
             "WorkflowRunEventData"
         }
+        E::CustomerSignalRaised | E::CustomerSignalEscalated | E::CustomerSignalResolved => {
+            "CustomerSignalEventData"
+        }
         E::SubscriptionTrialEnded => "TrialEndedEventData",
         E::OfferApplied => "OfferAppliedEventData",
         E::GrantEnded => "GrantEndedEventData",
@@ -1873,6 +1941,7 @@ pub fn envelope_schema(event: WebhookOutEventTypeEnum) -> String {
     SqlScheduledRunCompletedEventData,
     RenewalUpcomingEventData,
     WorkflowRunEventData,
+    CustomerSignalEventData,
     OverrideEndingEventData,
     TrialEndingEventData,
     TrialEndedEventData,

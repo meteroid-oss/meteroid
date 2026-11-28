@@ -1526,6 +1526,67 @@ impl From<meteroid_store::domain::workflow_events::WorkflowRunEvent>
     }
 }
 
+/// A customer's built-in signal raised, escalated or resolved.
+#[skip_serializing_none]
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = CustomerSignalEventData)]
+pub struct WebhookOutCustomerSignalEventData {
+    /// The signal: one per customer and window, raised then resolved.
+    pub signal_id: String,
+    #[serde(serialize_with = "string_serde::serialize")]
+    pub customer_id: CustomerId,
+    pub customer_name: Option<String>,
+    /// The built-in signal, e.g. `payment_failing` or `usage_collapse`.
+    pub code: String,
+    pub name: String,
+    /// expansion, risk, contracts or billing.
+    pub category: String,
+    /// info, warning or critical.
+    pub severity: String,
+    /// The highest severity the signal reached.
+    pub peak_severity: Option<String>,
+    /// The revenue at stake, signed, in `impact_currency`'s minor units.
+    pub impact_cents: Option<i64>,
+    pub impact_currency: Option<String>,
+    pub window_date: NaiveDate,
+    pub fired_at: ApiDateTime,
+    /// When it was raised, escalated or resolved.
+    pub occurred_at: ApiDateTime,
+    /// What the signal measured, by signal.
+    #[schema(value_type = Option<Object>)]
+    pub evidence: Option<serde_json::Value>,
+}
+
+impl From<meteroid_store::domain::customer_signal_events::CustomerSignalEvent>
+    for WebhookOutCustomerSignalEventData
+{
+    fn from(event: meteroid_store::domain::customer_signal_events::CustomerSignalEvent) -> Self {
+        let text = |value: serde_json::Value| value.as_str().map(str::to_owned);
+        Self {
+            signal_id: event.signal_id.to_string(),
+            customer_id: event.customer_id,
+            customer_name: event.customer_name,
+            code: event.code,
+            name: event.name,
+            category: event.category,
+            severity: serde_json::to_value(event.severity)
+                .ok()
+                .and_then(text)
+                .unwrap_or_default(),
+            peak_severity: event
+                .peak_severity
+                .and_then(|s| serde_json::to_value(s).ok())
+                .and_then(text),
+            impact_cents: event.impact_cents,
+            impact_currency: event.impact_currency,
+            window_date: event.window_date,
+            fired_at: event.fired_at.into(),
+            occurred_at: event.occurred_at.into(),
+            evidence: event.evidence,
+        }
+    }
+}
+
 impl From<RetentionSessionEvent> for WebhookOutRetentionSessionEventData {
     fn from(event: RetentionSessionEvent) -> Self {
         Self {
@@ -2022,6 +2083,7 @@ wallet_webhook_event!(
     WebhookOutRenewalUpcomingEvent(WebhookOutRenewalUpcomingEventData)
         as RenewalUpcomingWebhookEvent,
     WebhookOutWorkflowRunEvent(WebhookOutWorkflowRunEventData) as WorkflowRunWebhookEvent,
+    WebhookOutCustomerSignalEvent(WebhookOutCustomerSignalEventData) as CustomerSignalWebhookEvent,
     WebhookOutOverrideEndingEvent(WebhookOutOverrideEndingEventData) as OverrideEndingWebhookEvent,
     WebhookOutTrialEndingEvent(WebhookOutTrialEndingEventData) as TrialEndingWebhookEvent,
     WebhookOutTrialEndedEvent(WebhookOutTrialEndedEventData) as TrialEndedWebhookEvent,
@@ -2460,6 +2522,15 @@ pub enum WebhookOutEventTypeEnum {
     #[strum(serialize = "workflow_run.failed")]
     #[serde(rename = "workflow_run.failed")]
     WorkflowRunFailed,
+    #[strum(serialize = "customer_signal.raised")]
+    #[serde(rename = "customer_signal.raised")]
+    CustomerSignalRaised,
+    #[strum(serialize = "customer_signal.escalated")]
+    #[serde(rename = "customer_signal.escalated")]
+    CustomerSignalEscalated,
+    #[strum(serialize = "customer_signal.resolved")]
+    #[serde(rename = "customer_signal.resolved")]
+    CustomerSignalResolved,
     #[strum(serialize = "subscription.trial_ended")]
     #[serde(rename = "subscription.trial_ended")]
     SubscriptionTrialEnded,
@@ -2522,6 +2593,9 @@ pub enum WebhookOutEventGroupEnum {
     /// A workflow run starting, succeeding or failing.
     #[strum(serialize = "workflow_run")]
     WorkflowRun,
+    /// A customer's built-in signal raised, escalated or resolved.
+    #[strum(serialize = "customer_signal")]
+    CustomerSignal,
 }
 
 impl WebhookOutEventGroupEnum {
@@ -2556,6 +2630,7 @@ impl WebhookOutEventGroupEnum {
             WebhookOutEventGroupEnum::Retention => "RetentionSessionWebhookEvent",
             WebhookOutEventGroupEnum::Sql => "SqlScheduledRunWebhookEvent",
             WebhookOutEventGroupEnum::WorkflowRun => "WorkflowRunWebhookEvent",
+            WebhookOutEventGroupEnum::CustomerSignal => "CustomerSignalWebhookEvent",
         }
     }
 }
@@ -2584,6 +2659,9 @@ impl WebhookOutEventTypeEnum {
                 | WebhookOutEventTypeEnum::WorkflowRunStarted
                 | WebhookOutEventTypeEnum::WorkflowRunSucceeded
                 | WebhookOutEventTypeEnum::WorkflowRunFailed
+                | WebhookOutEventTypeEnum::CustomerSignalRaised
+                | WebhookOutEventTypeEnum::CustomerSignalEscalated
+                | WebhookOutEventTypeEnum::CustomerSignalResolved
         )
     }
 
@@ -2673,6 +2751,11 @@ impl WebhookOutEventTypeEnum {
             WebhookOutEventTypeEnum::WorkflowRunStarted
             | WebhookOutEventTypeEnum::WorkflowRunSucceeded
             | WebhookOutEventTypeEnum::WorkflowRunFailed => WebhookOutEventGroupEnum::WorkflowRun,
+            WebhookOutEventTypeEnum::CustomerSignalRaised
+            | WebhookOutEventTypeEnum::CustomerSignalEscalated
+            | WebhookOutEventTypeEnum::CustomerSignalResolved => {
+                WebhookOutEventGroupEnum::CustomerSignal
+            }
             WebhookOutEventTypeEnum::CheckoutPaymentKeptAsCredit => {
                 WebhookOutEventGroupEnum::Checkout
             }
@@ -2884,6 +2967,15 @@ impl WebhookOutEventTypeEnum {
             }
             WebhookOutEventTypeEnum::WorkflowRunFailed => {
                 "A workflow run stopped at a step that failed".to_string()
+            }
+            WebhookOutEventTypeEnum::CustomerSignalRaised => {
+                "A built-in signal was raised for a customer".to_string()
+            }
+            WebhookOutEventTypeEnum::CustomerSignalEscalated => {
+                "A customer's signal grew more severe".to_string()
+            }
+            WebhookOutEventTypeEnum::CustomerSignalResolved => {
+                "A customer's signal no longer holds".to_string()
             }
             WebhookOutEventTypeEnum::RetentionSessionCompleted => {
                 "A customer finished the portal cancel flow: kept by an offer, asking to be contacted, or cancelled"
