@@ -77,7 +77,6 @@ pub struct PlanRowOverview {
     pub product_family_id: ProductFamilyId,
     pub active_version: Option<PlanVersionRowInfo>,
     pub draft_version: Option<PlanVersionId>,
-    pub subscription_count: Option<i64>,
     pub self_service_rank: Option<i32>,
     pub issues_license: bool,
     pub eligibility: Option<serde_json::Value>,

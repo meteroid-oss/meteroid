@@ -967,12 +967,9 @@ impl PlansInterface for Store {
             .await
             .map_err(Into::<Report<StoreError>>::into)?
             .into();
-        fill_offers(
-            &mut conn,
-            auth_tenant_id,
-            std::slice::from_mut(&mut overview),
-        )
-        .await?;
+        let plans = std::slice::from_mut(&mut overview);
+        fill_offers(&mut conn, auth_tenant_id, plans).await?;
+        fill_subscription_counts(&mut conn, auth_tenant_id, plans).await?;
         Ok(overview)
     }
 
@@ -1038,6 +1035,7 @@ impl PlansInterface for Store {
 
         let mut items: Vec<PlanOverview> = rows.items.into_iter().map(Into::into).collect();
         fill_offers(&mut conn, auth_tenant_id, &mut items).await?;
+        fill_subscription_counts(&mut conn, auth_tenant_id, &mut items).await?;
         fill_mrr(self, &mut conn, auth_tenant_id, &mut items).await?;
 
         Ok(PaginatedVec {
@@ -1557,7 +1555,9 @@ impl PlansInterface for Store {
                         .await
                         .map_err(Into::<Report<StoreError>>::into)
                         .map(Into::into)?;
-                fill_offers(conn, plan.tenant_id, std::slice::from_mut(&mut overview)).await?;
+                let plans = std::slice::from_mut(&mut overview);
+                fill_offers(conn, plan.tenant_id, plans).await?;
+                fill_subscription_counts(conn, plan.tenant_id, plans).await?;
 
                 let mut changed: Vec<&'static str> = Vec::new();
                 if before.name != overview.name {
@@ -2520,6 +2520,24 @@ async fn read_legacy_cells(
             ),
             Err(e) => log::warn!("legacy fee of {} unreadable: {e:?}", component.id),
         }
+    }
+    Ok(())
+}
+
+async fn fill_subscription_counts(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    plans: &mut [PlanOverview],
+) -> StoreResult<()> {
+    let ids: Vec<PlanId> = plans.iter().map(|plan| plan.id).collect();
+    let counts: HashMap<PlanId, i64> =
+        PlanRowOverview::count_active_subscriptions(conn, tenant_id, &ids)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?
+            .into_iter()
+            .collect();
+    for plan in plans {
+        plan.subscription_count = Some(counts.get(&plan.id).copied().unwrap_or(0));
     }
     Ok(())
 }

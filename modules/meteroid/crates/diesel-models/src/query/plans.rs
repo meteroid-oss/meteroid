@@ -377,26 +377,12 @@ impl PlanRow {
         use crate::schema::plan_version;
         use crate::schema::plan_version::dsl as pv_dsl;
         use crate::schema::product_family::dsl as pf_dsl;
-        use crate::schema::subscription::dsl as s_dsl;
-        use diesel::dsl::today;
         use diesel_async::RunQueryDsl;
 
         let (active_version_alias, draft_version_alias) = alias!(
             plan_version as active_version_alias,
             plan_version as draft_version_alias
         );
-
-        let active_subscriptions_count_subselect = s_dsl::subscription
-            .inner_join(pv_dsl::plan_version.on(s_dsl::plan_version_id.eq(pv_dsl::id)))
-            .filter(pv_dsl::plan_id.eq(p_dsl::id))
-            .filter(s_dsl::start_date.le(today))
-            .filter(
-                s_dsl::end_date
-                    .is_null()
-                    .or(s_dsl::end_date.nullable().ge(today)),
-            )
-            .count()
-            .single_value();
 
         let query = p_dsl::plan
             .inner_join(pf_dsl::product_family.on(p_dsl::product_family_id.eq(pf_dsl::id)))
@@ -427,7 +413,6 @@ impl PlanRow {
                     .fields((pv_dsl::id, pv_dsl::version))
                     .nullable(),
                 draft_version_alias.field(pv_dsl::id).nullable(),
-                active_subscriptions_count_subselect,
                 p_dsl::self_service_rank,
                 p_dsl::issues_license,
                 p_dsl::eligibility,
@@ -791,6 +776,45 @@ impl FullPlanRow {
 }
 
 impl PlanRowOverview {
+    /// Pending, trialing and active subscriptions per plan, whatever their version: the
+    /// subscriptions list's "active" default, as the dashboard counts them.
+    pub async fn count_active_subscriptions(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        plan_ids: &[PlanId],
+    ) -> DbResult<Vec<(PlanId, i64)>> {
+        use crate::enums::SubscriptionStatusEnum;
+        use crate::schema::plan_version::dsl as pv_dsl;
+        use crate::schema::subscription::dsl as s_dsl;
+        use diesel::dsl::count_star;
+        use diesel_async::RunQueryDsl;
+
+        if plan_ids.is_empty() {
+            return Ok(vec![]);
+        }
+
+        let query = s_dsl::subscription
+            .inner_join(pv_dsl::plan_version.on(s_dsl::plan_version_id.eq(pv_dsl::id)))
+            .filter(s_dsl::tenant_id.eq(tenant_id))
+            .filter(pv_dsl::tenant_id.eq(tenant_id))
+            .filter(pv_dsl::plan_id.eq_any(plan_ids))
+            .filter(s_dsl::status.eq_any([
+                SubscriptionStatusEnum::PendingActivation,
+                SubscriptionStatusEnum::TrialActive,
+                SubscriptionStatusEnum::Active,
+            ]))
+            .group_by(pv_dsl::plan_id)
+            .select((pv_dsl::plan_id, count_star()));
+
+        crate::debug_sql(&query);
+
+        query
+            .load(conn)
+            .await
+            .attach("Error while counting plans' active subscriptions")
+            .into_db_result()
+    }
+
     /// The tenant's plans after `after` in id order, at most `limit` (API v2 keyset pages), read
     /// as `list` reads them; of `status` when given, else every plan but the archived ones.
     pub async fn list_page(
@@ -805,26 +829,12 @@ impl PlanRowOverview {
         use crate::schema::plan_version;
         use crate::schema::plan_version::dsl as pv_dsl;
         use crate::schema::product_family::dsl as pf_dsl;
-        use crate::schema::subscription::dsl as s_dsl;
-        use diesel::dsl::today;
         use diesel_async::RunQueryDsl;
 
         let (active_version_alias, draft_version_alias) = alias!(
             plan_version as active_version_alias,
             plan_version as draft_version_alias
         );
-
-        let active_subscriptions_count_subselect = s_dsl::subscription
-            .inner_join(pv_dsl::plan_version.on(s_dsl::plan_version_id.eq(pv_dsl::id)))
-            .filter(pv_dsl::plan_id.eq(p_dsl::id))
-            .filter(s_dsl::start_date.le(today))
-            .filter(
-                s_dsl::end_date
-                    .is_null()
-                    .or(s_dsl::end_date.nullable().ge(today)),
-            )
-            .count()
-            .single_value();
 
         let mut query = p_dsl::plan
             .inner_join(pf_dsl::product_family.on(p_dsl::product_family_id.eq(pf_dsl::id)))
@@ -854,7 +864,6 @@ impl PlanRowOverview {
                     .fields((pv_dsl::id, pv_dsl::version))
                     .nullable(),
                 draft_version_alias.field(pv_dsl::id).nullable(),
-                active_subscriptions_count_subselect,
                 p_dsl::self_service_rank,
                 p_dsl::issues_license,
                 p_dsl::eligibility,
@@ -898,25 +907,11 @@ impl PlanRowOverview {
         use crate::schema::plan_version;
         use crate::schema::plan_version::dsl as pv_dsl;
         use crate::schema::product_family::dsl as pf_dsl;
-        use crate::schema::subscription::dsl as s_dsl;
-        use diesel::dsl::today;
 
         let (active_version_alias, draft_version_alias) = alias!(
             plan_version as active_version_alias,
             plan_version as draft_version_alias
         );
-
-        let active_subscriptions_count_subselect = s_dsl::subscription
-            .inner_join(pv_dsl::plan_version.on(s_dsl::plan_version_id.eq(pv_dsl::id)))
-            .filter(pv_dsl::plan_id.eq(p_dsl::id))
-            .filter(s_dsl::start_date.le(today))
-            .filter(
-                s_dsl::end_date
-                    .is_null()
-                    .or(s_dsl::end_date.nullable().ge(today)),
-            )
-            .count()
-            .single_value(); // single_value transforms the query in subquery
 
         let mut query = p_dsl::plan
             .inner_join(pf_dsl::product_family.on(p_dsl::product_family_id.eq(pf_dsl::id)))
@@ -946,7 +941,6 @@ impl PlanRowOverview {
                     .fields((pv_dsl::id, pv_dsl::version))
                     .nullable(),
                 draft_version_alias.field(pv_dsl::id).nullable(),
-                active_subscriptions_count_subselect,
                 p_dsl::self_service_rank,
                 p_dsl::issues_license,
                 p_dsl::eligibility,

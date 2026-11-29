@@ -762,3 +762,128 @@ async fn the_self_serve_ladder_orders_a_product_lines_plans() {
     let archived = ladder(vec![business.clone()]).await.unwrap_err();
     assert_eq!(archived.code(), tonic::Code::InvalidArgument);
 }
+
+/// The page's counts match a per-plan count of its pending, trialing and active subscriptions.
+#[tokio::test]
+async fn test_plan_subscription_counts() {
+    use crate::data::ids::TENANT_ID;
+    use common_domain::ids::BaseId;
+    use diesel_async::RunQueryDsl;
+    use meteroid_store::domain::{PaginationRequest, PlanFilters};
+    use meteroid_store::repositories::PlansInterface;
+    use meteroid_store::repositories::stats::StatsInterface;
+
+    #[derive(diesel::QueryableByName)]
+    struct Expected {
+        #[diesel(sql_type = diesel::sql_types::Uuid)]
+        id: uuid::Uuid,
+        #[diesel(sql_type = diesel::sql_types::BigInt)]
+        count: i64,
+    }
+
+    helpers::init::logging();
+    let db = meteroid_it::container::create_test_database().await;
+    let setup = meteroid_it::container::start_meteroid(db, SeedLevel::SUBSCRIPTIONS).await;
+    let store = &setup.store;
+
+    let expected: std::collections::HashMap<uuid::Uuid, i64> = {
+        let mut conn = store.pool.get().await.unwrap();
+        diesel::sql_query(
+            "SELECT p.id, (SELECT COUNT(*) FROM subscription s
+                           JOIN plan_version pv ON pv.id = s.plan_version_id
+                           WHERE pv.plan_id = p.id
+                             AND s.status IN ('PENDING_ACTIVATION', 'TRIAL_ACTIVE', 'ACTIVE')) AS count
+             FROM plan p WHERE p.tenant_id = $1",
+        )
+        .bind::<diesel::sql_types::Uuid, _>(TENANT_ID)
+        .load::<Expected>(&mut conn)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|row| (row.id, row.count))
+        .collect()
+    };
+    assert!(
+        expected.values().any(|count| *count > 0),
+        "seed has active subscriptions"
+    );
+
+    let list = || async {
+        store
+            .list_plans(
+                TENANT_ID,
+                None,
+                PlanFilters {
+                    search: None,
+                    filter_status: vec![],
+                    filter_type: vec![],
+                    filter_currency: None,
+                },
+                PaginationRequest {
+                    per_page: Some(100),
+                    page: 0,
+                },
+                None,
+            )
+            .await
+            .unwrap()
+            .items
+    };
+    let listed = list().await;
+    assert_eq!(listed.len(), expected.len());
+    for plan in &listed {
+        assert_eq!(
+            plan.subscription_count,
+            Some(expected[&plan.id.as_uuid()]),
+            "{}",
+            plan.name
+        );
+        let overview = store.get_plan_overview(plan.id, TENANT_ID).await.unwrap();
+        assert_eq!(overview.subscription_count, plan.subscription_count);
+    }
+    let listed_total: i64 = listed.iter().filter_map(|p| p.subscription_count).sum();
+    assert_eq!(
+        listed_total,
+        store.active_subscriptions(TENANT_ID).await.unwrap(),
+        "every subscription is on one plan, so the plans add up to the dashboard's count"
+    );
+
+    // An ended or expired-trial subscription leaves its plan's count, and only its count.
+    #[derive(diesel::QueryableByName)]
+    struct Counted {
+        #[diesel(sql_type = diesel::sql_types::Uuid)]
+        id: uuid::Uuid,
+        #[diesel(sql_type = diesel::sql_types::Uuid)]
+        plan_id: uuid::Uuid,
+    }
+    let mut conn = store.pool.get().await.unwrap();
+    let counted: Counted = diesel::sql_query(
+        "SELECT s.id, pv.plan_id FROM subscription s
+         JOIN plan_version pv ON pv.id = s.plan_version_id
+         WHERE s.tenant_id = $1 AND s.status IN ('PENDING_ACTIVATION', 'TRIAL_ACTIVE', 'ACTIVE')
+         ORDER BY s.id LIMIT 1",
+    )
+    .bind::<diesel::sql_types::Uuid, _>(TENANT_ID)
+    .get_result(&mut conn)
+    .await
+    .unwrap();
+    for status in ["CANCELLED", "TRIAL_EXPIRED"] {
+        diesel::sql_query(format!(
+            "UPDATE subscription SET status = '{status}' WHERE id = $1"
+        ))
+        .bind::<diesel::sql_types::Uuid, _>(counted.id)
+        .execute(&mut conn)
+        .await
+        .unwrap();
+        for plan in list().await {
+            let before = listed.iter().find(|p| p.id == plan.id).unwrap();
+            let drop = i64::from(plan.id.as_uuid() == counted.plan_id);
+            assert_eq!(
+                plan.subscription_count,
+                before.subscription_count.map(|c| c - drop),
+                "{status}: {}",
+                plan.name
+            );
+        }
+    }
+}

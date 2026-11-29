@@ -210,6 +210,8 @@ pub struct PlanOverview {
     // pub draft_version: Option<Uuid>,
     #[from(draft_version, ~.is_some())]
     pub has_draft_version: bool,
+    /// Its pending, trialing and active subscriptions; filled by `list_plans` and `get_plan_overview`.
+    #[ghost({None})]
     pub subscription_count: Option<i64>,
     pub self_service_rank: Option<i32>,
     pub issues_license: bool,
