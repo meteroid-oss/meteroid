@@ -508,6 +508,12 @@ export interface PortalBalanceWalletContext extends PortalBalanceContext {
   standalone: boolean
 }
 
+export interface FinanceExportsContext {
+  invoicingEntityId: string
+  /** The entity's ISO country code. */
+  country: string
+}
+
 export interface CustomerParentContext {
   customerId: string
   /** The current parent, if any. */
@@ -529,6 +535,8 @@ export interface ComponentSlots {
   'margin.panels': Record<never, never>
   /** On Margin › Costs, before the cost cards: a module's own view of some of them. */
   'margin.costs': Record<never, never>
+  /** Finance › Exports, after the ledger exports: a module's own files, as `ExportRow`s. */
+  'finance.exports': FinanceExportsContext
   /** Account settings fields of the customer creation form, after the currency. */
   'customerCreate.fields': CustomerCreateFieldsContext
   /** At the top of the customer's overview tab. */

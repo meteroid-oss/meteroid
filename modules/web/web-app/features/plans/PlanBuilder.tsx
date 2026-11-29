@@ -208,9 +208,6 @@ export const PlanBuilder: React.FC<Props> = ({ children }) => {
                   <TabsContent value="subscriptions" className="mt-6">
                     <SubscriptionsTab />
                   </TabsContent>
-                  <TabsContent value="alerts" className="mt-6">
-                    <p className="text-sm text-muted-foreground">Alerts are not implemented yet</p>
-                  </TabsContent>
                   <TabsContent value="versions" className="mt-6">
                     <ContainedTableSection title="Versions">
                       <ListPlanVersionTab />
@@ -267,11 +264,10 @@ const usePlanContext = () => {
   return !isLive && live ? `v${live.version} is the published one` : undefined
 }
 
-// The tabs of a published version, as before: its details, its subscriptions, alerts, history.
+// The tabs of a published version: its details, its subscriptions, its history.
 const PLAN_TABS = [
   { id: 'overview', label: 'Details' },
   { id: 'subscriptions', label: 'Subscriptions' },
-  { id: 'alerts', label: 'Alerts' },
   { id: 'versions', label: 'History' },
 ]
 
