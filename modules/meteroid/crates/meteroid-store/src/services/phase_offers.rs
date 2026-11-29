@@ -21,8 +21,10 @@ fn invalid(message: impl Into<String>) -> Report<StoreError> {
 }
 
 fn window(promotion: &PhasePromotion) -> GrantWindow {
+    // A phase's offer starts and bills from the phase's start: both anchors read that day, and a
+    // discount counts from billing's (R-171).
     GrantWindow {
-        anchor: GrantAnchor::Start,
+        anchor: GrantAnchor::BillingStart,
         duration: promotion
             .months
             .map_or(GrantDuration::Forever, GrantDuration::Months),
