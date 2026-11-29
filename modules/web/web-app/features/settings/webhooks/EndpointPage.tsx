@@ -17,7 +17,7 @@ import { AlertCircleIcon, MoreHorizontalIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
-import { DeliveriesChart } from '@/features/settings/webhooks/DeliveriesChart'
+import { DeliveriesChart } from '@/components/deliveries/DeliveriesChart'
 import { DeliveryLog } from '@/features/settings/webhooks/DeliveryLog'
 import { DeliverySheet } from '@/features/settings/webhooks/DeliverySheet'
 import { EndpointAdvanced } from '@/features/settings/webhooks/EndpointAdvanced'

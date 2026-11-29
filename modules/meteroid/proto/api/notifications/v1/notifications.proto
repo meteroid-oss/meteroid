@@ -32,9 +32,36 @@ message DeleteNotificationChannelRequest {
 }
 message DeleteNotificationChannelResponse {}
 
+// Sends a sample notice, so a destination is known to work before anything relies on it.
+message TestNotificationChannelRequest {
+  string id = 1;
+}
+message TestNotificationChannelResponse {
+  NotificationDelivery delivery = 1;
+}
+
+message ListNotificationDeliveriesRequest {
+  string channel_id = 1;
+  // 0 => 20, at most 100.
+  uint32 limit = 2;
+  // alert, sql_schedule, workflow or test; all when unset.
+  optional string source = 3;
+  // 0-based, of `limit` deliveries.
+  uint32 page = 4;
+}
+message ListNotificationDeliveriesResponse {
+  repeated NotificationDelivery deliveries = 1;
+  uint64 total = 2;
+  // The last 7 days, days without a send left out.
+  repeated NotificationDeliveryDay days = 3;
+}
+
 service NotificationChannelsService {
   rpc ListNotificationChannels(ListNotificationChannelsRequest) returns (ListNotificationChannelsResponse) {}
   rpc CreateNotificationChannel(CreateNotificationChannelRequest) returns (CreateNotificationChannelResponse) {}
   rpc UpdateNotificationChannel(UpdateNotificationChannelRequest) returns (UpdateNotificationChannelResponse) {}
+  // Also takes the channel out of the signals, monitors and SQL schedules delivering to it.
   rpc DeleteNotificationChannel(DeleteNotificationChannelRequest) returns (DeleteNotificationChannelResponse) {}
+  rpc TestNotificationChannel(TestNotificationChannelRequest) returns (TestNotificationChannelResponse) {}
+  rpc ListNotificationDeliveries(ListNotificationDeliveriesRequest) returns (ListNotificationDeliveriesResponse) {}
 }

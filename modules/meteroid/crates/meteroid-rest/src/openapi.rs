@@ -3,7 +3,8 @@ use crate::metrics::model::BillingMetricAggregateEnum;
 use crate::products::model::ProductFeeTypeEnum;
 use crate::subscriptions::model::SubscriptionStatusEnum;
 use crate::webhooks::out_model::{
-    CreditGrantSource, CreditGrantType, WebhookOutAlertPeriod, WebhookOutAutoTopUpCapReachedEvent,
+    CreditGrantSource, CreditGrantType, WebhookOutAlertPeriod, WebhookOutAlertTriggeredEvent,
+    WebhookOutAlertTriggeredEventData, WebhookOutAutoTopUpCapReachedEvent,
     WebhookOutAutoTopUpCapReachedEventData, WebhookOutAutoTopUpConsentChangedEvent,
     WebhookOutAutoTopUpConsentChangedEventData, WebhookOutAutoTopUpEvent,
     WebhookOutAutoTopUpEventData, WebhookOutBudgetAlertEvent, WebhookOutBudgetAlertEventData,
@@ -272,6 +273,7 @@ fn write_if_changed(path: &str, contents: &str) {
         WebhookOutCheckoutPaymentKeptAsCreditEvent,
         WebhookOutRetentionSessionEvent,
         WebhookOutSqlScheduledRunEvent,
+        WebhookOutAlertTriggeredEvent,
         WebhookOutRenewalUpcomingEvent,
         WebhookOutOverrideEndingEvent,
         WebhookOutTrialEndingEvent,
@@ -1268,6 +1270,30 @@ impl Modify for WebhooksAddon {
                             period_start: Some(Default::default()),
                             period_end: Some(Default::default()),
                             ran_at: Default::default(),
+                            result_url: Some(
+                                "https://api.meteroid.com/files/v1/sql-result/sqlr_…?token=…"
+                                    .to_string(),
+                            ),
+                        },
+                        timestamp: Default::default(),
+                    })
+                    .expect("Failed to serialize webhook example")
+                }
+                WebhookOutEventGroupEnum::Alert => {
+                    serde_json::to_value(WebhookOutAlertTriggeredEvent {
+                        id: EventId::default(),
+                        event_type: event,
+                        data: WebhookOutAlertTriggeredEventData {
+                            alert_id: Default::default(),
+                            name: "MRR drop".to_string(),
+                            kind: "monitor".to_string(),
+                            severity: "WARNING".to_string(),
+                            summary: "[WARNING] MRR drop: value 12,345 on 2026-11-28".to_string(),
+                            metric_key: "mrr".to_string(),
+                            window_date: Default::default(),
+                            value: Some(12345.0),
+                            customer_ids: vec![],
+                            triggered_at: Default::default(),
                         },
                         timestamp: Default::default(),
                     })

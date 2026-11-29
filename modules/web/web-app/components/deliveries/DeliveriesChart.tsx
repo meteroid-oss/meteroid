@@ -5,8 +5,16 @@ import {
   outcomesOf,
   outcomesTotal,
   successRate,
-} from '@/features/settings/webhooks/endpointState'
-import { type WebhookDailyStats } from '@/rpc/api/webhooksout/v1/webhooksout_pb'
+} from '@/components/deliveries/outcomes'
+
+/** One day's deliveries by outcome: a webhook endpoint's or a notification channel's. */
+export interface DailyOutcomeCounts {
+  day: string
+  succeeded: bigint
+  failed: bigint
+  retrying: bigint
+  cancelled: bigint
+}
 
 const DAYS = 7
 const BAR_AREA_PX = 96
@@ -26,7 +34,7 @@ const SEGMENTS: { key: keyof DeliveryOutcomes; label: string; color: string }[] 
 const ALWAYS_IN_LEGEND: (keyof DeliveryOutcomes)[] = ['succeeded', 'failed']
 
 /** The last 7 calendar days, oldest first, with zero for days without deliveries. */
-const lastDays = (stats: WebhookDailyStats[]): Day[] => {
+const lastDays = (stats: DailyOutcomeCounts[]): Day[] => {
   const byDay = new Map(stats.map(s => [s.day, s]))
   return Array.from({ length: DAYS }, (_, index) => {
     const date = new Date()
@@ -52,7 +60,7 @@ const summary = (totals: DeliveryOutcomes): string => {
 }
 
 /** Headline success rate over 7 days, with daily bars by outcome below it. */
-export const DeliveriesChart = ({ stats }: { stats: WebhookDailyStats[] }) => {
+export const DeliveriesChart = ({ stats }: { stats: DailyOutcomeCounts[] }) => {
   const days = lastDays(stats)
   const totals: DeliveryOutcomes = {
     succeeded: days.reduce((sum, d) => sum + d.succeeded, 0),

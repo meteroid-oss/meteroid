@@ -28,6 +28,8 @@ pub struct SqlScheduledRunEvent {
     pub period_start: Option<NaiveDate>,
     pub period_end: Option<NaiveDate>,
     pub ran_at: DateTime<Utc>,
+    /// A signed link to the CSV, valid a day: events published before it carry none.
+    pub result_url: Option<String>,
 }
 
 impl SqlScheduledRunEvent {

@@ -7,6 +7,8 @@ message SqlViewColumn {
   // ClickHouse type, e.g. `Nullable(DateTime('UTC'))`.
   string type = 2;
   string description = 3;
+  // Can identify a person (a name, an email, free-form properties).
+  bool personal_data = 4;
 }
 
 message SqlViewParameter {
@@ -62,9 +64,14 @@ message SqlQuerySchedule {
   uint32 hour_utc = 2;
   // ISO weekday (1 = Monday) when weekly, day of the month (1 to 28) when monthly.
   optional uint32 day = 3;
+  // Members (or verified-domain addresses) emailed a link to the CSV.
   repeated string recipients = 4;
   bool enabled = 5;
   string next_run_at = 6;
+  // Notification channels told of each run.
+  repeated string channel_ids = 7;
+  // Sends nothing when the run returns no row: a schedule that only speaks up.
+  bool only_if_rows = 8;
 }
 
 message SqlResultColumn {

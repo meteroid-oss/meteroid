@@ -657,6 +657,9 @@ impl From<RestApiError> for Problem {
             RestApiError::Forbidden => {
                 Problem::feature_not_available("Your plan does not include this feature")
             }
+            RestApiError::ForbiddenBecause(message) => {
+                Problem::new(StatusCode::FORBIDDEN, ProblemCode::Forbidden, message)
+            }
             RestApiError::RateLimitExceeded(message) => Problem::new(
                 StatusCode::TOO_MANY_REQUESTS,
                 ProblemCode::RateLimited,

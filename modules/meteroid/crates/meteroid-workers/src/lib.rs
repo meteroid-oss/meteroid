@@ -382,6 +382,8 @@ pub async fn spawn_workers(
             pending_usage: metering,
             egress: egress.clone(),
             object_store: object_store_service.clone(),
+            saved_sql: modules.saved_sql_queries(&store, config, entitlements.clone()),
+            team_channels: modules.team_channels(&store, egress),
         };
         for module in &modules.workers {
             module.spawn(&ctx, &mut join_set);

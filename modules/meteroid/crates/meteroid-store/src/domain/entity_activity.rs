@@ -875,6 +875,7 @@ impl From<&OutboxEvent> for Option<Activity> {
             | OutboxEvent::SubscriptionPriceChangeWithdrawn(_)
             | OutboxEvent::RetentionSessionCompleted(_)
             | OutboxEvent::SqlScheduledRunCompleted(_)
+            | OutboxEvent::AlertTriggered(_)
             | OutboxEvent::WorkflowRunStarted(_)
             | OutboxEvent::WorkflowRunSucceeded(_)
             | OutboxEvent::QuoteSent(_)

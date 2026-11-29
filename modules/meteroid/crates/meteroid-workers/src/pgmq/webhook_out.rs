@@ -18,8 +18,8 @@ use meteroid_rest::webhooks::out_model::{
     WebhookOutRefundEventData, WebhookOutSubscriptionEvent, WebhookOutSubscriptionEventData,
 };
 use meteroid_rest::webhooks::out_model::{
-    WebhookOutAutoTopUpCapReachedEvent, WebhookOutAutoTopUpConsentChangedEvent,
-    WebhookOutAutoTopUpEvent, WebhookOutBudgetAlertEvent,
+    WebhookOutAlertTriggeredEvent, WebhookOutAutoTopUpCapReachedEvent,
+    WebhookOutAutoTopUpConsentChangedEvent, WebhookOutAutoTopUpEvent, WebhookOutBudgetAlertEvent,
     WebhookOutCheckoutPaymentKeptAsCreditEvent, WebhookOutCreditGrantExpiredEvent,
     WebhookOutCreditGrantUpdatedEvent, WebhookOutCustomerSignalEvent,
     WebhookOutEntitlementAlertEvent, WebhookOutOfferAppliedEvent, WebhookOutOfferGrantEndedEvent,
@@ -402,6 +402,7 @@ pub(crate) fn to_webhook_message(
         OutboxEvent::SqlScheduledRunCompleted(e) => {
             typed!(SqlScheduledRunCompleted, WebhookOutSqlScheduledRunEvent, e)
         }
+        OutboxEvent::AlertTriggered(e) => typed!(AlertTriggered, WebhookOutAlertTriggeredEvent, e),
         OutboxEvent::SubscriptionRenewalUpcoming(e) => {
             typed!(
                 SubscriptionRenewalUpcoming,

@@ -125,6 +125,7 @@ pub async fn start_api_server_with_incoming(
         feature_resolver: feature_resolver.clone(),
     });
 
+    let team_channels = modules.team_channels(&store, &egress);
     let module_ctx = ApiContext {
         config: config.clone(),
         store: store.clone(),
@@ -136,6 +137,8 @@ pub async fn start_api_server_with_incoming(
         analytics,
         egress,
         object_store: object_store.clone(),
+        saved_sql: modules.saved_sql_queries(&store, &config, feature_resolver.clone()),
+        team_channels,
     };
     let mut module_routes = tonic::service::RoutesBuilder::default();
     for module in &modules.api {

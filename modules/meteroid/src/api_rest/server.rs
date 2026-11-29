@@ -104,6 +104,8 @@ where
         analytics,
         egress: egress.clone(),
         object_store: object_store.clone(),
+        saved_sql: modules.saved_sql_queries(&store, &config, feature_resolver.clone()),
+        team_channels: modules.team_channels(&store, &egress),
     };
     let mut module_api = OpenApiRouter::new();
     let mut module_client = OpenApiRouter::new();

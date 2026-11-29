@@ -61,6 +61,7 @@
     "sass": "^1.108.2",
     "simple-icons": "^13.21.0",
     "sonner": "^1.7.4",
+    "sql-formatter": "^15.9.0",
     "styled-components": "^6.6.0",
     "superjson": "2.2.6",
     "ts-pattern": "^5.9.2",

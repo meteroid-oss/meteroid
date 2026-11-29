@@ -16,8 +16,8 @@ use crate::products::model::ProductFeeTypeEnum;
 use crate::subscriptions::model::SubscriptionStatusEnum;
 use chrono::NaiveDate;
 use common_domain::ids::{
-    AddOnId, BaseId, CheckoutSessionId, CouponId, OfferGrantId, OfferId, PlanVersionId, PriceId,
-    UserId,
+    AddOnId, AlertId, BaseId, CheckoutSessionId, CouponId, OfferGrantId, OfferId, PlanVersionId,
+    PriceId, UserId,
 };
 use common_domain::ids::{
     BillableMetricId, BudgetId, CreditGrantId, CreditNoteId, CustomerId, EventId, FeatureId,
@@ -27,6 +27,7 @@ use common_domain::ids::{
 };
 use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_rest_common::model::BillingPeriodEnum;
+use meteroid_store::domain::alert_events::AlertTriggeredEvent;
 use meteroid_store::domain::outbox_event::{
     AddOnEvent, BillableMetricEvent, BudgetAlertEvent, CheckoutPaymentKeptAsCreditEvent,
     CouponEvent, CreditGrantExpiredEvent, CreditGrantUpdatedEvent, CreditNoteEvent, CustomerEvent,
@@ -1423,6 +1424,7 @@ pub struct WebhookOutSqlScheduledRunEventData {
     pub saved_query_id: SqlQueryId,
     pub query_name: String,
     /// None when the run was refused before it started (a plan limit, an invalid query).
+    /// `GET /api/v1/sql/query_runs/{run_id}` gives a fresh link to its CSV once `result_url` expired.
     #[serde(serialize_with = "string_serde_opt::serialize")]
     pub run_id: Option<SqlQueryRunId>,
     pub succeeded: bool,
@@ -1434,8 +1436,48 @@ pub struct WebhookOutSqlScheduledRunEventData {
     /// The period `[start, end)` the run reports on, when the query takes `start` and `end`.
     pub period_start: Option<NaiveDate>,
     pub period_end: Option<NaiveDate>,
-    /// Fetch the CSV with `GET /api/v1/sql/query_runs/{run_id}` and an API key granted SQL.
     pub ran_at: ApiDateTime,
+    /// The CSV, behind a signed link valid for a day.
+    pub result_url: Option<String>,
+}
+
+#[skip_serializing_none]
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = AlertTriggeredEventData)]
+pub struct WebhookOutAlertTriggeredEventData {
+    #[serde(serialize_with = "string_serde::serialize")]
+    pub alert_id: AlertId,
+    pub name: String,
+    /// `monitor` (a metric crossing its condition) or `signal` (customers entering a segment).
+    pub kind: String,
+    /// `INFO`, `WARNING` or `CRITICAL`.
+    pub severity: String,
+    pub summary: String,
+    pub metric_key: String,
+    pub window_date: NaiveDate,
+    /// The monitor's value; absent for a signal.
+    pub value: Option<f64>,
+    /// The customers a signal flagged, at most 100.
+    #[serde(serialize_with = "string_serde_vec::serialize")]
+    pub customer_ids: Vec<CustomerId>,
+    pub triggered_at: ApiDateTime,
+}
+
+impl From<AlertTriggeredEvent> for WebhookOutAlertTriggeredEventData {
+    fn from(event: AlertTriggeredEvent) -> Self {
+        Self {
+            alert_id: event.alert_id,
+            name: event.name,
+            kind: event.kind,
+            severity: event.severity,
+            summary: event.summary,
+            metric_key: event.metric_key,
+            window_date: event.window_date,
+            value: event.value,
+            customer_ids: event.customer_ids,
+            triggered_at: event.triggered_at.into(),
+        }
+    }
 }
 
 impl From<SqlScheduledRunEvent> for WebhookOutSqlScheduledRunEventData {
@@ -1452,6 +1494,7 @@ impl From<SqlScheduledRunEvent> for WebhookOutSqlScheduledRunEventData {
             period_start: event.period_start,
             period_end: event.period_end,
             ran_at: event.ran_at.into(),
+            result_url: event.result_url,
         }
     }
 }
@@ -2197,6 +2240,7 @@ wallet_webhook_event!(
         as RetentionSessionWebhookEvent,
     WebhookOutSqlScheduledRunEvent(WebhookOutSqlScheduledRunEventData)
         as SqlScheduledRunWebhookEvent,
+    WebhookOutAlertTriggeredEvent(WebhookOutAlertTriggeredEventData) as AlertTriggeredWebhookEvent,
     WebhookOutRenewalUpcomingEvent(WebhookOutRenewalUpcomingEventData)
         as RenewalUpcomingWebhookEvent,
     WebhookOutWorkflowRunEvent(WebhookOutWorkflowRunEventData) as WorkflowRunWebhookEvent,
@@ -2635,6 +2679,9 @@ pub enum WebhookOutEventTypeEnum {
     #[strum(serialize = "sql.scheduled_run.completed")]
     #[serde(rename = "sql.scheduled_run.completed")]
     SqlScheduledRunCompleted,
+    #[strum(serialize = "alert.triggered")]
+    #[serde(rename = "alert.triggered")]
+    AlertTriggered,
     #[strum(serialize = "subscription.renewal_upcoming")]
     #[serde(rename = "subscription.renewal_upcoming")]
     SubscriptionRenewalUpcoming,
@@ -2739,6 +2786,9 @@ pub enum WebhookOutEventGroupEnum {
     /// A customer's built-in signal raised, escalated or resolved.
     #[strum(serialize = "customer_signal")]
     CustomerSignal,
+    /// A monitor or a signal of Intelligence fired.
+    #[strum(serialize = "alert")]
+    Alert,
 }
 
 impl WebhookOutEventGroupEnum {
@@ -2772,6 +2822,7 @@ impl WebhookOutEventGroupEnum {
             WebhookOutEventGroupEnum::Checkout => "CheckoutPaymentKeptAsCreditEvent",
             WebhookOutEventGroupEnum::Retention => "RetentionSessionWebhookEvent",
             WebhookOutEventGroupEnum::Sql => "SqlScheduledRunWebhookEvent",
+            WebhookOutEventGroupEnum::Alert => "AlertTriggeredWebhookEvent",
             WebhookOutEventGroupEnum::WorkflowRun => "WorkflowRunWebhookEvent",
             WebhookOutEventGroupEnum::CustomerSignal => "CustomerSignalWebhookEvent",
         }
@@ -2799,6 +2850,7 @@ impl WebhookOutEventTypeEnum {
                 | WebhookOutEventTypeEnum::BudgetExceeded
                 | WebhookOutEventTypeEnum::RetentionSessionCompleted
                 | WebhookOutEventTypeEnum::SqlScheduledRunCompleted
+                | WebhookOutEventTypeEnum::AlertTriggered
                 | WebhookOutEventTypeEnum::WorkflowRunStarted
                 | WebhookOutEventTypeEnum::WorkflowRunSucceeded
                 | WebhookOutEventTypeEnum::WorkflowRunFailed
@@ -2904,6 +2956,7 @@ impl WebhookOutEventTypeEnum {
                 WebhookOutEventGroupEnum::Retention
             }
             WebhookOutEventTypeEnum::SqlScheduledRunCompleted => WebhookOutEventGroupEnum::Sql,
+            WebhookOutEventTypeEnum::AlertTriggered => WebhookOutEventGroupEnum::Alert,
             WebhookOutEventTypeEnum::WorkflowRunStarted
             | WebhookOutEventTypeEnum::WorkflowRunSucceeded
             | WebhookOutEventTypeEnum::WorkflowRunFailed => WebhookOutEventGroupEnum::WorkflowRun,
@@ -3149,6 +3202,10 @@ impl WebhookOutEventTypeEnum {
             }
             WebhookOutEventTypeEnum::SqlScheduledRunCompleted => {
                 "A scheduled SQL query ran: a signed link to its CSV, or why it did not run"
+                    .to_string()
+            }
+            WebhookOutEventTypeEnum::AlertTriggered => {
+                "A monitor crossed its condition, or customers entered a signal's segment"
                     .to_string()
             }
             WebhookOutEventTypeEnum::SubscriptionRenewalUpcoming => {

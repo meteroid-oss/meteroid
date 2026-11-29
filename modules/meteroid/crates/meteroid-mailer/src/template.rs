@@ -6,10 +6,14 @@ use sailfish::TemplateSimple;
 use secrecy::ExposeSecret;
 
 #[derive(TemplateSimple)]
-#[template(path = "reset_password_link.html")]
-pub struct ResetPasswordLinkTemplate {
+#[template(path = "reset_password_link.stpl")]
+pub struct ResetPasswordLinkContent {
     pub reset_url: String,
     pub url_expires_in: String,
+}
+
+pub struct ResetPasswordLinkTemplate {
+    pub tpl: LayoutTemplate<ResetPasswordLinkContent, FooterTemplate>,
 }
 
 pub const METEROID_WORDMARK_URL: &str =
@@ -22,9 +26,12 @@ const METEROID_WORDMARK_SIZE: (u32, u32) = (134, 24);
 
 impl From<ResetPasswordLink> for ResetPasswordLinkTemplate {
     fn from(link: ResetPasswordLink) -> Self {
-        ResetPasswordLinkTemplate {
+        let content = ResetPasswordLinkContent {
             reset_url: link.url.expose_secret().to_string(),
             url_expires_in: format_duration(link.url_expires_in),
+        };
+        ResetPasswordLinkTemplate {
+            tpl: LayoutTemplate::meteroid("Reset your password".to_string(), content),
         }
     }
 }
@@ -681,6 +688,26 @@ mod tests {
     use crate::render::BrandCtx;
     use chrono::Datelike;
     use sailfish::TemplateSimple;
+
+    #[test]
+    fn the_reset_password_email_is_on_the_meteroid_layout() {
+        let link = crate::model::ResetPasswordLink {
+            url: "https://app.example/reset?token=abc".to_string().into(),
+            url_expires_in: chrono::Duration::hours(4),
+            recipient: crate::model::EmailRecipient {
+                email: "jo@example.com".into(),
+                first_name: None,
+                last_name: None,
+            },
+        };
+        let html = super::ResetPasswordLinkTemplate::from(link)
+            .tpl
+            .render_once()
+            .unwrap();
+        assert!(html.contains(super::METEROID_WORDMARK_URL));
+        assert!(html.contains("https://app.example/reset?token=abc"));
+        assert!(html.contains("4 hours"));
+    }
 
     #[test]
     fn test_footer_renders_current_year() {

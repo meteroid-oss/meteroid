@@ -1,29 +1,13 @@
-import {
-  Button,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  Skeleton,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@md/ui'
+import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@md/ui'
 import { PaginationState } from '@tanstack/react-table'
 import { RefreshCwIcon } from 'lucide-react'
 import { useState } from 'react'
 
-import Pagination from '@/components/table/CustomTable/components/Pagination/Pagination'
-import { SettingsEmptyState } from '@/features/settings/components/SettingsSection'
+import { DeliveryTable } from '@/components/deliveries/DeliveryTable'
 import { DELIVERY_STATUS_LABEL, DeliveryStatusBadge } from '@/features/settings/webhooks/badges'
 import { useQuery } from '@/lib/connectrpc'
 import { WebhookDeliveryStatusEnum } from '@/rpc/api/webhooksout/v1/models_pb'
 import { listWebhookDeliveries } from '@/rpc/api/webhooksout/v1/webhooksout-WebhooksService_connectquery'
-import { parseAndFormatDateTime } from '@/utils/date'
 
 const ALL_STATUSES = 'ALL'
 const PER_PAGE = 20
@@ -94,64 +78,25 @@ export const DeliveryLog = ({ endpointId, onOpen }: Props) => {
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-lg border border-border">
-        {deliveriesQuery.isLoading ? (
-          <div className="space-y-2 p-4">
-            <Skeleton height={20} width="100%" />
-            <Skeleton height={20} width="100%" />
-          </div>
-        ) : deliveries.length === 0 ? (
-          <SettingsEmptyState framed={false}>No deliveries yet.</SettingsEmptyState>
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Event</TableHead>
-                <TableHead className="w-px whitespace-nowrap">Status</TableHead>
-                <TableHead className="w-px whitespace-nowrap">Attempts</TableHead>
-                <TableHead className="w-px whitespace-nowrap">Response</TableHead>
-                <TableHead className="w-px whitespace-nowrap">Created</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {deliveries.map(delivery => (
-                <TableRow
-                  key={delivery.id}
-                  className="cursor-pointer"
-                  onClick={() => onOpen(delivery.id)}
-                >
-                  <TableCell className="max-w-[260px] truncate font-mono text-xs">
-                    {delivery.eventType}
-                    {delivery.manual && (
-                      <span className="ml-1.5 text-[10.5px] uppercase tracking-wide text-muted-foreground">
-                        {delivery.eventType === 'webhook.test' ? 'test' : 'manual'}
-                      </span>
-                    )}
-                  </TableCell>
-                  <TableCell className="w-px">
-                    <DeliveryStatusBadge status={delivery.status} />
-                  </TableCell>
-                  <TableCell className="w-px text-center text-sm text-muted-foreground">
-                    {Number(delivery.attempts)}
-                  </TableCell>
-                  <TableCell className="w-px text-center text-sm text-muted-foreground">
-                    {delivery.lastResponseStatus ?? '—'}
-                  </TableCell>
-                  <TableCell className="w-px whitespace-nowrap text-sm text-muted-foreground">
-                    {parseAndFormatDateTime(delivery.createdAt)}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </div>
-
-      <Pagination
+      <DeliveryTable
+        rows={deliveries.map(delivery => ({
+          id: delivery.id,
+          title: delivery.eventType,
+          tag: delivery.manual
+            ? delivery.eventType === 'webhook.test'
+              ? 'test'
+              : 'manual'
+            : undefined,
+          status: <DeliveryStatusBadge status={delivery.status} />,
+          attempts: Number(delivery.attempts),
+          response: delivery.lastResponseStatus,
+          createdAt: delivery.createdAt,
+        }))}
+        isLoading={deliveriesQuery.isLoading}
+        onOpen={onOpen}
         pagination={pagination}
         setPagination={setPagination}
         totalCount={totalCount}
-        isLoading={deliveriesQuery.isLoading}
       />
     </section>
   )

@@ -115,6 +115,8 @@ async fn core_seeds_sandbox_tenants_but_none_at_signup() {
         analytics: no_analytics_hook(),
         egress: Egress::new(setup.config.webhook_out.clone(), None),
         object_store: setup.object_store.clone(),
+        saved_sql: None,
+        team_channels: None,
     };
     let signup = Modules::core()
         .sandboxes(&ctx)

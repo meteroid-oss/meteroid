@@ -17,13 +17,12 @@ import { MoreVerticalIcon, PlusIcon } from 'lucide-react'
 import { useMemo } from 'react'
 
 import { EmptyState } from '@/components/empty-state/EmptyState'
+import { outcomesOf, successRate } from '@/components/deliveries/outcomes'
 import { EndpointStatusBadge, EventTypesSummary } from '@/features/settings/webhooks/badges'
 import {
   lastDeliveryAt,
   needsAttention,
-  outcomesOf,
   statusReason,
-  successRate,
   timeAgo,
 } from '@/features/settings/webhooks/endpointState'
 import { useQuery } from '@/lib/connectrpc'

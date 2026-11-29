@@ -18,7 +18,9 @@ pub fn load_dotenv() -> Result<(), dotenvy::Error> {
     }
 }
 
-use common_domain::ids::{CustomerId, LicenseId, TenantId};
+use common_domain::ids::{
+    CustomerId, LicenseId, NotificationChannelId, OrganizationId, SqlQueryId, TenantId,
+};
 use common_eventbus::{Event, EventHandler};
 use meteroid_grpc::meteroid::portal::customer::v1::{
     GetLicenseActivationCodeResponse, ListLicensesResponse,
@@ -57,6 +59,8 @@ pub struct ApiContext {
     pub analytics: Arc<dyn AnalyticsHook>,
     pub egress: Egress,
     pub object_store: Arc<dyn ObjectStoreService>,
+    pub saved_sql: Option<Arc<dyn SavedSqlQueries>>,
+    pub team_channels: Option<Arc<dyn TeamChannels>>,
 }
 
 /// The licenses a customer holds, as the customer portal shows them.
@@ -92,6 +96,65 @@ pub struct RestRoutes {
     pub other: axum::Router,
     /// Paths whose request bodies may exceed the server's 1 MB, with their own limit in bytes.
     pub body_limits: Vec<(&'static str, usize)>,
+}
+
+/// A saved SQL query's result, as a workflow step reads it.
+#[derive(Debug, Clone)]
+pub struct SavedSqlRows {
+    pub query_name: String,
+    /// Name and ClickHouse type of each column, in order.
+    pub columns: Vec<(String, String)>,
+    /// JSON array of rows (arrays of values); 64-bit integers and decimals are strings.
+    pub rows_json: String,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum SavedSqlFailure {
+    /// The query or its parameters were refused, or the plan has no SQL: running it again fails too.
+    #[error("{0}")]
+    Refused(String),
+    #[error("no such saved query")]
+    NotFound,
+    /// A limit of the plan, or a busy or unavailable platform: worth retrying later.
+    #[error("{0}")]
+    Retriable(String),
+}
+
+/// Runs a tenant's saved SQL queries for other modules (workflow steps), as no user.
+#[async_trait::async_trait]
+pub trait SavedSqlQueries: Send + Sync {
+    async fn run(
+        &self,
+        tenant_id: TenantId,
+        organization_id: OrganizationId,
+        query_id: SqlQueryId,
+        parameters: &std::collections::HashMap<String, String>,
+        max_rows: u32,
+    ) -> Result<SavedSqlRows, SavedSqlFailure>;
+}
+
+/// A message for one of a tenant's notification channels, sent by another module (a workflow).
+#[derive(Debug, Clone)]
+pub struct ChannelPost {
+    pub channel_id: NotificationChannelId,
+    pub title: String,
+    pub message: String,
+    /// A button: label and absolute URL.
+    pub link: Option<(String, String)>,
+    /// What sent it, for the channel's activity.
+    pub workflow_id: Option<common_domain::ids::WorkflowId>,
+}
+
+#[async_trait::async_trait]
+pub trait TeamChannels: Send + Sync {
+    /// Retriable failures are a busy or unreachable destination.
+    async fn post(
+        &self,
+        tenant_id: TenantId,
+        organization_id: OrganizationId,
+        post: ChannelPost,
+    ) -> Result<String, SavedSqlFailure>;
 }
 
 /// What module REST handlers usually read; a module may use a state of its own instead.
@@ -211,6 +274,21 @@ pub trait ApiModule: Send + Sync {
         None
     }
 
+    /// Runs saved SQL queries for the other modules; none without SQL access.
+    fn saved_sql_queries(
+        &self,
+        _store: &Store,
+        _config: &Config,
+        _feature_resolver: Arc<dyn Entitlements>,
+    ) -> Option<Arc<dyn SavedSqlQueries>> {
+        None
+    }
+
+    /// Posts to the tenant's notification channels for the other modules; none without them.
+    fn team_channels(&self, _store: &Store, _egress: &Egress) -> Option<Arc<dyn TeamChannels>> {
+        None
+    }
+
     /// Replaces core's hook, which ignores history written after the fact.
     fn analytics_hook(
         &self,
@@ -257,6 +335,8 @@ pub struct WorkerContext {
     pub pending_usage: Arc<dyn PendingUsageSource>,
     pub egress: Egress,
     pub object_store: Arc<dyn ObjectStoreService>,
+    pub saved_sql: Option<Arc<dyn SavedSqlQueries>>,
+    pub team_channels: Option<Arc<dyn TeamChannels>>,
 }
 
 pub trait WorkerModule: Send + Sync {
@@ -428,6 +508,23 @@ impl Modules {
             }
         }
         gates
+    }
+
+    pub fn saved_sql_queries(
+        &self,
+        store: &Store,
+        config: &Config,
+        feature_resolver: Arc<dyn Entitlements>,
+    ) -> Option<Arc<dyn SavedSqlQueries>> {
+        self.api
+            .iter()
+            .find_map(|module| module.saved_sql_queries(store, config, feature_resolver.clone()))
+    }
+
+    pub fn team_channels(&self, store: &Store, egress: &Egress) -> Option<Arc<dyn TeamChannels>> {
+        self.api
+            .iter()
+            .find_map(|module| module.team_channels(store, egress))
     }
 
     pub fn analytics_hook(

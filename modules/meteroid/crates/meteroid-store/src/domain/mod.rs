@@ -108,6 +108,7 @@ pub mod product_family_journeys;
 pub mod rate_cards;
 pub mod rollouts;
 
+pub mod alert_events;
 pub mod dunning_policy;
 pub mod historical_rates;
 pub mod invoice_lines;

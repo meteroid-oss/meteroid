@@ -2729,6 +2729,21 @@ diesel::table! {
 }
 
 diesel::table! {
+    notification_delivery (id) {
+        id -> Uuid,
+        tenant_id -> Uuid,
+        channel_id -> Uuid,
+        source -> Text,
+        source_id -> Nullable<Uuid>,
+        title -> Text,
+        succeeded -> Bool,
+        attempts -> Int2,
+        error -> Nullable<Text>,
+        created_at -> Timestamp,
+    }
+}
+
+diesel::table! {
     oauth_verifier (id) {
         id -> Uuid,
         csrf_token -> Text,
@@ -4283,6 +4298,7 @@ diesel::table! {
         api_token_id -> Uuid,
         tenant_id -> Uuid,
         created_at -> Timestamp,
+        saved_queries_only -> Bool,
     }
 }
 
@@ -4323,6 +4339,8 @@ diesel::table! {
         created_by -> Nullable<Uuid>,
         created_at -> Timestamp,
         updated_at -> Timestamp,
+        channel_ids -> Array<Uuid>,
+        only_if_rows -> Bool,
     }
 }
 
@@ -5414,6 +5432,8 @@ diesel::joinable!(migration_subscription -> tenant (tenant_id));
 diesel::joinable!(migration_usage_snapshot -> migration_subscription (migration_subscription_id));
 diesel::joinable!(migration_usage_snapshot -> tenant (tenant_id));
 diesel::joinable!(notification_channel -> tenant (tenant_id));
+diesel::joinable!(notification_delivery -> notification_channel (channel_id));
+diesel::joinable!(notification_delivery -> tenant (tenant_id));
 diesel::joinable!(offer_application -> coupon (coupon_id));
 diesel::joinable!(offer_application -> customer (customer_id));
 diesel::joinable!(offer_application -> subscription (subscription_id));

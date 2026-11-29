@@ -120,6 +120,9 @@ pub enum RestApiError {
     StoreError,
     #[error("Forbidden")]
     Forbidden,
+    /// A `403` that says why.
+    #[error("{0}")]
+    ForbiddenBecause(String),
     #[error("Invalid input: {0}")]
     InvalidInput(String),
     /// Well-formed input the API refuses (`422`).
@@ -163,7 +166,9 @@ impl IntoResponse for RestApiError {
                 ErrorCode::InternalServerError,
             ),
             RestApiError::Unauthorized => (StatusCode::UNAUTHORIZED, ErrorCode::Unauthorized),
-            RestApiError::Forbidden => (StatusCode::FORBIDDEN, ErrorCode::Forbidden),
+            RestApiError::Forbidden | RestApiError::ForbiddenBecause(_) => {
+                (StatusCode::FORBIDDEN, ErrorCode::Forbidden)
+            }
             RestApiError::InvalidInput(_) => (StatusCode::BAD_REQUEST, ErrorCode::BadRequest),
             RestApiError::Unprocessable(_) => {
                 (StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::BadRequest)

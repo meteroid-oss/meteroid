@@ -39,7 +39,7 @@ use crate::webhooks::out_model::{
 };
 use chrono::NaiveDate;
 use common_domain::ids::{
-    BudgetId, CreditGrantId, CustomerId, InvoiceId, LedgerEntryId, OfferGrantId, OfferId,
+    AlertId, BudgetId, CreditGrantId, CustomerId, InvoiceId, LedgerEntryId, OfferGrantId, OfferId,
     PaymentTransactionId, QuoteId, RetentionSessionId, SqlQueryId, SqlQueryRunId,
     SqlQueryScheduleId, SubscriptionId, TenantId,
 };
@@ -572,6 +572,18 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
                 completed_at: e.completed_at.into(),
             })
         }
+        OutboxEvent::AlertTriggered(e) => to_value(&AlertTriggeredEventData {
+            alert: e.alert_id,
+            name: e.name.clone(),
+            kind: e.kind.clone(),
+            severity: e.severity.clone(),
+            summary: e.summary.clone(),
+            metric_key: e.metric_key.clone(),
+            window_date: e.window_date,
+            value: e.value,
+            customers: e.customer_ids.clone(),
+            triggered_at: e.triggered_at.into(),
+        }),
         OutboxEvent::SqlScheduledRunCompleted(e) => to_value(&SqlScheduledRunCompletedEventData {
             schedule: e.schedule_id,
             saved_query: e.saved_query_id,
@@ -584,6 +596,7 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
             period_start: e.period_start,
             period_end: e.period_end,
             ran_at: e.ran_at.into(),
+            result_url: e.result_url.clone(),
         }),
         OutboxEvent::SubscriptionRenewalUpcoming(e) => {
             let refs = refs(reader, tenant_id, |ids| ids.customers.push(e.customer_id)).await?;
@@ -1619,6 +1632,28 @@ pub struct RetentionSessionCompletedEventData {
     pub completed_at: ApiDateTime,
 }
 
+/// A monitor crossed its condition, or customers entered a signal's segment.
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
+pub struct AlertTriggeredEventData {
+    #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
+    pub alert: AlertId,
+    pub name: String,
+    /// `monitor` or `signal`.
+    pub kind: String,
+    /// `INFO`, `WARNING` or `CRITICAL`.
+    pub severity: String,
+    pub summary: String,
+    pub metric_key: String,
+    pub window_date: NaiveDate,
+    /// The monitor's value; absent for a signal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<f64>,
+    /// The customers a signal flagged, at most 100.
+    #[serde(serialize_with = "common_domain::ids::string_serde_vec::serialize")]
+    pub customers: Vec<CustomerId>,
+    pub triggered_at: ApiDateTime,
+}
+
 /// A scheduled SQL query ran: a signed link to its CSV, or why it did not run.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 pub struct SqlScheduledRunCompletedEventData {
@@ -1628,6 +1663,7 @@ pub struct SqlScheduledRunCompletedEventData {
     pub saved_query: SqlQueryId,
     pub query_name: String,
     /// None when the run was refused before it started (a plan limit, an invalid query).
+    /// `GET /api/v1/sql/query_runs/{run}` gives a fresh link to its CSV once `result_url` expired.
     #[serde(
         skip_serializing_if = "Option::is_none",
         serialize_with = "common_domain::ids::string_serde_opt::serialize"
@@ -1646,8 +1682,10 @@ pub struct SqlScheduledRunCompletedEventData {
     pub period_start: Option<NaiveDate>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub period_end: Option<NaiveDate>,
-    /// Fetch the CSV with `GET /api/v1/sql/query_runs/{run}` and an API key granted SQL.
     pub ran_at: ApiDateTime,
+    /// The CSV, behind a signed link valid for a day.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result_url: Option<String>,
 }
 
 /// What the date of a renewal notice is.
@@ -2059,6 +2097,7 @@ pub fn data_schema(event: WebhookOutEventTypeEnum) -> &'static str {
         E::BudgetThresholdReached | E::BudgetExceeded => "BudgetAlertEventData",
         E::RetentionSessionCompleted => "RetentionSessionCompletedEventData",
         E::SqlScheduledRunCompleted => "SqlScheduledRunCompletedEventData",
+        E::AlertTriggered => "AlertTriggeredEventData",
         E::SubscriptionRenewalUpcoming => "RenewalUpcomingEventData",
         E::EntitlementOverrideEndingSoon | E::EntitlementOverrideEnded => "OverrideEndingEventData",
         E::SubscriptionTrialEndingSoon => "TrialEndingEventData",
@@ -2145,6 +2184,7 @@ pub fn envelope_schema(event: WebhookOutEventTypeEnum) -> String {
     CheckoutPaymentKeptAsCreditEventData,
     RetentionSessionCompletedEventData,
     SqlScheduledRunCompletedEventData,
+    AlertTriggeredEventData,
     RenewalUpcomingEventData,
     WorkflowRunEventData,
     CustomerSignalEventData,

@@ -214,8 +214,12 @@ pub fn method_auth(sm: &GrpcServiceMethod) -> Option<RouteAuth> {
             _ => return None,
         },
 
-        // SQL reads every billing table, beyond the per-area read permissions.
-        "SqlQueriesService" => RouteAuth::Requires(SqlQuery),
+        // SQL reads every billing table, beyond the per-area read permissions. Saved queries,
+        // written by someone who holds it, are what dashboards show to analytics readers.
+        "SqlQueriesService" => match method {
+            "RunSqlSavedQuery" | "ListSqlSavedQueries" => RouteAuth::Requires(AnalyticsRead),
+            _ => RouteAuth::Requires(SqlQuery),
+        },
 
         // Raw usage/metering events explorer. Read-only: event ingestion and CSV
         // import run through the metering pipeline and BatchJobsService (settings),
@@ -420,6 +424,31 @@ mod tests {
         GrpcServiceMethod {
             service: service.to_string(),
             method: method.to_string(),
+        }
+    }
+
+    #[test]
+    fn analytics_readers_run_saved_queries_but_never_write_sql() {
+        let service = "meteroid.api.sqlqueries.v1.SqlQueriesService";
+        for method in ["RunSqlSavedQuery", "ListSqlSavedQueries"] {
+            assert_eq!(
+                method_auth(&gm(service, method)),
+                Some(RouteAuth::Requires(AnalyticsRead)),
+                "{method}"
+            );
+        }
+        for method in [
+            "RunSqlQuery",
+            "ExportSqlQuery",
+            "GetSqlSavedQuery",
+            "UpdateSqlSavedQuery",
+            "GetSqlQueryRun",
+        ] {
+            assert_eq!(
+                method_auth(&gm(service, method)),
+                Some(RouteAuth::Requires(SqlQuery)),
+                "{method}"
+            );
         }
     }
 

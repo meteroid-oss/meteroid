@@ -67,6 +67,30 @@ message RunSqlQueryResponse {
   optional string data_loaded_at = 10;
 }
 
+// Runs a saved query with its saved parameter values, overridden by `parameters`. Open to
+// `analytics:read` as well, so dashboards show saved queries to people who do not write SQL.
+message RunSqlSavedQueryRequest {
+  string id = 1;
+  map<string, string> parameters = 2;
+  optional uint32 max_rows = 3;
+  // The dashboard's period (dates, `[start, end)`), bound to the query's `start` and `end`
+  // parameters when it declares them as dates or times.
+  optional string period_start = 4;
+  optional string period_end = 5;
+  // Runs it again instead of answering a result computed in the last minutes.
+  bool refresh = 6;
+}
+
+message RunSqlSavedQueryResponse {
+  RunSqlQueryResponse result = 1;
+  string name = 2;
+  optional string description = 3;
+  string visualization = 4;
+  // When the result was computed (RFC 3339): a few minutes ago when it is a cached one.
+  string computed_at = 5;
+  bool cached = 6;
+}
+
 // Starts exporting the whole result (up to 1,000,000 rows) to a CSV file; poll GetSqlQueryRun
 // for its link. Counts against the same limits as RunSqlQuery.
 message ExportSqlQueryRequest {
@@ -98,6 +122,8 @@ message SetSqlQueryScheduleRequest {
   optional uint32 day = 4;
   repeated string recipients = 5;
   bool enabled = 6;
+  repeated string channel_ids = 7;
+  bool only_if_rows = 8;
 }
 
 message SetSqlQueryScheduleResponse {
@@ -168,6 +194,8 @@ message SqlApiKey {
   string name = 2;
   string hint = 3;
   bool granted = 4;
+  // Runs saved queries only, never SQL it sends.
+  bool saved_queries_only = 5;
 }
 
 message GetSqlUsageRequest {}
@@ -186,6 +214,7 @@ message ListSqlApiKeysResponse {
 message SetSqlApiKeyRequest {
   string api_token_id = 1;
   bool granted = 2;
+  bool saved_queries_only = 3;
 }
 
 message SetSqlApiKeyResponse {}
@@ -206,6 +235,7 @@ service SqlQueriesService {
   rpc CheckSqlQuery(CheckSqlQueryRequest) returns (CheckSqlQueryResponse) {}
   rpc SuggestSqlQuery(SuggestSqlQueryRequest) returns (SuggestSqlQueryResponse) {}
   rpc RunSqlQuery(RunSqlQueryRequest) returns (RunSqlQueryResponse) {}
+  rpc RunSqlSavedQuery(RunSqlSavedQueryRequest) returns (RunSqlSavedQueryResponse) {}
   rpc CancelSqlQueries(CancelSqlQueriesRequest) returns (CancelSqlQueriesResponse) {}
   rpc ExportSqlQuery(ExportSqlQueryRequest) returns (ExportSqlQueryResponse) {}
   rpc GetSqlQueryRun(GetSqlQueryRunRequest) returns (GetSqlQueryRunResponse) {}

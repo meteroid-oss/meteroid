@@ -147,7 +147,7 @@ where
         &self,
         link: ResetPasswordLink,
     ) -> Result<(), Report<MailerServiceError>> {
-        let tpl = ResetPasswordLinkTemplate::from(link.clone());
+        let tpl = ResetPasswordLinkTemplate::from(link.clone()).tpl;
 
         let body_html = tpl.render_once().map_err(|e| Report::new(e.into()))?;
 

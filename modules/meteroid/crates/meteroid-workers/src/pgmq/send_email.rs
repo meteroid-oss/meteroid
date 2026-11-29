@@ -776,11 +776,11 @@ impl EmailSender {
                 ..
             } => {
                 // Alerts go to the workspace's own team: the delivery mode does not apply.
-                // Deep-link to the tenant's in-app alerts feed:
-                // `{public_url}/{org_slug}/{tenant_slug}/alerts`.
+                // Deep-link to the tenant's signals and monitors:
+                // `{public_url}/{org_slug}/{tenant_slug}/analytics/signals`.
                 let tenant = self.store.find_tenant_by_id(tenant_id).await?;
                 let alerts_url = format!(
-                    "{}/{}/{}/alerts",
+                    "{}/{}/{}/analytics/signals",
                     self.public_url.trim_end_matches('/'),
                     tenant.organization.slug,
                     tenant.tenant.slug,

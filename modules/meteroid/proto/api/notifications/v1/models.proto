@@ -9,8 +9,9 @@ enum ChannelTypeEnum {
 }
 
 // A tenant-wide, reusable delivery destination. Configured once, then picked by any
-// signal or monitor. `config` is a JSON string whose shape depends on `type`:
-// slack/webhook/discord -> {"url": "..."}, email -> {"recipients": ["a@b.com", ...]}.
+// signal, monitor, SQL schedule or workflow. `config` is a JSON string whose shape depends on
+// `type`: slack/discord -> {"url", "template"?}, webhook -> {"url"},
+// email -> {"recipients": ["a@b.com", ...], "all_members"?: bool}.
 message NotificationChannel {
   string id = 1;
   string name = 2;
@@ -19,4 +20,30 @@ message NotificationChannel {
   bool disabled = 5;
   string created_at = 6;
   optional string updated_at = 7;
+  // What delivers to it, by name: "Signal: Churn risk", "SQL schedule: Weekly revenue".
+  repeated string used_by = 8;
+  optional NotificationDelivery last_delivery = 9;
+  optional string last_success_at = 10;
+  optional string last_failure_at = 11;
+}
+
+// Sends of one day (UTC), shaped like the webhook endpoints' daily stats so both chart alike.
+message NotificationDeliveryDay {
+  string day = 1;
+  uint64 succeeded = 2;
+  uint64 failed = 3;
+  uint64 retrying = 4;
+  uint64 cancelled = 5;
+}
+
+// One send to a channel.
+message NotificationDelivery {
+  string id = 1;
+  // alert, sql_schedule, workflow or test
+  string source = 2;
+  string title = 3;
+  bool succeeded = 4;
+  uint32 attempts = 5;
+  optional string error = 6;
+  string created_at = 7;
 }

@@ -460,16 +460,32 @@ pub fn team_notice(
     message: &str,
     workflow_url: Option<String>,
 ) -> Result<String, MailerServiceError> {
+    team_message(
+        subject,
+        message,
+        workflow_url.map(|url| ("View the workflow".to_string(), url)),
+        "A workflow of your Meteroid workspace sent this email.",
+    )
+}
+
+/// A message to the workspace's team on the Meteroid layout: plain text, one button, and why
+/// they received it.
+pub fn team_message(
+    subject: &str,
+    message: &str,
+    cta: Option<(String, String)>,
+    hedge: &str,
+) -> Result<String, MailerServiceError> {
     let content = CustomBodyContent {
         html_fragment: style_fragment(&crate::copy::plain_to_html(message)),
         summary: None,
-        cta: workflow_url.map(|url| ButtonTemplate {
-            label: "View the workflow".to_string(),
+        cta: cta.map(|(label, url)| ButtonTemplate {
+            label,
             url,
             color: "#111318".to_string(),
             font_family: crate::template::font_family("en-US"),
         }),
-        hedge: Some("A workflow of your Meteroid workspace sent this email.".to_string()),
+        hedge: Some(hedge.to_string()),
     };
     Ok(LayoutTemplate::meteroid(subject.to_owned(), content).render_once()?)
 }
