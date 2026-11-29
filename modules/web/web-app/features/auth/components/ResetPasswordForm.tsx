@@ -54,12 +54,9 @@ export const ResetPasswordForm = () => {
             autoComplete="new-password"
             showPasswordToggle
           />
-          <Button
-            variant="secondary"
-            type="submit"
-            disabled={!methods.formState.isValid}
-            className="mt-2"
-          >
+          {/* Never disabled for validity: Enter must submit, and submitting shows what's missing
+              (a disabled submit button blocks Enter, and validity settles after the last key). */}
+          <Button variant="primary" type="submit" disabled={registerMut.isPending} className="mt-2">
             Reset Password
           </Button>
         </div>

@@ -1,8 +1,9 @@
-import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query';
-import { Button, Flex, Form, InputFormField, SelectFormField, SelectItem } from '@md/ui'
+import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query'
+import { Button, Form, InputFormField, SelectFormField, SelectItem } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 
+import { OnboardingStep } from '@/features/onboarding/OnboardingStep'
 import { useZodForm } from '@/hooks/useZodForm'
 import { schemas } from '@/lib/schemas'
 import { AccountValues } from '@/lib/schemas/me'
@@ -10,15 +11,26 @@ import { me, onboardMe } from '@/rpc/api/users/v1/users-UsersService_connectquer
 
 interface UserOnboardingFormProps {
   asksAboutUser: boolean
+  /** The profile as already saved, when the step is revisited (Back from the workspace). */
+  defaultValues?: Partial<AccountValues>
+  /** After saving, when the page doesn't move on by itself (a revisit). */
+  onDone?: () => void
 }
 
-export const UserOnboardingForm = ({ asksAboutUser }: UserOnboardingFormProps) => {
+/** What the profile step saved, for a revisit: `me` doesn't return how they heard of us. */
+export const PROFILE_DRAFT_KEY = 'md.onboarding.profile'
+
+export const UserOnboardingForm = ({
+  asksAboutUser,
+  defaultValues,
+  onDone,
+}: UserOnboardingFormProps) => {
   const queryClient = useQueryClient()
 
   const schema = useMemo(() => schemas.me.accountSchema(asksAboutUser), [asksAboutUser])
   const methods = useZodForm({
     schema,
-    defaultValues: {},
+    defaultValues: defaultValues ?? {},
     mode: 'onSubmit',
   })
 
@@ -28,8 +40,8 @@ export const UserOnboardingForm = ({ asksAboutUser }: UserOnboardingFormProps) =
         queryClient.invalidateQueries({
           queryKey: createConnectQueryKey({
             schema: me,
-            cardinality: undefined
-          })
+            cardinality: undefined,
+          }),
         })
       }
     },
@@ -42,41 +54,43 @@ export const UserOnboardingForm = ({ asksAboutUser }: UserOnboardingFormProps) =
       department: asksAboutUser ? data.department : undefined,
       heardFrom: asksAboutUser ? data.heardFrom : undefined,
     })
+    sessionStorage.setItem(PROFILE_DRAFT_KEY, JSON.stringify(data))
+    onDone?.()
   }
 
   return (
-    <Flex direction="column" className="w-full h-full gap-2 p-[52px]">
-      <div className="font-medium text-xl -mb-0.5">Create your profile</div>
-      <div className="text-muted-foreground text-[13px] mb-5 leading-[18px]">
-        Let&apos;s get to know you a bit better !
-      </div>
-      <Form {...methods}>
-        <form
-          onSubmit={methods.handleSubmit(onSubmit)}
-          className="flex flex-col gap-4 h-full w-full"
+    <Form {...methods}>
+      <form onSubmit={methods.handleSubmit(onSubmit)} className="flex flex-1 flex-col">
+        <OnboardingStep
+          title="Create your profile"
+          description="Tell us a little about yourself, so your team knows who's who."
+          actions={
+            <Button
+              variant="primary"
+              type="submit"
+              disabled={!methods.formState.isValid || onboardMeMut.isPending}
+            >
+              Continue
+            </Button>
+          }
         >
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-2 w-full">
-            <div className="flex-1">
-              <InputFormField
-                name="firstName"
-                label="First name"
-                control={methods.control}
-                placeholder="John"
-                className="w-full"
-              />
-            </div>
-            <div className="flex-1">
-              <InputFormField
-                name="lastName"
-                label="Last name"
-                control={methods.control}
-                placeholder="Doe"
-                className="w-full"
-              />
-            </div>
+          <div className="grid grid-cols-2 gap-3">
+            <InputFormField
+              name="firstName"
+              label="First name"
+              control={methods.control}
+              placeholder="John"
+              autoFocus
+            />
+            <InputFormField
+              name="lastName"
+              label="Last name"
+              control={methods.control}
+              placeholder="Doe"
+            />
           </div>
           {asksAboutUser && (
-            <>
+            <div className="flex flex-col gap-4">
               <SelectFormField
                 name="department"
                 label="Which department do you work in?"
@@ -103,21 +117,10 @@ export const UserOnboardingForm = ({ asksAboutUser }: UserOnboardingFormProps) =
                 <SelectItem value="referral">Referral</SelectItem>
                 <SelectItem value="other">Other</SelectItem>
               </SelectFormField>
-            </>
+            </div>
           )}
-
-          <div className="grow"></div>
-
-          <Button
-            variant="primary"
-            type="submit"
-            disabled={!methods.formState.isValid}
-            className=""
-          >
-            Continue
-          </Button>
-        </form>
-      </Form>
-    </Flex>
+        </OnboardingStep>
+      </form>
+    </Form>
   )
 }

@@ -9,10 +9,9 @@ import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-  cn,
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
-import { parseISO } from 'date-fns'
+import { formatDistanceToNowStrict, parseISO } from 'date-fns'
 import {
   ArrowLeftRight,
   ChevronDown,
@@ -20,20 +19,17 @@ import {
   ExternalLink,
   Pencil,
   Plus,
-  Repeat,
   SlidersHorizontal,
   TriangleAlert,
 } from 'lucide-react'
 import { ReactNode, useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 
 import { CopyToClipboardButton } from '@/components/CopyToClipboard'
-import { Fact, FactStrip } from '@/components/FactStrip'
 import { LocalId } from '@/components/LocalId'
 import {
   DetailColumns,
-  DetailIcon,
   DetailMain,
   DetailPageFrame,
   DetailRow as SharedDetailRow,
@@ -66,6 +62,7 @@ import { SubscriptionCreditSummary } from '@/features/subscriptions/Subscription
 import { SubscriptionEntitlementsCard } from '@/features/subscriptions/SubscriptionEntitlementsCard'
 import { SubscriptionGrantsSection } from '@/features/subscriptions/SubscriptionGrantsSection'
 import { SubscriptionInvoicesTable } from '@/features/subscriptions/SubscriptionInvoicesTable'
+import { type KeyFact, SubscriptionKeyFacts } from '@/features/subscriptions/SubscriptionKeyFacts'
 import { SubscriptionMinimumProgress } from '@/features/subscriptions/SubscriptionMinimumProgress'
 import { SubscriptionNextInvoice } from '@/features/subscriptions/SubscriptionNextInvoice'
 import { SubscriptionPricingTerms } from '@/features/subscriptions/SubscriptionPricingTerms'
@@ -82,10 +79,7 @@ import {
   overdueDetails,
   primaryAction,
 } from '@/features/subscriptions/subscriptionOverview'
-import {
-  summarizeSubscriptionPrice,
-  usagePriceRanges,
-} from '@/features/subscriptions/subscriptionPrice'
+import { summarizeSubscriptionPrice } from '@/features/subscriptions/subscriptionPrice'
 import { subscriptionWallets } from '@/features/subscriptions/subscriptionWallets'
 import { SubscriptionTrialSection } from '@/features/subscriptions/trial/SubscriptionTrialSection'
 import { useSlotCounts, useUsageUnits } from '@/features/subscriptions/useUsageUnits'
@@ -124,7 +118,6 @@ import { formatDateOnly, parseAndFormatDate } from '@/utils/date'
 import { useTypedParams } from '@/utils/params'
 
 import type { SeatLedger, SlotUpdateData } from '@/features/subscriptions/SubscriptionPricingTerms'
-import type { Tagged } from '@/features/subscriptions/subscriptionOverview'
 import type { CreditUnitNames, PricedFee } from '@/features/subscriptions/subscriptionPrice'
 import type { Subscription as SubscriptionModel } from '@/rpc/api/subscriptions/v1/models_pb'
 import type { Wallet } from '@/rpc/api/wallets/v1/models_pb'
@@ -215,7 +208,7 @@ const TermSection = ({
       {cancellation && canManage && (
         <Button
           size="sm"
-          variant="outline"
+          variant="secondary"
           className="mt-2 w-full"
           disabled={undo.isPending}
           onClick={() => undo.mutate({ eventId: cancellation.id, subscriptionId: subscription.id })}
@@ -238,42 +231,6 @@ const slotUnitsOf = (fee?: SubscriptionFee): { unit: string; quantityId?: string
 }
 
 const LIVE_STATUSES = [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIALING]
-
-/** One of the summary's facts: a compact tile, raised as the customer page's cards. */
-const OutstandingValue = ({
-  fact,
-  details,
-  to,
-}: {
-  fact: Tagged
-  details: string[]
-  to?: string
-}) => {
-  const className = cn(
-    fact.tone === 'destructive' && 'text-destructive',
-    details.length > 0 &&
-      'underline decoration-muted-foreground/40 decoration-dotted underline-offset-[3px]',
-    to ? 'hover:underline hover:decoration-solid' : details.length > 0 && 'cursor-help'
-  )
-  const value = to ? (
-    <Link to={to} className={className}>
-      {fact.text}
-    </Link>
-  ) : (
-    <span className={className}>{fact.text}</span>
-  )
-  if (details.length === 0) return value
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>{value}</TooltipTrigger>
-      <TooltipContent multiline className="flex max-w-xs flex-col gap-1">
-        {details.map(line => (
-          <span key={line}>{line}</span>
-        ))}
-      </TooltipContent>
-    </Tooltip>
-  )
-}
 
 export const Subscription = () => {
   const navigate = useNavigate()
@@ -361,7 +318,7 @@ export const Subscription = () => {
   )
   const metricIds = useMemo(() => fees.flatMap(f => meteredMetricIds(f.fee)), [fees])
   const slotUnits = useMemo(() => fees.flatMap(f => slotUnitsOf(f.fee)), [fees])
-  const { units: usageUnits, isLoading: usageUnitsLoading } = useUsageUnits(metricIds)
+  const { units: usageUnits } = useUsageUnits(metricIds)
   const slotCounts = useSlotCounts(data?.id ?? '', slotUnits)
 
   const allWallets = walletsQuery.data?.wallets ?? []
@@ -426,10 +383,6 @@ export const Subscription = () => {
       live.prepaid(data.id, currencyWallets)
     ),
   })
-  const usagePricing =
-    metricIds.length > 0
-      ? usagePriceRanges({ currency: data.currency, fees, units: usageUnits, creditUnits })
-      : []
 
   const cancellation = details.pendingEvents.find(e => e.eventType === ScheduledEventType.CANCEL)
   const trialing = data.status === SubscriptionStatus.TRIALING
@@ -447,34 +400,8 @@ export const Subscription = () => {
     data.currentPeriodStart && data.currentPeriodEnd
       ? formatDateRange(data.currentPeriodStart, data.currentPeriodEnd)
       : undefined
-  const currentPeriod = ended
-    ? `Ended ${formatDateOnly(data.endDate ?? data.currentPeriodEnd ?? data.startDate)}`
-    : data.status === SubscriptionStatus.PENDING
-      ? data.pendingCheckout
-        ? 'Starts at checkout'
-        : `Starts ${formatDateOnly(data.billingStartDate ?? data.startDate)}`
-      : range
-        ? `${trialing ? 'Trial · ' : ''}${range}${cancellation ? ' · ends' : ''}`
-        : undefined
-
   const upcoming = upcomingQuery.data?.invoice
   const money = (minor: bigint) => formatCurrency(minor, data.currency)
-  const nextInvoiceFact = (): ReactNode => {
-    if (!live || !data.currentPeriodStart) return undefined
-    if (upcomingQuery.isLoading) return <Skeleton height={16} width={120} />
-    if (!upcoming) return '—'
-    if (upcoming.notInvoiced) return 'None: ends without an invoice'
-    if (isFreePlan && upcoming.amountDue === 0n) return 'No charge'
-    const parts = [
-      nextInvoiceAmount(upcoming, money),
-      formatShortDay(issueDay(upcoming)),
-      !data.chargeAutomatically && upcoming.dueDate
-        ? `due ${formatShortDay(upcoming.dueDate)}`
-        : undefined,
-    ]
-    return parts.filter(Boolean).join(' · ')
-  }
-  const nextInvoice = nextInvoiceFact()
   const nextInvoiceLabel = upcoming ? nextInvoiceTitle(upcoming, trialing).title : 'Next invoice'
 
   const paymentTerms = data.chargeAutomatically ? (
@@ -504,14 +431,149 @@ export const Subscription = () => {
     ].join(' · ')
   )
   const outstanding = outstandingFact(receivables)
-  const pricing =
-    usagePricing === undefined ? (
-      usageUnitsLoading ? (
-        <Skeleton height={16} width={140} />
-      ) : undefined
-    ) : usagePricing.length > 0 ? (
-      usagePricing.join(' · ')
-    ) : undefined
+
+  // The key facts: what it earns, what it bills next and how, what is left to collect, and when
+  // it renews or ends. Each leads to its detail (a section below, or the invoices).
+  const relative = (iso: string) => formatDistanceToNowStrict(parseISO(iso), { addSuffix: true })
+  const keyFacts: KeyFact[] = []
+  if (!ended) {
+    keyFacts.push({
+      key: 'mrr',
+      label: 'MRR',
+      value: money(data.mrrCents),
+      meta: live ? 'Monthly recurring revenue' : 'Once it starts',
+    })
+  }
+  if (live && data.currentPeriodStart) {
+    const paymentMeta = data.chargeAutomatically ? (
+      paymentMethod ? (
+        `charged to ${paymentMethod}`
+      ) : customerQuery.isLoading ? undefined : (
+        <span className="inline-flex items-center gap-1 text-warning">
+          <TriangleAlert className="size-3 shrink-0" />
+          no payment method
+        </span>
+      )
+    ) : upcoming?.dueDate ? (
+      `due ${formatShortDay(upcoming.dueDate)}`
+    ) : data.netTerms > 0 ? (
+      `net ${data.netTerms}`
+    ) : (
+      'due on receipt'
+    )
+    keyFacts.push({
+      key: 'next-invoice',
+      label: nextInvoiceLabel,
+      value: upcomingQuery.isLoading ? (
+        <Skeleton height={19} width={90} />
+      ) : !upcoming ? (
+        '—'
+      ) : upcoming.notInvoiced ? (
+        'None'
+      ) : isFreePlan && upcoming.amountDue === 0n ? (
+        'No charge'
+      ) : (
+        nextInvoiceAmount(upcoming, money)
+      ),
+      meta:
+        upcoming && !upcoming.notInvoiced ? (
+          <>
+            {formatShortDay(issueDay(upcoming))}
+            {paymentMeta && <> · {paymentMeta}</>}
+          </>
+        ) : upcoming?.notInvoiced ? (
+          'Ends without an invoice'
+        ) : undefined,
+      onClick: () =>
+        document
+          .getElementById('next-invoice')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+      actionLabel: 'Go to the next invoice',
+    })
+  }
+  if (canViewInvoices) {
+    const invoicesLink = `${basePath}/invoices?subscription=${encodeURIComponent(data.localId)}`
+    const overdue = receivables && receivables.overdueAmount > 0n
+    keyFacts.push({
+      key: 'outstanding',
+      label: 'Outstanding',
+      value: receivablesQuery.isLoading ? (
+        <Skeleton height={19} width={90} />
+      ) : overdue ? (
+        money(receivables.overdueAmount)
+      ) : outstanding ? (
+        money(receivables?.openAmount ?? 0n)
+      ) : (
+        'All paid'
+      ),
+      tone: overdue ? 'destructive' : 'default',
+      meta: overdue
+        ? (overdueDetails(receivables, new Date())[0] ?? 'Overdue')
+        : outstanding
+          ? outstanding.text.split(' · ').slice(1).join(' · ') || 'Open'
+          : 'No open invoices',
+      to: overdue ? `${invoicesLink}&overdue=true` : invoicesLink,
+      actionLabel: overdue ? 'View the overdue invoices' : "View this subscription's invoices",
+    })
+  }
+  {
+    const planChange = details.pendingEvents.find(
+      e => e.eventType === ScheduledEventType.PLAN_CHANGE
+    )
+    const term: KeyFact | undefined = ended
+      ? {
+          key: 'term',
+          label: 'Ended',
+          value: formatShortDay(data.endDate ?? data.currentPeriodEnd ?? data.startDate),
+        }
+      : data.status === SubscriptionStatus.PENDING
+        ? {
+            key: 'term',
+            label: 'Starts',
+            value: data.pendingCheckout
+              ? 'At checkout'
+              : formatShortDay(data.billingStartDate ?? data.startDate),
+            meta: data.pendingCheckout ? 'Once the customer checks out' : undefined,
+          }
+        : cancellation
+          ? {
+              key: 'term',
+              label: 'Ends',
+              value: formatShortDay(cancellation.scheduledDate),
+              meta: `${relative(cancellation.scheduledDate)} · cancellation pending`,
+              tone: 'warning',
+            }
+          : trialing && (freeTrialEndDate ?? data.currentPeriodEnd)
+            ? {
+                key: 'term',
+                label: 'Trial ends',
+                value: formatShortDay((freeTrialEndDate ?? data.currentPeriodEnd) as string),
+                meta: relative((freeTrialEndDate ?? data.currentPeriodEnd) as string),
+              }
+            : data.endDate
+              ? {
+                  key: 'term',
+                  label: 'Ends',
+                  value: formatShortDay(data.endDate),
+                  meta: `${relative(data.endDate)} · end of contract`,
+                }
+              : data.currentPeriodEnd
+                ? {
+                    key: 'term',
+                    label: planChange
+                      ? `Changes to ${planChange.newPlanName ?? 'a new plan'}`
+                      : 'Renews',
+                    value: formatShortDay(planChange?.scheduledDate ?? data.currentPeriodEnd),
+                    meta: [
+                      relative(planChange?.scheduledDate ?? data.currentPeriodEnd),
+                      range && `period ${range}`,
+                    ]
+                      .filter(Boolean)
+                      .join(' · '),
+                  }
+                : undefined
+    if (term) keyFacts.push(term)
+  }
 
   const canAct = !isExpress
   const canManageWallets = canManageCredit && canAct
@@ -587,12 +649,10 @@ export const Subscription = () => {
   return (
     <DetailPageFrame
       section={{ label: 'Subscriptions', to: `${basePath}/subscriptions` }}
+      // The status shows once, beside the plan's name in the page's title.
       title={
-        <span className="flex items-center gap-2">
-          <span className="truncate">
-            {data.customerName} · {data.planName}
-          </span>
-          <SubscriptionStatusBadge status={data.status} />
+        <span className="truncate">
+          {data.customerName} · {data.planName}
         </span>
       }
       actions={
@@ -766,56 +826,36 @@ export const Subscription = () => {
 
       <DetailColumns>
         <DetailMain>
-          <DetailTitle
-            media={
-              <DetailIcon>
-                <Repeat />
-              </DetailIcon>
-            }
-            title={data.planName}
-            badge={<SubscriptionStatusBadge status={data.status} />}
-            subtitle={
-              <>
-                <span className="text-foreground">{priceSummary.headline}</span>
-                {priceSummary.details.map(detail => ` · ${detail}`).join('')}
-              </>
-            }
-          />
-          <FactStrip label="Subscription summary">
-            {currentPeriod && <Fact label="Current period">{currentPeriod}</Fact>}
-            {nextInvoice !== undefined && <Fact label={nextInvoiceLabel}>{nextInvoice}</Fact>}
-            <Fact label="Payment">{paymentTerms}</Fact>
-            {outstanding && (
-              <Fact label="Outstanding">
-                <OutstandingValue
-                  fact={outstanding}
-                  details={overdueDetails(receivables, new Date())}
-                  to={
-                    receivables && receivables.overdueAmount > 0n
-                      ? `${basePath}/invoices?subscription=${encodeURIComponent(data.localId)}&overdue=true`
-                      : undefined
-                  }
-                />
-              </Fact>
-            )}
-            {pricing && <Fact label="Pricing">{pricing}</Fact>}
-          </FactStrip>
+          <DetailSections>
+            {/* The header: the plan and its price, the key facts, then what needs attention. It
+                is the first section, so a divider runs under it as between the others. */}
+            <div className="flex flex-col gap-4 [&>*:first-child]:mb-0">
+              <DetailTitle
+                title={data.planName}
+                badge={<SubscriptionStatusBadge status={data.status} />}
+                subtitle={
+                  <>
+                    <span className="text-foreground">{priceSummary.headline}</span>
+                    {priceSummary.details.map(detail => ` · ${detail}`).join('')}
+                  </>
+                }
+              />
+              {keyFacts.length > 0 && <SubscriptionKeyFacts facts={keyFacts} />}
+              <SubscriptionAttention
+                subscription={data}
+                pendingEvents={details.pendingEvents}
+                wallets={wallets}
+                firstInvoiceAmount={trialing ? upcoming?.amountDue : undefined}
+                hasPaymentMethod={Boolean(currentPaymentMethod)}
+                canManageSubscription={canManageSubscriptions && canAct}
+                canManageWallets={canManageWallets}
+                onAddCredit={wallet => setWalletAction({ action: 'add', wallet })}
+                onConfigureWallet={wallet => setWalletAction({ action: 'configure', wallet })}
+                onEditBilling={() => setShowEditModal(true)}
+                onRefetch={refetchAll}
+              />
+            </div>
 
-          <SubscriptionAttention
-            subscription={data}
-            pendingEvents={details.pendingEvents}
-            wallets={wallets}
-            firstInvoiceAmount={trialing ? upcoming?.amountDue : undefined}
-            hasPaymentMethod={Boolean(currentPaymentMethod)}
-            canManageSubscription={canManageSubscriptions && canAct}
-            canManageWallets={canManageWallets}
-            onAddCredit={wallet => setWalletAction({ action: 'add', wallet })}
-            onConfigureWallet={wallet => setWalletAction({ action: 'configure', wallet })}
-            onEditBilling={() => setShowEditModal(true)}
-            onRefetch={refetchAll}
-          />
-
-          <DetailSections className="mt-4">
             <SubscriptionCreditSummary
               subscription={data}
               wallets={wallets}
@@ -869,16 +909,16 @@ export const Subscription = () => {
             {showUsageLimits && (
               <SubscriptionSectionCard
                 title="Usage limits"
+                subtitle="Most used first"
                 aside={<Slot name="subscriptionDetail.usageLimitsAside" {...moduleContext} />}
               >
-                <div className="flex flex-col gap-4 p-4">
-                  <FeatureUsageList
-                    usage={planFeatures}
-                    customerId={data.customerId}
-                    elapsedPct={usageQuery.data?.cycle?.elapsedPct}
-                    freeTrialEnd={freeTrialEnd}
-                  />
-                </div>
+                <FeatureUsageList
+                  layout="rows"
+                  usage={planFeatures}
+                  customerId={data.customerId}
+                  elapsedPct={usageQuery.data?.cycle?.elapsedPct}
+                  freeTrialEnd={freeTrialEnd}
+                />
               </SubscriptionSectionCard>
             )}
 
@@ -897,12 +937,13 @@ export const Subscription = () => {
                 canEdit={has('catalog:manage') && !ended}
               />
             )}
+            {/* Modules' sections (e.g. licenses), with the same dividers. */}
+            <Slot name="subscriptionDetail.sections" {...moduleContext} />
           </DetailSections>
 
           {OpenModuleDialog && (
             <OpenModuleDialog {...moduleContext} onClose={() => setOpenModuleAction(undefined)} />
           )}
-          <Slot name="subscriptionDetail.sections" {...moduleContext} />
         </DetailMain>
 
         <DetailSidebar>

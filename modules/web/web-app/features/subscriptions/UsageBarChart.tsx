@@ -1,7 +1,17 @@
-import { Skeleton } from '@md/ui'
+import { Skeleton, cn } from '@md/ui'
 import { ResponsiveBar, type BarTooltipProps } from '@nivo/bar'
 import { useCallback, useMemo } from 'react'
 
+import {
+  Y_TICKS,
+  axisBottom,
+  axisLeft,
+  cappedBar,
+  chartMargin,
+  chartTheme,
+  chartTooltipClass,
+  chartTooltipTitleClass,
+} from '@/components/charts/chartTheme'
 import { useQuery } from '@/lib/connectrpc'
 import { getSubscriptionComponentUsage } from '@/rpc/api/subscriptions/v1/subscriptions-SubscriptionsService_connectquery'
 
@@ -148,8 +158,8 @@ export const UsageBarChartDisplay = ({
       const total = entries.reduce((sum, e) => sum + e.value, 0)
 
       return (
-        <div className="bg-popover text-popover-foreground border border-border rounded px-2.5 py-1.5 text-xs shadow-sm min-w-[140px]">
-          <div className="font-medium mb-1">{fullDate}</div>
+        <div className={cn(chartTooltipClass, 'min-w-[140px]')}>
+          <div className={chartTooltipTitleClass}>{fullDate}</div>
           {entries.map(e => (
             <div key={e.label} className="flex items-center justify-between gap-3 py-px">
               <span className="flex items-center gap-1.5">
@@ -197,36 +207,28 @@ export const UsageBarChartDisplay = ({
           data={chartData}
           keys={keys}
           indexBy="date"
-          margin={{ top: 10, right: 10, bottom: 30, left: 50 }}
-          padding={0.3}
+          margin={chartMargin({ right: 8, left: 48 })}
+          padding={0.25}
+          barComponent={cappedBar(true)}
           colors={bar => colorMap.get(bar.id as string) ?? '#888'}
           axisBottom={{
-            tickSize: 0,
-            tickPadding: 8,
-            tickRotation: 0,
+            ...axisBottom,
             format: v => (visibleTicks.has(v as string) ? (v as string) : ''),
           }}
-          axisLeft={{
-            tickSize: 0,
-            tickPadding: 8,
-            format: v => formatCompact(Number(v)),
-          }}
+          axisLeft={{ ...axisLeft, format: v => formatCompact(Number(v)) }}
           enableLabel={false}
           enableGridY={true}
+          gridYValues={Y_TICKS}
           tooltip={barTooltip}
-          theme={{
-            text: { fill: 'hsl(var(--muted-foreground))', fontSize: 10 },
-            grid: { line: { stroke: 'hsl(var(--border))', strokeWidth: 1 } },
-            axis: { ticks: { text: { fill: 'hsl(var(--muted-foreground))' } } },
-          }}
+          theme={chartTheme}
         />
       </div>
       {showLegend && (
-        <div className="flex flex-wrap gap-x-3 gap-y-1 px-1 pt-1 pb-0.5">
+        <div className="flex flex-wrap gap-x-4 gap-y-1 px-1 pb-0.5 pt-2">
           {keys.map(k => (
             <span
               key={k}
-              className="inline-flex items-center gap-1 text-[10px] text-muted-foreground"
+              className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground"
             >
               <span
                 className="inline-block w-2 h-2 rounded-full shrink-0"

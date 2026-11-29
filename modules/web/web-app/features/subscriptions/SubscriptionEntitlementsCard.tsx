@@ -9,18 +9,20 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   Button,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
   Skeleton,
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, HistoryIcon, Pencil, PlusIcon, Trash2 } from 'lucide-react'
+import { HistoryIcon, Pencil, PlusIcon, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
+import { containedFramedTable } from '@/features/customers/cards/ContainedTableSection'
 import { HistoryDialog } from '@/features/entitlements/rows/EntitlementRowsEditor'
-import { type GrantAction, GrantsTable, type GrantsTableRow } from '@/features/entitlements/rows/GrantsTable'
+import {
+  type GrantAction,
+  GrantsTable,
+  type GrantsTableRow,
+} from '@/features/entitlements/rows/GrantsTable'
 import { RowSheet } from '@/features/entitlements/rows/RowSheet'
 import { GrantValue, grantValueText, plainValue } from '@/features/entitlements/rows/grantDisplay'
 import { inheritedValue } from '@/features/entitlements/rows/grantDraft'
@@ -33,7 +35,12 @@ import {
 } from '@/rpc/api/entitlements/v1/entitlements-EntitlementsService_connectquery'
 import { EntitlementValueSchema } from '@/rpc/api/entitlements/v1/models_pb'
 
-import type { Entitlement, Feature, ResolvedEntitlement, ResolvedOrigin } from '@/rpc/api/entitlements/v1/models_pb'
+import type {
+  Entitlement,
+  Feature,
+  ResolvedEntitlement,
+  ResolvedOrigin,
+} from '@/rpc/api/entitlements/v1/models_pb'
 
 type Props = { subscriptionId: string; canEdit: boolean }
 type Editing = { existing?: Entitlement; feature?: Feature }
@@ -75,7 +82,9 @@ export const SubscriptionEntitlementsCard = ({ subscriptionId, canEdit }: Props)
   const own = (ownQuery.data?.entitlements ?? []).filter(
     e => e.entity?.EntityId.case === 'subscriptionId' && !e.resourceId
   )
-  const features = useFeatures([...new Set([...resolved.map(r => r.feature!.id), ...own.map(e => e.featureId)])])
+  const features = useFeatures([
+    ...new Set([...resolved.map(r => r.feature!.id), ...own.map(e => e.featureId)]),
+  ])
   const featureOf = (id: string) =>
     features.get(id) ?? ownQuery.data?.features.find(f => f.id === id)
 
@@ -85,7 +94,10 @@ export const SubscriptionEntitlementsCard = ({ subscriptionId, canEdit }: Props)
     onSuccess: () => {
       setDeleting(undefined)
       return queryClient.invalidateQueries({
-        queryKey: createConnectQueryKey({ schema: deleteEntitlement.parent, cardinality: undefined }),
+        queryKey: createConnectQueryKey({
+          schema: deleteEntitlement.parent,
+          cardinality: undefined,
+        }),
       })
     },
     onError: err => toast.error(err.message),
@@ -97,11 +109,24 @@ export const SubscriptionEntitlementsCard = ({ subscriptionId, canEdit }: Props)
       const suffix = rows.length > 1 ? ` · ${grantValueText(e, feature, 'subscription')}` : ''
       return [
         ...(canEdit && feature
-          ? [{ label: `Edit${suffix}`, icon: Pencil, onSelect: () => setEditing({ existing: e, feature }) }]
+          ? [
+              {
+                label: `Edit${suffix}`,
+                icon: Pencil,
+                onSelect: () => setEditing({ existing: e, feature }),
+              },
+            ]
           : []),
         { label: `History${suffix}`, icon: HistoryIcon, onSelect: () => setHistory(e) },
         ...(canEdit
-          ? [{ label: `Remove${suffix}`, icon: Trash2, destructive: true, onSelect: () => setDeleting(e) }]
+          ? [
+              {
+                label: `Remove${suffix}`,
+                icon: Trash2,
+                destructive: true,
+                onSelect: () => setDeleting(e),
+              },
+            ]
           : []),
       ]
     })
@@ -125,7 +150,9 @@ export const SubscriptionEntitlementsCard = ({ subscriptionId, canEdit }: Props)
       when: (
         <div className="flex flex-col gap-0.5">
           <span className="text-sm">{fromLabel(r.origin, subscriptionId)}</span>
-          {decidedBy && <span className="text-xs text-muted-foreground">Decided by {decidedBy}</span>}
+          {decidedBy && (
+            <span className="text-xs text-muted-foreground">Decided by {decidedBy}</span>
+          )}
         </div>
       ),
       actions:
@@ -162,37 +189,42 @@ export const SubscriptionEntitlementsCard = ({ subscriptionId, canEdit }: Props)
   if (!loading && count === 0 && idleRows.length === 0 && !canEdit) return null
 
   return (
-    <Collapsible className="mb-6 rounded-lg border border-border bg-card shadow-sm">
-      <div className="flex items-center gap-2 pr-4">
-        <CollapsibleTrigger className="group flex flex-1 items-center justify-between p-4 text-left">
-          <h3 className="text-md font-medium text-foreground">
-            Entitlements · {count} {count === 1 ? 'feature' : 'features'}
-          </h3>
-          <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
-        </CollapsibleTrigger>
+    // A section of the page as the others: its title and action, then the table, which draws
+    // its own frame (no card around it).
+    <section className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h3 className="text-base font-medium leading-7 text-foreground">Entitlements</h3>
+          <p className="text-[13px] leading-snug text-muted-foreground">
+            {loading
+              ? 'What this subscription gives'
+              : `${count} ${count === 1 ? 'feature' : 'features'} · what this subscription gives, and where it comes from`}
+          </p>
+        </div>
         {canEdit && (
-          <Button size="sm" variant="outline" hasIcon onClick={() => setEditing({})}>
+          <Button size="sm" variant="secondary" hasIcon onClick={() => setEditing({})}>
             <PlusIcon size={14} /> Add override
           </Button>
         )}
       </div>
-      <CollapsibleContent className="border-t border-border p-4">
-        {loading ? (
-          <Skeleton className="h-24 w-full" />
-        ) : count + idleRows.length === 0 ? (
-          <p className="rounded-lg border border-border px-4 py-6 text-center text-sm text-muted-foreground">
-            No entitlements
-          </p>
-        ) : (
+      {loading ? (
+        <Skeleton className="h-24 w-full" />
+      ) : count + idleRows.length === 0 ? (
+        <p className="rounded-lg border border-border px-4 py-6 text-center text-sm text-muted-foreground">
+          No entitlements
+        </p>
+      ) : (
+        <div className={containedFramedTable}>
           <GrantsTable
             whenLabel="From"
             rows={[...resolved.map(resolvedRow), ...idleRows].sort((a, b) =>
-              (a.feature?.name ?? a.featureName ?? '').localeCompare(b.feature?.name ?? b.featureName ?? '')
+              (a.feature?.name ?? a.featureName ?? '').localeCompare(
+                b.feature?.name ?? b.featureName ?? ''
+              )
             )}
           />
-        )}
-      </CollapsibleContent>
-
+        </div>
+      )}
       {editing && <RowSheet owner={owner} {...editing} onClose={() => setEditing(undefined)} />}
       {history && (
         <HistoryDialog
@@ -218,6 +250,6 @@ export const SubscriptionEntitlementsCard = ({ subscriptionId, canEdit }: Props)
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Collapsible>
+    </section>
   )
 }

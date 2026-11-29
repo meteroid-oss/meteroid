@@ -53,26 +53,24 @@ export const CustomersTable: FunctionComponent<CustomersTableProps> = ({
   )
 
   return (
-    <div className="">
-      <StandardTable
-        tableKey="customers"
-        columnState={columnState}
-        columns={columns}
-        data={data}
-        sortable={true}
-        sorting={sorting}
-        onSortingChange={onSortingChange}
-        pagination={pagination}
-        setPagination={setPagination}
-        totalCount={totalCount}
-        isLoading={isLoading}
-        defaultHidden={hiddenIds}
-        rowLink={row => `${basePath}/customers/${row.original.id}`}
-        onRowIntent={row => prefetch(getCustomerById, { id: row.original.id })}
-        enableSelection={!!renderSelectionActions}
-        getRowId={row => row.id}
-        renderSelectionActions={renderSelectionActions}
-      />
-    </div>
+    <StandardTable
+      tableKey="customers"
+      columnState={columnState}
+      columns={columns}
+      data={data}
+      sortable={true}
+      sorting={sorting}
+      onSortingChange={onSortingChange}
+      pagination={pagination}
+      setPagination={setPagination}
+      totalCount={totalCount}
+      isLoading={isLoading}
+      defaultHidden={hiddenIds}
+      rowLink={row => `${basePath}/customers/${row.original.id}`}
+      onRowIntent={row => prefetch(getCustomerById, { id: row.original.id })}
+      enableSelection={!!renderSelectionActions}
+      getRowId={row => row.id}
+      renderSelectionActions={renderSelectionActions}
+    />
   )
 }

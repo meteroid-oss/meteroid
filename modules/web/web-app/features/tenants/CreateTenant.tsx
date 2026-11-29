@@ -96,7 +96,7 @@ const DEFAULT_VALUES = {
  * The new-tenant form's state and submit: creates the tenant and opens it. Shared by the
  * modal (from the tenant menu) and the page an organization without tenants lands on.
  */
-export const useCreateTenantForm = () => {
+export const useCreateTenantForm = ({ onCreated }: { onCreated?: () => void } = {}) => {
   const { organizationSlug } = useParams()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -110,9 +110,12 @@ export const useCreateTenantForm = () => {
   })
 
   const mutation = useMutation(createTenant, {
-    onSuccess: ({ copied }) => {
+    onSuccess: ({ tenant, copied }) => {
+      const title = `Tenant ${tenant?.name ? `“${tenant.name}” ` : ''}created`
       if (copied.length > 0) {
-        toast.success(`Copied ${copySummary(copied)}`, { duration: 10_000 })
+        toast.success(title, { description: `Copied ${copySummary(copied)}`, duration: 10_000 })
+      } else {
+        toast.success(title)
       }
     },
     onError: error => {
@@ -142,6 +145,7 @@ export const useCreateTenantForm = () => {
       })
       .catch(() => undefined)
     if (!result?.tenant) return
+    onCreated?.()
     // Same as switching tenants from the sidebar: drop the current tenant's cached data.
     queryClient.invalidateQueries()
     // A sandbox's example data is still being generated: have the dashboard refresh its stats.
@@ -293,12 +297,13 @@ interface CreateTenantModalProps {
 }
 
 export const CreateTenantModal = ({ open, onOpenChange }: CreateTenantModalProps) => {
-  const { methods, submit, reset, error, isPending } = useCreateTenantForm()
-
   const close = () => {
     onOpenChange(false)
     reset()
   }
+
+  // On success the modal closes before the new tenant opens; the toast confirms it.
+  const { methods, submit, reset, error, isPending } = useCreateTenantForm({ onCreated: close })
 
   return (
     <Modal

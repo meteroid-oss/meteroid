@@ -1,3 +1,4 @@
+import type { NavIcon } from '@/components/layouts/TenantLayout/components/NavMain'
 import type { MinimumComponentOption } from '@/features/billing/minimumCommitment'
 import type { PlanExtra } from '@/features/plans/MoreForPlan'
 import type { Denomination } from '@/features/plans/creditRule'
@@ -267,9 +268,9 @@ export interface NavMainItem {
  */
 export interface NavMainSection {
   title: string
-  icon: LucideIcon
+  icon: NavIcon
   new?: boolean
-  /** Title of the core entry the section follows. */
+  /** Title of the entry the section follows: a core entry or another module's section. */
   after: string
   items: NavMainItem[]
   /** What waits on the caller, by entry title. */
@@ -470,6 +471,12 @@ export interface QuoteTemplatesContext {
   snapshot: () => unknown
   apply: (payload: unknown, template: { id: string; expiresAfterDays?: number }) => void
   isEdit: boolean
+  /**
+   * Where it renders: `menu` its entries, as a submenu of the editor's ⋯ menu (mounted while the
+   * menu is open); `host` what must outlive that menu (a template asked for in the URL, the Save
+   * as template dialog), mounted with the editor.
+   */
+  part: 'menu' | 'host'
 }
 
 /** The files attached to the quote being edited: the form keeps them and sends their ids. */

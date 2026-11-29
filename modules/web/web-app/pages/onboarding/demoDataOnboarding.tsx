@@ -17,22 +17,8 @@ export const DemoDataOnboarding = () => {
     return <Navigate to={`/${organizationSlug}`} />
   }
 
-  return (
-    <>
-      <div className="w-full lg:w-1/2 xl:w-2/5 bg-[#111]">
-        {!tenantsQuery.isLoading && (
-          <DemoDataOnboardingForm organizationSlug={organizationSlug} />
-        )}
-      </div>
-      <div className="hidden lg:block lg:w-1/2 xl:w-3/5 h-full">
-        <div className="h-full pl-16 pt-16 flex justify-end">
-          <img
-            src="/img/onboarding/org.png"
-            alt="demo data onboarding"
-            className="h-full object-cover object-left"
-          />
-        </div>
-      </div>
-    </>
+  // The layout frames the step.
+  return tenantsQuery.isLoading ? null : (
+    <DemoDataOnboardingForm organizationSlug={organizationSlug} />
   )
 }

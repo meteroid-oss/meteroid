@@ -54,7 +54,7 @@ export const SignupsSparkline = () => {
         enablePoints={false}
         enableGridY={false}
         enableArea={true}
-        areaOpacity={0.3}
+        areaOpacity={0.1}
         defs={[
           linearGradientDef('gradientZ', [
             { offset: 0, color: 'inherit' },
@@ -63,7 +63,7 @@ export const SignupsSparkline = () => {
         ]}
         fill={[{ match: '*', id: 'gradientZ' }]}
         colors={[theme.isDarkMode ? '#a78bfa' : '#7c3aed']}
-        lineWidth={1}
+        lineWidth={1.5}
         data={series}
         layers={['areas', 'lines', props => <ActiveSerieLayer {...props} setSerie={setSerie} />]}
       />

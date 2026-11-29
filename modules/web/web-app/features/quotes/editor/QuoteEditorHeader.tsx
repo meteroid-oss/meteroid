@@ -3,27 +3,21 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
   cn,
 } from '@md/ui'
-import { ChevronDown, X } from 'lucide-react'
+import { MoreHorizontal, X } from 'lucide-react'
 import { Link } from 'react-router'
 
 import { QuoteStatusBadge } from '@/features/quotes/QuoteStatusBadge'
 import { AutosaveIndicator } from '@/features/quotes/editor/AutosaveBanners'
-import { editorSections, useEditorIssues } from '@/features/quotes/editor/QuoteSectionNav'
+import { useEditorIssues } from '@/features/quotes/editor/QuoteSectionNav'
 import { QUOTE_STEPS, stepOfSection } from '@/features/quotes/editor/editorSections'
 
-import type {
-  QuoteSectionId,
-  QuoteStep,
-  SectionIssue,
-} from '@/features/quotes/editor/editorSections'
+import type { QuoteStep, SectionIssue } from '@/features/quotes/editor/editorSections'
 import type { AutosaveStatus } from '@/features/quotes/editor/useQuoteAutosave'
 import type { QuoteStatus } from '@/rpc/api/quotes/v1/models_pb'
 import type { ReactNode } from 'react'
@@ -41,7 +35,10 @@ interface QuoteEditorHeaderProps {
   title?: ReactNode
   status?: QuoteStatus
   autosaveStatus?: AutosaveStatus
+  /** Mounted with the editor, out of sight: what the templates' menu entries need to outlive it. */
   templates?: ReactNode
+  /** The templates' entries, a submenu of the ⋯ menu. */
+  templatesMenu?: ReactNode
   /** Whether the side preview is shown, and its toggle. */
   previewOpen: boolean
   onTogglePreview: () => void
@@ -57,8 +54,8 @@ interface QuoteEditorHeaderProps {
   onStepChange: (step: QuoteStep) => void
   /** Until the customer is chosen there is only the first step. */
   stepsLocked?: boolean
-  /** Opens a section: its step, then scrolled to it. */
-  onGoToSection: (section: QuoteSectionId) => void
+  /** Discards the draft and leaves; left out where there is no draft (a template). */
+  onDiscard?: () => void
 }
 
 /** The editor's top bar: close and name on the left, the steps in the middle, preview and
@@ -69,6 +66,7 @@ export const QuoteEditorHeader = ({
   status,
   autosaveStatus,
   templates,
+  templatesMenu,
   previewOpen,
   onTogglePreview,
   onPreview,
@@ -78,11 +76,10 @@ export const QuoteEditorHeader = ({
   step,
   onStepChange,
   stepsLocked = false,
-  onGoToSection,
+  onDiscard,
 }: QuoteEditorHeaderProps) => {
   const current = crumbs[crumbs.length - 1]
   const back = crumbs[crumbs.length - 2]?.to
-  const sections = editorSections(template)
   const issues = useEditorIssues(editorIssues, template)
 
   return (
@@ -162,35 +159,44 @@ export const QuoteEditorHeader = ({
       <div className="flex min-w-0 items-center justify-end gap-2">
         {templates}
         <Button type="button" variant="secondary" size="sm" onClick={onTogglePreview}>
-          {previewOpen ? 'Hide preview' : 'Preview'}
+          {previewOpen ? 'Hide preview' : 'Show preview'}
         </Button>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button type="button" variant="secondary" size="sm" className="gap-1.5 pr-2">
-              Actions
-              <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-52">
-            <DropdownMenuItem disabled={previewDisabled} onSelect={onPreview}>
-              Preview as customer
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel>Jump to</DropdownMenuLabel>
-            {sections.map(section => (
-              <DropdownMenuItem
-                key={section.id}
-                disabled={stepsLocked && section.step !== 1}
-                onSelect={() => onGoToSection(section.id)}
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          disabled={previewDisabled}
+          onClick={onPreview}
+        >
+          Preview as customer
+        </Button>
+        {/* More: the templates, and discarding the draft (not shown when it has neither). */}
+        {(templatesMenu || onDiscard) && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="w-7 px-0"
+                aria-label="More actions"
               >
-                <span className="w-4 text-xs tabular-nums text-muted-foreground">
-                  {section.step}
-                </span>
-                {section.label}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
+                <MoreHorizontal className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52">
+              {templatesMenu}
+              {onDiscard && (
+                <DropdownMenuItem
+                  className="text-destructive focus:text-destructive"
+                  onSelect={onDiscard}
+                >
+                  Discard draft
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
     </header>
   )

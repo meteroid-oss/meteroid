@@ -1,20 +1,27 @@
 import { useQuery } from '@connectrpc/connect-query'
-import { Flex } from '@ui/components'
+import { cn } from '@md/ui'
 import { Outlet, useLocation } from 'react-router'
 import { match } from 'ts-pattern'
 
+import { AsciiArt } from '@/components/empty-state/AsciiArt'
 import { MeteroidTitle } from '@/components/svg'
 import { useIsCloud } from '@/hooks/useIsCloud'
 import { useLogout } from '@/hooks/useLogout'
 import { me } from '@/rpc/api/users/v1/users-UsersService_connectquery'
 import { useForceTheme } from 'providers/ThemeProvider'
 
+import type { SceneName } from '@/components/empty-state/renderers'
+
+/**
+ * The onboarding's frame: one narrow column centred on the page, nothing beside it. Each step
+ * opens with one of the empty states' ASCII scenes, small and quiet, then its form; the steps'
+ * progress sits under it.
+ */
 export const OnboardingLayout = () => {
   useForceTheme('dark')
 
   const meQuery = useQuery(me)
   const isCloud = useIsCloud()
-
   const logout = useLogout()
   const { pathname } = useLocation()
 
@@ -23,48 +30,72 @@ export const OnboardingLayout = () => {
   const currentStep = match(pathname)
     .with('/onboarding/user', () => 0)
     .with('/onboarding/organization', () => 1)
-    .when(path => path.startsWith('/onboarding/demo/'), () => 2)
+    .when(
+      path => path.startsWith('/onboarding/demo/'),
+      () => 2
+    )
     .otherwise(() => 0)
   // Self-hosted onboarding ends with the optional demo data step.
   const steps = isCloud === false || currentStep === 2 ? [0, 1, 2] : [0, 1]
 
+  // One scene per step: you (a badge with a person), your workspace (the meteoroid), sample data
+  // coming in (rising bars), your team around you (a planet and its moon).
+  const scene: SceneName = match(pathname)
+    .with('/onboarding/organization', () => 'products' as const)
+    .with('/onboarding/invite', () => 'subscriptions' as const)
+    .when(
+      path => path.startsWith('/onboarding/demo/'),
+      () => 'reports' as const
+    )
+    .otherwise(() => 'customers' as const)
+
   return (
-    <div
-      className="dark min-h-screen flex flex-col overflow-auto relative"
-      style={{
-        background: 'linear-gradient(0deg, #000 0%, #000 100%), #111',
-      }}
-    >
-      <Flex direction="column" className="p-6 min-h-screen w-full">
-        <Flex justify="between" align="center">
-          <MeteroidTitle forceTheme="dark" />
-          <div className="text-xs">
-            <span className="text-muted-foreground mr-1">Logged in as {email}</span>
-            <span className="underline cursor-pointer" onClick={() => logout()}>
-              Log out
-            </span>
-          </div>
-        </Flex>
-        <Flex
-          justify="center"
-          align="center"
-          className="px-2 xl:px-12 2xl:px-44 py-8 md:py-16 lg:py-24 w-full grow max-w-[2200px] mx-auto"
-        >
-          <div className="flex w-full h-full relative rounded-lg overflow-hidden  bg-[#313131] ">
+    <div className="dark relative flex min-h-screen flex-col bg-black">
+      <header className="flex items-center justify-between px-6 py-5">
+        <MeteroidTitle forceTheme="dark" />
+        <div className="text-xs">
+          <span className="mr-1.5 text-muted-foreground">Logged in as {email}</span>
+          <button
+            type="button"
+            className="text-foreground underline decoration-foreground/30 underline-offset-2 hover:decoration-foreground"
+            onClick={() => logout()}
+          >
+            Log out
+          </button>
+        </div>
+      </header>
+
+      <main className="flex flex-1 flex-col items-center justify-center px-6 pb-16">
+        <div className="flex w-full max-w-[400px] flex-col items-center">
+          {/* Keyed on the scene, so the next step's fades in. */}
+          <AsciiArt
+            key={scene}
+            scene={scene}
+            fontSize={6}
+            className="mb-6 duration-700 animate-in fade-in"
+          />
+          <div className="flex w-full flex-col">
             <Outlet />
           </div>
-        </Flex>
-        <Flex justify="center">
+        </div>
+
+        {/* The steps: the current one a wider pill, sliding as it moves on. */}
+        <div
+          role="img"
+          aria-label={`Step ${currentStep + 1} of ${steps.length}`}
+          className="mt-12 flex items-center gap-1.5"
+        >
           {steps.map(step => (
-            <div
+            <span
               key={step}
-              className={`w-2 h-2 mx-1 rounded-full ${
-                step === currentStep ? 'bg-[#76777D]' : 'bg-[#232323]'
-              }`}
+              className={cn(
+                'h-1.5 rounded-full transition-[width,background-color] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+                step === currentStep ? 'w-5 bg-white/60' : 'w-1.5 bg-white/15'
+              )}
             />
           ))}
-        </Flex>
-      </Flex>
+        </div>
+      </main>
     </div>
   )
 }

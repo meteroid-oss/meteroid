@@ -96,7 +96,8 @@ export const RegistrationForm = ({ invite }: { invite?: string }) => {
             className={lockedEmail ? 'opacity-50 cursor-not-allowed' : undefined}
             description={lockedEmail ? 'This email is set by your invite and cannot be changed.' : undefined}
           />
-          <Button variant="primary" type="submit" disabled={!methods.formState.isValid}>
+          {/* Never disabled for validity: Enter must submit, and submitting shows what's missing. */}
+          <Button variant="primary" type="submit" disabled={registerMut.isPending}>
             Continue
           </Button>
         </div>

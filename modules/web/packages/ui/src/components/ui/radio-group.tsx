@@ -33,4 +33,28 @@ const RadioGroupItem = React.forwardRef<
 })
 RadioGroupItem.displayName = RadioGroupPrimitive.Item.displayName
 
-export { RadioGroup, RadioGroupItem }
+/**
+ * A choice as a whole card: the item is the card, its content the label. Its radio leads the text
+ * (`indicator="leading"`, the default) or takes the top-right corner beside an icon tile
+ * (`"corner"`). The dot stays in the DOM (no Indicator, which Radix unmounts) so it can animate
+ * both ways; look and motion come from `mt-choice` in main.css.
+ */
+const RadioGroupCard = React.forwardRef<
+  React.ElementRef<typeof RadioGroupPrimitive.Item>,
+  React.ComponentPropsWithoutRef<typeof RadioGroupPrimitive.Item> & {
+    indicator?: 'leading' | 'corner'
+  }
+>(({ className, children, indicator = 'leading', ...props }, ref) => (
+  <RadioGroupPrimitive.Item
+    ref={ref}
+    data-indicator={indicator}
+    className={cn('mt-choice', className)}
+    {...props}
+  >
+    <span aria-hidden className="mt-choice-radio" />
+    {children}
+  </RadioGroupPrimitive.Item>
+))
+RadioGroupCard.displayName = 'RadioGroupCard'
+
+export { RadioGroup, RadioGroupCard, RadioGroupItem }

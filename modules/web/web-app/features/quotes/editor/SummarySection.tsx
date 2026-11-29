@@ -117,7 +117,6 @@ export const SummarySection = ({
       </dl>
 
       <DealSummary
-        className="shadow-none"
         totals={totals.totals}
         isLoading={totals.isLoading}
         isUpdating={totals.isUpdating}

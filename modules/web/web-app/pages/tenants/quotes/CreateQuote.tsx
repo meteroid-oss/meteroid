@@ -1,10 +1,10 @@
 import { create } from '@bufbuild/protobuf'
 import { Code, ConnectError } from '@connectrpc/connect'
 import { createConnectQueryKey, skipToken, useMutation } from '@connectrpc/connect-query'
-import { Alert, Button, Form, cn } from '@md/ui'
+import { Alert, Button, Form } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { addDays, startOfDay } from 'date-fns'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, CircleAlert } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -99,6 +99,7 @@ import {
   updateQuote,
 } from '@/rpc/api/quotes/v1/quotes-QuotesService_connectquery'
 import { CreateQuoteRequestSchema, UpdateQuoteRequestSchema } from '@/rpc/api/quotes/v1/quotes_pb'
+import { useConfirmationModal } from 'providers/ConfirmationProvider'
 
 import type { GrantDraft } from '@/features/entitlements/rows/grantDraft'
 import type { EditorCrumb } from '@/features/quotes/editor/QuoteEditorHeader'
@@ -150,6 +151,7 @@ export const CreateQuote = ({
 }: CreateQuoteProps = {}) => {
   const isTemplate = Boolean(templateEditing)
   const navigate = useNavigate()
+  const confirmDiscard = useConfirmationModal()
   const basePath = useBasePath()
   const queryClient = useQueryClient()
   const isEdit = Boolean(editQuoteId)
@@ -853,6 +855,18 @@ export const CreateQuote = ({
               templateEditing ? undefined : (
                 <Slot
                   name="quoteCreate.templates"
+                  part="host"
+                  snapshot={() => toTemplatePayload(getSnapshot())}
+                  apply={applyTemplate}
+                  isEdit={isEdit}
+                />
+              )
+            }
+            templatesMenu={
+              templateEditing || !hasSlot('quoteCreate.templates') ? undefined : (
+                <Slot
+                  name="quoteCreate.templates"
+                  part="menu"
                   snapshot={() => toTemplatePayload(getSnapshot())}
                   apply={applyTemplate}
                   isEdit={isEdit}
@@ -868,17 +882,39 @@ export const CreateQuote = ({
             step={step}
             onStepChange={changeStep}
             stepsLocked={awaitingCustomer}
-            onGoToSection={goToSection}
+            onDiscard={
+              templateEditing
+                ? undefined
+                : () =>
+                    confirmDiscard(
+                      () => {
+                        // The draft's own clean-up (as after saving): autosave stops, and the
+                        // draft is removed here and on the server.
+                        void autosave
+                          .complete()
+                          .then(() =>
+                            navigate(
+                              editQuoteId
+                                ? `${basePath}/quotes/${editQuoteId}`
+                                : `${basePath}/quotes`
+                            )
+                          )
+                      },
+                      {
+                        header: 'Discard this draft?',
+                        message: editQuoteId
+                          ? 'Your unsaved changes are removed. The saved quote stays as it is.'
+                          : 'The quote is not saved, and its draft is removed.',
+                      },
+                      { buttonLabel: 'Discard draft', danger: true }
+                    )
+            }
           />
 
           <div className="flex flex-1 items-start">
             <div className="@container min-w-0 flex-1">
-              <div
-                className={cn(
-                  'mx-auto flex w-full flex-col px-6 pb-16 @3xl:px-10',
-                  sidePreview ? 'max-w-[640px]' : 'max-w-[960px]'
-                )}
-              >
+              {/* The form column: the other half beside the preview (at most 960px without it). */}
+              <div className="mx-auto flex w-full max-w-[960px] flex-col px-6 @3xl:px-10">
                 {(templateEditing?.details ||
                   template ||
                   (staleSave && editQuoteId) ||
@@ -924,6 +960,8 @@ export const CreateQuote = ({
                   </div>
                 )}
 
+                {/* Step 1 · Details: who the quote is for, what it sells and at what
+                    price (the lines once the customer is chosen). */}
                 {step === 1 && (
                   <>
                     <DetailsSection
@@ -980,72 +1018,70 @@ export const CreateQuote = ({
                         )}
 
                         {planVersionId && customerId && !isEdit && hasTypes && (
-                          <div className="border-b border-border py-8">
-                            <SubscribedForBlock
-                              customerId={customerId}
-                              customerName={customerName ?? 'The customer'}
-                              planName={planName}
-                              soldForTypeId={planQuery.data?.plan?.plan?.soldForResourceTypeId}
-                              value={resourceId}
-                              onChange={setResourceId}
-                            />
-                          </div>
+                          <SubscribedForBlock
+                            customerId={customerId}
+                            customerName={customerName ?? 'The customer'}
+                            planName={planName}
+                            soldForTypeId={planQuery.data?.plan?.plan?.soldForResourceTypeId}
+                            value={resourceId}
+                            onChange={setResourceId}
+                          />
                         )}
 
                         {env.entitlementsEnabled && planVersionId && !isEdit && (
-                          <div className="border-b border-border py-8">
-                            <EntitlementsBlock
-                              selection={{
-                                planVersionId,
-                                addOnIds: selectedAddOns.map(a => a.addOnId),
-                                extraProductIds,
-                                removedProductIds,
-                              }}
-                              pending={pendingEntitlements}
-                              onChange={setPendingEntitlements}
-                            />
-                          </div>
+                          <EntitlementsBlock
+                            selection={{
+                              planVersionId,
+                              addOnIds: selectedAddOns.map(a => a.addOnId),
+                              extraProductIds,
+                              removedProductIds,
+                            }}
+                            pending={pendingEntitlements}
+                            onChange={setPendingEntitlements}
+                          />
                         )}
-
-                        <TermsSection
-                          planVersionId={planVersionId}
-                          planId={planQuery.data?.plan?.plan?.id}
-                          trial={planTrial}
-                          trialingPlanName={trialingPlanName}
-                          hasOnlinePaymentProvider={hasOnlinePaymentProvider}
-                          isLoadingProviders={isLoadingProviders}
-                          hideDates={isTemplate}
-                          rules={rules}
-                          termField={
-                            !isTemplate &&
-                            hasSlot('quoteCreate.term') && (
-                              <Slot
-                                key={`term-${scheduleKey}`}
-                                name="quoteCreate.term"
-                                value={schedule ?? emptySchedule()}
-                                onChange={setSchedule}
-                                suggestedMonths={wholeMonthsBetween(startDate, endDate)}
-                                currency={planCurrency}
-                              />
-                            )
-                          }
-                        />
                       </>
                     )}
                   </>
                 )}
 
-                {step === 2 && (
+                {/* Step 2 · Terms: when the subscription runs and how it is paid, then
+                    what the customer reads and the internal notes. */}
+                {step === 2 && !awaitingCustomer && (
                   <>
-                    <DocumentSection
-                      sections={v2.sections}
-                      attachments={v2.attachments}
-                      setV2={setV2}
+                    <TermsSection
+                      planVersionId={planVersionId}
+                      planId={planQuery.data?.plan?.plan?.id}
+                      trial={planTrial}
+                      trialingPlanName={trialingPlanName}
+                      hasOnlinePaymentProvider={hasOnlinePaymentProvider}
+                      isLoadingProviders={isLoadingProviders}
+                      hideDates={isTemplate}
+                      rules={rules}
+                      termField={
+                        !isTemplate &&
+                        hasSlot('quoteCreate.term') && (
+                          <Slot
+                            key={`term-${scheduleKey}`}
+                            name="quoteCreate.term"
+                            value={schedule ?? emptySchedule()}
+                            onChange={setSchedule}
+                            suggestedMonths={wholeMonthsBetween(startDate, endDate)}
+                            currency={planCurrency}
+                          />
+                        )
+                      }
                     />
+
                     <PaymentSection
                       netTermsDefault={netTermsDefault}
                       hasOnlinePaymentProvider={hasOnlinePaymentProvider}
                       isLoadingProviders={isLoadingProviders}
+                    />
+                    <DocumentSection
+                      sections={v2.sections}
+                      attachments={v2.attachments}
+                      setV2={setV2}
                     />
                     {!isTemplate && (
                       <InternalSection
@@ -1057,7 +1093,8 @@ export const CreateQuote = ({
                   </>
                 )}
 
-                {step === 3 && (
+                {/* Step 3 · Review: the totals, who signs, and what still blocks saving. */}
+                {step === 3 && !awaitingCustomer && (
                   <>
                     {!isTemplate && (
                       <SummarySection
@@ -1092,6 +1129,9 @@ export const CreateQuote = ({
                   <StepFooter
                     step={step}
                     onStepChange={changeStep}
+                    editorIssues={editorIssues}
+                    template={isTemplate}
+                    onSelectIssue={goToSection}
                     onSave={() => void save()}
                     saveDisabled={!canSave}
                     saveLabel={saveLabel}
@@ -1103,7 +1143,8 @@ export const CreateQuote = ({
             {sidePreview && (
               <aside
                 aria-label="Live preview"
-                className="mt-dot-grid sticky top-12 hidden h-[calc(100dvh-3rem)] w-1/2 shrink-0 flex-col overflow-y-auto border-l border-border px-10 py-12 lg:flex"
+                // Half the window, held under the top bar; the sheet scales to fit it.
+                className="mt-dot-grid sticky top-12 hidden h-[calc(100dvh-3rem)] w-1/2 shrink-0 flex-col overflow-y-auto border-l border-border px-8 py-8 lg:flex"
               >
                 <QuoteEditorRail
                   buildPreview={buildPreview}
@@ -1140,26 +1181,40 @@ const EditorShell = ({ children }: { children: ReactNode }) => (
 
 const EDITOR_SHELL_ID = 'quote-editor'
 
-/** Under a step: back to the one before, on to the next; the last step saves the quote. */
+/**
+ * Under a step, held to the bottom of the window: back to the one before, what this step still
+ * needs (each taking you to its field), and on to the next; the last step saves the quote.
+ */
 const StepFooter = ({
   step,
   onStepChange,
   onSave,
   saveDisabled,
   saveLabel,
+  editorIssues,
+  template,
+  onSelectIssue,
 }: {
   step: QuoteStep
   onStepChange: (step: QuoteStep) => void
   onSave: () => void
   saveDisabled: boolean
   saveLabel: string
+  editorIssues: SectionIssue[]
+  template: boolean
+  onSelectIssue: (section: QuoteSectionId) => void
 }) => {
   const index = QUOTE_STEPS.findIndex(s => s.id === step)
   const previous = QUOTE_STEPS[index - 1]
   const next = QUOTE_STEPS[index + 1]
+  const stepIssues = useEditorIssues(editorIssues, template).filter(
+    issue => stepOfSection(issue.section) === step
+  )
+  const first = stepIssues[0]
 
   return (
-    <div className="flex items-center justify-between gap-3 border-t border-border pt-6">
+    // Over the last section's bottom rule (-mt-px), so the two lines read as one.
+    <div className="sticky bottom-0 z-[5] -mx-6 -mt-px flex items-center gap-3 border-t border-border bg-background px-6 py-3 @3xl:-mx-10 @3xl:px-10">
       {previous ? (
         <Button type="button" variant="secondary" onClick={() => onStepChange(previous.id)}>
           Back
@@ -1167,12 +1222,29 @@ const StepFooter = ({
       ) : (
         <span />
       )}
+      <div className="flex min-w-0 flex-1 justify-center">
+        {first && (
+          <button
+            type="button"
+            onClick={() => onSelectIssue(first.section)}
+            className="flex min-w-0 items-center gap-1.5 text-[13px] text-foreground/80 hover:text-foreground"
+          >
+            <CircleAlert className="size-3.5 shrink-0 text-warning" aria-hidden />
+            <span className="truncate">{first.message}</span>
+            {stepIssues.length > 1 && (
+              <span className="shrink-0 text-muted-foreground">
+                · {stepIssues.length - 1} more in this step
+              </span>
+            )}
+          </button>
+        )}
+      </div>
       {next ? (
-        <Button type="button" onClick={() => onStepChange(next.id)}>
+        <Button type="button" variant="primary" onClick={() => onStepChange(next.id)}>
           Next
         </Button>
       ) : (
-        <Button type="button" onClick={onSave} disabled={saveDisabled}>
+        <Button type="button" variant="primary" onClick={onSave} disabled={saveDisabled}>
           {saveLabel}
         </Button>
       )}

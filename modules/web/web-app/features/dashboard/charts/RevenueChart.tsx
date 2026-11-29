@@ -13,6 +13,7 @@ import { ArrowDownIcon, ArrowUpIcon } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 
 import { ChartEmptyState } from '@/components/charts/ChartEmptyState'
+import { chartTheme } from '@/components/charts/chartTheme'
 import { MrrCrosshair } from '@/features/dashboard/charts/MrrCrosshair'
 import { ChartType } from '@/features/dashboard/charts/types'
 import { ActiveSerieLayer } from '@/features/dashboard/charts/utils'
@@ -175,7 +176,6 @@ export const RevenueChart = ({
         </div>
       </div>
       <div className="h-[220px] relative" ref={containerRef}>
-        <div className="h-0 w-0">{!isEmpty && <div className="chart-dotted-bg" />}</div>
         <MrrCrosshair
           serie={serie}
           interval="All"
@@ -208,15 +208,7 @@ export const RevenueChart = ({
         ) : (
           <ResponsiveLine<LineSeries>
             {...commonChartProps}
-            theme={{
-              axis: {
-                ticks: {
-                  text: {
-                    fill: 'hsl(var(--muted-foreground))',
-                  },
-                },
-              },
-            }}
+            theme={chartTheme}
             areaOpacity={0.15}
             enableArea={true}
             defs={[
@@ -243,9 +235,9 @@ export const RevenueChart = ({
             yScale={{ type: 'linear', min: min, max: max }}
             axisBottom={{
               tickSize: 0,
-              tickPadding: 10,
+              tickPadding: 8,
               tickRotation: 0,
-              format: '%b %d, %Y',
+              format: '%b %-d, %Y',
               tickValues: [
                 data[0]?.data[0]?.x ? new Date(data[0].data[0].x) : null,
                 data[0]?.data[data[0]?.data.length - 1]?.x

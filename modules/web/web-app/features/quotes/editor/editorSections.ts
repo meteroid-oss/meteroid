@@ -3,11 +3,15 @@ import { PAYMENT_SWITCH_LABELS } from '@/features/quotes/editor/quoteLabels'
 
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
 
-/** The editor's steps: what the quote is, what goes with it, and who signs it. */
+/**
+ * The editor's three steps: what the quote sells and at what price, the terms it is sold on and
+ * the document the customer reads, then the review and who signs it. The form keeps every field
+ * across the steps; any step can be opened at any time.
+ */
 export const QUOTE_STEPS = [
-  { id: 1, label: 'Quote details' },
-  { id: 2, label: 'Document & payment' },
-  { id: 3, label: 'Review & send' },
+  { id: 1, label: 'Details' },
+  { id: 2, label: 'Terms' },
+  { id: 3, label: 'Review' },
 ] as const
 
 export type QuoteStep = (typeof QUOTE_STEPS)[number]['id']
@@ -15,9 +19,9 @@ export type QuoteStep = (typeof QUOTE_STEPS)[number]['id']
 export const QUOTE_SECTIONS = [
   { id: 'quote-details', label: 'Quote details', step: 1 },
   { id: 'quote-lines', label: 'Line items', step: 1 },
-  { id: 'quote-terms', label: 'Subscription terms', step: 1 },
-  { id: 'quote-document', label: 'Document', step: 2 },
+  { id: 'quote-terms', label: 'Subscription terms', step: 2 },
   { id: 'quote-payment', label: 'Payment & invoicing', step: 2 },
+  { id: 'quote-document', label: 'Document', step: 2 },
   { id: 'quote-internal', label: 'Internal', step: 2 },
   { id: 'quote-summary', label: 'Summary', step: 3 },
   { id: 'quote-signers', label: 'Who signs', step: 3 },
@@ -51,9 +55,9 @@ export const DEAL_FIELDS: (keyof QuoteFormValues)[] = [
 export const TEMPLATE_SECTIONS: QuoteSectionLink[] = [
   { id: 'quote-details', label: 'Plan', step: 1 },
   { id: 'quote-lines', label: 'Line items', step: 1 },
-  { id: 'quote-terms', label: 'Subscription terms', step: 1 },
-  { id: 'quote-document', label: 'Document', step: 2 },
+  { id: 'quote-terms', label: 'Subscription terms', step: 2 },
   { id: 'quote-payment', label: 'Payment & invoicing', step: 2 },
+  { id: 'quote-document', label: 'Document', step: 2 },
   { id: 'quote-signers', label: 'Signing', step: 3 },
 ]
 

@@ -1,10 +1,11 @@
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@md/ui'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, cn } from '@md/ui'
 import Decimal from 'decimal.js'
 import { ChevronDown } from 'lucide-react'
 import { useId, useState } from 'react'
 
 import { formatPerUnit, formatRawQuantity, unitPlural } from '@/features/billing/metrics/units'
 import { formatWalletAmount } from '@/features/credit/format'
+import { containedTable } from '@/features/customers/cards/ContainedTableSection'
 import { UsageBarChart } from '@/features/subscriptions/UsageBarChart'
 import { creditUnitNames } from '@/features/subscriptions/subscriptionPrice'
 import { usageBreakdownRows } from '@/features/subscriptions/usageBreakdownRows'
@@ -14,6 +15,14 @@ import type { MetricUnit } from '@/features/billing/metrics/units'
 import type { LineBreakdownItem } from '@/features/invoices/invoiceSummary'
 import type { CreditUnitNames } from '@/features/subscriptions/subscriptionPrice'
 import type { LineItem, SubLineItem } from '@/rpc/api/invoices/v1/models_pb'
+
+// A breakdown inside an invoice line: the page's contained table in small, framed and tinted as
+// the others, with 12px text and 12px insets as it sits inside the invoice's box.
+const nestedTable = cn(
+  'overflow-hidden rounded-md border border-border bg-card',
+  containedTable,
+  '[&_th]:!h-8 [&_th]:!px-3 [&_th]:text-xs [&_th]:font-medium [&_th]:text-foreground/60 [&_td]:!px-3 [&_td]:!py-2 [&_td]:text-xs'
+)
 
 // More rows than this collapse behind a toggle so the invoice stays scannable.
 export const INLINE_USAGE_ROWS = 6
@@ -95,28 +104,30 @@ const BreakdownTable = ({
         </button>
       )}
       {expanded && (
-        <Table id={rowsId}>
-          <TableHeader className="border-t-0 bg-transparent">
-            <TableRow className="hover:bg-transparent">
-              <TableHead className="h-8 pl-0">By {breakdown.key}</TableHead>
-              <TableHead className="h-8 text-right">{quantityHeader}</TableHead>
-              <TableHead className="h-8 pr-0 text-right">{amountHeader}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {breakdown.items.map((item, index) => (
-              <TableRow key={index} className="hover:bg-transparent">
-                <TableCell
-                  className={`max-w-0 truncate py-1.5 pl-0 ${item.noValue ? 'text-muted-foreground' : 'text-foreground'}`}
-                >
-                  {item.label}
-                </TableCell>
-                <TableCell className={`py-1.5 ${num}`}>{quantity(item.quantity)}</TableCell>
-                <TableCell className={`py-1.5 ${num} pr-0`}>{amount(item.amount)}</TableCell>
+        <div className={nestedTable}>
+          <Table id={rowsId}>
+            <TableHeader className="border-t-0 bg-transparent">
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="h-8 pl-0">By {breakdown.key}</TableHead>
+                <TableHead className="h-8 text-right">{quantityHeader}</TableHead>
+                <TableHead className="h-8 pr-0 text-right">{amountHeader}</TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHeader>
+            <TableBody>
+              {breakdown.items.map((item, index) => (
+                <TableRow key={index} className="hover:bg-transparent">
+                  <TableCell
+                    className={`max-w-0 truncate py-1.5 pl-0 ${item.noValue ? 'text-muted-foreground' : 'text-foreground'}`}
+                  >
+                    {item.label}
+                  </TableCell>
+                  <TableCell className={`py-1.5 ${num}`}>{quantity(item.quantity)}</TableCell>
+                  <TableCell className={`py-1.5 ${num} pr-0`}>{amount(item.amount)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
       )}
     </>
   )
@@ -195,32 +206,38 @@ export const UsageLineTable = ({
         </button>
       )}
       {expanded && (
-        <Table id={rowsId}>
-          <TableHeader className="border-t-0 bg-transparent">
-            <TableRow className="hover:bg-transparent">
-              <TableHead className="h-8 pl-0">{header}</TableHead>
-              <TableHead className="h-8 text-right">
-                {unit ? capitalize(unitPlural(unit)) : 'Quantity'}
-              </TableHead>
-              <TableHead className="h-8 text-right">
-                {credit ? `Credits ${per}` : `Price ${per}`}
-              </TableHead>
-              <TableHead className="h-8 pr-0 text-right">{credit ? 'Credits' : 'Amount'}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map(row => (
-              <TableRow key={row.key} className="hover:bg-transparent">
-                <TableCell className="py-1.5 pl-0 text-foreground">{row.name}</TableCell>
-                <TableCell className={`py-1.5 ${num}`}>
-                  {formatQuantity(row.quantity, unit)}
-                </TableCell>
-                <TableCell className={`py-1.5 ${num} text-muted-foreground`}>{row.price}</TableCell>
-                <TableCell className={`py-1.5 ${num} pr-0`}>{amount(row.total)}</TableCell>
+        <div className={nestedTable}>
+          <Table id={rowsId}>
+            <TableHeader className="border-t-0 bg-transparent">
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="h-8 pl-0">{header}</TableHead>
+                <TableHead className="h-8 text-right">
+                  {unit ? capitalize(unitPlural(unit)) : 'Quantity'}
+                </TableHead>
+                <TableHead className="h-8 text-right">
+                  {credit ? `Credits ${per}` : `Price ${per}`}
+                </TableHead>
+                <TableHead className="h-8 pr-0 text-right">
+                  {credit ? 'Credits' : 'Amount'}
+                </TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHeader>
+            <TableBody>
+              {rows.map(row => (
+                <TableRow key={row.key} className="hover:bg-transparent">
+                  <TableCell className="py-1.5 pl-0 text-foreground">{row.name}</TableCell>
+                  <TableCell className={`py-1.5 ${num}`}>
+                    {formatQuantity(row.quantity, unit)}
+                  </TableCell>
+                  <TableCell className={`py-1.5 ${num} text-muted-foreground`}>
+                    {row.price}
+                  </TableCell>
+                  <TableCell className={`py-1.5 ${num} pr-0`}>{amount(row.total)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
       )}
       {breakdown && (
         <BreakdownTable

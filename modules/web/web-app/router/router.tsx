@@ -5,6 +5,7 @@ import { editionOrgRoutes, editionProtectedRoutes, editionRootRoutes } from '@/e
 import { ProtectedRoutes } from '@/features/auth/sessionRoutes'
 import { Logout } from '@/pages/auth'
 import { AcceptInvite, InviteAuthenticated } from '@/pages/invite'
+import { NewOrganization } from '@/pages/newOrganization'
 import {
   DemoDataOnboarding,
   InviteOnboarding,
@@ -51,6 +52,12 @@ const router = createBrowserRouter(
               handle: { title: 'Accept invite' },
             },
             ...editionProtectedRoutes(),
+            {
+              // "New organization" from the app, apart from the first-run onboarding.
+              path: '/organizations/new',
+              element: <NewOrganization />,
+              handle: { title: 'New organization' },
+            },
             {
               path: '/onboarding',
               element: <OnboardingLayout />,

@@ -1,11 +1,14 @@
 import { cn } from '@ui/lib'
 import { forwardRef } from 'react'
 
+import { chartTooltipClass } from '@/components/charts/chartTheme'
+
 const CrosshairLine = forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
   ({ className, ...props }, ref) => (
     <div
       ref={ref}
-      className={cn('z-10 absolute h-full w-px bg-muted-foreground pointer-events-none', className)}
+      className={cn(// A quiet guide: the line under the cursor, not a mark.
+        'pointer-events-none absolute z-10 h-full w-px bg-foreground/20', className)}
       {...props}
     />
   )
@@ -17,7 +20,8 @@ const CrosshairTooltip = forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDiv
     <div
       ref={ref}
       className={cn(
-        'z-10 absolute top-0 left-0 text-sm bg-popover/90 text-popover-foreground shadow-lg rounded-md py-2 px-4 pointer-events-none',
+        'absolute left-0 top-0 z-10',
+        chartTooltipClass,
         className
       )}
       {...props}
@@ -31,7 +35,8 @@ const CrosshairPoint = forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivEl
     <div
       ref={ref}
       className={cn(
-        'z-10 absolute h-3 w-3 bg-primary rounded-full transform -translate-x-1/2 -translate-y-1/2 pointer-events-none',
+        // The hovered point: 8px, ringed in the surface so it reads over the line.
+        'pointer-events-none absolute z-10 h-2 w-2 -translate-x-1/2 -translate-y-1/2 transform rounded-full bg-primary ring-2 ring-card',
         className
       )}
       {...props}

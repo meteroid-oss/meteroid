@@ -136,7 +136,7 @@ export const SubscriptionCreditSummary = ({
             View credit →
           </Link>
           {single && canAddCredit && (
-            <Button size="sm" variant="outline" onClick={() => onAddCredit(wallets[0])}>
+            <Button size="sm" variant="secondary" hasIcon onClick={() => onAddCredit(wallets[0])}>
               <Plus size={14} /> Add credit
             </Button>
           )}
@@ -178,7 +178,7 @@ export const SubscriptionCreditSummary = ({
           return (
             <div
               key={row.key}
-              className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm"
+              className="flex flex-wrap items-center gap-x-4 gap-y-1 px-6 py-3 text-sm"
             >
               <span className="font-medium text-foreground">
                 {names ? names.pluralName : `Usage credit · ${subscription.currency}`}
@@ -270,7 +270,7 @@ const CreditRow = ({
     formatWalletAmount(minor, wallet)
   )
   const button = addCredit && (
-    <Button size="sm" variant="outline" onClick={addCredit}>
+    <Button size="sm" variant="secondary" hasIcon onClick={addCredit}>
       <Plus size={14} /> Add credit
     </Button>
   )
@@ -278,7 +278,7 @@ const CreditRow = ({
   if (own && pending.length === 0 && isIdleWallet(wallet, periodUsage, note)) {
     const detail = idleWalletDetail(wallet)
     return (
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-6 py-3 text-sm">
         <span className="font-medium text-foreground md:w-44 md:shrink-0">{title}</span>
         <span className="flex-1 tabular-nums">
           <BalanceDetails details={[split]}>
@@ -297,12 +297,10 @@ const CreditRow = ({
     pending.length > 0 && status === WalletStatus.DEPLETED ? WalletStatus.HEALTHY : status
 
   return (
-    <div className="flex flex-col gap-1 px-4 py-3 text-sm md:grid md:grid-cols-[11rem_minmax(0,1fr)_auto] md:items-center md:gap-x-4">
+    <div className="flex flex-col gap-1 px-6 py-3 text-sm md:grid md:grid-cols-[11rem_minmax(0,1fr)_auto] md:items-center md:gap-x-4">
       <span className="font-medium text-foreground">{title}</span>
       <div className="flex flex-wrap items-center gap-2">
-        <BalanceDetails
-          details={[balance <= 0n ? 'No credit on account' : undefined, split, note]}
-        >
+        <BalanceDetails details={[balance <= 0n ? 'No credit on account' : undefined, split, note]}>
           <span className="font-semibold text-foreground tabular-nums">
             {formatBalance(balance, wallet)}
           </span>

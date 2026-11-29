@@ -145,7 +145,17 @@ export const Plans: FunctionComponent = () => {
         }
       />
 
-      {!noPlan && view === 'table' ? (
+      {noPlan ? (
+        // On the list's card surface, as every other list's empty state.
+        <TableCard>
+          <EmptyState
+            title="No plans yet"
+            description="A plan is what customers subscribe to: its products, prices and features."
+            scene="plans"
+            actions={newPlanButton('Create a plan')}
+          />
+        </TableCard>
+      ) : view === 'table' ? (
         <PlansTableView
           line={line}
           setLine={setLine}
@@ -166,15 +176,8 @@ export const Plans: FunctionComponent = () => {
         />
       ) : (
         <div className="flex flex-1 flex-col gap-5 px-3 pb-4">
-          {subtitle && !noPlan && <p className="text-sm text-muted-foreground">{subtitle}</p>}
-          {noPlan ? (
-            <EmptyState
-              title="No plans yet"
-              description="A plan is what customers subscribe to: its products, prices and features."
-              scene="plans"
-              actions={newPlanButton('Create a plan')}
-            />
-          ) : !familyId ? (
+          {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
+          {!familyId ? (
             <div className="rounded-lg border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
               {familiesQuery.isLoading ? 'Loading…' : 'No product line yet.'}
             </div>

@@ -18,7 +18,7 @@ export const SubscriptionMinimumProgress = ({ subscriptionId }: { subscriptionId
   )
   if (query.isLoading) {
     return (
-      <div className="rounded-lg border border-border bg-card p-4">
+      <div className="rounded-lg border border-border bg-card px-6 py-4">
         <Skeleton height={16} width={200} className="mb-3" />
         <Skeleton height={12} />
       </div>
@@ -59,7 +59,7 @@ export const SubscriptionMinimumProgress = ({ subscriptionId }: { subscriptionId
         </span>
       }
     >
-      <div className="flex flex-col gap-3 p-4">
+      <div className="flex flex-col gap-3 px-6 py-4">
         <div className="flex flex-wrap items-baseline gap-x-2">
           <span className="text-xl font-semibold tabular-nums text-foreground">
             {money(progress.countedToDate)}

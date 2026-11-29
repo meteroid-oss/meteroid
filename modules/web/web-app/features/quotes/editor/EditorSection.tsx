@@ -4,7 +4,8 @@ import type { QuoteSectionId } from '@/features/quotes/editor/editorSections'
 import type { ReactNode } from 'react'
 
 interface EditorSectionProps {
-  id: QuoteSectionId
+  /** The anchor: a section of the editor's navigation, or a block shown only with some plans. */
+  id: QuoteSectionId | 'quote-subscribed-for' | 'quote-entitlements'
   title: ReactNode
   /** Right of the title: a switch or a select bound to the section. */
   aside?: ReactNode

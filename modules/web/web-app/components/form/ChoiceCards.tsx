@@ -1,15 +1,4 @@
-import {
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-  Label,
-  RadioGroup,
-  RadioGroupItem,
-  cn,
-} from '@md/ui'
-import { useId } from 'react'
+import { GenericFormField, RadioGroup, RadioGroupCard, cn } from '@md/ui'
 
 import type { ReactNode } from 'react'
 import type { Control, FieldPath, FieldValues } from 'react-hook-form'
@@ -38,6 +27,7 @@ const COLUMNS = {
   4: 'sm:grid-cols-2 lg:grid-cols-4',
 } as const
 
+/** One choice among a few, each a card with a line on what it means (see `RadioGroupCard`). */
 export const ChoiceCards = <T extends string>({
   value,
   onChange,
@@ -45,44 +35,34 @@ export const ChoiceCards = <T extends string>({
   columns = 2,
   disabled,
   className,
-}: ChoiceCardsProps<T>) => {
-  const id = useId()
-  return (
-    <RadioGroup
-      value={value}
-      onValueChange={v => onChange(v as T)}
-      disabled={disabled}
-      className={cn('grid gap-2', COLUMNS[columns], className)}
-    >
-      {options.map(option => {
-        const itemId = `${id}-${option.value}`
-        return (
-          <Label
-            key={option.value}
-            htmlFor={itemId}
-            className="flex cursor-pointer items-start gap-2 rounded-md border border-border p-3 font-normal has-[[data-state=checked]]:border-primary has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60"
-          >
-            <RadioGroupItem
-              value={option.value}
-              id={itemId}
-              className="mt-0.5"
-              disabled={disabled || option.disabled}
-            />
-            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="flex items-center gap-1.5 text-sm font-medium">
-                {option.icon}
-                {option.label}
-              </span>
-              {option.hint && (
-                <span className="text-xs text-muted-foreground">{option.hint}</span>
-              )}
-            </span>
-          </Label>
-        )
-      })}
-    </RadioGroup>
-  )
-}
+}: ChoiceCardsProps<T>) => (
+  <RadioGroup
+    value={value}
+    onValueChange={v => onChange(v as T)}
+    disabled={disabled}
+    className={cn('grid gap-2', COLUMNS[columns], className)}
+  >
+    {options.map(option => (
+      <RadioGroupCard
+        key={option.value}
+        value={option.value}
+        disabled={disabled || option.disabled}
+        // Beside an icon tile the radio takes the top right; otherwise it leads the text.
+        indicator={option.icon ? 'corner' : 'leading'}
+      >
+        {option.icon && <span className="mt-choice-icon [&_svg]:size-3.5">{option.icon}</span>}
+        <span className={cn('flex min-w-0 flex-col gap-0.5', option.icon && 'pr-6')}>
+          <span className="text-[13px] font-medium leading-[18px] text-foreground">
+            {option.label}
+          </span>
+          {option.hint && (
+            <span className="text-xs leading-[16px] text-muted-foreground">{option.hint}</span>
+          )}
+        </span>
+      </RadioGroupCard>
+    ))}
+  </RadioGroup>
+)
 
 type ChoiceCardsFormFieldProps<TFieldValues extends FieldValues, T extends string> = Omit<
   ChoiceCardsProps<T>,
@@ -94,6 +74,10 @@ type ChoiceCardsFormFieldProps<TFieldValues extends FieldValues, T extends strin
   onValueChange?: (value: T) => void
 }
 
+/**
+ * The cards as a form field, framed like every other field (GenericFormField): the inputs' label
+ * style, 8px from the label to the cards, and the error under them.
+ */
 export const ChoiceCardsFormField = <TFieldValues extends FieldValues, T extends string>({
   control,
   name,
@@ -101,24 +85,19 @@ export const ChoiceCardsFormField = <TFieldValues extends FieldValues, T extends
   onValueChange,
   ...props
 }: ChoiceCardsFormFieldProps<TFieldValues, T>) => (
-  <FormField
+  <GenericFormField
     control={control}
     name={name}
+    label={label}
     render={({ field }) => (
-      <FormItem className="space-y-2">
-        {label && <FormLabel>{label}</FormLabel>}
-        <FormControl>
-          <ChoiceCards
-            {...props}
-            value={field.value}
-            onChange={v => {
-              field.onChange(v)
-              onValueChange?.(v)
-            }}
-          />
-        </FormControl>
-        <FormMessage />
-      </FormItem>
+      <ChoiceCards
+        {...props}
+        value={field.value}
+        onChange={v => {
+          field.onChange(v)
+          onValueChange?.(v)
+        }}
+      />
     )}
   />
 )

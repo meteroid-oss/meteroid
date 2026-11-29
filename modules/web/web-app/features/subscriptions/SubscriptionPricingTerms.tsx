@@ -396,13 +396,13 @@ export const SubscriptionPricingTerms = ({
       title="Pricing & terms"
       aside={
         onAmend && (
-          <Button size="sm" variant="outline" onClick={onAmend}>
+          <Button size="sm" variant="secondary" onClick={onAmend}>
             Amend
           </Button>
         )
       }
     >
-      <div className="divide-y divide-border px-4 py-1.5">
+      <div className="divide-y divide-border px-6 py-1.5">
         {empty && (
           <p className="py-2.5 text-sm text-muted-foreground">
             {isFreePlan ? 'Free plan · no charges' : 'No charges'}
@@ -441,7 +441,7 @@ export const SubscriptionPricingTerms = ({
         ))}
       </div>
       {details.minimumCommitment && (
-        <div className="border-t border-border px-4 pb-1.5 pt-3">
+        <div className="border-t border-border px-6 pb-1.5 pt-3">
           <div className="text-xs font-medium text-muted-foreground">Contract terms</div>
           <div className="divide-y divide-border">
             <div className="py-2.5">

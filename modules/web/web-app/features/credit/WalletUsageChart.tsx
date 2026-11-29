@@ -1,7 +1,17 @@
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Skeleton } from '@md/ui'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Skeleton, cn } from '@md/ui'
 import { ResponsiveBar, type BarTooltipProps } from '@nivo/bar'
 import { useState } from 'react'
 
+import {
+  Y_TICKS,
+  axisBottom,
+  axisLeft,
+  cappedBar,
+  chartMargin,
+  chartTheme,
+  chartTooltipClass,
+  chartTooltipTitleClass,
+} from '@/components/charts/chartTheme'
 import { formatWalletAmount } from '@/features/credit/format'
 import {
   OTHER_SERIES,
@@ -27,12 +37,6 @@ const LIGHT_SERIES = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4']
 const DARK_SERIES = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181']
 const OTHER_COLOR = { light: '#9a9993', dark: '#6f6e69' }
 
-const chartTheme = {
-  text: { fill: 'hsl(var(--muted-foreground))', fontSize: 10 },
-  axis: { ticks: { text: { fill: 'hsl(var(--muted-foreground))', fontSize: 10 } } },
-  grid: { line: { stroke: 'hsl(var(--border))', strokeWidth: 1 } },
-  tooltip: { container: { background: 'transparent', boxShadow: 'none', padding: 0 } },
-}
 
 /**
  * The wallet's usage per day over a billing period, stacked by the metric that consumed it, and its
@@ -87,8 +91,8 @@ export const WalletUsageChart = ({
       .reverse()
     const total = entries.reduce((sum, entry) => sum + entry.value, 0n)
     return (
-      <div className="min-w-[160px] rounded border border-border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-sm">
-        <div className="mb-1 font-medium">{formatShortDay(date)}</div>
+      <div className={cn(chartTooltipClass, 'min-w-[160px]')}>
+        <div className={chartTooltipTitleClass}>{formatShortDay(date)}</div>
         {entries.map(entry => (
           <div key={entry.key} className="flex items-center justify-between gap-3 py-px">
             <span className="flex items-center gap-1.5">
@@ -173,23 +177,16 @@ export const WalletUsageChart = ({
               data={rows}
               keys={stackKeys}
               indexBy="date"
-              margin={{ top: 8, right: 8, bottom: 24, left: 52 }}
-              padding={0.3}
-              innerPadding={1}
-              borderRadius={2}
+              margin={chartMargin({ right: 8, left: 52 })}
+              padding={0.25}
+              barComponent={cappedBar(true)}
               colors={bar => colorOf(String(bar.id))}
               axisBottom={{
-                tickSize: 0,
-                tickPadding: 8,
+                ...axisBottom,
                 format: v => (visibleTicks.has(String(v)) ? formatShortDay(String(v)) : ''),
               }}
-              axisLeft={{
-                tickSize: 0,
-                tickPadding: 8,
-                tickValues: 4,
-                format: v => compact.format(Number(v)),
-              }}
-              gridYValues={4}
+              axisLeft={{ ...axisLeft, format: v => compact.format(Number(v)) }}
+              gridYValues={Y_TICKS}
               enableLabel={false}
               tooltip={tooltip}
               theme={chartTheme}

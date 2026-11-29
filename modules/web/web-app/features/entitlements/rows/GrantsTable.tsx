@@ -13,7 +13,7 @@ import {
   TableRow,
   cn,
 } from '@md/ui'
-import { MoreVerticalIcon } from 'lucide-react'
+import { Pencil } from 'lucide-react'
 import { Fragment, type ReactNode } from 'react'
 
 import { GroupHeaderRow } from '@/components/table/GroupHeaderRow'
@@ -78,11 +78,13 @@ export const GrantsTable = ({
                 {header && <GroupHeaderRow colSpan={4}>{header}</GroupHeaderRow>}
                 <TableRow className={cn(continues && 'border-b-0')}>
                   <TableCell className="py-2.5 pl-3 align-top">
-                    {first && <FeatureCell feature={row.feature} name={row.featureName ?? row.featureId} />}
+                    {first && (
+                      <FeatureCell feature={row.feature} name={row.featureName ?? row.featureId} />
+                    )}
                   </TableCell>
                   <TableCell className="py-2.5 align-top">{row.value}</TableCell>
                   <TableCell className="py-2.5 align-top">{row.when}</TableCell>
-                  <TableCell className="w-px py-1.5 align-top">
+                  <TableCell className="w-px py-1.5 text-right align-top">
                     {row.actions.length > 0 && <RowActions actions={row.actions} />}
                   </TableCell>
                 </TableRow>
@@ -101,7 +103,9 @@ const FeatureCell = ({ feature, name }: { feature?: Feature; name: string }) => 
       <span className="text-sm font-medium">{feature?.name || name}</span>
       {feature?.status === FeatureStatus.DISABLED && <FeatureStatusBadge status={feature.status} />}
     </div>
-    {feature?.code && <span className="font-mono text-xs text-muted-foreground">{feature.code}</span>}
+    {feature?.code && (
+      <span className="font-mono text-xs text-muted-foreground">{feature.code}</span>
+    )}
   </div>
 )
 
@@ -121,8 +125,14 @@ const RowActions = ({ actions }: { actions: GrantAction[] }) => {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Actions">
-          <MoreVerticalIcon size={16} />
+        {/* A quiet pen (edit, history, remove…), its glyph flush with the column's right edge. */}
+        <Button
+          variant="ghost"
+          size="icon"
+          className="-mr-1.5 size-7 text-muted-foreground hover:text-foreground"
+          aria-label="Actions"
+        >
+          <Pencil size={14} />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">

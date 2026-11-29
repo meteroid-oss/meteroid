@@ -1,9 +1,11 @@
-import { Skeleton, cn } from '@md/ui'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger, Skeleton, cn } from '@md/ui'
 import Decimal from 'decimal.js'
+import { ChevronDown, ReceiptText } from 'lucide-react'
 
 import { Slot } from '@/edition'
 import { formatMetricQuantity, rawQuantity } from '@/features/billing/metrics/units'
 import { formatWalletAmount, walletTitle } from '@/features/credit/format'
+import { IconTile } from '@/features/subscriptions/IconTile'
 import { formatApprox } from '@/features/subscriptions/PeriodUsageBar'
 import { SubscriptionSectionCard } from '@/features/subscriptions/SubscriptionSectionCard'
 import { UsageLineTable } from '@/features/subscriptions/UsageLineTable'
@@ -127,18 +129,23 @@ export const SubscriptionNextInvoice = ({
 
   if (invoiceQuery.isLoading) {
     return (
-      <SubscriptionSectionCard title={loadingTitle} collapsible defaultOpen={false}>
-        <div className="flex flex-col gap-3 p-4">
-          <Skeleton height={14} width={240} />
-          <Skeleton height={120} />
+      <SubscriptionSectionCard id="next-invoice" title={loadingTitle}>
+        <div className="flex items-center justify-between gap-4 px-6 py-3.5">
+          <div className="flex flex-col gap-2">
+            <Skeleton height={14} width={140} />
+            <Skeleton height={12} width={240} />
+          </div>
+          <Skeleton height={22} width={100} />
         </div>
       </SubscriptionSectionCard>
     )
   }
   if (invoiceQuery.isError) {
     return (
-      <SubscriptionSectionCard title={loadingTitle}>
-        <p className="p-4 text-sm text-muted-foreground">The next invoice could not be loaded.</p>
+      <SubscriptionSectionCard id="next-invoice" title={loadingTitle}>
+        <p className="px-6 py-4 text-sm text-muted-foreground">
+          The next invoice could not be loaded.
+        </p>
       </SubscriptionSectionCard>
     )
   }
@@ -350,94 +357,130 @@ export const SubscriptionNextInvoice = ({
         }`
       : 'Tax'
 
+  const lineCount = invoice.lineItems.length
+
   return (
-    <SubscriptionSectionCard
-      title={`${title} · ${formatDateOnly(issueDay(invoice))}${after ? ` · ${after}` : ''}`}
-      subtitle={
-        <>
-          {subtitle}
-          <Slot
-            name="subscriptionDetail.nextInvoiceNotice"
-            subscriptionId={subscription.id}
-            currency={currency}
-            issueDate={issueDay(invoice)}
-          />
-        </>
-      }
-      collapsible
-      defaultOpen={false}
-      aside={
-        <div className="text-right">
-          <div className="text-xl font-semibold tabular-nums text-foreground">
-            {approx}
-            {money(invoice.amountDue)}
-          </div>
-          <div className="text-xs text-muted-foreground">{charged ? 'to be charged' : 'due'}</div>
-        </div>
-      }
-    >
-      <div className="flex flex-col">
-        {groups.map(group => (
-          <div key={group.id} className="border-b border-border px-4 py-3">
-            {group.label && (
-              <div className="mb-2 text-xs font-medium text-muted-foreground">{group.label}</div>
-            )}
-            <div className="flex flex-col gap-2.5">
-              {group.lines.map(line => (
-                <div key={lineKeys.get(line)} className="flex flex-col gap-1.5">
-                  <InvoiceLine line={line} sub={subText(line)} amount={money(line.subtotal)} />
-                  {isUsageLine(line) && (
-                    <UsageLineTable
-                      line={line}
-                      currency={currency}
-                      subscriptionId={subscription.id}
-                      unit={line.metricId ? units[line.metricId] : undefined}
-                      creditUnits={creditUnits}
-                    />
-                  )}
-                </div>
-              ))}
+    <SubscriptionSectionCard id="next-invoice" title={after ? `${title} · ${after}` : title}>
+      {/* The invoice at a glance, always shown; its lines and totals open below it, in the same
+          box. */}
+      <Collapsible>
+        <div className="flex items-center justify-between gap-4 py-4 pl-4 pr-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <IconTile>
+              <ReceiptText />
+            </IconTile>
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <span className="text-[13px] font-medium text-foreground">
+                {charged ? 'Charged on' : 'Issued'} {formatDateOnly(issueDay(invoice))}
+              </span>
+              <span className="text-xs text-muted-foreground">{subtitle}</span>
+              <Slot
+                name="subscriptionDetail.nextInvoiceNotice"
+                subscriptionId={subscription.id}
+                currency={currency}
+                issueDate={issueDay(invoice)}
+              />
             </div>
           </div>
-        ))}
-        {noUsageYet && (
-          <div className="border-b border-border px-4 py-3 text-sm text-muted-foreground">
-            No usage yet this period
+          <div className="flex shrink-0 flex-col items-end gap-0.5">
+            <span className="font-display text-[21px] leading-none tabular-nums text-foreground">
+              {approx}
+              {money(invoice.amountDue)}
+            </span>
+            <span className="text-xs text-muted-foreground">
+              {charged ? 'to be charged' : 'due'}
+            </span>
           </div>
-        )}
-        <div className="flex flex-col gap-1.5 px-4 py-3 text-sm">
-          <TotalRow label="Subtotal" value={money(invoice.subtotal)} />
-          {invoice.couponLineItems.map((coupon, i) => (
-            <TotalRow
-              key={coupon.couponId || i}
-              label={`Coupon: ${coupon.name}`}
-              value={`−${money(coupon.total)}`}
-            />
-          ))}
-          {/* The discount totals the coupons: shown alone only when no coupon row itemizes it. */}
-          {invoice.discount > 0n && invoice.couponLineItems.length === 0 && (
-            <TotalRow label="Discount" value={`−${money(invoice.discount)}`} />
-          )}
-          {creditRows(true, invoice.promotionalCredits, 'Free credit').map(row => (
-            <TotalRow key={row.key} label={row.label} value={`${approx}−${money(row.amount)}`} />
-          ))}
-          {invoice.taxAmount > 0n && <TotalRow label={taxLabel} value={money(invoice.taxAmount)} />}
-          {showTotal && <TotalRow label="Total" value={money(invoice.total)} />}
-          {creditRows(false, invoice.appliedCredits, 'Paid with credit').map(row => (
-            <TotalRow key={row.key} label={row.label} value={`${approx}−${money(row.amount)}`} />
-          ))}
-          <TotalRow
-            strong
-            label={charged ? `Charged on ${formatShortDay(issueDay(invoice))}` : 'Amount due'}
-            value={`${approx}${money(invoice.amountDue)}`}
-          />
-          {billedFirst.length > 0 && (
-            <p className="text-xs text-muted-foreground">
-              Customer-wide credit · {billedFirst.join(' · ')}
-            </p>
-          )}
         </div>
-      </div>
+
+        <CollapsibleContent className="border-t border-border">
+          <div className="flex flex-col">
+            {groups.map(group => (
+              <div key={group.id} className="border-b border-border px-6 py-3">
+                {group.label && (
+                  <div className="mb-2 text-xs font-medium text-muted-foreground">
+                    {group.label}
+                  </div>
+                )}
+                <div className="flex flex-col gap-2.5">
+                  {group.lines.map(line => (
+                    <div key={lineKeys.get(line)} className="flex flex-col gap-1.5">
+                      <InvoiceLine line={line} sub={subText(line)} amount={money(line.subtotal)} />
+                      {isUsageLine(line) && (
+                        <UsageLineTable
+                          line={line}
+                          currency={currency}
+                          subscriptionId={subscription.id}
+                          unit={line.metricId ? units[line.metricId] : undefined}
+                          creditUnits={creditUnits}
+                        />
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+            {noUsageYet && (
+              <div className="border-b border-border px-6 py-3 text-sm text-muted-foreground">
+                No usage yet this period
+              </div>
+            )}
+            <div className="flex flex-col gap-1.5 px-6 py-3 text-sm">
+              <TotalRow label="Subtotal" value={money(invoice.subtotal)} />
+              {invoice.couponLineItems.map((coupon, i) => (
+                <TotalRow
+                  key={coupon.couponId || i}
+                  label={`Coupon: ${coupon.name}`}
+                  value={`−${money(coupon.total)}`}
+                />
+              ))}
+              {/* The discount totals the coupons: shown alone only when no coupon row itemizes it. */}
+              {invoice.discount > 0n && invoice.couponLineItems.length === 0 && (
+                <TotalRow label="Discount" value={`−${money(invoice.discount)}`} />
+              )}
+              {creditRows(true, invoice.promotionalCredits, 'Free credit').map(row => (
+                <TotalRow
+                  key={row.key}
+                  label={row.label}
+                  value={`${approx}−${money(row.amount)}`}
+                />
+              ))}
+              {invoice.taxAmount > 0n && (
+                <TotalRow label={taxLabel} value={money(invoice.taxAmount)} />
+              )}
+              {showTotal && <TotalRow label="Total" value={money(invoice.total)} />}
+              {creditRows(false, invoice.appliedCredits, 'Paid with credit').map(row => (
+                <TotalRow
+                  key={row.key}
+                  label={row.label}
+                  value={`${approx}−${money(row.amount)}`}
+                />
+              ))}
+              <TotalRow
+                strong
+                label={charged ? `Charged on ${formatShortDay(issueDay(invoice))}` : 'Amount due'}
+                value={`${approx}${money(invoice.amountDue)}`}
+              />
+              {billedFirst.length > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  Customer-wide credit · {billedFirst.join(' · ')}
+                </p>
+              )}
+            </div>
+          </div>
+        </CollapsibleContent>
+
+        <CollapsibleTrigger className="group flex w-full items-center gap-1.5 border-t border-border px-6 py-2.5 text-left text-xs text-muted-foreground transition-colors hover:bg-foreground/[0.03] hover:text-foreground">
+          <ChevronDown className="size-3.5 transition-transform duration-200 group-data-[state=open]:rotate-180" />
+          <span className="group-data-[state=open]:hidden">
+            Show{' '}
+            {lineCount > 0
+              ? `${lineCount} line ${lineCount === 1 ? 'item' : 'items'}`
+              : 'the details'}
+          </span>
+          <span className="hidden group-data-[state=open]:inline">Hide the details</span>
+        </CollapsibleTrigger>
+      </Collapsible>
     </SubscriptionSectionCard>
   )
 }

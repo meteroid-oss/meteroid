@@ -55,27 +55,42 @@ export const QuoteFullPreview = ({
   )
 }
 
-/** Scales the document to the pane's width, and keeps the pane as tall as the scaled document. */
-const useFitToWidth = () => {
-  const frame = useRef<HTMLDivElement>(null)
+/** Below this the text stops being legible: a longer document scrolls in the pane instead. */
+const MIN_FIT_SCALE = 0.32
+
+/**
+ * Scales the document to fit the pane: its width and its height both, keeping the sheet's
+ * proportions, never above its own size. The frame takes the scaled size, centred in the pane.
+ */
+const useFitToBox = () => {
+  const bounds = useRef<HTMLDivElement>(null)
   const paper = useRef<HTMLDivElement>(null)
-  const [fit, setFit] = useState({ scale: 0.6, height: 0 })
+  const [fit, setFit] = useState({ scale: 0.5, width: 0, height: 0 })
 
   useLayoutEffect(() => {
     const measure = () => {
-      if (!frame.current || !paper.current) return
-      const scale = Math.min(1, frame.current.clientWidth / PAPER_WIDTH)
-      const height = paper.current.offsetHeight * scale
-      setFit(prev => (prev.scale === scale && prev.height === height ? prev : { scale, height }))
+      if (!bounds.current || !paper.current) return
+      // offsetHeight is the sheet's own height: the transform doesn't change it.
+      const paperHeight = paper.current.offsetHeight
+      const byWidth = bounds.current.clientWidth / PAPER_WIDTH
+      const byHeight = paperHeight > 0 ? bounds.current.clientHeight / paperHeight : 1
+      const scale = Math.min(1, byWidth, Math.max(MIN_FIT_SCALE, byHeight))
+      const width = PAPER_WIDTH * scale
+      const height = paperHeight * scale
+      setFit(prev =>
+        prev.scale === scale && prev.width === width && prev.height === height
+          ? prev
+          : { scale, width, height }
+      )
     }
     const observer = new ResizeObserver(measure)
-    if (frame.current) observer.observe(frame.current)
+    if (bounds.current) observer.observe(bounds.current)
     if (paper.current) observer.observe(paper.current)
     measure()
     return () => observer.disconnect()
   }, [])
 
-  return { frame, paper, ...fit }
+  return { bounds, paper, ...fit }
 }
 
 interface QuoteEditorRailProps {
@@ -115,12 +130,16 @@ export const QuoteEditorRail = ({
   const request =
     !withTotals || totalsBlockedReason || totalsLoading ? undefined : buildTotalsRequest(values)
   const totals = useQuoteTotals(request, quoteId)
-  const { frame, paper, scale, height } = useFitToWidth()
+  const { bounds, paper, scale, width, height } = useFitToBox()
 
   return (
-    // my-auto: centred in the pane's height while it fits, scrolling from the top once it doesn't.
-    <div className="mx-auto my-auto flex w-full max-w-[680px] flex-col gap-4">
-      <div ref={frame} className="relative w-full" style={{ height: height || undefined }}>
+    // The pane's whole box: the sheet scales to fit it and sits centred in it (my-auto, not
+    // items-center: a sheet past the box's height then scrolls from its top, not cut off there).
+    <div ref={bounds} className="flex min-h-0 w-full flex-1 justify-center">
+      <div
+        className="relative my-auto shrink-0"
+        style={{ width: width || undefined, height: height || undefined }}
+      >
         <div
           ref={el => {
             paper.current = el

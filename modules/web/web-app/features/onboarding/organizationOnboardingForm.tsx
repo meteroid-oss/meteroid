@@ -1,5 +1,5 @@
 import { useMutation } from '@connectrpc/connect-query'
-import { Button, Flex, Form, InputFormField, Label, Spinner } from '@md/ui'
+import { Button, FieldLabel, Form, InputFormField, Spinner } from '@md/ui'
 import { ArrowLeft } from 'lucide-react'
 import { useWatch } from 'react-hook-form'
 import { useNavigate } from 'react-router'
@@ -13,6 +13,7 @@ import {
   invoiceLanguageDeservesExplicitChoice,
   invoiceLanguageForCreate,
 } from '@/components/InvoiceLanguageSelect'
+import { OnboardingStep } from '@/features/onboarding/OnboardingStep'
 import { AccountingCurrencySelect } from '@/features/onboarding/accountingCurrencySelect'
 import { useIsCloud } from '@/hooks/useIsCloud'
 import { buildSyncParam } from '@/hooks/useSyncQueries'
@@ -49,7 +50,18 @@ const getBrowserLanguageDefault = (): string | undefined => {
   )?.value
 }
 
-export const OrganizationOnboardingForm = () => {
+/**
+ * The organization's details and its creation. In the onboarding it is the workspace step; on its
+ * own (`standalone`, "New organization" from the app) it is a page of its own, with Cancel
+ * returning to where you were.
+ */
+export const OrganizationOnboardingForm = ({
+  standalone = false,
+  onCancel,
+}: {
+  standalone?: boolean
+  onCancel?: () => void
+} = {}) => {
   const navigate = useNavigate()
   const isCloud = useIsCloud()
 
@@ -95,36 +107,65 @@ export const OrganizationOnboardingForm = () => {
   }
 
   return (
-    <Flex
-      direction="column"
-      className="w-full h-full gap-2 p-6 sm:p-8 md:p-10 lg:p-[52px] overflow-y-auto"
-    >
-      <Button
-        variant="secondary"
-        onClick={() => navigate(-1)}
-        className="text-muted-foreground rounded-2xl w-12 h-[28px] mb-2"
-      >
-        <ArrowLeft size={15} />
-      </Button>
-      <div className="font-medium text-xl -mb-0.5">Create your workspace</div>
-      <div className="text-muted-foreground text-[13px] mb-5 leading-[18px]">
-        Tell us about your company. We’ll use this information to setup your billing journey!
-      </div>
-      <Form {...methods}>
-        <form onSubmit={methods.handleSubmit(onSubmit)} className="flex flex-col gap-2 min-h-0">
-          <Flex direction="column" className="gap-1.5">
+    <Form {...methods}>
+      <form onSubmit={methods.handleSubmit(onSubmit)} className="flex flex-1 flex-col">
+        <OnboardingStep
+          // In the onboarding, Back reopens the saved profile to change it (its page otherwise
+          // moves straight on); on its own, Cancel returns to where you were.
+          footer={
+            standalone ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={onCancel}
+                className="text-muted-foreground"
+              >
+                Cancel
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                hasIcon
+                onClick={() => navigate('/onboarding/user?edit=1')}
+                className="text-muted-foreground"
+              >
+                <ArrowLeft className="size-3.5" />
+                Back
+              </Button>
+            )
+          }
+          title={standalone ? 'New organization' : 'Create your workspace'}
+          description={
+            standalone
+              ? 'A separate company, with its own tenants, members and billing.'
+              : "Tell us about your company. We'll use it to set up your billing."
+          }
+          actions={
+            <Button
+              variant="primary"
+              type="submit"
+              hasIcon={createOrganizationMut.isPending}
+              disabled={!methods.formState.isValid || createOrganizationMut.isPending}
+            >
+              {createOrganizationMut.isPending && <Spinner />}
+              {standalone ? 'Create organization' : 'Create my organization'}
+            </Button>
+          }
+        >
+          <div>
             <InputFormField
               name="tradeName"
               label="Company trade name"
               control={methods.control}
-              placeholder="Acme inc"
+              placeholder="Acme Inc."
+              autoFocus
             />
-            {/*<div className="text-xs text-muted-foreground/50">*/}
-            {/*  app.meteroid.com/{convertEnterpriseName(tradeName)}*/}
-            {/*</div>*/}
-          </Flex>
+          </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-5 mb-5">
+          <div className="grid grid-cols-2 gap-3">
             <CountrySelect
               name="country"
               label="Incorporation country"
@@ -132,15 +173,15 @@ export const OrganizationOnboardingForm = () => {
               placeholder="Select"
             />
 
-            <div className="space-y-1">
-              <Label className="text-muted-foreground">Accounting currency</Label>
+            <div>
+              <FieldLabel>Accounting currency</FieldLabel>
               <AccountingCurrencySelect methods={methods} />
             </div>
 
             {/* Only where the country cannot settle it. Seeded from the browser locale,
                 which is usually right and always changeable. */}
             {askForLanguage && (
-              <div className="space-y-1.5 lg:col-span-2">
+              <div className="col-span-2">
                 <InvoiceLanguageSelect
                   name="invoicingLanguage"
                   label="Invoice language"
@@ -149,19 +190,8 @@ export const OrganizationOnboardingForm = () => {
               </div>
             )}
           </div>
-
-          <Button
-            variant="primary"
-            type="submit"
-            hasIcon={createOrganizationMut.isPending}
-            disabled={!methods.formState.isValid || createOrganizationMut.isPending}
-            className="mt-auto"
-          >
-            {createOrganizationMut.isPending && <Spinner />}
-            Create my organization
-          </Button>
-        </form>
-      </Form>
-    </Flex>
+        </OnboardingStep>
+      </form>
+    </Form>
   )
 }

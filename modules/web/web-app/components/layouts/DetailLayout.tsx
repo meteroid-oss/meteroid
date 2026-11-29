@@ -31,10 +31,18 @@ export const DetailPageFrame = ({
         actions={actions}
       />
     )}
-    {/* The surface lowers --border to stay visible on it (see `mt-detail-surface`). */}
-    <div className="mt-table-card mt-detail-surface mx-3 flex flex-1 flex-col overflow-clip rounded-t-md border-[0.5px] border-b-0 border-foreground/12 bg-card-table">
-      {children}
-    </div>
+    <DetailPageSurface>{children}</DetailPageSurface>
+  </div>
+)
+
+/**
+ * The list pages' card surface under a top bar, 12px from the sidebar, down to the window's
+ * bottom edge. DetailPageFrame puts its content on it; a page with a top bar of its own can too.
+ */
+export const DetailPageSurface = ({ children }: { children: ReactNode }) => (
+  // The surface lowers --border to stay visible on it (see `mt-detail-surface`).
+  <div className="mt-table-card mt-detail-surface mx-3 flex flex-1 flex-col overflow-clip rounded-t-md border-[0.5px] border-b-0 border-foreground/12 bg-card-table">
+    {children}
   </div>
 )
 

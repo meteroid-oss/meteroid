@@ -1,4 +1,4 @@
-import { Card, CardContent, CardHeader, CardTitle, Skeleton } from '@md/ui'
+import { Skeleton, cn } from '@md/ui'
 import { Loader2 } from 'lucide-react'
 
 import { firstInvoiceShown, visibleRecurring } from '@/features/quotes/QuoteViewTotals'
@@ -104,19 +104,21 @@ export const DealSummary = ({
   }
 
   return (
-    <Card className={className}>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0 p-4 pb-3">
-        <CardTitle className="text-sm">Deal summary</CardTitle>
+    // The app's section box (as the subscription page's): its title row over a rule, then the
+    // totals, both 24px in.
+    <div className={cn('overflow-hidden rounded-lg border border-border bg-card', className)}>
+      <div className="flex h-10 items-center justify-between border-b border-border px-6">
+        <span className="text-[13px] font-medium text-foreground">Deal summary</span>
         {isUpdating && totals && (
           <Loader2
             className="h-3.5 w-3.5 animate-spin text-muted-foreground"
             aria-label="Updating"
           />
         )}
-      </CardHeader>
-      <CardContent className="p-4 pt-0" aria-live="polite">
+      </div>
+      <div className="px-6 py-4" aria-live="polite">
         {body()}
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   )
 }

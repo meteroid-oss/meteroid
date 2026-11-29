@@ -1,12 +1,11 @@
-import { Card } from '@md/ui'
-
+import { EditorSection } from '@/features/quotes/editor/EditorSection'
 import { SubscribedFor } from '@/features/subscriptions/SubscribedFor'
 
 import type { ComponentProps } from 'react'
 
+/** Which of the customer's resources the subscription is for: a section of the form. */
 export const SubscribedForBlock = (props: ComponentProps<typeof SubscribedFor>) => (
-  <Card className="flex flex-col gap-4 p-5">
-    <h2 className="text-base font-semibold">Subscribed for</h2>
+  <EditorSection id="quote-subscribed-for" title="Subscribed for">
     <SubscribedFor {...props} />
-  </Card>
+  </EditorSection>
 )

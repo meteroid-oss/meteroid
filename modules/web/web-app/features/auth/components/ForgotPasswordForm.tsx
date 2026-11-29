@@ -48,7 +48,8 @@ export const ForgotPasswordForm = () => {
             variant="primary"
             type="submit"
             className="mt-3"
-            disabled={!methods.formState.isValid || registerMut.isPending}
+            // Never disabled for validity: Enter must submit, and submitting shows what's missing.
+            disabled={registerMut.isPending}
           >
             Reset password
           </Button>

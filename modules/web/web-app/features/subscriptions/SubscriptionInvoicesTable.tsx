@@ -13,7 +13,10 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 
 import { SectionEmptyState } from '@/components/empty-state/SectionEmptyState'
-import { ContainedTableSection } from '@/features/customers/cards/ContainedTableSection'
+import {
+  ContainedTableSection,
+  compactTable,
+} from '@/features/customers/cards/ContainedTableSection'
 import { InvoiceStateBadge } from '@/features/invoices/InvoiceStatusBadge'
 import { invoiceRowState } from '@/features/invoices/invoiceState'
 import { invoiceAfterCredit } from '@/features/subscriptions/subscriptionOverview'
@@ -70,32 +73,18 @@ export const SubscriptionInvoicesTable = ({
   const anyCredit = invoices.some(i => i.appliedCredits > 0n)
 
   // The rows laid out as the customer page's tables: 24px in on the left, 32px column headers.
-  const tableClass =
-    '[&_td:first-child]:pl-6 [&_td:last-child]:pr-6 [&_td]:px-2.5 [&_th:first-child]:pl-6 [&_th:last-child]:pr-6 [&_th]:!h-8 [&_th]:px-2.5 [&_th]:text-[13px] [&_th]:font-medium [&_th]:text-foreground/60 [&_tbody_tr]:h-[52px] [&_td]:text-[13px]'
+  const tableClass = compactTable
 
   return (
     <ContainedTableSection
       title="Invoices"
       headerExtra={
-        <>
-          <Link
-            to={`${basePath}/invoices?subscription=${encodeURIComponent(subscriptionLocalId)}`}
-            className="text-[13px] text-muted-foreground hover:text-foreground"
-          >
-            All invoices →
-          </Link>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => query.refetch()}
-            disabled={query.isFetching}
-            className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
-            title="Refresh invoices"
-            aria-label="Refresh invoices"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${query.isFetching ? 'animate-spin' : ''}`} />
-          </Button>
-        </>
+        <Link
+          to={`${basePath}/invoices?subscription=${encodeURIComponent(subscriptionLocalId)}`}
+          className="text-[13px] text-muted-foreground hover:text-foreground"
+        >
+          All invoices →
+        </Link>
       }
     >
       {query.isLoading ? (
@@ -134,7 +123,23 @@ export const SubscriptionInvoicesTable = ({
                 <TableHead className="text-right">
                   {chargeAutomatically ? 'Charged' : 'Billed'}
                 </TableHead>
-                <TableHead>Status</TableHead>
+                {/* Refresh sits at the header row's right end, with the table it reloads. */}
+                <TableHead>
+                  <span className="flex items-center justify-between gap-2">
+                    Status
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => query.refetch()}
+                      disabled={query.isFetching}
+                      className="-mr-1.5 size-6 p-0 text-muted-foreground hover:text-foreground"
+                      title="Refresh invoices"
+                      aria-label="Refresh invoices"
+                    >
+                      <RefreshCw className={`size-3.5 ${query.isFetching ? 'animate-spin' : ''}`} />
+                    </Button>
+                  </span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

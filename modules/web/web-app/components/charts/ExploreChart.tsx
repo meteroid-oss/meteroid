@@ -3,10 +3,22 @@ import { linearGradientDef } from '@nivo/core'
 import { ComputedSeries, LineCustomSvgLayerProps, LineSeries, LineSvgProps, ResponsiveLine } from '@nivo/line'
 import { useTooltip } from '@nivo/tooltip'
 import dayjs from 'dayjs'
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 
 
 import { ChartEmptyState } from '@/components/charts/ChartEmptyState'
+import {
+  STACKED_AREA_OPACITY,
+  X_TICKS,
+  Y_TICKS,
+  axisBottom,
+  axisLeft,
+  cappedBar,
+  chartMargin,
+  chartTheme,
+  chartTooltipClass,
+  chartTooltipTitleClass,
+} from '@/components/charts/chartTheme'
 import { makeAxisFormatter, makeFormatter, scaleValue } from '@/components/charts/format'
 import { Crosshair } from '@/features/dashboard/charts/Crosshair'
 import { ActiveSerieLayer } from '@/features/dashboard/charts/utils'
@@ -150,14 +162,6 @@ const lineCommonProps: Partial<LineSvgProps<LineSeries>> = {
   colors: { datum: 'color' },
 }
 
-const axisTheme = {
-  // Compact tick text so a dense range stays readable.
-  axis: { ticks: { text: { fill: 'hsl(var(--muted-foreground))', fontSize: 10 } } },
-  grid: { line: { stroke: 'hsl(var(--border))' } },
-  // Neutralise Nivo's default (white) tooltip container so the token-styled tooltip
-  // below renders correctly in dark mode.
-  tooltip: { container: { background: 'transparent', boxShadow: 'none', padding: 0 } },
-}
 
 // A compact, wrapping HTML legend rendered below the plot — unlike Nivo's SVG
 // legend it flows onto multiple rows and lets long series names (e.g. plan names)
@@ -167,7 +171,7 @@ const ChartLegend = ({
 }: {
   items: { id: string; label: string; color: string }[]
 }) => (
-  <div className="flex flex-wrap gap-x-3 gap-y-0.5 px-2 pt-1.5 text-[10px] leading-tight text-muted-foreground">
+  <div className="flex flex-wrap gap-x-4 gap-y-1 px-2 pt-2 text-[11px] leading-4 text-muted-foreground">
     {items.map(it => (
       <span
         key={it.id}
@@ -175,7 +179,7 @@ const ChartLegend = ({
         className="inline-flex items-start gap-1 min-w-0 max-w-[180px]"
       >
         <span
-          className="mt-[3px] h-2 w-2 shrink-0 rounded-full"
+          className="mt-1 h-2 w-2 shrink-0 rounded-full"
           style={{ backgroundColor: it.color }}
         />
         <span className="break-words">{it.label}</span>
@@ -190,7 +194,7 @@ type ColumnSeg = { id: string; value: number; color: string }
 // Nivo point `position.x` is relative to the inner plot area (after the left
 // axis). The HTML crosshair overlay is positioned from the container edge, so it
 // must add the left margin back or it sits one axis-width left of the line.
-const lineMargin = { top: 10, right: 30, bottom: 30, left: 60 }
+const lineMargin = chartMargin({ right: 16, left: 52 })
 
 export const ExploreChart = ({
   entry,
@@ -348,15 +352,25 @@ export const ExploreChart = ({
 
   const barKeys = entry.groupBy ? groupKeys : [entry.label]
 
+  // The bar plot's width, so a narrow card shows fewer date labels than a wide page.
+  const [barWidth, setBarWidth] = useState(0)
+  const barRef = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return
+    const observer = new ResizeObserver(([entry]) => setBarWidth(entry.contentRect.width))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
   // Nivo's band (bar) axis ignores a numeric `tickValues`, so thin the labels
-  // ourselves: show at most ~8 evenly-spaced dates, else they overlap unreadably.
+  // ourselves: evenly spaced, one per ~72px of plot (a "Feb 22" with air around it),
+  // at most 8, else they overlap unreadably.
   const barTickValues = useMemo(() => {
     const windows = barData.map(r => String(r.window))
-    const maxTicks = 8
+    const maxTicks = barWidth > 0 ? Math.max(2, Math.min(8, Math.floor(barWidth / 72))) : 8
     if (windows.length <= maxTicks) return undefined
     const step = Math.ceil(windows.length / maxTicks)
     return windows.filter((_, i) => i % step === 0)
-  }, [barData])
+  }, [barData, barWidth])
 
   const isEmpty = points.length === 0
 
@@ -410,9 +424,6 @@ export const ExploreChart = ({
     return (
       <div className="flex h-full flex-col">
         <div className="relative min-h-0 flex-1" ref={containerRef}>
-          <div className="h-0 w-0">
-            <div className="chart-dotted-bg" />
-          </div>
         <LineCrosshair
           serie={serie}
           containerRef={containerRef}
@@ -423,8 +434,10 @@ export const ExploreChart = ({
         />
         <ResponsiveLine<LineSeries>
           {...lineCommonProps}
-          theme={axisTheme}
-          areaOpacity={multi ? 0.5 : 0.15}
+          theme={chartTheme}
+          areaOpacity={multi ? STACKED_AREA_OPACITY : 0.2}
+          enableGridY
+          gridYValues={Y_TICKS}
           enableArea={isArea}
           // A single series fades out with a soft gradient; stacked breakdown bands
           // fill flat (a fading gradient would leave visible seams between stacks).
@@ -452,14 +465,8 @@ export const ExploreChart = ({
           }}
           xFormat="time:%b %d, %Y"
           yScale={yScale}
-          axisBottom={{
-            tickSize: 0,
-            tickPadding: 10,
-            tickRotation: 0,
-            format: '%b %d',
-            tickValues: 5,
-          }}
-          axisLeft={{ tickSize: 0, tickPadding: 8, format: (v: number) => axisFmt(Number(v)) }}
+          axisBottom={{ ...axisBottom, format: '%b %-d', tickValues: X_TICKS }}
+          axisLeft={{ ...axisLeft, format: (v: number) => axisFmt(Number(v)) }}
           layers={[
             'grid',
             'areas',
@@ -492,7 +499,7 @@ export const ExploreChart = ({
           ]}
         />
         {hasForecast && (
-          <div className="absolute top-1 right-1 flex items-center gap-1.5 text-[10px] text-muted-foreground bg-background/70 rounded px-1.5 py-0.5">
+          <div className="absolute right-1 top-0 flex items-center gap-1.5 text-[11px] text-muted-foreground">
             <svg width="16" height="2" aria-hidden>
               <line
                 x1="0"
@@ -523,29 +530,30 @@ export const ExploreChart = ({
   }))
   return (
     <div className="flex h-full flex-col">
-      <div className="relative min-h-0 flex-1">
+      <div className="relative min-h-0 flex-1" ref={barRef}>
         <ResponsiveBar
         data={barData}
         keys={barKeys}
         indexBy="window"
         groupMode={shape === 'stacked' ? 'stacked' : 'grouped'}
         animate={false}
-        theme={axisTheme}
+        theme={chartTheme}
+        barComponent={cappedBar(shape === 'stacked')}
         colors={entry.groupBy ? bar => palette[Math.max(0, colorKeys.indexOf(String(bar.id))) % palette.length] : [lineColor]}
-        margin={{ top: 10, right: 20, bottom: 30, left: 60 }}
-        padding={0.3}
+        margin={chartMargin({ right: 16, left: 52 })}
+        padding={0.25}
         enableLabel={false}
         enableGridX={false}
         enableGridY
-        valueScale={{ type: 'linear' }}
+        gridYValues={Y_TICKS}
+        // Down to the lowest value: a churn-heavy period dips below zero.
+        valueScale={{ type: 'linear', min: 'auto', max: 'auto', nice: true }}
         axisBottom={{
-          tickSize: 0,
-          tickPadding: 10,
-          tickRotation: 0,
+          ...axisBottom,
           format: (v: string) => dayjs(v).format('MMM D'),
           tickValues: barTickValues,
         }}
-        axisLeft={{ tickSize: 0, tickPadding: 8, format: (v: number) => axisFmt(Number(v)) }}
+        axisLeft={{ ...axisLeft, format: (v: number) => axisFmt(Number(v)) }}
         // Full-height hover overlay (below) handles the tooltip so the whole column is
         // hoverable — a 1px bar next to a tall one would otherwise be unhittable.
         layers={[
@@ -709,8 +717,8 @@ const ColumnTooltip = ({
   showSeries: boolean
   labelOf: (id: string) => string
 }) => (
-  <div className="text-sm bg-opacity-95 bg-popover text-popover-foreground shadow-lg rounded-md py-2 px-3 border border-border">
-    <div className="text-xs font-semibold mb-1">{dayjs(window).format('MMM D, YYYY')}</div>
+  <div className={chartTooltipClass}>
+    <div className={chartTooltipTitleClass}>{dayjs(window).format('MMM D, YYYY')}</div>
     {segs.map(s => (
       <div key={s.id} className="flex items-center justify-between gap-3">
         <span className="flex items-center gap-1.5 text-muted-foreground">
@@ -771,7 +779,7 @@ const LineCrosshair = ({
     <>
       <Crosshair.Line style={{ left: `${serie[0].data[0].position.x + marginLeft}px` }} />
       <Crosshair.Tooltip style={{ left: tooltipLeft }} ref={tooltipRef}>
-        <h3 className="text-xs font-semibold mb-2">
+        <h3 className={chartTooltipTitleClass}>
           {dayjs(first.data[0].data.x as string).format('MMM D, YYYY')}
         </h3>
         {serie.map(s => {
@@ -779,13 +787,13 @@ const LineCrosshair = ({
           if (s.data[0].position.x !== anchorX) return null
           return (
             <div key={s.id} className="flex items-center justify-between gap-4">
-              <span className="flex items-center gap-1.5 font-semibold">
+              <span className="flex items-center gap-1.5 text-muted-foreground">
                 {showSeries && (
                   <span className="h-2 w-2 rounded-full" style={{ backgroundColor: s.color }} />
                 )}
                 {labelOf(String(s.id))}
               </span>
-              <span className="tabular-nums">{format(Number(s.data[0].data.y))}</span>
+              <span className="font-medium tabular-nums">{format(Number(s.data[0].data.y))}</span>
             </div>
           )
         })}

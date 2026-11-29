@@ -36,7 +36,6 @@ import { NavLink, useLocation, useNavigate } from 'react-router'
 
 import {
   ChevronsUpDownIcon,
-  InitialAvatar,
   NewIcon,
   SidebarPanelIcon,
   WorkspaceMark,
@@ -64,6 +63,7 @@ import { useBasePath } from '@/hooks/useBasePath'
 import { useLogout } from '@/hooks/useLogout'
 import { usePermissions } from '@/hooks/usePermissions'
 import { useTenant } from '@/hooks/useTenant'
+import { useWorkspaceLogoUrl } from '@/hooks/useWorkspaceLogo'
 import { useQuery } from '@/lib/connectrpc'
 import { setCreditUnitPrecisions, setCurrencyPrecisions } from '@/lib/data/currency-precision'
 import { isTyping } from '@/lib/utils/keyboard'
@@ -77,6 +77,10 @@ import { getCurrentOrganizations } from '@/rpc/api/organizations/v1/organization
 import { OrganizationUserRole } from '@/rpc/api/users/v1/models_pb'
 import { me } from '@/rpc/api/users/v1/users-UsersService_connectquery'
 import { DARK_VARIANTS, DARK_VARIANT_LABELS, useTheme } from 'providers/ThemeProvider'
+
+// The Launch pad (the guided tour, bottom right) is put away for now; true brings it back, with
+// its "Show launch pad" entry in the organisation menu.
+const SHOW_LAUNCH_PAD = false
 
 export const TenantPageLayout = ({ children }: PropsWithChildren) => {
   return (
@@ -192,6 +196,8 @@ export const TenantLayoutOutlet = () => {
 
   const isExpress = organizationData?.isExpress ?? false
   const { has, isLoading: permsLoading } = usePermissions()
+  const canManageSettings = !permsLoading && has('settings:manage')
+  const workspaceLogoUrl = useWorkspaceLogoUrl()
   // While permissions load, show everything to avoid a flash of empty nav.
   const canView = (code: string) => permsLoading || has(code)
   const moduleNavSecondary = useVisibleItems(slotItems('layout.navSecondary'), undefined)
@@ -265,7 +271,26 @@ export const TenantLayoutOutlet = () => {
     >
       {/* The organisation you are in. */}
       <div className="flex items-center gap-2 rounded-lg bg-foreground/[0.05] p-1.5">
-        <WorkspaceMark className="size-8 rounded-md" />
+        {canManageSettings ? (
+          // Admins set the logo under Branding; the mark leads there.
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-label={workspaceLogoUrl ? 'Change logo' : 'Add a logo'}
+                onClick={() => navigate(`${basePath}/settings/branding`)}
+                className="shrink-0 cursor-pointer rounded-md outline-none transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+              >
+                <WorkspaceMark className="size-8 rounded-md" logoUrl={workspaceLogoUrl} />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+              {workspaceLogoUrl ? 'Change logo' : 'Add a logo'}
+            </TooltipContent>
+          </Tooltip>
+        ) : (
+          <WorkspaceMark className="size-8 rounded-md" logoUrl={workspaceLogoUrl} />
+        )}
         <div className="flex min-w-0 flex-col gap-px leading-4 tracking-[-0.15px]">
           <span
             className="truncate text-[13px] text-foreground"
@@ -293,7 +318,7 @@ export const TenantLayoutOutlet = () => {
       {!isExpress && getInstanceQuery?.data?.multiOrganizationEnabled && (
         <DropdownMenuItem
           className={SIDEBAR_MENU_ITEM}
-          onClick={() => navigate('/onboarding/organization')}
+          onClick={() => navigate('/organizations/new')}
         >
           <Plus size={16} strokeWidth={1.5} />
           New organisation
@@ -334,7 +359,7 @@ export const TenantLayoutOutlet = () => {
           </span>
         </DropdownMenuItem>
       )}
-      {!isExpress && guidePrefs.hidden && (
+      {SHOW_LAUNCH_PAD && !isExpress && guidePrefs.hidden && (
         <DropdownMenuItem className={SIDEBAR_MENU_ITEM} onClick={() => guidePrefs.setHidden(false)}>
           Show launch pad
         </DropdownMenuItem>
@@ -391,7 +416,7 @@ export const TenantLayoutOutlet = () => {
                             aria-label={organizationData?.tradeName ?? 'Organization'}
                             className="flex size-8 cursor-pointer items-center justify-center rounded-[5px] outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[state=open]:bg-sidebar-accent"
                           >
-                            <WorkspaceMark />
+                            <WorkspaceMark logoUrl={workspaceLogoUrl} />
                           </button>
                         </DropdownMenuTrigger>
                       </TooltipTrigger>
@@ -424,7 +449,7 @@ export const TenantLayoutOutlet = () => {
                         className="cursor-pointer w-auto min-w-0 h-7 -ml-1 pl-1 pr-1.5"
                       >
                         <Flex align="center" className="gap-2">
-                          <WorkspaceMark />
+                          <WorkspaceMark logoUrl={workspaceLogoUrl} />
                           <span
                             className="min-w-0 truncate tracking-[-0.1px] text-sidebar-accent-foreground/90"
                             title={organizationData?.tradeName ?? ''}
@@ -469,23 +494,9 @@ export const TenantLayoutOutlet = () => {
         <SidebarFooter className="gap-2 p-3">
           {/* "What's new" (UpdatesPopover) is hidden for now; the tenant selector takes its place. */}
           {!isExpress && <TenantDropdown />}
-          <div className="flex h-7 items-center justify-between pl-1 pr-2 group-data-[collapsible=icon]:h-auto group-data-[collapsible=icon]:flex-col-reverse group-data-[collapsible=icon]:gap-3 group-data-[collapsible=icon]:p-0">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="flex items-center justify-center">
-                  <InitialAvatar
-                    name={meData?.user?.firstName || meData?.user?.email}
-                    shape="circle"
-                  />
-                </span>
-              </TooltipTrigger>
-              <TooltipContent side={isCollapsed ? 'right' : 'top'}>
-                {[meData?.user?.firstName, meData?.user?.email].filter(Boolean).join(' · ')}
-              </TooltipContent>
-            </Tooltip>
-            <div className="flex items-center gap-2 group-data-[collapsible=icon]:flex-col">
-              {footerItems.map(renderFooterItem)}
-            </div>
+          {/* Settings, help and the like, left-aligned under the tenant selector. */}
+          <div className="flex h-7 items-center gap-2 pl-1 pr-2 group-data-[collapsible=icon]:h-auto group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:gap-3 group-data-[collapsible=icon]:p-0">
+            {footerItems.map(renderFooterItem)}
           </div>
         </SidebarFooter>
       </Sidebar>
@@ -512,7 +523,7 @@ export const TenantLayoutOutlet = () => {
             <TenantStatusBanner tenantId={tenant?.id} status={tenant?.status} />
           </div>
           <OverlayOutlet />
-          {!isExpress && <LaunchPad />}
+          {SHOW_LAUNCH_PAD && !isExpress && <LaunchPad />}
         </SidebarInset>
       </PageIconContext.Provider>
     </>

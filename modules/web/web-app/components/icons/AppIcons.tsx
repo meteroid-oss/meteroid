@@ -1,4 +1,5 @@
 import { cn } from '@md/ui'
+import { useState } from 'react'
 
 import AddSvg from '@/assets/icons/add.svg?react'
 import BillingSvg from '@/assets/icons/billing.svg?react'
@@ -8,6 +9,7 @@ import ChevronsUpDownSvg from '@/assets/icons/chevrons-up-down.svg?react'
 import EventsSvg from '@/assets/icons/events.svg?react'
 import FilterSvg from '@/assets/icons/filter.svg?react'
 import HomeSvg from '@/assets/icons/home.svg?react'
+import IntelligenceSvg from '@/assets/icons/intelligence.svg?react'
 import OrgAvatarSvg from '@/assets/icons/org-avatar.svg?react'
 import PanelSvg from '@/assets/icons/panel.svg?react'
 import PillPlusSvg from '@/assets/icons/pill-plus.svg?react'
@@ -62,6 +64,8 @@ export const BillingIcon = fillable(
   '[&_path:nth-of-type(2)]:fill-current [&_path:first-of-type]:hidden [&_path:last-of-type]:inline [&_path:last-of-type]:stroke-sidebar-accent'
 )
 export const EventsIcon = fillable(EventsSvg, FILL_ALL)
+// A pie with its slice pulled out: both shapes fill.
+export const IntelligenceIcon = fillable(IntelligenceSvg, FILL_ALL)
 export const NewIcon = tinted(PlusSvg)
 export const ChevronDownIcon = tinted(ChevronDownSvg)
 export const ChevronsUpDownIcon = tinted(ChevronsUpDownSvg)
@@ -81,19 +85,35 @@ export const AddIcon = ({ className, ...props }: SVGProps<SVGSVGElement>) => (
   <AddSvg aria-hidden className={cn('shrink-0', className)} {...props} />
 )
 
-/** Default workspace mark (the workspace has no uploaded logo): the filled org avatar, which
- *  carries its own dark tile. */
-export const WorkspaceMark = ({ className }: { className?: string }) => (
-  <span
-    aria-hidden
-    className={cn(
-      'flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-[5px] border-[0.5px] border-white/8',
-      className
-    )}
-  >
-    <OrgAvatarSvg className="size-full shrink-0" />
-  </span>
-)
+/** The workspace mark: the uploaded logo when there is one, else the default org avatar (which
+ *  carries its own dark tile). A logo that fails to load falls back to the default too. */
+export const WorkspaceMark = ({ className, logoUrl }: { className?: string; logoUrl?: string }) => {
+  const [failedUrl, setFailedUrl] = useState<string>()
+  const showLogo = !!logoUrl && failedUrl !== logoUrl
+
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        'flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-[5px] border-[0.5px] border-white/8',
+        // Logos are made for invoices, so they sit on white.
+        showLogo && 'border-foreground/10 bg-white',
+        className
+      )}
+    >
+      {showLogo ? (
+        <img
+          src={logoUrl}
+          alt=""
+          className="size-full object-contain"
+          onError={() => setFailedUrl(logoUrl)}
+        />
+      ) : (
+        <OrgAvatarSvg className="size-full shrink-0" />
+      )}
+    </span>
+  )
+}
 
 /** One-letter avatar, e.g. the "C" before a customer name or the user's "P" in the sidebar. */
 export const InitialAvatar = ({

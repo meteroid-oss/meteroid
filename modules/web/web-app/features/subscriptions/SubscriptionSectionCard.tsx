@@ -30,6 +30,7 @@ export const SubscriptionSectionCard = ({
   className,
   collapsible = false,
   defaultOpen = true,
+  id,
 }: {
   title: ReactNode
   subtitle?: ReactNode
@@ -38,9 +39,15 @@ export const SubscriptionSectionCard = ({
   className?: string
   collapsible?: boolean
   defaultOpen?: boolean
+  /** An anchor, for a link from elsewhere on the page (the key facts). */
+  id?: string
 }) =>
   collapsible ? (
-    <Collapsible defaultOpen={defaultOpen} className={cn('flex flex-col', className)}>
+    <Collapsible
+      id={id}
+      defaultOpen={defaultOpen}
+      className={cn('flex scroll-mt-6 flex-col', className)}
+    >
       <CollapsibleTrigger className="group flex w-full items-start justify-between gap-4 text-left">
         <Heading title={title} subtitle={subtitle} />
         <div className="flex shrink-0 items-center gap-3 pt-1">
@@ -51,7 +58,7 @@ export const SubscriptionSectionCard = ({
       <CollapsibleContent className={cn('mt-4', boxClass)}>{children}</CollapsibleContent>
     </Collapsible>
   ) : (
-    <section className={cn('flex flex-col gap-4', className)}>
+    <section id={id} className={cn('flex scroll-mt-6 flex-col gap-4', className)}>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
         <Heading title={title} subtitle={subtitle} />
         {aside}

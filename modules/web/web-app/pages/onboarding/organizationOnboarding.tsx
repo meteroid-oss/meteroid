@@ -1,6 +1,7 @@
 import { Button } from '@md/ui'
-import { useNavigate } from 'react-router'
+import { Navigate, useNavigate } from 'react-router'
 
+import { OnboardingStep } from '@/features/onboarding/OnboardingStep'
 import { OrganizationOnboardingForm } from '@/features/onboarding/organizationOnboardingForm'
 import { useQuery } from '@/lib/connectrpc'
 import { getInstance } from '@/rpc/api/instance/v1/instance-InstanceService_connectquery'
@@ -19,44 +20,29 @@ export const OrganizationOnboarding = () => {
   ) {
     if (meQuery?.data?.organizations.length >= 1) {
       return (
-        <div className="p-10">
-          <div>
-            You cannot create more organizations on this instance. Please contact your account
-            manager.
-          </div>
-          <div>
-            <Button onClick={() => navigate('/')}>Back</Button>
-          </div>
-        </div>
+        <OnboardingStep
+          title="You can't create another organization"
+          description="This instance allows one organization. Please contact your account manager."
+          actions={<Button onClick={() => navigate('/')}>Back</Button>}
+        />
       )
     }
 
     return (
-      <div className="p-10">
-        <div>
-          You don&apos;t have access to this instance. Request an invite link to your admin.
-        </div>
-        <div>
-          <Button onClick={() => navigate('/logout')}>Logout</Button>
-        </div>
-      </div>
+      <OnboardingStep
+        title="You don't have access yet"
+        description="You don't have access to this instance. Ask your admin for an invite link."
+        actions={<Button onClick={() => navigate('/logout')}>Logout</Button>}
+      />
     )
   }
 
-  return (
-    <>
-      <div className="w-full lg:w-1/2 xl:w-2/5 bg-[#111]  ">
-        <OrganizationOnboardingForm />
-      </div>
-      <div className="hidden lg:block lg:w-1/2 xl:w-3/5    h-full  ">
-        <div className="h-full pl-16 pt-16 flex justify-end ">
-          <img
-            src="/img/onboarding/org.png"
-            alt="user onboarding"
-            className="h-full  object-cover object-left"
-          />
-        </div>
-      </div>
-    </>
-  )
+  // Someone with an organization already creates the next one on its own page, not as an
+  // onboarding step (old links and bookmarks land there).
+  if (meQuery.data && meQuery.data.organizations.length >= 1) {
+    return <Navigate to="/organizations/new" replace />
+  }
+
+  // The layout frames the step.
+  return <OrganizationOnboardingForm />
 }

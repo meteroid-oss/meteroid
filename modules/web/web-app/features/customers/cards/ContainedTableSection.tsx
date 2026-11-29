@@ -17,6 +17,25 @@ export const containedTable = cn(
   '[&_tbody_tr:not(:last-child)>td]:!border-b [&_td]:!border-border [&_tbody_td]:!border-t-0'
 )
 
+/**
+ * A contained table's rows, as Settings and the customer page lay them out: 24px in on either
+ * side, 32px column headers in 13px muted, 52px rows of 13px text. With `containedTable` in a
+ * bordered box (see `ContainedTableSection`).
+ */
+export const compactTable =
+  '[&_td:first-child]:pl-6 [&_td:last-child]:pr-6 [&_td]:px-2.5 [&_th:first-child]:pl-6 [&_th:last-child]:pr-6 [&_th]:!h-8 [&_th]:px-2.5 [&_th]:text-[13px] [&_th]:font-medium [&_th]:text-foreground/60 [&_tbody_tr]:h-[52px] [&_td]:text-[13px]'
+
+/**
+ * A table that draws its own bordered frame (GrantsTable, the licenses table) set as a contained,
+ * compact table: the frame on the card fill, the tinted header row (in place of the table's own
+ * header fill and top rule), the rows above, their cells centred vertically.
+ */
+export const containedFramedTable = cn(
+  containedTable,
+  compactTable,
+  '[&_thead]:!border-t-0 [&_thead]:!bg-transparent [&_div.rounded-lg]:bg-card [&_td]:!align-middle'
+)
+
 /** A section's "New …" action: a quiet outlined icon button, named by its tooltip. */
 export const SectionAddButton = ({ label, onClick }: { label: string; onClick: () => void }) => (
   <Tooltip>

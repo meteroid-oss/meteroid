@@ -15,9 +15,10 @@ import {
   TableRow,
   cn,
 } from '@md/ui'
-import { ArrowDown, ArrowUp, Minus, MoreHorizontal, Plus, X } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { Minus, MoreHorizontal, Plus, X } from 'lucide-react'
+import { Fragment, useState } from 'react'
 
+import { compactTable, containedTable } from '@/features/customers/cards/ContainedTableSection'
 import { KIND_LABELS } from '@/features/plans/charges/kinds'
 import { formDataToPrice } from '@/features/pricing'
 import { useCreditUnits } from '@/features/pricing/CreditUnitPriceFields'
@@ -68,7 +69,8 @@ interface RowCells {
   quantity: ReactNode
   price: ReactNode
   amount: ReactNode
-  menu: ReactNode
+  /** The kind's own entries of the row menu. */
+  menuItems: ReactNode
   needsConfiguration: boolean
 }
 
@@ -88,6 +90,9 @@ const isExampleUsage = (price: Price | undefined) =>
   price.pricing.value.model.case !== 'rateCard'
 
 const NONE = <span className="text-muted-foreground">—</span>
+
+// Line · Quantity · Price · Amount · menu.
+const COLUMN_COUNT = 5
 
 // Every cell's first line is this tall, so text and inputs share a baseline across the row.
 const FirstLine = ({ className, children }: { className?: string; children: ReactNode }) => (
@@ -136,7 +141,15 @@ export const LinesTable = ({
   actions,
 }: LinesTableProps) => {
   const creditUnits = useCreditUnits()
-  const [editingDescription, setEditingDescription] = useState<string>()
+  // The rows whose details (description, discount) are open under them.
+  const [openDetails, setOpenDetails] = useState<Set<string>>(() => new Set())
+  const toggleDetails = (key: string) =>
+    setOpenDetails(prev => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
 
   const usedExtras = new Set<number>()
   const rows: Row[] = lines.flatMap((line): Row[] => {
@@ -194,7 +207,8 @@ export const LinesTable = ({
         p => p.componentId === component.id
       )
       const price = planComponentDisplayPrice(component, configuration, override, currency)
-      const seats = deriveFeeType(component) === 'slot' ? configuration?.initialSlotCount : undefined
+      const seats =
+        deriveFeeType(component) === 'slot' ? configuration?.initialSlotCount : undefined
       return { key, price, seats }
     }
     if (row.kind === 'extra') {
@@ -300,7 +314,7 @@ export const LinesTable = ({
       )
     } else if (feeType === 'capacity' && configurable) {
       quantity = (
-        <div className="w-40">
+        <div className="w-full">
           <ComponentConfigurationFields
             component={component}
             configuration={configuration}
@@ -328,8 +342,8 @@ export const LinesTable = ({
       price: priceCell(figures, Boolean(override)),
       amount,
       needsConfiguration,
-      menu: (
-        <LineMenu label={name}>
+      menuItems: (
+        <>
           <DropdownMenuItem onSelect={() => actions.startOverride(component.id)}>
             {override ? 'Edit custom price' : 'Override price'}
           </DropdownMenuItem>
@@ -345,7 +359,7 @@ export const LinesTable = ({
           >
             Exclude
           </DropdownMenuItem>
-        </LineMenu>
+        </>
       ),
     }
   }
@@ -367,8 +381,8 @@ export const LinesTable = ({
       price: priceCell(figures),
       amount,
       needsConfiguration: false,
-      menu: (
-        <LineMenu label={extra.name}>
+      menuItems: (
+        <>
           <DropdownMenuItem onSelect={() => actions.editExtra(index)}>Edit</DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem
@@ -377,7 +391,7 @@ export const LinesTable = ({
           >
             Remove
           </DropdownMenuItem>
-        </LineMenu>
+        </>
       ),
     }
   }
@@ -436,15 +450,15 @@ export const LinesTable = ({
       price: priceCell(figures),
       amount,
       needsConfiguration: false,
-      menu: (
-        <LineMenu label={line.name}>
+      menuItems: (
+        <>
           <DropdownMenuItem
             className="text-destructive focus:text-destructive"
             onSelect={() => actions.removeAddOn(addOnId)}
           >
             Remove
           </DropdownMenuItem>
-        </LineMenu>
+        </>
       ),
     }
   }
@@ -466,177 +480,174 @@ export const LinesTable = ({
     const description = detail?.description ?? ''
     const discount = detail?.discountPercent ?? ''
     const error = discountError(discount)
-    const editing = editingDescription === row.line.key
+
+    // An invalid discount keeps its row open, so the error stays in sight.
+    const detailsOpen = lineEditing && (openDetails.has(row.line.key) || Boolean(error))
+    const discountValue = discount.trim()
 
     return (
-      <TableRow
-        key={`${row.line.key}#${index}`}
-        className={cn('group', cells.needsConfiguration && 'bg-warning/5')}
-      >
-        {lineEditing && (
-          <TableCell className="w-14 py-2 align-top">
-            <FirstLine>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="h-6 w-6"
-                disabled={index === 0}
-                onClick={() => move(index, -1)}
-                aria-label={`Move ${name} up`}
-              >
-                <ArrowUp className="h-3.5 w-3.5" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="h-6 w-6"
-                disabled={index === rows.length - 1}
-                onClick={() => move(index, 1)}
-                aria-label={`Move ${name} down`}
-              >
-                <ArrowDown className="h-3.5 w-3.5" />
-              </Button>
+      <Fragment key={`${row.line.key}#${index}`}>
+        <TableRow
+          className={cn(
+            'group',
+            cells.needsConfiguration && 'bg-warning/5',
+            detailsOpen && 'border-b-0'
+          )}
+        >
+          <TableCell className="py-2 align-top">
+            {/* The name on one line (cut short, whole in its tooltip), what it is on the next. */}
+            <FirstLine className="min-w-0">
+              <span className="truncate font-medium text-foreground" title={name}>
+                {name}
+              </span>
             </FirstLine>
-          </TableCell>
-        )}
-        <TableCell className="py-2 align-top">
-          <FirstLine className="flex-wrap gap-x-2">
-            <span className="font-medium text-foreground">{name}</span>
-            {cells.badge && (
-              <Badge variant="outline" size="sm" className="font-normal text-muted-foreground">
-                {cells.badge}
-              </Badge>
-            )}
-            {cells.cadence && (
-              <span className="text-xs text-muted-foreground">{cells.cadence}</span>
-            )}
-            {lineEditing && !description && !editing && (
-              <button
-                type="button"
-                onClick={() => setEditingDescription(row.line.key)}
-                className="text-xs text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
-              >
-                Add description
-              </button>
-            )}
-          </FirstLine>
-          {editing ? (
-            <DescriptionInput
-              name={name}
-              initial={description}
-              onCommit={value => {
-                updateLine(row.line.key, { description: value })
-                setEditingDescription(undefined)
-              }}
-              onCancel={() => setEditingDescription(undefined)}
-            />
-          ) : (
-            description &&
-            (lineEditing ? (
-              <button
-                type="button"
-                onClick={() => setEditingDescription(row.line.key)}
-                className="block max-w-md whitespace-pre-line text-left text-xs text-muted-foreground hover:text-foreground"
-                aria-label={`Edit the description of ${name}`}
-              >
-                {description}
-              </button>
-            ) : (
-              <p className="max-w-md whitespace-pre-line text-xs text-muted-foreground">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+              {cells.badge && (
+                <Badge variant="outline" size="sm" className="font-normal text-muted-foreground">
+                  {cells.badge}
+                </Badge>
+              )}
+              {cells.cadence && (
+                <span className="text-xs text-muted-foreground">{cells.cadence}</span>
+              )}
+              {lineEditing && discountValue && !error && (
+                <span className="text-xs text-muted-foreground">−{discountValue}%</span>
+              )}
+            </div>
+            {description && !detailsOpen && (
+              <p className="truncate text-xs text-muted-foreground" title={description}>
                 {description}
               </p>
-            ))
-          )}
-        </TableCell>
-        <TableCell className="py-2 align-top">
-          <FirstLine>{cells.quantity}</FirstLine>
-        </TableCell>
-        <TableCell className="py-2 text-right align-top">{cells.price}</TableCell>
-        {lineEditing && (
-          <TableCell className="py-2 align-top">
-            <div className="relative w-20">
-              <Input
-                inputMode="decimal"
-                value={discount}
-                onChange={e => updateLine(row.line.key, { discountPercent: e.target.value })}
-                placeholder="0"
-                aria-label={`${name} discount, percent`}
-                aria-invalid={Boolean(error)}
-                title={error}
-                className={cn('h-7 pr-6 text-right text-sm', error && 'border-destructive')}
-              />
-              <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
-                %
-              </span>
-            </div>
+            )}
           </TableCell>
+          <TableCell className="py-2 align-top">
+            <FirstLine>{cells.quantity}</FirstLine>
+          </TableCell>
+          <TableCell className="py-2 text-right align-top">{cells.price}</TableCell>
+          <TableCell className="py-2 text-right align-top">
+            <FirstLine className="justify-end whitespace-nowrap tabular-nums">
+              {cells.amount}
+            </FirstLine>
+          </TableCell>
+          <TableCell className="py-2 align-top">
+            <FirstLine className="justify-end">
+              <LineMenu label={name}>
+                {lineEditing && (
+                  <>
+                    <DropdownMenuItem onSelect={() => toggleDetails(row.line.key)}>
+                      {detailsOpen ? 'Hide description & discount' : 'Description & discount'}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem disabled={index === 0} onSelect={() => move(index, -1)}>
+                      Move up
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={index === rows.length - 1}
+                      onSelect={() => move(index, 1)}
+                    >
+                      Move down
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                  </>
+                )}
+                {cells.menuItems}
+              </LineMenu>
+            </FirstLine>
+          </TableCell>
+        </TableRow>
+
+        {/* What the customer reads under the line, and its discount: opened from the menu. */}
+        {detailsOpen && (
+          <TableRow
+            className={cn('hover:bg-transparent', cells.needsConfiguration && 'bg-warning/5')}
+          >
+            <TableCell colSpan={COLUMN_COUNT} className="pb-3 pt-0">
+              <div className="flex flex-wrap items-start gap-3">
+                <div className="min-w-[220px] flex-1">
+                  <DetailsDescription
+                    name={name}
+                    value={description}
+                    onCommit={value => updateLine(row.line.key, { description: value })}
+                  />
+                </div>
+                <div className="relative w-24">
+                  <Input
+                    inputMode="decimal"
+                    value={discount}
+                    onChange={e => updateLine(row.line.key, { discountPercent: e.target.value })}
+                    placeholder="Discount"
+                    aria-label={`${name} discount, percent`}
+                    aria-invalid={Boolean(error)}
+                    title={error}
+                    className={cn('h-7 pr-6 text-right text-sm', error && 'border-destructive')}
+                  />
+                  <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
+                    %
+                  </span>
+                </div>
+              </div>
+            </TableCell>
+          </TableRow>
         )}
-        <TableCell className="py-2 text-right align-top">
-          <FirstLine className="justify-end whitespace-nowrap tabular-nums">
-            {cells.amount}
-          </FirstLine>
-        </TableCell>
-        <TableCell className="w-10 py-2 align-top">
-          <FirstLine>{cells.menu}</FirstLine>
-        </TableCell>
-      </TableRow>
+      </Fragment>
     )
   }
 
-  const columnCount = lineEditing ? 7 : 5
-
   return (
-    <Table className="min-w-[760px]">
-      <TableHeader>
-        <TableRow>
-          {lineEditing && (
+    // The app's contained, compact table (as Settings and the subscription page), its columns
+    // fixed: the line takes what the numbers leave, so it fits the half-width form at 1280px.
+    <div
+      className={cn(
+        'overflow-hidden rounded-lg border border-border bg-card',
+        containedTable,
+        compactTable,
+        '[&_thead]:!border-t-0 [&_thead]:!bg-transparent [&_tbody_tr]:!h-auto'
+      )}
+    >
+      <Table className="table-fixed">
+        <TableHeader>
+          <TableRow className="hover:bg-transparent">
+            <TableHead>Line</TableHead>
+            <TableHead className="w-36">Quantity</TableHead>
+            <TableHead className="w-28 text-right">Price</TableHead>
+            <TableHead className="w-28 text-right">Amount</TableHead>
             <TableHead className="w-14">
-              <span className="sr-only">Order</span>
+              <span className="sr-only">Options</span>
             </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map(renderRow)}
+          {rows.length === 0 && (
+            <TableRow>
+              <TableCell colSpan={COLUMN_COUNT} className="py-6 text-center text-muted-foreground">
+                No lines
+              </TableCell>
+            </TableRow>
           )}
-          <TableHead>Line</TableHead>
-          <TableHead className="w-44">Quantity</TableHead>
-          <TableHead className="w-40 text-right">Price</TableHead>
-          {lineEditing && <TableHead className="w-24">Discount</TableHead>}
-          <TableHead className="w-32 text-right">Amount</TableHead>
-          <TableHead className="w-10">
-            <span className="sr-only">Options</span>
-          </TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {rows.map(renderRow)}
-        {rows.length === 0 && (
-          <TableRow>
-            <TableCell colSpan={columnCount} className="py-6 text-center text-muted-foreground">
-              No lines
-            </TableCell>
-          </TableRow>
-        )}
-        {excluded.map(component => (
-          <TableRow key={`excluded-${component.id}`} className="text-muted-foreground">
-            {lineEditing && <TableCell />}
-            <TableCell className="py-2">
-              <span className="line-through">{component.name}</span>
-            </TableCell>
-            <TableCell colSpan={columnCount - (lineEditing ? 4 : 3)} />
-            <TableCell colSpan={2} className="py-2 text-right">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => actions.toggleRemoval(component.id)}
-                aria-label={`Include ${component.name}`}
-              >
-                Include
-              </Button>
-            </TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+          {excluded.map(component => (
+            <TableRow key={`excluded-${component.id}`} className="text-muted-foreground">
+              <TableCell className="py-2">
+                <span className="block truncate line-through" title={component.name}>
+                  {component.name}
+                </span>
+              </TableCell>
+              <TableCell colSpan={2} />
+              <TableCell colSpan={2} className="py-2 text-right">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => actions.toggleRemoval(component.id)}
+                  aria-label={`Include ${component.name}`}
+                >
+                  Include
+                </Button>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
   )
 }
 
@@ -657,44 +668,40 @@ const LineMenu = ({ label, children }: { label: string; children: ReactNode }) =
   </DropdownMenu>
 )
 
-const DescriptionInput = ({
+/**
+ * A line's description in its details row: edited in place, saved each time it loses focus or
+ * on Enter; Escape puts back what was saved. Opened from the row menu, it takes the focus.
+ */
+const DetailsDescription = ({
   name,
-  initial,
+  value,
   onCommit,
-  onCancel,
 }: {
   name: string
-  initial: string
+  value: string
   onCommit: (value: string) => void
-  onCancel: () => void
 }) => {
-  const [value, setValue] = useState(initial)
-  // Unmounting a focused input can fire a blur after Enter or Escape already settled it.
-  const settled = useRef(false)
-  const settle = (commit: boolean) => {
-    if (settled.current) return
-    settled.current = true
-    if (commit) onCommit(value)
-    else onCancel()
-  }
+  const [draft, setDraft] = useState(value)
   return (
     <Input
       autoFocus
-      value={value}
-      onChange={e => setValue(e.target.value)}
-      onBlur={() => settle(true)}
+      value={draft}
+      onChange={e => setDraft(e.target.value)}
+      onBlur={() => {
+        if (draft !== value) onCommit(draft)
+      }}
       onKeyDown={e => {
         if (e.key === 'Enter') {
           e.preventDefault()
-          settle(true)
+          e.currentTarget.blur()
         } else if (e.key === 'Escape') {
           e.preventDefault()
-          settle(false)
+          setDraft(value)
         }
       }}
-      placeholder="Description"
+      placeholder="Description shown under the line"
       aria-label={`${name} description`}
-      className="mt-1 h-7 max-w-md text-xs"
+      className="h-7 text-xs"
     />
   )
 }
@@ -742,7 +749,7 @@ const ExampleQuantity = ({
       onChange={e => onChange(e.target.value)}
       placeholder="—"
       aria-label={`${name}: example quantity shown on the quote`}
-      className="h-7 w-24 px-2 text-sm"
+      className="h-7 w-16 px-2 text-sm"
     />
     {quantity !== '' && (
       <Button
