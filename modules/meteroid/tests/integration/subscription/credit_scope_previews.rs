@@ -82,6 +82,7 @@ async fn subscribe(
                 entitlements: vec![],
                 minimum_override: None,
                 drop_minimum: false,
+                phases: None,
             },
             TENANT_ID,
         )

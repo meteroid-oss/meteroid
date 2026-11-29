@@ -2,8 +2,13 @@ syntax = "proto3";
 
 package meteroid.api.subscriptionphases.v1;
 
-// What a phase bills from its start, absolute: the fees it prices differently, the least seats it
-// bills and its minimum commitment.
+import "api/offers/v1/offers.proto";
+import "api/pricecomponents/v1/models.proto";
+import "api/prices/v1/models.proto";
+
+// What a phase bills from its start, absolute over the subscription's baseline (what no phase
+// wrote): the charges and add-ons it prices, adds or removes, the least seats it bills, its
+// minimum commitment and its promotions. What it leaves out bills as the baseline.
 message PhaseTerms {
   repeated PhaseComponent components = 1;
   // A floor on the seats billed; the seats held stay as bought.
@@ -15,6 +20,9 @@ message PhaseTerms {
   // Starts inside a period: settled on its day as an immediate amendment would be. Fees and
   // seats only; plans and minimums change on renewals.
   bool prorated = 5;
+  repeated PhaseAddOn add_ons = 6;
+  // Discounts, credit and entitlements over the phase, given as its own offer.
+  repeated PhasePromotion promotions = 7;
 }
 
 message PhasePlan {
@@ -47,12 +55,14 @@ message PhaseMinimum {
   repeated string product_ids = 3;
 }
 
-// A fee priced by one amount: a rate, a seat's rate or a capacity's base rate.
+// A charge over the phase, named by `lineage_id`, `plan_component_id` or `product` (a charge the
+// phase adds), priced by at most one of `price`, `price_entry` or `list_rate`, or removed.
 message PhaseComponent {
   // The lineage of the subscription component it prices (its first row's id); or empty, with
-  // `plan_component_id` naming the fee a switch opens.
+  // `plan_component_id` naming the fee a switch opens, or `product` a charge the phase adds.
   string lineage_id = 1;
-  // Decimal, in the subscription's currency.
+  // One amount, decimal, in the subscription's currency: a rate, a seat's rate or a capacity's
+  // base rate. Empty with another pricing.
   string price = 2;
   // Output only: the fee's name when the phase was set.
   optional string name = 3;
@@ -62,6 +72,43 @@ message PhaseComponent {
   // (decimal: 1 is the list price, 0 free), in place of `price`. Required for a plan sold in
   // several currencies.
   optional string list_rate = 5;
+  optional PhaseProduct product = 6;
+  // A price of any model: a catalog price of the charge's product, or one of its own.
+  optional meteroid.api.components.v1.PriceEntry price_entry = 7;
+  // The charge bills nothing over the phase; the next phase not removing it bills it again.
+  bool removed = 8;
+}
+
+// A charge a phase adds: a catalog product, billed as `fee_structure` says; or, with
+// `new_product_name` and no `product_id`, a product made in the plan's family when it is set.
+message PhaseProduct {
+  string product_id = 1;
+  meteroid.api.prices.v1.FeeStructure fee_structure = 2;
+  optional string new_product_name = 3;
+}
+
+// An add-on over the phase: added (at its catalog price unless priced or free), priced
+// differently, or removed.
+message PhaseAddOn {
+  string add_on_id = 1;
+  uint32 quantity = 2;
+  optional string price = 3;
+  optional meteroid.api.components.v1.PriceEntry price_entry = 4;
+  optional string list_rate = 5;
+  bool free = 6;
+  bool removed = 7;
+  // Output only: its name when the phase was set.
+  optional string name = 8;
+}
+
+// A grant over the phase, from its start for `months`, else the whole phase.
+message PhasePromotion {
+  oneof definition {
+    meteroid.api.offers.v1.GrantDiscount discount = 1;
+    meteroid.api.offers.v1.GrantCredit credit = 2;
+    meteroid.api.offers.v1.GrantEntitlement entitlement = 3;
+  }
+  optional uint32 months = 4;
 }
 
 // The least seats of a managed quantity a phase bills, over every fee counting it.
@@ -407,4 +454,44 @@ service SubscriptionPhasesService {
   rpc GetQuoteTerm(GetQuoteTermRequest) returns (GetQuoteTermResponse) {}
   rpc SetQuoteTerm(SetQuoteTermRequest) returns (SetQuoteTermResponse) {}
   rpc GeneratePhases(GeneratePhasesRequest) returns (GeneratePhasesResponse) {}
+  rpc PreviewSchedule(PreviewScheduleRequest) returns (PreviewScheduleResponse) {}
+}
+
+// What a schedule bills, phase by phase: a subscription to the plan version created with these
+// phases, written and projected in a transaction rolled back. Nothing is stored.
+message PreviewScheduleRequest {
+  string plan_version_id = 1;
+  repeated PlanPhaseTemplate phases = 2;
+  // The currency billed; unset: the version's.
+  optional string currency = 3;
+  // The option bought, by alias; unset: the default.
+  optional string option = 4;
+  // A customer to bill (a quote's); unset: a customer of the currency, made for the preview.
+  optional string customer_id = 5;
+  // The billing start (YYYY-MM-DD); unset: today.
+  optional string start_date = 6;
+  // Months valued, 1 to 120; unset: the last phase's start plus 12.
+  optional uint32 months = 7;
+  // The day of the month it renews on; unset: the billing start's.
+  optional uint32 billing_day_anchor = 8;
+  // A quote whose customer, currency, option, billing start and anchor fill those left unset.
+  optional string quote_id = 9;
+}
+
+message PreviewScheduleResponse {
+  // In the order asked: when each phase starts and what it bills over its span, decimals in the
+  // currency's major units; an open last phase has no total.
+  repeated PhaseValue phases = 1;
+  string total = 2;
+  string annual = 3;
+  string committed_total = 4;
+  repeated string years = 5;
+  uint32 months = 6;
+  repeated ProjectedInvoice invoices = 7;
+  string currency = 8;
+}
+
+message PhaseValue {
+  string start_date = 1;
+  optional string total = 2;
 }

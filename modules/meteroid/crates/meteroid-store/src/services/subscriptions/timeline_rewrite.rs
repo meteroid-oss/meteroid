@@ -80,11 +80,9 @@ impl Lifted {
         phase.terms.components = prices
             .iter()
             .map(|price| crate::domain::subscription_phases::PhaseComponent {
-                lineage: None,
                 plan_component: Some(price.component_id),
-                price: price.price,
-                list_rate: None,
-                name: None,
+                price: Some(price.price),
+                ..Default::default()
             })
             .collect();
         Some(phase.id)
@@ -452,6 +450,8 @@ pub(in crate::services) async fn replay_with_tx(
             effect: RewriteEffect::Kept,
         });
     }
+    crate::services::phase_offers::sync_tx(services, conn, actor, tenant_id, subscription_id)
+        .await?;
     entries.sort_by_key(|entry| entry.on);
     Ok(entries)
 }

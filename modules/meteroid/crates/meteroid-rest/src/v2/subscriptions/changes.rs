@@ -1215,7 +1215,7 @@ async fn amendment_of(
             state,
             tenant_id,
             &stored,
-            asked,
+            &asked.price,
             cadence,
             &sub.currency,
             &path,

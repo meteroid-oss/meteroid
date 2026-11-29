@@ -446,8 +446,9 @@ pub(in crate::services) async fn attach_renewal_tx(
     db(row.upsert(conn).await)
 }
 
-/// Every fee priced by one amount at its price on `on` plus `percent`, and the seat floors in
-/// force: terms are absolute, so a renewal restates what it keeps.
+/// Every fee at its price on `on` plus `percent` (each amount of a price of another model than
+/// one amount scaled, R-191), and the seat floors in force: terms are absolute, so a renewal
+/// restates what it keeps.
 async fn renewal_terms(
     conn: &mut PgConn,
     tenant_id: TenantId,
@@ -476,10 +477,18 @@ async fn renewal_terms(
         if let Some(price) = price_of(&fee) {
             components.push(PhaseComponent {
                 lineage: Some(lineage_of(row)),
-                plan_component: None,
-                price: crate::domain::subscription_phases::scaled_price(price, factor, precision),
-                list_rate: None,
+                price: Some(crate::domain::subscription_phases::scaled_price(
+                    price, factor, precision,
+                )),
                 name: Some(row.name.clone()),
+                ..Default::default()
+            });
+        } else if fee.charges() {
+            components.push(PhaseComponent {
+                lineage: Some(lineage_of(row)),
+                fee: Some(fee.scaled(factor)),
+                name: Some(row.name.clone()),
+                ..Default::default()
             });
         }
         if let SubscriptionFee::Slot {

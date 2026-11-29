@@ -273,6 +273,7 @@ pub fn rest_to_domain_create_request(
         entitlements: vec![],
         minimum_override: None,
         drop_minimum: false,
+        phases: None,
         option: option_ref_from_rest(sub.option),
     };
 

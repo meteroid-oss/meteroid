@@ -1633,6 +1633,7 @@ async fn a_plan_pack_funds_its_credit_when_paid_and_included_credit_when_invoice
                 entitlements: vec![],
                 minimum_override: None,
                 drop_minimum: false,
+                phases: None,
             },
             TENANT_ID,
         )

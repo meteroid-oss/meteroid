@@ -1,0 +1,695 @@
+//! Phases v2 (ADR 0023): a phase adds, removes and prices charges and add-ons by any model, and
+//! carries promotions. Starter is 29.00 + Seats 10.00 a month in advance, one seat, from Jan 1.
+
+use common_domain::actor::Actor;
+use common_domain::ids::{AddOnId, SubscriptionId, SubscriptionPriceComponentId};
+use meteroid_store::domain::coupons::CouponDiscount;
+use meteroid_store::domain::enums::BillingPeriodEnum;
+use meteroid_store::domain::offers::{GrantDefinition, GrantDiscount};
+use meteroid_store::domain::price_components::{PriceEntry, PriceInput, RatingModel, TierRow};
+use meteroid_store::domain::prices::{FeeStructure, Pricing};
+use meteroid_store::domain::subscription_phases::{
+    PhaseAddOn, PhaseComponent, PhaseProduct, PhasePromotion, PhaseTerms,
+};
+use meteroid_store::domain::trial_offers::PlanPhaseTemplate;
+use rstest::rstest;
+use rust_decimal::Decimal;
+use rust_decimal_macros::dec;
+
+use super::phases::{at, day, documents, phase, set_phases, starter_from_jan_1};
+use crate::data::ids::*;
+use crate::harness::{TestEnv, subscription, test_env};
+
+fn lines_of(lines: Vec<String>, name: &str) -> Vec<String> {
+    lines
+        .into_iter()
+        .filter(|line| line.contains(&format!(": {name} ")) && !line.ends_with(" 0"))
+        .collect()
+}
+
+fn monthly(pricing: Pricing) -> PriceEntry {
+    PriceEntry::New(PriceInput {
+        cadence: BillingPeriodEnum::Monthly,
+        currency: "EUR".to_string(),
+        pricing,
+        credit_unit: None,
+    })
+}
+
+async fn seats_of(env: &TestEnv, sub_id: SubscriptionId) -> SubscriptionPriceComponentId {
+    env.get_subscription_components(sub_id)
+        .await
+        .into_iter()
+        .find(|row| row.name == "Seats")
+        .expect("the seats")
+        .id
+}
+
+fn support() -> PhaseComponent {
+    PhaseComponent {
+        product: Some(PhaseProduct {
+            product_id: Some(PRODUCT_EXTRA_ADVANCE_ID),
+            fee_structure: FeeStructure::Rate {},
+            new_product_name: None,
+        }),
+        price_entry: Some(monthly(Pricing::Rate { rate: dec!(50.00) })),
+        name: Some("Support".to_string()),
+        ..PhaseComponent::default()
+    }
+}
+
+/// A phase from February adds Support at 50.00; the phase from April leaves it out, so it ends.
+/// Rules: R-190
+#[rstest]
+#[tokio::test]
+async fn a_phase_adds_a_charge_and_the_next_one_ends_it(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 15, 12));
+    let starter = starter_from_jan_1(&env).await;
+    set_phases(
+        &env,
+        starter.sub_id,
+        vec![
+            phase(
+                day(2, 1),
+                "Supported",
+                PhaseTerms {
+                    components: vec![support()],
+                    ..PhaseTerms::default()
+                },
+            ),
+            phase(day(4, 1), "Standard", PhaseTerms::default()),
+        ],
+    )
+    .await
+    .expect("phases set");
+
+    env.run_until(day(5, 2)).await;
+    assert_eq!(
+        lines_of(documents(&env, starter.sub_id).await, "Support"),
+        vec![
+            "Recurring 2024-02-01: Support 2024-02-01..2024-03-01 5000",
+            "Recurring 2024-03-01: Support 2024-03-01..2024-04-01 5000",
+        ]
+    );
+}
+
+/// A phase from March removes the seats; the phase from May leaves them out, so they bill again
+/// at their price.
+/// Rules: R-190
+#[rstest]
+#[tokio::test]
+async fn a_phase_removes_a_charge_and_the_next_one_bills_it_again(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 15, 12));
+    let starter = starter_from_jan_1(&env).await;
+    let seats = seats_of(&env, starter.sub_id).await;
+    set_phases(
+        &env,
+        starter.sub_id,
+        vec![
+            phase(
+                day(3, 1),
+                "Without seats",
+                PhaseTerms {
+                    components: vec![PhaseComponent {
+                        lineage: Some(seats),
+                        removed: true,
+                        ..PhaseComponent::default()
+                    }],
+                    ..PhaseTerms::default()
+                },
+            ),
+            phase(day(5, 1), "Standard", PhaseTerms::default()),
+        ],
+    )
+    .await
+    .expect("phases set");
+
+    env.run_until(day(6, 2)).await;
+    assert_eq!(
+        lines_of(documents(&env, starter.sub_id).await, "Seats"),
+        vec![
+            "Recurring 2024-01-01: Seats 2024-01-01..2024-02-01 1000",
+            "Recurring 2024-02-01: Seats 2024-02-01..2024-03-01 1000",
+            "Recurring 2024-05-01: Seats 2024-05-01..2024-06-01 1000",
+            "Recurring 2024-06-01: Seats 2024-06-01..2024-07-01 1000",
+        ]
+    );
+}
+
+/// From March the seats are priced by tiers (8.00 each up to 10, then 6.00): the one seat bills
+/// 8.00; from May they are back at 10.00. A price of another kind is refused.
+/// Rules: R-191
+#[rstest]
+#[tokio::test]
+async fn a_phase_prices_seats_by_tiers(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 15, 12));
+    let starter = starter_from_jan_1(&env).await;
+    let seats = seats_of(&env, starter.sub_id).await;
+    let tiered = |pricing: Pricing| PhaseComponent {
+        lineage: Some(seats),
+        price_entry: Some(monthly(pricing)),
+        ..PhaseComponent::default()
+    };
+    let tiers = Pricing::Slot {
+        model: RatingModel::Tiered {
+            tiers: vec![
+                TierRow {
+                    first_unit: 0,
+                    rate: dec!(8.00),
+                    flat_fee: None,
+                    flat_cap: None,
+                },
+                TierRow {
+                    first_unit: 10,
+                    rate: dec!(6.00),
+                    flat_fee: None,
+                    flat_cap: None,
+                },
+            ],
+        },
+        min_slots: None,
+        max_slots: None,
+    };
+    let wrong_kind = set_phases(
+        &env,
+        starter.sub_id,
+        vec![phase(
+            day(3, 1),
+            "Rate",
+            PhaseTerms {
+                components: vec![tiered(Pricing::Rate { rate: dec!(8.00) })],
+                ..PhaseTerms::default()
+            },
+        )],
+    )
+    .await;
+    assert!(wrong_kind.is_err(), "a seat charge is priced as seats");
+    set_phases(
+        &env,
+        starter.sub_id,
+        vec![
+            phase(
+                day(3, 1),
+                "Volume",
+                PhaseTerms {
+                    components: vec![tiered(tiers)],
+                    ..PhaseTerms::default()
+                },
+            ),
+            phase(day(5, 1), "Standard", PhaseTerms::default()),
+        ],
+    )
+    .await
+    .expect("phases set");
+
+    env.run_until(day(6, 2)).await;
+    assert_eq!(
+        lines_of(documents(&env, starter.sub_id).await, "Seats"),
+        vec![
+            "Recurring 2024-01-01: Seats 2024-01-01..2024-02-01 1000",
+            "Recurring 2024-02-01: Seats 2024-02-01..2024-03-01 1000",
+            "Recurring 2024-03-01: Seats 2024-03-01..2024-04-01 800",
+            "Recurring 2024-04-01: Seats 2024-04-01..2024-05-01 800",
+            "Recurring 2024-05-01: Seats 2024-05-01..2024-06-01 1000",
+            "Recurring 2024-06-01: Seats 2024-06-01..2024-07-01 1000",
+        ]
+    );
+}
+
+fn sso(add_on_id: AddOnId, free: bool) -> PhaseAddOn {
+    PhaseAddOn {
+        add_on_id,
+        quantity: 1,
+        price: None,
+        price_entry: None,
+        fee: None,
+        list_rate: None,
+        free,
+        removed: false,
+        name: None,
+    }
+}
+
+/// SSO is free in February and March, at its catalog price (15.00) in April, and gone from May.
+/// Rules: R-190
+#[rstest]
+#[tokio::test]
+async fn a_phase_adds_an_add_on_free_then_the_next_at_its_price(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 15, 12));
+    let starter = starter_from_jan_1(&env).await;
+    let sso_id = super::amendment::create_rate_addon(&env, "SSO", 1500).await;
+    set_phases(
+        &env,
+        starter.sub_id,
+        vec![
+            phase(
+                day(2, 1),
+                "Pilot",
+                PhaseTerms {
+                    add_ons: vec![sso(sso_id, true)],
+                    ..PhaseTerms::default()
+                },
+            ),
+            phase(
+                day(4, 1),
+                "Paid",
+                PhaseTerms {
+                    add_ons: vec![sso(sso_id, false)],
+                    ..PhaseTerms::default()
+                },
+            ),
+            phase(day(5, 1), "Without SSO", PhaseTerms::default()),
+        ],
+    )
+    .await
+    .expect("phases set");
+
+    env.run_until(day(6, 2)).await;
+    assert_eq!(
+        lines_of(documents(&env, starter.sub_id).await, "SSO"),
+        vec!["Recurring 2024-04-01: SSO 2024-04-01..2024-05-01 1500"]
+    );
+}
+
+fn twenty_percent_off() -> PhasePromotion {
+    PhasePromotion {
+        definition: GrantDefinition::Discount(GrantDiscount {
+            discount: CouponDiscount::Percentage(dec!(20)),
+            fixed_amounts: Default::default(),
+            add_on_ids: Vec::new(),
+        }),
+        months: None,
+    }
+}
+
+/// The phase from March gives 20 % off its invoices (39.00 → 7.80 off) until the phase from May.
+/// Set again without it before March, it gives nothing.
+/// Rules: R-192
+#[rstest]
+#[tokio::test]
+async fn a_phase_promotion_discounts_its_window(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 15, 12));
+    let starter = starter_from_jan_1(&env).await;
+    let ramp = |promotions: Vec<PhasePromotion>| {
+        vec![
+            phase(
+                day(3, 1),
+                "Launch",
+                PhaseTerms {
+                    promotions,
+                    ..PhaseTerms::default()
+                },
+            ),
+            phase(day(5, 1), "Standard", PhaseTerms::default()),
+        ]
+    };
+    set_phases(&env, starter.sub_id, ramp(vec![twenty_percent_off()]))
+        .await
+        .expect("phases set");
+    let other = starter_from_jan_1(&env).await;
+    set_phases(&env, other.sub_id, ramp(vec![twenty_percent_off()]))
+        .await
+        .expect("phases set");
+    set_phases(&env, other.sub_id, ramp(Vec::new()))
+        .await
+        .expect("set again without it");
+
+    env.run_until(day(6, 2)).await;
+    let mut invoices = env.get_invoices(starter.sub_id).await;
+    invoices.sort_by_key(|invoice| invoice.billing_period_start);
+    assert_eq!(
+        invoices
+            .iter()
+            .map(|invoice| (invoice.billing_period_start, invoice.discount))
+            .collect::<Vec<_>>(),
+        vec![
+            (day(1, 1), 0),
+            (day(2, 1), 0),
+            (day(3, 1), 780),
+            (day(4, 1), 780),
+            (day(5, 1), 0),
+            (day(6, 1), 0),
+        ]
+    );
+
+    assert!(
+        env.get_invoices(other.sub_id)
+            .await
+            .iter()
+            .all(|invoice| invoice.discount == 0)
+    );
+}
+
+/// A creation's own phases replace the plan's template: 25.00 for three months, then 29.00.
+/// Rules: R-193
+#[rstest]
+#[tokio::test]
+async fn a_creation_phases_replace_the_template(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    let platform = |price: Decimal| PhaseComponent {
+        plan_component: Some(COMP_STARTER_PLATFORM_FEE_ID),
+        price: Some(price),
+        ..PhaseComponent::default()
+    };
+    let template = |intro: Decimal| {
+        vec![
+            PlanPhaseTemplate {
+                offset_months: 0,
+                label: Some("Intro".into()),
+                terms: PhaseTerms {
+                    components: vec![platform(intro)],
+                    ..PhaseTerms::default()
+                },
+            },
+            PlanPhaseTemplate {
+                offset_months: 3,
+                label: Some("List".into()),
+                terms: PhaseTerms {
+                    components: vec![platform(dec!(29.00))],
+                    ..PhaseTerms::default()
+                },
+            },
+        ]
+    };
+    env.services()
+        .set_plan_version_phases(TENANT_ID, PLAN_VERSION_STARTER_ID, template(dec!(19.00)))
+        .await
+        .expect("the plan's template");
+    let mut request = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(day(1, 1))
+        .on_start()
+        .no_trial()
+        .request();
+    request.phases = Some(template(dec!(25.00)));
+    let sub_id = env
+        .services()
+        .insert_subscription(Actor::System, request, TENANT_ID)
+        .await
+        .expect("created")
+        .id;
+
+    env.run_until(day(4, 2)).await;
+    assert_eq!(
+        lines_of(documents(&env, sub_id).await, "Platform Fee"),
+        vec![
+            "Recurring 2024-01-01: Platform Fee 2024-01-01..2024-02-01 2500",
+            "Recurring 2024-02-01: Platform Fee 2024-02-01..2024-03-01 2500",
+            "Recurring 2024-03-01: Platform Fee 2024-03-01..2024-04-01 2500",
+            "Recurring 2024-04-01: Platform Fee 2024-04-01..2024-05-01 2900",
+        ]
+    );
+}
+
+/// A template whose first phase adds SSO free starts the subscription with it; the phase at
+/// three months restates it at its price.
+/// Rules: R-193, R-190
+#[rstest]
+#[tokio::test]
+async fn a_template_starts_with_an_add_on_its_next_phase_prices(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    let sso_id = super::amendment::create_rate_addon(&env, "SSO", 1500).await;
+    let request = |phases| {
+        let mut request = subscription()
+            .plan_version(PLAN_VERSION_STARTER_ID)
+            .start_date(day(1, 1))
+            .on_start()
+            .no_trial()
+            .request();
+        request.phases = Some(phases);
+        request
+    };
+    let sub_id = env
+        .services()
+        .insert_subscription(
+            Actor::System,
+            request(vec![
+                PlanPhaseTemplate {
+                    offset_months: 0,
+                    label: Some("Pilot".into()),
+                    terms: PhaseTerms {
+                        add_ons: vec![sso(sso_id, true)],
+                        ..PhaseTerms::default()
+                    },
+                },
+                PlanPhaseTemplate {
+                    offset_months: 3,
+                    label: Some("Paid".into()),
+                    terms: PhaseTerms {
+                        add_ons: vec![sso(sso_id, false)],
+                        ..PhaseTerms::default()
+                    },
+                },
+            ]),
+            TENANT_ID,
+        )
+        .await
+        .expect("created")
+        .id;
+
+    env.run_until(day(5, 2)).await;
+    assert_eq!(
+        lines_of(documents(&env, sub_id).await, "SSO"),
+        vec![
+            "Recurring 2024-04-01: SSO 2024-04-01..2024-05-01 1500",
+            "Recurring 2024-05-01: SSO 2024-05-01..2024-06-01 1500",
+        ]
+    );
+}
+
+/// A phase adds Premium support at 80.00 for a product it names: the product is made when the
+/// phase is set, and its id is what the phase keeps.
+/// Rules: R-190
+#[rstest]
+#[tokio::test]
+async fn a_phase_adds_a_charge_for_a_product_it_names(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 15, 12));
+    let starter = starter_from_jan_1(&env).await;
+    let premium = PhaseComponent {
+        product: Some(PhaseProduct {
+            product_id: None,
+            fee_structure: FeeStructure::Rate {},
+            new_product_name: Some("Premium support".to_string()),
+        }),
+        price_entry: Some(monthly(Pricing::Rate { rate: dec!(80.00) })),
+        name: Some("Premium support".to_string()),
+        ..PhaseComponent::default()
+    };
+    let phases = set_phases(
+        &env,
+        starter.sub_id,
+        vec![
+            phase(
+                day(2, 1),
+                "Premium",
+                PhaseTerms {
+                    components: vec![premium],
+                    ..PhaseTerms::default()
+                },
+            ),
+            phase(day(4, 1), "Standard", PhaseTerms::default()),
+        ],
+    )
+    .await
+    .expect("phases set");
+    let product = phases[0].terms.components[0]
+        .product
+        .as_ref()
+        .expect("the added charge");
+    assert!(product.product_id.is_some());
+    assert_eq!(product.new_product_name, None);
+
+    env.run_until(day(5, 2)).await;
+    assert_eq!(
+        lines_of(documents(&env, starter.sub_id).await, "Premium support"),
+        vec![
+            "Recurring 2024-02-01: Premium support 2024-02-01..2024-03-01 8000",
+            "Recurring 2024-03-01: Premium support 2024-03-01..2024-04-01 8000",
+        ]
+    );
+}
+
+/// Starter at 19.00 for three months, then 29.00, valued for six months from January 1 with
+/// nothing stored: the intro bills 87.00 (3 × 29.00 with the seat), the whole 204.00.
+/// Rules: R-193
+#[rstest]
+#[tokio::test]
+async fn a_schedule_is_valued_phase_by_phase_without_storing_it(#[future] test_env: TestEnv) {
+    use meteroid_store::services::schedule_value::ScheduleAsk;
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    let platform = |price: Decimal| PhaseComponent {
+        plan_component: Some(COMP_STARTER_PLATFORM_FEE_ID),
+        price: Some(price),
+        ..PhaseComponent::default()
+    };
+    let template = |offset_months, price| PlanPhaseTemplate {
+        offset_months,
+        label: None,
+        terms: PhaseTerms {
+            components: vec![platform(price)],
+            ..PhaseTerms::default()
+        },
+    };
+    async fn stored(env: &TestEnv) -> (i64, i64) {
+        use diesel::{ExpressionMethods, QueryDsl};
+        use diesel_async::RunQueryDsl;
+        use diesel_models::schema::{customer, subscription};
+        let mut conn = env.conn().await;
+        let subscriptions = subscription::table
+            .filter(subscription::tenant_id.eq(TENANT_ID))
+            .count()
+            .get_result::<i64>(&mut conn)
+            .await
+            .expect("subscriptions");
+        let customers = customer::table
+            .filter(customer::tenant_id.eq(TENANT_ID))
+            .count()
+            .get_result::<i64>(&mut conn)
+            .await
+            .expect("customers");
+        (subscriptions, customers)
+    }
+    let before = stored(&env).await;
+    let valued = env
+        .services()
+        .value_schedule(
+            TENANT_ID,
+            ScheduleAsk {
+                plan_version_id: PLAN_VERSION_STARTER_ID,
+                phases: vec![template(0, dec!(19.00)), template(3, dec!(29.00))],
+                currency: None,
+                option: None,
+                customer_id: None,
+                start_date: Some(day(1, 1)),
+                months: Some(6),
+                billing_day_anchor: None,
+                quote_id: None,
+            },
+        )
+        .await
+        .expect("a schedule valued");
+    assert_eq!(valued.phase_starts, vec![day(1, 1), day(4, 1)]);
+    assert_eq!(valued.value.phases, vec![Some(dec!(87.00)), None]);
+    assert_eq!(valued.value.total, dec!(204.00));
+    assert_eq!(stored(&env).await, before, "nothing is stored");
+}
+
+/// A phase's promotion reads as one of the subscription's grants, naming its phase.
+/// Rules: R-192
+#[rstest]
+#[tokio::test]
+async fn a_phase_promotion_reads_as_a_grant_of_its_phase(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 15, 12));
+    let starter = starter_from_jan_1(&env).await;
+    let phases = set_phases(
+        &env,
+        starter.sub_id,
+        vec![phase(
+            day(3, 1),
+            "Launch",
+            PhaseTerms {
+                promotions: vec![twenty_percent_off()],
+                ..PhaseTerms::default()
+            },
+        )],
+    )
+    .await
+    .expect("phases set");
+    let grants = env
+        .services()
+        .subscription_grants(TENANT_ID, starter.sub_id)
+        .await
+        .expect("grants");
+    assert_eq!(
+        grants
+            .iter()
+            .map(|grant| (grant.application.phase_id, grant.from))
+            .collect::<Vec<_>>(),
+        vec![(Some(phases[0].id), day(3, 1))]
+    );
+}
+
+/// Seats priced by tiers from February (8.00 each), then a term renewing in March with 10 %
+/// uplift: the renewal scales every amount of the tiered price, 8.80 a seat, and the platform fee
+/// to 31.90.
+/// Rules: R-152, R-191
+#[rstest]
+#[tokio::test]
+async fn an_uplift_scales_a_tiered_price(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 15, 12));
+    let starter = starter_from_jan_1(&env).await;
+    let seats = seats_of(&env, starter.sub_id).await;
+    set_phases(
+        &env,
+        starter.sub_id,
+        vec![phase(
+            day(2, 1),
+            "Tiered",
+            PhaseTerms {
+                components: vec![PhaseComponent {
+                    lineage: Some(seats),
+                    price_entry: Some(monthly(Pricing::Slot {
+                        model: RatingModel::Tiered {
+                            tiers: vec![TierRow {
+                                first_unit: 0,
+                                rate: dec!(8.00),
+                                flat_fee: None,
+                                flat_cap: None,
+                            }],
+                        },
+                        min_slots: None,
+                        max_slots: None,
+                    })),
+                    ..PhaseComponent::default()
+                }],
+                ..PhaseTerms::default()
+            },
+        )],
+    )
+    .await
+    .expect("tiered seats from February");
+    env.services()
+        .set_subscription_term(
+            Actor::System,
+            TENANT_ID,
+            starter.sub_id,
+            meteroid_store::domain::subscription_phases::SubscriptionTermInput {
+                term_end: day(3, 1),
+                auto_renew: true,
+                renewal_months: 2,
+                uplift_percent: Some(dec!(10)),
+                notice_days: 0,
+            },
+        )
+        .await
+        .expect("renewing in March with uplift");
+
+    env.run_until(day(4, 2)).await;
+    let lines = documents(&env, starter.sub_id).await;
+    assert_eq!(
+        lines_of(lines.clone(), "Seats")[1..],
+        [
+            "Recurring 2024-02-01: Seats 2024-02-01..2024-03-01 800",
+            "Recurring 2024-03-01: Seats 2024-03-01..2024-04-01 880",
+            "Recurring 2024-04-01: Seats 2024-04-01..2024-05-01 880",
+        ]
+    );
+    assert_eq!(
+        lines_of(lines, "Platform Fee")[2..],
+        [
+            "Recurring 2024-03-01: Platform Fee 2024-03-01..2024-04-01 3190",
+            "Recurring 2024-04-01: Platform Fee 2024-04-01..2024-05-01 3190",
+        ]
+    );
+}

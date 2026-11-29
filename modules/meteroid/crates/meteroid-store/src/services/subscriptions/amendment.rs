@@ -2169,8 +2169,24 @@ async fn resolve_amendment(
         }
     }
 
-    let (addons, addon_prices, addon_units) =
-        load_addon_catalog(conn, tenant_id, &catalog_addon_ids, amendment).await?;
+    let (addons, addon_prices, addon_units) = load_addon_catalog(
+        conn,
+        tenant_id,
+        &catalog_addon_ids,
+        amendment
+            .add_on_changes
+            .added
+            .iter()
+            .map(|a| &a.customization)
+            .chain(
+                amendment
+                    .add_on_changes
+                    .edited
+                    .iter()
+                    .filter_map(|e| e.customization.as_ref()),
+            ),
+    )
+    .await?;
     let sold_in = crate::services::subscriptions::currency::SubscriptionCurrency::new(
         &sub_details.subscription.currency,
     );
@@ -2399,11 +2415,14 @@ async fn resolve_amendment(
 }
 
 #[allow(clippy::type_complexity)]
-async fn load_addon_catalog(
+/// The add-ons, their catalog prices and the prices `customizations` name, with their units.
+pub(in crate::services) async fn load_addon_catalog<'a>(
     conn: &mut PgConn,
     tenant_id: TenantId,
     add_on_ids: &[AddOnId],
-    amendment: &SubscriptionAmendment,
+    customizations: impl Iterator<
+        Item = &'a crate::domain::subscription_add_ons::SubscriptionAddOnCustomization,
+    > + Clone,
 ) -> StoreResult<(
     Vec<crate::domain::add_ons::AddOn>,
     HashMap<PriceId, crate::domain::prices::Price>,
@@ -2422,51 +2441,29 @@ async fn load_addon_catalog(
         .map_err(Into::<Report<StoreError>>::into)?;
     let addons = crate::repositories::add_ons::enrich_add_ons(conn, rows, tenant_id).await?;
 
-    // Collect price ids: the add-on definitions + any Existing override prices.
-    let mut price_ids: Vec<PriceId> = addons.iter().flat_map(|a| a.price_ids()).collect();
-
-    let collect_override =
-        |price_ids: &mut Vec<PriceId>,
-         cust: &crate::domain::subscription_add_ons::SubscriptionAddOnCustomization| {
-            if let crate::domain::subscription_add_ons::SubscriptionAddOnCustomization::PriceOverride {
+    // The add-on definitions' prices and any Existing override prices.
+    let price_ids =
+        addons
+            .iter()
+            .flat_map(|a| a.price_ids())
+            .chain(customizations.clone().filter_map(|c| {
+                match c {
+            crate::domain::subscription_add_ons::SubscriptionAddOnCustomization::PriceOverride {
                 price_entry: PriceEntry::Existing(pid),
                 ..
-            } = cust
-            {
-                price_ids.push(*pid);
-            }
-        };
-    for a in &amendment.add_on_changes.added {
-        collect_override(&mut price_ids, &a.customization);
-    }
-    for e in &amendment.add_on_changes.edited {
-        if let Some(c) = &e.customization {
-            collect_override(&mut price_ids, c);
+            } => Some(*pid),
+            _ => None,
         }
-    }
-
+            }));
     // fetch_prices dedups the ids internally.
-    let prices = fetch_prices(conn, tenant_id, price_ids.into_iter()).await?;
-    let new_price_units = amendment
-        .add_on_changes
-        .added
-        .iter()
-        .map(|a| &a.customization)
-        .chain(
-            amendment
-                .add_on_changes
-                .edited
-                .iter()
-                .filter_map(|e| e.customization.as_ref()),
-        )
-        .flat_map(|c| c.new_credit_unit_ids());
+    let prices = fetch_prices(conn, tenant_id, price_ids).await?;
     let units = crate::repositories::credit_units::load_credit_units(
         conn,
         tenant_id,
         prices
             .values()
             .flat_map(crate::domain::prices::Price::credit_unit_ids)
-            .chain(new_price_units)
+            .chain(customizations.flat_map(|c| c.new_credit_unit_ids()))
             .collect::<Vec<_>>(),
     )
     .await?;

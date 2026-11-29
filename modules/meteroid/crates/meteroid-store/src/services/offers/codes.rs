@@ -894,6 +894,7 @@ pub(in crate::services) async fn redeem_tx(
                     last_applied_at: None,
                     effective_from,
                     discounts_from,
+                    discounts_until: None,
                 };
                 db(AppliedCouponRow::insert_batch(conn, vec![&applied]).await)?;
                 // It bills its fixed amount and add-on scope as they are now, whatever edits follow.

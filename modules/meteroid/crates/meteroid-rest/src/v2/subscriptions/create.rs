@@ -3,7 +3,9 @@
 //! seat counts, levels, price overrides, own charges, add-ons and coupons. A checkout session
 //! resolves its purchase the same way (`resolve_purchase`).
 use super::changes::require_key;
-use super::model::{AddOnPurchase, CreateCharges, CreateSubscription, Subscription, TrialInput};
+use super::model::{
+    AddOnPurchase, CreateCharges, CreatePhase, CreateSubscription, Subscription, TrialInput,
+};
 use super::render;
 use super::resolve::{
     cells, count, counts, not_found_at, option_named, override_price, own_charge, plan_charge,
@@ -16,6 +18,7 @@ use crate::v2::entitlements::model::{EntitlementInput, granted_feature, spec_of}
 use crate::v2::extract::Body;
 use crate::v2::idempotency::committed_write;
 use crate::v2::ids;
+use crate::v2::phase_terms::{ChargeScope, PlanCharges, TermsAsked, plan_in, terms_in};
 use crate::v2::problem::{FieldError, Problem, ProblemCode, store_message};
 use axum::Extension;
 use axum::extract::State;
@@ -23,7 +26,7 @@ use axum::response::Response;
 use common_domain::ids::{AddOnId, CouponId, ManagedQuantityId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::{HeaderMap, StatusCode};
-use meteroid_app::features::ensure_credit_pricing_allowed;
+use meteroid_app::features::{ensure_credit_pricing_allowed, gates};
 use meteroid_store::domain::entitlement_fold::Tier;
 use meteroid_store::domain::entitlements::EntitlementSpec;
 use meteroid_store::domain::enums::BillingPeriodEnum;
@@ -35,6 +38,7 @@ use meteroid_store::domain::subscription_add_ons::{
     CreateSubscriptionAddOn, CreateSubscriptionAddOns, SubscriptionAddOnCustomization,
     SubscriptionAddOnParameterization,
 };
+use meteroid_store::domain::trial_offers::PlanPhaseTemplate;
 use meteroid_store::domain::trials::{TrialLength, TrialRequest};
 use meteroid_store::domain::usage_levels::settle_levels;
 use meteroid_store::domain::{
@@ -44,9 +48,9 @@ use meteroid_store::domain::{
 };
 use meteroid_store::errors::OfferRefusal;
 use meteroid_store::errors::StoreError;
-use meteroid_store::repositories::CatalogCodesInterface;
 use meteroid_store::repositories::ResourcesInterface;
 use meteroid_store::repositories::add_ons::AddOnInterface;
+use meteroid_store::repositories::{CatalogCodesInterface, ManagedQuantitiesInterface};
 use meteroid_store::services::{CodeAsk, CodeContext, CodeUse};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -160,7 +164,7 @@ fn taken(external_id: &str) -> Problem {
     request_body(content = CreateSubscription, example = json!(crate::v2::examples::request("create_subscription"))),
     responses(
         (status = 201, description = "Created", body = Subscription, example = json!(crate::v2::examples::response("create_subscription"))),
-        (status = 403, description = "A catalog offer, or a trial switching to a paid plan, is not included in your plan (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "A catalog offer, phases, or a trial switching to a paid plan, are not included in your plan (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "The customer is not found", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The external id is taken (`code_taken`)", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused: an unknown option, a quantity no seat charge counts, a level the charge does not sell, a resource not the customer's or sold to another subscription over the term…; an offer or a coupon refused, at `/offer` or `/coupons/<i>` (`not_found`, `already_redeemed`, `already_applied`, `not_redeemable`, `not_eligible`, `not_applicable`)", body = Problem, content_type = "application/problem+json"),
@@ -184,6 +188,9 @@ pub async fn create_subscription(
         .unwrap_or_else(|| common_clock::now().date_naive());
     let offer =
         crate::v2::offers::offer_request(&state, &auth, body.offer.as_ref(), "/offer").await?;
+    if body.phases.is_some() {
+        phases_allowed(&state, &auth).await?;
+    }
     let trial = trial_request(&state, &auth, body.trial.as_ref(), start_date, "/trial").await?;
     let external_id = external_id(&state, &auth, body.external_id.as_deref()).await?;
     let customer = ids::customer(&state, tenant_id, &body.customer)
@@ -224,6 +231,10 @@ pub async fn create_subscription(
         },
     )
     .await?;
+    let phases = match body.phases.as_deref() {
+        Some(asked) => Some(phases_in(&state, tenant_id, asked, &purchase).await?),
+        None => None,
+    };
     let invoicing = body.invoicing;
     let coupon_codes = purchase.coupon_codes.clone();
     let create = DomainCreate {
@@ -273,6 +284,7 @@ pub async fn create_subscription(
         entitlements,
         minimum_override: None,
         drop_minimum: false,
+        phases,
     };
 
     let created = match state
@@ -490,6 +502,7 @@ pub(crate) struct PurchaseAsked<'a> {
 pub(crate) struct Purchase {
     pub fp: FullPlan,
     pub option: Option<PlanOption>,
+    pub currency: String,
     pub components: Option<CreateSubscriptionComponents>,
     pub add_ons: Vec<CreateSubscriptionAddOn>,
     pub coupons: Vec<CouponId>,
@@ -679,8 +692,16 @@ pub(crate) async fn resolve_purchase(
                 .unwrap_or(BillingPeriodEnum::Monthly)
                 .into()
         });
-        let price =
-            override_price(state, tenant_id, &stored, wanted, cadence, &currency, &path).await?;
+        let price = override_price(
+            state,
+            tenant_id,
+            &stored,
+            &wanted.price,
+            cadence,
+            &currency,
+            &path,
+        )
+        .await?;
         components.overridden_components.push(ComponentOverride {
             component_id: component.id,
             name: wanted
@@ -809,12 +830,96 @@ pub(crate) async fn resolve_purchase(
     Ok(Purchase {
         fp,
         option,
+        currency,
         components: changes_components.then_some(components),
         add_ons,
         coupons,
         coupon_codes,
     })
 }
+
+/// A creation's own phases need the `subscription_phases` feature.
+async fn phases_allowed(state: &AppState, auth: &AuthorizedAsTenant) -> Result<(), Problem> {
+    if state
+        .feature_resolver
+        .resolve(auth.organization_id)
+        .await
+        .is_enabled(gates::SUBSCRIPTION_PHASES)
+    {
+        Ok(())
+    } else {
+        Err(Problem::feature_not_available(PHASES_NOT_IN_PLAN))
+    }
+}
+
+/// The phases a creation states at `/phases`, in place of its plan version's. Plan charges are
+/// the version's bought, or of the plan the phase or an earlier one switches to.
+async fn phases_in(
+    state: &AppState,
+    tenant_id: TenantId,
+    asked: &[CreatePhase],
+    purchase: &Purchase,
+) -> Result<Vec<PlanPhaseTemplate>, Problem> {
+    let quantities = state.store.list_managed_quantities(tenant_id).await?;
+    let currency = purchase.currency.as_str();
+    let bought = PlanCharges {
+        fp: purchase.fp.clone(),
+        cells: cells(&purchase.fp, purchase.option.as_ref(), currency),
+    };
+    // In offset order: a switch names the plan charges of the phases after it.
+    let mut order: Vec<usize> = (0..asked.len()).collect();
+    order.sort_by_key(|&index| asked[index].offset_months);
+    let mut switched: Option<PlanCharges> = None;
+    let mut phases = Vec::with_capacity(asked.len());
+    for index in order {
+        let phase = &asked[index];
+        let at = format!("/phases/{index}");
+        let plan = match &phase.plan {
+            Some(plan) => {
+                let (switch, charges) =
+                    plan_in(state, tenant_id, plan, currency, &format!("{at}/plan")).await?;
+                switched = Some(charges);
+                Some(switch)
+            }
+            None => None,
+        };
+        let scope = ChargeScope {
+            currency,
+            period: BillingPeriodEnum::Monthly,
+            subscription: None,
+            plan: Some(switched.as_ref().unwrap_or(&bought)),
+        };
+        let mut terms = terms_in(
+            state,
+            tenant_id,
+            &quantities,
+            TermsAsked {
+                charges: &phase.charges,
+                add_ons: &phase.add_ons,
+                promotions: &phase.promotions,
+                min_seats: &phase.min_seats,
+                minimum: &phase.minimum,
+            },
+            &scope,
+            &at,
+        )
+        .await?;
+        terms.plan = plan;
+        phases.push(PlanPhaseTemplate {
+            offset_months: phase.offset_months,
+            label: phase
+                .label
+                .as_deref()
+                .map(str::trim)
+                .filter(|label| !label.is_empty())
+                .map(str::to_owned),
+            terms,
+        });
+    }
+    Ok(phases)
+}
+
+const PHASES_NOT_IN_PLAN: &str = "Your plan does not include subscription phases";
 
 /// Why the insert failed: a duplicate is the external id taken by a create racing this one when
 /// another subscription now holds it, else the store's error.

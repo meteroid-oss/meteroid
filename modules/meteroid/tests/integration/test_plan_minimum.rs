@@ -89,6 +89,7 @@ async fn test_minimum_shortfall_full_period() {
                 entitlements: vec![],
                 minimum_override: None,
                 drop_minimum: false,
+                phases: None,
             },
             TENANT_ID,
         )
@@ -195,6 +196,7 @@ async fn test_minimum_not_applied_when_usage_meets_floor() {
                 entitlements: vec![],
                 minimum_override: None,
                 drop_minimum: false,
+                phases: None,
             },
             TENANT_ID,
         )
@@ -286,6 +288,7 @@ async fn test_plan_edit_does_not_change_existing_subscription_minimum() {
                 entitlements: vec![],
                 minimum_override: None,
                 drop_minimum: false,
+                phases: None,
             },
             TENANT_ID,
         )
@@ -692,6 +695,7 @@ async fn test_minimum_floor_measured_on_spend_net_of_coupons() {
                 entitlements: vec![],
                 minimum_override: None,
                 drop_minimum: false,
+                phases: None,
             },
             TENANT_ID,
         )

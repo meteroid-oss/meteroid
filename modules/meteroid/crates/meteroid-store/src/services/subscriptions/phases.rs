@@ -21,7 +21,7 @@ use crate::domain::scheduled_events::{
 };
 use crate::domain::subscription_components::SubscriptionFee;
 use crate::domain::subscription_phases::{
-    SubscriptionPhase, SubscriptionPhaseInput, chain, repriced,
+    PhasePricing, SubscriptionPhase, SubscriptionPhaseInput, chain, repriced,
 };
 use crate::errors::StoreError;
 use crate::services::Services;
@@ -336,13 +336,38 @@ fn validate_terms(phase: &SubscriptionPhaseInput) -> StoreResult<()> {
             "a phase inside a period prices fees and seats: plans and minimums change on renewals",
         ));
     }
+    let share = || {
+        invalid(
+            "a subscription's phase prices by amounts in its currency: a share of the list price is a template's",
+        )
+    };
     for component in &phase.terms.components {
         if component.list_rate.is_some() {
+            return Err(share());
+        }
+        let pricing = component.pricing().map_err(Report::new)?;
+        if component.product.is_some() && matches!(pricing, PhasePricing::Kept) {
             return Err(invalid(
-                "a subscription's phase prices by amounts in its currency: a share of the list price is a template's",
+                "a charge a phase adds is priced in every phase stating it: it has no price before",
             ));
         }
-        validate_price(component.price)?;
+        component.price.map(validate_price).transpose()?;
+    }
+    let mut add_ons = std::collections::HashSet::new();
+    for add_on in &phase.terms.add_ons {
+        if add_on.list_rate.is_some() {
+            return Err(share());
+        }
+        add_on.pricing().map_err(Report::new)?;
+        add_on.price.map(validate_price).transpose()?;
+        if add_on.quantity == 0 || !add_ons.insert(add_on.add_on_id) {
+            return Err(invalid(
+                "a phase names each add-on once, with a quantity of at least one",
+            ));
+        }
+    }
+    for promotion in &phase.terms.promotions {
+        crate::services::phase_offers::validate(promotion)?;
     }
     if let crate::domain::subscription_phases::PhaseMinimum::Amount { amount_subunit, .. } =
         &phase.terms.minimum
@@ -515,6 +540,63 @@ async fn option_in_force_tx(
     )
 }
 
+/// The products the terms name to make, made in `plan_version_id`'s family outside the catalog
+/// (as an amendment's), their ids stored in the terms from then on (R-190).
+pub(crate) async fn make_new_products_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    plan_version_id: common_domain::ids::PlanVersionId,
+    terms: &mut crate::domain::subscription_phases::PhaseTerms,
+) -> StoreResult<()> {
+    let mut family = None;
+    for component in &mut terms.components {
+        let label = component.name.clone();
+        let Some(product) = &mut component.product else {
+            continue;
+        };
+        if product.product_id.is_some() {
+            product.new_product_name = None;
+            continue;
+        }
+        let name = product
+            .new_product_name
+            .take()
+            .filter(|name| !name.trim().is_empty())
+            .or(label)
+            .ok_or_else(|| invalid("a charge a phase adds names its product, or a new one"))?;
+        let family_id = match family {
+            Some(family_id) => family_id,
+            None => {
+                let family_id = db(diesel_models::plans::PlanRow::get_with_version(
+                    conn,
+                    plan_version_id,
+                    tenant_id,
+                )
+                .await)?
+                .plan
+                .product_family_id;
+                family = Some(family_id);
+                family_id
+            }
+        };
+        let row = db(diesel_models::products::ProductRowNew {
+            id: common_domain::ids::ProductId::new(),
+            name: name.trim().to_string(),
+            description: None,
+            tenant_id,
+            product_family_id: family_id,
+            catalog: false,
+            tax_category_id: None,
+            icon: None,
+            color: None,
+        }
+        .insert(conn)
+        .await)?;
+        product.product_id = Some(row.id);
+    }
+    Ok(())
+}
+
 /// Each priced fee named by its lineage's root and its name, whichever of its rows the caller
 /// named, so the same terms compare equal however they were written.
 async fn normalized(
@@ -524,22 +606,31 @@ async fn normalized(
     phases: &[SubscriptionPhaseInput],
 ) -> StoreResult<Vec<SubscriptionPhaseInput>> {
     let rows = db(SubscriptionComponentRow::list_fact_rows(conn, subscription_id).await)?;
+    let plan_version_id =
+        db(SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await)?
+            .subscription
+            .plan_version_id;
     let mut out = phases.to_vec();
     for phase in &mut out {
         name_seats_tx(conn, tenant_id, &mut phase.terms.min_seats).await?;
+        make_new_products_tx(conn, tenant_id, plan_version_id, &mut phase.terms).await?;
         for component in &mut phase.terms.components {
-            match (component.lineage, component.plan_component) {
-                (Some(named), None) => {
+            match (
+                component.lineage,
+                component.plan_component,
+                &component.product,
+            ) {
+                (Some(named), None, None) => {
                     let row = rows.iter().find(|row| row.id == named).ok_or_else(|| {
                         invalid(format!("no component {named} on the subscription"))
                     })?;
                     component.lineage = Some(lineage_of(row));
                     component.name = Some(row.name.clone());
                 }
-                (None, Some(_)) => {}
+                (None, Some(_), None) | (None, None, Some(_)) => {}
                 _ => {
                     return Err(invalid(
-                        "a phase names each fee it prices by its lineage or by its plan component",
+                        "a phase names each charge by its lineage, its plan component, or the product it adds",
                     ));
                 }
             }
@@ -607,21 +698,247 @@ impl RowFees {
     }
 }
 
-/// `base` at the phase's price and seat floor for it: a floor never lowers the fee's own.
-fn phased_fee(
+/// `base` priced as a phase asks, its seats floored: one amount, a price of any model billing the
+/// charge as it bills (R-191), a share of it, or kept.
+#[allow(clippy::too_many_arguments)]
+async fn priced_fee(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    currency: &str,
     name: &str,
     base: &SubscriptionFee,
-    price: Option<rust_decimal::Decimal>,
+    product_id: Option<common_domain::ids::ProductId>,
+    pricing: PhasePricing<'_>,
     min_seats: Option<u32>,
 ) -> StoreResult<SubscriptionFee> {
-    let mut phased = match price {
-        Some(price) => repriced(base, price).ok_or_else(|| {
+    let priced = match pricing {
+        PhasePricing::Kept | PhasePricing::Removed => base.clone(),
+        PhasePricing::Amount(price) => repriced(base, price).ok_or_else(|| {
             invalid(format!(
-                "a phase prices rates, seats and capacities by one amount, not {name}"
+                "{name} is not priced by one amount: give the phase a price of it"
             ))
         })?,
-        None => base.clone(),
+        PhasePricing::ListRate(rate) => base
+            .share_of(rate)
+            .ok_or_else(|| invalid(format!("{name} is priced by its events: a phase prices it by an amount of its own, not a share")))?,
+        PhasePricing::Fee(fee) => {
+            if !fee.same_shape(base) {
+                return Err(invalid(format!(
+                    "{name}: a phase gives the charge another price, it bills it as before"
+                )));
+            }
+            with_quantities_of(base, fee.clone())
+        }
+        PhasePricing::Entry(entry) => {
+            let (fee, _) = crate::services::subscriptions::insert::context::resolve_fee_read_only(
+                conn,
+                &crate::domain::prices::FeeStructure::of_fee(base),
+                entry,
+                tenant_id,
+                product_id,
+                Some(currency),
+            )
+            .await?;
+            if !fee.same_shape(base) {
+                return Err(invalid(format!(
+                    "{name}: a phase gives the charge another price, it bills it as before"
+                )));
+            }
+            with_quantities_of(base, fee)
+        }
     };
+    floored(name, priced, min_seats)
+}
+
+/// `fee` holding `base`'s quantities: a price never changes the seats or units bought.
+fn with_quantities_of(base: &SubscriptionFee, mut fee: SubscriptionFee) -> SubscriptionFee {
+    match (base, &mut fee) {
+        (
+            SubscriptionFee::Slot {
+                initial_slots,
+                min_slots,
+                max_slots,
+                ..
+            },
+            SubscriptionFee::Slot {
+                initial_slots: new_initial,
+                min_slots: new_min,
+                max_slots: new_max,
+                ..
+            },
+        ) => {
+            *new_initial = *initial_slots;
+            *new_min = new_min.or(*min_slots);
+            *new_max = new_max.or(*max_slots);
+        }
+        (
+            SubscriptionFee::Recurring { quantity, .. }
+            | SubscriptionFee::OneTime { quantity, .. }
+            | SubscriptionFee::Credit { quantity, .. },
+            SubscriptionFee::Recurring {
+                quantity: new_quantity,
+                ..
+            }
+            | SubscriptionFee::OneTime {
+                quantity: new_quantity,
+                ..
+            }
+            | SubscriptionFee::Credit {
+                quantity: new_quantity,
+                ..
+            },
+        ) => *new_quantity = *quantity,
+        _ => {}
+    }
+    fee
+}
+
+/// The lineage root of a charge phases add: the same row id in every phase adding it (R-190).
+fn added_root(
+    subscription_id: SubscriptionId,
+    product_id: common_domain::ids::ProductId,
+) -> SubscriptionPriceComponentId {
+    SubscriptionPriceComponentId::from(uuid::Uuid::new_v5(
+        &subscription_id.as_uuid(),
+        format!("phase:added:{}", product_id.as_uuid()).as_bytes(),
+    ))
+}
+
+/// The lineage root of an add-on phases add.
+fn added_add_on_root(
+    subscription_id: SubscriptionId,
+    add_on_id: common_domain::ids::AddOnId,
+) -> common_domain::ids::SubscriptionAddOnId {
+    common_domain::ids::SubscriptionAddOnId::from(uuid::Uuid::new_v5(
+        &subscription_id.as_uuid(),
+        format!("phase:added-add-on:{}", add_on_id.as_uuid()).as_bytes(),
+    ))
+}
+
+/// The row opening a charge `component` adds: its lineage's root the first time, a row of it when
+/// an earlier phase added it already.
+#[allow(clippy::too_many_arguments)]
+async fn added_charge_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    currency: &str,
+    subscription_id: SubscriptionId,
+    rows: &[SubscriptionComponentRow],
+    start: NaiveDate,
+    component: &crate::domain::subscription_phases::PhaseComponent,
+    product: &crate::domain::subscription_phases::PhaseProduct,
+    pricing: PhasePricing<'_>,
+    seats: impl Fn(&SubscriptionFee) -> Option<u32>,
+) -> StoreResult<ResolvedComponentInsert> {
+    let name = component
+        .name
+        .clone()
+        .filter(|name| !name.trim().is_empty())
+        .ok_or_else(|| invalid("a charge a phase adds has a name"))?;
+    let PhasePricing::Entry(entry) = pricing else {
+        return Err(invalid(format!(
+            "{name}: a charge a phase adds is priced by a catalog price of its product, or its own"
+        )));
+    };
+    let product_id = product.id().map_err(Report::new)?;
+    if rows.iter().any(|row| {
+        row.effective_to.is_none()
+            && row.product_id == Some(product_id)
+            && !is_phase_row(subscription_id, row)
+    }) {
+        return Err(invalid(format!(
+            "the subscription bills {name} already: a phase prices it rather than adding it"
+        )));
+    }
+    let (fee, period) = crate::services::subscriptions::insert::context::resolve_fee_read_only(
+        conn,
+        &product.fee_structure,
+        entry,
+        tenant_id,
+        Some(product_id),
+        Some(currency),
+    )
+    .await?;
+    let min_seats = seats(&fee);
+    let root = added_root(subscription_id, product_id);
+    let again = rows.iter().any(|row| row.id == root);
+    Ok(ResolvedComponentInsert {
+        price_component_id: None,
+        product_id: Some(product_id),
+        fee: floored(&name, fee, min_seats)?,
+        name,
+        period,
+        is_override: true,
+        price_id: None,
+        lineage_id: again.then_some(root),
+        subscription_component_id: Some(if again {
+            phase_row_id(subscription_id, start, root)
+        } else {
+            root
+        }),
+    })
+}
+
+/// Whether `terms` remove the charge `row` is a row of.
+fn removes_charge(
+    terms: &crate::domain::subscription_phases::PhaseTerms,
+    row: &SubscriptionComponentRow,
+) -> bool {
+    terms.components.iter().any(|component| {
+        component.removed
+            && (component.lineage == Some(lineage_of(row))
+                || component
+                    .plan_component
+                    .is_some_and(|id| row.price_component_id == Some(id)))
+    })
+}
+
+/// The live phase starting last before `start`, other than the one being written.
+async fn previous_phase_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    start: NaiveDate,
+    mode: PhaseWrite,
+) -> StoreResult<Option<SubscriptionPhase>> {
+    let written = match mode {
+        PhaseWrite::Replay(id) => Some(id),
+        PhaseWrite::Authoring => None,
+    };
+    Ok(list_phases_tx(conn, tenant_id, subscription_id)
+        .await?
+        .into_iter()
+        .filter(|phase| phase.start_date < start && Some(phase.id) != written)
+        .max_by_key(|phase| phase.start_date))
+}
+
+/// The currency and term a subscription is sold in.
+struct SoldAs {
+    currency: String,
+    term: diesel_models::enums::BillingPeriodEnum,
+}
+
+async fn sold_as_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+) -> StoreResult<SoldAs> {
+    let subscription =
+        db(SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await)?
+            .subscription;
+    Ok(SoldAs {
+        currency: subscription.currency,
+        term: subscription.period,
+    })
+}
+
+/// `fee` with the phase's seat floor: a floor never lowers the fee's own.
+fn floored(
+    name: &str,
+    fee: SubscriptionFee,
+    min_seats: Option<u32>,
+) -> StoreResult<SubscriptionFee> {
+    let mut phased = fee;
     if let (
         Some(least),
         SubscriptionFee::Slot {
@@ -685,7 +1002,9 @@ fn phase_add_on_row_id(
     ))
 }
 
-/// The seat add-ons a phase floors, as its seat floor floors the plan's seat charges (R-146).
+/// The add-on rows a phase closes and opens: its add-ons priced, added or removed, its seat floor
+/// on seat add-ons, those an earlier phase priced or added back to their baseline or ended, and
+/// those the phase before removed opened again (R-146, R-190).
 #[derive(Default)]
 struct FlooredAddOns {
     close: Vec<common_domain::ids::SubscriptionAddOnId>,
@@ -694,16 +1013,47 @@ struct FlooredAddOns {
     counted: Vec<common_domain::ids::ManagedQuantityId>,
 }
 
-/// Each seat add-on in force on the phase's start (of `compatible` add-ons, for a switch) at the
-/// floor the phase sets on its quantity, or back at its baseline when an earlier phase floored
-/// it: its row closed and opened again, never below its own minimum; the seats held untouched.
-async fn floor_add_ons_tx(
+fn add_on_lineage(
+    row: &diesel_models::subscription_add_ons::SubscriptionAddOnRow,
+) -> common_domain::ids::SubscriptionAddOnId {
+    row.lineage_id.unwrap_or(row.id)
+}
+
+fn is_phase_add_on_row(
+    subscription_id: SubscriptionId,
+    row: &diesel_models::subscription_add_ons::SubscriptionAddOnRow,
+) -> bool {
+    row.id == phase_add_on_row_id(subscription_id, row.effective_from, add_on_lineage(row))
+        || row.id == added_add_on_root(subscription_id, row.add_on_id)
+}
+
+fn removes_add_on(
+    terms: &crate::domain::subscription_phases::PhaseTerms,
+    add_on_id: common_domain::ids::AddOnId,
+) -> bool {
+    terms
+        .add_ons
+        .iter()
+        .any(|add_on| add_on.removed && add_on.add_on_id == add_on_id)
+}
+
+/// The add-on rows of the phase starting `input.start_date`, on `plan`'s add-ons (the plan
+/// switched to, or the one in force). A switch's add-ons not on the target are closed by the
+/// switch itself.
+#[allow(clippy::too_many_arguments)]
+async fn phase_add_ons_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     input: &SubscriptionPhaseInput,
-    compatible: Option<&std::collections::HashSet<common_domain::ids::AddOnId>>,
+    previous: Option<&SubscriptionPhase>,
+    sold: &SoldAs,
+    plan: Option<common_domain::ids::PlanVersionId>,
+    replay: bool,
+    inactive: &mut Vec<String>,
 ) -> StoreResult<FlooredAddOns> {
+    use crate::domain::scheduled_events::ResolvedAddOnInsert;
+    use crate::domain::subscription_add_ons::SubscriptionAddOnCustomization;
     use diesel_models::subscription_add_ons::SubscriptionAddOnRow;
     let start = input.start_date;
     let rows = db(SubscriptionAddOnRow::list_fact_rows(conn, subscription_id).await)?;
@@ -717,65 +1067,330 @@ async fn floor_add_ons_tx(
     .await?;
     let fees: std::collections::HashMap<_, _> =
         resolved.into_iter().map(|a| (a.id, a.fee)).collect();
-    let lineage_of = |row: &SubscriptionAddOnRow| row.lineage_id.unwrap_or(row.id);
-    let fee_of = |row: &SubscriptionAddOnRow| -> StoreResult<Option<SubscriptionFee>> {
-        Ok(fees.get(&row.id).cloned())
+    let compatible: Option<std::collections::HashSet<common_domain::ids::AddOnId>> = match plan {
+        Some(plan) => Some(
+            db(
+                diesel_models::plan_version_add_ons::PlanVersionAddOnRow::list_by_plan_version_id(
+                    conn, plan, tenant_id,
+                )
+                .await,
+            )?
+            .into_iter()
+            .map(|offered| offered.add_on_id)
+            .collect(),
+        ),
+        None => None,
     };
-    let mut floored = FlooredAddOns::default();
-    for row in rows.iter().filter(|row| {
-        row.effective_to.is_none() && compatible.is_none_or(|ids| ids.contains(&row.add_on_id))
-    }) {
-        let Some(fee) = fee_of(row)? else { continue };
-        let SubscriptionFee::Slot { quantity_id, .. } = &fee else {
-            continue;
-        };
-        if let Some(quantity) = quantity_id {
-            floored.counted.push(*quantity);
-        }
-        let lineage = lineage_of(row);
-        let base = rows
-            .iter()
-            .filter(|other| {
-                lineage_of(other) == lineage
-                    && other.id
-                        != phase_add_on_row_id(subscription_id, other.effective_from, lineage)
+    let sold_with = |add_on_id: &common_domain::ids::AddOnId| {
+        compatible
+            .as_ref()
+            .is_none_or(|ids| ids.contains(add_on_id))
+    };
+    let baseline = |lineage: common_domain::ids::SubscriptionAddOnId| {
+        rows.iter()
+            .filter(|row| {
+                add_on_lineage(row) == lineage && !is_phase_add_on_row(subscription_id, row)
             })
-            .max_by_key(|other| other.effective_from)
-            .unwrap_or(row);
-        let Some(base_fee) = fee_of(base)? else {
-            continue;
+            .max_by_key(|row| row.effective_from)
+    };
+    let open: Vec<&SubscriptionAddOnRow> = rows
+        .iter()
+        .filter(|row| row.effective_to.is_none() && sold_with(&row.add_on_id))
+        .collect();
+
+    let mut out = FlooredAddOns::default();
+    let mut targets: Vec<(
+        &SubscriptionAddOnRow,
+        PhasePricing<'_>,
+        Option<&crate::domain::subscription_phases::PhaseAddOn>,
+    )> = Vec::new();
+    let mut reopened: Vec<(&SubscriptionAddOnRow, PhasePricing<'_>, Option<u32>)> = Vec::new();
+    let mut added = Vec::new();
+    let mut named = std::collections::HashSet::new();
+    for add_on in &input.terms.add_ons {
+        let pricing = add_on.pricing().map_err(Report::new)?;
+        named.insert(add_on.add_on_id);
+        let held: Vec<&SubscriptionAddOnRow> = open
+            .iter()
+            .copied()
+            .filter(|row| row.add_on_id == add_on.add_on_id)
+            .collect();
+        // Added by an earlier phase: no baseline, so it is priced from the catalog again.
+        let phase_added = !held.is_empty()
+            && held.iter().all(|row| {
+                is_phase_add_on_row(subscription_id, row) && baseline(add_on_lineage(row)).is_none()
+            });
+        if phase_added {
+            if matches!(pricing, PhasePricing::Removed) {
+                out.close.extend(held.iter().map(|row| row.id));
+            } else {
+                added.push((add_on, pricing, held));
+            }
+        } else if !held.is_empty() {
+            targets.extend(held.into_iter().map(|row| (row, pricing, Some(add_on))));
+        } else if let Some(row) = previous
+            .filter(|phase| removes_add_on(&phase.terms, add_on.add_on_id))
+            .and_then(|_| {
+                rows.iter()
+                    .filter(|row| {
+                        row.add_on_id == add_on.add_on_id
+                            && !is_phase_add_on_row(subscription_id, row)
+                    })
+                    .max_by_key(|row| row.effective_from)
+            })
+        {
+            if !matches!(pricing, PhasePricing::Removed) {
+                reopened.push((row, pricing, Some(add_on.quantity)));
+            }
+        } else if sold_with(&add_on.add_on_id) {
+            if !matches!(pricing, PhasePricing::Removed) {
+                added.push((add_on, pricing, Vec::new()));
+            }
+        } else {
+            let name = add_on
+                .name
+                .clone()
+                .unwrap_or_else(|| "An add-on".to_string());
+            if replay {
+                inactive.push(name);
+            } else {
+                return Err(invalid(format!(
+                    "{name} is not sold with the plan in force on {start}"
+                )));
+            }
+        }
+    }
+
+    if !added.is_empty() {
+        let customization = |pricing: &PhasePricing<'_>| match pricing {
+            PhasePricing::Entry(entry) => SubscriptionAddOnCustomization::PriceOverride {
+                name: None,
+                price_entry: (*entry).clone(),
+            },
+            _ => SubscriptionAddOnCustomization::None,
         };
-        let target = phased_fee(&row.name, &base_fee, None, seats_of(input, &base_fee))?;
-        if same_fee(&target, &fee) {
+        let customizations: Vec<SubscriptionAddOnCustomization> = added
+            .iter()
+            .map(|(_, pricing, _)| customization(pricing))
+            .collect();
+        let ids: Vec<common_domain::ids::AddOnId> = added
+            .iter()
+            .map(|(add_on, _, _)| add_on.add_on_id)
+            .collect();
+        let (catalog, prices, units) =
+            crate::services::subscriptions::amendment::load_addon_catalog(
+                conn,
+                tenant_id,
+                &ids,
+                customizations.iter(),
+            )
+            .await?;
+        let sold_in =
+            crate::services::subscriptions::currency::SubscriptionCurrency::new(&sold.currency);
+        for ((add_on, pricing, held), customization) in added.into_iter().zip(&customizations) {
+            let definition = catalog
+                .iter()
+                .find(|a| a.id == add_on.add_on_id)
+                .ok_or_else(|| invalid(format!("no add-on {}", add_on.add_on_id)))?;
+            crate::services::subscriptions::utils::ensure_seat_add_on_instances(
+                definition,
+                i32::try_from(add_on.quantity).unwrap_or(i32::MAX),
+            )?;
+            let resolved = crate::services::subscriptions::utils::resolve_add_on_sold_in(
+                definition,
+                &prices,
+                &units,
+                customization,
+                &sold_in,
+                Some(sold.term.clone().into()),
+            )?;
+            let fee = match pricing {
+                PhasePricing::Amount(price) => repriced(&resolved.fee, price).ok_or_else(|| {
+                    invalid(format!(
+                        "{} is not priced by one amount: give the phase a price of it",
+                        resolved.name
+                    ))
+                })?,
+                PhasePricing::ListRate(rate) => resolved
+                    .fee
+                    .share_of(rate)
+                    .ok_or_else(|| invalid(format!("{} is priced by its events: a phase prices it by an amount of its own, not a share", resolved.name)))?,
+                _ => resolved.fee.clone(),
+            };
+            let fee = floored(&resolved.name, fee.clone(), seats_of(input, &fee))?;
+            let quantity = i32::try_from(add_on.quantity).unwrap_or(i32::MAX);
+            if let [row] = held.as_slice()
+                && row.quantity == quantity
+                && fees.get(&row.id).is_some_and(|held| same_fee(held, &fee))
+            {
+                continue;
+            }
+            for row in &held {
+                if row.effective_from > start {
+                    return Err(invalid(format!(
+                        "{} changes on {}, after the phase's start",
+                        row.name, row.effective_from
+                    )));
+                }
+                out.close.push(row.id);
+            }
+            let root = added_add_on_root(subscription_id, add_on.add_on_id);
+            let again = rows.iter().any(|row| row.id == root);
+            out.insert.push(ResolvedAddOnInsert {
+                add_on_id: add_on.add_on_id,
+                name: resolved.name.clone(),
+                period: resolved.period,
+                price_id: matches!(pricing, PhasePricing::Kept)
+                    .then_some(resolved.price_id)
+                    .flatten(),
+                fee,
+                product_id: Some(definition.product_id),
+                quantity,
+                lineage_id: again.then_some(root),
+                subscription_add_on_id: Some(if again {
+                    phase_add_on_row_id(subscription_id, start, root)
+                } else {
+                    root
+                }),
+            });
+        }
+    }
+
+    for row in &open {
+        if targets.iter().any(|(target, _, _)| target.id == row.id) {
             continue;
         }
+        let Some(fee) = fees.get(&row.id) else {
+            continue;
+        };
+        let floors = matches!(fee, SubscriptionFee::Slot { .. });
+        if let SubscriptionFee::Slot {
+            quantity_id: Some(quantity),
+            ..
+        } = fee
+        {
+            out.counted.push(*quantity);
+        }
+        if is_phase_add_on_row(subscription_id, row) && baseline(add_on_lineage(row)).is_none() {
+            // Added by an earlier phase and not restated: it ends here.
+            if row.effective_from > start {
+                return Err(invalid(format!(
+                    "{} changes on {}, after the phase's start",
+                    row.name, row.effective_from
+                )));
+            }
+            out.close.push(row.id);
+        } else if floors || is_phase_add_on_row(subscription_id, row) {
+            targets.push((row, PhasePricing::Kept, None));
+        }
+    }
+    if let Some(previous) = previous {
+        for add_on in previous.terms.add_ons.iter().filter(|a| a.removed) {
+            if named.contains(&add_on.add_on_id)
+                || open.iter().any(|row| row.add_on_id == add_on.add_on_id)
+            {
+                continue;
+            }
+            if let Some(row) = rows
+                .iter()
+                .filter(|row| {
+                    row.add_on_id == add_on.add_on_id
+                        && !is_phase_add_on_row(subscription_id, row)
+                        && sold_with(&row.add_on_id)
+                })
+                .max_by_key(|row| row.effective_from)
+            {
+                reopened.push((row, PhasePricing::Kept, None));
+            }
+        }
+    }
+
+    for (row, pricing, term) in targets {
+        let lineage = add_on_lineage(row);
+        let base = baseline(lineage).unwrap_or(row);
+        let (Some(fee), Some(base_fee)) = (fees.get(&row.id), fees.get(&base.id)) else {
+            continue;
+        };
         if row.effective_from > start {
             return Err(invalid(format!(
                 "{} changes on {}, after the phase's start",
                 row.name, row.effective_from
             )));
         }
-        let restored = same_fee(&target, &base_fee);
-        floored.close.push(row.id);
-        floored
-            .insert
-            .push(crate::domain::scheduled_events::ResolvedAddOnInsert {
-                add_on_id: row.add_on_id,
-                name: row.name.clone(),
-                period: row.period.clone().into(),
-                fee: target,
-                product_id: row.product_id,
-                price_id: restored.then_some(base.price_id).flatten(),
-                quantity: row.quantity,
-                lineage_id: Some(lineage),
-                subscription_add_on_id: Some(phase_add_on_row_id(subscription_id, start, lineage)),
-            });
+        if matches!(pricing, PhasePricing::Removed) {
+            out.close.push(row.id);
+            continue;
+        }
+        let target = priced_fee(
+            conn,
+            tenant_id,
+            &sold.currency,
+            &row.name,
+            base_fee,
+            base.product_id,
+            pricing,
+            seats_of(input, base_fee),
+        )
+        .await?;
+        let quantity = term.map_or(base.quantity, |term| {
+            i32::try_from(term.quantity).unwrap_or(i32::MAX)
+        });
+        if same_fee(&target, fee) && quantity == row.quantity {
+            continue;
+        }
+        let restored = same_fee(&target, base_fee) && quantity == base.quantity;
+        out.close.push(row.id);
+        out.insert.push(ResolvedAddOnInsert {
+            add_on_id: row.add_on_id,
+            name: row.name.clone(),
+            period: row.period.clone().into(),
+            fee: target,
+            product_id: row.product_id,
+            price_id: restored.then_some(base.price_id).flatten(),
+            quantity,
+            lineage_id: Some(lineage),
+            subscription_add_on_id: Some(phase_add_on_row_id(subscription_id, start, lineage)),
+        });
     }
-    Ok(floored)
+    for (base, pricing, quantity) in reopened {
+        let lineage = add_on_lineage(base);
+        let Some(base_fee) = fees.get(&base.id) else {
+            continue;
+        };
+        let fee = priced_fee(
+            conn,
+            tenant_id,
+            &sold.currency,
+            &base.name,
+            base_fee,
+            base.product_id,
+            pricing,
+            seats_of(input, base_fee),
+        )
+        .await?;
+        let quantity = quantity.map_or(base.quantity, |q| i32::try_from(q).unwrap_or(i32::MAX));
+        out.insert.push(ResolvedAddOnInsert {
+            add_on_id: base.add_on_id,
+            name: base.name.clone(),
+            period: base.period.clone().into(),
+            price_id: (same_fee(&fee, base_fee) && quantity == base.quantity)
+                .then_some(base.price_id)
+                .flatten(),
+            fee,
+            product_id: base.product_id,
+            quantity,
+            lineage_id: Some(lineage),
+            subscription_add_on_id: Some(phase_add_on_row_id(subscription_id, start, lineage)),
+        });
+    }
+    Ok(out)
 }
 
 fn is_phase_row(subscription_id: SubscriptionId, row: &SubscriptionComponentRow) -> bool {
     row.id == phase_row_id(subscription_id, row.effective_from, lineage_of(row))
+        || row
+            .product_id
+            .is_some_and(|product| row.id == added_root(subscription_id, product))
 }
 
 /// A lineage's fee before any phase priced it: its latest row no phase wrote (R-146). Terms are
@@ -966,6 +1581,18 @@ pub(in crate::services) async fn write_phase_as_tx(
                     "a phase switching plan prices the new plan's components, by plan component",
                 ));
             }
+            if input
+                .terms
+                .components
+                .iter()
+                .any(|c| c.product.is_some() || c.removed)
+            {
+                return Err(invalid(
+                    "a phase switching plan bills the new plan's charges: add or remove charges in a later phase",
+                ));
+            }
+            let sold = sold_as_tx(conn, tenant_id, subscription_id).await?;
+            let previous = previous_phase_tx(conn, tenant_id, subscription_id, start, mode).await?;
             for row in &open {
                 refuse_discounted(lineage_of(row), &row.name)?;
                 refuse_later(row)?;
@@ -988,25 +1615,27 @@ pub(in crate::services) async fn write_phase_as_tx(
             .map(|component| component.id)
             .collect();
             let mut prices = Vec::new();
+            let mut entries = Vec::new();
             for component in &input.terms.components {
                 match component.plan_component {
                     Some(id) if offered.contains(&id) => {
-                        prices.push(crate::domain::subscription_changes::TargetPrice {
-                            component_id: id,
-                            price: component.price,
-                        });
+                        match component.pricing().map_err(Report::new)? {
+                            PhasePricing::Amount(price) => {
+                                prices.push(crate::domain::subscription_changes::TargetPrice {
+                                    component_id: id,
+                                    price,
+                                });
+                            }
+                            PhasePricing::Entry(entry) => entries.push((id, entry)),
+                            _ => {}
+                        }
                     }
                     Some(id) if !replay => {
                         return Err(invalid(format!(
                             "the plan switched to has no component {id}"
                         )));
                     }
-                    _ => inactive.push(
-                        component
-                            .name
-                            .clone()
-                            .unwrap_or_else(|| "A fee".to_string()),
-                    ),
+                    _ => inactive.push(component.label()),
                 }
             }
             // Priced as a plan change prices its target (R-163), then floored.
@@ -1033,13 +1662,39 @@ pub(in crate::services) async fn write_phase_as_tx(
                 )
                 .await?;
             for mapping in &mut mappings {
-                let (name, fee) = match mapping {
-                    ComponentMapping::Matched { name, fee, .. }
-                    | ComponentMapping::Added { name, fee, .. } => (name.clone(), fee),
+                let (name, fee, target, product_id) = match mapping {
+                    ComponentMapping::Matched {
+                        name,
+                        fee,
+                        target_component_id,
+                        product_id,
+                        ..
+                    } => (name.clone(), fee, *target_component_id, Some(*product_id)),
+                    ComponentMapping::Added {
+                        name,
+                        fee,
+                        target_component_id,
+                        product_id,
+                        ..
+                    } => (name.clone(), fee, *target_component_id, *product_id),
                     ComponentMapping::Removed { .. } => continue,
                 };
                 let before = fee.clone();
-                *fee = phased_fee(&name, &before, None, seats_of(input, &before))?;
+                let pricing = entries
+                    .iter()
+                    .find(|(id, _)| *id == target)
+                    .map_or(PhasePricing::Kept, |(_, entry)| PhasePricing::Entry(entry));
+                *fee = priced_fee(
+                    conn,
+                    tenant_id,
+                    &sold.currency,
+                    &name,
+                    &before,
+                    product_id,
+                    pricing,
+                    seats_of(input, &before),
+                )
+                .await?;
                 if !same_fee(fee, &before) {
                     match mapping {
                         ComponentMapping::Matched { priced, .. } => *priced = true,
@@ -1048,20 +1703,18 @@ pub(in crate::services) async fn write_phase_as_tx(
                     }
                 }
             }
-            let compatible: std::collections::HashSet<common_domain::ids::AddOnId> = db(
-                diesel_models::plan_version_add_ons::PlanVersionAddOnRow::list_by_plan_version_id(
-                    conn,
-                    plan.plan_version_id,
-                    tenant_id,
-                )
-                .await,
-            )?
-            .into_iter()
-            .map(|offered| offered.add_on_id)
-            .collect();
-            let floored =
-                floor_add_ons_tx(conn, tenant_id, subscription_id, input, Some(&compatible))
-                    .await?;
+            let floored = phase_add_ons_tx(
+                conn,
+                tenant_id,
+                subscription_id,
+                input,
+                previous.as_ref(),
+                &sold,
+                Some(plan.plan_version_id),
+                replay,
+                &mut inactive,
+            )
+            .await?;
             ScheduledEventData::ApplyPlanChange {
                 source_plan_version_id: None,
                 new_plan_version_id: plan.plan_version_id,
@@ -1072,42 +1725,117 @@ pub(in crate::services) async fn write_phase_as_tx(
             }
         }
         None => {
-            // The fees the phase prices or floors, and those an earlier phase left priced.
-            let mut targets: Vec<(&SubscriptionComponentRow, Option<rust_decimal::Decimal>)> =
-                Vec::new();
+            let sold = sold_as_tx(conn, tenant_id, subscription_id).await?;
+            let previous = previous_phase_tx(conn, tenant_id, subscription_id, start, mode).await?;
+            let removed_before = |row: &SubscriptionComponentRow| {
+                previous
+                    .as_ref()
+                    .is_some_and(|phase| removes_charge(&phase.terms, row))
+            };
+            // The fees the phase prices, floors or removes, those an earlier phase left priced or
+            // added, and those the phase before removed (R-146, R-190).
+            let mut targets: Vec<(&SubscriptionComponentRow, PhasePricing<'_>)> = Vec::new();
+            let mut reopened: Vec<(&SubscriptionComponentRow, PhasePricing<'_>)> = Vec::new();
+            let mut stated: std::collections::HashSet<SubscriptionPriceComponentId> =
+                std::collections::HashSet::new();
+            let mut component_close = Vec::new();
+            let mut component_insert = Vec::new();
             for component in &input.terms.components {
-                let row =
-                    open.iter()
-                        .find(|row| match (component.lineage, component.plan_component) {
-                            (Some(lineage), _) => lineage_of(row) == lineage,
-                            (None, Some(plan_component)) => {
-                                row.price_component_id == Some(plan_component)
-                            }
-                            (None, None) => false,
-                        });
-                match row {
-                    Some(row) => targets.push((row, Some(component.price))),
-                    None if replay => {
-                        inactive.push(
-                            component
-                                .name
-                                .clone()
-                                .unwrap_or_else(|| "A fee".to_string()),
-                        );
+                let pricing = component.pricing().map_err(Report::new)?;
+                if let Some(product) = &component.product {
+                    let root = added_root(subscription_id, product.id().map_err(Report::new)?);
+                    stated.insert(root);
+                    if let Some(row) = open.iter().find(|row| lineage_of(row) == root) {
+                        targets.push((row, pricing));
+                    } else if !matches!(pricing, PhasePricing::Removed) {
+                        let insert = added_charge_tx(
+                            conn,
+                            tenant_id,
+                            &sold.currency,
+                            subscription_id,
+                            &rows,
+                            start,
+                            component,
+                            product,
+                            pricing,
+                            |fee| seats_of(input, fee),
+                        )
+                        .await?;
+                        if on_renewal {
+                            on_fee_period(&facts, start, &insert.name, insert.period)?;
+                        }
+                        component_insert.push(insert);
                     }
-                    None => {
-                        return Err(invalid("a fee the phase prices is not on the subscription"));
+                    continue;
+                }
+                let names = |row: &SubscriptionComponentRow| match (
+                    component.lineage,
+                    component.plan_component,
+                ) {
+                    (Some(lineage), _) => lineage_of(row) == lineage,
+                    (None, Some(plan_component)) => row.price_component_id == Some(plan_component),
+                    (None, None) => false,
+                };
+                if let Some(row) = open.iter().find(|row| names(row)) {
+                    stated.insert(lineage_of(row));
+                    targets.push((row, pricing));
+                } else if let Some(row) = rows
+                    .iter()
+                    .filter(|row| names(row) && removed_before(row))
+                    .max_by_key(|row| row.effective_from)
+                {
+                    let lineage = lineage_of(row);
+                    stated.insert(lineage);
+                    if !matches!(pricing, PhasePricing::Removed) {
+                        reopened.push((
+                            baseline_of(subscription_id, &rows, lineage).unwrap_or(row),
+                            pricing,
+                        ));
                     }
+                } else if replay {
+                    inactive.push(component.label());
+                } else {
+                    return Err(invalid(format!(
+                        "{} is not on the subscription",
+                        component.label()
+                    )));
                 }
             }
-            let floored = floor_add_ons_tx(conn, tenant_id, subscription_id, input, None).await?;
+            if let Some(previous) = &previous {
+                let mut restored = std::collections::HashSet::new();
+                for row in rows.iter().filter(|row| {
+                    !is_phase_row(subscription_id, row) && removes_charge(&previous.terms, row)
+                }) {
+                    let lineage = lineage_of(row);
+                    if stated.contains(&lineage)
+                        || open.iter().any(|open| lineage_of(open) == lineage)
+                        || !restored.insert(lineage)
+                    {
+                        continue;
+                    }
+                    let base = baseline_of(subscription_id, &rows, lineage).unwrap_or(row);
+                    reopened.push((base, PhasePricing::Kept));
+                }
+            }
+            let floored = phase_add_ons_tx(
+                conn,
+                tenant_id,
+                subscription_id,
+                input,
+                previous.as_ref(),
+                &sold,
+                None,
+                replay,
+                &mut inactive,
+            )
+            .await?;
             for seats in &input.terms.min_seats {
                 let mut found = floored.counted.contains(&seats.quantity_id);
                 for row in &open {
                     if seats.counts(&fee_of(row)?) {
                         found = true;
                         if !targets.iter().any(|(target, _)| target.id == row.id) {
-                            targets.push((row, None));
+                            targets.push((row, PhasePricing::Kept));
                         }
                     }
                 }
@@ -1124,17 +1852,40 @@ pub(in crate::services) async fn write_phase_as_tx(
                 if is_phase_row(subscription_id, row)
                     && !targets.iter().any(|(target, _)| target.id == row.id)
                 {
-                    targets.push((row, None));
+                    if baseline_of(subscription_id, &rows, lineage_of(row)).is_some() {
+                        targets.push((row, PhasePricing::Kept));
+                    } else {
+                        // Added by an earlier phase and not restated: it ends here.
+                        refuse_later(row)?;
+                        component_close.push(row.id);
+                    }
                 }
             }
 
-            let mut component_close = Vec::new();
-            let mut component_insert = Vec::new();
-            for (row, price) in targets {
+            for (row, pricing) in targets {
                 let lineage = lineage_of(row);
                 let base = baseline_of(subscription_id, &rows, lineage).unwrap_or(row);
                 let base_fee = fee_of(base)?;
-                let fee = phased_fee(&row.name, &base_fee, price, seats_of(input, &base_fee))?;
+                if matches!(pricing, PhasePricing::Removed) {
+                    refuse_discounted(lineage, &row.name)?;
+                    refuse_later(row)?;
+                    if on_renewal {
+                        on_fee_period(&facts, start, &row.name, row.period.clone().into())?;
+                    }
+                    component_close.push(row.id);
+                    continue;
+                }
+                let fee = priced_fee(
+                    conn,
+                    tenant_id,
+                    &sold.currency,
+                    &row.name,
+                    &base_fee,
+                    base.product_id,
+                    pricing,
+                    seats_of(input, &base_fee),
+                )
+                .await?;
                 if same_fee(&fee, &fee_of(row)?) {
                     continue;
                 }
@@ -1153,6 +1904,35 @@ pub(in crate::services) async fn write_phase_as_tx(
                     fee,
                     is_override: true,
                     price_id: restored.then_some(base.price_id).flatten(),
+                    lineage_id: Some(lineage),
+                    subscription_component_id: Some(phase_row_id(subscription_id, start, lineage)),
+                });
+            }
+            for (base, pricing) in reopened {
+                let lineage = lineage_of(base);
+                let base_fee = fee_of(base)?;
+                let fee = priced_fee(
+                    conn,
+                    tenant_id,
+                    &sold.currency,
+                    &base.name,
+                    &base_fee,
+                    base.product_id,
+                    pricing,
+                    seats_of(input, &base_fee),
+                )
+                .await?;
+                if on_renewal {
+                    on_fee_period(&facts, start, &base.name, base.period.clone().into())?;
+                }
+                component_insert.push(ResolvedComponentInsert {
+                    price_component_id: base.price_component_id,
+                    product_id: base.product_id,
+                    name: base.name.clone(),
+                    period: base.period.clone().into(),
+                    is_override: true,
+                    price_id: same_fee(&fee, &base_fee).then_some(base.price_id).flatten(),
+                    fee,
                     lineage_id: Some(lineage),
                     subscription_component_id: Some(phase_row_id(subscription_id, start, lineage)),
                 });

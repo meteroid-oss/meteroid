@@ -196,12 +196,12 @@ fn full_months(from: NaiveDate, to: NaiveDate) -> u32 {
 }
 
 /// The months from `from` to `to`, a part of one counting as one.
-fn months_between(from: NaiveDate, to: NaiveDate) -> u32 {
+pub(crate) fn months_between(from: NaiveDate, to: NaiveDate) -> u32 {
     let full = full_months(from, to);
     full + u32::from(from.checked_add_months(Months::new(full)) != Some(to))
 }
 
-fn contract_value(
+pub(crate) fn contract_value(
     projection: &Projection,
     start: NaiveDate,
     until: NaiveDate,

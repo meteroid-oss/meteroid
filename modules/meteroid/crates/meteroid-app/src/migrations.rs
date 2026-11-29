@@ -112,7 +112,15 @@ const COLUMNS_THE_CONVERSION_READS: &str = "
     ALTER TABLE billable_metric ADD COLUMN IF NOT EXISTS attributed_to_type_id UUID,
         ADD COLUMN IF NOT EXISTS attribution_property TEXT;
     ALTER TABLE subscription_component ADD COLUMN IF NOT EXISTS usage_from TIMESTAMPTZ;
-    ALTER TABLE subscription_add_on ADD COLUMN IF NOT EXISTS usage_from TIMESTAMPTZ;";
+    ALTER TABLE subscription_add_on ADD COLUMN IF NOT EXISTS usage_from TIMESTAMPTZ;
+    ALTER TABLE applied_coupon ADD COLUMN IF NOT EXISTS discounts_until DATE;
+    DO $$ BEGIN
+        -- Created after the conversion on a database that predates offers.
+        IF to_regclass('offer_application') IS NOT NULL THEN
+            ALTER TABLE offer_application ADD COLUMN IF NOT EXISTS ends_on DATE,
+                ADD COLUMN IF NOT EXISTS phase_id UUID;
+        END IF;
+    END $$;";
 const RELEASE_ATTEMPTS: u32 = 120;
 const RELEASE_RETRY: Duration = Duration::from_secs(5);
 

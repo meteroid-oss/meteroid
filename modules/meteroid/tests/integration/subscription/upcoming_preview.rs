@@ -68,6 +68,7 @@ fn usage_request(start: NaiveDate, trial_duration: Option<u32>) -> CreateSubscri
         entitlements: vec![],
         minimum_override: None,
         drop_minimum: false,
+        phases: None,
     }
 }
 

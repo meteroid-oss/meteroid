@@ -453,8 +453,14 @@ impl Services {
             )
             .await?;
 
-        let start =
-            crate::services::plan_phases::template_tx(conn, tenant_id, sub.plan_version_id).await?;
+        let start = crate::services::plan_phases::creation_phases_tx(
+            conn,
+            tenant_id,
+            sub.plan_version_id,
+            create.phases.clone(),
+            false,
+        )
+        .await?;
         self.previewed_details(
             conn,
             tenant_id,
@@ -1186,6 +1192,7 @@ impl Services {
             created_at: now,
             effective_from,
             discounts_from: None,
+            discounts_until: None,
         };
 
         AppliedCouponDetailed {

@@ -155,11 +155,11 @@ pub async fn metric(
 
 /// The managed quantity of an id or a code.
 pub async fn quantity(
-    state: &AppState,
+    state: &impl crate::v2::Reader,
     tenant_id: TenantId,
     raw: &str,
 ) -> Result<ManagedQuantity, Problem> {
-    let quantities = state.store.list_managed_quantities(tenant_id).await?;
+    let quantities = state.store().list_managed_quantities(tenant_id).await?;
     let found = match parse::<ManagedQuantityId>(raw) {
         AliasOr::Id(id) => quantities.into_iter().find(|q| q.id == id),
         AliasOr::Alias(code) => quantities.into_iter().find(|q| q.code == code),

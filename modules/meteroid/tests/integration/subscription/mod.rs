@@ -63,6 +63,7 @@ mod payment_webhook_settlement;
 mod pending_facts;
 mod phases;
 mod phases_rewrite;
+mod phases_v2;
 mod plan_change;
 mod plan_change_addons;
 mod plan_change_checkout;

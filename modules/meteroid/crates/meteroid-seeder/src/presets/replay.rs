@@ -659,6 +659,7 @@ impl<'r, 'a> Replayer<'r, 'a> {
             entitlements: vec![],
             minimum_override: None,
             drop_minimum: false,
+            phases: None,
         };
         let (created, invoice) = self
             .services()

@@ -981,6 +981,7 @@ async fn seed_sandbox_data(
                 entitlements: vec![],
                 minimum_override,
                 drop_minimum: false,
+                phases: None,
             });
         }
     }

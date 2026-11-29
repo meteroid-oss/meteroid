@@ -67,59 +67,66 @@ impl Services {
         &self,
         tenant_id: TenantId,
         plan_version_id: PlanVersionId,
-        mut phases: Vec<PlanPhaseTemplate>,
+        phases: Vec<PlanPhaseTemplate>,
     ) -> StoreResult<Vec<PlanPhaseTemplate>> {
-        let mut conn = self.store.get_conn().await?;
-        for phase in &mut phases {
-            crate::services::subscriptions::phases::name_seats_tx(
-                &mut conn,
-                tenant_id,
-                &mut phase.terms.min_seats,
-            )
-            .await?;
-        }
-        let components = {
-            use crate::repositories::price_components::PriceComponentInterface;
-            self.store
-                .list_price_components_with_conn(&mut conn, plan_version_id, tenant_id)
-                .await?
-        };
-        let currencies = crate::domain::price_cells::currencies(&components);
-        validate_tx(&mut conn, tenant_id, plan_version_id, &mut phases, false).await?;
-        on_every_period(&phases, &template_fees(&components))?;
-        if currencies.len() > 1
-            && phases
-                .iter()
-                .flat_map(|phase| &phase.terms.components)
-                .any(|component| component.list_rate.is_none())
-        {
-            return Err(invalid(format!(
-                "the plan is sold in {}: a template prices each fee as a share of its list price",
-                currencies.join(", ")
-            )));
-        }
-        let now = common_clock::now().naive_utc();
-        let mut rows = Vec::new();
-        for (seq, phase) in phases.iter().enumerate() {
-            rows.push(PlanVersionPhaseRow {
-                id: uuid::Uuid::now_v7(),
-                tenant_id,
-                plan_version_id,
-                seq: seq_of(seq),
-                offset_months: i32::try_from(phase.offset_months).unwrap_or(i32::MAX),
-                label: phase.label.clone(),
-                terms: terms_json(phase)?,
-                created_at: now,
-            });
-        }
-        db(PlanVersionPhaseRow::replace_for_version(
-            &mut conn,
-            &tenant_id,
-            plan_version_id,
-            &rows,
-        )
-        .await)?;
-        Ok(phases)
+        self.store
+            .transaction(|conn| {
+                async move {
+                    let mut phases = phases;
+                    for phase in &mut phases {
+                        crate::services::subscriptions::phases::name_seats_tx(
+                            conn,
+                            tenant_id,
+                            &mut phase.terms.min_seats,
+                        )
+                        .await?;
+                    }
+                    let components = {
+                        use crate::repositories::price_components::PriceComponentInterface;
+                        self.store
+                            .list_price_components_with_conn(conn, plan_version_id, tenant_id)
+                            .await?
+                    };
+                    let currencies = crate::domain::price_cells::currencies(&components);
+                    validate_tx(conn, tenant_id, plan_version_id, &mut phases, true).await?;
+                    on_every_period(&phases, &template_fees(&components))?;
+                    if currencies.len() > 1
+                        && phases
+                            .iter()
+                            .flat_map(|phase| &phase.terms.components)
+                            .any(|component| component.list_rate.is_none() && !component.removed)
+                    {
+                        return Err(invalid(format!(
+                            "the plan is sold in {}: a template prices each fee as a share of its list price",
+                            currencies.join(", ")
+                        )));
+                    }
+                    let now = common_clock::now().naive_utc();
+                    let mut rows = Vec::new();
+                    for (seq, phase) in phases.iter().enumerate() {
+                        rows.push(PlanVersionPhaseRow {
+                            id: uuid::Uuid::now_v7(),
+                            tenant_id,
+                            plan_version_id,
+                            seq: seq_of(seq),
+                            offset_months: i32::try_from(phase.offset_months).unwrap_or(i32::MAX),
+                            label: phase.label.clone(),
+                            terms: terms_json(phase)?,
+                            created_at: now,
+                        });
+                    }
+                    db(PlanVersionPhaseRow::replace_for_version(
+                        conn,
+                        &tenant_id,
+                        plan_version_id,
+                        &rows,
+                    )
+                    .await)?;
+                    Ok(phases)
+                }
+                .scope_boxed()
+            })
+            .await
     }
 
     pub(in crate::services) async fn get_quote_term(
@@ -437,14 +444,33 @@ async fn components_of(
     )
 }
 
-/// Phases at offsets, fees by plan component: of the plan version, or of a plan a phase before
-/// switched to (a quote's only). What offset 0 prices and floors, every later phase restates.
+/// What the phase at offset 0 prices into the creation's own rows: a plan charge by one amount
+/// or a share of its list price. Everything else it states is a phase from the billing start.
+fn baked(component: &crate::domain::subscription_phases::PhaseComponent) -> bool {
+    component.plan_component.is_some()
+        && component.product.is_none()
+        && !component.removed
+        && component.price_entry.is_none()
+        && (component.price.is_some() || component.fee.is_some() || component.list_rate.is_some())
+}
+
+/// Whether the phase at offset 0 states more than the creation's rows take ([`baked`]): it is
+/// then also written as a phase from the billing start (R-193).
+pub(crate) fn starts_as_phase(terms: &crate::domain::subscription_phases::PhaseTerms) -> bool {
+    terms.components.iter().any(|component| !baked(component))
+        || !terms.add_ons.is_empty()
+        || !terms.promotions.is_empty()
+}
+
+/// Phases at offsets, charges by plan component of the plan version or of a plan a phase before
+/// switched to, or by the product a phase adds (R-190). What offset 0 prices into the creation's
+/// rows, every later phase restates.
 async fn validate_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
     plan_version_id: PlanVersionId,
     phases: &mut [PlanPhaseTemplate],
-    allow_switch: bool,
+    make_products: bool,
 ) -> StoreResult<()> {
     let mut components = components_of(conn, tenant_id, plan_version_id).await?;
     let own: Vec<PriceComponentId> = components.keys().copied().collect();
@@ -458,11 +484,18 @@ async fn validate_tx(
         if terms.prorated {
             return Err(invalid("phases at offsets start on renewals"));
         }
+        if make_products {
+            crate::services::subscriptions::phases::make_new_products_tx(
+                conn,
+                tenant_id,
+                plan_version_id,
+                terms,
+            )
+            .await?;
+        }
         if let Some(plan) = &mut terms.plan {
-            if !allow_switch || phase.offset_months == 0 {
-                return Err(invalid(
-                    "a plan's template never switches plan, and nothing switches at offset 0",
-                ));
+            if phase.offset_months == 0 {
+                return Err(invalid("nothing switches plan at offset 0: sell that plan"));
             }
             plan.name = Some(
                 db(PlanRow::get_with_version(conn, plan.plan_version_id, tenant_id).await)?
@@ -472,6 +505,17 @@ async fn validate_tx(
             components.extend(components_of(conn, tenant_id, plan.plan_version_id).await?);
         }
         for component in &mut terms.components {
+            let pricing = component.pricing().map_err(Report::new)?;
+            if component.product.is_some()
+                && matches!(
+                    pricing,
+                    crate::domain::subscription_phases::PhasePricing::Kept
+                )
+            {
+                return Err(invalid(
+                    "a charge a phase adds is priced in every phase stating it: it has no price before",
+                ));
+            }
             if let Some(rate) = component.list_rate {
                 crate::services::subscriptions::phases::validate_price(rate)?;
                 if !component.plan_component.is_some_and(|id| own.contains(&id)) {
@@ -479,9 +523,26 @@ async fn validate_tx(
                         "a share of the list price prices a fee of the template's own plan",
                     ));
                 }
-                component.price = rust_decimal::Decimal::ZERO;
             }
-            crate::services::subscriptions::phases::validate_price(component.price)?;
+            component
+                .price
+                .map(crate::services::subscriptions::phases::validate_price)
+                .transpose()?;
+            if component.product.is_some() {
+                if component.lineage.is_some() || component.plan_component.is_some() {
+                    return Err(invalid(
+                        "a charge a phase adds is named by its product alone",
+                    ));
+                }
+                if component
+                    .name
+                    .as_deref()
+                    .is_none_or(|n| n.trim().is_empty())
+                {
+                    return Err(invalid("a charge a phase adds has a name"));
+                }
+                continue;
+            }
             match component.plan_component.and_then(|id| components.get(&id)) {
                 Some(name) if component.lineage.is_none() => component.name = Some(name.clone()),
                 _ => {
@@ -490,6 +551,29 @@ async fn validate_tx(
                     ));
                 }
             }
+        }
+        let mut add_ons = std::collections::HashSet::new();
+        for add_on in &mut terms.add_ons {
+            add_on.pricing().map_err(Report::new)?;
+            add_on
+                .price
+                .map(crate::services::subscriptions::phases::validate_price)
+                .transpose()?;
+            if add_on.quantity == 0 || !add_ons.insert(add_on.add_on_id) {
+                return Err(invalid(
+                    "a phase names each add-on once, with a quantity of at least one",
+                ));
+            }
+            add_on.name = Some(
+                db(
+                    diesel_models::add_ons::AddOnRow::get_by_id(conn, tenant_id, add_on.add_on_id)
+                        .await,
+                )?
+                .name,
+            );
+        }
+        for promotion in &terms.promotions {
+            crate::services::phase_offers::validate(promotion)?;
         }
     }
     if let Some(first) = phases.first().filter(|phase| phase.offset_months == 0) {
@@ -502,7 +586,7 @@ async fn validate_tx(
             .iter()
             .take_while(|phase| phase.terms.plan.is_none())
         {
-            let restates = first.terms.components.iter().all(|c| {
+            let restates = first.terms.components.iter().filter(|c| baked(c)).all(|c| {
                 later
                     .terms
                     .components
@@ -538,6 +622,37 @@ pub(crate) async fn template_tx(
         .collect()
 }
 
+/// The phases a subscription on `plan_version_id` is created with: `asked`, checked as a
+/// template is, else the version's template (R-193).
+pub(crate) async fn creation_phases_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    plan_version_id: PlanVersionId,
+    asked: Option<Vec<PlanPhaseTemplate>>,
+    make_products: bool,
+) -> StoreResult<Vec<PlanPhaseTemplate>> {
+    let Some(mut phases) = asked else {
+        return template_tx(conn, tenant_id, plan_version_id).await;
+    };
+    for phase in &mut phases {
+        crate::services::subscriptions::phases::name_seats_tx(
+            conn,
+            tenant_id,
+            &mut phase.terms.min_seats,
+        )
+        .await?;
+    }
+    validate_tx(conn, tenant_id, plan_version_id, &mut phases, make_products).await?;
+    let components = crate::repositories::price_components::price_components_of(
+        conn,
+        plan_version_id,
+        tenant_id,
+    )
+    .await?;
+    on_every_period(&phases, &template_fees(&components))?;
+    Ok(phases)
+}
+
 /// The quote's phases, in order.
 pub(crate) async fn quote_phases_tx(
     conn: &mut PgConn,
@@ -550,9 +665,10 @@ pub(crate) async fn quote_phases_tx(
         .collect()
 }
 
-/// Each of `fees` (by plan component) as the phase at offset 0 of `phases` prices and floors it:
-/// none for one it leaves as it is. Refused when that phase names a plan component none of them
-/// has, or prices one by tiers or packages, which one amount cannot (R-154, R-155).
+/// Each of `fees` (by plan component) as the phase at offset 0 of `phases` prices it into the
+/// creation's rows ([`baked`]) and floors it: none for one it leaves as it is. Refused when that
+/// phase names a plan component none of them has, or prices one by tiers or packages by one
+/// amount (R-154, R-155).
 pub(crate) fn priced_at_start(
     phases: &[PlanPhaseTemplate],
     fees: &[(Option<PriceComponentId>, &SubscriptionFee)],
@@ -576,19 +692,25 @@ pub(crate) fn priced_at_start(
     }
     fees.iter()
         .map(|(component, fee)| {
-            let price = terms
+            let priced_by = terms
                 .components
                 .iter()
-                .find(|c| c.plan_component.is_some() && c.plan_component == *component)
-                .map(|c| c.price);
-            let mut priced = match price {
-                Some(price) => crate::domain::subscription_phases::repriced(fee, price)
-                    .ok_or_else(|| {
-                        invalid(format!(
-                            "plan component {} is priced by tiers or packages: a phase sets one price",
-                            component.map_or_else(String::new, |id| id.to_string())
-                        ))
-                    })?,
+                .find(|c| baked(c) && c.plan_component == *component);
+            let mut priced = match priced_by {
+                Some(c) if c.fee.is_some() => c.fee.clone().unwrap_or_else(|| (*fee).clone()),
+                Some(c) if c.list_rate.is_some() => {
+                    fee.scaled(c.list_rate.unwrap_or(rust_decimal::Decimal::ONE))
+                }
+                Some(c) => crate::domain::subscription_phases::repriced(
+                    fee,
+                    c.price.unwrap_or_default(),
+                )
+                .ok_or_else(|| {
+                    invalid(format!(
+                        "plan component {} is priced by tiers or packages: give the phase a price of it",
+                        component.map_or_else(String::new, |id| id.to_string())
+                    ))
+                })?,
                 None => (*fee).clone(),
             };
             let floor = terms.min_seats.iter().find(|s| s.counts(&priced)).cloned();
@@ -603,8 +725,9 @@ pub(crate) fn priced_at_start(
         .collect()
 }
 
-/// Each share of a list price in `phases` as an amount: the share of the fee its plan component
-/// lists in `fees`, which are in the subscription's or quote's currency (R-154).
+/// Each share of a list price in `phases` resolved against the fee its plan component lists in
+/// `fees`, in the subscription's or quote's currency (R-154): an amount for a fee priced by one,
+/// else the whole fee, every amount of it scaled (R-191).
 pub(crate) fn price_list_rates(
     phases: &mut [PlanPhaseTemplate],
     fees: &[(Option<PriceComponentId>, &SubscriptionFee)],
@@ -614,7 +737,7 @@ pub(crate) fn price_list_rates(
         .iter_mut()
         .flat_map(|phase| &mut phase.terms.components)
     {
-        let Some(rate) = component.list_rate.take() else {
+        let Some(rate) = component.list_rate else {
             continue;
         };
         let id = component.plan_component;
@@ -628,19 +751,29 @@ pub(crate) fn price_list_rates(
                     id.map_or_else(String::new, |id| id.to_string())
                 ))
             })?;
-        let list = crate::domain::subscription_phases::price_of(fee).ok_or_else(|| {
-            invalid(format!(
-                "plan component {} is priced by tiers or packages: a phase sets one price",
-                id.map_or_else(String::new, |id| id.to_string())
-            ))
-        })?;
-        component.price = crate::domain::subscription_phases::scaled_price(list, rate, precision);
+        component.list_rate = None;
+        match crate::domain::subscription_phases::price_of(fee) {
+            Some(list) => {
+                component.price = Some(crate::domain::subscription_phases::scaled_price(
+                    list, rate, precision,
+                ));
+            }
+            None => {
+                component.fee = Some(fee.share_of(rate).ok_or_else(|| {
+                    invalid(format!(
+                        "plan component {} is priced by its events: a phase prices it by an amount of its own, not a share",
+                        id.map_or_else(String::new, |id| id.to_string())
+                    ))
+                })?);
+            }
+        }
     }
     Ok(())
 }
 
 /// The later phases of a template or quote written for the subscription just inserted, on its
-/// renewals from its billing start (a free trial's end).
+/// renewals from its billing start (a free trial's end), and the phase at offset 0 from the
+/// billing start when it states more than the creation's rows took (R-193).
 pub(in crate::services) async fn materialize_tx(
     services: &Services,
     conn: &mut PgConn,
@@ -673,7 +806,7 @@ pub(in crate::services) async fn materialize_tx(
     .len();
     for (seq, template) in phases
         .iter()
-        .filter(|phase| phase.offset_months > 0)
+        .filter(|phase| phase.offset_months > 0 || starts_as_phase(&phase.terms))
         .enumerate()
     {
         let due = billing_start
@@ -686,6 +819,11 @@ pub(in crate::services) async fn materialize_tx(
             due.and_time(chrono::NaiveTime::MIN).and_utc(),
         )
         .unwrap_or(due);
+        let mut terms = template.terms.clone();
+        if template.offset_months == 0 {
+            terms.components.retain(|component| !baked(component));
+            terms.min_seats.clear();
+        }
         crate::services::subscriptions::phases::write_phase_tx(
             services,
             conn,
@@ -696,10 +834,17 @@ pub(in crate::services) async fn materialize_tx(
             &SubscriptionPhaseInput {
                 start_date: start,
                 label: template.label.clone(),
-                terms: template.terms.clone(),
+                terms,
             },
         )
         .await?;
     }
-    Ok(())
+    crate::services::phase_offers::sync_tx(
+        services,
+        conn,
+        actor,
+        subscription.tenant_id,
+        subscription.id,
+    )
+    .await
 }

@@ -195,7 +195,10 @@ impl DetailedSubscription {
         }
         self.later_phases = phases
             .into_iter()
-            .filter(|phase| phase.offset_months > 0)
+            .filter(|phase| {
+                phase.offset_months > 0
+                    || crate::services::plan_phases::starts_as_phase(&phase.terms)
+            })
             .collect();
         Ok(())
     }
@@ -219,6 +222,7 @@ impl Services {
                 entitlements,
                 minimum_override,
                 drop_minimum,
+                phases: _,
             } = params;
 
             let customer = context

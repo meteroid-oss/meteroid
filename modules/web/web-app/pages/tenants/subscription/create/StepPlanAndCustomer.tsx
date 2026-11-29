@@ -59,6 +59,7 @@ export const StepPlanAndCustomer = () => {
         option: undefined,
         components: { parameterized: [], overridden: [], extra: [], removed: [] },
         netTerms: undefined,
+        phases: undefined,
       }))
     }
     prevPlanVersionId.current = planVersionId

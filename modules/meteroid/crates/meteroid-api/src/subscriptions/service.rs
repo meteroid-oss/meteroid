@@ -171,6 +171,24 @@ impl SubscriptionServiceComponents {
         .await
     }
 
+    /// A creation's own phases are Enterprise's, as setting phases is (`subscription_phases`).
+    async fn ensure_phases_allowed(
+        &self,
+        organization_id: OrganizationId,
+        creates: &[meteroid_store::domain::CreateSubscription],
+    ) -> Result<(), Status> {
+        meteroid_app::features::ensure_change_allowed(
+            self.feature_resolver.as_ref(),
+            organization_id,
+            meteroid_app::features::gates::SUBSCRIPTION_PHASES,
+            creates
+                .iter()
+                .any(|c| c.phases.as_ref().is_some_and(|phases| !phases.is_empty())),
+            "Subscription phases are not available for your plan",
+        )
+        .await
+    }
+
     async fn ensure_amendment_allowed(
         &self,
         organization_id: OrganizationId,
@@ -211,6 +229,8 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             .await?;
         self.ensure_offers_allowed(organization_id, std::slice::from_ref(&subscription))
             .await?;
+        self.ensure_phases_allowed(organization_id, std::slice::from_ref(&subscription))
+            .await?;
 
         let created = self
             .services
@@ -248,6 +268,8 @@ impl SubscriptionsService for SubscriptionServiceComponents {
         self.ensure_minimum_overrides_allowed(organization_id, &subscriptions)
             .await?;
         self.ensure_offers_allowed(organization_id, &subscriptions)
+            .await?;
+        self.ensure_phases_allowed(organization_id, &subscriptions)
             .await?;
 
         let inserted = self

@@ -277,6 +277,7 @@ async fn test_migration_rejects_future_start_date(#[future] test_env: TestEnv) {
                 entitlements: vec![],
                 minimum_override: None,
                 drop_minimum: false,
+                phases: None,
             },
             TENANT_ID,
         )
@@ -331,6 +332,7 @@ async fn test_migration_rejects_manual_activation(#[future] test_env: TestEnv) {
                 entitlements: vec![],
                 minimum_override: None,
                 drop_minimum: false,
+                phases: None,
             },
             TENANT_ID,
         )
@@ -385,6 +387,7 @@ async fn test_migration_rejects_on_checkout_activation(#[future] test_env: TestE
                 entitlements: vec![],
                 minimum_override: None,
                 drop_minimum: false,
+                phases: None,
             },
             TENANT_ID,
         )

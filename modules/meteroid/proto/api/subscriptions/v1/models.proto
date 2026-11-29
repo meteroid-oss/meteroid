@@ -9,6 +9,7 @@ import "api/coupons/v1/models.proto";
 import "api/connectors/v1/models.proto";
 import "api/plans/v1/models.proto";
 import "api/billablemetrics/v1/models.proto";
+import "api/subscriptionphases/v1/subscriptionphases.proto";
 
 package meteroid.api.subscriptions.v1;
 
@@ -346,6 +347,14 @@ message CreateSubscription {
   optional TrialRequest trial = 33;
   // Unset: the plan's start offer.
   optional OfferRequest offer = 34;
+  // Unset: the plan version's phase template.
+  optional CreationPhases phases = 35;
+}
+
+// The phases a subscription is created with, at offsets from its billing start, in place of its
+// plan version's template; empty: none.
+message CreationPhases {
+  repeated meteroid.api.subscriptionphases.v1.PlanPhaseTemplate phases = 1;
 }
 
 enum ActivationCondition {

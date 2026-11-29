@@ -46,6 +46,9 @@ pub struct AppliedCoupon {
     /// Added to a running subscription: the first service period it discounts, the lines of
     /// earlier periods billed in arrears after it keeping their price. `None`: every line.
     pub discounts_from: Option<NaiveDate>,
+    /// The first service period it no longer discounts, besides its months: a phase's end
+    /// (R-192). `None`: its months or invoices alone.
+    pub discounts_until: Option<NaiveDate>,
 }
 
 #[derive(Debug, Clone, o2o)]
@@ -93,7 +96,11 @@ impl AppliedCouponDetailed {
     /// The day a coupon lasting months ends on this subscription: its first paid period's start
     /// plus the months it was redeemed for.
     pub fn lasts_until(&self) -> Option<NaiveDate> {
-        self.coupon.lasts_until(self.applied_coupon.effective_from)
+        let months = self.coupon.lasts_until(self.applied_coupon.effective_from);
+        match (months, self.applied_coupon.discounts_until) {
+            (Some(months), Some(until)) => Some(months.min(until)),
+            (months, until) => months.or(until),
+        }
     }
 
     /// Invoices are counted only by coupons made before durations in months.

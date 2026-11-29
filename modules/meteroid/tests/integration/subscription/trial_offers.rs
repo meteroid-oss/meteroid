@@ -207,11 +207,9 @@ fn starter_platform_at(
     price: rust_decimal::Decimal,
 ) -> meteroid_store::domain::subscription_phases::PhaseComponent {
     meteroid_store::domain::subscription_phases::PhaseComponent {
-        lineage: None,
         plan_component: Some(COMP_STARTER_PLATFORM_FEE_ID),
-        price,
-        list_rate: None,
-        name: None,
+        price: Some(price),
+        ..Default::default()
     }
 }
 
@@ -294,6 +292,74 @@ async fn a_plan_template_prices_a_subscription_from_its_start(#[future] test_env
             "Recurring 2024-02-01: Platform Fee 2024-02-01..2024-03-01 1900",
             "Recurring 2024-03-01: Platform Fee 2024-03-01..2024-04-01 1900",
             "Recurring 2024-04-01: Platform Fee 2024-04-01..2024-05-01 2900",
+        ]
+    );
+}
+
+/// Editing a published version copies its template into the new draft, each phase pricing the
+/// draft's own platform fee, so publishing the draft keeps the intro price.
+/// Rules: R-154
+#[rstest]
+#[tokio::test]
+async fn a_new_draft_keeps_its_versions_template(#[future] test_env: TestEnv) {
+    use meteroid_store::domain::subscription_phases::PhaseTerms;
+    use meteroid_store::domain::trial_offers::PlanPhaseTemplate;
+    use meteroid_store::repositories::PlansInterface;
+    use meteroid_store::repositories::price_components::PriceComponentInterfaceAuto;
+    use rust_decimal_macros::dec;
+    let env = test_env.await;
+    let phase = |offset_months, price| PlanPhaseTemplate {
+        offset_months,
+        label: None,
+        terms: PhaseTerms {
+            components: vec![starter_platform_at(price)],
+            ..PhaseTerms::default()
+        },
+    };
+    env.services()
+        .set_plan_version_phases(
+            TENANT_ID,
+            PLAN_VERSION_STARTER_ID,
+            vec![phase(0, dec!(19.00)), phase(3, dec!(29.00))],
+        )
+        .await
+        .expect("an intro price");
+
+    let draft = env
+        .store()
+        .copy_plan_version_to_draft(PLAN_VERSION_STARTER_ID, TENANT_ID)
+        .await
+        .expect("a draft");
+    let platform = env
+        .store()
+        .list_price_components(draft.id, TENANT_ID)
+        .await
+        .expect("the draft's components")
+        .into_iter()
+        .find(|component| component.name == "Platform Fee")
+        .expect("the draft's platform fee")
+        .id;
+    assert_ne!(platform, COMP_STARTER_PLATFORM_FEE_ID);
+    let template: Vec<_> = env
+        .services()
+        .list_plan_version_phases(TENANT_ID, draft.id)
+        .await
+        .expect("the draft's template")
+        .into_iter()
+        .map(|phase| {
+            let component = &phase.terms.components[0];
+            (
+                phase.offset_months,
+                component.plan_component,
+                component.price,
+            )
+        })
+        .collect();
+    assert_eq!(
+        template,
+        vec![
+            (0, Some(platform), Some(dec!(19.00))),
+            (3, Some(platform), Some(dec!(29.00)))
         ]
     );
 }

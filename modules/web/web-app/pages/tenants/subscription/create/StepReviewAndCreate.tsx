@@ -188,6 +188,7 @@ const buildCreateSubscriptionMessage = (
     },
     minimumCommitmentOverride: state.minimumOverride,
     dropMinimumCommitment: !!state.dropMinimum,
+    phases: state.phases ? { phases: state.phases } : undefined,
     customProperties: serializeCustomProperties(state.customProperties),
   }
 }
@@ -423,6 +424,16 @@ export const StepReviewAndCreate = () => {
                     <div className="font-medium">{trialLabel(state, planName)}</div>
                     {refusal && <div className="text-xs text-destructive">{refusal}</div>}
                   </div>
+                  {state.phases && (
+                    <div>
+                      <div className="text-xs text-muted-foreground">Schedule</div>
+                      <div className="font-medium">
+                        {state.phases.length === 0
+                          ? 'No phases'
+                          : `${state.phases.length} ${state.phases.length === 1 ? 'phase' : 'phases'}, in place of the plan’s`}
+                      </div>
+                    </div>
+                  )}
                   <div>
                     <div className="text-xs text-muted-foreground">Billing Cycle</div>
                     <div className="font-medium">

@@ -1,6 +1,7 @@
 import { create } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
 
+import { subscriptionFeeToFormData } from '@/features/subscriptions/pricecomponents/subscriptionFeeForm'
 import { CreditUnitSchema } from '@/rpc/api/creditunits/v1/models_pb'
 import { UsageFeeSchema } from '@/rpc/api/pricecomponents/v1/models_pb'
 import {
@@ -11,7 +12,8 @@ import {
   SubscriptionFeeBillingPeriod,
 } from '@/rpc/api/subscriptions/v1/models_pb'
 
-import { canOverridePrice, formatAmendFee, subscriptionFeeToFormData } from './StepEditChanges'
+
+import { canOverridePrice, formatAmendFee } from './StepEditChanges'
 
 // fix G: overriding a usage/capacity component on amend must keep the live credit-unit pricing
 // (creditUnitId/creditUnitRate) so the override form doesn't silently drop it back to money.

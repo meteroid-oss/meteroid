@@ -184,6 +184,10 @@ message SubscriptionGrant {
   // The code of `coupon_id`.
   optional string coupon_code = 10;
   string offer_name = 11;
+  // The subscription phase whose promotion it is.
+  optional string phase_id = 12;
+  // With `phase_id`: the position of its promotion among the phase's, from 0.
+  optional uint32 phase_promotion = 13;
 }
 
 // A plan's start offer, and every plan naming it.

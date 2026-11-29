@@ -605,18 +605,19 @@ impl QuoteDocument {
                         .terms
                         .components
                         .iter()
-                        .map(|component| {
+                        .filter_map(|component| {
+                            let price = component.price?;
                             let name = component.name.clone().unwrap_or_default();
                             let line = self.lines.iter().find(|line| line.name == name);
-                            PriceStepLine {
-                                price: component.price,
+                            Some(PriceStepLine {
+                                price,
                                 period: line.map(|line| line.period),
                                 unit: line.and_then(|line| match &line.fee {
                                     SubscriptionFee::Slot { unit, .. } => Some(unit.clone()),
                                     _ => None,
                                 }),
                                 name,
-                            }
+                            })
                         })
                         .collect(),
                     seats: phase
@@ -810,11 +811,9 @@ mod tests {
             label: None,
             terms: PhaseTerms {
                 components: vec![PhaseComponent {
-                    lineage: None,
-                    plan_component: None,
-                    price,
-                    list_rate: None,
+                    price: Some(price),
                     name: Some("Seats".to_string()),
+                    ..Default::default()
                 }],
                 min_seats: vec![PhaseSeats {
                     quantity_id: Default::default(),

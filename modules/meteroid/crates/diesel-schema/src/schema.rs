@@ -659,6 +659,7 @@ diesel::table! {
         duration_months -> Nullable<Int4>,
         discounts_from -> Nullable<Date>,
         store_committed_at -> Timestamptz,
+        discounts_until -> Nullable<Date>,
     }
 }
 
@@ -2758,6 +2759,8 @@ diesel::table! {
         started_at -> Nullable<Timestamp>,
         withdrawn_at -> Nullable<Timestamp>,
         grant_ids -> Array<Nullable<Uuid>>,
+        ends_on -> Nullable<Date>,
+        phase_id -> Nullable<Uuid>,
     }
 }
 
@@ -5321,6 +5324,7 @@ diesel::joinable!(notification_channel -> tenant (tenant_id));
 diesel::joinable!(offer_application -> coupon (coupon_id));
 diesel::joinable!(offer_application -> customer (customer_id));
 diesel::joinable!(offer_application -> subscription (subscription_id));
+diesel::joinable!(offer_application -> subscription_phase (phase_id));
 diesel::joinable!(offer_application -> tenant (tenant_id));
 diesel::joinable!(offer_application -> trial_offer (offer_id));
 diesel::joinable!(offer_application_item -> offer_application (application_id));

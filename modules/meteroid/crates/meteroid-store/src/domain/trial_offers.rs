@@ -18,11 +18,9 @@ fn priced(
             .iter()
             .map(
                 |(component, price)| crate::domain::subscription_phases::PhaseComponent {
-                    lineage: None,
                     plan_component: Some(*component),
-                    price: (price * factor).round_dp(8),
-                    list_rate: None,
-                    name: None,
+                    price: Some((price * factor).round_dp(8)),
+                    ..Default::default()
                 },
             )
             .collect(),

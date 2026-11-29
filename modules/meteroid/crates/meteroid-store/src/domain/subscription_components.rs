@@ -389,6 +389,90 @@ golden::golden!(SubscriptionFee, {
 });
 
 impl SubscriptionFee {
+    /// Every amount times `factor`, to 8 decimals, its shape kept: a share of a list price, free
+    /// at zero (R-191). A credit pack's price scales, the credit it gives does not.
+    pub fn scaled(&self, factor: rust_decimal::Decimal) -> SubscriptionFee {
+        use crate::domain::price_components::scaled_amount;
+        let scale_model = |model: &crate::domain::price_components::RatingModel| {
+            use crate::domain::price_components::RatingModel;
+            let mut model = model.clone();
+            match &mut model {
+                RatingModel::PerUnit { rate } | RatingModel::Package { rate, .. } => {
+                    *rate = scaled_amount(*rate, factor);
+                }
+                RatingModel::Tiered { tiers } | RatingModel::Volume { tiers } => {
+                    tiers.iter_mut().for_each(|tier| tier.scale(factor));
+                }
+            }
+            model
+        };
+        let mut fee = self.clone();
+        match &mut fee {
+            SubscriptionFee::Rate { rate } | SubscriptionFee::Credit { rate, .. } => {
+                *rate = scaled_amount(*rate, factor);
+            }
+            SubscriptionFee::OneTime { rate, model, .. }
+            | SubscriptionFee::Recurring { rate, model, .. } => {
+                *rate = scaled_amount(*rate, factor);
+                *model = model.as_ref().map(scale_model);
+            }
+            SubscriptionFee::Capacity {
+                rate, overage_rate, ..
+            } => {
+                *rate = scaled_amount(*rate, factor);
+                *overage_rate = scaled_amount(*overage_rate, factor);
+            }
+            SubscriptionFee::Slot { model, .. } => *model = scale_model(model),
+            SubscriptionFee::Usage { model, .. } => *model = model.scaled(factor),
+        }
+        fee
+    }
+
+    /// [`Self::scaled`] for a share of a list price; none for a price from events, which has no
+    /// amount to take a share of (R-191).
+    pub fn share_of(&self, rate: rust_decimal::Decimal) -> Option<SubscriptionFee> {
+        let dynamic = matches!(
+            self,
+            SubscriptionFee::Usage {
+                model: crate::domain::price_components::UsagePricingModel::Dynamic,
+                ..
+            }
+        );
+        (!dynamic || rate == rust_decimal::Decimal::ONE).then(|| self.scaled(rate))
+    }
+
+    /// Whether `other` prices the same charge another way: the same kind, seats counting the
+    /// same quantity, usage the same metric (R-191).
+    pub fn same_shape(&self, other: &SubscriptionFee) -> bool {
+        match (self, other) {
+            (SubscriptionFee::Rate { .. }, SubscriptionFee::Rate { .. })
+            | (SubscriptionFee::OneTime { .. }, SubscriptionFee::OneTime { .. })
+            | (SubscriptionFee::Credit { .. }, SubscriptionFee::Credit { .. })
+            | (SubscriptionFee::Recurring { .. }, SubscriptionFee::Recurring { .. }) => true,
+            (
+                SubscriptionFee::Capacity { metric_id: a, .. },
+                SubscriptionFee::Capacity { metric_id: b, .. },
+            )
+            | (
+                SubscriptionFee::Usage { metric_id: a, .. },
+                SubscriptionFee::Usage { metric_id: b, .. },
+            ) => a == b,
+            (
+                SubscriptionFee::Slot {
+                    unit: a,
+                    quantity_id: qa,
+                    ..
+                },
+                SubscriptionFee::Slot {
+                    unit: b,
+                    quantity_id: qb,
+                    ..
+                },
+            ) => qa == qb && (qa.is_some() || a == b),
+            _ => false,
+        }
+    }
+
     /// Whether the fee can bill anything, whatever the usage or the seats bought.
     pub fn charges(&self) -> bool {
         use crate::domain::price_components::fixed_quantity_charges;

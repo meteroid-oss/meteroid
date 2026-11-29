@@ -1499,7 +1499,21 @@ impl ServicesEdge {
         batch: Vec<CreateSubscription>,
         tenant_id: TenantId,
     ) -> StoreResult<Vec<CreatedSubscription>> {
-        self.insert_subscriptions_tx(actor, conn, batch, tenant_id, false)
+        self.insert_subscriptions_tx(actor, conn, batch, tenant_id, false, false)
+            .await
+    }
+
+    /// [`Self::insert_subscription_batch_tx`]; `dry_run`: nothing billed and nothing announced,
+    /// for a transaction rolled back (a schedule's preview, R-193).
+    pub(crate) async fn insert_subscription_batch_as_tx(
+        &self,
+        actor: Actor,
+        conn: &mut PgConn,
+        batch: Vec<CreateSubscription>,
+        tenant_id: TenantId,
+        dry_run: bool,
+    ) -> StoreResult<Vec<CreatedSubscription>> {
+        self.insert_subscriptions_tx(actor, conn, batch, tenant_id, false, dry_run)
             .await
     }
 
@@ -1513,7 +1527,7 @@ impl ServicesEdge {
         params: CreateSubscription,
         tenant_id: TenantId,
     ) -> StoreResult<CreatedSubscription> {
-        self.insert_subscriptions_tx(actor, conn, vec![params], tenant_id, true)
+        self.insert_subscriptions_tx(actor, conn, vec![params], tenant_id, true, false)
             .await?
             .pop()
             .ok_or(Report::new(StoreError::InsertError))
@@ -1527,6 +1541,7 @@ impl ServicesEdge {
         batch: Vec<CreateSubscription>,
         tenant_id: TenantId,
         paid: bool,
+        dry_run: bool,
     ) -> StoreResult<Vec<CreatedSubscription>> {
         let context = self
             .services
@@ -1534,11 +1549,13 @@ impl ServicesEdge {
             .await?;
 
         let mut subscriptions = self.services.build_subscription_details(&batch, &context)?;
-        for sub in &mut subscriptions {
-            let template = crate::services::plan_phases::template_tx(
+        for (sub, params) in subscriptions.iter_mut().zip(&batch) {
+            let template = crate::services::plan_phases::creation_phases_tx(
                 conn,
                 tenant_id,
                 sub.subscription.plan_version_id,
+                params.phases.clone(),
+                true,
             )
             .await?;
             if !template.is_empty() {
@@ -1550,10 +1567,12 @@ impl ServicesEdge {
         for sub in subscriptions {
             let result = self.services.setup_payment_provider(&sub, &context)?;
 
-            let processed = self
+            let mut processed = self
                 .services
                 .process_subscription(&sub, &result, &context, tenant_id, None)?;
-
+            if dry_run {
+                processed.dry_run();
+            }
             results.push(processed);
         }
 
@@ -1579,9 +1598,11 @@ impl ServicesEdge {
                 .await?
         };
 
-        self.services
-            .handle_post_insertion(&actor, self.store.eventbus.clone(), &inserted)
-            .await?;
+        if !dry_run {
+            self.services
+                .handle_post_insertion(&actor, self.store.eventbus.clone(), &inserted)
+                .await?;
+        }
 
         Ok(inserted)
     }

@@ -1,11 +1,11 @@
 //! What a subscription request names, resolved before anything is written: the plan version it
 //! buys and the option and currency it is sold in, its charges by product code, seat counts,
 //! levels, and the prices a charge is overridden at or added with.
-use super::model::ChargeOverride;
 use crate::AppState;
+use crate::v2::Reader;
 use crate::v2::charges::{
-    Cadence, Charge, ChargePrice, EVERY_OPTION, OptionSet, PriceModel, StoredCharge, StoredPrice,
-    render, to_domain,
+    Cadence, Charge, ChargePrice, ChargeRefs, EVERY_OPTION, OptionSet, PriceModel, StoredCharge,
+    StoredPrice, render, to_domain,
 };
 use crate::v2::problem::{Problem, ProblemCode};
 use crate::v2::references::{CatalogNames, resolve_refs};
@@ -305,13 +305,13 @@ pub fn plan_stored(component: &PriceComponent, path: &str) -> Result<StoredCharg
     })
 }
 
-/// The price an override asks of the charge `stored` (billed as it bills, in `currency`):
-/// refused when the price would bill the charge differently. `path` is the override's.
+/// The price `asked` of the charge `stored` (billed as it bills, in `currency`): refused when the
+/// price would bill the charge differently. `path` is the override's.
 pub async fn override_price(
-    state: &AppState,
+    state: &impl Reader,
     tenant_id: TenantId,
     stored: &StoredCharge,
-    asked: &ChargeOverride,
+    asked: &PriceModel,
     cadence: Cadence,
     currency: &str,
     path: &str,
@@ -330,12 +330,12 @@ pub async fn override_price(
         option: EVERY_OPTION.to_owned(),
         currency: currency.to_owned(),
         cadence,
-        model: asked.price.clone(),
+        model: asked.clone(),
         credit_unit: first.as_ref().and_then(|p| p.credit_unit.clone()),
         grants: first.and_then(|p| p.grants),
     }];
     // An allowance is a per-unit price's: a model of its own replaces it.
-    if !matches!(asked.price, PriceModel::PerUnit(_)) {
+    if !matches!(asked, PriceModel::PerUnit(_)) {
         charge.included = None;
     }
     let refs = resolve_refs(state, tenant_id, &charge, path).await?;
@@ -370,12 +370,19 @@ pub async fn override_price(
 /// A charge a subscription adds beside its plan's: its name, product, structure and its one price
 /// in the subscription's `currency`.
 pub async fn own_charge(
-    state: &AppState,
+    state: &impl Reader,
     tenant_id: TenantId,
     charge: &Charge,
     currency: &str,
     path: &str,
 ) -> Result<(String, ProductId, FeeStructure, PriceInput), Problem> {
+    every_option(charge, path)?;
+    let refs = resolve_refs(state, tenant_id, charge, path).await?;
+    own_charge_of(charge, &refs, currency, path)
+}
+
+/// A subscription's own charge prices it in every option, it having none.
+pub fn every_option(charge: &Charge, path: &str) -> Result<(), Problem> {
     for (index, price) in charge.prices.iter().enumerate() {
         if price.option.trim() != EVERY_OPTION {
             return Err(Problem::not_expressible(
@@ -384,8 +391,17 @@ pub async fn own_charge(
             ));
         }
     }
-    let refs = resolve_refs(state, tenant_id, charge, path).await?;
-    let domain = to_domain(charge, &refs, path)?;
+    Ok(())
+}
+
+/// [`own_charge`] of a charge whose references are resolved.
+pub fn own_charge_of(
+    charge: &Charge,
+    refs: &ChargeRefs,
+    currency: &str,
+    path: &str,
+) -> Result<(String, ProductId, FeeStructure, PriceInput), Problem> {
+    let domain = to_domain(charge, refs, path)?;
     let Some(structure) = domain.structure else {
         return Err(Problem::field(
             format!("{path}/quantity"),

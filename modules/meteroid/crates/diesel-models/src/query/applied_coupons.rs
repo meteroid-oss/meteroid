@@ -355,6 +355,23 @@ impl AppliedCouponRow {
             .into_db_result()
     }
 
+    /// The first service period it no longer discounts, set again.
+    pub async fn set_discounts_until(
+        conn: &mut PgConn,
+        id: AppliedCouponId,
+        until: Option<chrono::NaiveDate>,
+    ) -> DbResult<()> {
+        use crate::schema::applied_coupon::dsl as ac_dsl;
+
+        diesel::update(ac_dsl::applied_coupon.filter(ac_dsl::id.eq(id)))
+            .set(ac_dsl::discounts_until.eq(until))
+            .execute(conn)
+            .await
+            .map(|_| ())
+            .attach("Error while dating the end of an applied coupon")
+            .into_db_result()
+    }
+
     /// Narrows a redemption discounting the whole invoice to the lines of `add_on_ids`.
     pub async fn scope_to_add_ons(
         conn: &mut PgConn,

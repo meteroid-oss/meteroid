@@ -1165,6 +1165,7 @@ async fn seed_subscriptions(services: &Services) {
                 entitlements: vec![],
                 minimum_override: None,
                 drop_minimum: false,
+                phases: None,
             },
             TENANT_ID,
         )

@@ -53,6 +53,10 @@ pub struct OfferApplicationRow {
     pub started_at: Option<NaiveDateTime>,
     pub withdrawn_at: Option<NaiveDateTime>,
     pub grant_ids: Vec<Option<OfferGrantId>>,
+    /// Every window of the application ends there at the latest: its phase's end (R-192).
+    pub ends_on: Option<NaiveDate>,
+    /// The phase whose promotions it gives.
+    pub phase_id: Option<common_domain::ids::SubscriptionPhaseId>,
 }
 
 #[derive(Debug, Clone, Queryable, QueryableByName, Selectable, Insertable)]

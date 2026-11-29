@@ -1034,6 +1034,7 @@ async fn create_subscription(services: &Services, params: SubscriptionParams) ->
                 entitlements: vec![],
                 minimum_override: None,
                 drop_minimum: false,
+                phases: None,
             },
             TENANT_ID,
         )

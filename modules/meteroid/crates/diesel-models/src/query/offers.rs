@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use chrono::NaiveDateTime;
+use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::ids::{
     AppliedCouponId, BaseId, CouponId, CustomerId, OfferApplicationId, OfferGrantId, OfferId,
     SubscriptionId, TenantId,
@@ -417,6 +417,43 @@ impl OfferApplicationRow {
             .execute(conn)
             .await
             .attach("Error while moving the billing start of offers applied")
+            .map(|_| ())
+            .into_db_result()
+    }
+
+    /// One application withdrawn at `at`, unless it was already.
+    pub async fn withdraw(
+        conn: &mut PgConn,
+        id_param: OfferApplicationId,
+        at: NaiveDateTime,
+    ) -> DbResult<()> {
+        use crate::schema::offer_application::dsl as a;
+
+        diesel::update(a::offer_application)
+            .filter(a::id.eq(id_param))
+            .filter(a::withdrawn_at.is_null())
+            .set(a::withdrawn_at.eq(Some(at)))
+            .execute(conn)
+            .await
+            .attach("Error while withdrawing an offer applied")
+            .map(|_| ())
+            .into_db_result()
+    }
+
+    /// The day every window of the application ends at the latest, set again.
+    pub async fn set_ends_on(
+        conn: &mut PgConn,
+        id_param: OfferApplicationId,
+        ends_on_param: Option<NaiveDate>,
+    ) -> DbResult<()> {
+        use crate::schema::offer_application::dsl as a;
+
+        diesel::update(a::offer_application)
+            .filter(a::id.eq(id_param))
+            .set(a::ends_on.eq(ends_on_param))
+            .execute(conn)
+            .await
+            .attach("Error while dating the end of an offer applied")
             .map(|_| ())
             .into_db_result()
     }

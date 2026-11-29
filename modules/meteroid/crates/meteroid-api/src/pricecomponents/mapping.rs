@@ -1,17 +1,14 @@
 pub mod components {
     use crate::domain_mapping::billing_period;
-    use crate::prices::mapping::prices::{
-        PriceWrapper, cadence_from_proto, pricing_from_proto, pricing_to_proto,
-    };
+    use crate::prices::mapping::prices::{PriceWrapper, pricing_to_proto};
     use crate::productitems::mapping::products::{
         fee_structure_from_proto, fee_structure_to_proto,
     };
-    use common_domain::ids::{PriceId, ProductId};
+    use common_domain::ids::ProductId;
     use meteroid_grpc::meteroid::api::components::v1 as api;
     use meteroid_grpc::meteroid::api::prices::v1 as proto;
     use meteroid_store::domain::price_components as domain;
     use meteroid_store::domain::prices::FeeStructure;
-    use meteroid_store::repositories::price_components::PriceInput;
     use tonic::Status;
 
     pub fn domain_to_api(comp: domain::PriceComponent) -> api::PriceComponent {
@@ -101,43 +98,8 @@ pub mod components {
         }
     }
 
-    pub fn price_entries_from_proto(
-        entries: Vec<api::PriceEntry>,
-    ) -> Result<Vec<domain::PriceEntry>, Status> {
-        entries
-            .into_iter()
-            .map(|entry| match entry.entry {
-                Some(api::price_entry::Entry::ExistingPriceId(id)) => {
-                    let price_id = PriceId::from_proto(id)?;
-                    Ok(domain::PriceEntry::Existing(price_id))
-                }
-                Some(api::price_entry::Entry::NewPrice(pi)) => {
-                    let price_input = price_input_from_proto(pi)?;
-                    Ok(domain::PriceEntry::New(price_input))
-                }
-                None => Err(Status::invalid_argument(
-                    "price entry must specify existing_price_id or new_price",
-                )),
-            })
-            .collect()
-    }
-
-    pub fn price_inputs_from_proto(
-        inputs: Vec<api::PriceInput>,
-    ) -> Result<Vec<PriceInput>, Status> {
-        inputs.into_iter().map(price_input_from_proto).collect()
-    }
-
-    pub fn price_input_from_proto(pi: api::PriceInput) -> Result<PriceInput, Status> {
-        let cadence = cadence_from_proto(pi.cadence)?;
-        let pricing = pricing_from_proto(pi.pricing)?;
-        Ok(PriceInput {
-            cadence,
-            currency: pi.currency,
-            pricing,
-            credit_unit: crate::prices::mapping::prices::price_credit_unit_from_proto(
-                pi.credit_unit,
-            )?,
-        })
-    }
+    pub use meteroid_grpc_mapping::price_inputs::{
+        price_entries_from_proto, price_entry_from_proto, price_entry_to_proto,
+        price_input_from_proto, price_input_to_proto, price_inputs_from_proto,
+    };
 }

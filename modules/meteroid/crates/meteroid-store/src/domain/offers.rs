@@ -275,7 +275,7 @@ impl GrantWindow {
 }
 
 /// What a dated add-on does at its window's end.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AddOnEnd {
     /// It is removed.
     Revert,
@@ -301,7 +301,7 @@ impl AddOnEnd {
 }
 
 /// A discount grant's definition: its coupon row's discount and scope.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GrantDiscount {
     /// A percentage or a fixed amount; never credit.
     pub discount: CouponDiscount,
@@ -311,14 +311,14 @@ pub struct GrantDiscount {
 }
 
 /// Promotional credit, funded when the subscription starts.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GrantCredit {
     pub currency: String,
     pub amount: Decimal,
     pub scope: CouponCreditScope,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GrantEntitlement {
     pub feature_id: FeatureId,
     pub value: GrantValue,
@@ -326,14 +326,14 @@ pub struct GrantEntitlement {
     pub effect: Option<Effect>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GrantAddOn {
     pub add_on_id: AddOnId,
     pub quantity: u32,
     pub at_end: AddOnEnd,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum GrantDefinition {
     Discount(GrantDiscount),
     Credit(GrantCredit),
@@ -841,6 +841,10 @@ pub struct OfferApplication {
     pub withdrawn_at: Option<NaiveDateTime>,
     /// The grants it gives, as the offer had them when applied.
     pub grant_ids: Vec<OfferGrantId>,
+    /// Every window ends there at the latest: its phase's end (R-192).
+    pub ends_on: Option<NaiveDate>,
+    /// The phase whose promotions it gives.
+    pub phase_id: Option<common_domain::ids::SubscriptionPhaseId>,
 }
 
 impl TryFrom<diesel_models::offers::OfferApplicationRow> for OfferApplication {
@@ -866,6 +870,8 @@ impl TryFrom<diesel_models::offers::OfferApplicationRow> for OfferApplication {
             started_at: row.started_at,
             withdrawn_at: row.withdrawn_at,
             grant_ids: row.grant_ids.into_iter().flatten().collect(),
+            ends_on: row.ends_on,
+            phase_id: row.phase_id,
         })
     }
 }

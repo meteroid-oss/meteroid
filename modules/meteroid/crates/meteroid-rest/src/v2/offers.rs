@@ -545,21 +545,23 @@ pub fn discount_value_out(
     }
 }
 
-async fn discount_in(
+/// A discount on the whole invoice, or on `add_ons`' lines (by code or id).
+pub async fn discount_in(
     reader: &impl Reader,
     tenant_id: TenantId,
-    input: &OfferDiscountGrantInput,
+    value: &DiscountValue,
+    add_ons: &[String],
     at: &str,
 ) -> Result<domain::GrantDiscount, Problem> {
-    let (discount, fixed_amounts) = discount_value_in(&input.discount, &format!("{at}/discount"))?;
+    let (discount, fixed_amounts) = discount_value_in(value, &format!("{at}/discount"))?;
     bounds::count(
-        input.add_ons.len(),
+        add_ons.len(),
         bounds::MAX_ADD_ONS,
         &format!("{at}/add_ons"),
         "add-ons",
     )?;
-    let mut add_on_ids = Vec::with_capacity(input.add_ons.len());
-    for (index, raw) in input.add_ons.iter().enumerate() {
+    let mut add_on_ids = Vec::with_capacity(add_ons.len());
+    for (index, raw) in add_ons.iter().enumerate() {
         let id = add_on_in(reader, tenant_id, raw, &format!("{at}/add_ons/{index}")).await?;
         if !add_on_ids.contains(&id) {
             add_on_ids.push(id);
@@ -572,8 +574,14 @@ async fn discount_in(
     })
 }
 
-fn credit_in(input: &OfferCreditGrantInput, at: &str) -> Result<domain::GrantCredit, Problem> {
-    if input.amount <= Decimal::ZERO {
+/// Promotional credit of `amount` in `currency`, for `scope` (the customer's by default).
+pub fn credit_in(
+    amount: Decimal,
+    currency: &str,
+    scope: Option<CreditScope>,
+    at: &str,
+) -> Result<domain::GrantCredit, Problem> {
+    if amount <= Decimal::ZERO {
         return Err(Problem::field(
             format!("{at}/amount"),
             "invalid",
@@ -581,19 +589,22 @@ fn credit_in(input: &OfferCreditGrantInput, at: &str) -> Result<domain::GrantCre
         ));
     }
     Ok(domain::GrantCredit {
-        currency: currency_in(&input.currency, &format!("{at}/currency"))?,
-        amount: input.amount,
-        scope: input.scope.unwrap_or_default().into(),
+        currency: currency_in(currency, &format!("{at}/currency"))?,
+        amount,
+        scope: scope.unwrap_or_default().into(),
     })
 }
 
-async fn entitlement_in(
+/// `feature`'s (by code or id) `value`, with `effect` (`set` by default).
+pub async fn entitlement_in(
     reader: &impl Reader,
     tenant_id: TenantId,
-    input: &OfferEntitlementGrantInput,
+    feature: &str,
+    value: &EntitlementValue,
+    effect: Option<EntitlementEffect>,
     at: &str,
 ) -> Result<domain::GrantEntitlement, Problem> {
-    let raw = input.feature.trim();
+    let raw = feature.trim();
     let pointer = format!("{at}/feature");
     let feature = ids::feature_in(reader.store(), tenant_id, raw)
         .await
@@ -605,9 +616,9 @@ async fn entitlement_in(
             format!("The feature '{}' is archived", feature.code),
         ));
     }
-    let value = grant_value(&input.value, &feature.kind)
+    let value = grant_value(value, &feature.kind)
         .map_err(|message| Problem::field(format!("{at}/value"), "invalid", message))?;
-    let effect = input.effect.map(Effect::from);
+    let effect = effect.map(Effect::from);
     if let Some(effect) = effect
         && !Tier::Subscription
             .allowed_effects(&feature.value_order())
@@ -663,16 +674,31 @@ async fn grant_in(
 ) -> Result<domain::OfferGrantNew, Problem> {
     let (definition, window) = match input {
         OfferGrantInput::Discount(grant) => (
-            domain::GrantDefinition::Discount(discount_in(reader, tenant_id, grant, at).await?),
+            domain::GrantDefinition::Discount(
+                discount_in(reader, tenant_id, &grant.discount, &grant.add_ons, at).await?,
+            ),
             &grant.window,
         ),
         OfferGrantInput::Credit(grant) => (
-            domain::GrantDefinition::Credit(credit_in(grant, at)?),
+            domain::GrantDefinition::Credit(credit_in(
+                grant.amount,
+                &grant.currency,
+                grant.scope,
+                at,
+            )?),
             &grant.window,
         ),
         OfferGrantInput::Entitlement(grant) => (
             domain::GrantDefinition::Entitlement(
-                entitlement_in(reader, tenant_id, grant, at).await?,
+                entitlement_in(
+                    reader,
+                    tenant_id,
+                    &grant.feature,
+                    &grant.value,
+                    grant.effect,
+                    at,
+                )
+                .await?,
             ),
             &grant.window,
         ),
@@ -909,7 +935,11 @@ pub struct GrantNames {
 }
 
 fn grant_ids(grant: &domain::OfferGrant, ids: &mut ReferenceIds) {
-    match &grant.definition {
+    definition_ids(&grant.definition, ids)
+}
+
+fn definition_ids(definition: &domain::GrantDefinition, ids: &mut ReferenceIds) {
+    match definition {
         domain::GrantDefinition::Discount(discount) => ids.add_ons.extend(&discount.add_on_ids),
         domain::GrantDefinition::Entitlement(entitlement) => {
             ids.features.push(entitlement.feature_id)
@@ -925,7 +955,7 @@ fn is_empty(ids: &ReferenceIds) -> bool {
 
 /// What a subscription's entitlement grant takes when it names no effect: a subscription's row
 /// replaces the plan's value.
-fn effect_out(effect: Option<Effect>) -> EntitlementEffect {
+pub fn effect_out(effect: Option<Effect>) -> EntitlementEffect {
     effect.map_or(EntitlementEffect::Set, Into::into)
 }
 
@@ -954,6 +984,29 @@ impl GrantNames {
             refs: Refs::load(reader.store(), tenant_id, &ids).await?,
             offers: HashMap::new(),
         })
+    }
+
+    /// The names grant definitions need, without their offers.
+    pub async fn load_definitions<'a>(
+        reader: &impl Reader,
+        tenant_id: TenantId,
+        definitions: impl IntoIterator<Item = &'a domain::GrantDefinition>,
+    ) -> Result<Self, Problem> {
+        let mut ids = ReferenceIds::default();
+        for definition in definitions {
+            definition_ids(definition, &mut ids);
+        }
+        if is_empty(&ids) {
+            return Ok(GrantNames::default());
+        }
+        Ok(GrantNames {
+            refs: Refs::load(reader.store(), tenant_id, &ids).await?,
+            offers: HashMap::new(),
+        })
+    }
+
+    pub fn feature(&self, id: common_domain::ids::FeatureId) -> FeatureRef {
+        self.refs.feature(id)
     }
 
     /// The names a subscription's grants need, their offers' and coupons' too.
@@ -1018,7 +1071,7 @@ impl GrantNames {
         }
     }
 
-    fn add_ons(&self, ids: &[AddOnId]) -> Vec<AddOnRef> {
+    pub fn add_ons(&self, ids: &[AddOnId]) -> Vec<AddOnRef> {
         ids.iter().map(|id| self.refs.add_on(*id)).collect()
     }
 

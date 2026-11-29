@@ -129,7 +129,8 @@ pub struct UpdateAddOn {
     pub entitlements: Option<Vec<EntitlementInput>>,
 }
 
-fn stored(add_on: &DomainAddOn) -> StoredCharge {
+/// The add-on's charge, its prices each in every option.
+pub(crate) fn stored(add_on: &DomainAddOn) -> StoredCharge {
     StoredCharge {
         name: add_on.name.clone(),
         product_id: add_on.product_id,

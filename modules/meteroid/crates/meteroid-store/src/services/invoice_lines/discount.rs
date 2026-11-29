@@ -485,6 +485,7 @@ mod tests {
                 created_at: now,
                 effective_from: day(1),
                 discounts_from: None,
+                discounts_until: None,
             },
         }
     }

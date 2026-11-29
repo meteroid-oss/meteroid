@@ -59,6 +59,7 @@ async fn subscription(setup: &MeteroidSetup) -> SubscriptionId {
                 entitlements: vec![],
                 minimum_override: None,
                 drop_minimum: false,
+                phases: None,
             },
             TENANT_ID,
         )

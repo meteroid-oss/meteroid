@@ -69,6 +69,7 @@ pub(crate) async fn mint_started_subscription_coupon_credit_tx(
                 last_applied_at: row.applied_coupon.last_applied_at,
                 effective_from: row.applied_coupon.effective_from,
                 discounts_from: row.applied_coupon.discounts_from,
+                discounts_until: row.applied_coupon.discounts_until,
             })
             .collect();
     let refs: Vec<&AppliedCouponRowNew> = applied.iter().collect();

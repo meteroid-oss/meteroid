@@ -56,6 +56,23 @@ fn midnight(day: NaiveDate) -> DateTime<Utc> {
     day.and_time(NaiveTime::MIN).and_utc()
 }
 
+/// `ends_at`, ended with the application's phase at the latest (R-192).
+fn clipped(ends_at: Option<NaiveDateTime>, ends_on: Option<NaiveDate>) -> Option<NaiveDateTime> {
+    let phase_end = ends_on.map(|day| day.and_time(NaiveTime::MIN));
+    match (ends_at, phase_end) {
+        (Some(ends_at), Some(phase_end)) => Some(ends_at.min(phase_end)),
+        (ends_at, phase_end) => ends_at.or(phase_end),
+    }
+}
+
+/// `until`, ended with the application's phase at the latest.
+fn clipped_day(until: Option<NaiveDate>, ends_on: Option<NaiveDate>) -> Option<NaiveDate> {
+    match (until, ends_on) {
+        (Some(until), Some(ends_on)) => Some(until.min(ends_on)),
+        (until, ends_on) => until.or(ends_on),
+    }
+}
+
 /// A subscription created, as its offers read it; its codes are redeemed already (`codes`).
 pub(crate) struct Created<'a> {
     pub subscription: &'a SubscriptionRowNew,
@@ -201,6 +218,8 @@ pub(super) async fn insert_application_tx(
         started_at: None,
         withdrawn_at: None,
         grant_ids: grant_ids.iter().copied().map(Some).collect(),
+        ends_on: None,
+        phase_id: None,
     }
     .insert(conn)
     .await)
@@ -251,15 +270,17 @@ pub(super) async fn write_at_creation_tx(
     grants: &[OfferGrant],
     discounts: DiscountStart,
 ) -> StoreResult<()> {
-    let (effective_from, discounts_from) = match discounts {
-        DiscountStart::BillingStart => (
+    // A phase's promotions discount from its start, until its end (R-192).
+    let (effective_from, discounts_from) = match (application.phase_id, discounts) {
+        (Some(_), _) => (application.start_on, Some(application.start_on)),
+        (None, DiscountStart::BillingStart) => (
             crate::services::subscriptions::coupon_months_from(
                 application.billing_start_on,
                 subscription.current_period_start,
             ),
             None,
         ),
-        DiscountStart::From(day) => (day, Some(day)),
+        (None, DiscountStart::From(day)) => (day, Some(day)),
     };
     // A dated add-on is a timeline change, which only a running subscription takes: one not
     // running yet is given it when it starts (`materialize_started_tx`).
@@ -270,11 +291,14 @@ pub(super) async fn write_at_creation_tx(
     let mut items = Vec::new();
     let mut applied = Vec::new();
     for grant in grants {
-        let ends_at = grant.window.ends_at(
-            grant.kind(),
-            application.start_on,
-            application.billing_start_on,
-            None,
+        let ends_at = clipped(
+            grant.window.ends_at(
+                grant.kind(),
+                application.start_on,
+                application.billing_start_on,
+                None,
+            ),
+            application.ends_on,
         );
         match &grant.definition {
             GrantDefinition::Discount(_) | GrantDefinition::Credit(_) => {
@@ -292,6 +316,7 @@ pub(super) async fn write_at_creation_tx(
                     last_applied_at: None,
                     effective_from,
                     discounts_from,
+                    discounts_until: application.ends_on,
                 };
                 items.push(item(
                     application,
@@ -405,11 +430,39 @@ pub(in crate::services) async fn materialize_started_tx(
     subscription_id: SubscriptionId,
     at: DateTime<Utc>,
 ) -> StoreResult<()> {
+    materialize_tx(services, conn, tenant_id, subscription_id, at, false).await
+}
+
+/// [`materialize_started_tx`] for the promotions of the phases started by `at` alone: the
+/// controller gives them on each step of a started subscription (R-192).
+pub(in crate::services) async fn materialize_phase_promotions_tx(
+    services: &Services,
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    at: DateTime<Utc>,
+) -> StoreResult<()> {
+    materialize_tx(services, conn, tenant_id, subscription_id, at, true).await
+}
+
+async fn materialize_tx(
+    services: &Services,
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    at: DateTime<Utc>,
+    phases_only: bool,
+) -> StoreResult<()> {
     let controls = &*services.store.hooks.credit;
     let applications: Vec<OfferApplicationRow> =
         db(OfferApplicationRow::list_by_subscriptions(conn, &tenant_id, &[subscription_id]).await)?
             .into_iter()
-            .filter(|a| a.started_at.is_none() && a.withdrawn_at.is_none())
+            .filter(|a| {
+                a.started_at.is_none()
+                    && a.withdrawn_at.is_none()
+                    && a.start_on <= at.date_naive()
+                    && (!phases_only || a.phase_id.is_some())
+            })
             .collect();
     if applications.is_empty() {
         return Ok(());
@@ -435,6 +488,7 @@ pub(in crate::services) async fn materialize_started_tx(
             let (from, until) = grant
                 .window
                 .dates(application.start_on, application.billing_start_on);
+            let until = clipped_day(until, application.ends_on);
             match &grant.definition {
                 GrantDefinition::Entitlement(entitlement) => {
                     if until.is_some_and(|until| until <= from) {
@@ -460,11 +514,14 @@ pub(in crate::services) async fn materialize_started_tx(
                             application,
                             grant.id,
                             GrantTarget::Entitlement(row.id),
-                            grant.window.ends_at(
-                                grant.kind(),
-                                application.start_on,
-                                application.billing_start_on,
-                                None,
+                            clipped(
+                                grant.window.ends_at(
+                                    grant.kind(),
+                                    application.start_on,
+                                    application.billing_start_on,
+                                    None,
+                                ),
+                                application.ends_on,
                             ),
                         ));
                     }
@@ -524,6 +581,9 @@ pub(in crate::services) async fn materialize_started_tx(
                         }
                         _ => None,
                     };
+                    let expires_at =
+                        clipped(expires_at.map(|at| at.naive_utc()), application.ends_on)
+                            .map(|at| at.and_utc());
                     let amount_minor = crate::domain::coupons::CouponDiscount::Credit {
                         currency: definition.currency.clone(),
                         amount: definition.amount,
@@ -626,22 +686,156 @@ pub(in crate::services) async fn materialize_started_tx(
     db(OfferApplicationRow::mark_started(conn, &ids, at.naive_utc()).await)
 }
 
-/// A subscription that never started loses what its offers gave (R-174): its applied coupons
-/// deactivated, its dated add-ons withdrawn, the applications withdrawn, `offer.grant_ended` sent.
-pub(in crate::services) async fn withdraw_tx(
+/// A phase's own offer applied from its start `start_on`, every window ending at `ends_on` at the
+/// latest (R-192): its coupons recorded, its credit and entitlements given once it starts.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::services) async fn apply_from_tx(
+    services: &Services,
+    conn: &mut PgConn,
+    actor: &Actor,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    offer_id: OfferId,
+    phase_id: common_domain::ids::SubscriptionPhaseId,
+    start_on: NaiveDate,
+    ends_on: Option<NaiveDate>,
+) -> StoreResult<()> {
+    let offer = catalog::find_tx(conn, tenant_id, offer_id).await?;
+    let sub = db(SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await)?
+        .subscription;
+    let owner = Owner {
+        id: sub.id,
+        tenant_id,
+        customer_id: sub.customer_id,
+        current_period_start: sub.current_period_start,
+    };
+    let now = common_clock::now();
+    let application = db(OfferApplicationRow {
+        id: application_id(subscription_id, offer_id, None),
+        tenant_id,
+        offer_id,
+        customer_id: sub.customer_id,
+        subscription_id,
+        coupon_id: None,
+        source: OfferSource::of_actor(actor).as_str().to_string(),
+        start_on,
+        billing_start_on: start_on,
+        applied_at: now.naive_utc(),
+        actor_type: actor.actor_type().into(),
+        actor_uuid: actor.as_uuid(),
+        actor_alias: actor.actor_alias(),
+        started_at: None,
+        withdrawn_at: None,
+        grant_ids: offer.grants.iter().map(|g| Some(g.id)).collect(),
+        ends_on,
+        phase_id: Some(phase_id),
+    }
+    .insert(conn)
+    .await)?
+    .ok_or_else(|| {
+        OfferRefusal::AlreadyApplied.report("this phase's promotions are already applied")
+    })?;
+    write_at_creation_tx(
+        services,
+        conn,
+        actor,
+        owner,
+        &application,
+        &offer.grants,
+        DiscountStart::From(start_on),
+    )
+    .await?;
+    crate::repositories::outbox::publish_outbox_events_tx(conn, vec![applied_event(&application)])
+        .await?;
+    let started = match sub.status {
+        SubscriptionStatusEnum::Active => true,
+        SubscriptionStatusEnum::TrialActive => !sub.pending_checkout,
+        _ => false,
+    };
+    if started && start_on <= now.date_naive() {
+        materialize_phase_promotions_tx(services, conn, tenant_id, subscription_id, now).await?;
+    }
+    Ok(())
+}
+
+/// One application withdrawn before it started: its applied coupons deactivated, its dated
+/// add-ons withdrawn, `offer.grant_ended` sent.
+pub(in crate::services) async fn withdraw_application_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    application: &OfferApplicationRow,
+) -> StoreResult<()> {
+    let now = common_clock::now().naive_utc();
+    db(OfferApplicationRow::withdraw(conn, application.id, now).await)?;
+    let ended =
+        db(OfferApplicationItemRow::end_for_applications(conn, &[application.id], now).await)?;
+    end_targets_tx(conn, tenant_id, application.subscription_id, &ended).await?;
+    publish_ended_tx(
+        conn,
+        std::slice::from_ref(application),
+        &ended,
+        GrantEndReason::Withdrawn,
+        tenant_id,
+    )
+    .await
+}
+
+/// An application's end moved with its phase: its applied coupons and entitlement rows end
+/// there, and its items say so. Funded credit keeps its expiry.
+pub(in crate::services) async fn move_end_tx(
+    conn: &mut PgConn,
+    actor: &Actor,
+    tenant_id: TenantId,
+    application: &OfferApplicationRow,
+    ends_on: Option<NaiveDate>,
+) -> StoreResult<()> {
+    db(OfferApplicationRow::set_ends_on(conn, application.id, ends_on).await)?;
+    let grant_ids: Vec<OfferGrantId> = application.grant_ids.iter().flatten().copied().collect();
+    let grants = catalog::grants_by_ids_tx(conn, tenant_id, &grant_ids).await?;
+    for item in db(OfferApplicationItemRow::list_by_applications(conn, &[application.id]).await)? {
+        let Some(grant) = grants.get(&item.grant_id) else {
+            continue;
+        };
+        let (from, until) = grant
+            .window
+            .dates(application.start_on, application.billing_start_on);
+        let until = clipped_day(until, ends_on);
+        match GrantTarget::parse(&item.kind, item.target_id) {
+            Some(GrantTarget::AppliedCoupon(id)) => {
+                db(AppliedCouponRow::set_discounts_until(conn, id, ends_on).await)?;
+            }
+            Some(GrantTarget::Entitlement(id)) => {
+                crate::repositories::entitlements::redate_entitlement_tx(
+                    conn,
+                    actor,
+                    tenant_id,
+                    id,
+                    Some(midnight(from)),
+                    until.map(midnight),
+                )
+                .await?;
+            }
+            _ => continue,
+        }
+        db(OfferApplicationItemRow::set_ends_at(
+            conn,
+            item.kind.as_str(),
+            item.target_id,
+            until.map(|day| day.and_time(NaiveTime::MIN)),
+        )
+        .await)?;
+    }
+    Ok(())
+}
+
+/// What ended items wrote, undone: applied coupons deactivated, dated add-ons withdrawn.
+async fn end_targets_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
+    ended: &[OfferApplicationItemRow],
 ) -> StoreResult<()> {
-    let now = common_clock::now().naive_utc();
-    let withdrawn =
-        db(
-            OfferApplicationRow::withdraw_for_subscription(conn, &tenant_id, subscription_id, now)
-                .await,
-        )?;
-    let ids: Vec<OfferApplicationId> = withdrawn.iter().map(|a| a.id).collect();
-    let ended = db(OfferApplicationItemRow::end_for_applications(conn, &ids, now).await)?;
-    for row in &ended {
+    for row in ended {
         match GrantTarget::parse(&row.kind, row.target_id) {
             Some(GrantTarget::AppliedCoupon(id)) => {
                 db(AppliedCouponRow::deactivate(conn, id).await)?;
@@ -659,6 +853,25 @@ pub(in crate::services) async fn withdraw_tx(
             _ => {}
         }
     }
+    Ok(())
+}
+
+/// A subscription that never started loses what its offers gave (R-174): its applied coupons
+/// deactivated, its dated add-ons withdrawn, the applications withdrawn, `offer.grant_ended` sent.
+pub(in crate::services) async fn withdraw_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+) -> StoreResult<()> {
+    let now = common_clock::now().naive_utc();
+    let withdrawn =
+        db(
+            OfferApplicationRow::withdraw_for_subscription(conn, &tenant_id, subscription_id, now)
+                .await,
+        )?;
+    let ids: Vec<OfferApplicationId> = withdrawn.iter().map(|a| a.id).collect();
+    let ended = db(OfferApplicationItemRow::end_for_applications(conn, &ids, now).await)?;
+    end_targets_tx(conn, tenant_id, subscription_id, &ended).await?;
     publish_ended_tx(
         conn,
         &withdrawn,

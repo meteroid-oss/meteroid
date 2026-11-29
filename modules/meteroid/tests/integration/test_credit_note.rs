@@ -134,6 +134,7 @@ async fn test_credit_note_partial_credits() {
                 entitlements: vec![],
                 minimum_override: None,
                 drop_minimum: false,
+                phases: None,
             },
             TENANT_ID,
         )
@@ -558,6 +559,7 @@ async fn test_credit_note_race_condition() {
                 entitlements: vec![],
                 minimum_override: None,
                 drop_minimum: false,
+                phases: None,
             },
             TENANT_ID,
         )
@@ -737,6 +739,7 @@ async fn test_credit_note_refund_with_applied_credits() {
                 entitlements: vec![],
                 minimum_override: None,
                 drop_minimum: false,
+                phases: None,
             },
             TENANT_ID,
         )
@@ -1027,6 +1030,7 @@ async fn test_credit_note_partial_amounts() {
                 entitlements: vec![],
                 minimum_override: None,
                 drop_minimum: false,
+                phases: None,
             },
             TENANT_ID,
         )
@@ -1360,6 +1364,7 @@ async fn setup_unpaid_invoice_with_credit(
                 entitlements: vec![],
                 minimum_override: None,
                 drop_minimum: false,
+                phases: None,
             },
             TENANT_ID,
         )

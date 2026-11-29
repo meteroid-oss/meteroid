@@ -3,6 +3,9 @@
 use crate::v2::charges::{Cadence, Charge, PriceModel};
 use crate::v2::documents::{DocumentCoupon, DocumentLine, DocumentTax};
 use crate::v2::entitlements::model::{Entitlement, EntitlementInput};
+use crate::v2::phase_terms::{
+    PhaseAddOn, PhaseCharge, PhaseMinimum, PhasePlan, PhasePromotionInput, PhaseSeatFloor,
+};
 use crate::v2::plans::Minimum;
 pub use crate::v2::refs::{AddOnRef, CouponRef, CreditNoteRef, CustomerRef, InvoiceRef, PlanRef};
 use chrono::NaiveDate;
@@ -654,6 +657,33 @@ pub struct AddOnPurchase {
     pub quantity: u32,
 }
 
+/// A phase of a new subscription from `offset_months` after its billing start (ADR 0023): its
+/// charges priced, added or removed, add-ons, promotions, seat floors, minimum and plan, absolute
+/// over what the subscription is sold. Its plan charges are named by `plan_charge`.
+#[derive(Deserialize, ToSchema, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct CreatePhase {
+    /// Months from the billing start, a whole number of every period its charges bill on; 0
+    /// prices the subscription from its start.
+    pub offset_months: u32,
+    #[serde(default)]
+    pub label: Option<String>,
+    /// Every charge the phase prices, adds or removes: one it leaves out bills as sold.
+    #[serde(default)]
+    pub charges: Vec<PhaseCharge>,
+    #[serde(default)]
+    pub add_ons: Vec<PhaseAddOn>,
+    #[serde(default)]
+    pub promotions: Vec<PhasePromotionInput>,
+    #[serde(default)]
+    pub min_seats: Vec<PhaseSeatFloor>,
+    #[serde(default = "crate::v2::phase_terms::kept")]
+    pub minimum: PhaseMinimum,
+    /// A later phase only.
+    #[serde(default)]
+    pub plan: Option<PhasePlan>,
+}
+
 /// A subscription to create: a customer on a published version of a plan, in one of its
 /// options, with its seats, levels, price overrides, own charges, add-ons and coupons.
 #[derive(Deserialize, ToSchema, Debug, Clone)]
@@ -725,6 +755,10 @@ pub struct CreateSubscription {
     /// How it is invoiced.
     #[serde(default)]
     pub invoicing: InvoicingInput,
+    /// Its phases, in place of its plan version's (Enterprise): the plan's when left out, none
+    /// when empty.
+    #[serde(default)]
+    pub phases: Option<Vec<CreatePhase>>,
     /// Validated against the tenant's custom property definitions.
     #[serde(default)]
     #[schema(value_type = Option<HashMap<String, Value>>)]

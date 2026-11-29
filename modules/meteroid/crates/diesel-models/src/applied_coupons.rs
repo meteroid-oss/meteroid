@@ -29,6 +29,8 @@ pub struct AppliedCouponRow {
     pub discounts_from: Option<chrono::NaiveDate>,
     /// Trigger-maintained analytics ingestion marker; never written by app code.
     pub store_committed_at: chrono::NaiveDateTime,
+    /// The day it discounts no service period from, besides its months; NULL: none (R-192).
+    pub discounts_until: Option<chrono::NaiveDate>,
 }
 
 #[derive(Debug, Queryable, Identifiable, Selectable)]
@@ -72,6 +74,7 @@ pub struct AppliedCouponRowNew {
     pub last_applied_at: Option<chrono::NaiveDateTime>,
     pub effective_from: chrono::NaiveDate,
     pub discounts_from: Option<chrono::NaiveDate>,
+    pub discounts_until: Option<chrono::NaiveDate>,
 }
 
 #[derive(Debug, Queryable, Selectable)]

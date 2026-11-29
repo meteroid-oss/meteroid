@@ -393,6 +393,61 @@ async fn convert_full_plan_row(
     })
 }
 
+/// Copy the phase template (R-154) of `src_id` to `dst_id`, its fees named by the copied
+/// components, matched by (name, product) as the prices are.
+async fn clone_plan_phases(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    src_id: PlanVersionId,
+    dst_id: PlanVersionId,
+    src_components: &[PriceComponentRow],
+    dst_components: &[PriceComponentRow],
+) -> StoreResult<()> {
+    use crate::domain::subscription_phases::PhaseTerms;
+    use diesel_models::trial_offers::PlanVersionPhaseRow;
+
+    let rows = PlanVersionPhaseRow::list_for_version(conn, &tenant_id, src_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let dst_by_key: HashMap<_, _> = dst_components
+        .iter()
+        .map(|c| ((c.name.as_str(), c.product_id), c.id))
+        .collect();
+    let copied: HashMap<PriceComponentId, PriceComponentId> = src_components
+        .iter()
+        .filter_map(|c| Some((c.id, *dst_by_key.get(&(c.name.as_str(), c.product_id))?)))
+        .collect();
+    let serde = |error| StoreError::SerdeError("phase terms".into(), error);
+    let now = common_clock::now().naive_utc();
+    let mut copies = Vec::with_capacity(rows.len());
+    for row in rows {
+        let mut terms: PhaseTerms = serde_json::from_value(row.terms).map_err(serde)?;
+        terms.components.retain_mut(|component| {
+            let Some(plan_component) = component.plan_component else {
+                return true;
+            };
+            component.plan_component = copied.get(&plan_component).copied();
+            component.plan_component.is_some()
+        });
+        copies.push(PlanVersionPhaseRow {
+            id: uuid::Uuid::now_v7(),
+            tenant_id,
+            plan_version_id: dst_id,
+            seq: row.seq,
+            offset_months: row.offset_months,
+            label: row.label,
+            terms: serde_json::to_value(&terms).map_err(serde)?,
+            created_at: now,
+        });
+    }
+    PlanVersionPhaseRow::replace_for_version(conn, &tenant_id, dst_id, &copies)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)
+}
+
 /// Copy `plan_version_minimum` (and its product scope) from `src_id` to `dst_id`. The scope is
 /// keyed by product, and products are shared across plan versions, so the product ids carry over
 /// unchanged — we just keep the scoped products the destination version still has a component for.
@@ -1252,6 +1307,15 @@ impl PlansInterface for Store {
                 // — same mapping strategy used above for plan_component_price.
                 clone_plan_minimum(conn, original.id, new.id, &src_components, &dst_components)
                     .await?;
+                clone_plan_phases(
+                    conn,
+                    auth_tenant_id,
+                    original.id,
+                    new.id,
+                    &src_components,
+                    &dst_components,
+                )
+                .await?;
 
                 PlanRowPatch {
                     id: original.plan_id,

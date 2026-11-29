@@ -1,0 +1,343 @@
+//! Phase terms and templates (ADR 0015, ADR 0023) between the store and the gRPC API: the phases
+//! module's services and a creation's own phases.
+use std::str::FromStr;
+
+use common_domain::ids::{
+    AddOnId, ManagedQuantityId, PlanVersionId, PriceComponentId, ProductId,
+    SubscriptionPriceComponentId,
+};
+use meteroid_grpc::meteroid::api::subscriptionphases::v1 as proto;
+use meteroid_store::domain::enums::BillingPeriodEnum;
+use meteroid_store::domain::scheduled_events::PhaseSeats;
+use meteroid_store::domain::subscription_phases::{
+    PhaseAddOn, PhaseComponent, PhaseMinimum, PhasePlan, PhaseProduct, PhasePromotion, PhaseTerms,
+};
+use meteroid_store::domain::trial_offers::PlanPhaseTemplate;
+use meteroid_store::domain::{ComponentParameterization, ComponentParameters};
+use rust_decimal::Decimal;
+use tonic::Status;
+
+use crate::fee_structures::{fee_structure_from_proto, fee_structure_to_proto};
+use crate::grants::{grant_definition_from_proto, grant_definition_to_proto};
+use crate::price_inputs::{price_entry_from_proto, price_entry_to_proto};
+
+fn decimal(value: &str, what: &str) -> Result<Decimal, Status> {
+    Decimal::from_str(value.trim())
+        .map_err(|_| Status::invalid_argument(format!("invalid {what} {value}")))
+}
+
+fn optional_decimal(value: Option<&str>, what: &str) -> Result<Option<Decimal>, Status> {
+    value
+        .filter(|value| !value.trim().is_empty())
+        .map(|value| decimal(value, what))
+        .transpose()
+}
+
+pub fn minimum_to_proto(minimum: PhaseMinimum) -> proto::PhaseMinimum {
+    use proto::phase_minimum::Mode;
+    match minimum {
+        PhaseMinimum::Kept => proto::PhaseMinimum::default(),
+        PhaseMinimum::Ended => proto::PhaseMinimum {
+            mode: Mode::Ended.into(),
+            ..Default::default()
+        },
+        PhaseMinimum::Amount {
+            amount_subunit,
+            products,
+        } => proto::PhaseMinimum {
+            mode: Mode::Amount.into(),
+            amount_subunit,
+            product_ids: products.iter().map(|id| id.as_proto()).collect(),
+        },
+    }
+}
+
+pub fn minimum_from_proto(minimum: Option<proto::PhaseMinimum>) -> Result<PhaseMinimum, Status> {
+    use proto::phase_minimum::Mode;
+    let Some(minimum) = minimum else {
+        return Ok(PhaseMinimum::Kept);
+    };
+    Ok(match minimum.mode() {
+        Mode::Kept => PhaseMinimum::Kept,
+        Mode::Ended => PhaseMinimum::Ended,
+        Mode::Amount => {
+            if minimum.amount_subunit <= 0 {
+                return Err(Status::invalid_argument("a minimum is above zero"));
+            }
+            PhaseMinimum::Amount {
+                amount_subunit: minimum.amount_subunit,
+                products: minimum
+                    .product_ids
+                    .iter()
+                    .map(ProductId::from_proto)
+                    .collect::<Result<Vec<_>, _>>()?,
+            }
+        }
+    })
+}
+
+pub fn period_name(period: &BillingPeriodEnum) -> &'static str {
+    match period {
+        BillingPeriodEnum::Monthly => "MONTHLY",
+        BillingPeriodEnum::Quarterly => "QUARTERLY",
+        BillingPeriodEnum::Semiannual => "SEMIANNUAL",
+        BillingPeriodEnum::Annual => "ANNUAL",
+    }
+}
+
+pub fn period_from_proto(value: &str) -> Result<BillingPeriodEnum, Status> {
+    match value {
+        "MONTHLY" => Ok(BillingPeriodEnum::Monthly),
+        "QUARTERLY" => Ok(BillingPeriodEnum::Quarterly),
+        "SEMIANNUAL" => Ok(BillingPeriodEnum::Semiannual),
+        "ANNUAL" => Ok(BillingPeriodEnum::Annual),
+        other => Err(Status::invalid_argument(format!(
+            "invalid billing period {other}"
+        ))),
+    }
+}
+
+fn plan_to_proto(plan: PhasePlan) -> proto::PhasePlan {
+    proto::PhasePlan {
+        plan_version_id: plan.plan_version_id.as_proto(),
+        option: plan.option,
+        component_params: plan
+            .component_params
+            .into_iter()
+            .map(|param| proto::PhaseComponentParams {
+                component_id: param.component_id.as_proto(),
+                initial_slot_count: param.parameters.initial_slot_count,
+                billing_period: param
+                    .parameters
+                    .billing_period
+                    .map(|period| period_name(&period).to_string()),
+                committed_capacity: param.parameters.committed_capacity,
+            })
+            .collect(),
+    }
+}
+
+pub fn plan_from_proto(plan: proto::PhasePlan) -> Result<PhasePlan, Status> {
+    Ok(PhasePlan {
+        plan_version_id: PlanVersionId::from_proto(&plan.plan_version_id)?,
+        option: plan.option.filter(|alias| !alias.trim().is_empty()),
+        component_params: plan
+            .component_params
+            .into_iter()
+            .map(|param| {
+                Ok(ComponentParameterization {
+                    component_id: PriceComponentId::from_proto(&param.component_id)?,
+                    parameters: ComponentParameters {
+                        initial_slot_count: param.initial_slot_count,
+                        billing_period: param
+                            .billing_period
+                            .as_deref()
+                            .map(period_from_proto)
+                            .transpose()?,
+                        committed_capacity: param.committed_capacity,
+                    },
+                })
+            })
+            .collect::<Result<Vec<_>, Status>>()?,
+        name: None,
+    })
+}
+
+fn component_to_proto(component: PhaseComponent) -> proto::PhaseComponent {
+    proto::PhaseComponent {
+        lineage_id: component
+            .lineage
+            .map(|lineage| lineage.as_proto())
+            .unwrap_or_default(),
+        price: component.price.map(|p| p.to_string()).unwrap_or_default(),
+        name: component.name,
+        plan_component_id: component.plan_component.map(|id| id.as_proto()),
+        list_rate: component.list_rate.map(|rate| rate.to_string()),
+        product: component.product.map(|product| proto::PhaseProduct {
+            product_id: product
+                .product_id
+                .map(|id| id.as_proto())
+                .unwrap_or_default(),
+            fee_structure: Some(fee_structure_to_proto(product.fee_structure)),
+            new_product_name: product.new_product_name,
+        }),
+        price_entry: component.price_entry.as_ref().map(price_entry_to_proto),
+        removed: component.removed,
+    }
+}
+
+fn component_from_proto(component: proto::PhaseComponent) -> Result<PhaseComponent, Status> {
+    Ok(PhaseComponent {
+        lineage: (!component.lineage_id.is_empty())
+            .then(|| SubscriptionPriceComponentId::from_proto(&component.lineage_id))
+            .transpose()?,
+        plan_component: component
+            .plan_component_id
+            .as_deref()
+            .map(PriceComponentId::from_proto)
+            .transpose()?,
+        product: component
+            .product
+            .map(|product| {
+                Ok::<_, Status>(PhaseProduct {
+                    product_id: (!product.product_id.trim().is_empty())
+                        .then(|| ProductId::from_proto(&product.product_id))
+                        .transpose()?,
+                    fee_structure: fee_structure_from_proto(product.fee_structure.ok_or_else(
+                        || Status::invalid_argument("a charge a phase adds says how it bills"),
+                    )?)?,
+                    new_product_name: product
+                        .new_product_name
+                        .filter(|name| !name.trim().is_empty()),
+                })
+            })
+            .transpose()?,
+        price: optional_decimal(Some(component.price.as_str()), "price")?,
+        price_entry: component
+            .price_entry
+            .map(price_entry_from_proto)
+            .transpose()?,
+        fee: None,
+        list_rate: optional_decimal(component.list_rate.as_deref(), "list rate")?,
+        removed: component.removed,
+        name: component.name.filter(|name| !name.trim().is_empty()),
+    })
+}
+
+fn add_on_to_proto(add_on: PhaseAddOn) -> proto::PhaseAddOn {
+    proto::PhaseAddOn {
+        add_on_id: add_on.add_on_id.as_proto(),
+        quantity: add_on.quantity,
+        price: add_on.price.map(|p| p.to_string()),
+        price_entry: add_on.price_entry.as_ref().map(price_entry_to_proto),
+        list_rate: add_on.list_rate.map(|rate| rate.to_string()),
+        free: add_on.free,
+        removed: add_on.removed,
+        name: add_on.name,
+    }
+}
+
+fn add_on_from_proto(add_on: proto::PhaseAddOn) -> Result<PhaseAddOn, Status> {
+    Ok(PhaseAddOn {
+        add_on_id: AddOnId::from_proto(&add_on.add_on_id)?,
+        quantity: add_on.quantity.max(1),
+        price: optional_decimal(add_on.price.as_deref(), "price")?,
+        price_entry: add_on.price_entry.map(price_entry_from_proto).transpose()?,
+        fee: None,
+        list_rate: optional_decimal(add_on.list_rate.as_deref(), "list rate")?,
+        free: add_on.free,
+        removed: add_on.removed,
+        name: None,
+    })
+}
+
+fn promotion_to_proto(promotion: PhasePromotion) -> proto::PhasePromotion {
+    use meteroid_grpc::meteroid::api::offers::v1::grant_new::Definition;
+    use proto::phase_promotion::Definition as Phase;
+    proto::PhasePromotion {
+        definition: match grant_definition_to_proto(&promotion.definition) {
+            Definition::Discount(discount) => Some(Phase::Discount(discount)),
+            Definition::Credit(credit) => Some(Phase::Credit(credit)),
+            Definition::Entitlement(entitlement) => Some(Phase::Entitlement(entitlement)),
+            Definition::AddOn(_) => None,
+        },
+        months: promotion.months,
+    }
+}
+
+fn promotion_from_proto(promotion: proto::PhasePromotion) -> Result<PhasePromotion, Status> {
+    use meteroid_grpc::meteroid::api::offers::v1::grant_new::Definition;
+    use proto::phase_promotion::Definition as Phase;
+    let definition = match promotion
+        .definition
+        .ok_or_else(|| Status::invalid_argument("a promotion gives a discount, credit or access"))?
+    {
+        Phase::Discount(discount) => Definition::Discount(discount),
+        Phase::Credit(credit) => Definition::Credit(credit),
+        Phase::Entitlement(entitlement) => Definition::Entitlement(entitlement),
+    };
+    Ok(PhasePromotion {
+        definition: grant_definition_from_proto(definition)?,
+        months: promotion.months,
+    })
+}
+
+pub fn terms_to_proto(terms: PhaseTerms) -> proto::PhaseTerms {
+    proto::PhaseTerms {
+        components: terms
+            .components
+            .into_iter()
+            .map(component_to_proto)
+            .collect(),
+        min_seats: terms
+            .min_seats
+            .into_iter()
+            .map(|seats| proto::PhaseSeats {
+                quantity_id: seats.quantity_id.as_proto(),
+                slots: seats.slots,
+                code: seats.code,
+            })
+            .collect(),
+        minimum: Some(minimum_to_proto(terms.minimum)),
+        prorated: terms.prorated,
+        plan: terms.plan.map(plan_to_proto),
+        add_ons: terms.add_ons.into_iter().map(add_on_to_proto).collect(),
+        promotions: terms
+            .promotions
+            .into_iter()
+            .map(promotion_to_proto)
+            .collect(),
+    }
+}
+
+pub fn terms_from_proto(terms: proto::PhaseTerms) -> Result<PhaseTerms, Status> {
+    Ok(PhaseTerms {
+        components: terms
+            .components
+            .into_iter()
+            .map(component_from_proto)
+            .collect::<Result<_, _>>()?,
+        add_ons: terms
+            .add_ons
+            .into_iter()
+            .map(add_on_from_proto)
+            .collect::<Result<_, _>>()?,
+        promotions: terms
+            .promotions
+            .into_iter()
+            .map(promotion_from_proto)
+            .collect::<Result<_, _>>()?,
+        min_seats: terms
+            .min_seats
+            .into_iter()
+            .map(|seats| {
+                Ok(PhaseSeats {
+                    quantity_id: ManagedQuantityId::from_proto(&seats.quantity_id)?,
+                    code: String::new(),
+                    slots: seats.slots,
+                })
+            })
+            .collect::<Result<_, Status>>()?,
+        minimum: minimum_from_proto(terms.minimum)?,
+        plan: terms.plan.map(plan_from_proto).transpose()?,
+        prorated: terms.prorated,
+    })
+}
+
+pub fn template_to_proto(template: PlanPhaseTemplate) -> proto::PlanPhaseTemplate {
+    proto::PlanPhaseTemplate {
+        offset_months: template.offset_months,
+        label: template.label,
+        terms: Some(terms_to_proto(template.terms)),
+    }
+}
+
+pub fn template_from_proto(
+    template: proto::PlanPhaseTemplate,
+) -> Result<PlanPhaseTemplate, Status> {
+    Ok(PlanPhaseTemplate {
+        offset_months: template.offset_months,
+        label: template.label.filter(|label| !label.trim().is_empty()),
+        terms: terms_from_proto(template.terms.unwrap_or_default())?,
+    })
+}

@@ -552,6 +552,7 @@ impl Halyard {
             entitlements: vec![],
             minimum_override: None,
             drop_minimum: false,
+            phases: None,
         }
     }
 

@@ -303,6 +303,7 @@ fn map_to_domain(
         entitlements: vec![],
         minimum_override: None,
         drop_minimum: false,
+        phases: None,
     }
 }
 

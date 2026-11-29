@@ -269,6 +269,16 @@ pub mod subscriptions {
             minimum_override,
             drop_minimum: param.drop_minimum_commitment,
             option: crate::plans::mapping::plans::option_ref_from_proto(param.option),
+            phases: param
+                .phases
+                .map(|phases| {
+                    phases
+                        .phases
+                        .into_iter()
+                        .map(meteroid_grpc_mapping::subscriptionphases::template_from_proto)
+                        .collect::<Result<Vec<_>, _>>()
+                })
+                .transpose()?,
         };
 
         Ok(res)

@@ -11,6 +11,8 @@ import type { ComponentFeeType } from '@/features/pricing'
 import type { StartOfferMode, TrialMode } from '@/pages/tenants/subscription/create/trial'
 import type { PriceComponent } from '@/rpc/api/pricecomponents/v1/models_pb'
 import type { Price } from '@/rpc/api/prices/v1/models_pb'
+import type { PlanPhaseTemplateSchema } from '@/rpc/api/subscriptionphases/v1/subscriptionphases_pb'
+import type { MessageInitShape } from '@bufbuild/protobuf'
 
 export type PaymentMethodsConfigType = 'online' | 'bankTransfer' | 'external'
 
@@ -153,6 +155,9 @@ export interface CreateSubscriptionState {
   minimumOverride?: MinimumCommitment
   // Drop the plan's minimum-commitment floor for this subscription (only when no override is set).
   dropMinimum?: boolean
+
+  // Phases in place of the plan version's template (Enterprise); unset: the template.
+  phases?: MessageInitShape<typeof PlanPhaseTemplateSchema>[]
 }
 
 export const createSubscriptionAtom = atomWithReset<CreateSubscriptionState>({
@@ -194,7 +199,8 @@ export const createSubscriptionAtom = atomWithReset<CreateSubscriptionState>({
   coupons: [],
   entitlements: [],
   minimumOverride: undefined,
-  dropMinimum: false
+  dropMinimum: false,
+  phases: undefined
 })
 
 /** A resource only belongs to its customer: the URL's goes with the URL's customer, and switching

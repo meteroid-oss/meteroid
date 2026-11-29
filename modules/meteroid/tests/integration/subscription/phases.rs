@@ -146,10 +146,8 @@ async fn seats_quantity_of(
 pub(super) fn platform_at(starter: &Starter, price: Decimal) -> PhaseComponent {
     PhaseComponent {
         lineage: Some(starter.platform),
-        plan_component: None,
-        price,
-        list_rate: None,
-        name: None,
+        price: Some(price),
+        ..Default::default()
     }
 }
 
@@ -1533,9 +1531,9 @@ pub(super) fn switch_to(
             .map(|(plan_component, price)| PhaseComponent {
                 lineage: None,
                 plan_component: Some(plan_component),
-                price,
-                list_rate: None,
+                price: Some(price),
                 name: None,
+                ..Default::default()
             })
             .collect(),
         plan: Some(meteroid_store::domain::subscription_phases::PhasePlan {
@@ -1572,9 +1570,9 @@ async fn a_phase_switches_plan_and_cadence(#[future] test_env: TestEnv) {
                     components: vec![PhaseComponent {
                         lineage: None,
                         plan_component: Some(annual_platform),
-                        price: dec!(275.00),
-                        list_rate: None,
+                        price: Some(dec!(275.00)),
                         name: None,
+                        ..Default::default()
                     }],
                     ..PhaseTerms::default()
                 },

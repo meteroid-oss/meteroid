@@ -14,12 +14,13 @@ import type { EventSummary } from '@/rpc/api/events/v1/events_pb'
 import type { InvoiceAnnex } from '@/rpc/api/invoices/v1/models_pb'
 import type { MinimumCommitment, PlanTrial, PlanVersion } from '@/rpc/api/plans/v1/models_pb'
 import type { DetailedQuote, QuoteAttachment } from '@/rpc/api/quotes/v1/models_pb'
+import type { PlanPhaseTemplateSchema } from '@/rpc/api/subscriptionphases/v1/subscriptionphases_pb'
 import type { Subscription } from '@/rpc/api/subscriptions/v1/models_pb'
 import type { PendingInvoiceCredit } from '@/rpc/api/subscriptions/v1/subscriptions_pb'
 import type { Wallet, WalletStatus, WalletSummary } from '@/rpc/api/wallets/v1/models_pb'
 import type { Wallet as PortalWallet } from '@/rpc/portal/wallets/v1/models_pb'
 import type { GetCreditOverviewResponse } from '@/rpc/portal/wallets/v1/wallets_pb'
-import type { DescMethodUnary } from '@bufbuild/protobuf'
+import type { DescMethodUnary, MessageInitShape } from '@bufbuild/protobuf'
 import type { LucideIcon } from 'lucide-react'
 import type { ComponentType, ReactNode } from 'react'
 import type { Control } from 'react-hook-form'
@@ -71,6 +72,25 @@ export interface StartOfferFieldContext {
   planId: string
   value?: string
   onChange: (offerId?: string) => void
+}
+
+/**
+ * The phases a subscription being created starts with: unset `value` takes the plan version's
+ * template; a value replaces it (`CreateSubscription.phases`), empty for none.
+ */
+export interface SubscriptionScheduleFieldContext {
+  planVersionId: string
+  currency: string
+  /** The customer billed, once picked. */
+  customerId?: string
+  /** The billing start (yyyy-MM-dd). */
+  startDate?: string
+  /** The plan option bought, by alias. */
+  option?: string
+  /** The day of the month it renews on; unset: the billing start's. */
+  billingDayAnchor?: number
+  value?: MessageInitShape<typeof PlanPhaseTemplateSchema>[]
+  onChange: (phases?: MessageInitShape<typeof PlanPhaseTemplateSchema>[]) => void
 }
 
 /** A catalog offer opened from the Offers page; unset `offerId`: a new one. */
@@ -596,6 +616,8 @@ export interface ComponentSlots {
   'offers.editor': OfferEditorContext
   /** In the plan's Start offer form, after its grants and before its actions; without one, eligibility shows read-only. */
   'planDetail.trial': PlanTrialContext
+  /** The subscription creation's Schedule section; without one, the subscription takes the plan's phase template. */
+  'subscriptionCreate.schedule': SubscriptionScheduleFieldContext
   /** The Contract terms of the subscription creation; without one, the subscription takes the plan's minimum. */
   'subscriptionCreate.minimumCommitment': MinimumCommitmentFieldContext
   /** The Contract terms of the quote form; without one, an edited quote keeps its minimum and a new one takes the plan's. */

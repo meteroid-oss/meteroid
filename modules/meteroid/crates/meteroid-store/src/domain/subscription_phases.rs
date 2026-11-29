@@ -8,16 +8,26 @@ use common_domain::ids::{
 use diesel_models::subscription_phases::{SubscriptionPhaseRow, SubscriptionTimelineItemRow};
 use serde::{Deserialize, Serialize};
 
+use crate::domain::offers::GrantDefinition;
+use crate::domain::price_components::PriceEntry;
+use crate::domain::prices::FeeStructure;
 use crate::domain::scheduled_events::PhaseSeats;
 use crate::domain::subscription_components::{ComponentParameterization, SubscriptionFee};
 use crate::errors::{StoreError, StoreErrorReport};
 
-/// What a phase bills from its start, absolute: never a delta on the phase before it.
+/// What a phase bills from its start, absolute over the subscription's baseline (the rows no
+/// phase wrote): never a delta on the phase before it.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PhaseTerms {
-    /// The fees it prices differently, by the lineage of the component they price.
+    /// The charges it prices differently, adds or removes (R-146, R-190).
     #[serde(default)]
     pub components: Vec<PhaseComponent>,
+    /// The add-ons it adds, prices differently or removes (R-190).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub add_ons: Vec<PhaseAddOn>,
+    /// Discounts, credit and entitlements over its window, given as its own offer (R-192).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub promotions: Vec<PhasePromotion>,
     /// The least seats of each unit billed from its start: a floor on the seats held, which
     /// stay as bought (R-146).
     #[serde(default)]
@@ -61,22 +71,173 @@ pub enum PhaseMinimum {
     },
 }
 
-/// A fee priced by one amount from the phase's start, its other terms those of the row in force.
-/// Named by its lineage, or by its plan component for a fee a switch opens (R-150).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// A charge from the phase's start: named by its lineage, by its plan component (a fee a switch
+/// opens, R-150), or by the product of a charge the phase adds (R-190); priced by at most one of
+/// `price`, `price_entry` or `list_rate`, or removed.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PhaseComponent {
     #[serde(default)]
     pub lineage: Option<SubscriptionPriceComponentId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan_component: Option<PriceComponentId>,
-    pub price: rust_decimal::Decimal,
-    /// A template's share of the fee's list price in the subscription's currency, which `price`
-    /// then gets at its creation; a template of a plan sold in several currencies prices so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub product: Option<PhaseProduct>,
+    /// One amount: a rate, a seat's or a quantity's per-unit rate, or a capacity's base rate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price: Option<rust_decimal::Decimal>,
+    /// A price of any model (R-191): a catalog price of the charge's product, or its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price_entry: Option<PriceEntry>,
+    /// The whole fee, resolved: a share of a list price of another model than one amount, a
+    /// renewal's uplift of one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fee: Option<SubscriptionFee>,
+    /// A template's share of the fee's list price in the subscription's currency, every amount of
+    /// it scaled at the creation; a template of a plan sold in several currencies prices so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub list_rate: Option<rust_decimal::Decimal>,
+    /// Billed nothing over the phase; the next phase not removing it bills it again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub removed: bool,
     /// The fee's name when the phase was set, for display.
     #[serde(default)]
     pub name: Option<String>,
+}
+
+/// The product of a charge a phase adds, and how the charge bills it: a catalog product, or one
+/// named to make in the plan's family when the phase is set, its id stored from then on.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PhaseProduct {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub product_id: Option<ProductId>,
+    pub fee_structure: FeeStructure,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_product_name: Option<String>,
+}
+
+impl PhaseProduct {
+    pub fn id(&self) -> Result<ProductId, StoreError> {
+        self.product_id.ok_or_else(|| {
+            StoreError::InvalidArgument("a charge a phase adds names its product".to_string())
+        })
+    }
+}
+
+/// An add-on from the phase's start: added (at its catalog price unless priced or free), priced
+/// differently, or removed (R-190).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PhaseAddOn {
+    pub add_on_id: AddOnId,
+    #[serde(default = "one")]
+    pub quantity: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price: Option<rust_decimal::Decimal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price_entry: Option<PriceEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fee: Option<SubscriptionFee>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list_rate: Option<rust_decimal::Decimal>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub free: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub removed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+fn one() -> u32 {
+    1
+}
+
+/// A promotion over a phase: a discount, credit or entitlement grant (ADR 0019) from the phase's
+/// start for `months`, else the whole phase (R-192).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PhasePromotion {
+    pub definition: GrantDefinition,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub months: Option<u32>,
+}
+
+/// How a phase prices a charge or an add-on.
+#[derive(Debug, Clone, Copy)]
+pub enum PhasePricing<'a> {
+    /// The row in force's price: a seat floor alone, an add-on added at its catalog price.
+    Kept,
+    Amount(rust_decimal::Decimal),
+    Entry(&'a PriceEntry),
+    Fee(&'a SubscriptionFee),
+    /// A share of the list price, every amount of it scaled; 0 is free.
+    ListRate(rust_decimal::Decimal),
+    Removed,
+}
+
+impl<'a> PhasePricing<'a> {
+    #[allow(clippy::too_many_arguments)]
+    fn of(
+        name: &str,
+        price: Option<rust_decimal::Decimal>,
+        entry: Option<&'a PriceEntry>,
+        fee: Option<&'a SubscriptionFee>,
+        list_rate: Option<rust_decimal::Decimal>,
+        free: bool,
+        removed: bool,
+    ) -> Result<Self, StoreError> {
+        let given = [
+            price.is_some(),
+            entry.is_some(),
+            fee.is_some(),
+            list_rate.is_some(),
+            free,
+            removed,
+        ];
+        if given.iter().filter(|given| **given).count() > 1 {
+            return Err(StoreError::InvalidArgument(format!(
+                "{name}: a phase prices a charge one way, or removes it"
+            )));
+        }
+        Ok(match (price, entry, fee, list_rate) {
+            _ if removed => PhasePricing::Removed,
+            _ if free => PhasePricing::ListRate(rust_decimal::Decimal::ZERO),
+            (Some(amount), ..) => PhasePricing::Amount(amount),
+            (_, Some(entry), ..) => PhasePricing::Entry(entry),
+            (_, _, Some(fee), _) => PhasePricing::Fee(fee),
+            (.., Some(rate)) => PhasePricing::ListRate(rate),
+            _ => PhasePricing::Kept,
+        })
+    }
+}
+
+impl PhaseComponent {
+    pub fn pricing(&self) -> Result<PhasePricing<'_>, StoreError> {
+        PhasePricing::of(
+            self.name.as_deref().unwrap_or("A charge"),
+            self.price,
+            self.price_entry.as_ref(),
+            self.fee.as_ref(),
+            self.list_rate,
+            false,
+            self.removed,
+        )
+    }
+
+    pub fn label(&self) -> String {
+        self.name.clone().unwrap_or_else(|| "A fee".to_string())
+    }
+}
+
+impl PhaseAddOn {
+    pub fn pricing(&self) -> Result<PhasePricing<'_>, StoreError> {
+        PhasePricing::of(
+            self.name.as_deref().unwrap_or("An add-on"),
+            self.price,
+            self.price_entry.as_ref(),
+            self.fee.as_ref(),
+            self.list_rate,
+            self.free,
+            self.removed,
+        )
+    }
 }
 
 #[derive(Debug, Clone)]

@@ -32,6 +32,9 @@ meteroid-invoicing.workspace = true
 common-grpc-error-as-tonic-macros = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../../../crates/workspace-hack" }
 
+[dev-dependencies]
+rust_decimal_macros = { workspace = true }
+
 [package.metadata.cargo-machete]
 # companion crate for ErrorAsTonic — its functions are called by generated code, not direct imports
 ignored = ["common-grpc-error-as-tonic-macros"]

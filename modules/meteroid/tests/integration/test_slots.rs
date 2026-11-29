@@ -1757,5 +1757,6 @@ fn seats_at_custom_price(
         entitlements: vec![],
         minimum_override: None,
         drop_minimum: false,
+        phases: None,
     }
 }

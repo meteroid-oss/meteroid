@@ -19018,7 +19018,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "A catalog offer, or a trial switching to a paid plan, is not included in your plan (`feature_not_available`)",
+            "description": "A catalog offer, phases, or a trial switching to a paid plan, are not included in your plan (`feature_not_available`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -31167,6 +31167,67 @@
         },
         "additionalProperties": false
       },
+      "CreatePhase": {
+        "type": "object",
+        "description": "A phase of a new subscription from `offset_months` after its billing start (ADR 0023): its\ncharges priced, added or removed, add-ons, promotions, seat floors, minimum and plan, absolute\nover what the subscription is sold. Its plan charges are named by `plan_charge`.",
+        "required": [
+          "offset_months"
+        ],
+        "properties": {
+          "add_ons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhaseAddOn"
+            }
+          },
+          "charges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhaseCharge"
+            },
+            "description": "Every charge the phase prices, adds or removes: one it leaves out bills as sold."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "min_seats": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhaseSeatFloor"
+            }
+          },
+          "minimum": {
+            "$ref": "#/components/schemas/PhaseMinimum"
+          },
+          "offset_months": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Months from the billing start, a whole number of every period its charges bill on; 0\nprices the subscription from its start.",
+            "minimum": 0
+          },
+          "plan": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PhasePlan"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A later phase only."
+          },
+          "promotions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhasePromotionInput"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "CreatePlan": {
         "type": "object",
         "description": "A plan to create, with its first version as a draft.",
@@ -31543,6 +31604,16 @@
               "null"
             ],
             "description": "The option's alias; the first the currency sells when left out."
+          },
+          "phases": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CreatePhase"
+            },
+            "description": "Its phases, in place of its plan version's (Enterprise): the plan's when left out, none\nwhen empty."
           },
           "plan": {
             "type": "string",
@@ -39560,6 +39631,477 @@
         },
         "additionalProperties": false
       },
+      "PhaseAddOn": {
+        "type": "object",
+        "description": "An add-on over a phase: added at its catalog price, at one amount (`price`), a price of any\nmodel (`model`), another catalog price of its product (`price_id`) or `free`, or `removed`.\nOne the phase adds and the next leaves out ends there.",
+        "required": [
+          "add_on"
+        ],
+        "properties": {
+          "add_on": {
+            "type": "string",
+            "description": "By its id or its code; responses name it by code."
+          },
+          "free": {
+            "type": "boolean"
+          },
+          "model": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceModel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A price of any model, in the subscription's currency and major units: the add-on keeps\nhow it bills its product."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Read only."
+          },
+          "price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "decimal",
+            "description": "One amount, in the subscription's currency."
+          },
+          "price_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A catalog price of the add-on's product, in the subscription's currency."
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Instances held, 1 to 2147483647; 1 when left out.",
+            "minimum": 0
+          },
+          "removed": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PhaseCharge": {
+        "type": "object",
+        "description": "A charge a phase prices, adds or removes: one of the subscription's (`charge`), one of the\nplan's (`plan_charge`), or one it adds (`added`, or `new_product` for a product it makes). A\ncharge named is priced by one amount (`price`), a price of any model (`model`) or a catalog\nprice of its product (`price_id`), or `removed`.",
+        "properties": {
+          "added": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Charge"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A charge the phase adds, with one price in the subscription's currency, or none and a\ncatalog price of its product (`price_id`): the next phase restating it continues it, one\nleaving it out ends it."
+          },
+          "charge": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubscriptionPriceComponentId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The subscription's charge, in a subscription's timeline."
+          },
+          "model": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceModel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A price of any model, in the subscription's currency and major units, on the charge's\ncadence: the charge keeps how it bills its product. Read when v2 can express it."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Read only."
+          },
+          "new_product": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PhaseNewProduct"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A charge the phase adds for a product it makes, as `added`; read so until the phase is\nset, then as `added`."
+          },
+          "plan_charge": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The plan's charge, by its id or its product's code: of the plan this phase or an earlier\none switches to, else of the plan bought (by id only in a subscription's timeline)."
+          },
+          "price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "decimal",
+            "description": "One amount, in the subscription's currency: a rate, a seat's or a unit's price, or a\ncapacity's base rate."
+          },
+          "price_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A catalog price of the charge's product, in the subscription's currency."
+          },
+          "removed": {
+            "type": "boolean",
+            "description": "Billed nothing over the phase; the next phase not removing it bills it again."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PhaseCreditInput": {
+        "type": "object",
+        "required": [
+          "amount",
+          "currency",
+          "type"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "format": "decimal",
+            "description": "Positive, in the major unit of `currency`.",
+            "example": "25"
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217."
+          },
+          "months": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How long it is spendable; the whole phase when left out.",
+            "minimum": 0
+          },
+          "scope": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CreditScope"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`customer` when left out."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "credit"
+            ],
+            "description": "`credit`: names this variant of `PhasePromotionInput`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PhaseDiscountInput": {
+        "type": "object",
+        "required": [
+          "discount",
+          "type"
+        ],
+        "properties": {
+          "add_ons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these add-ons' lines, by code or id; the whole invoice when left out."
+          },
+          "discount": {
+            "$ref": "#/components/schemas/DiscountValue"
+          },
+          "months": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1 to 120, shorter than the phase; the whole phase when left out.",
+            "minimum": 0
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "discount"
+            ],
+            "description": "`discount`: names this variant of `PhasePromotionInput`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PhaseEntitlementInput": {
+        "type": "object",
+        "required": [
+          "feature",
+          "value",
+          "type"
+        ],
+        "properties": {
+          "effect": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EntitlementEffect"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`set` when left out."
+          },
+          "feature": {
+            "type": "string",
+            "description": "The feature, by code or id."
+          },
+          "months": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1 to 120, shorter than the phase; the whole phase when left out.",
+            "minimum": 0
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "entitlement"
+            ],
+            "description": "`entitlement`: names this variant of `PhasePromotionInput`."
+          },
+          "value": {
+            "$ref": "#/components/schemas/EntitlementValue"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PhaseMinimum": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The one before stays.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "kept"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "None from the phase's start.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "ended"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "This amount per period, in minor units, on `products` (by id or code; every charge when\nempty).",
+            "required": [
+              "amount",
+              "type"
+            ],
+            "properties": {
+              "amount": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "products": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "amount"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "The minimum commitment a phase bills."
+      },
+      "PhaseNewProduct": {
+        "type": "object",
+        "description": "A charge for a product the phase makes, in the plan's product family and outside the\ncatalog, when the phase is set: a charge's composition and its one price in the\nsubscription's currency.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "included": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "decimal",
+            "description": "Usage free each period before a per-unit price applies (metered quantities only)."
+          },
+          "name": {
+            "type": "string",
+            "description": "The product's name, 1 to 255 characters; the charge's too."
+          },
+          "preset": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Preset"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChargePrice"
+            },
+            "description": "One, in the subscription's currency, `*`."
+          },
+          "quantity": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Quantity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timing"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "PhasePlan": {
+        "type": "object",
+        "description": "The plan a phase switches to, priced from the phase's start.",
+        "required": [
+          "plan"
+        ],
+        "properties": {
+          "option": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "By alias; none: the subscription's alias when the version has it, else the default."
+          },
+          "plan": {
+            "type": "string",
+            "description": "By its id or its code."
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The published version; none: the active one."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PhasePromotionInput": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/PhaseDiscountInput"
+          },
+          {
+            "$ref": "#/components/schemas/PhaseCreditInput"
+          },
+          {
+            "$ref": "#/components/schemas/PhaseEntitlementInput"
+          }
+        ],
+        "description": "A promotion over a phase, from its start, for `months` or the whole phase: a `discount`,\npromotional `credit` or an `entitlement`. An add-on over a phase is one of its `add_ons`,\nnever a promotion.",
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "credit": "#/components/schemas/PhaseCreditInput",
+            "discount": "#/components/schemas/PhaseDiscountInput",
+            "entitlement": "#/components/schemas/PhaseEntitlementInput"
+          }
+        }
+      },
+      "PhaseSeatFloor": {
+        "type": "object",
+        "description": "The least seats of a managed quantity the phase bills, over every charge counting it.",
+        "required": [
+          "quantity",
+          "seats"
+        ],
+        "properties": {
+          "quantity": {
+            "type": "string",
+            "description": "The quantity, by its id or its code."
+          },
+          "seats": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
       "Plan": {
         "type": "object",
         "description": "A plan: a price sheet sold in versions. Its live fields (name, description, listing) change\nin place; what it bills is in its versions, written through a draft and published.",
@@ -40321,6 +40863,14 @@
           }
         },
         "additionalProperties": false
+      },
+      "PriceId": {
+        "type": "string",
+        "format": "MeteroidId",
+        "description": "An id in its prefixed form, `pri_` and base62; a request also reads its UUID form.",
+        "examples": [
+          "pri_7n42DGM5Tflk9n8mt7Fhc7"
+        ]
       },
       "PriceModel": {
         "oneOf": [
@@ -43195,6 +43745,14 @@
             "plan": "#/components/schemas/OfferOfThePlan"
           }
         }
+      },
+      "SubscriptionPriceComponentId": {
+        "type": "string",
+        "format": "MeteroidId",
+        "description": "An id in its prefixed form, `sub_price_` and base62; a request also reads its UUID form.",
+        "examples": [
+          "sub_price_7n42DGM5Tflk9n8mt7Fhc7"
+        ]
       },
       "SubscriptionRef": {
         "type": "object",

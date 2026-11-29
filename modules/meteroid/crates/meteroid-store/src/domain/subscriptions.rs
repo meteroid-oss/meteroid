@@ -503,6 +503,9 @@ pub struct CreateSubscription {
     /// Drop the plan's minimum-commitment floor at creation: when `true` (and `minimum_override`
     /// is `None`), the plan snapshot is not applied, leaving the subscription with no floor.
     pub drop_minimum: bool,
+    /// Phases at offsets from its billing start in place of its plan version's template; empty:
+    /// none (R-193).
+    pub phases: Option<Vec<crate::domain::trial_offers::PlanPhaseTemplate>>,
 }
 
 /// Components and add-ons are already processed (fees computed), so we skip plan-based processing.

@@ -106,9 +106,14 @@ pub(crate) async fn subscription_grants_tx(
                     _ => None,
                 })
                 .unwrap_or_else(|| {
-                    grant
+                    let (from, until) = grant
                         .window
-                        .dates(application.start_on, application.billing_start_on)
+                        .dates(application.start_on, application.billing_start_on);
+                    let until = match (until, application.ends_on) {
+                        (Some(until), Some(end)) => Some(until.min(end)),
+                        (until, end) => until.or(end),
+                    };
+                    (from, until)
                 });
             // Once written, its end is the one its items store (R-178), the sweep's.
             let until = if written.is_empty() {

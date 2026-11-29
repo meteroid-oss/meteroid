@@ -1,6 +1,5 @@
 //! What a charge names, resolved before it is written ([`resolve_refs`]) and named back by code
 //! when it is read ([`CatalogNames`]).
-use crate::AppState;
 use crate::v2::Reader;
 use crate::v2::charges::{Charge, ChargeRefs, Names, PriceModel, Quantity, StoredCharge};
 use crate::v2::ids;
@@ -31,12 +30,12 @@ fn not_found(field: String, what: &'static str, raw: &str) -> impl FnOnce(Proble
 /// JSON pointer. An archived managed quantity or rate card is refused: a charge written now is a
 /// new use of it.
 pub async fn resolve_refs(
-    state: &AppState,
+    state: &impl Reader,
     tenant_id: TenantId,
     charge: &Charge,
     path: &str,
 ) -> Result<ChargeRefs, Problem> {
-    let product_id = ids::product_id(state, tenant_id, &charge.product)
+    let product_id = ids::product_id_in(state.store(), tenant_id, &charge.product)
         .await
         .map_err(not_found(
             format!("{path}/product"),
@@ -44,19 +43,31 @@ pub async fn resolve_refs(
             &charge.product,
         ))?;
     let product = state
-        .store
+        .store()
         .find_product_by_id(product_id, tenant_id)
         .await?;
+    resolve_refs_of(state, tenant_id, charge, path, product_id, product.name).await
+}
+
+/// What `charge` names besides its product, given as `product_id` and `product_name`.
+pub async fn resolve_refs_of(
+    state: &impl Reader,
+    tenant_id: TenantId,
+    charge: &Charge,
+    path: &str,
+    product_id: ProductId,
+    product_name: String,
+) -> Result<ChargeRefs, Problem> {
     let mut refs = ChargeRefs {
         product_id,
-        product_name: product.name,
+        product_name,
         metric_id: None,
         quantity: None,
         rate_cards: HashMap::new(),
     };
     match &charge.quantity {
         Some(Quantity::Metered(metered)) => {
-            let metric = ids::metric(&state.store, tenant_id, &metered.metric)
+            let metric = ids::metric(state.store(), tenant_id, &metered.metric)
                 .await
                 .map_err(not_found(
                     format!("{path}/quantity/metric"),
@@ -88,14 +99,14 @@ pub async fn resolve_refs(
         if let PriceModel::RateCard(model) = &price.model
             && !refs.rate_cards.contains_key(&model.rate_card)
         {
-            let id = ids::rate_card_id(&state.store, tenant_id, &model.rate_card)
+            let id = ids::rate_card_id(state.store(), tenant_id, &model.rate_card)
                 .await
                 .map_err(not_found(
                     format!("{path}/prices/{index}/model/rate_card"),
                     "rate card",
                     &model.rate_card,
                 ))?;
-            let card = state.store.find_rate_card(tenant_id, id).await?;
+            let card = state.store().find_rate_card(tenant_id, id).await?;
             if card.archived_at.is_some() {
                 return Err(Problem::field(
                     format!("{path}/prices/{index}/model/rate_card"),

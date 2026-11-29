@@ -396,6 +396,17 @@ pub(crate) async fn create_tx(
     offer: OfferNew,
     standalone: bool,
 ) -> StoreResult<Offer> {
+    create_as_tx(conn, tenant_id, OfferId::new(), offer, standalone).await
+}
+
+/// [`create_tx`] under `id`.
+pub(crate) async fn create_as_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    id: OfferId,
+    offer: OfferNew,
+    standalone: bool,
+) -> StoreResult<Offer> {
     checked_name(&offer.name, offer.description.as_deref())?;
     if offer.trial.is_none() && offer.grants.is_empty() {
         return Err(invalid("an offer gives a trial, grants or both"));
@@ -405,7 +416,7 @@ pub(crate) async fn create_tx(
     }
     let now = common_clock::now().naive_utc();
     let row = db(offer_row(
-        OfferId::new(),
+        id,
         tenant_id,
         &offer.name,
         offer.description.as_deref(),

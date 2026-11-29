@@ -732,6 +732,17 @@ impl Services {
                     .await?;
             }
         }
+        if has_started_as(derived.status, row.pending_checkout) {
+            // A phase's promotions are given on its start (R-192).
+            crate::services::offers::apply::materialize_phase_promotions_tx(
+                self,
+                conn,
+                tenant_id,
+                subscription_id,
+                now,
+            )
+            .await?;
+        }
 
         let wake = if matches!(issue, Issue::StateOnly) && periods_due {
             Some(now)

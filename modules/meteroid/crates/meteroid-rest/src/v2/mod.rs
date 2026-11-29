@@ -40,6 +40,7 @@ pub mod me;
 pub mod metrics;
 pub mod offers;
 pub mod pagination;
+pub mod phase_terms;
 pub mod plans;
 pub mod pricing_pages;
 pub mod problem;

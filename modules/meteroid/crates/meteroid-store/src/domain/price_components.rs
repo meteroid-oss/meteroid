@@ -497,6 +497,22 @@ pub enum UsagePricingModel {
     Dynamic,
 }
 
+/// `rate` times `factor`, to the catalog's 8 decimals.
+pub fn scaled_amount(
+    rate: rust_decimal::Decimal,
+    factor: rust_decimal::Decimal,
+) -> rust_decimal::Decimal {
+    (rate * factor).round_dp(8)
+}
+
+impl TierRow {
+    pub(crate) fn scale(&mut self, factor: rust_decimal::Decimal) {
+        self.rate = scaled_amount(self.rate, factor);
+        self.flat_fee = self.flat_fee.map(|fee| scaled_amount(fee, factor));
+        self.flat_cap = self.flat_cap.map(|cap| scaled_amount(cap, factor));
+    }
+}
+
 /// A card's rates as this price rates usage: the card's entries scaled by `multiplier`, those of
 /// an overridden key dropped (every day's), and each override in force from always, unscaled.
 pub fn card_rates_with_overrides(
@@ -570,6 +586,35 @@ pub fn validate_overrides(
 }
 
 impl UsagePricingModel {
+    /// Every amount times `factor`, to 8 decimals, its tiers, blocks and dimensions kept: a share
+    /// of a list price (R-191). A rate card's rates live on the card: its multiplier scales. A
+    /// price from events has no amount: kept.
+    pub fn scaled(&self, factor: rust_decimal::Decimal) -> UsagePricingModel {
+        let mut model = self.clone();
+        match &mut model {
+            UsagePricingModel::PerUnit { rate } | UsagePricingModel::Package { rate, .. } => {
+                *rate = scaled_amount(*rate, factor);
+            }
+            UsagePricingModel::Tiered { tiers, .. } | UsagePricingModel::Volume { tiers, .. } => {
+                tiers.iter_mut().for_each(|tier| tier.scale(factor));
+            }
+            UsagePricingModel::DimensionRates(rates) => {
+                for rate in &mut rates.rates {
+                    rate.rate = scaled_amount(rate.rate, factor);
+                }
+            }
+            UsagePricingModel::RateCard { multiplier, .. } => {
+                *multiplier = Some(scaled_amount(
+                    multiplier.unwrap_or(rust_decimal::Decimal::ONE),
+                    factor,
+                ));
+            }
+            UsagePricingModel::Percentage { percent } => *percent = scaled_amount(*percent, factor),
+            UsagePricingModel::Dynamic => {}
+        }
+        model
+    }
+
     /// Whether some usage costs anything. A rate card's rates live on the card, so it is taken
     /// to charge unless scaled to zero.
     pub fn charges(&self) -> bool {
@@ -1869,6 +1914,28 @@ mod rating_model_tests {
             rate: dec!(30),
         };
         assert_eq!(package.scaled(dec!(3)).exact_amount(dec!(25)), dec!(270));
+    }
+
+    /// A share of a percentage takes that share of its percent; a price from events has no amount
+    /// and is kept, and a fee priced by it takes no share but the whole (R-191).
+    #[test]
+    fn a_percentage_scales_its_percent_and_a_price_from_events_takes_no_share() {
+        let percentage = UsagePricingModel::Percentage { percent: dec!(2.9) };
+        assert!(matches!(
+            percentage.scaled(dec!(0.5)),
+            UsagePricingModel::Percentage { percent } if percent == dec!(1.45)
+        ));
+        assert!(matches!(
+            UsagePricingModel::Dynamic.scaled(dec!(1.1)),
+            UsagePricingModel::Dynamic
+        ));
+        let dynamic = crate::domain::SubscriptionFee::Usage {
+            metric_id: uuid::Uuid::nil().into(),
+            model: UsagePricingModel::Dynamic,
+            credit_unit: None,
+        };
+        assert!(dynamic.share_of(dec!(0.5)).is_none());
+        assert!(dynamic.share_of(dec!(1)).is_some());
     }
 
     #[test]

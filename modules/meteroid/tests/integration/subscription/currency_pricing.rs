@@ -1265,9 +1265,11 @@ fn template_phase(
             components: vec![PhaseComponent {
                 lineage: None,
                 plan_component: Some(component),
-                price,
+                // A charge is priced one way: by its share when it has one.
+                price: list_rate.is_none().then_some(price),
                 list_rate,
                 name: None,
+                ..Default::default()
             }],
             ..PhaseTerms::default()
         },
@@ -1337,7 +1339,7 @@ async fn later_prices(env: &TestEnv, sub: SubscriptionId) -> Vec<(Decimal, Optio
         .expect("phases")
         .into_iter()
         .flat_map(|phase| phase.terms.components)
-        .map(|component| (component.price, component.list_rate))
+        .map(|component| (component.price.unwrap_or_default(), component.list_rate))
         .collect()
 }
 

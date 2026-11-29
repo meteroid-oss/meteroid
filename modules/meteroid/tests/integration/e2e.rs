@@ -482,6 +482,7 @@ async fn test_metering_e2e() {
                         entitlements: vec![],
                         minimum_commitment_override: None,
                         drop_minimum_commitment: false,
+                        phases: None,
                         custom_properties: None,
                         resource_id: None,
                     },

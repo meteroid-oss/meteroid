@@ -41,6 +41,7 @@ import { useResourceTypes } from '@/features/resources/hooks'
 import { SubscribedFor } from '@/features/subscriptions/SubscribedFor'
 import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
+import { mapDatev2 } from '@/lib/mapping'
 import { defaultNetTerms, formatDefaultNetTerms } from '@/lib/mapping/priceToSubscriptionFee'
 import {
   CreateSubscriptionState,
@@ -888,6 +889,33 @@ export const StepSettings = () => {
             </Card>
           </PageSection>
         )}
+
+        {!isFreePlan &&
+          planCurrency &&
+          state.planVersionId &&
+          hasSlot('subscriptionCreate.schedule') && (
+            <PageSection
+              header={{
+                title: 'Schedule',
+                subtitle:
+                  'What the subscription bills months after its billing start: the plan’s phases unless you change them here.',
+              }}
+            >
+              <Slot
+                name="subscriptionCreate.schedule"
+                planVersionId={state.planVersionId}
+                currency={planCurrency}
+                customerId={state.customerId}
+                startDate={fromDate ? mapDatev2(fromDate) : undefined}
+                option={state.option}
+                billingDayAnchor={
+                  methods.watch('billingDay') === 'FIRST' ? 1 : state.billingDayAnchor
+                }
+                value={state.phases}
+                onChange={phases => setState(prev => ({ ...prev, phases }))}
+              />
+            </PageSection>
+          )}
 
         <div className="flex gap-2 justify-end">
           <Button type="button" onClick={previousStep} variant="secondary">

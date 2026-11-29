@@ -30,6 +30,8 @@ export interface PlanExtra {
   pitch: string
   /** A small form opens in a popover, a list in a panel under the cards, a long form in a sheet. */
   opens: 'popover' | 'panel' | 'sheet'
+  /** The sheet's width; a grid needs `xlarge`. Default `medium`. */
+  sheetSize?: 'medium' | 'large' | 'xlarge'
   /** Not set up yet: the card starts it right away, nothing to open first. */
   onAdd?: () => void
   /** Shown, not edited here (a published version's): the card reads "View". */
@@ -127,7 +129,7 @@ export const MoreForPlan = ({ extras }: { extras: PlanExtra[] }) => {
       )}
 
       <Sheet open={open?.opens === 'sheet'} onOpenChange={next => !next && close()}>
-        <SheetContent size="medium" className="flex flex-col gap-0 p-0">
+        <SheetContent size={open?.sheetSize ?? 'medium'} className="flex flex-col gap-0 p-0">
           {open?.opens === 'sheet' && (
             <>
               <SheetHeader className="border-b border-border px-6 py-4 pr-12">
