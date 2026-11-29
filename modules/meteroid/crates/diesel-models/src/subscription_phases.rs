@@ -22,7 +22,7 @@ pub struct SubscriptionPhaseRow {
     pub created_by: Option<Uuid>,
     pub created_at: NaiveDateTime,
     pub withdrawn_at: Option<NaiveDateTime>,
-    /// The rollout that wrote it (ADR-0024).
+    /// The rollout that wrote it (ADR-0026).
     pub rollout_id: Option<Uuid>,
 }
 
@@ -70,7 +70,7 @@ pub struct SubscriptionTermRow {
     pub cancellation: String,
     pub termination_fee_subunit: Option<i64>,
     pub termination_fee_percent: Option<rust_decimal::Decimal>,
-    /// The terms the next renewal applies instead of the uplift alone, a rollout's (ADR-0024 §5).
+    /// The terms the next renewal applies instead of the uplift alone, a rollout's (ADR-0026 §5).
     pub renewal_terms: Option<serde_json::Value>,
     pub renewal_rollout_id: Option<Uuid>,
 }

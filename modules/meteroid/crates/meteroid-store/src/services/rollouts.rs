@@ -1,4 +1,4 @@
-//! The rollout engine (ADR-0024): what a rollout proposes for one subscription, read on its live
+//! The rollout engine (ADR-0026): what a rollout proposes for one subscription, read on its live
 //! facts, and its write under the subscription's lock, verified against what was approved.
 //! The rollouts module orchestrates; billing decisions are made here, next to the phases.
 use std::sync::Arc;
@@ -18,12 +18,13 @@ use scoped_futures::{ScopedBoxFuture, ScopedFutureExt};
 use crate::domain::enums::{BillingPeriodEnum, ScheduledEventTypeEnum, SubscriptionStatusEnum};
 use crate::domain::rollouts::{
     Adjustment, ChangeState, ContractCap, LineChange, Outcome, Prepared, PriceBasis, PriceLine,
-    Proposal, ProposedPhase, RolloutChange, RolloutSettings, SaleFacts, Segment, Track, capped,
-    midpoint, negotiated_price, round_price, segment_of, self_serve_track,
+    Proposal, ProposedPhase, RolloutChange, RolloutSettings, SaleFacts, Segment, Track, any_rise,
+    capped, midpoint, negotiated_price, segment_of, self_serve_track,
 };
 use crate::domain::subscription_components::{SubscriptionComponent, SubscriptionFee};
 use crate::domain::subscription_phases::{
     PhaseComponent, PhasePlan, PhaseTerms, SubscriptionPhaseInput, precision_of, price_of,
+    scaled_price,
 };
 use crate::errors::StoreError;
 use crate::repositories::SubscriptionInterface;
@@ -105,7 +106,13 @@ impl RolloutEngine {
             first.before,
             first.after,
         ) {
-            (None, true, Some(b), Some(a)) => self_serve_track(b, a, ask.settings, first.can_ramp),
+            (None, true, Some(b), Some(a)) => self_serve_track(
+                b,
+                a,
+                any_rise(&first.proposal.lines),
+                ask.settings,
+                first.can_ramp,
+            ),
             _ => first.proposal.track,
         };
         if track == first.proposal.track {
@@ -187,8 +194,9 @@ impl RolloutEngine {
         Ok(Ok(draft))
     }
 
-    /// Prepares the subscription again under its lock and writes it when it is `approved`, then
-    /// runs `then` in the same transaction: the caller's record commits with the write or not.
+    /// Prepares the subscription again under its lock and writes it when it holds `approved` (on
+    /// its dates, or later ones its notice still reaches), then runs `then` with what is written
+    /// in the same transaction: the caller's record commits with the write or not.
     pub async fn write<'a, F>(
         &self,
         actor: Actor,
@@ -199,7 +207,9 @@ impl RolloutEngine {
         then: F,
     ) -> StoreResult<WriteOutcome>
     where
-        F: for<'r> FnOnce(&'r mut PgConn) -> ScopedBoxFuture<'a, 'r, StoreResult<()>> + Send + 'a,
+        F: for<'r> FnOnce(&'r mut PgConn, &'r Proposal) -> ScopedBoxFuture<'a, 'r, StoreResult<()>>
+            + Send
+            + 'a,
     {
         let services = &self.0;
         self.0
@@ -225,7 +235,7 @@ impl RolloutEngine {
                         };
                     let mut proposal = draft.proposal.clone();
                     proposal.segment = Some(context.segment);
-                    if !proposal.same_change(approved) {
+                    if !proposal.holds_approved(approved) {
                         return Ok(WriteOutcome::Changed(proposal.difference(approved)));
                     }
                     diesel_models::query::credit_inputs::bump_customer(conn, &lock).await?;
@@ -248,8 +258,8 @@ impl RolloutEngine {
                             common_clock::now(),
                         )
                         .await?;
-                    then(conn).await?;
-                    Ok(WriteOutcome::Written(Box::new(draft.proposal)))
+                    then(conn, &proposal).await?;
+                    Ok(WriteOutcome::Written(Box::new(proposal)))
                 }
                 .scope_boxed()
             })
@@ -257,7 +267,7 @@ impl RolloutEngine {
     }
 
     /// Withdraws what the rollout wrote on the subscription and has not applied yet; `then` is
-    /// told whether a first step of it applied already (a ramp half way).
+    /// told what was: all of it, a ramp's second step, or nothing as all of it applied.
     pub async fn withdraw<'a, F>(
         &self,
         actor: Actor,
@@ -267,7 +277,7 @@ impl RolloutEngine {
         then: F,
     ) -> StoreResult<()>
     where
-        F: for<'r> FnOnce(&'r mut PgConn, bool) -> ScopedBoxFuture<'a, 'r, StoreResult<()>>
+        F: for<'r> FnOnce(&'r mut PgConn, Withdrawal) -> ScopedBoxFuture<'a, 'r, StoreResult<()>>
             + Send
             + 'a,
     {
@@ -279,7 +289,7 @@ impl RolloutEngine {
                     let lock = SubscriptionRow::lock_subscription_for_update(conn, subscription_id)
                         .await?;
                     diesel_models::query::credit_inputs::bump_customer(conn, &lock).await?;
-                    let partly = withdraw_tx(
+                    let withdrawal = withdraw_tx(
                         services,
                         conn,
                         &actor,
@@ -297,7 +307,7 @@ impl RolloutEngine {
                             common_clock::now(),
                         )
                         .await?;
-                    then(conn, partly).await
+                    then(conn, withdrawal).await
                 }
                 .scope_boxed()
             })
@@ -366,6 +376,17 @@ pub async fn pending_rollout_phases_tx(
         .collect())
 }
 
+/// What withdrawing a rollout's change from a subscription did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Withdrawal {
+    /// None of it had applied: all of it withdrawn.
+    Whole,
+    /// A ramp's first step applied: its second withdrawn.
+    SecondStep,
+    /// All of it applied: nothing withdrawn.
+    Applied,
+}
+
 async fn withdraw_tx(
     services: &Services,
     conn: &mut PgConn,
@@ -373,15 +394,20 @@ async fn withdraw_tx(
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     rollout_id: uuid::Uuid,
-) -> StoreResult<bool> {
+) -> StoreResult<Withdrawal> {
     let today = common_clock::now().date_naive();
     let (future, past): (Vec<_>, Vec<_>) = list_phases_tx(conn, tenant_id, subscription_id)
         .await?
         .into_iter()
         .partition(|phase| phase.start_date > today);
-    let partly = past
+    let applied = past
         .iter()
         .any(|phase| phase.rollout_id == Some(rollout_id));
+    let partly = if applied {
+        Withdrawal::SecondStep
+    } else {
+        Withdrawal::Whole
+    };
     let term = db(SubscriptionTermRow::find(conn, &tenant_id, subscription_id).await)?;
     if term
         .as_ref()
@@ -399,21 +425,26 @@ async fn withdraw_tx(
         .await?;
         return Ok(partly);
     }
-    if future
+    if !future
         .iter()
         .any(|phase| phase.rollout_id == Some(rollout_id))
     {
-        let kept: Vec<SubscriptionPhaseInput> = future
-            .into_iter()
-            .filter(|phase| phase.rollout_id != Some(rollout_id))
-            .map(|phase| SubscriptionPhaseInput {
-                start_date: phase.start_date,
-                label: phase.label,
-                terms: phase.terms,
-            })
-            .collect();
-        phases::set_phases_tx(services, conn, actor, tenant_id, subscription_id, &kept).await?;
+        return Ok(if applied {
+            Withdrawal::Applied
+        } else {
+            Withdrawal::Whole
+        });
     }
+    let kept: Vec<SubscriptionPhaseInput> = future
+        .into_iter()
+        .filter(|phase| phase.rollout_id != Some(rollout_id))
+        .map(|phase| SubscriptionPhaseInput {
+            start_date: phase.start_date,
+            label: phase.label,
+            terms: phase.terms,
+        })
+        .collect();
+    phases::set_phases_tx(services, conn, actor, tenant_id, subscription_id, &kept).await?;
     Ok(partly)
 }
 
@@ -811,6 +842,12 @@ async fn plan(
         None => ask.settings.cap_percent,
     };
     let cap = cap_of(&context.contract);
+    let as_renewal =
+        context.contract.is_some() && ask.settings.contract_cap == ContractCap::ContractUplift;
+    let uplift = context
+        .contract
+        .as_ref()
+        .and_then(|contract| contract.uplift);
     let adjusted = |line: &PriceLine| {
         ask.adjustment
             .and_then(|a| a.prices.iter().find(|price| price.names(line)))
@@ -856,7 +893,15 @@ async fn plan(
                 let current = fee
                     .continues
                     .and_then(|id| components.iter().find(|c| c.id == id));
-                let line = move_line(fee, current, &source, ask, cap, precision);
+                let line = move_line(
+                    fee,
+                    current,
+                    &source,
+                    ask,
+                    (cap, as_renewal),
+                    uplift,
+                    precision,
+                );
                 let line = match adjusted(&line) {
                     Some(price) if line.new.is_some() => PriceLine {
                         new: Some(price),
@@ -955,8 +1000,8 @@ async fn plan(
                     change: LineChange::Kept,
                 };
                 if let Some(current) = current {
-                    let indexed = round_price(current * factor, precision, &[current]);
-                    let (new, basis) = match capped(current, indexed, cap, precision) {
+                    let indexed = scaled_price(current, factor, precision);
+                    let (new, basis) = match capped(current, indexed, cap, precision, as_renewal) {
                         Some(ceiling) => (ceiling, PriceBasis::Capped),
                         None => (indexed, PriceBasis::Indexed),
                     };
@@ -1184,7 +1229,8 @@ fn move_line(
     current: Option<&SubscriptionComponent>,
     source: &[ListedFee],
     ask: Ask<'_>,
-    cap: Option<Decimal>,
+    (cap, as_renewal): (Option<Decimal>, bool),
+    uplift: Option<Decimal>,
     precision: u32,
 ) -> PriceLine {
     let list = price_of(&fee.fee);
@@ -1233,9 +1279,21 @@ fn move_line(
     } else {
         (list, PriceBasis::List)
     };
-    let (new, basis) = match capped(held, new, cap, precision) {
+    let (new, basis) = match capped(held, new, cap, precision, as_renewal) {
         Some(ceiling) => (ceiling, PriceBasis::Capped),
         None => (new, basis),
+    };
+    // A contract renews by the uplift it signed: the move raises no fee it keeps by less.
+    let renewed = uplift.filter(|_| new >= held).map(|u| {
+        scaled_price(
+            held,
+            (Decimal::ONE_HUNDRED + u) / Decimal::ONE_HUNDRED,
+            precision,
+        )
+    });
+    let (new, basis) = match renewed {
+        Some(renewed) if renewed > new => (renewed, PriceBasis::Uplifted),
+        _ => (new, basis),
     };
     PriceLine {
         new: Some(new),

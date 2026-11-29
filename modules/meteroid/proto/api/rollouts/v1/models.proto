@@ -98,6 +98,7 @@ enum PriceBasis {
   PRICE_BASIS_ADJUSTED = 6;
   PRICE_BASIS_TIERED = 7;
   PRICE_BASIS_UNCHANGED = 8;
+  PRICE_BASIS_UPLIFTED = 9;
 }
 
 enum LineChange {
@@ -174,6 +175,10 @@ message CurrencyTotal {
   int64 before_monthly_cents = 2;
   int64 after_monthly_cents = 3;
   uint32 subscriptions = 4;
+  // The rows' estimates a month, usage included, over the `estimated` subscriptions that have one.
+  int64 estimate_before_monthly_cents = 5;
+  int64 estimate_after_monthly_cents = 6;
+  uint32 estimated = 7;
 }
 
 // The moves of a month: how many subscriptions change price in it.

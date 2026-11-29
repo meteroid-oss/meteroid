@@ -1,4 +1,4 @@
-//! Outbox payloads of a rollout's price change on one subscription (ADR-0024): written on it,
+//! Outbox payloads of a rollout's price change on one subscription (ADR-0026): written on it,
 //! in force from its date, or withdrawn before it. The id derives from the write, so a retried
 //! transaction announces each once.
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};

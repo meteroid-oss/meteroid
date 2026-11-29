@@ -74,7 +74,7 @@ impl SubscriptionPhaseRow {
             .into_db_result()
     }
 
-    /// Marks live phases as written by a rollout (ADR-0024), or by none.
+    /// Marks live phases as written by a rollout (ADR-0026), or by none.
     pub async fn stamp_rollout(
         conn: &mut PgConn,
         ids: &[SubscriptionPhaseId],

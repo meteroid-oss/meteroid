@@ -187,11 +187,11 @@ message CreateRolloutRequest {
 }
 
 message CreateRolloutResponse {
-  // The rollout planned (ADR-0024), in the rollouts service.
+  // The rollout planned (ADR-0026), in the rollouts service.
   string rollout_id = 1;
 }
 
-// The Pricing Lab (ADR-0023): past billing replayed on scenarios, and the rollout of one.
+// The Pricing Lab (ADR-0025): past billing replayed on scenarios, and the rollout of one.
 service PricingSimulationService {
   rpc CreateExperiment(CreateExperimentRequest) returns (CreateExperimentResponse) {}
   rpc ListExperiments(ListExperimentsRequest) returns (ListExperimentsResponse) {}

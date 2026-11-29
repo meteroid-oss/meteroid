@@ -3412,7 +3412,7 @@ mod tests {
 
 /// A charge of a plan version as it would bill a subscription, at the version's list price in
 /// the subscription's currency and option, matched to the fee it continues by product and shape
-/// as a plan change matches it (ADR-0024).
+/// as a plan change matches it (ADR-0026).
 #[derive(Debug, Clone)]
 pub struct ListedFee {
     pub plan_component_id: PriceComponentId,

@@ -460,7 +460,7 @@ pub enum EmailContext {
         /// A change in two steps: `new_monthly_cents` from `effective_date`, then this.
         #[serde(default)]
         then: Option<PriceStep>,
-        /// Each price that changes (ADR-0024 §9); the amounts are then recurring charges after
+        /// Each price that changes (ADR-0026 §9); the amounts are then recurring charges after
         /// discounts, usage aside.
         #[serde(default)]
         lines: Vec<NoticeLine>,

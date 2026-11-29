@@ -587,8 +587,8 @@ pub fn validate_overrides(
 
 impl UsagePricingModel {
     /// Every amount times `factor`, to 8 decimals, its tiers, blocks and dimensions kept: a share
-    /// of a list price (R-191). A rate card's rates live on the card: its multiplier scales. A
-    /// price from events has no amount: kept.
+    /// of a list price (R-191). A rate card's rates live on the card: its multiplier scales, and
+    /// its overrides, which the multiplier does not reach. A price from events has no amount: kept.
     pub fn scaled(&self, factor: rust_decimal::Decimal) -> UsagePricingModel {
         let mut model = self.clone();
         match &mut model {
@@ -603,11 +603,18 @@ impl UsagePricingModel {
                     rate.rate = scaled_amount(rate.rate, factor);
                 }
             }
-            UsagePricingModel::RateCard { multiplier, .. } => {
+            UsagePricingModel::RateCard {
+                multiplier,
+                overrides,
+                ..
+            } => {
                 *multiplier = Some(scaled_amount(
                     multiplier.unwrap_or(rust_decimal::Decimal::ONE),
                     factor,
                 ));
+                for o in overrides {
+                    o.rate = scaled_amount(o.rate, factor);
+                }
             }
             UsagePricingModel::Percentage { percent } => *percent = scaled_amount(*percent, factor),
             UsagePricingModel::Dynamic => {}
@@ -2559,6 +2566,27 @@ mod override_tests {
             matches!(read, UsagePricingModel::RateCard { ref overrides, .. } if overrides.is_empty())
         );
         assert!(!serde_json::to_string(&read).unwrap().contains("overrides"));
+    }
+
+    #[test]
+    fn scaling_a_rate_card_price_scales_its_overrides_with_its_multiplier() {
+        let model = UsagePricingModel::RateCard {
+            rate_card_id: Default::default(),
+            multiplier: None,
+            overrides: vec![over("gpt-4o", dec!(0.0125))],
+        };
+        let UsagePricingModel::RateCard {
+            multiplier,
+            overrides,
+            ..
+        } = model.scaled(dec!(1.05))
+        else {
+            panic!("a rate card stays a rate card");
+        };
+        assert_eq!(multiplier, Some(dec!(1.05)));
+        assert_eq!(overrides[0].rate, dec!(0.013125));
+        let rates = card_rates_with_overrides(&card(), multiplier, &overrides);
+        assert!(rates.entries.iter().any(|e| e.rate == Some(dec!(0.013125))));
     }
 
     #[test]

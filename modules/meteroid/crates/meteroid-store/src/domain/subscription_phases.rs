@@ -259,7 +259,7 @@ pub struct SubscriptionPhase {
     pub terms: PhaseTerms,
     pub change_id: ScheduledEventId,
     pub created_at: NaiveDateTime,
-    /// The rollout that wrote it (ADR-0024).
+    /// The rollout that wrote it (ADR-0026).
     pub rollout_id: Option<uuid::Uuid>,
 }
 

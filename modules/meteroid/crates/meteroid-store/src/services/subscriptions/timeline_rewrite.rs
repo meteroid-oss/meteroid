@@ -89,7 +89,7 @@ impl Lifted {
     }
 
     /// What rollouts wrote ahead withdrawn: a plan change of the subscription's own supersedes a
-    /// rollout's move or indexation (ADR-0024 §9), and a contract's renewal set by one.
+    /// rollout's move or indexation (ADR-0026 §9), and a contract's renewal set by one.
     pub async fn drop_rollouts(&mut self, conn: &mut PgConn) -> StoreResult<Vec<RewriteEntry>> {
         if let Some(term) = self.term.as_mut()
             && term.renewal_rollout_id.is_some()

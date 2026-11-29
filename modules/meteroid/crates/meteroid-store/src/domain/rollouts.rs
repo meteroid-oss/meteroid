@@ -1,4 +1,4 @@
-//! A rollout carries one change to the live subscriptions of a cohort (ADR-0024): a move to
+//! A rollout carries one change to the live subscriptions of a cohort (ADR-0026): a move to
 //! another published version, or an indexation of the prices held. What it proposes for one
 //! subscription, and the pure rules that decide it.
 use chrono::NaiveDate;
@@ -179,7 +179,7 @@ pub enum Segment {
     SalesLed,
 }
 
-/// Why a subscription is sales-led (ADR-0024 §2).
+/// Why a subscription is sales-led (ADR-0026 §2).
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::AsRefStr, strum::EnumString,
 )]
@@ -248,14 +248,27 @@ pub enum Track {
     PayLess,
 }
 
-/// A self-serve track from the recurring amount before and after, at renewal.
+/// Whether a line may bill more: a price up, a fee added, or a repriced structure (tiers) whose
+/// amounts say nothing. A usage rate up bills more though the recurring amount does not show it.
+pub fn any_rise(lines: &[PriceLine]) -> bool {
+    lines.iter().any(|l| match (l.change, l.current, l.new) {
+        (LineChange::Added, _, _) => true,
+        (LineChange::Repriced, Some(current), Some(new)) => new > current,
+        (LineChange::Repriced, _, _) => true,
+        _ => false,
+    })
+}
+
+/// A self-serve track from the recurring amount before and after, at renewal; `rises`: some
+/// line may bill more, so a lower recurring amount is no price cut.
 pub fn self_serve_track(
     before: i64,
     after: i64,
+    rises: bool,
     settings: &RolloutSettings,
     can_ramp: bool,
 ) -> Track {
-    if after < before {
+    if after < before && !rises {
         return Track::PayLess;
     }
     let Some(shock) = settings.shock_percent else {
@@ -299,6 +312,8 @@ pub enum PriceBasis {
     Tiered,
     /// Not changed.
     Unchanged,
+    /// Raised by the contract's own uplift: a move never renews a contract for less than it signed.
+    Uplifted,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -386,6 +401,36 @@ impl Proposal {
         self.effective == other.effective
             && self.ramp_from == other.ramp_from
             && written(self) == written(other)
+    }
+
+    /// The `approved` change on its dates or later ones: the same prices, phases and track, the
+    /// renewal a later write still gives its notice. An approved date only ever comes later.
+    pub fn holds_approved(&self, approved: &Proposal) -> bool {
+        let undated = |p: &Proposal| {
+            let phases: Vec<_> = p.phases.iter().map(|ph| (&ph.label, &ph.terms)).collect();
+            let prices: Vec<_> = p
+                .lines
+                .iter()
+                .map(|l| (&l.name, l.current, l.new, l.change))
+                .collect();
+            serde_json::to_value((
+                phases,
+                &p.renewal_terms,
+                prices,
+                &p.ended_add_ons,
+                p.segment,
+            ))
+            .unwrap_or_default()
+        };
+        let not_earlier = |now: Option<NaiveDate>, then: Option<NaiveDate>| match (now, then) {
+            (Some(now), Some(then)) => now >= then,
+            (None, None) => true,
+            _ => false,
+        };
+        self.track == approved.track
+            && self.effective >= approved.effective
+            && not_earlier(self.ramp_from, approved.ramp_from)
+            && undated(self) == undated(approved)
     }
 
     /// What differs from `other`, for the operator.
@@ -519,22 +564,25 @@ pub fn negotiated_price(
     }
 }
 
-/// `new` held to at most `cap` percent over `current`.
+/// `new` held to at most `cap` percent over `current`; `as_renewal`: the cap is a contract's own
+/// uplift, so its ceiling is the price its renewal bills, rounded as the renewal rounds it.
 pub fn capped(
     current: Decimal,
     new: Decimal,
     cap: Option<Decimal>,
     precision: u32,
+    as_renewal: bool,
 ) -> Option<Decimal> {
     let cap = cap?;
     if current <= Decimal::ZERO || new <= current {
         return None;
     }
-    let ceiling = round_price(
-        current * (Decimal::ONE_HUNDRED + cap) / Decimal::ONE_HUNDRED,
-        precision,
-        &[current],
-    )
+    let factor = (Decimal::ONE_HUNDRED + cap) / Decimal::ONE_HUNDRED;
+    let ceiling = if as_renewal {
+        crate::domain::subscription_phases::scaled_price(current, factor, precision)
+    } else {
+        round_price(current * factor, precision, &[current])
+    }
     .max(current);
     (new > ceiling).then_some(ceiling)
 }
@@ -574,22 +622,42 @@ mod tests {
             ramp: true,
             ..RolloutSettings::default()
         };
-        assert_eq!(self_serve_track(10_000, 9_000, &s, true), Track::PayLess);
-        assert_eq!(self_serve_track(10_000, 10_500, &s, true), Track::AtRenewal);
-        assert_eq!(self_serve_track(10_000, 11_500, &s, true), Track::Ramp);
         assert_eq!(
-            self_serve_track(10_000, 11_500, &s, false),
+            self_serve_track(10_000, 9_000, false, &s, true),
+            Track::PayLess
+        );
+        assert_eq!(
+            self_serve_track(10_000, 9_000, true, &s, true),
+            Track::AtRenewal,
+            "a lower fee with a usage rate up is no price cut"
+        );
+        assert_eq!(
+            self_serve_track(10_000, 10_500, false, &s, true),
+            Track::AtRenewal
+        );
+        assert_eq!(
+            self_serve_track(10_000, 11_500, false, &s, true),
+            Track::Ramp
+        );
+        assert_eq!(
+            self_serve_track(10_000, 11_500, false, &s, false),
             Track::AtRenewal,
             "no ramp when a changed price has no one amount"
         );
-        assert_eq!(self_serve_track(10_000, 12_001, &s, true), Track::Delayed);
-        assert_eq!(self_serve_track(10_000, 12_000, &s, true), Track::Ramp);
+        assert_eq!(
+            self_serve_track(10_000, 12_001, false, &s, true),
+            Track::Delayed
+        );
+        assert_eq!(
+            self_serve_track(10_000, 12_000, false, &s, true),
+            Track::Ramp
+        );
         let no_shock = RolloutSettings::default();
         assert_eq!(
-            self_serve_track(10_000, 30_000, &no_shock, true),
+            self_serve_track(10_000, 30_000, false, &no_shock, true),
             Track::AtRenewal
         );
-        assert_eq!(self_serve_track(0, 1_000, &s, true), Track::Delayed);
+        assert_eq!(self_serve_track(0, 1_000, false, &s, true), Track::Delayed);
     }
 
     #[test]
@@ -645,15 +713,23 @@ mod tests {
     #[test]
     fn a_cap_holds_an_increase_and_never_a_decrease() {
         assert_eq!(
-            capped(dec!(10.70), dec!(12), Some(dec!(7)), 2),
+            capped(dec!(10.70), dec!(12), Some(dec!(7)), 2, false),
             Some(dec!(11.44))
         );
-        assert_eq!(capped(dec!(10.70), dec!(11), Some(dec!(7)), 2), None);
-        assert_eq!(capped(dec!(10.70), dec!(9), Some(dec!(7)), 2), None);
-        assert_eq!(capped(dec!(60), dec!(70), Some(dec!(0)), 2), Some(dec!(60)));
-        assert_eq!(capped(dec!(60), dec!(70), None, 2), None);
+        assert_eq!(capped(dec!(10.70), dec!(11), Some(dec!(7)), 2, false), None);
         assert_eq!(
-            capped(dec!(0.0004), dec!(0.001), Some(dec!(5)), 2),
+            capped(dec!(10.70), dec!(12), Some(dec!(7)), 2, true),
+            Some(dec!(11.45)),
+            "a contract's uplift caps at what its own renewal bills"
+        );
+        assert_eq!(capped(dec!(10.70), dec!(9), Some(dec!(7)), 2, false), None);
+        assert_eq!(
+            capped(dec!(60), dec!(70), Some(dec!(0)), 2, false),
+            Some(dec!(60))
+        );
+        assert_eq!(capped(dec!(60), dec!(70), None, 2, false), None);
+        assert_eq!(
+            capped(dec!(0.0004), dec!(0.001), Some(dec!(5)), 2, false),
             Some(dec!(0.00042))
         );
     }

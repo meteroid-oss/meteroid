@@ -259,7 +259,7 @@ pub(in crate::services) async fn set_term_waiving_tx(
         .or_else(|| existing.as_ref().map(policy_of))
         .unwrap_or_default();
     let (kind, fee_subunit, fee_percent) = cancellation.columns();
-    // A rollout's terms for the next renewal hold while that renewal does (ADR-0024 §5).
+    // A rollout's terms for the next renewal hold while that renewal does (ADR-0026 §5).
     let (renewal_terms, renewal_rollout_id) = existing
         .as_ref()
         .filter(|existing| existing.term_end == input.term_end && input.auto_renew)
@@ -576,7 +576,7 @@ pub(crate) async fn renewal_terms(
     })
 }
 
-/// Sets the terms the term's next renewal applies (ADR-0024 §5), or clears them: the renewal
+/// Sets the terms the term's next renewal applies (ADR-0026 §5), or clears them: the renewal
 /// phase is written again from them on the term's current end, under the caller's lock.
 pub(in crate::services) async fn set_renewal_terms_tx(
     services: &Services,
