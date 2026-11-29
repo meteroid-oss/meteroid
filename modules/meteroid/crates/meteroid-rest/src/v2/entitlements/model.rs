@@ -64,6 +64,7 @@ pub struct OnValue {}
 #[serde(deny_unknown_fields)]
 pub struct OffValue {}
 
+/// A limit's value: at most `limit`.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct LimitValue {
@@ -73,10 +74,12 @@ pub struct LimitValue {
     pub limit: Decimal,
 }
 
+/// A limit without bound.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct UnlimitedValue {}
 
+/// A number feature's value.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct NumberValue {
@@ -96,6 +99,7 @@ pub struct TextValue {
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct JsonValue {
+    /// The value, any JSON.
     pub json: serde_json::Value,
 }
 
@@ -164,13 +168,15 @@ pub fn grant_value(value: &EntitlementValue, kind: &DomainKind) -> Result<GrantV
 
 // ── Policy ──────────────────────────────────────────────────────────
 
-/// What reaching a limit does.
+/// What reaching a limit does. `deny`: a check past the limit plus `grace_percent` answers refused,
+/// advice your app enforces: usage it still sends is ingested and billed. `allow_and_bill`: never
+/// refused, and bills nothing itself: only a price on the metric does, from its own included units.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum AtLimit {
-    /// Usage past the limit (plus `grace_pct`) is refused.
+    /// Checks past the limit (plus `grace_percent`) are refused; nothing else stops the usage.
     Deny,
-    /// Usage goes on past the limit; a price on the same metric bills it.
+    /// Checks are never refused; only a price on the same metric bills the overage.
     AllowAndBill,
     /// For a limit your app counts: what exists stays, nothing new is allowed.
     DenyNew,
@@ -185,11 +191,22 @@ pub struct Policy {
     /// never resets. `billing_cycle` follows the subscription; with none, each calendar month.
     pub resets: Reset,
     pub at_limit: AtLimit,
-    /// `deny` only: how far past the limit usage is still allowed, in percent of the limit.
-    #[serde(default)]
+    /// `deny` only: how far past the limit usage is still allowed, a whole percent of the limit
+    /// (`"10"`); `"0"` when left out.
+    #[serde(
+        default,
+        rename = "grace_percent",
+        with = "crate::v2::vocab::percent_str"
+    )]
+    #[schema(value_type = String, format = "decimal", example = "10")]
     pub grace_pct: u32,
-    /// Percents of the limit at which an alert is sent, at most 10.
-    #[serde(default)]
+    /// Whole percents of the limit at which an alert is sent (`["80", "100"]`), at most 10.
+    #[serde(
+        default,
+        rename = "threshold_percents",
+        with = "crate::v2::vocab::percent_str::vec"
+    )]
+    #[schema(value_type = Vec<String>)]
     pub thresholds: Vec<u32>,
 }
 
@@ -330,6 +347,7 @@ pub struct NeverReset {}
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CalendarReset {
+    /// The calendar unit counted.
     pub unit: Unit,
     /// At least 1.
     #[schema(minimum = 1)]
@@ -340,6 +358,7 @@ pub struct CalendarReset {
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct FixedWindowReset {
+    /// The unit of the window.
     pub unit: Unit,
     /// At least 1.
     #[schema(minimum = 1)]
@@ -350,12 +369,14 @@ pub struct FixedWindowReset {
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct SlidingWindowReset {
+    /// The unit of the window.
     pub unit: Unit,
     /// At least 1.
     #[schema(minimum = 1)]
     pub interval: u32,
 }
 
+/// A unit of time.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Unit {
@@ -432,6 +453,7 @@ impl From<EntitlementEffect> for Effect {
     }
 }
 
+/// What a row belongs to, which gives the order rows apply in.
 #[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum OwnerType {
@@ -448,8 +470,11 @@ pub enum OwnerType {
 /// What a row belongs to.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 pub struct EntitlementOwner {
+    /// What owns the row.
     #[serde(rename = "type")]
     pub kind: OwnerType,
+    /// The owner's id, of its `type`'s prefix (`plan_…`, `cus_…`).
+    #[schema(format = "MeteroidId")]
     pub id: String,
     /// The plan and version's, the add-on's or the customer's name, where known.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -516,6 +541,7 @@ pub fn level_kind(level: EvalLevel, codes: &Codes) -> (LevelKind, Option<Resourc
 
 // ── Features as readouts name them ──────────────────────────────────
 
+/// What a feature grants: `boolean` on or off, a `value`, or a `limit` on usage.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum FeatureKind {
@@ -553,11 +579,14 @@ pub struct FeatureFacts {
 /// new version, and `GET /entitlements/{id}/history` lists them all.
 #[derive(Serialize, ToSchema, Debug, Clone)]
 pub struct Entitlement {
+    /// The row's id, kept by its edits.
     #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
     pub id: EntitlementId,
     /// The feature, by code.
     pub feature: String,
+    /// What the row gives the feature.
     pub value: EntitlementValue,
+    /// How the value combines with the rows before it.
     pub effect: EntitlementEffect,
     /// Where the value applies. A row written without `level` reads at its feature's level
     /// (`applies_per`).
@@ -572,16 +601,21 @@ pub struct Entitlement {
     /// of its values.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub condition: Option<BTreeMap<String, Vec<String>>>,
+    /// When the row starts applying; absent: from its creation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub valid_from: Option<ApiDateTime>,
+    /// When the row stops applying; absent: it does not end.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub valid_until: Option<ApiDateTime>,
+    /// Why the row was written, as its writer said.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     /// A `set` row's own policy for its limit, in place of the feature's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub policy: Option<Policy>,
+    /// What the row belongs to.
     pub owner: EntitlementOwner,
+    /// Who wrote this version; absent when it was not recorded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created_by: Option<ChangeActor>,
     /// When the row was first written.
@@ -591,6 +625,7 @@ pub struct Entitlement {
     /// When this version stopped applying: replaced by an edit, or revoked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub revoked_at: Option<ApiDateTime>,
+    /// Who revoked it, when it was revoked rather than edited.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub revoked_by: Option<String>,
 }
@@ -602,6 +637,7 @@ pub struct Entitlement {
 pub struct EntitlementInput {
     /// The feature, by code or id.
     pub feature: String,
+    /// What the row gives the feature.
     pub value: EntitlementValue,
     /// Left out, the owner's usual one: `set` on a feature's defaults, a plan version and a
     /// subscription; `add` on an add-on bought in several instances, `raise_to` on another
@@ -615,12 +651,17 @@ pub struct EntitlementInput {
     /// With `level: resource_type`: the type, by code or id.
     #[serde(default)]
     pub resource_type: Option<String>,
+    /// `{"<type>.<attribute>": [values]}`: the row applies only where each attribute holds one
+    /// of its values.
     #[serde(default)]
     pub condition: Option<BTreeMap<String, Vec<String>>>,
+    /// When the row starts applying; from its creation when left out.
     #[serde(default)]
     pub valid_from: Option<ApiDateTime>,
+    /// When the row stops applying; it does not end when left out.
     #[serde(default)]
     pub valid_until: Option<ApiDateTime>,
+    /// Why the row is written, kept with it; 4,096 characters at most.
     #[serde(default)]
     pub reason: Option<String>,
     /// A limit's `set` row only.
@@ -660,7 +701,7 @@ pub fn change_actor(actor: &Actor) -> ChangeActor {
     let (kind, id) = match actor {
         Actor::System => (ActorKind::System, None),
         Actor::User { id } => (ActorKind::User, Some(id.to_string())),
-        Actor::ApiToken { id } => (ActorKind::ApiToken, Some(id.to_string())),
+        Actor::ApiToken { id } => (ActorKind::ApiKey, Some(id.to_string())),
         Actor::Customer { id } => (ActorKind::Customer, Some(id.to_string())),
         Actor::QuoteRecipient { .. } => (ActorKind::QuoteRecipient, None),
         Actor::OAuthApp { id } => (ActorKind::OauthApp, Some(id.to_string())),

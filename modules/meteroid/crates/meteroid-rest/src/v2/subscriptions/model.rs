@@ -9,11 +9,16 @@ use crate::v2::phase_terms::{
 use crate::v2::plans::Minimum;
 pub use crate::v2::refs::{AddOnRef, CouponRef, CreditNoteRef, CustomerRef, InvoiceRef, PlanRef};
 use chrono::NaiveDate;
-use common_domain::ids::{AppliedCouponId, ScheduledEventId, SubscriptionId};
+use common_domain::ids::{
+    AppliedCouponId, BankAccountId, CheckoutSessionId, ScheduledEventId, SubscriptionId,
+};
 use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::domain::SubscriptionStatusEnum;
 use meteroid_store::domain::enums::SubscriptionActivationCondition;
 use meteroid_store::domain::subscription_changes::ChangeDirection;
+use meteroid_store::domain::subscriptions::{
+    OnlineMethodConfig, OnlineMethodsConfig, PaymentMethodsConfig,
+};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -71,7 +76,7 @@ impl From<SubscriptionStatus> for SubscriptionStatusEnum {
 }
 
 /// What starts the subscription: `on_start` its start date; `on_checkout` the customer's
-/// checkout; `manual` an operator, from the dashboard.
+/// checkout; `manual` an operator, from the dashboard or `POST /subscriptions/{id}/activate`.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Activation {
@@ -80,7 +85,7 @@ pub enum Activation {
     OnStart,
     /// The customer's checkout.
     OnCheckout,
-    /// An operator, from the dashboard.
+    /// An operator, from the dashboard or `POST /subscriptions/{id}/activate`.
     Manual,
 }
 
@@ -107,13 +112,15 @@ impl From<SubscriptionActivationCondition> for Activation {
 /// The subscription's dates. Days are ISO 8601 dates, moments RFC 3339.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 pub struct Dates {
-    /// When its benefits start, a trial included.
+    /// When its benefits start, a trial included: the `start_date` it was created with, a UTC
+    /// day.
+    #[serde(rename = "start_date")]
     pub start: NaiveDate,
-    /// When it ends; none: until cancelled.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// When it ends, the `end_date` it holds; none: until cancelled.
+    #[serde(rename = "end_date", skip_serializing_if = "Option::is_none")]
     pub end: Option<NaiveDate>,
     /// When it is billed from: its start, after a free trial.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "billing_start_date", skip_serializing_if = "Option::is_none")]
     pub billing_start: Option<NaiveDate>,
     /// When it was first activated (its start, its checkout or a manual activation); absent
     /// before.
@@ -301,7 +308,7 @@ pub struct SubscribedAddOn {
     pub add_on: AddOnRef,
     /// Its name on invoices.
     pub name: String,
-    /// Instances held.
+    /// Instances held, a whole number: the one count v2 reads as an integer.
     pub quantity: i32,
 }
 
@@ -449,6 +456,98 @@ pub struct Invoicing {
 
 pub use crate::v2::customers::resources::{ResourceName, ResourceRef};
 
+/// How the subscription's invoices are paid: `online`, by card or direct debit through the
+/// invoicing entity's providers; `bank_transfer`, to a bank account; `external`, collected
+/// outside Meteroid.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum PaymentMethods {
+    Online(OnlinePaymentMethods),
+    BankTransfer(BankTransferPayment),
+    External(ExternalPayment),
+}
+
+/// Card and direct debit through the invoicing entity's providers.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct OnlinePaymentMethods {
+    /// Whether a card pays; as the invoicing entity offers when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<bool>,
+    /// Whether a direct debit pays; as the invoicing entity offers when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct_debit: Option<bool>,
+}
+
+/// Paid by bank transfer.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct BankTransferPayment {
+    /// The bank account printed on its invoices; the invoicing entity's when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(with = "common_domain::ids::string_serde_opt")]
+    #[schema(value_type = Option<String>)]
+    pub bank_account: Option<BankAccountId>,
+}
+
+/// Collected outside Meteroid: its invoices offer no way to pay.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct ExternalPayment {}
+
+impl From<PaymentMethodsConfig> for PaymentMethods {
+    fn from(config: PaymentMethodsConfig) -> Self {
+        match config {
+            PaymentMethodsConfig::Online { config } => {
+                let config = config.unwrap_or_default();
+                PaymentMethods::Online(OnlinePaymentMethods {
+                    card: config.card.map(|method| method.enabled),
+                    direct_debit: config.direct_debit.map(|method| method.enabled),
+                })
+            }
+            PaymentMethodsConfig::BankTransfer { account_id } => {
+                PaymentMethods::BankTransfer(BankTransferPayment {
+                    bank_account: account_id,
+                })
+            }
+            PaymentMethodsConfig::External => PaymentMethods::External(ExternalPayment {}),
+        }
+    }
+}
+
+impl From<PaymentMethods> for PaymentMethodsConfig {
+    fn from(methods: PaymentMethods) -> Self {
+        let method = |enabled: Option<bool>| enabled.map(|enabled| OnlineMethodConfig { enabled });
+        match methods {
+            PaymentMethods::Online(online) if online == OnlinePaymentMethods::default() => {
+                PaymentMethodsConfig::Online { config: None }
+            }
+            PaymentMethods::Online(online) => PaymentMethodsConfig::Online {
+                config: Some(OnlineMethodsConfig {
+                    card: method(online.card),
+                    direct_debit: method(online.direct_debit),
+                }),
+            },
+            PaymentMethods::BankTransfer(transfer) => PaymentMethodsConfig::BankTransfer {
+                account_id: transfer.bank_account,
+            },
+            PaymentMethods::External(_) => PaymentMethodsConfig::External,
+        }
+    }
+}
+
+/// The checkout session a subscription created to activate on checkout waits on.
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
+pub struct SubscriptionCheckout {
+    /// The session's id: `GET /checkout-sessions/{id}` reads it, and
+    /// `GET /checkout-sessions?subscription=` lists it.
+    #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
+    pub id: CheckoutSessionId,
+    /// The hosted page the customer pays on, while they can.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
 /// A subscription. Lists carry what the subscription itself holds; `quantities`, `levels`,
 /// `charges`, `add_ons`, `coupons`, `schedule`, `cancellation` and `minimum` are read on a single
 /// one.
@@ -469,6 +568,7 @@ pub struct Subscription {
     /// What it is billed in (ISO 4217).
     pub currency: String,
     /// How often it renews.
+    #[serde(rename = "cadence")]
     pub period: Cadence,
     /// What starts it.
     pub activation: Activation,
@@ -516,7 +616,7 @@ pub struct Subscription {
     /// Its prices are quoted tax included (its plan version's, when it was created).
     pub tax_inclusive: bool,
     /// The stored resource it is for (a workspace, a project), fixed once active: it bills the
-    /// metrics attributed to that resource's type, for the events carrying its key value. None:
+    /// metrics attributed to that resource's type, for the events carrying its key value. Absent:
     /// the whole customer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resource: Option<ResourceRef>,
@@ -532,8 +632,15 @@ pub struct Subscription {
     /// to its resource's type, so it bills none of their usage.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub metrics_not_attributed: Vec<String>,
+    /// Answered by `POST /subscriptions` with `activation: on_checkout`: the checkout session
+    /// the customer pays on, which activates it. Absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checkout_session: Option<SubscriptionCheckout>,
     /// How it is invoiced.
     pub invoicing: Invoicing,
+    /// How its invoices are paid; absent: as its invoicing entity offers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payment_methods: Option<PaymentMethods>,
     /// Values of the tenant's subscription properties, by key.
     #[schema(value_type = HashMap<String, Value>)]
     pub custom_properties: serde_json::Value,
@@ -557,7 +664,7 @@ pub enum TrialListParam {
 #[derive(Deserialize, IntoParams, Debug, Clone, Default)]
 #[into_params(parameter_in = Query)]
 pub struct SubscriptionListQuery {
-    /// Only this customer's: its id or its external id.
+    /// Only this customer's: its id or external id.
     pub customer: Option<String>,
     /// Only those on this plan, by code or id.
     pub plan: Option<String>,
@@ -565,7 +672,9 @@ pub struct SubscriptionListQuery {
     /// (`?status=active&status=trial_active`).
     #[param(style = Form, explode)]
     pub status: Option<Vec<SubscriptionStatus>>,
-    /// Only those changed after this moment (RFC 3339).
+    /// Only those changed after this moment (RFC 3339), to sync changes since a last read. A
+    /// change can commit under a time earlier than one already read: ask from the latest
+    /// `updated_at` read minus 5 minutes, and skip what reads again unchanged.
     #[param(format = DateTime)]
     pub updated_after: Option<String>,
     /// Only those created after this moment (RFC 3339).
@@ -583,6 +692,8 @@ pub struct SubscriptionListQuery {
     pub limit: Option<u32>,
     /// The `next_cursor` of the previous page.
     pub after: Option<String>,
+    /// `desc`, newest first (the default), or `asc`, oldest first.
+    pub order: Option<crate::v2::pagination::Order>,
 }
 
 // ── Creating ────────────────────────────────────────────────────────
@@ -652,14 +763,16 @@ fn one() -> u32 {
 pub struct AddOnPurchase {
     /// The add-on, by code or id.
     pub add_on: String,
-    /// Instances held, 1 to 2147483647; 1 when left out.
+    /// Instances held, a whole number from 1 to 2147483647; 1 when left out.
     #[serde(default = "one")]
     pub quantity: u32,
 }
 
 /// A phase of a new subscription from `offset_months` after its billing start (ADR 0023): its
 /// charges priced, added or removed, add-ons, promotions, seat floors, minimum and plan, absolute
-/// over what the subscription is sold. Its plan charges are named by `plan_charge`.
+/// over what the subscription is sold. Its plan charges are named by `plan_charge`. Relative, as
+/// a plan's phases are, since the billing start may not be known yet (a subscription started by
+/// its checkout or its payment); a live subscription's timeline dates its phases (`start_date`).
 #[derive(Deserialize, ToSchema, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct CreatePhase {
@@ -689,7 +802,7 @@ pub struct CreatePhase {
 #[derive(Deserialize, ToSchema, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct CreateSubscription {
-    /// The customer's id or external id.
+    /// The customer's id, or its external id.
     pub customer: String,
     /// The plan, by code or id.
     pub plan: String,
@@ -755,6 +868,9 @@ pub struct CreateSubscription {
     /// How it is invoiced.
     #[serde(default)]
     pub invoicing: InvoicingInput,
+    /// How its invoices are paid; as its invoicing entity offers when left out.
+    #[serde(default)]
+    pub payment_methods: Option<PaymentMethods>,
     /// Its phases, in place of its plan version's (Enterprise): the plan's when left out, none
     /// when empty.
     #[serde(default)]
@@ -780,9 +896,9 @@ pub enum WhenType {
     Date,
 }
 
-/// When a change takes effect. Which a change accepts is checked in one place (`when.rs`): a plan
-/// change, an amendment or a level move take effect now or at the period's end, a downgrade of
-/// plan or level at the period's end only; a cancellation also on a date.
+/// When a change takes effect: a plan change, an amendment or a level move now or at the period's
+/// end, a downgrade of plan or level at the period's end only; a cancellation also on a date. A
+/// `when` the change cannot take is refused (`422 when_refused`).
 #[derive(Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct When {
@@ -1055,6 +1171,7 @@ pub struct TimelineEffect {
     pub total_after: i64,
 }
 
+/// An invoice the timeline projects.
 #[derive(Serialize, ToSchema, Debug, Clone)]
 pub struct TimelineInvoice {
     pub date: NaiveDate,
@@ -1062,6 +1179,7 @@ pub struct TimelineInvoice {
     pub total: i64,
 }
 
+/// What a timeline entry is of.
 #[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum TimelineOwnerType {
@@ -1071,6 +1189,7 @@ pub enum TimelineOwnerType {
     Renewal,
 }
 
+/// What a change does to an entry of the timeline.
 #[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum TimelineChangeEffect {
@@ -1086,6 +1205,7 @@ pub enum TimelineChangeEffect {
     SwitchReplaced,
 }
 
+/// An entry of the timeline a change rewrites, and what the change does to it.
 #[derive(Serialize, ToSchema, Debug, Clone)]
 pub struct TimelineEntry {
     pub owner_type: TimelineOwnerType,

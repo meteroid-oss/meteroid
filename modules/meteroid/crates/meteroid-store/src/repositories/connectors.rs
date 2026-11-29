@@ -57,6 +57,7 @@ pub async fn refuse_test_gateway_on_production(
 
 /// The reverse: a non-production tenant never moves real money, so it takes test credentials
 /// only. Checked on the account the provider reports, after the credentials are validated.
+/// A tenant that already charged live from outside production at the upgrade is exempt.
 pub async fn refuse_live_gateway_outside_production(
     store: &Store,
     tenant_id: TenantId,
@@ -71,6 +72,90 @@ pub async fn refuse_live_gateway_outside_production(
         )));
     }
     Ok(())
+}
+
+/// And a production tenant takes live credentials only: on test keys its unmarked invoices are
+/// "paid" by test cards and counted as production revenue. A connection already on test keys
+/// (from before this check, or a promoted tenant's) may still rotate or be re-enabled, logged.
+pub async fn refuse_test_credentials_on_production(
+    store: &Store,
+    tenant_id: TenantId,
+    account: &ProviderAccount,
+    previous: Option<&ProviderAccount>,
+) -> StoreResult<()> {
+    if account.livemode {
+        return Ok(());
+    }
+    let tenant = store.find_tenant_by_id(tenant_id).await?;
+    if tenant.tenant.environment != TenantEnvironmentEnum::Production {
+        return Ok(());
+    }
+    if previous.is_some_and(|previous| !previous.livemode) {
+        log::warn!(
+            "Production tenant {tenant_id} keeps a payment connection on test credentials; replace them with live ones"
+        );
+        return Ok(());
+    }
+    Err(Report::new(StoreError::FailedPrecondition(
+        "A production tenant takes live payment credentials only; use test credentials on a development or staging tenant"
+            .to_string(),
+    )))
+}
+
+/// Logged at startup: tenants whose payment credentials don't match their environment.
+pub async fn log_gateway_environment_mismatches(store: &Store) {
+    use diesel_models::tenants::TenantRow;
+
+    let listed = async {
+        let mut conn = store.get_conn().await?;
+        let live = TenantRow::list_gateway_environment_mismatches(&mut conn, true)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+        let test = TenantRow::list_gateway_environment_mismatches(&mut conn, false)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+        StoreResult::Ok((live, test))
+    }
+    .await;
+    let (live, test) = match listed {
+        Ok(listed) => listed,
+        Err(error) => {
+            log::warn!(
+                "Could not check tenants' payment credentials against their environment: {error:?}"
+            );
+            return;
+        }
+    };
+    for row in live {
+        if row.connectors.is_empty() {
+            log::warn!(
+                "Tenant {} ({}, {}) existed before the upgrade: its documents carry no test mark, \
+                 as before. Promote it to production if it bills for real, or turn this off in its \
+                 settings if it is a test tenant.",
+                row.tenant_name,
+                row.tenant_id,
+                row.environment
+            );
+        } else {
+            log::warn!(
+                "Tenant {} ({}, {}) charges through live payment connections ({}) outside production; \
+                 its documents carry no test mark, as before the upgrade. Promote it to production.",
+                row.tenant_name,
+                row.tenant_id,
+                row.environment,
+                row.connectors
+            );
+        }
+    }
+    for row in test {
+        log::warn!(
+            "Production tenant {} ({}) uses payment connections on test credentials ({}): test \
+             cards settle its invoices. Replace them with live credentials.",
+            row.tenant_name,
+            row.tenant_id,
+            row.connectors
+        );
+    }
 }
 
 /// An invoicing entity that routes payments to a connector.
@@ -400,6 +485,8 @@ impl ConnectorsInterface for Store {
             .await
             .map_err(credential_error)?;
         refuse_live_gateway_outside_production(self, tenant_id, &account).await?;
+        refuse_test_credentials_on_production(self, tenant_id, &account, existing.account())
+            .await?;
         candidate.refresh_public_data(public)?;
 
         // Not refused: the credentials modal shows the account it now points at.
@@ -556,6 +643,13 @@ impl ConnectorsInterface for Store {
             self.note_rejected_credentials(&connector, &validated).await;
             let validated = validated.map_err(credential_error)?;
             refuse_live_gateway_outside_production(self, tenant_id, &validated.account).await?;
+            refuse_test_credentials_on_production(
+                self,
+                tenant_id,
+                &validated.account,
+                connector.account(),
+            )
+            .await?;
             Some(validated.account)
         } else {
             None

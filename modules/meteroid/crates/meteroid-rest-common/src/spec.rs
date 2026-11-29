@@ -9,6 +9,9 @@ pub struct EditionSpec {
     pub client: OpenApi,
     /// Operations of the public API v2, under the same license.
     pub api_v2: OpenApi,
+    /// Each module's own share of `api_v2`, by module id, before the merge keeps one schema of
+    /// a component name two modules give.
+    pub api_v2_modules: Vec<(&'static str, OpenApi)>,
     /// The webhook events, among those core publishes only when a module emits them, that the
     /// modules emit.
     pub webhook_events: Vec<&'static str>,
@@ -21,6 +24,7 @@ impl EditionSpec {
             api: OpenApiBuilder::new().build(),
             client: OpenApiBuilder::new().build(),
             api_v2: OpenApiBuilder::new().build(),
+            api_v2_modules: Vec::new(),
             webhook_events: Vec::new(),
         }
     }

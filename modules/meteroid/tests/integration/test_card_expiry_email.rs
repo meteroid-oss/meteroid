@@ -5,6 +5,7 @@ use chrono::NaiveDate;
 use rstest::rstest;
 
 use common_domain::auth::PortalScope;
+use common_domain::ids::BaseId;
 use meteroid_mailer::model::Email;
 use meteroid_store::domain::InvoicingEntityPatch;
 use meteroid_store::domain::customer_emails::EmailKind;
@@ -94,6 +95,15 @@ async fn a_card_expiring_soon_is_notified_once_when_the_tenant_opts_in(
         "more than 30 days ahead"
     );
 
+    // A card with an unreadable expiry is skipped, never failing the sweep for everyone.
+    {
+        use diesel_async::RunQueryDsl;
+        diesel::sql_query("UPDATE customer_payment_method SET card_exp_month = 13 WHERE id = $1")
+            .bind::<diesel::sql_types::Uuid, _>(CUST_SPOTIFY_PAYMENT_METHOD_ID.as_uuid())
+            .execute(&mut env.conn().await)
+            .await
+            .expect("an unreadable expiry");
+    }
     assert_eq!(sweep(&env, at(2030, 12, 5)).await, 1);
     assert_eq!(sweep(&env, at(2030, 12, 6)).await, 0, "once per expiry");
 
@@ -119,4 +129,11 @@ async fn a_card_expiring_soon_is_notified_once_when_the_tenant_opts_in(
         .expect("resolve")
         .expect("a stored token");
     assert_eq!(issued.scopes, Some(vec![PortalScope::PaymentMethods]));
+    assert!(
+        issued
+            .expires_at
+            .is_some_and(|at| at > chrono::Utc::now() + chrono::Duration::days(30)),
+        "the link outlives the card: {:?}",
+        issued.expires_at
+    );
 }

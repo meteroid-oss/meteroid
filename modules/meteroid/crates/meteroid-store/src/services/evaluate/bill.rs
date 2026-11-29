@@ -427,7 +427,8 @@ impl Services {
             .filter(|need| slot.carries(need.document) && need.read.window.until <= now)
             .cloned()
             .collect();
-        let reads = read_usage(self.usage_client.as_ref(), &loaded, &needs).await?;
+        let reads = read_usage(conn, self.usage_client.as_ref(), &loaded, &needs).await?;
+        let pool_bases = crate::services::volume_agreements::priced_bases(&loaded, &reads);
         let evaluation =
             evaluate(&loaded.facts, now, Some(&reads), &StorePricer).map_err(pricing_error)?;
 
@@ -788,6 +789,7 @@ impl Services {
             invoice_id: invoice.map(|invoice| invoice.id),
             true_up,
             reopened,
+            pool_bases,
         })))
     }
 

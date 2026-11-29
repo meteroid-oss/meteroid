@@ -1,5 +1,6 @@
 //! The customer resources of API v2 (ADR-0013 §11): what a customer reads as, what creating one
 //! takes (and what a merge patch is applied to), and the portal token.
+use crate::v2::pagination::Order;
 use chrono::{DateTime, Utc};
 use common_domain::country::CountryCode;
 use common_domain::ids::{CustomerId, InvoicingEntityId};
@@ -184,9 +185,9 @@ pub struct CustomTaxRate {
     pub tax_code: String,
     /// The tax's name, printed on the invoice (`VAT`, `GST`).
     pub name: String,
-    /// A fraction as a decimal string: `"0.2"` is 20%.
+    /// A percentage as a decimal string: `"20"` is 20%.
     #[serde(with = "rust_decimal::serde::str")]
-    #[schema(value_type = String, format = "decimal")]
+    #[schema(value_type = String, format = "decimal", example = "20")]
     pub rate: Decimal,
 }
 
@@ -195,7 +196,7 @@ impl From<CustomerTaxRate> for CustomTaxRate {
         CustomTaxRate {
             tax_code: rate.tax_code,
             name: rate.name,
-            rate: rate.rate,
+            rate: crate::v2::documents::percent(rate.rate),
         }
     }
 }
@@ -205,7 +206,7 @@ impl From<CustomTaxRate> for CustomerTaxRate {
         CustomerTaxRate {
             tax_code: rate.tax_code,
             name: rate.name,
-            rate: rate.rate,
+            rate: crate::v2::documents::fraction(rate.rate),
         }
     }
 }
@@ -237,7 +238,7 @@ pub struct CustomerTax {
 /// How the customer's invoices are issued and sent.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 pub struct CustomerInvoicing {
-    /// The invoicing entity issuing them.
+    /// The invoicing entity issuing them (`GET /api/v2/invoicing-entities/{id}`).
     #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
     pub entity: InvoicingEntityId,
     /// Where invoices are sent, beside `email`.
@@ -358,9 +359,11 @@ crate::v2_list!(CustomerList, Customer);
 pub struct CustomerListQuery {
     /// Matched anywhere in the name, the external id or the email, ignoring case.
     pub search: Option<String>,
-    /// The archived customers instead of the live ones; `false` by default.
-    pub archived: Option<bool>,
-    /// Only those changed after this moment (RFC 3339), to sync changes since a last read.
+    /// The archived customers too; `false` by default.
+    pub include_archived: Option<bool>,
+    /// Only those changed after this moment (RFC 3339), to sync changes since a last read. A
+    /// change can commit under a time earlier than one already read: ask from the latest
+    /// `updated_at` read minus 5 minutes, and skip what reads again unchanged.
     #[param(format = DateTime)]
     pub updated_after: Option<String>,
     /// Only those created after this moment (RFC 3339).
@@ -373,6 +376,8 @@ pub struct CustomerListQuery {
     pub limit: Option<u32>,
     /// The `next_cursor` of the previous page.
     pub after: Option<String>,
+    /// `desc`, newest first (the default), or `asc`, oldest first.
+    pub order: Option<Order>,
 }
 
 // ── Writing ─────────────────────────────────────────────────────────
@@ -403,7 +408,8 @@ pub struct CustomerTaxInput {
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Default)]
 #[serde(deny_unknown_fields)]
 pub struct CustomerInvoicingInput {
-    /// The invoicing entity, by id; the tenant's default when left out.
+    /// The invoicing entity, by id (`GET /api/v2/invoicing-entities`); the tenant's default when
+    /// left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entity: Option<String>,
     /// Where invoices are sent, beside `email`; blank ones are dropped.
@@ -424,8 +430,8 @@ pub struct CustomerInvoicingInput {
 #[schema(as = CreateCustomer)]
 #[serde(deny_unknown_fields)]
 pub struct CustomerInput {
-    /// The integrator's own id, unique per tenant (`409` when another customer has it), which
-    /// paths then take. 1 to 255 bytes, never starting like a customer id (`cus_`).
+    /// The integrator's own id, unique per tenant (`409 code_taken` when another customer has
+    /// it), which paths then take. 1 to 255 bytes, never starting like a customer id (`cus_`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub external_id: Option<String>,
     /// A company or a person; `company` by default.

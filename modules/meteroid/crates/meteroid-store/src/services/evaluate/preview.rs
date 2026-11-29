@@ -98,7 +98,8 @@ pub(in crate::services) fn change_event(
     }
 }
 
-/// The subscription as a change leaves it from its date, in memory.
+/// The subscription as a change leaves it from its date, its new rows priced on that date and a
+/// plan change's coupons rescoped to its plan (B13), in memory.
 pub(in crate::services) async fn details_after(
     conn: &mut PgConn,
     details: &SubscriptionDetails,
@@ -123,12 +124,31 @@ pub(in crate::services) async fn details_after(
             .iter()
             .map(super::load::add_on_row_of)
             .collect(),
-        common_clock::now().date_naive(),
+        // The prices in force when the change applies: a successor may take over before it.
+        rows.on,
     )
     .await?;
     after.price_components.extend(components);
     after.add_ons.extend(add_ons);
     if let Some(window) = &rows.plan_window {
+        if overlay.rescopes_coupons {
+            let rescoped = crate::services::subscriptions::utils::coupons_rescoped_to_plan(
+                conn,
+                details.subscription.id,
+                window.plan_version_id,
+                rows.on,
+            )
+            .await?;
+            for rescope in rescoped {
+                if let Some(applied) = after
+                    .applied_coupons
+                    .iter_mut()
+                    .find(|a| a.applied_coupon.id == rescope.applied_coupon_id)
+                {
+                    applied.applied_coupon.off_plan = rescope.windows;
+                }
+            }
+        }
         after.subscription.plan_version_id = window.plan_version_id;
         after.subscription.period = window.cadence;
     }
@@ -205,6 +225,8 @@ impl Services {
             }
         };
         let mut overlay = Overlay::of(rows);
+        overlay.rescopes_coupons =
+            matches!(event.event_data, ScheduledEventData::ApplyPlanChange { .. });
         if overlay.rows.plan_window.is_none()
             && matches!(event.event_data, ScheduledEventData::ApplyAmendment { .. })
         {
@@ -693,6 +715,7 @@ impl Services {
                 true_up: None,
                 reopened: Box::default(),
                 span: BilledSpan::of(&InvoiceType::Recurring),
+                pool_bases: Vec::new(),
             };
             let cover = CreditUnitCover::Estimate { invoice_id: None };
             self.cover_credit_unit_lines_on(conn, cover, &mut [priced.cover_target(details)], None)
@@ -733,7 +756,7 @@ impl Services {
                 .filter(|need| need.document == slot && need.read.window.until <= now)
                 .cloned()
                 .collect();
-            let reads = read_usage(self.usage_client.as_ref(), &loaded, &needs).await?;
+            let reads = read_usage(conn, self.usage_client.as_ref(), &loaded, &needs).await?;
             let evaluation =
                 evaluate(&loaded.facts, now, Some(&reads), &StorePricer).map_err(pricing_error)?;
             let charges: Vec<&Charge> = evaluation
@@ -774,6 +797,7 @@ impl Services {
                 true_up,
                 reopened: Box::default(),
                 span: BilledSpan::of(&InvoiceType::Recurring),
+                pool_bases: Vec::new(),
             };
             let cover = CreditUnitCover::Estimate { invoice_id: None };
             self.cover_credit_unit_lines_on(conn, cover, &mut [priced.cover_target(details)], None)
@@ -841,7 +865,7 @@ impl Services {
             let mut missing_usage = Vec::new();
             let reads = match usage {
                 PeriodUsage::Metering => {
-                    read_usage(self.usage_client.as_ref(), &loaded, &needs).await?
+                    read_usage(conn, self.usage_client.as_ref(), &loaded, &needs).await?
                 }
                 PeriodUsage::Supplied(usage) => {
                     let mut reads = UsageReads::new();
@@ -888,6 +912,7 @@ impl Services {
                 true_up: None,
                 reopened: Box::default(),
                 span: BilledSpan::of(&InvoiceType::Recurring),
+                pool_bases: Vec::new(),
             };
             let content = self
                 .finish_invoice_content(conn, details, priced, common_clock::now(), None)

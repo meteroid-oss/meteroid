@@ -777,7 +777,7 @@ pub(crate) fn priced_at_start(
             let mut priced = match priced_by {
                 Some(c) if c.fee.is_some() => c.fee.clone().unwrap_or_else(|| (*fee).clone()),
                 Some(c) if c.list_rate.is_some() => {
-                    fee.scaled(c.list_rate.unwrap_or(rust_decimal::Decimal::ONE))
+                    fee.scaled(c.list_rate.unwrap_or(rust_decimal::Decimal::ONE), precision)
                 }
                 Some(c) => crate::domain::subscription_phases::repriced(
                     fee,
@@ -805,7 +805,7 @@ pub(crate) fn priced_at_start(
 
 /// Each share of a list price in `phases` resolved against the fee its plan component lists in
 /// `fees`, in the subscription's or quote's currency (R-154): an amount for a fee priced by one,
-/// else the whole fee, every amount of it scaled (R-191).
+/// else (a capacity too) the whole fee, every amount of it scaled (R-191).
 pub(crate) fn price_list_rates(
     phases: &mut [PlanPhaseTemplate],
     fees: &[(Option<PriceComponentId>, &SubscriptionFee)],
@@ -830,10 +830,10 @@ pub(crate) fn price_list_rates(
                 ))
             })?;
         component.list_rate = None;
-        match crate::domain::subscription_phases::price_of(fee) {
+        match crate::domain::subscription_phases::shared_price_of(fee) {
             Some(list) => {
-                component.price = Some(crate::domain::subscription_phases::scaled_price(
-                    list, rate, precision,
+                component.price = Some(crate::domain::subscription_phases::scaled_price_of(
+                    fee, list, rate, precision,
                 ));
             }
             // The whole list price, whatever prices it: a charge a later phase leaves as sold.
@@ -841,7 +841,7 @@ pub(crate) fn price_list_rates(
                 component.fee = Some((*fee).clone());
             }
             None => {
-                component.fee = Some(fee.share_of(rate).ok_or_else(|| {
+                component.fee = Some(fee.share_of(rate, precision).ok_or_else(|| {
                     invalid(format!(
                         "plan component {} is priced by its events: a phase prices it by an amount of its own, not a share",
                         id.map_or_else(String::new, |id| id.to_string())

@@ -86,6 +86,7 @@ pub struct SubscriptionEntitlement {
     pub own_grant: Option<OwnGrant>,
 }
 
+/// A subscription's entitlements, one per feature and level: not paged.
 #[derive(Serialize, ToSchema, Debug, Clone)]
 pub struct SubscriptionEntitlementList {
     pub data: Vec<SubscriptionEntitlement>,

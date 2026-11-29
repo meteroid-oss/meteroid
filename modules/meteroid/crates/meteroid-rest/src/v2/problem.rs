@@ -5,8 +5,10 @@ use axum::response::{IntoResponse, Response};
 use error_stack::Report;
 use http::{HeaderValue, StatusCode};
 use meteroid_app::errors::RestApiError;
+use meteroid_store::adapters::payment::error::CustomerFacingMessage;
 use meteroid_store::errors::{
-    EntitlementRefusal, IdempotencyKeyReused, NotInPlan, OfferRefusal, RateLimited, StoreError,
+    EntitlementRefusal, IdempotencyKeyReused, IdempotencyRunCommitted, NotInPlan, OfferRefusal,
+    PaymentDeclined, RateLimited, StateRefusal, StoreError,
 };
 use meteroid_store::repositories::resources::{ResourceAtFault, ResourceRefusal};
 use serde::{Deserialize, Serialize};
@@ -16,50 +18,39 @@ pub const PROBLEM_CONTENT_TYPE: &str = "application/problem+json";
 const TYPE_BASE: &str = "https://docs.meteroid.com/api/v2/errors/";
 
 /// What went wrong, specific enough to act on. New codes may be added without a new
-/// `Meteroid-Version`: a client reads one it does not know by its HTTP status.
+/// `Meteroid-Version`: a client reads one it does not know by its HTTP status. Each code's
+/// meaning is its [`ProblemCode::description`], published as the spec's `x-enum-descriptions`.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ProblemCode {
-    /// The request could not be read: malformed JSON, a wrong type, an unknown parameter value.
     InvalidRequest,
-    /// The request was read but a field is refused: see `errors`.
     ValidationFailed,
-    /// The model cannot express what was asked (a flat price on seats, arrears seats…).
     NotExpressible,
     NotFound,
-    /// The code is used by another resource of the same kind.
     CodeTaken,
     AlreadyExists,
-    /// The resource's state refuses the change.
     Conflict,
-    /// The plan has no draft.
+    InvoiceNotDraft,
+    InvoiceNotFinalized,
+    CustomerHasLiveSubscriptions,
+    SubscriptionEnded,
+    SubscriptionChangePending,
+    PlanNotPublished,
     NoDraft,
-    /// The feature applies per a resource type and the request names no resource of it.
     ResourceRequired,
-    /// A count `set` older than the operations kept: the adds after it are no longer known.
     StaleSet,
-    /// A resource type's key is held by another type of the tenant.
     KeyTaken,
-    /// The customer holds as many stored resources of the type as allowed.
     ResourceLimitReached,
-    /// The change cannot take effect when asked (`when`): an immediate downgrade, a date where
-    /// only now or the period's end are possible…
     WhenRefused,
-    /// The `Idempotency-Key` was used with another request.
+    PaymentDeclined,
     IdempotencyKeyReused,
-    /// The first request with this `Idempotency-Key` is still running.
     IdempotencyRequestInProgress,
-    /// The operation moves money and is only sent with an `Idempotency-Key`.
+    IdempotencyResponseLost,
     IdempotencyKeyRequired,
-    /// `Meteroid-Version` is not a date on or after the first version.
     UnsupportedVersion,
     Unauthorized,
-    /// The client API's customer token is genuine but expired: mint another.
     TokenExpired,
-    /// The credentials may not do this: a scope, delegated access, an express organization.
     Forbidden,
-    /// The organization's plan or edition does not include this feature, or it is not turned on
-    /// for the organization.
     FeatureNotAvailable,
     RateLimited,
     PayloadTooLarge,
@@ -71,6 +62,46 @@ pub enum ProblemCode {
 }
 
 impl ProblemCode {
+    /// Every code, in the spec's order.
+    pub const ALL: [ProblemCode; 36] = [
+        ProblemCode::InvalidRequest,
+        ProblemCode::ValidationFailed,
+        ProblemCode::NotExpressible,
+        ProblemCode::NotFound,
+        ProblemCode::CodeTaken,
+        ProblemCode::AlreadyExists,
+        ProblemCode::Conflict,
+        ProblemCode::InvoiceNotDraft,
+        ProblemCode::InvoiceNotFinalized,
+        ProblemCode::CustomerHasLiveSubscriptions,
+        ProblemCode::SubscriptionEnded,
+        ProblemCode::SubscriptionChangePending,
+        ProblemCode::PlanNotPublished,
+        ProblemCode::NoDraft,
+        ProblemCode::ResourceRequired,
+        ProblemCode::StaleSet,
+        ProblemCode::KeyTaken,
+        ProblemCode::ResourceLimitReached,
+        ProblemCode::WhenRefused,
+        ProblemCode::PaymentDeclined,
+        ProblemCode::IdempotencyKeyReused,
+        ProblemCode::IdempotencyRequestInProgress,
+        ProblemCode::IdempotencyResponseLost,
+        ProblemCode::IdempotencyKeyRequired,
+        ProblemCode::UnsupportedVersion,
+        ProblemCode::Unauthorized,
+        ProblemCode::TokenExpired,
+        ProblemCode::Forbidden,
+        ProblemCode::FeatureNotAvailable,
+        ProblemCode::RateLimited,
+        ProblemCode::PayloadTooLarge,
+        ProblemCode::MethodNotAllowed,
+        ProblemCode::UnsupportedMediaType,
+        ProblemCode::Unavailable,
+        ProblemCode::NotImplemented,
+        ProblemCode::InternalError,
+    ];
+
     pub fn as_str(self) -> &'static str {
         match self {
             ProblemCode::InvalidRequest => "invalid_request",
@@ -80,14 +111,22 @@ impl ProblemCode {
             ProblemCode::CodeTaken => "code_taken",
             ProblemCode::AlreadyExists => "already_exists",
             ProblemCode::Conflict => "conflict",
+            ProblemCode::InvoiceNotDraft => "invoice_not_draft",
+            ProblemCode::InvoiceNotFinalized => "invoice_not_finalized",
+            ProblemCode::CustomerHasLiveSubscriptions => "customer_has_live_subscriptions",
+            ProblemCode::SubscriptionEnded => "subscription_ended",
+            ProblemCode::SubscriptionChangePending => "subscription_change_pending",
+            ProblemCode::PlanNotPublished => "plan_not_published",
             ProblemCode::NoDraft => "no_draft",
             ProblemCode::ResourceRequired => "resource_required",
             ProblemCode::StaleSet => "stale_set",
             ProblemCode::KeyTaken => "key_taken",
             ProblemCode::ResourceLimitReached => "resource_limit_reached",
             ProblemCode::WhenRefused => "when_refused",
+            ProblemCode::PaymentDeclined => "payment_declined",
             ProblemCode::IdempotencyKeyReused => "idempotency_key_reused",
             ProblemCode::IdempotencyRequestInProgress => "idempotency_request_in_progress",
+            ProblemCode::IdempotencyResponseLost => "idempotency_response_lost",
             ProblemCode::IdempotencyKeyRequired => "idempotency_key_required",
             ProblemCode::UnsupportedVersion => "unsupported_version",
             ProblemCode::Unauthorized => "unauthorized",
@@ -113,17 +152,27 @@ impl ProblemCode {
             ProblemCode::CodeTaken => "The code is taken",
             ProblemCode::AlreadyExists => "It already exists",
             ProblemCode::Conflict => "The resource's state refuses the change",
+            ProblemCode::InvoiceNotDraft => "The invoice is not a draft",
+            ProblemCode::InvoiceNotFinalized => "The invoice is not an issued one",
+            ProblemCode::CustomerHasLiveSubscriptions => "The customer has live subscriptions",
+            ProblemCode::SubscriptionEnded => "The subscription has ended",
+            ProblemCode::SubscriptionChangePending => "A change of the subscription is pending",
+            ProblemCode::PlanNotPublished => "The plan version is not published",
             ProblemCode::NoDraft => "The plan has no draft",
             ProblemCode::ResourceRequired => "A resource is required",
             ProblemCode::StaleSet => "The count set is older than the operations kept",
             ProblemCode::KeyTaken => "The key is taken",
             ProblemCode::ResourceLimitReached => "The customer holds the most resources allowed",
             ProblemCode::WhenRefused => "The change cannot take effect when asked",
+            ProblemCode::PaymentDeclined => "The payment was declined",
             ProblemCode::IdempotencyKeyReused => {
                 "The Idempotency-Key was used with another request"
             }
             ProblemCode::IdempotencyRequestInProgress => {
                 "The first request with this Idempotency-Key is still running"
+            }
+            ProblemCode::IdempotencyResponseLost => {
+                "The first request with this Idempotency-Key was applied, its response lost"
             }
             ProblemCode::IdempotencyKeyRequired => "An Idempotency-Key is required",
             ProblemCode::UnsupportedVersion => "Unsupported Meteroid-Version",
@@ -138,6 +187,134 @@ impl ProblemCode {
             ProblemCode::Unavailable => "Unavailable, retry later",
             ProblemCode::NotImplemented => "Not implemented",
             ProblemCode::InternalError => "Internal error",
+        }
+    }
+
+    /// What the code means and what to do about it, as the spec and the error pages say.
+    pub fn description(self) -> &'static str {
+        match self {
+            ProblemCode::InvalidRequest => {
+                "400. The request could not be read: malformed JSON, a wrong type, an unknown \
+                 parameter value."
+            }
+            ProblemCode::ValidationFailed => {
+                "422. The request was read but a field or parameter is refused: see `errors`."
+            }
+            ProblemCode::NotExpressible => {
+                "422. The model cannot express what was asked (a flat price on seats, arrears \
+                 seats…); `errors` names the field."
+            }
+            ProblemCode::NotFound => "404. The resource, or one the request names, does not exist.",
+            ProblemCode::CodeTaken => {
+                "409. The `code` or `external_id` is used by another resource of the same kind."
+            }
+            ProblemCode::AlreadyExists => "409. The resource already exists.",
+            ProblemCode::Conflict => {
+                "409. The resource's state refuses the change, for a reason no more specific \
+                 code names: read `detail`."
+            }
+            ProblemCode::InvoiceNotDraft => {
+                "409. Only a draft takes this (an edit, a refresh, a deletion): the invoice is \
+                 issued, paid, void or written off. An issued invoice is corrected by a credit \
+                 note."
+            }
+            ProblemCode::InvoiceNotFinalized => {
+                "409. Only an issued invoice takes this (a void, a write-off, a credit note): \
+                 finalize the draft first."
+            }
+            ProblemCode::CustomerHasLiveSubscriptions => {
+                "409. The customer has a subscription that is active, in trial or pending \
+                 activation: cancel it before archiving the customer."
+            }
+            ProblemCode::SubscriptionEnded => {
+                "409. The subscription is cancelled, completed or aborted: it takes no more \
+                 changes."
+            }
+            ProblemCode::SubscriptionChangePending => {
+                "409. A change of the subscription is already scheduled, or a plan change awaits \
+                 its payment: revoke it, or let its checkout complete or expire, first."
+            }
+            ProblemCode::PlanNotPublished => {
+                "409. The plan has no published version, or the version asked is its draft: \
+                 publish the draft first (`POST /api/v2/plans/{id_or_code}/draft/publish`)."
+            }
+            ProblemCode::NoDraft => "409. The plan has no draft.",
+            ProblemCode::ResourceRequired => {
+                "422. The feature applies per a resource type and the request names no resource \
+                 of it."
+            }
+            ProblemCode::StaleSet => {
+                "409. A count `set` older than the operations kept: the adds after it are no \
+                 longer known."
+            }
+            ProblemCode::KeyTaken => "409. A resource type's key is held by another type.",
+            ProblemCode::ResourceLimitReached => {
+                "409. The customer holds as many stored resources of the type as allowed."
+            }
+            ProblemCode::WhenRefused => {
+                "422. The change cannot take effect when asked (`when`): an immediate downgrade, \
+                 a date where only now or the period's end are possible…"
+            }
+            ProblemCode::PaymentDeclined => {
+                "402. The payment provider declined the charge: nothing was charged. `detail` says \
+                 why in words fit to show the customer (insufficient funds, an expired card…); \
+                 retrying the same payment method fails again, so ask for another first."
+            }
+            ProblemCode::IdempotencyKeyReused => {
+                "422. The `Idempotency-Key` was used with another request: use a new key."
+            }
+            ProblemCode::IdempotencyRequestInProgress => {
+                "409. The first request with this `Idempotency-Key` is still running: retry \
+                 shortly for its response."
+            }
+            ProblemCode::IdempotencyResponseLost => {
+                "409. The first request with this `Idempotency-Key` was applied, but its process \
+                 stopped before its response was kept: it is never applied again; read the \
+                 resource for its result."
+            }
+            ProblemCode::IdempotencyKeyRequired => {
+                "400. The operation moves money and is only sent with an `Idempotency-Key`."
+            }
+            ProblemCode::UnsupportedVersion => {
+                "400. `Meteroid-Version` is not a date from the first version to the latest: pin a \
+                 published version."
+            }
+            ProblemCode::Unauthorized => "401. The API key is missing, unknown or revoked.",
+            ProblemCode::TokenExpired => {
+                "401. The client API's customer token is genuine but expired: mint another."
+            }
+            ProblemCode::Forbidden => {
+                "403. The credentials may not do this: a scope, delegated access, an express \
+                 organization."
+            }
+            ProblemCode::FeatureNotAvailable => {
+                "403. The organization's plan or edition does not include this feature, or it is \
+                 not turned on for the organization."
+            }
+            ProblemCode::RateLimited => "429. Too many requests: retry after `Retry-After`.",
+            ProblemCode::PayloadTooLarge => "413. The request body is too large.",
+            ProblemCode::MethodNotAllowed => "405. The path does not take this method.",
+            ProblemCode::UnsupportedMediaType => {
+                "415. The body's `Content-Type` is not one the operation takes."
+            }
+            ProblemCode::Unavailable => {
+                "503. A service the request needs is unavailable: retry later."
+            }
+            ProblemCode::NotImplemented => "501. Not implemented in this deployment.",
+            ProblemCode::InternalError => {
+                "500. Something failed on Meteroid's side: quote the `request_id` to support."
+            }
+        }
+    }
+
+    /// The code a store refusal of a resource's state is answered with.
+    pub fn of_state(refusal: StateRefusal) -> Self {
+        match refusal {
+            StateRefusal::InvoiceNotDraft => ProblemCode::InvoiceNotDraft,
+            StateRefusal::InvoiceNotFinalized => ProblemCode::InvoiceNotFinalized,
+            StateRefusal::CustomerHasLiveSubscriptions => ProblemCode::CustomerHasLiveSubscriptions,
+            StateRefusal::SubscriptionEnded => ProblemCode::SubscriptionEnded,
+            StateRefusal::SubscriptionChangePending => ProblemCode::SubscriptionChangePending,
         }
     }
 
@@ -428,6 +605,22 @@ impl Problem {
         problem
     }
 
+    /// A refusal of the state of what the request names at `path`: `409`, its own code.
+    pub fn state_at(
+        code: ProblemCode,
+        path: impl Into<String>,
+        message: impl Into<String>,
+    ) -> Self {
+        let message = message.into();
+        let mut problem = Self::conflict(code, message.clone());
+        problem.errors.push(FieldError {
+            path: path.into(),
+            code: FieldErrorCode::Invalid.as_str().to_owned(),
+            message,
+        });
+        problem
+    }
+
     /// A change refused at the moment `when` asks, at `path` (`/when/type`, `/when/date`).
     pub fn when_refused(path: impl Into<String>, message: impl Into<String>) -> Self {
         let mut problem = Self::field(path, "when_refused", message);
@@ -550,8 +743,17 @@ impl From<Report<StoreError>> for Problem {
             return Problem::new(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 ProblemCode::IdempotencyKeyReused,
-                "This Idempotency-Key was used with another request: use a new key for a new \
-                 request",
+                crate::v2::idempotency::KEY_REUSED_DETAIL,
+            );
+        }
+        // Another run of the request's key wrote first: this one never writes again.
+        if error
+            .frames()
+            .any(|frame| frame.downcast_ref::<IdempotencyRunCommitted>().is_some())
+        {
+            return Problem::conflict(
+                ProblemCode::IdempotencyResponseLost,
+                crate::v2::idempotency::RESPONSE_LOST_DETAIL,
             );
         }
         let context = error.current_context();
@@ -584,6 +786,23 @@ impl From<Report<StoreError>> for Problem {
                 return Problem::conflict(ProblemCode::ResourceLimitReached, message);
             }
             Some(ResourceRefusal::TypeArchived | ResourceRefusal::HierarchyUnsupported) | None => {}
+        }
+        if let Some(refusal) = StateRefusal::of(&error) {
+            return Problem::conflict(ProblemCode::of_state(refusal), message);
+        }
+        if PaymentDeclined::of(&error) {
+            let reason = error
+                .frames()
+                .find_map(|frame| frame.downcast_ref::<CustomerFacingMessage>())
+                .map_or_else(
+                    || "The payment was declined".to_owned(),
+                    |CustomerFacingMessage(reason)| reason.clone(),
+                );
+            return Problem::new(
+                StatusCode::PAYMENT_REQUIRED,
+                ProblemCode::PaymentDeclined,
+                reason,
+            );
         }
         // A refusal the handler does not place is the offer's: `/offer` (ADR-0013 §3).
         if let Some(refusal) = OfferRefusal::of(&error) {
@@ -673,6 +892,11 @@ impl From<RestApiError> for Problem {
                     format!("Retry after {seconds} seconds"),
                 )
             },
+            RestApiError::PayloadTooLarge(message) => Problem::new(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                ProblemCode::PayloadTooLarge,
+                message,
+            ),
             RestApiError::Unavailable(message) | RestApiError::NotConfigured(message) => {
                 Problem::new(
                     StatusCode::SERVICE_UNAVAILABLE,
@@ -782,6 +1006,54 @@ mod tests {
         assert_eq!(json["code"], "validation_failed");
         assert_eq!(json["errors"][0]["path"], "/charges/0/prices");
         assert_eq!(json["request_id"], "req_1");
+    }
+
+    #[test]
+    fn every_code_is_listed_once_by_its_wire_name() {
+        let mut seen = std::collections::BTreeSet::new();
+        for code in ProblemCode::ALL {
+            assert_eq!(serde_json::to_value(code).unwrap(), code.as_str());
+            assert!(seen.insert(code.as_str()), "{code:?} twice");
+        }
+    }
+
+    #[test]
+    fn a_state_refusal_answers_its_own_code() {
+        let refused = StateRefusal::InvoiceNotDraft.report(StoreError::InvalidArgument(
+            "Can only edit draft invoices".to_owned(),
+        ));
+        let problem = Problem::at("/lines", refused);
+        assert_eq!(problem.status(), StatusCode::CONFLICT);
+        assert_eq!(problem.code, ProblemCode::InvoiceNotDraft);
+        assert_eq!(
+            problem.kind,
+            "https://docs.meteroid.com/api/v2/errors/invoice_not_draft"
+        );
+        assert!(problem.errors.is_empty());
+        let unmarked = Problem::from(Report::new(StoreError::Conflict("busy".to_owned())));
+        assert_eq!(unmarked.code, ProblemCode::Conflict);
+    }
+
+    /// A decline answers what the customer may read, never the provider's own reason.
+    #[test]
+    fn a_declined_payment_answers_its_own_code() {
+        let declined = Report::new(StoreError::FailedPrecondition(
+            "the top-up payment failed: card_declined: do_not_honor (ch_3Px)".to_owned(),
+        ))
+        .attach_opaque(CustomerFacingMessage("Your card was declined.".to_owned()))
+        .attach_opaque(PaymentDeclined);
+        let problem = Problem::from(declined);
+        assert_eq!(problem.status(), StatusCode::PAYMENT_REQUIRED);
+        assert_eq!(problem.code, ProblemCode::PaymentDeclined);
+        assert_eq!(problem.detail.as_deref(), Some("Your card was declined."));
+        assert_eq!(
+            problem.kind,
+            "https://docs.meteroid.com/api/v2/errors/payment_declined"
+        );
+        let busy = Problem::from(Report::new(StoreError::Conflict(
+            "this top-up is being retried concurrently; try again".to_owned(),
+        )));
+        assert_eq!(busy.code, ProblemCode::Conflict);
     }
 
     #[test]

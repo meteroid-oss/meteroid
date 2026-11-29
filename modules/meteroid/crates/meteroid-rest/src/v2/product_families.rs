@@ -4,7 +4,7 @@ use crate::AppState;
 use crate::v2::Reader;
 use crate::v2::extract::{Body, Path, Query};
 use crate::v2::ids;
-use crate::v2::pagination::{Cursor, PageQuery, keyset};
+use crate::v2::pagination::{Cursor, ListQuery, Order, keyset};
 use crate::v2::problem::Problem;
 use axum::Extension;
 use axum::Json;
@@ -56,6 +56,8 @@ pub struct ProductFamilyListQuery {
     pub limit: Option<u32>,
     /// The `next_cursor` of the previous page.
     pub after: Option<String>,
+    /// `desc`, newest first (the default), or `asc`, oldest first.
+    pub order: Option<Order>,
 }
 
 /// A product family to create.
@@ -147,8 +149,8 @@ pub async fn family_codes(
 
 /// List product families
 ///
-/// The tenant's product families in creation order, paged by cursor. Archived ones are left
-/// out unless `include_archived`.
+/// The tenant's product families newest first unless `order=asc`, paged by cursor. Archived ones
+/// are left out unless `include_archived`.
 #[utoipa::path(
     get,
     tag = "Product families",
@@ -165,10 +167,8 @@ pub async fn list_product_families(
     State(state): State<AppState>,
     Query(query): Query<ProductFamilyListQuery>,
 ) -> Result<Json<ProductFamilyList>, Problem> {
-    let page_query = PageQuery {
-        limit: query.limit,
-        after: query.after,
-    };
+    const LIST: &str = "product_families";
+    let page_query = ListQuery::new(query.limit, query.after, query.order);
     let limit = page_query.limit()?;
     let rows = state
         .store
@@ -176,13 +176,14 @@ pub async fn list_product_families(
             auth.tenant_id,
             query.include_archived,
             page_query
-                .cursor()?
+                .cursor(LIST)?
                 .map(|Cursor(after)| ProductFamilyId::from(after)),
+            page_query.newest_first(),
             limit + 1,
         )
         .await?;
     Ok(Json(
-        keyset(rows, limit, |family| family.id.as_uuid())
+        keyset(rows, limit, LIST, |family| family.id.as_uuid())
             .map(to_api)
             .into(),
     ))
@@ -222,7 +223,7 @@ pub async fn get_product_family(
     post,
     tag = "Product families",
     path = "/api/v2/product-families",
-    request_body = CreateProductFamily,
+    request_body(content = CreateProductFamily, example = json!(crate::v2::examples::request("create_product_family"))),
     responses(
         (status = 201, description = "Created", body = ProductFamily),
         (status = 409, description = "The code is taken", body = Problem, content_type = "application/problem+json"),
@@ -269,7 +270,7 @@ pub async fn create_product_family(
     tag = "Product families",
     path = "/api/v2/product-families/{id_or_code}",
     params(("id_or_code" = String, Path, description = "Product family id or code")),
-    request_body(content = UpdateProductFamily, content_type = "application/merge-patch+json"),
+    request_body(content = UpdateProductFamily, content_type = "application/merge-patch+json", example = json!(crate::v2::examples::request("update_product_family"))),
     responses(
         (status = 200, description = "Updated", body = ProductFamily),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),

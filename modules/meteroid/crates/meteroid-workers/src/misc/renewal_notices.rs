@@ -1,6 +1,7 @@
 //! Sends the renewal notices due (R-157, R-161), hourly: term renewals everywhere, the other
 //! renewals for tenants whose plan opens the retention gate.
 use common_domain::ids::{OrganizationId, TenantId};
+use distributed_lock::LeaderElection;
 use meteroid_app::features::{Entitlements, gates, tenant_gate_open};
 use meteroid_store::Store;
 use meteroid_store::services::renewals::{self, RetentionGate};
@@ -24,20 +25,36 @@ impl RetentionGate for Gate {
     }
 }
 
-pub async fn run_renewal_notices_worker(store: Arc<Store>, entitlements: Arc<dyn Entitlements>) {
+/// One replica sweeps: the leader.
+pub async fn run_renewal_notices_worker(
+    store: Arc<Store>,
+    entitlements: Arc<dyn Entitlements>,
+    elector: Arc<dyn LeaderElection>,
+) {
     let gate = Gate(entitlements);
     loop {
-        let today = common_clock::now().date_naive();
-        match renewals::sweep(&store, &gate, today).await {
-            Ok(report) if report.team + report.customer == 0 => {}
-            Ok(report) => log::info!(
-                "Renewal notices: {} to the team, {} to customers",
-                report.team,
-                report.customer
-            ),
-            Err(err) => log::error!("Renewal notices failed: {err:?}"),
+        match elector.try_acquire().await {
+            Ok(Some(guard)) => {
+                sweep(&store, &gate).await;
+                guard.release().await;
+            }
+            Ok(None) => {}
+            Err(e) => log::error!("Renewal notices: leader-lock acquisition failed: {e}"),
         }
         let jitter = Duration::from_secs(rand::random::<u64>() % 300);
         tokio::time::sleep(Duration::from_secs(INTERVAL_SECS) + jitter).await;
+    }
+}
+
+async fn sweep(store: &Store, gate: &Gate) {
+    let today = common_clock::now().date_naive();
+    match renewals::sweep(store, gate, today).await {
+        Ok(report) if report.team + report.customer == 0 => {}
+        Ok(report) => log::info!(
+            "Renewal notices: {} to the team, {} to customers",
+            report.team,
+            report.customer
+        ),
+        Err(err) => log::error!("Renewal notices failed: {err:?}"),
     }
 }

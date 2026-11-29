@@ -580,6 +580,7 @@ impl UsagePeriod {
 /// `evaluation` with the usage of each period a touched fee's issued usage line billed past the
 /// ending's cutoff, and those periods whose every window was read: the others are left alone.
 async fn with_usage_past_the_cutoff(
+    conn: &mut PgConn,
     client: &dyn UsageClient,
     loaded: &super::load::LoadedFacts,
     evaluation: Evaluation,
@@ -617,7 +618,7 @@ async fn with_usage_past_the_cutoff(
     if needs.is_empty() {
         return Ok((evaluation, past));
     }
-    let reads = super::usage::read_usage(client, loaded, &needs).await?;
+    let reads = super::usage::read_usage(conn, client, loaded, &needs).await?;
     let evaluation =
         evaluate(&loaded.facts, change.at, Some(&reads), &StorePricer).map_err(pricing_error)?;
     let read = past
@@ -635,6 +636,7 @@ async fn with_usage_past_the_cutoff(
 /// `evaluation` with the usage a change ends that its day's recurring invoice, written before it,
 /// did not bill: arrears of a fee off its own grid, which the change's adjustment bills (R-011).
 async fn with_usage_riding_on_its_day(
+    conn: &mut PgConn,
     client: &dyn UsageClient,
     loaded: &super::load::LoadedFacts,
     evaluation: Evaluation,
@@ -664,7 +666,7 @@ async fn with_usage_riding_on_its_day(
     if needs.is_empty() {
         return Ok(evaluation);
     }
-    let reads = super::usage::read_usage(client, loaded, &needs).await?;
+    let reads = super::usage::read_usage(conn, client, loaded, &needs).await?;
     evaluate(&loaded.facts, change.at, Some(&reads), &StorePricer).map_err(pricing_error)
 }
 
@@ -724,14 +726,16 @@ async fn evaluated(
     let mut read = Vec::new();
     match (usage, change.touched) {
         (Some(client), Touched::Ended) => {
-            (evaluation, read) =
-                with_usage_past_the_cutoff(client, &loaded, evaluation, &issued, &touched, change)
-                    .await?;
+            (evaluation, read) = with_usage_past_the_cutoff(
+                conn, client, &loaded, evaluation, &issued, &touched, change,
+            )
+            .await?;
         }
         (Some(client), Touched::Changed) => {
-            evaluation =
-                with_usage_riding_on_its_day(client, &loaded, evaluation, &issued, &own, change)
-                    .await?;
+            evaluation = with_usage_riding_on_its_day(
+                conn, client, &loaded, evaluation, &issued, &own, change,
+            )
+            .await?;
         }
         (None, _) => {}
     }

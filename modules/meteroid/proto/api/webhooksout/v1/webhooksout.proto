@@ -24,6 +24,10 @@ message CreateWebhookEndpointRequest {
   repeated string event_types = 3;
   repeated WebhookHeaderInput headers = 4;
   optional int32 rate_limit_per_sec = 5;
+  // True: API v1's payloads; false: the latest API version's. Absent: v1's while every
+  // endpoint the tenant ever had receives them (a recreated endpoint keeps its consumer's
+  // shapes), else the latest.
+  optional bool v1_payloads = 6;
 }
 message CreateWebhookEndpointResponse {
   WebhookEndpoint endpoint = 1;

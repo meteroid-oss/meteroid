@@ -109,13 +109,16 @@ pub const BILLING_ON_FACTS_DOWN: &str =
 pub const BILLING_LEGACY_DROPPED_DOWN: &str =
     include_str!("../../migrations/diesel/2026-11-16-171749_billing_legacy_dropped/down.sql");
 
-/// The section `title` of a migration (from its `-- ── title` header to the next one).
+/// The section `title` of a migration (from its `-- ── title` header to the next one, or to the
+/// next original's part of a consolidated migration).
 pub fn migration_section<'a>(sql: &'a str, title: &str) -> &'a str {
     let header = format!("-- ── {title} ");
     let start = sql.find(&header).expect("the section");
     let rest = &sql[start + header.len()..];
-    let end = rest
-        .find("\n-- ── ")
+    let end = ["\n-- ── ", "\n-- ══ "]
+        .iter()
+        .filter_map(|next| rest.find(next))
+        .min()
         .map_or(sql.len(), |at| start + header.len() + at);
     &sql[start..end]
 }

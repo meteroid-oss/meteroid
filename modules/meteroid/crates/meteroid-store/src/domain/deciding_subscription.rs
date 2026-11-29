@@ -13,6 +13,8 @@ pub struct Candidate {
     pub resource: Option<(ResourceTypeId, ResourceId)>,
     pub start_date: NaiveDate,
     pub value: Option<GrantValue>,
+    /// Converted from a v1 usage filter: v1 answered a check naming no resource for it.
+    pub from_usage_filter: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,6 +29,8 @@ pub enum Deciding {
     /// billing-cycle reset is the calendar month.
     NoSubscription,
     /// Only resource subscriptions include it, and the check names no resource of their types.
+    /// Subscriptions converted from usage filters answer such a check instead, the best among
+    /// them, as v1 did customer-wide.
     ResourceRequired,
     /// The check's resource is of a subscribed type, but none of its subscriptions includes the feature.
     NotSubscribed,
@@ -52,6 +56,10 @@ pub fn deciding(
             resource.is_none() && candidates.iter().any(|c| c.resource.is_some()),
         ),
         (true, true) if candidates.is_empty() => return Deciding::NoSubscription,
+        (true, true) if resource.is_none() && candidates.iter().any(|c| c.from_usage_filter) => (
+            candidates.iter().filter(|c| c.from_usage_filter).collect(),
+            true,
+        ),
         (true, true) => {
             let subscribed_type = resource.is_some_and(|r| {
                 candidates
@@ -114,6 +122,7 @@ mod tests {
             resource,
             start_date: day(started),
             value,
+            from_usage_filter: false,
         }
     }
 
@@ -186,6 +195,35 @@ mod tests {
             Deciding::NoSubscription
         );
         assert_eq!(deciding(&order, &[], None), Deciding::NoSubscription);
+    }
+
+    /// Subscriptions converted from v1 usage filters answer a check naming no resource, the best
+    /// of them, instead of `resource_required`; a native resource subscription does not.
+    #[test]
+    fn converted_usage_filters_answer_a_check_without_a_resource() {
+        let order = ValueOrder::Limit;
+        let site = ResourceTypeId::new();
+        let converted = |started, value| Candidate {
+            from_usage_filter: true,
+            ..candidate(Some((site, ResourceId::new())), started, value)
+        };
+        let (a, b) = (converted(1, n(10)), converted(2, n(50)));
+        let native = candidate(Some((site, ResourceId::new())), 1, n(900));
+        let all = [a.clone(), b.clone(), native.clone()];
+        assert_eq!(deciding(&order, &all, None), decided(&b, true));
+        let tie = converted(3, n(10));
+        assert_eq!(deciding(&order, &[tie, a.clone()], None), decided(&a, true));
+        assert_eq!(
+            deciding(&order, std::slice::from_ref(&native), None),
+            Deciding::ResourceRequired
+        );
+        let on_b = checked(site, ResourceRef::Stored(b.resource.unwrap().1));
+        assert_eq!(deciding(&order, &all, Some(&on_b)), decided(&b, false));
+        let elsewhere = checked(site, ResourceRef::Stored(ResourceId::new()));
+        assert_eq!(
+            deciding(&order, &all, Some(&elsewhere)),
+            Deciding::NotSubscribed
+        );
     }
 
     #[test]

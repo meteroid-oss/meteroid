@@ -15,9 +15,8 @@ SELECT s.tenant_id, tn.organization_id, s.id AS subscription_id, s.customer_id,
        t.term_end, t.auto_renew AS term_auto_renew, t.renewal_months AS term_renewal_months,
        t.uplift_percent AS term_uplift_percent, t.notice_days AS term_notice_days,
        t.renewal_phase_id AS term_renewal_phase_id,
-       COALESCE(NOT t.auto_renew AND tr.until_date = t.term_end
-                AND (tr.end_action = 'CANCEL' OR s.status = 'TRIAL_ACTIVE'), false)
-           AS term_written_by_trial
+       COALESCE(tr.outcome IS NULL AND tr.end_action = 'CANCEL'
+                AND s.end_date = tr.until_date, false) AS ends_with_trial
 FROM subscription s
 JOIN tenant tn ON tn.id = s.tenant_id
 JOIN customer c ON c.id = s.customer_id
@@ -35,6 +34,27 @@ WHERE s.status IN ('ACTIVE', 'TRIAL_ACTIVE')
   AND (t.subscription_id IS NOT NULL OR s.period IN ('ANNUAL', 'SEMIANNUAL')
        OR s.end_date IS NOT NULL OR cancel.at IS NOT NULL)
 ORDER BY s.tenant_id, s.id";
+
+/// Active tenants with a live subscription: the renewal sweep goes through them one by one.
+pub async fn list_renewal_tenants(conn: &mut PgConn) -> DbResult<Vec<TenantId>> {
+    #[derive(QueryableByName)]
+    struct Row {
+        #[diesel(sql_type = SqlUuid)]
+        id: TenantId,
+    }
+    diesel::sql_query(
+        "SELECT t.id FROM tenant t \
+         WHERE t.status = 'ACTIVE' \
+           AND EXISTS (SELECT 1 FROM subscription s \
+                       WHERE s.tenant_id = t.id AND s.status IN ('ACTIVE', 'TRIAL_ACTIVE')) \
+         ORDER BY t.id",
+    )
+    .load::<Row>(conn)
+    .await
+    .map(|rows| rows.into_iter().map(|row| row.id).collect())
+    .attach("Error while listing the tenants to sweep for renewals")
+    .into_db_result()
+}
 
 /// The live subscriptions of `tenants` (every tenant when `None`), or the one `subscription`, that a
 /// term, a long period, an end date or a cancellation can renew or end.

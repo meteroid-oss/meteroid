@@ -1,4 +1,5 @@
 use crate::StoreResult;
+use crate::domain::ResolvedPaymentMethod;
 use crate::domain::customer_emails::{EmailContext, EmailKind};
 use crate::domain::dunning_policy::{DunningPolicy, ExhaustedAction};
 use crate::domain::entity_activity::Actor;
@@ -24,6 +25,9 @@ use diesel_models::payments::PaymentTransactionRow;
 use error_stack::Report;
 use scoped_futures::ScopedFutureExt;
 
+/// How long a cancellation held for an attempt in flight waits before the controller looks again.
+const HELD_CANCEL_RECHECK_DAYS: i64 = 1;
+
 /// What the failure transaction did to the invoice; only a real transition tells the customer.
 enum FailureOutcome {
     /// `cancel`: the retries ran out and the policy cancels this subscription.
@@ -38,6 +42,14 @@ enum Retries {
     Scheduled,
     Exhausted(DunningPolicy),
     NotApplicable,
+}
+
+/// The retry budget of the method the next retry charges, on one invoice.
+enum Budget {
+    /// Its automatic failures since its card was last refreshed.
+    Spent(i64),
+    /// Its last automatic attempt was hard-declined: only a new or refreshed card revives it.
+    HardDeclined,
 }
 
 impl Services {
@@ -145,10 +157,20 @@ impl Services {
                         invoice_account::settle_tx(conn, event.tenant_id, invoice_id, None).await?;
 
                     // Paid, or another attempt is in flight (a retry raced the failure webhook, or
-                    // the customer paid in the portal) and owns the invoice: leave it alone.
+                    // the customer paid in the portal) and owns the invoice: leave it alone. What
+                    // this failure decides about the subscription waits for that attempt.
                     if !matches!(settled.state.charge(), Charge::Due(_))
                         || settled.state.status != PaymentStatus::Errored
                     {
+                        if matches!(settled.state.charge(), Charge::InFlight) {
+                            self.hold_cancel_for_attempt_in_flight(
+                                conn,
+                                event.tenant_id,
+                                &invoice.invoice,
+                                event.payment_transaction_id,
+                            )
+                            .await?;
+                        }
                         return Ok(FailureOutcome::Skipped);
                     }
 
@@ -179,29 +201,7 @@ impl Services {
                             invoice_id,
                             event.decline_kind
                         );
-                        if invoice.invoice.subscription_id.is_some() {
-                            let policy = DunningPolicy::of_tenant(conn, event.tenant_id).await?;
-                            if let Some(days) = policy.hard_decline_grace_days() {
-                                let at = common_clock::now().naive_utc()
-                                    + chrono::Duration::days(i64::from(days));
-                                InvoiceRow::set_dunning_cancel_at(
-                                    conn,
-                                    event.tenant_id,
-                                    invoice_id,
-                                    Some(at),
-                                )
-                                .await
-                                .map_err(Into::<Report<StoreError>>::into)?;
-                                diesel_models::billing_controller::BillingControllerRow::wake_by(
-                                    conn,
-                                    event.tenant_id,
-                                    invoice.invoice.customer_id,
-                                    at.and_utc(),
-                                )
-                                .await
-                                .map_err(Into::<Report<StoreError>>::into)?;
-                            }
-                        }
+                        start_hard_decline_grace(conn, event.tenant_id, &invoice.invoice).await?;
                         return Ok(FailureOutcome::MarkedErrored { cancel: None });
                     }
                     let retries = self
@@ -210,20 +210,19 @@ impl Services {
                             event.tenant_id,
                             invoice_id,
                             invoice.invoice.subscription_id,
-                            &payment,
                             method.as_ref(),
                         )
                         .await?;
 
                     // Access stays on while retries run; once they are spent, the tenant's policy
-                    // decides whether the subscription goes.
+                    // decides whether the subscription goes. A customer's own attempt never
+                    // cancels: a held cancellation is left to the controller at its `cancel_at`.
                     let cancel = match retries {
                         Retries::Exhausted(policy)
-                            if payment.initiated_by_customer_id.is_none()
-                                && policy.exhausted_action
-                                    == ExhaustedAction::CancelSubscription =>
+                            if policy.exhausted_action == ExhaustedAction::CancelSubscription =>
                         {
-                            invoice.invoice.subscription_id
+                            let decided = payment.initiated_by_customer_id.is_none();
+                            decided.then_some(invoice.invoice.subscription_id).flatten()
                         }
                         _ => None,
                     };
@@ -233,21 +232,9 @@ impl Services {
             })
             .await?;
 
-        if let FailureOutcome::MarkedErrored {
-            cancel: Some(subscription_id),
-        } = outcome
-        {
-            // Boxed so this handler holds a pointer, not the cancellation's state machine.
-            Box::pin(self.cancel_after_exhausted_retries(
-                event.tenant_id,
-                subscription_id,
-                invoice_id,
-            ))
-            .await?;
-        }
-
         // `payment_failed` only for a system charge that actually errored the invoice; a
-        // customer's own portal attempt already showed them the decline.
+        // customer's own portal attempt already showed them the decline. Queued before the
+        // cancellation, so a failing one never holds it back; a redelivery dedupes it.
         if matches!(outcome, FailureOutcome::MarkedErrored { .. }) {
             let payment = self
                 .store
@@ -281,7 +268,86 @@ impl Services {
                     .await?;
             }
         }
+
+        if let FailureOutcome::MarkedErrored {
+            cancel: Some(subscription_id),
+        } = outcome
+        {
+            // Boxed so this handler holds a pointer, not the cancellation's state machine.
+            Box::pin(self.cancel_after_exhausted_retries(
+                event.tenant_id,
+                subscription_id,
+                invoice_id,
+            ))
+            .await?;
+        }
         Ok(())
+    }
+
+    /// An automatic attempt failed while another attempt owns the invoice. Where it would have
+    /// started a hard decline's grace, or spent the last retry under the cancel policy, a dunning
+    /// cancellation is set, which the controller decides once nothing is in flight.
+    async fn hold_cancel_for_attempt_in_flight(
+        &self,
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        invoice: &InvoiceRow,
+        payment_transaction_id: PaymentTransactionId,
+    ) -> StoreResult<()> {
+        let Some(subscription_id) = invoice.subscription_id else {
+            return Ok(());
+        };
+        let payment = PaymentTransactionRow::get_by_id(conn, payment_transaction_id, tenant_id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+        if payment.initiated_by_customer_id.is_some() {
+            return Ok(());
+        }
+        let policy = DunningPolicy::of_tenant(conn, tenant_id).await?;
+        if policy.exhausted_action != ExhaustedAction::CancelSubscription {
+            return Ok(());
+        }
+        let method = match payment.payment_method_id {
+            Some(id) => Some(
+                CustomerPaymentMethodRow::get_by_id(conn, &tenant_id, &id)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?,
+            ),
+            None => None,
+        };
+        let spent = match self
+            .retry_budget(
+                conn,
+                tenant_id,
+                invoice.id,
+                subscription_id,
+                method.as_ref(),
+            )
+            .await?
+        {
+            Budget::HardDeclined => {
+                return start_hard_decline_grace(conn, tenant_id, invoice).await;
+            }
+            Budget::Spent(spent) => spent,
+        };
+        if policy
+            .delay_before(u32::try_from(spent).unwrap_or(u32::MAX))
+            .is_some()
+        {
+            return Ok(());
+        }
+        let at = common_clock::now() + chrono::Duration::days(HELD_CANCEL_RECHECK_DAYS);
+        InvoiceRow::set_dunning_cancel_at(conn, tenant_id, invoice.id, Some(at.naive_utc()))
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+        diesel_models::billing_controller::BillingControllerRow::wake_by(
+            conn,
+            tenant_id,
+            invoice.customer_id,
+            at,
+        )
+        .await
+        .map_err(Into::<Report<StoreError>>::into)
     }
 
     /// An invoice the attempt left `Processing` is payable again once nothing else is in flight.
@@ -376,11 +442,64 @@ impl Services {
         Ok(())
     }
 
+    /// The retry budget spent on `invoice_id` by the method its next retry charges: the
+    /// subscription's, else the failed attempt's (`method`) when none resolves. A customer's
+    /// attempt on another card never refills the budget of the card the retries charge.
+    async fn retry_budget(
+        &self,
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        invoice_id: InvoiceId,
+        subscription_id: SubscriptionId,
+        method: Option<&CustomerPaymentMethodRow>,
+    ) -> StoreResult<Budget> {
+        let resolved = match self
+            .store
+            .resolve_payment_method_for_subscription_tx(conn, tenant_id, subscription_id)
+            .await?
+        {
+            ResolvedPaymentMethod::CustomerPaymentMethod(id) => Some(id),
+            _ => None,
+        };
+        let other = match resolved {
+            Some(id) if method.is_none_or(|m| m.id != id) => Some(
+                CustomerPaymentMethodRow::get_by_id(conn, &tenant_id, &id)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?,
+            ),
+            _ => None,
+        };
+        let Some(charged) = other.as_ref().or(method) else {
+            return Ok(Budget::Spent(
+                PaymentTransactionRow::count_failed_for_invoice(conn, invoice_id, tenant_id)
+                    .await?,
+            ));
+        };
+        let last_automatic = PaymentTransactionRow::latest_automatic_failure_on(
+            conn, invoice_id, tenant_id, charged.id,
+        )
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+        if last_automatic.is_some_and(|last| hard_declined_on(&last, charged)) {
+            return Ok(Budget::HardDeclined);
+        }
+        Ok(Budget::Spent(
+            PaymentTransactionRow::count_dunning_failures(
+                conn,
+                invoice_id,
+                tenant_id,
+                charged.id,
+                charged.card_refreshed_at.map(|at| at.naive_utc()),
+            )
+            .await?,
+        ))
+    }
+
     /// Sets the invoice's next automatic payment attempt, if it still has budget left.
     ///
     /// The attempt number is derived from the invoice's own failed automatic attempts on the
-    /// instrument charged, so a redelivered webhook re-derives the same position in the ladder
-    /// instead of advancing it, and a new or refreshed card starts it again.
+    /// instrument a retry charges, so a redelivered webhook re-derives the same position in the
+    /// ladder instead of advancing it, and a new or refreshed card starts it again.
     #[allow(clippy::too_many_arguments)]
     async fn schedule_next_dunning_attempt(
         &self,
@@ -388,37 +507,30 @@ impl Services {
         tenant_id: TenantId,
         invoice_id: InvoiceId,
         subscription_id: Option<SubscriptionId>,
-        failed: &PaymentTransactionRow,
         method: Option<&CustomerPaymentMethodRow>,
     ) -> StoreResult<Retries> {
         // A retry charges the subscription's method: a one-off invoice stays Errored and is
         // collected manually.
-        if subscription_id.is_none() {
+        let Some(subscription_id) = subscription_id else {
             return Ok(Retries::NotApplicable);
-        }
+        };
 
-        let failed_attempts = match failed.payment_method_id {
-            Some(method_id) => {
-                PaymentTransactionRow::count_dunning_failures(
-                    conn,
-                    invoice_id,
-                    tenant_id,
-                    method_id,
-                    method
-                        .and_then(|m| m.card_refreshed_at)
-                        .map(|at| at.naive_utc()),
-                )
-                .await?
-            }
-            None => {
-                PaymentTransactionRow::count_failed_for_invoice(conn, invoice_id, tenant_id).await?
+        let failed_attempts = match self
+            .retry_budget(conn, tenant_id, invoice_id, subscription_id, method)
+            .await?
+        {
+            Budget::Spent(spent) => spent,
+            Budget::HardDeclined => {
+                log::info!("Invoice {invoice_id}: the method retries charge is hard-declined");
+                return Ok(Retries::NotApplicable);
             }
         };
         let policy = DunningPolicy::of_tenant(conn, tenant_id).await?;
 
         // `failed_attempts` counts the failure we are reacting to, so attempt 1 picks the
         // first delay in the ladder.
-        let Some(delay_days) = policy.delay_before(failed_attempts as u32) else {
+        let attempt = u32::try_from(failed_attempts).unwrap_or(u32::MAX);
+        let Some(delay_days) = policy.delay_before(attempt) else {
             log::info!(
                 "Invoice {} exhausted its dunning retries after {} attempts",
                 invoice_id,
@@ -471,6 +583,34 @@ impl Services {
             })
             .await
     }
+}
+
+/// A hard decline stopped the retries of this subscription invoice: under the cancel policy, the
+/// subscription ends once the retries would have run out, unless a new card or a payment comes.
+async fn start_hard_decline_grace(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    invoice: &InvoiceRow,
+) -> StoreResult<()> {
+    if invoice.subscription_id.is_none() {
+        return Ok(());
+    }
+    let policy = DunningPolicy::of_tenant(conn, tenant_id).await?;
+    let Some(days) = policy.hard_decline_grace_days() else {
+        return Ok(());
+    };
+    let at = common_clock::now() + chrono::Duration::days(i64::from(days));
+    InvoiceRow::set_dunning_cancel_at(conn, tenant_id, invoice.id, Some(at.naive_utc()))
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+    diesel_models::billing_controller::BillingControllerRow::wake_by(
+        conn,
+        tenant_id,
+        invoice.customer_id,
+        at,
+    )
+    .await
+    .map_err(Into::<Report<StoreError>>::into)
 }
 
 /// The invoice's next payment attempt at `at`, its customer's controller woken for it.

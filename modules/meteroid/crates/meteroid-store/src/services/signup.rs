@@ -367,7 +367,8 @@ impl ServicesEdge {
 
     /// The subscription from today, charged automatically when the customer's invoicing entity
     /// takes cards or direct debits, else invoiced. With the plan's trial unless started in bulk
-    /// (`origin`); a trial asking a card hands off to checkout when charged automatically.
+    /// (`origin`), and its start offer likewise; a trial asking a card hands off to checkout when
+    /// charged automatically.
     pub(super) async fn subscribe_on_signup_tx(
         &self,
         conn: &mut crate::store::PgConn,
@@ -426,7 +427,11 @@ impl ServicesEdge {
                 end_date: None,
                 billing_start_date: None,
                 activation_condition,
-                offer: Default::default(),
+                offer: if origin.is_some() {
+                    crate::domain::offers::OfferRequest::None
+                } else {
+                    Default::default()
+                },
                 trial: if origin.is_some() {
                     crate::domain::trials::TrialRequest::None
                 } else {

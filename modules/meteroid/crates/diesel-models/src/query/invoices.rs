@@ -251,10 +251,7 @@ impl InvoiceRow {
         let query = diesel::update(i_dsl::invoice)
             .filter(i_dsl::tenant_id.eq(param_tenant_id))
             .filter(i_dsl::id.eq(param_invoice_id))
-            .set((
-                i_dsl::custom_properties.eq(custom_properties),
-                i_dsl::updated_at.eq(common_clock::now().naive_utc()),
-            ));
+            .set(i_dsl::custom_properties.eq(custom_properties));
 
         crate::debug_sql(&query);
 
@@ -807,7 +804,6 @@ impl InvoiceRow {
             ]))
             .set((
                 i_dsl::status.eq(InvoiceStatusEnum::Finalized),
-                i_dsl::updated_at.eq(now),
                 i_dsl::data_updated_at.eq(now),
                 i_dsl::finalized_at.eq(finalized_at),
                 i_dsl::invoice_date.eq(invoice_date),
@@ -913,10 +909,7 @@ impl InvoiceRow {
         diesel::update(i_dsl::invoice)
             .filter(i_dsl::id.eq(id))
             .filter(i_dsl::tenant_id.eq(tenant_id))
-            .set((
-                i_dsl::carried_balance.eq(i_dsl::carried_balance + delta),
-                i_dsl::updated_at.eq(common_clock::now().naive_utc()),
-            ))
+            .set(i_dsl::carried_balance.eq(i_dsl::carried_balance + delta))
             .execute(conn)
             .await
             .map(|_| ())
@@ -943,7 +936,6 @@ impl InvoiceRow {
             .filter(i_dsl::id.eq(id))
             .filter(i_dsl::tenant_id.eq(lock.tenant_id()))
             .filter(i_dsl::customer_id.eq(lock.customer_id()));
-        let now = common_clock::now().naive_utc();
         let paid = payment_status == InvoicePaymentStatus::Paid;
         if let Some(paid_at) = paid_at.filter(|_| paid) {
             diesel::update(target)
@@ -967,7 +959,6 @@ impl InvoiceRow {
             .set((
                 i_dsl::amount_due.eq(amount_due),
                 i_dsl::payment_status.eq(payment_status),
-                i_dsl::updated_at.eq(now),
             ))
             .get_result(conn)
             .await
@@ -1122,7 +1113,6 @@ impl InvoiceRow {
             .filter(i_dsl::status.eq(InvoiceStatusEnum::Finalized))
             .set((
                 i_dsl::status.eq(InvoiceStatusEnum::Void),
-                i_dsl::updated_at.eq(common_clock::now().naive_utc()),
                 i_dsl::voided_at.eq(voided_at),
                 i_dsl::finalize_after.eq(None::<NaiveDateTime>),
                 i_dsl::next_payment_attempt_at.eq(None::<NaiveDateTime>),
@@ -1156,7 +1146,6 @@ impl InvoiceRow {
             .filter(i_dsl::status.eq(InvoiceStatusEnum::Draft))
             .set((
                 i_dsl::status.eq(InvoiceStatusEnum::Closed),
-                i_dsl::updated_at.eq(common_clock::now().naive_utc()),
                 i_dsl::finalize_after.eq(None::<NaiveDateTime>),
                 i_dsl::next_payment_attempt_at.eq(None::<NaiveDateTime>),
             ));
@@ -1192,7 +1181,6 @@ impl InvoiceRow {
             .filter(i_dsl::status.eq(InvoiceStatusEnum::Draft))
             .set((
                 i_dsl::status.eq(InvoiceStatusEnum::Closed),
-                i_dsl::updated_at.eq(now),
                 i_dsl::waived_at.eq(now),
                 i_dsl::finalize_after.eq(None::<NaiveDateTime>),
                 i_dsl::next_payment_attempt_at.eq(None::<NaiveDateTime>),
@@ -1230,7 +1218,6 @@ impl InvoiceRow {
             .filter(i_dsl::status.eq(InvoiceStatusEnum::Finalized))
             .set((
                 i_dsl::status.eq(InvoiceStatusEnum::Uncollectible),
-                i_dsl::updated_at.eq(common_clock::now().naive_utc()),
                 i_dsl::marked_as_uncollectible_at.eq(common_clock::now().naive_utc()),
                 i_dsl::next_payment_attempt_at.eq(None::<NaiveDateTime>),
             ));
@@ -1611,8 +1598,6 @@ impl InvoiceRow {
         use crate::schema::invoice::dsl as i_dsl;
         use diesel_async::RunQueryDsl;
 
-        let now = common_clock::now().naive_utc();
-
         // Credits are recomputed once on the consolidated parent and deducted there; the child
         // never finalizes, so clear its draft-time applied_credits (and re-derive amount_due) to
         // avoid leaving stale financials that any aggregate over child rows would double-count.
@@ -1623,7 +1608,6 @@ impl InvoiceRow {
                 i_dsl::consolidated_into_invoice_id.eq(Some(param_parent_invoice_id)),
                 i_dsl::applied_credits.eq(0i64),
                 i_dsl::amount_due.eq(i_dsl::total),
-                i_dsl::updated_at.eq(now),
             ));
 
         crate::debug_sql(&query);
@@ -2150,6 +2134,7 @@ impl InvoiceRow {
         param_created_after: Option<chrono::DateTime<chrono::Utc>>,
         param_created_before: Option<chrono::DateTime<chrono::Utc>>,
         after: Option<InvoiceId>,
+        newest_first: bool,
         limit: i64,
     ) -> DbResult<Vec<InvoiceWithCustomerRow>> {
         use crate::schema::customer::dsl as c_dsl;
@@ -2200,10 +2185,17 @@ impl InvoiceRow {
         if let Some(at) = param_created_before {
             query = query.filter(i_dsl::created_at.lt(at));
         }
-        if let Some(after) = after {
-            query = query.filter(i_dsl::id.gt(after));
+        query = match (after, newest_first) {
+            (Some(after), true) => query.filter(i_dsl::id.lt(after)),
+            (Some(after), false) => query.filter(i_dsl::id.gt(after)),
+            (None, _) => query,
+        };
+        let query = if newest_first {
+            query.order(i_dsl::id.desc())
+        } else {
+            query.order(i_dsl::id.asc())
         }
-        let query = query.order(i_dsl::id.asc()).limit(limit);
+        .limit(limit);
 
         crate::debug_sql(&query);
 
@@ -2592,6 +2584,35 @@ impl InvoiceRow {
             .map(|taken| taken > 0)
             .attach("Error while taking an invoice's dunning cancellation")
             .into_db_result()
+    }
+
+    /// Moves this invoice's dunning cancellation to `at`, counting a failed cancellation when
+    /// `failed`: the failures counted so far, `None` when it has none.
+    pub async fn postpone_dunning_cancel(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        id: InvoiceId,
+        at: NaiveDateTime,
+        failed: bool,
+    ) -> DbResult<Option<i32>> {
+        use crate::schema::invoice_dunning_cancel::dsl as d_dsl;
+        use diesel_async::RunQueryDsl;
+
+        diesel::update(
+            d_dsl::invoice_dunning_cancel
+                .filter(d_dsl::invoice_id.eq(id))
+                .filter(d_dsl::tenant_id.eq(tenant_id)),
+        )
+        .set((
+            d_dsl::cancel_at.eq(at),
+            d_dsl::attempts.eq(d_dsl::attempts + i32::from(failed)),
+        ))
+        .returning(d_dsl::attempts)
+        .get_result(conn)
+        .await
+        .optional()
+        .attach("Error while postponing an invoice's dunning cancellation")
+        .into_db_result()
     }
 
     /// The customer's drafts whose grace ended by `now`, earliest first.

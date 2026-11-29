@@ -8,7 +8,7 @@ use common_domain::pgmq::MessageId;
 use error_stack::{Report, ResultExt};
 use meteroid_rest::v2::webhook_payloads::{self, Renderer};
 use meteroid_rest::webhooks::out_model::{
-    WebhookOutAddOnEvent, WebhookOutAddOnEventData, WebhookOutCouponEvent,
+    API_V1_EVENT_TYPES, WebhookOutAddOnEvent, WebhookOutAddOnEventData, WebhookOutCouponEvent,
     WebhookOutCouponEventData, WebhookOutCreditNoteEvent, WebhookOutCreditNoteEventData,
     WebhookOutCustomerEvent, WebhookOutCustomerEventData, WebhookOutEventTypeEnum,
     WebhookOutInvoiceDocumentsEvent, WebhookOutInvoiceDocumentsEventData, WebhookOutInvoiceEvent,
@@ -371,6 +371,17 @@ pub(crate) fn to_webhook_message(
                 timestamp,
             ))
         }
+        OutboxEvent::PaymentTransactionSaved(e)
+            if meteroid_rest::webhooks::out_model::is_settled_collection(&e) =>
+        {
+            Some(payment_message(
+                id,
+                tenant_id,
+                WebhookOutEventTypeEnum::PaymentSucceeded,
+                *e,
+                timestamp,
+            ))
+        }
         OutboxEvent::WalletFunded(e) => typed!(WalletFunded, WebhookOutWalletFundedEvent, e),
         OutboxEvent::WalletDebited(e) => typed!(WalletDebited, WebhookOutWalletDebitedEvent, e),
         OutboxEvent::CreditGrantExpired(e) => {
@@ -505,8 +516,7 @@ pub(crate) fn to_webhook_message(
             WebhookOutCustomerEventData,
             e
         ),
-        // Emitted on every transaction save; the failure, refund and reversal events are
-        // the ones integrators subscribe to.
+        // Any other save: refunds and reversals are announced as their own events.
         OutboxEvent::PaymentTransactionSaved(_) => None,
     }
 }
@@ -717,13 +727,19 @@ pub(crate) fn is_beta_event_type(event_type: &str) -> bool {
     WebhookOutEventTypeEnum::from_str(event_type).is_ok_and(|event| event.group().is_beta())
 }
 
-/// Beta event types are not in the published spec, so an "all events" endpoint never chose
-/// them: they reach only the endpoints that list them.
+/// An endpoint listing no event types receives those of its payloads' version: API v1's on v1
+/// payloads, every type on v2's. Beta event types are not in the published spec, so such an
+/// endpoint never chose them: they reach only the endpoints that list them.
 fn receives(endpoint: &WebhookEndpoint, event_type: &str, beta: bool) -> bool {
-    if beta {
+    if !endpoint.event_types.is_empty() {
         endpoint.event_types.iter().any(|t| t == event_type)
+    } else if beta {
+        false
+    } else if receives_v2_payloads(endpoint.api_version.as_deref()) {
+        true
     } else {
-        endpoint.matches_event_type(event_type)
+        WebhookOutEventTypeEnum::from_str(event_type)
+            .is_ok_and(|event| API_V1_EVENT_TYPES.contains(&event))
     }
 }
 
@@ -790,6 +806,7 @@ mod tests {
     use meteroid_store::domain::{PaymentStatusEnum, PaymentTypeEnum};
 
     fn transaction(status: PaymentStatusEnum, payment_type: PaymentTypeEnum) -> OutboxEvent {
+        let settled_now = status == PaymentStatusEnum::Settled;
         OutboxEvent::payment_transaction_saved(PaymentTransactionEvent {
             id: EventId::new(),
             payment_transaction_id: PaymentTransactionId::new(),
@@ -816,6 +833,7 @@ mod tests {
             credit_note_id: None,
             refund_mode: None,
             decline_kind: Some(DeclineKind::CardExpired),
+            settled_now,
         })
     }
 
@@ -843,6 +861,19 @@ mod tests {
             assert_eq!(message.event_type, "payment.failed");
             assert_eq!(message.payload["payment_type"], "PAYMENT");
         }
+    }
+
+    #[test]
+    fn a_settled_collection_emits_payment_succeeded() {
+        let settled = transaction(PaymentStatusEnum::Settled, PaymentTypeEnum::Payment);
+        let message = to_webhook_message(settled.clone())
+            .expect("webhook-enabled")
+            .expect("serializes");
+        assert_eq!(message.event_type, "payment.succeeded");
+        assert_eq!(
+            meteroid_rest::webhooks::out_model::webhook_event_type(&settled).map(|t| t.to_string()),
+            Some(message.event_type)
+        );
     }
 
     #[test]
@@ -1070,9 +1101,28 @@ mod tests {
     }
 
     #[test]
+    fn a_partly_reversed_payment_is_not_a_second_success() {
+        let OutboxEvent::PaymentTransactionSaved(mut reversed) =
+            transaction(PaymentStatusEnum::Settled, PaymentTypeEnum::Payment)
+        else {
+            unreachable!()
+        };
+        reversed.amount = 10000;
+        reversed.amount_reversed = 4000;
+        reversed.refunded_at = Some(common_clock::now().naive_utc());
+        reversed.settled_now = false;
+        let saved = OutboxEvent::PaymentTransactionSaved(reversed);
+        assert_eq!(
+            meteroid_rest::webhooks::out_model::webhook_event_type(&saved),
+            None
+        );
+        assert!(to_webhook_message(saved).is_none());
+    }
+
+    #[test]
     fn other_transaction_saves_emit_nothing() {
         for (status, payment_type) in [
-            (PaymentStatusEnum::Settled, PaymentTypeEnum::Payment),
+            (PaymentStatusEnum::Settled, PaymentTypeEnum::Refund),
             (PaymentStatusEnum::Pending, PaymentTypeEnum::Payment),
             (PaymentStatusEnum::Failed, PaymentTypeEnum::Refund),
         ] {
@@ -1122,9 +1172,12 @@ mod tests {
         ))
         .expect("webhook-enabled")
         .expect("serialized");
-        assert_eq!(message.event_type, "checkout.payment_kept_as_credit");
+        assert_eq!(
+            message.event_type,
+            "checkout_session.payment_kept_as_credit"
+        );
         let payload = message.payload;
-        assert_eq!(payload["type"], "checkout.payment_kept_as_credit");
+        assert_eq!(payload["type"], "checkout_session.payment_kept_as_credit");
         assert_eq!(payload["customer_id"], customer_id.to_string());
         assert_eq!(
             payload["checkout_session_id"],
@@ -1172,9 +1225,60 @@ mod fan_out_tests {
         }
     }
 
+    fn on_v2(mut endpoint: WebhookEndpoint) -> WebhookEndpoint {
+        endpoint.api_version = Some(api_versions::latest().to_owned());
+        endpoint
+    }
+
+    #[test]
+    fn an_all_events_endpoint_receives_the_event_types_of_its_version() {
+        let v1 = endpoint(&[]);
+        let v2 = on_v2(endpoint(&[]));
+        for event in WebhookOutEventTypeEnum::iter() {
+            let name = event.to_string();
+            let beta = is_beta_event_type(&name);
+            assert_eq!(
+                receives(&v1, &name, beta),
+                !beta && API_V1_EVENT_TYPES.contains(&event),
+                "{name} on v1"
+            );
+            assert_eq!(receives(&v2, &name, beta), !beta, "{name} on v2");
+        }
+        assert!(!receives(&v1, "payment.succeeded", false));
+        assert!(!receives(&v1, "customer.updated", false));
+        assert!(receives(&v1, "invoice.paid", false));
+        assert!(receives(&v2, "payment.succeeded", false));
+    }
+
+    #[test]
+    fn an_explicit_list_receives_exactly_its_list_on_any_version() {
+        let listed = [
+            "payment.succeeded",
+            "invoice.paid",
+            "entitlement.limit_reached",
+        ];
+        for endpoint in [endpoint(&listed), on_v2(endpoint(&listed))] {
+            for event in WebhookOutEventTypeEnum::iter() {
+                let name = event.to_string();
+                assert_eq!(
+                    receives(&endpoint, &name, is_beta_event_type(&name)),
+                    listed.contains(&name.as_str()),
+                    "{name} on {:?}",
+                    endpoint.api_version
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn api_v1_event_types_are_distinct() {
+        let distinct: HashSet<_> = API_V1_EVENT_TYPES.iter().collect();
+        assert_eq!(distinct.len(), API_V1_EVENT_TYPES.len());
+    }
+
     #[test]
     fn beta_events_reach_only_endpoints_that_list_them() {
-        let all = endpoint(&[]);
+        let all = on_v2(endpoint(&[]));
         for event in WebhookOutEventTypeEnum::iter() {
             let name = event.to_string();
             let beta = is_beta_event_type(&name);

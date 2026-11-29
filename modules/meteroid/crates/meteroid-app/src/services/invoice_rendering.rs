@@ -440,6 +440,7 @@ impl InvoicePreviewRenderingService {
         let carry = invoice_carry(&self.store, &invoice).await?;
 
         let tenant_id = invoice.tenant_id;
+        let invoice_id = invoice.id;
         let mut mapped = mapper::map_invoice_to_invoicing(
             invoice,
             &invoicing_entity,
@@ -451,7 +452,8 @@ impl InvoicePreviewRenderingService {
             &credit_units,
             carry,
         )?;
-        mapped.metadata.flags.test_mode = tenant_test_mode(&self.store, tenant_id).await?;
+        mapped.metadata.flags.test_mode =
+            document_test_mode(&self.store, tenant_id, invoice_id).await?;
 
         let svgs = self
             .generator
@@ -806,7 +808,8 @@ impl PdfRenderingService {
             &credit_units,
             carry,
         )?;
-        mapped_invoice.metadata.flags.test_mode = tenant_test_mode(&self.store, tenant_id).await?;
+        mapped_invoice.metadata.flags.test_mode =
+            document_test_mode(&self.store, tenant_id, invoice_id).await?;
 
         // Structured e-invoicing, when the entity opted in.
         //
@@ -1411,14 +1414,20 @@ mod mapper {
     }
 }
 
-/// A non-production tenant's documents are watermarked, so they can't pass for real ones.
-pub(crate) async fn tenant_test_mode(
+/// A non-production tenant's documents are watermarked, so they can't pass for real ones. A
+/// finalized invoice keeps the environment it was finalized in, whatever the tenant became.
+pub(crate) async fn document_test_mode(
     store: &Store,
     tenant_id: TenantId,
+    invoice_id: InvoiceId,
 ) -> Result<bool, Report<InvoicingRenderError>> {
-    meteroid_store::services::customer_emails::tenant_test_mode(store, tenant_id)
-        .await
-        .change_context(InvoicingRenderError::StoreError)
+    meteroid_store::services::customer_emails::document_test_mode(
+        store,
+        tenant_id,
+        Some(invoice_id),
+    )
+    .await
+    .change_context(InvoicingRenderError::StoreError)
 }
 
 async fn get_logo_bytes_for_invoice(

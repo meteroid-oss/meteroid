@@ -61,10 +61,19 @@ pub fn next_available_name(base: &str, taken: &[String]) -> String {
 
 #[async_trait::async_trait]
 pub trait TenantInterface {
+    /// No production quota: see [`Self::insert_tenant_within_quota`].
     async fn insert_tenant(
         &self,
         tenant: TenantNew,
         organization_id: OrganizationId,
+    ) -> StoreResult<Tenant>;
+    /// `production_limit`: the production tenants the organization may hold, counted in the
+    /// transaction; `None` when unlimited.
+    async fn insert_tenant_within_quota(
+        &self,
+        tenant: TenantNew,
+        organization_id: OrganizationId,
+        production_limit: Option<u32>,
     ) -> StoreResult<Tenant>;
     async fn update_tenant(
         &self,
@@ -72,6 +81,14 @@ pub trait TenantInterface {
         tenant: TenantUpdate,
         organization_id: OrganizationId,
         tenant_id: TenantId,
+    ) -> StoreResult<Tenant>;
+    async fn update_tenant_within_quota(
+        &self,
+        actor: Actor,
+        tenant: TenantUpdate,
+        organization_id: OrganizationId,
+        tenant_id: TenantId,
+        production_limit: Option<u32>,
     ) -> StoreResult<Tenant>;
     async fn find_tenant_by_id_and_organization(
         &self,
@@ -219,15 +236,87 @@ async fn refuse_production_with_test_gateway(
     Ok(())
 }
 
-/// Leaving production would leave its live payment connections charging from a test tenant.
-async fn refuse_leaving_production_with_live_gateway(
+/// The production quota, counted in the transaction that adds a production tenant.
+pub(crate) async fn refuse_production_quota_exceeded(
+    conn: &mut PgConn,
+    organization_id: OrganizationId,
+    except: Option<TenantId>,
+    production_limit: Option<u32>,
+) -> StoreResult<()> {
+    let Some(limit) = production_limit else {
+        return Ok(());
+    };
+    let count = TenantRow::lock_and_count_production(conn, organization_id, except)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+    if count >= i64::from(limit) {
+        return Err(Report::new(StoreError::FailedPrecondition(format!(
+            "This organization can hold up to {limit} Production tenant(s)"
+        ))));
+    }
+    Ok(())
+}
+
+/// Two tenants issuing for one seller with one number pattern would issue the same invoice
+/// numbers (EU VAT art. 226): refused when both carry the same VAT number. Entities matching by
+/// legal name only (left at their defaults) may be different sellers: logged.
+pub(crate) async fn refuse_shared_numbering(
     conn: &mut PgConn,
     tenant_id: TenantId,
 ) -> StoreResult<()> {
+    let shared = TenantRow::shared_numbering(conn, tenant_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+    match shared {
+        Some(shared) if shared.same_vat_number => {
+            Err(Report::new(StoreError::FailedPrecondition(format!(
+                "The tenant {} already numbers the invoices of {} with the pattern `{}`: \
+                 give this tenant's invoicing entity a distinct invoice number pattern first",
+                shared.other_tenant, shared.legal_name, shared.invoice_number_pattern
+            ))))
+        }
+        Some(shared) => {
+            log::warn!(
+                "Production tenant {tenant_id} numbers the invoices of {} with the pattern `{}`, \
+                 as the tenant {} does: if they are the same seller, give one a distinct pattern",
+                shared.legal_name,
+                shared.invoice_number_pattern,
+                shared.other_tenant
+            );
+            Ok(())
+        }
+        None => Ok(()),
+    }
+}
+
+/// Whether a payment connection may charge real money. One whose account was never read (older
+/// than the account check) is live until a check says otherwise; an unverified draft is not.
+fn may_be_live(row: &diesel_models::connectors::ConnectorRow) -> bool {
+    use crate::adapters::payment::payment_capabilities;
+    use diesel_models::enums::ConnectorStatusEnum;
+
+    if payment_capabilities(&row.provider.clone().into()).is_some_and(|caps| caps.is_test_gateway) {
+        return false;
+    }
+    match row
+        .account
+        .as_ref()
+        .filter(|account| !account.is_null())
+        .map(|account| account.get("livemode").and_then(serde_json::Value::as_bool))
+    {
+        Some(livemode) => livemode.unwrap_or(true),
+        None => row.status != ConnectorStatusEnum::Draft,
+    }
+}
+
+async fn live_payment_connections(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+) -> StoreResult<Vec<String>> {
     use diesel_models::connectors::ConnectorRow;
     use diesel_models::enums::ConnectorTypeEnum;
 
-    let live: Vec<String> = ConnectorRow::list_connectors(
+    Ok(ConnectorRow::list_connectors(
         conn,
         tenant_id,
         Some(ConnectorTypeEnum::PaymentProvider),
@@ -236,18 +325,21 @@ async fn refuse_leaving_production_with_live_gateway(
     .await
     .map_err(Into::<Report<StoreError>>::into)?
     .into_iter()
-    .filter(|row| {
-        row.account
-            .as_ref()
-            .and_then(|account| account.get("livemode"))
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false)
-    })
+    .filter(may_be_live)
     .map(|row| row.alias)
-    .collect();
+    .collect())
+}
+
+/// Leaving production would leave its live payment connections charging from a test tenant.
+async fn refuse_leaving_production_with_live_gateway(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+) -> StoreResult<()> {
+    let live = live_payment_connections(conn, tenant_id).await?;
     if !live.is_empty() {
         return Err(Report::new(StoreError::FailedPrecondition(format!(
-            "Delete the live payment connections ({}) before moving this tenant out of production",
+            "Delete the live payment connections ({}) before moving this tenant out of production; \
+             a connection whose credentials were never checked counts as live until checked",
             live.join(", ")
         ))));
     }
@@ -261,6 +353,16 @@ impl TenantInterface for Store {
         tenant: TenantNew,
         organization_id: OrganizationId,
     ) -> StoreResult<Tenant> {
+        self.insert_tenant_within_quota(tenant, organization_id, None)
+            .await
+    }
+
+    async fn insert_tenant_within_quota(
+        &self,
+        tenant: TenantNew,
+        organization_id: OrganizationId,
+        production_limit: Option<u32>,
+    ) -> StoreResult<Tenant> {
         let OrganizationWithTenants { organization, .. } = self
             .get_organizations_with_tenants_by_id(organization_id)
             .await?;
@@ -272,10 +374,16 @@ impl TenantInterface for Store {
         }
 
         let invoicing_entity = tenant.invoicing_entity.clone().unwrap_or_default();
+        let production = tenant.environment == TenantEnvironmentEnum::Production;
 
         self.transaction(|conn| {
             async move {
-                self.internal
+                if production {
+                    refuse_production_quota_exceeded(conn, organization_id, None, production_limit)
+                        .await?;
+                }
+                let created = self
+                    .internal
                     .insert_tenant_with_default_entities(
                         conn,
                         tenant,
@@ -284,7 +392,11 @@ impl TenantInterface for Store {
                         organization.default_country.clone(),
                         invoicing_entity,
                     )
-                    .await
+                    .await?;
+                if production {
+                    refuse_shared_numbering(conn, created.id).await?;
+                }
+                Ok(created)
             }
             .scope_boxed()
         })
@@ -297,6 +409,18 @@ impl TenantInterface for Store {
         tenant: TenantUpdate,
         organization_id: OrganizationId,
         tenant_id: TenantId,
+    ) -> StoreResult<Tenant> {
+        self.update_tenant_within_quota(actor, tenant, organization_id, tenant_id, None)
+            .await
+    }
+
+    async fn update_tenant_within_quota(
+        &self,
+        actor: Actor,
+        tenant: TenantUpdate,
+        organization_id: OrganizationId,
+        tenant_id: TenantId,
+        production_limit: Option<u32>,
     ) -> StoreResult<Tenant> {
         if tenant.environment == Some(domain::enums::TenantEnvironmentEnum::Production)
             && self.find_tenant_by_id(tenant_id).await?.tenant.environment
@@ -334,6 +458,14 @@ impl TenantInterface for Store {
                             != diesel_models::enums::TenantEnvironmentEnum::Production
                     {
                         refuse_production_with_test_gateway(conn, tenant_id).await?;
+                        refuse_production_quota_exceeded(
+                            conn,
+                            organization_id,
+                            Some(tenant_id),
+                            production_limit,
+                        )
+                        .await?;
+                        refuse_shared_numbering(conn, tenant_id).await?;
                     }
                     if before.environment == diesel_models::enums::TenantEnvironmentEnum::Production
                         && tenant.environment.as_ref().is_some_and(|env| {
@@ -341,6 +473,30 @@ impl TenantInterface for Store {
                         })
                     {
                         refuse_leaving_production_with_live_gateway(conn, tenant_id).await?;
+                    }
+                    let stays_outside_production = tenant.environment.as_ref().map_or(
+                        before.environment
+                            != diesel_models::enums::TenantEnvironmentEnum::Production,
+                        |env| *env != domain::enums::TenantEnvironmentEnum::Production,
+                    );
+                    match tenant.documents_as_production {
+                        Some(true) if !before.documents_as_production => {
+                            return Err(StoreError::InvalidArgument(
+                                "Documents of a non-production tenant carry the test mark: promote it to production instead"
+                                    .to_string(),
+                            )
+                            .into());
+                        }
+                        Some(false) if before.documents_as_production && stays_outside_production => {
+                            let live = live_payment_connections(conn, tenant_id).await?;
+                            if !live.is_empty() {
+                                return Err(Report::new(StoreError::FailedPrecondition(format!(
+                                    "Delete the live payment connections ({}) before marking this tenant's documents as test",
+                                    live.join(", ")
+                                ))));
+                            }
+                        }
+                        _ => {}
                     }
                     let mut tenant = tenant;
                     if tenant.email_delivery_mode.is_none()
@@ -444,6 +600,9 @@ impl TenantInterface for Store {
                     }
                     if before.portal_embed_origins != updated_tenant.portal_embed_origins {
                         changed_fields.push("portal_embed_origins");
+                    }
+                    if before.documents_as_production != updated_tenant.documents_as_production {
+                        changed_fields.push("documents_as_production");
                     }
 
                     if !changed_fields.is_empty() {
@@ -653,15 +812,11 @@ impl TenantInterface for Store {
         drop(conn);
         self.transaction_bumping_tenant(tenant_id, |conn| {
             async move {
-                TenantRow::set_status(
-                    conn,
-                    tenant_id,
-                    diesel_models::enums::TenantStatusEnum::PendingDeletion,
-                    now,
-                )
-                .await
-                .map_err(Into::<Report<StoreError>>::into)?;
-                if archives_org {
+                let marked = TenantRow::mark_pending_deletion(conn, tenant_id, now)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                // A repeated deletion keeps the first instant, which the restore matches.
+                if archives_org && marked > 0 {
                     OrganizationRow::set_archived_at(conn, organization_id, now)
                         .await
                         .map_err(Into::<Report<StoreError>>::into)?;
@@ -746,20 +901,24 @@ impl TenantInterface for Store {
                     let organization = OrganizationRow::get_by_id(conn, organization_id)
                         .await
                         .map_err(Into::<Report<StoreError>>::into)?;
-                    if organization.archived_at.is_some() {
-                        return Err(Report::new(StoreError::FailedPrecondition(
-                            "the organization is scheduled for deletion".to_string(),
-                        )));
+                    if let Some(org_archived_at) = organization.archived_at {
+                        // Deleting the last tenant archived the organization at the same
+                        // instant; deleting the organization itself leaves no previous status.
+                        let archived_by_this_deletion = row.status_before_deletion.is_some()
+                            && row.archived_at == Some(org_archived_at);
+                        if !archived_by_this_deletion {
+                            return Err(Report::new(StoreError::FailedPrecondition(
+                                "the organization is scheduled for deletion".to_string(),
+                            )));
+                        }
+                        OrganizationRow::clear_archived_at(conn, organization_id)
+                            .await
+                            .map_err(Into::<Report<StoreError>>::into)?;
                     }
 
-                    TenantRow::set_status(
-                        conn,
-                        tenant_id,
-                        diesel_models::enums::TenantStatusEnum::Active,
-                        now,
-                    )
-                    .await
-                    .map_err(Into::<Report<StoreError>>::into)?;
+                    TenantRow::restore_from_deletion(conn, tenant_id)
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
                     TenantRow::find_by_id(conn, tenant_id)
                         .await
                         .map_err(Into::<Report<StoreError>>::into)
@@ -834,6 +993,7 @@ impl TenantInterface for Store {
         // The connection is taken on a miss only, so a hit (the common case, 1h TTL) never
         // touches the pool: otherwise every stats/explore call checks out a connection just to
         // read a cached value, exhausting the pool under load.
+        let generation = self.reporting_currency_cache.generation();
         let mut conn = self.get_conn().await?;
         let currency = TenantRow::get_reporting_currency_by_id(&mut conn, tenant_id)
             .await
@@ -843,7 +1003,8 @@ impl TenantInterface for Store {
             StoreError::ValueNotFound(format!("Currency not found for code {currency}"))
         })?;
 
-        self.reporting_currency_cache.insert(tenant_id, res.clone());
+        self.reporting_currency_cache
+            .insert_unless_removed(tenant_id, res.clone(), generation);
         Ok(res)
     }
 
@@ -914,6 +1075,7 @@ impl TenantInterface for Store {
         if missing.is_empty() {
             return Ok(resolved);
         }
+        let generation = self.tenant_cache.generation();
 
         // Try a single batched query first; on failure, fall back to per-id concurrent
         // lookups so a transient batch error doesn't fail every caller's record.
@@ -949,7 +1111,8 @@ impl TenantInterface for Store {
         };
 
         for t in &fetched {
-            self.tenant_cache.insert(t.tenant.id, t.clone());
+            self.tenant_cache
+                .insert_unless_removed(t.tenant.id, t.clone(), generation);
         }
 
         resolved.extend(fetched);
@@ -1043,12 +1206,15 @@ async fn find_tenant_by_id_cached(
     if let Some(hit) = store.tenant_cache.get(&tenant_id) {
         return Ok(hit);
     }
+    let generation = store.tenant_cache.generation();
     let mut conn = store.get_conn().await?;
     let tenant: TenantWithOrganization = TenantRow::find_by_id_with_org(&mut conn, tenant_id)
         .await
         .map_err(Into::<Report<StoreError>>::into)?
         .into();
-    store.tenant_cache.insert(tenant_id, tenant.clone());
+    store
+        .tenant_cache
+        .insert_unless_removed(tenant_id, tenant.clone(), generation);
     Ok(tenant)
 }
 
@@ -1253,7 +1419,10 @@ async fn set_tenant_status(
             }
             .scope_boxed()
         })
-        .await
+        .await?;
+    // Read-your-writes on this replica; the others hear of it through the notify trigger.
+    store.invalidate_tenant_cache(&tenant_id);
+    Ok(())
 }
 
 #[cfg(test)]

@@ -13,6 +13,7 @@ use crate::StoreResult;
 use crate::domain::UsagePeriod;
 use crate::errors::StoreError;
 use crate::services::clients::usage::UsageClient;
+use crate::store::PgConn;
 
 /// The usage windows evaluating `loaded` at `now` reads, before any is read.
 pub fn plan_usage(loaded: &LoadedFacts, now: DateTime<Utc>) -> StoreResult<Vec<UsageNeed>> {
@@ -55,8 +56,10 @@ pub async fn read_one(
         .collect())
 }
 
-/// Reads `needs` through `client`, the same client and filters `fetch_usage` reads with.
+/// Reads `needs` through `client`, the same client and filters `fetch_usage` reads with; a
+/// volume agreement member's peers are read on `conn` when a pooled window is still open.
 pub async fn read_usage(
+    conn: &mut PgConn,
     client: &dyn UsageClient,
     loaded: &LoadedFacts,
     needs: &[UsageNeed],
@@ -70,18 +73,20 @@ pub async fn read_usage(
         reads.insert(need.read, usage);
     }
     let needed: Vec<UsageRead> = needs.iter().map(|need| need.read).collect();
-    crate::services::volume_agreements::serve_bases(client, loaded, &mut reads, &needed).await?;
+    crate::services::volume_agreements::serve_bases(conn, client, loaded, &mut reads, &needed)
+        .await?;
     Ok(reads)
 }
 
 /// `evaluate` at `now` with the usage of every window it needs, read through `client`.
 pub async fn evaluate_reading_usage(
+    conn: &mut PgConn,
     client: &dyn UsageClient,
     loaded: &LoadedFacts,
     now: DateTime<Utc>,
 ) -> StoreResult<Evaluation> {
     let needs = plan_usage(loaded, now)?;
-    let reads = read_usage(client, loaded, &needs).await?;
+    let reads = read_usage(conn, client, loaded, &needs).await?;
     evaluate(&loaded.facts, now, Some(&reads), &StorePricer)
         .map_err(crate::services::invoice_lines::fees::pricing_error)
 }

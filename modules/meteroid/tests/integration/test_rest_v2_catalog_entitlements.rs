@@ -82,7 +82,7 @@ async fn test_rest_v2_features_of_each_type() {
     let f = fixture().await;
     seed_catalog(&f).await;
     site_type(&f).await;
-    let policy = |resets: Value, at_limit: &str| json!({"resets": resets, "at_limit": at_limit, "grace_pct": 0, "thresholds": []});
+    let policy = |resets: Value, at_limit: &str| json!({"resets": resets, "at_limit": at_limit, "grace_percent": "0", "threshold_percents": []});
 
     // Each type as written and read; a default of its value type; a limit's policy always read.
     let cases = [
@@ -158,12 +158,12 @@ async fn test_rest_v2_features_of_each_type() {
             json!({"code": "bursts", "name": "Bursts",
                    "type": {"type": "limit", "counted_by": "events", "metric": "db_size",
                             "policy": {"resets": {"type": "calendar", "unit": "month", "interval": 1},
-                                       "at_limit": "deny", "grace_pct": 10,
-                                       "thresholds": [90, 50]}},
+                                       "at_limit": "deny", "grace_percent": "10",
+                                       "threshold_percents": ["90", "50"]}},
                    "defaults": [{"feature": "bursts", "value": {"type": "off"}}]}),
             json!({"type": "limit", "counted_by": "events", "metric": "db_size",
                    "policy": {"resets": {"type": "calendar", "unit": "month", "interval": 1},
-                              "at_limit": "deny", "grace_pct": 10, "thresholds": [50, 90]}}),
+                              "at_limit": "deny", "grace_percent": "10", "threshold_percents": ["50", "90"]}}),
             json!({"type": "off"}),
         ),
     ];
@@ -307,7 +307,7 @@ async fn test_rest_v2_features_of_each_type() {
             flag(
                 &json!({"type": "limit", "counted_by": "events", "metric": "bandwidth",
                         "policy": {"resets": {"type": "billing_cycle"},
-                                   "at_limit": "allow_and_bill", "grace_pct": 5}}),
+                                   "at_limit": "allow_and_bill", "grace_percent": "5"}}),
                 json!({}),
             ),
             "/type/policy",
@@ -684,7 +684,7 @@ async fn test_rest_v2_feature_defaults_lineage_and_history() {
     let default = feature["defaults"][0].clone();
     let id = row_id(&default);
     assert_eq!(default["reason"], "Launch");
-    assert_eq!(default["created_by"]["type"], "api_token");
+    assert_eq!(default["created_by"]["type"], "api_key");
     assert!(default.get("revoked_at").is_none());
     let read = ok(f.get(&format!("/api/v2/entitlements/{id}")).await);
     assert_eq!(read, default, "any row reads by its id");
@@ -838,9 +838,11 @@ async fn test_rest_v2_feature_statuses_codes_and_lists() {
     }
     let beta_id = ids[3].clone();
     let mut by_id = ids.clone();
-    by_id.sort_by_key(|id| FeatureId::from_str(id).unwrap().as_uuid());
+    by_id.sort_by_key(|id| std::cmp::Reverse(FeatureId::from_str(id).unwrap().as_uuid()));
+    let oldest = ok(f.get("/api/v2/features?order=asc&limit=1").await);
+    assert_eq!(oldest["data"][0]["id"], json!(by_id.last().unwrap()));
 
-    // Paged by keyset over the id, filtered.
+    // Paged by keyset over the id, newest first, filtered.
     let first = f.get("/api/v2/features?limit=3").await;
     assert_eq!(first.status, StatusCode::OK, "{:#}", first.body);
     assert_eq!(listed(&first).len(), 3);
@@ -1016,7 +1018,7 @@ async fn test_rest_v2_feature_statuses_codes_and_lists() {
 /// A draft billing the platform, with `rows` when sent.
 fn draft(rows: Option<Value>) -> Value {
     let mut draft = json!({"charges": [{"product": "platform", "preset": "flat_fee", "prices": [
-        {"currency": "EUR", "cadence": "monthly", "model": {"type": "flat", "amount": "5"}}
+        {"currency": "EUR", "cadence": "monthly", "model": {"type": "flat", "price": "5"}}
     ]}]});
     if let Some(rows) = rows {
         draft["entitlements"] = rows;
@@ -1279,7 +1281,7 @@ async fn test_rest_v2_add_on_and_product_rows() {
         json!({"code": code, "name": code, "max_instances": max_instances,
                "charge": {"product": "api", "preset": "flat_fee", "prices": [
                    {"currency": "EUR", "cadence": "monthly",
-                    "model": {"type": "flat", "amount": "20"}}
+                    "model": {"type": "flat", "price": "20"}}
                ]},
                "entitlements": rows})
     };

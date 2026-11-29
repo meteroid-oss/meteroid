@@ -9,7 +9,6 @@ use crate::domain::subscription_components::SubscriptionComponent;
 use crate::domain::subscription_coupons::AppliedCouponDetailed;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use common_domain::ids::{BillableMetricId, FeatureId, SubscriptionId};
-use common_utils::decimals::ToSubunit;
 use rust_decimal::Decimal;
 use std::collections::{BTreeMap, HashMap};
 
@@ -183,55 +182,30 @@ pub struct PortalDiscount {
     pub amount_minor: Option<i64>,
 }
 
-/// `list_minor` after the coupons, applied in order, with what each took off. A fixed coupon in
-/// another currency does not apply; none takes the amount below zero.
+/// `list_minor` after the coupons, with what each took off, as an invoice takes them (R-020):
+/// percentages first, then fixed amounts in `currency`; none takes the amount below zero.
 pub fn apply_discounts(
     list_minor: i64,
     currency: &str,
-    precision: u8,
     coupons: &[AppliedCouponDetailed],
 ) -> (i64, Vec<PortalDiscount>) {
-    let mut net = list_minor;
-    let mut discounts = Vec::new();
-    for coupon in coupons {
-        let Some(discount) = &coupon.coupon.discount else {
-            continue;
-        };
-        match discount {
-            CouponDiscount::Percentage(pct) => {
-                let off = (Decimal::from(net) * pct / Decimal::ONE_HUNDRED)
-                    .round_dp_with_strategy(0, rust_decimal::RoundingStrategy::MidpointAwayFromZero)
-                    .to_subunit_opt(0)
-                    .unwrap_or(0)
-                    .clamp(0, net.max(0));
-                net -= off;
-                discounts.push(PortalDiscount {
-                    code: coupon.coupon.code.clone(),
-                    percentage: Some(*pct),
-                    amount_minor: None,
-                });
-            }
-            CouponDiscount::Fixed {
-                currency: coupon_currency,
-                amount,
-            } if coupon_currency.eq_ignore_ascii_case(currency) => {
-                let off = amount
-                    .to_subunit_opt(precision)
-                    .unwrap_or(0)
-                    .clamp(0, net.max(0));
-                net -= off;
-                discounts.push(PortalDiscount {
-                    code: coupon.coupon.code.clone(),
-                    percentage: None,
-                    amount_minor: Some(off),
-                });
-            }
-            CouponDiscount::Fixed { .. } => {}
-            // Promotional credit funds a grant when redeemed; it never discounts an invoice.
-            CouponDiscount::Credit { .. } => {}
-        }
-    }
-    (net, discounts)
+    let applied = crate::services::invoice_lines::discount::calculate_coupons_discount(
+        list_minor, currency, None, coupons,
+    );
+    let discounts = applied
+        .applied_coupons
+        .iter()
+        .map(|line| PortalDiscount {
+            code: line.code.clone(),
+            percentage: match &line.discount {
+                CouponDiscount::Percentage(pct) => Some(*pct),
+                _ => None,
+            },
+            amount_minor: matches!(line.discount, CouponDiscount::Fixed { .. })
+                .then_some(line.value),
+        })
+        .collect();
+    (list_minor - applied.discount_subunit, discounts)
 }
 
 /// When a recurring invoice dated `invoice_date` is finalized, and charged when charged

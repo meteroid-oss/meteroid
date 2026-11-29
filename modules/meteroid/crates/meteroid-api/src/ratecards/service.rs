@@ -5,6 +5,7 @@ use chrono::NaiveDate;
 use common_domain::ids::{BaseId, BillableMetricId, CreditUnitId, RateCardId};
 use common_grpc::middleware::server::auth::RequestExt;
 use error_stack::Report;
+use meteroid_app::errors;
 use meteroid_grpc::meteroid::api::ratecards::v1::{
     CreateRateCardRequest, CreateRateCardResponse, GetRateCardRequest, GetRateCardResponse,
     ListRateCardChangesRequest, ListRateCardChangesResponse, ListRateCardsRequest,
@@ -30,13 +31,11 @@ use super::RateCardsServiceComponents;
 
 fn store_status(report: Report<StoreError>) -> Status {
     match report.current_context() {
-        StoreError::InvalidArgument(message) => Status::invalid_argument(message.clone()),
-        StoreError::ValueNotFound(message) => Status::not_found(message.clone()),
         StoreError::DuplicateValue { key, .. } => Status::already_exists(format!(
             "a rate card with code '{}' already exists",
             key.clone().unwrap_or_default()
         )),
-        _ => Status::internal("Error in rate cards service"),
+        _ => errors::store_status("Error in rate cards service", &report),
     }
 }
 

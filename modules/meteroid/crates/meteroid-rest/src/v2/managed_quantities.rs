@@ -4,7 +4,7 @@
 use crate::AppState;
 use crate::v2::extract::{Body, Path, Query};
 use crate::v2::ids;
-use crate::v2::pagination::{Cursor, PageQuery, keyset};
+use crate::v2::pagination::{Cursor, ListQuery, Order, keyset};
 use crate::v2::problem::{Problem, store_message};
 use axum::Extension;
 use axum::Json;
@@ -81,6 +81,8 @@ pub struct ManagedQuantityListQuery {
     pub limit: Option<u32>,
     /// The `next_cursor` of the previous page.
     pub after: Option<String>,
+    /// `desc`, newest first (the default), or `asc`, oldest first.
+    pub order: Option<Order>,
 }
 
 /// A managed quantity to create.
@@ -148,8 +150,8 @@ fn to_api(quantity: DomainQuantity) -> ManagedQuantity {
 
 /// List managed quantities
 ///
-/// The tenant's managed quantities in creation order, paged by cursor. Archived ones are left
-/// out unless `include_archived`.
+/// The tenant's managed quantities newest first unless `order=asc`, paged by cursor. Archived ones
+/// are left out unless `include_archived`.
 #[utoipa::path(
     get,
     tag = "Managed quantities",
@@ -166,10 +168,8 @@ pub async fn list_managed_quantities(
     State(state): State<AppState>,
     Query(query): Query<ManagedQuantityListQuery>,
 ) -> Result<Json<ManagedQuantityList>, Problem> {
-    let page_query = PageQuery {
-        limit: query.limit,
-        after: query.after,
-    };
+    const LIST: &str = "managed_quantities";
+    let page_query = ListQuery::new(query.limit, query.after, query.order);
     let limit = page_query.limit()?;
     let rows = state
         .store
@@ -177,13 +177,14 @@ pub async fn list_managed_quantities(
             auth.tenant_id,
             query.include_archived,
             page_query
-                .cursor()?
+                .cursor(LIST)?
                 .map(|Cursor(after)| ManagedQuantityId::from(after)),
+            page_query.newest_first(),
             limit + 1,
         )
         .await?;
     Ok(Json(
-        keyset(rows, limit, |quantity| quantity.id.as_uuid())
+        keyset(rows, limit, LIST, |quantity| quantity.id.as_uuid())
             .map(to_api)
             .into(),
     ))
@@ -220,7 +221,7 @@ pub async fn get_managed_quantity(
     post,
     tag = "Managed quantities",
     path = "/api/v2/managed-quantities",
-    request_body = CreateManagedQuantity,
+    request_body(content = CreateManagedQuantity, example = json!(crate::v2::examples::request("create_managed_quantity"))),
     responses(
         (status = 201, description = "Created", body = ManagedQuantity),
         (status = 409, description = "The code is taken", body = Problem, content_type = "application/problem+json"),
@@ -265,7 +266,7 @@ pub async fn create_managed_quantity(
     tag = "Managed quantities",
     path = "/api/v2/managed-quantities/{id_or_code}",
     params(("id_or_code" = String, Path, description = "Managed quantity id or code")),
-    request_body(content = UpdateManagedQuantity, content_type = "application/merge-patch+json"),
+    request_body(content = UpdateManagedQuantity, content_type = "application/merge-patch+json", example = json!(crate::v2::examples::request("update_managed_quantity"))),
     responses(
         (status = 200, description = "Updated", body = ManagedQuantity),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),

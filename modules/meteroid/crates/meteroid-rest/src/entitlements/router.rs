@@ -38,7 +38,7 @@ use crate::entitlements::mapping;
 use crate::entitlements::model::{
     CreateCustomerEntitlementsRequest, CreateEntitlementsRequest, CreateFeatureRequest,
     CustomerFeaturePath, EffectiveEntitlementListResponse, Entitlement, EntitlementCheck,
-    EntitlementCheckQuery, EntitlementCheckRequest, EntitlementHistoryResponse,
+    EntitlementCheckQuery, EntitlementCheckRequest, EntitlementEffect, EntitlementHistoryResponse,
     EntitlementListResponse, EntitlementSnapshot, EntitlementSpecRequest, EntitlementValue,
     Feature, FeatureListRequest, FeatureListResponse, ReportUsageRequest, ReportUsageResponse,
     ResolvedEntitlementListResponse, UpdateEntitlementRequest, UpdateFeatureRequest,
@@ -748,8 +748,8 @@ pub async fn list_subscription_entitlements(
 
 /// List customer entitlements
 ///
-/// Every feature with its levels: the customer, and the resource named by `resources`, each with
-/// its value, usage and policy. The `ETag` header changes with the values, not the usage: send it
+/// Every feature with a row in force, with its levels: the customer, and the resource named by
+/// `resources`, each with its value, usage and policy. The `ETag` header changes with the values, not the usage: send it
 /// back as `If-None-Match` to get a 304 while nothing changed. A level whose usage cannot be read
 /// has no `used`, and the warning `usage_unavailable`.
 #[utoipa::path(
@@ -858,7 +858,8 @@ pub(crate) async fn snapshot_response(
 /// Create customer overrides
 ///
 /// Rows on the customer, or with `resource_id` on one of its stored resources. `effect` defaults
-/// to Raise to. All the rows are written, or none.
+/// to Set to, as v1 overrides replaced the value, so the deprecated limit terms are its policy
+/// override. All the rows are written, or none.
 #[utoipa::path(
     post,
     tags = ["Customers", "Entitlements"],
@@ -889,11 +890,15 @@ pub async fn create_customer_entitlements(
         .await
         .map_err(ApiError::from)?;
     let entity = EntitlementEntityId::Customer(customer.id);
+    let mut entitlements = payload.entitlements;
+    for spec in &mut entitlements {
+        spec.effect.get_or_insert(EntitlementEffect::Set);
+    }
     let specs = specs_to_domain(
         &app_state,
         tenant_id,
         Tier::of(&entity, payload.resource_id.is_some()),
-        payload.entitlements,
+        entitlements,
     )
     .await?;
     let data = app_state
@@ -919,7 +924,7 @@ fn api_key_of(auth: &AuthorizedAsTenant) -> Option<ApiTokenId> {
 
 const DEPRECATION: HeaderName = HeaderName::from_static("deprecation");
 
-/// Answers the check; a `subscription_id`, ignored, adds a `Deprecation` header.
+/// Answers the check; a `subscription_id`, deprecated, adds a `Deprecation` header.
 pub(crate) async fn check_response(
     app_state: &AppState,
     tenant_id: TenantId,

@@ -437,12 +437,17 @@ impl Services {
         let mut periods = demand.periods(targets);
         let mut pinned = PinnedPrices::default();
         for target in targets {
-            let unit_windows =
-                billing_windows::windows_at(conn, target.details, target.invoice_date, target.span)
-                    .await?
-                    .into_iter()
-                    .filter(|window| window.currency == demand.code)
-                    .collect::<Vec<_>>();
+            let unit_windows = billing_windows::windows_at(
+                conn,
+                self.usage_client.as_ref(),
+                target.details,
+                target.invoice_date,
+                target.span,
+            )
+            .await?
+            .into_iter()
+            .filter(|window| window.currency == demand.code)
+            .collect::<Vec<_>>();
             periods.extend(
                 unit_windows
                     .iter()

@@ -23,6 +23,7 @@ pub mod tenants {
             email_test_recipients: tenant.email_test_recipients,
             keep_last_events: tenant.keep_last_events,
             portal_embed_origins: tenant.portal_embed_origins,
+            documents_as_production: tenant.documents_as_production,
         }
     }
 
@@ -89,6 +90,7 @@ pub mod tenants {
                 .map(|v| if v <= 0 { None } else { Some(v) }),
             keep_last_events: req.keep_last_events,
             portal_embed_origins: req.portal_embed_origins.map(|o| o.origins),
+            documents_as_production: req.documents_as_production,
         })
     }
 

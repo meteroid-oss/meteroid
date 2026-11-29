@@ -17,6 +17,7 @@ import {
   priceChangeText,
   priceChangeTitle,
   rateStr,
+  unitMinor,
 } from './format'
 
 describe('money', () => {
@@ -56,6 +57,10 @@ describe('moneyStr', () => {
   it('returns the raw string when it is not a number', () => {
     expect(moneyStr('not-a-number', 'USD')).toBe('not-a-number')
   })
+
+  it('rounds half away from zero without float error', () => {
+    expect(moneyStr('1.005', 'USD')).toBe('$1.01')
+  })
 })
 
 describe('rateStr', () => {
@@ -66,6 +71,12 @@ describe('rateStr', () => {
 
   it('pads a whole rate to the usual 2 decimals', () => {
     expect(rateStr('290', 'USD')).toBe('$290.00')
+  })
+
+  it("pads to the currency's own decimals", () => {
+    expect(rateStr('290', 'JPY')).toBe('¥290')
+    expect(rateStr('0.5', 'JPY')).toBe('¥0.5')
+    expect(rateStr('1.5', 'KWD')).toBe('KWD 1.500')
   })
 })
 
@@ -150,6 +161,31 @@ describe('nextPayment', () => {
       date: '2026-11-19',
     })
     expect(nextPayment({ ...invoice, dueDate: undefined }).date).toBe('2026-11-18')
+  })
+})
+
+describe('unitMinor', () => {
+  const fee = (amount: string) =>
+    create(ComponentFeeSchema, {
+      feeType: FeeType.SLOT,
+      amount,
+      cadence: SubscriptionFeeBillingPeriod.MONTHLY,
+    })
+
+  it("reads a seat price in minor units at the currency's precision", () => {
+    expect(unitMinor(fee('500'), 'JPY')).toBe(500)
+    expect(unitMinor(fee('1.234'), 'KWD')).toBe(1234)
+    expect(unitMinor(fee('12.5'), 'EUR')).toBe(1250)
+  })
+
+  it('has no unit for a free, missing or unreadable price', () => {
+    expect(unitMinor(fee('0'), 'EUR')).toBeNull()
+    expect(unitMinor(fee(''), 'EUR')).toBeNull()
+    expect(unitMinor(undefined, 'EUR')).toBeNull()
+  })
+
+  it('prices a seat change in the currency, not in hundredths', () => {
+    expect(money(unitMinor(fee('500'), 'JPY')! * 2, 'JPY')).toBe('¥1,000')
   })
 })
 

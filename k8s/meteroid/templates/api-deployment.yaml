@@ -14,9 +14,7 @@ spec:
   replicas: {{ .Values.api.replicaCount }}
 {{- end }}
   strategy:
-    rollingUpdate:
-      maxSurge: 1
-      maxUnavailable: 0
+    {{- include "meteroid.strategy" .Values.api.strategy | nindent 4 }}
   revisionHistoryLimit: {{ .Values.meteroid.revisionHistoryLimit | default 10 }}
   selector:
     matchLabels:
@@ -233,14 +231,15 @@ spec:
                   key: redis-password
                   optional: true
             {{- end }}
-          # Migrations run at start: a kill mid-migration rolls it back and starts it over.
+          # Migrations run at start: a kill mid-migration rolls it back and starts it over. 60 min
+          # covers their retry budget (120 tries of up to 10 s lock wait and 5 s pause) and their runs.
           startupProbe:
             httpGet:
               path: {{ dig "httpStartupProbe" "path" "/health" .Values.api }}
               port: http
             initialDelaySeconds: {{ dig "httpStartupProbe" "initialDelaySeconds" 5 .Values.api }}
             periodSeconds: {{ dig "httpStartupProbe" "periodSeconds" 5 .Values.api }}
-            failureThreshold: {{ dig "httpStartupProbe" "failureThreshold" 360 .Values.api }}
+            failureThreshold: {{ dig "httpStartupProbe" "failureThreshold" 720 .Values.api }}
           livenessProbe:
             httpGet:
               path: /health

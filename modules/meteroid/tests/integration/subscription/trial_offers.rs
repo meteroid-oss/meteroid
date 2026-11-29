@@ -168,6 +168,222 @@ async fn a_trial_offer_cancelling_ends_with_its_trial(#[future] test_env: TestEn
     );
 }
 
+/// A trial cancelling at its end keeps that ending from a contract term written over it (an
+/// auto-renewing term ending on the trial's end); an operator clearing the end date makes the trial
+/// go on, converted on January 15.
+/// Rules: R-153, R-152, R-140
+#[rstest]
+#[tokio::test]
+async fn a_cancelling_trial_keeps_its_ending_from_a_term_not_from_an_operator(
+    #[future] test_env: TestEnv,
+) {
+    use meteroid_store::domain::subscription_phases::SubscriptionTermInput;
+    use meteroid_store::domain::trials::TrialOutcome;
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    let ends = offer(&env, TrialEndAction::Cancel, TrialEligibility::None).await;
+    let termed = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(day(1, 1))
+        .on_start()
+        .trial_offer(ends)
+        .create(env.services())
+        .await;
+    let cleared = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(day(1, 1))
+        .on_start()
+        .trial_offer(ends)
+        .create(env.services())
+        .await;
+    env.set_now(at(1, 5, 12));
+    env.services()
+        .set_subscription_term(
+            Actor::System,
+            TENANT_ID,
+            termed,
+            SubscriptionTermInput {
+                term_end: day(1, 15),
+                auto_renew: true,
+                renewal_months: 1,
+                uplift_percent: None,
+                notice_days: 0,
+                cancellation: None,
+            },
+        )
+        .await
+        .expect("a renewing term from the trial's end");
+    assert_eq!(
+        env.get_subscription(termed).await.end_date,
+        Some(day(1, 15))
+    );
+    env.services()
+        .change_subscription_end_date(Actor::System, TENANT_ID, cleared, None)
+        .await
+        .expect("the end date cleared");
+    assert_eq!(env.get_subscription(cleared).await.end_date, None);
+
+    env.run_until(day(1, 17)).await;
+    assert_eq!(
+        env.get_subscription(termed).await.status,
+        diesel_models::enums::SubscriptionStatusEnum::Completed
+    );
+    assert_eq!(
+        trial_of(&env, cleared).await.outcome,
+        Some(TrialOutcome::Converted)
+    );
+    assert_eq!(
+        env.get_subscription(cleared).await.status,
+        diesel_models::enums::SubscriptionStatusEnum::Active
+    );
+}
+
+/// An operator clearing a cancelling trial's end date makes the trial go on; a term set after does
+/// not bring its ending back: converted on January 15, the subscription stays Active.
+/// Rules: R-153, R-152, R-140
+#[rstest]
+#[tokio::test]
+async fn a_term_after_an_operator_cleared_a_cancelling_trial_keeps_it_going(
+    #[future] test_env: TestEnv,
+) {
+    use meteroid_store::domain::subscription_phases::SubscriptionTermInput;
+    use meteroid_store::domain::trials::TrialOutcome;
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    let ends = offer(&env, TrialEndAction::Cancel, TrialEligibility::None).await;
+    let sub_id = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(day(1, 1))
+        .on_start()
+        .trial_offer(ends)
+        .create(env.services())
+        .await;
+    env.set_now(at(1, 5, 12));
+    env.services()
+        .change_subscription_end_date(Actor::System, TENANT_ID, sub_id, None)
+        .await
+        .expect("the end date cleared");
+    env.services()
+        .set_subscription_term(
+            Actor::System,
+            TENANT_ID,
+            sub_id,
+            SubscriptionTermInput {
+                term_end: day(1, 15),
+                auto_renew: true,
+                renewal_months: 1,
+                uplift_percent: None,
+                notice_days: 0,
+                cancellation: None,
+            },
+        )
+        .await
+        .expect("a renewing term");
+    assert_eq!(
+        env.get_subscription(sub_id).await.end_date,
+        None,
+        "the trial's ending stays cleared"
+    );
+
+    env.run_until(day(1, 17)).await;
+    assert_eq!(
+        trial_of(&env, sub_id).await.outcome,
+        Some(TrialOutcome::Converted)
+    );
+    assert_eq!(
+        env.get_subscription(sub_id).await.status,
+        diesel_models::enums::SubscriptionStatusEnum::Active
+    );
+}
+
+/// A trial given before the upgrade names no offer; the migration links it, and its redemption,
+/// to its plan's trial offer (B16): with that offer given once per offer, the customer's next
+/// subscription on the plan gets no trial again.
+/// Rules: R-159
+#[rstest]
+#[tokio::test]
+async fn a_trial_given_before_the_upgrade_counts_once_per_offer(#[future] test_env: TestEnv) {
+    use common_domain::ids::BaseId;
+    use diesel_async::SimpleAsyncConnection;
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    let before = offer(&env, TrialEndAction::Convert, TrialEligibility::None).await;
+    let sub_id = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(day(1, 1))
+        .on_start()
+        .trial_offer(before)
+        .create(env.services())
+        .await;
+    let (sub, plan, tenant) = (
+        sub_id.as_uuid(),
+        PLAN_STARTER_ID.as_uuid(),
+        TENANT_ID.as_uuid(),
+    );
+    let up = meteroid_testkit::release::migration_part(
+        include_str!("../../../migrations/diesel/2026-11-29-191852_subscription_lifecycle/up.sql"),
+        "subscription_phases_and_trials",
+    );
+    let start = up
+        .find("-- A trial before is its plan")
+        .expect("the redemptions' backfill");
+    let end = up[start..]
+        .find("AND t.trial_offer_id IS NULL;")
+        .map(|at| start + at + "AND t.trial_offer_id IS NULL;".len())
+        .expect("its end");
+    let backfill = &up[start..end];
+    // As the release finds it: no redemption, no offer named, the plan's trial an offer of its id.
+    let seeded = format!(
+        "DELETE FROM trial_redemption;
+         UPDATE subscription_trial SET trial_offer_id = NULL;
+         INSERT INTO trial_offer (id, tenant_id, name, duration_days, free, created_at, updated_at)
+         VALUES (md5(QQplan-trial:QQ || QQ{plan}QQ)::uuid, QQ{tenant}QQ, QQStarter trialQQ, 14, true,
+                 now(), now());
+         CREATE TEMP TABLE moved_trial AS
+         SELECT p.id AS plan_id, p.tenant_id, md5(QQplan-trial:QQ || p.id::text)::uuid AS offer_id
+         FROM plan p WHERE p.id = QQ{plan}QQ;
+         CREATE TEMP TABLE trial_start_version AS
+         SELECT DISTINCT ON (w.subscription_id) w.subscription_id, w.plan_version_id
+         FROM subscription_plan_window w
+         ORDER BY w.subscription_id, w.from_date, w.id;
+         {backfill}
+         DO $$ BEGIN
+             IF (SELECT count(*) FROM trial_redemption r JOIN subscription_trial t
+                     ON t.subscription_id = r.subscription_id
+                 WHERE r.subscription_id = QQ{sub}QQ
+                   AND r.trial_offer_id = md5(QQplan-trial:QQ || QQ{plan}QQ)::uuid
+                   AND t.trial_offer_id = r.trial_offer_id) <> 1 THEN
+                 RAISE EXCEPTION QQthe trial is not linked to its plan offerQQ;
+             END IF;
+         END $$;
+         UPDATE trial_offer SET eligibility_scope = QQOFFERQQ
+         WHERE id = md5(QQplan-trial:QQ || QQ{plan}QQ)::uuid;
+         UPDATE plan SET trial_offer_id = md5(QQplan-trial:QQ || QQ{plan}QQ)::uuid
+         WHERE id = QQ{plan}QQ;"
+    )
+    .replace("QQ", "'");
+    env.conn()
+        .await
+        .batch_execute(&seeded)
+        .await
+        .expect("the release backfill replayed");
+
+    let again = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(day(1, 1))
+        .on_start()
+        .create(env.services())
+        .await;
+    assert!(
+        env.services()
+            .subscription_trial(TENANT_ID, again)
+            .await
+            .expect("its trial read")
+            .is_none(),
+        "the plan's trial was given before the upgrade"
+    );
+}
+
 /// A trial falling back to the annual plan switches to it on January 15: 290.00 a year from then.
 /// Rules: R-153, R-150
 #[rstest]
@@ -546,6 +762,8 @@ async fn a_quote_escalator_bills_each_step(#[future] test_env: TestEnv) {
         dec!(10),
         2,
         2,
+        Some(2),
+        &[],
     );
     let sub_id = converted_quote(&env, phases).await;
     env.run_until(day(5, 2)).await;
@@ -1264,6 +1482,237 @@ async fn a_trial_ending_without_a_card_cancels_or_switches(#[future] test_env: T
     assert_eq!(
         trial_of(&env, switched).await.outcome,
         Some(TrialOutcome::Switched)
+    );
+}
+
+/// Previewed on January 5 then ended now, without a card: awaiting payment, cancelled and switched
+/// as the end decides; a trial running at the upgrade (CONVERT) converts as it did, Active.
+/// Rules: R-153, R-179
+#[rstest]
+#[tokio::test]
+async fn a_trial_end_preview_says_what_the_end_does(#[future] test_env: TestEnv) {
+    use diesel::sql_types::Uuid;
+    use diesel_async::RunQueryDsl;
+    use diesel_models::enums::SubscriptionStatusEnum;
+    use meteroid_store::domain::trials::{TrialMove, TrialOutcome, TrialWithoutCard};
+    let env = test_env.await;
+    env.seed_mock_payment_provider(false).await;
+    env.set_now(at(1, 1, 12));
+    let (annual, _) = seed_annual_platform(&env).await;
+    let awaits = without_card_offer(
+        &env,
+        TrialEndAction::Convert,
+        TrialWithoutCard::AwaitPayment,
+    )
+    .await;
+    let cancels = without_card_offer(&env, TrialEndAction::Convert, TrialWithoutCard::Cancel).await;
+    let switches = without_card_offer(
+        &env,
+        TrialEndAction::Convert,
+        TrialWithoutCard::Switch {
+            plan_version_id: annual,
+        },
+    )
+    .await;
+    let awaiting = without_a_card(&env, awaits).await;
+    let cancelled = without_a_card(&env, cancels).await;
+    let switched = without_a_card(&env, switches).await;
+    let legacy = without_a_card(&env, awaits).await;
+    diesel::sql_query(
+        "UPDATE subscription_trial SET without_card = 'CONVERT' WHERE subscription_id = $1",
+    )
+    .bind::<Uuid, _>(legacy)
+    .execute(&mut env.conn().await)
+    .await
+    .expect("a trial running at the upgrade");
+
+    env.set_now(at(1, 5, 12));
+    for (sub_id, outcome, switch_to) in [
+        (awaiting, TrialOutcome::AwaitingPayment, None),
+        (cancelled, TrialOutcome::Cancelled, None),
+        (switched, TrialOutcome::Switched, Some(annual)),
+        (legacy, TrialOutcome::Converted, None),
+    ] {
+        let preview = env
+            .services()
+            .preview_trial_end(TENANT_ID, sub_id)
+            .await
+            .expect("a preview");
+        assert_eq!(
+            (preview.effective_date, preview.outcome, preview.switch_to),
+            (day(1, 5), outcome, switch_to)
+        );
+        let ended = env
+            .services()
+            .move_trial(Actor::System, TENANT_ID, sub_id, TrialMove::Now)
+            .await
+            .expect("ended now");
+        assert_eq!(ended.outcome, Some(outcome));
+    }
+    assert_eq!(
+        env.get_subscription(legacy).await.status,
+        SubscriptionStatusEnum::Active
+    );
+    assert_eq!(
+        env.get_subscription(awaiting).await.status,
+        SubscriptionStatusEnum::TrialExpired
+    );
+    // The switch written ahead is the controller's to apply, woken at once.
+    for _ in 0..5 {
+        if env.run_billing_controller().await == 0 {
+            break;
+        }
+    }
+    assert_eq!(env.get_subscription(switched).await.plan_version_id, annual);
+}
+
+/// The upgrade backfill (B1) gives CONVERT to the trials still running and only them: running on
+/// January 15 without a card, the trial converts as on v2.3.3, Active, its opening invoice issued.
+/// Rules: R-179
+#[rstest]
+#[tokio::test]
+async fn a_trial_running_at_the_upgrade_converts_as_before(#[future] test_env: TestEnv) {
+    use diesel_async::SimpleAsyncConnection;
+    use diesel_models::enums::SubscriptionStatusEnum;
+    use diesel_models::subscription_facts::SubscriptionTrialRow;
+    use meteroid_store::domain::trials::{TrialMove, TrialOutcome, TrialWithoutCard};
+    let env = test_env.await;
+    env.seed_mock_payment_provider(false).await;
+    env.set_now(at(1, 1, 12));
+    let awaits = without_card_offer(
+        &env,
+        TrialEndAction::Convert,
+        TrialWithoutCard::AwaitPayment,
+    )
+    .await;
+    let running = without_a_card(&env, awaits).await;
+    let ended = without_a_card(&env, awaits).await;
+    env.services()
+        .move_trial(Actor::System, TENANT_ID, ended, TrialMove::Now)
+        .await
+        .expect("ended before the upgrade");
+    let up = meteroid_testkit::release::migration_part(
+        include_str!("../../../migrations/diesel/2026-11-29-191852_subscription_lifecycle/up.sql"),
+        "trials_v2_and_offers",
+    );
+    let backfill = up
+        .lines()
+        .find(|line| line.starts_with("UPDATE subscription_trial SET without_card"))
+        .expect("the backfill of running trials");
+    let mut conn = env.conn().await;
+    conn.batch_execute(backfill).await.expect("backfilled");
+    let without_card = |row: Option<SubscriptionTrialRow>| row.expect("a trial").without_card;
+    assert_eq!(
+        without_card(
+            SubscriptionTrialRow::find(&mut conn, running)
+                .await
+                .unwrap()
+        ),
+        "CONVERT"
+    );
+    assert_eq!(
+        without_card(SubscriptionTrialRow::find(&mut conn, ended).await.unwrap()),
+        "AWAIT_PAYMENT"
+    );
+    drop(conn);
+
+    env.run_until(day(1, 18)).await;
+    assert_eq!(
+        env.get_subscription(running).await.status,
+        SubscriptionStatusEnum::Active
+    );
+    assert_eq!(
+        trial_of(&env, running).await.outcome,
+        Some(TrialOutcome::Converted)
+    );
+    assert!(
+        billed(&env, running).await.contains(
+            &"Recurring 2024-01-15: Platform Fee 2024-01-15..2024-02-15 2900".to_string()
+        )
+    );
+}
+
+/// A sign-up plan's trial moved to an offer at the upgrade keeps the v2.3.3 end for trials started
+/// after it (R2-TRIAL): the backfill gives its offer CONVERT, so a trial started on January 1
+/// without a card converts on January 15, Active, its opening invoice issued and unpaid.
+/// Rules: R-179
+#[rstest]
+#[tokio::test]
+async fn a_signup_plan_trial_started_after_the_upgrade_converts_without_a_card(
+    #[future] test_env: TestEnv,
+) {
+    use diesel_async::SimpleAsyncConnection;
+    use diesel_models::enums::SubscriptionStatusEnum;
+    use meteroid_store::domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum};
+    use meteroid_store::domain::product_family_journeys::ProductFamilyJourney;
+    use meteroid_store::domain::trials::{TrialOutcome, TrialWithoutCard};
+    use meteroid_store::repositories::ProductFamilyJourneysInterface;
+    let env = test_env.await;
+    env.seed_mock_payment_provider(false).await;
+    env.set_now(at(1, 1, 12));
+    let plan_trial = without_card_offer(
+        &env,
+        TrialEndAction::Convert,
+        TrialWithoutCard::AwaitPayment,
+    )
+    .await;
+    starter_start_offer(&env, plan_trial).await;
+    env.store()
+        .save_product_family_journey(
+            TENANT_ID,
+            ProductFamilyJourney {
+                product_family_id: PRODUCT_FAMILY_ID,
+                signup_plan_id: Some(PLAN_STARTER_ID),
+                signup_option: None,
+                period_switch: true,
+                self_serve_downgrade: false,
+            },
+        )
+        .await
+        .expect("Starter, the sign-up plan");
+    let up = meteroid_testkit::release::migration_part(
+        include_str!("../../../migrations/diesel/2026-11-29-191852_subscription_lifecycle/up.sql"),
+        "trials_v2_and_offers",
+    );
+    let start = up
+        .find("UPDATE trial_offer o SET without_card = 'CONVERT'")
+        .expect("the backfill of plan trials");
+    let end = start + up[start..].find(';').expect("its end") + 1;
+    let mut conn = env.conn().await;
+    conn.batch_execute(&up[start..end])
+        .await
+        .expect("backfilled");
+    drop(conn);
+
+    let sub_id = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(day(1, 1))
+        .on_start()
+        .auto_charge()
+        .create(env.services())
+        .await;
+    env.run_until(day(1, 18)).await;
+    assert_eq!(
+        env.get_subscription(sub_id).await.status,
+        SubscriptionStatusEnum::Active
+    );
+    assert_eq!(
+        trial_of(&env, sub_id).await.outcome,
+        Some(TrialOutcome::Converted)
+    );
+    let opening = env
+        .get_invoices(sub_id)
+        .await
+        .into_iter()
+        .find(|invoice| invoice.status == InvoiceStatusEnum::Finalized && invoice.total > 0)
+        .expect("the opening invoice issued");
+    assert_eq!(opening.payment_status, InvoicePaymentStatus::Unpaid);
+    assert_eq!(
+        billed(&env, sub_id).await,
+        vec![
+            "Recurring 2024-01-15: Platform Fee 2024-01-15..2024-02-15 2900",
+            "Recurring 2024-01-15: Seats 2024-01-15..2024-02-15 1000",
+        ]
     );
 }
 

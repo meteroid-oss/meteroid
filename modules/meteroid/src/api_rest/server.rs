@@ -265,6 +265,10 @@ where
         ))
         .layer(axum::middleware::map_response(json_payload_too_large))
         .layer(CatchPanicLayer::custom(handle_500))
+        // The client routes v2.3.3 served answer its `{code, message}` errors, whoever answered.
+        .layer(axum::middleware::from_fn(
+            crate::api_rest::client::legacy_errors,
+        ))
         // v2's version, request id and problem responses, whoever answered: outside the auth,
         // rate limit and body limit layers, and the panic handler.
         .layer(axum::middleware::from_fn(
@@ -353,12 +357,16 @@ async fn body_limit(
         .await
 }
 
-/// The body limit refuses a declared length above it before any extractor runs, with plain text.
+/// The body limit refuses a declared length above it before any extractor runs, with plain text;
+/// a handler's own JSON or problem answer is kept.
 async fn json_payload_too_large(response: Response) -> Response {
     let is_json = response
         .headers()
         .get(http::header::CONTENT_TYPE)
-        .is_some_and(|value| value.as_bytes().starts_with(b"application/json"));
+        .is_some_and(|value| {
+            let value = value.as_bytes();
+            value.starts_with(b"application/json") || value.starts_with(b"application/problem+json")
+        });
     if response.status() != StatusCode::PAYLOAD_TOO_LARGE || is_json {
         return response;
     }

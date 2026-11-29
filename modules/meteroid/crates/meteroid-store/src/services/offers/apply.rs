@@ -930,6 +930,35 @@ pub(crate) async fn end_with_subscription_tx(
     .await
 }
 
+/// The grants that wrote `applied_coupons` ended at `at`, their subscription moved off the
+/// coupon's plans (B13): their items ended, `offer.grant_ended` sent once each (`plan_changed`).
+pub(crate) async fn end_coupon_items_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    applied_coupons: &[AppliedCouponId],
+    at: NaiveDateTime,
+) -> StoreResult<()> {
+    if applied_coupons.is_empty() {
+        return Ok(());
+    }
+    let targets: Vec<uuid::Uuid> = applied_coupons.iter().map(|id| id.as_uuid()).collect();
+    let ended = db(OfferApplicationItemRow::end_targets(conn, &targets, at).await)?;
+    if ended.is_empty() {
+        return Ok(());
+    }
+    let applications =
+        db(OfferApplicationRow::list_by_subscriptions(conn, &tenant_id, &[subscription_id]).await)?;
+    publish_ended_tx(
+        conn,
+        &applications,
+        &ended,
+        GrantEndReason::PlanChanged,
+        tenant_id,
+    )
+    .await
+}
+
 pub(crate) async fn publish_ended_tx(
     conn: &mut PgConn,
     applications: &[OfferApplicationRow],

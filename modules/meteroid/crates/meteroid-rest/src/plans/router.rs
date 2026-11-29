@@ -333,7 +333,7 @@ pub async fn create_plan(
         (status = 401, description = "Unauthorized", body = RestErrorResponse),
         (status = 403, description = "Minimum commitments are not enabled for this organization: introducing or changing one is refused", body = RestErrorResponse),
         (status = 404, description = "Plan not found", body = RestErrorResponse),
-        (status = 422, description = "A trial with `is_free: false`: a trial is free", body = RestErrorResponse),
+        (status = 422, description = "A trial with `is_free: false` other than the plan's own, unchanged: a trial is free", body = RestErrorResponse),
     ),
     security(("bearer_auth" = []))
 )]
@@ -385,7 +385,15 @@ pub async fn replace_plan(
     });
 
     // The plan's trial, live on every version: set by the call, cleared when it names none.
-    let trial = Some(payload.trial.map(trial_terms).transpose()?);
+    let stored_trial = match payload.trial.as_ref() {
+        Some(trial) if !trial.is_free => app_state
+            .store
+            .plan_trial(authorized_state.tenant_id, plan_id)
+            .await
+            .map_err(RestApiError::from)?,
+        _ => None,
+    };
+    let trial = replaced_trial(payload.trial.clone(), stored_trial.as_ref())?;
 
     let add_ons = payload
         .add_ons
@@ -1116,6 +1124,27 @@ fn trial_terms(trial: crate::plans::model::TrialConfig) -> Result<TrialTerms, Re
         trial.duration_days,
         trial.trialing_plan_id,
     ))
+}
+
+/// A replace's trial: a billed trial sent back as read keeps the plan's offer; any other billed
+/// trial is refused.
+fn replaced_trial(
+    trial: Option<crate::plans::model::TrialConfig>,
+    stored: Option<&meteroid_store::domain::trials::PlanTrial>,
+) -> Result<Option<Option<TrialTerms>>, RestApiError> {
+    match trial {
+        Some(trial) if !trial.is_free => match stored {
+            Some(stored)
+                if !stored.offer.free
+                    && stored.offer.duration_days == trial.duration_days
+                    && stored.offer.trial_plan_id == trial.trialing_plan_id =>
+            {
+                Ok(None)
+            }
+            _ => Err(RestApiError::Unprocessable(TRIAL_IS_FREE.to_owned())),
+        },
+        trial => Ok(Some(trial.map(trial_terms).transpose()?)),
+    }
 }
 
 /// Parse a major-unit amount string (e.g. "100.00") into a subunit i64 using the currency's

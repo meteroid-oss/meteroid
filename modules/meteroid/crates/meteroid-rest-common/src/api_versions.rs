@@ -7,7 +7,7 @@ use chrono::NaiveDate;
 use common_domain::ids::EventId;
 use serde_json::{Value, json};
 
-/// Every published version, oldest first. The first is a request's default.
+/// Every published version, oldest first. The latest is a request's default.
 pub const VERSIONS: &[&str] = &["2026-12-01"];
 
 /// The first version whose webhook payloads are v2's (`{id, type, created_at, api_version,

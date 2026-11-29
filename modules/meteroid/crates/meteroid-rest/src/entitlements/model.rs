@@ -485,13 +485,16 @@ pub struct PolicyPeriod {
     pub interval: u32,
 }
 
+/// `DENY`: a check past the limit plus `grace_pct` answers refused, advice your app enforces: usage
+/// it still sends is ingested and billed. `ALLOW_AND_BILL`: never refused, and bills nothing itself:
+/// only a price on the metric does, from its own included units. `DENY_NEW`: limits your app counts.
 #[derive(o2o, Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 #[map_owned(meteroid_store::domain::entitlement_policy::AtLimit)]
 pub enum PolicyAtLimit {
-    /// Usage beyond the limit plus `grace_pct` is refused.
+    /// Checks beyond the limit plus `grace_pct` are refused; nothing else stops the usage.
     Deny,
-    /// Usage continues; the overage is billed by a price on the same metric.
+    /// Checks are never refused; only a price on the same metric bills the overage.
     AllowAndBill,
     /// Limits counted by your app: what exists stays, nothing new is allowed.
     DenyNew,
@@ -895,8 +898,8 @@ pub struct UpdateEntitlementRequest {
     pub policy_override: Option<Option<FeaturePolicy>>,
 }
 
-/// One row to create. `effect` defaults to the source's: Set to for defaults, plans and
-/// subscriptions, Add (several instances) or Raise to for add-ons, Raise to for overrides.
+/// One row to create. `effect` defaults to the source's: Set to for defaults, plans,
+/// subscriptions and customer overrides, Add (several instances) or Raise to for add-ons.
 // `Serialize` is only here because `validator` echoes a rejected field's value back into the
 // validation error params.
 #[derive(Clone, Debug, Serialize, Deserialize, Validate, ToSchema)]
@@ -978,7 +981,8 @@ pub struct EntitlementCheckQuery {
     /// Adds how each level's value was built. Server key only.
     #[serde(default)]
     pub explain: bool,
-    /// Deprecated, ignored: the subscription deciding the feature answers.
+    /// Deprecated: also applies that subscription's hard budgets and credit at zero, as before.
+    /// The subscription deciding the feature still answers for its value.
     #[serde(default, with = "string_serde_opt")]
     #[param(value_type = Option<String>)]
     pub subscription_id: Option<SubscriptionId>,
@@ -1005,7 +1009,8 @@ pub struct EntitlementCheckRequest {
     /// Adds how each level's value was built. Server key only.
     #[serde(default)]
     pub explain: bool,
-    /// Deprecated, ignored: the subscription deciding the feature answers.
+    /// Deprecated: also applies that subscription's hard budgets and credit at zero, as before.
+    /// The subscription deciding the feature still answers for its value.
     #[serde(default, with = "string_serde_opt")]
     #[schema(value_type = Option<String>)]
     pub subscription_id: Option<SubscriptionId>,
@@ -1109,8 +1114,7 @@ pub enum EntitlementCheckReasonType {
     Unavailable,
 }
 
-/// Where the usage came from: `read` when checking, else `live`, kept up to date by the live
-/// engine.
+/// Where the usage came from: `read` when checking, else `live`, kept up to date as usage arrives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum UsageSource {
@@ -1294,8 +1298,8 @@ pub struct EntitlementCheck {
     /// The current period of the limit's usage; absent for a limit counted by your app.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub period: Option<EntitlementCheckPeriod>,
-    /// When the answer was given; while usage cannot be read, when the live engine last counted the
-    /// usage that answered.
+    /// When the answer was given; while usage cannot be read, when the usage that answered was last
+    /// counted.
     pub as_of: ApiDateTime,
     /// Deprecated: always 0.
     pub lag_ms: i64,

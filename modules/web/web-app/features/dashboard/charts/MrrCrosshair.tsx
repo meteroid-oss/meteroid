@@ -77,9 +77,8 @@ export const MrrCrosshair: React.FC<MrrCrosshairProps> = ({
                   {tooltip.labels[serie.id] ?? 'unknown serie'}
                 </span>
                 <span className="font-medium tabular-nums">
-                  {/*  TODO we should not need /100 */}
                   {tooltip.format === 'currency' &&
-                    formatAmount((serie?.data[0].data.y as number) / 100)}{' '}
+                    formatAmount(BigInt(Math.round(serie?.data[0].data.y as number)))}{' '}
                   {tooltip.format === 'percent' && (serie?.data[0].data.y as number)}
                   {tooltip.format === 'number' && (serie?.data[0].data.y as number)}
                 </span>

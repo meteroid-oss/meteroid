@@ -80,6 +80,7 @@ export const TrialTermsFields = <T extends FieldValues>({
   const withoutCardOptions: ChoiceCardOption<WithoutCard>[] = [
     { value: 'await_payment', label: 'Await payment', hint: 'Invoice issued, paused until paid' },
     { value: 'cancel', label: 'Cancel' },
+    { value: 'convert', label: 'Convert', hint: 'Active, its first invoice unpaid' },
     {
       value: 'switch',
       label: paidSwitch

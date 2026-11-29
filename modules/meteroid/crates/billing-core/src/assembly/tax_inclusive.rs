@@ -107,7 +107,12 @@ fn scale(amount: i64, numerator: i64, denominator: i64) -> i64 {
 }
 
 fn net_price(price: Decimal, ratio: Decimal) -> Decimal {
-    (price * ratio).round_dp(UNIT_PRICE_SCALE).normalize()
+    (price * ratio)
+        .round_dp_with_strategy(
+            UNIT_PRICE_SCALE,
+            rust_decimal::RoundingStrategy::MidpointAwayFromZero,
+        )
+        .normalize()
 }
 
 /// Nets the sub-lines as one group, so they keep adding up to the line they detail.

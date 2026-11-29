@@ -10,7 +10,7 @@ use crate::repositories::historical_rates::get_historical_rate_from_usd_by_date_
 use crate::services::credit::value_application;
 use crate::services::lifecycle::derived::plan_is_free_tx;
 use chrono::{DateTime, Utc};
-use common_domain::ids::{ConnectorId, CustomerId, PlanVersionId, TenantId};
+use common_domain::ids::{ConnectorId, CustomerId, PlanVersionId, SubscriptionId, TenantId};
 use diesel_models::PgConn;
 use diesel_models::connectors::ConnectorRow;
 use diesel_models::enums::SubscriptionChangeKindEnum;
@@ -342,9 +342,97 @@ pub(crate) async fn reopen_stranded_debts_tx(
     Ok(debts.into_iter().map(|(source, _)| source).collect())
 }
 
+/// The pass reopening the debts stranded before the upgrade, recorded once it completed.
+pub const STRANDED_DEBTS_PASS: &str = "stranded_debts_reopen";
+
+impl crate::services::ServicesEdge {
+    /// The carried debts no live subscription takes any more, reopened on the invoices that
+    /// carried them as an ending reopens them: debts carried before the upgrade whose only
+    /// subscription is on a plan priced at nothing, which writes no invoice now (R-104, B12).
+    /// Run once, at the first start completing it; later strandings reopen at the plan change.
+    /// A debt a draft or a later invoice still takes stays. Its reminders stay stopped for the
+    /// operator (R2-B12). Returns how many invoices reopened.
+    pub async fn reopen_stranded_debts(&self) -> StoreResult<usize> {
+        use crate::repositories::credit::customer_credit::lock_customer_tx;
+        use crate::services::payment_reminders::sweep::ReopenedReminders;
+        use diesel_models::query::one_off_passes;
+        use scoped_futures::ScopedFutureExt;
+        let debtors = {
+            let mut conn = self.store.get_conn().await?;
+            if one_off_passes::completed(&mut conn, STRANDED_DEBTS_PASS)
+                .await
+                .map_err(Into::<Report<StoreError>>::into)?
+            {
+                return Ok(0);
+            }
+            InvoiceCarryForwardRow::list_pending_debtors(&mut conn)
+                .await
+                .map_err(Into::<Report<StoreError>>::into)?
+        };
+        let mut reopened = 0;
+        let mut failed = 0;
+        for (tenant_id, customer_id, currency) in debtors {
+            let result = self
+                .store
+                .transaction(|conn| {
+                    let currency = &currency;
+                    async move {
+                        let lock = lock_customer_tx(conn, tenant_id, customer_id).await?;
+                        let now = common_clock::now();
+                        let invoices =
+                            reopen_stranded_debts_tx(conn, &lock, currency, now.date_naive())
+                                .await?;
+                        for invoice_id in &invoices {
+                            self.store
+                                .internal
+                                .on_invoice_reopened(
+                                    conn,
+                                    tenant_id,
+                                    *invoice_id,
+                                    false,
+                                    true,
+                                    ReopenedReminders::StopStranded,
+                                    now.naive_utc(),
+                                )
+                                .await?;
+                        }
+                        Ok(invoices)
+                    }
+                    .scope_boxed()
+                })
+                .await;
+            match result {
+                Ok(invoices) => {
+                    for invoice_id in &invoices {
+                        log::info!(
+                            "Stranded carried debt reopened: tenant {tenant_id}, customer {customer_id}, invoice {invoice_id}, {currency}"
+                        );
+                    }
+                    reopened += invoices.len();
+                }
+                Err(error) => {
+                    failed += 1;
+                    log::warn!(
+                        "Carried debts of customer {customer_id} ({tenant_id}) in {currency} not reopened: {error:?}"
+                    )
+                }
+            }
+        }
+        // A customer that failed is tried again at the next start.
+        if failed == 0 {
+            let mut conn = self.store.get_conn().await?;
+            one_off_passes::record_completed(&mut conn, STRANDED_DEBTS_PASS)
+                .await
+                .map_err(Into::<Report<StoreError>>::into)?;
+        }
+        Ok(reopened)
+    }
+}
+
 /// Whether a later invoice of the customer in `currency` can take what is carried: a subscription
-/// running past `after` on a plan that bills then, a change to come by `after` included, as a free
-/// plan writes no invoice (R-104).
+/// running past `after` that bills then, as a free plan writes no invoice (R-104). It bills when
+/// the plan in force on `after` (a switch to come by then included) or one a later switch takes
+/// is priced, or when a fee in force past `after` charges (a paid add-on, an override, a phase).
 async fn customer_has_later_invoice(
     conn: &mut PgConn,
     tenant_id: TenantId,
@@ -362,30 +450,93 @@ async fn customer_has_later_invoice(
     .await
     .map_err(Into::<Report<StoreError>>::into)?;
     for (subscription_id, current) in subscriptions {
-        let next = SubscriptionChangeRow::list_pending(
-            conn,
-            &tenant_id,
-            subscription_id,
-            &[SubscriptionChangeKindEnum::PlanChange],
-        )
-        .await
-        .map_err(Into::<Report<StoreError>>::into)?
-        .into_iter()
-        .filter(|change| change.effective_at.date() <= after)
-        .filter_map(|change| {
-            change
-                .change
-                .pointer("/ApplyPlanChange/new_plan_version_id")
-                .and_then(serde_json::Value::as_str)
-                .and_then(|id| id.parse::<PlanVersionId>().ok())
-        })
-        .next_back()
-        .unwrap_or(current);
-        if !plan_is_free_tx(conn, next, tenant_id).await? {
+        let switches: Vec<(chrono::NaiveDate, PlanVersionId)> =
+            SubscriptionChangeRow::list_pending(
+                conn,
+                &tenant_id,
+                subscription_id,
+                &[
+                    SubscriptionChangeKindEnum::PlanChange,
+                    SubscriptionChangeKindEnum::Phase,
+                ],
+            )
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?
+            .into_iter()
+            .filter_map(|change| {
+                let to = change
+                    .change
+                    .pointer("/ApplyPlanChange/new_plan_version_id")
+                    .and_then(serde_json::Value::as_str)
+                    .and_then(|id| id.parse::<PlanVersionId>().ok())?;
+                Some((change.effective_at.date(), to))
+            })
+            .collect();
+        let in_force = switches
+            .iter()
+            .filter(|(on, _)| *on <= after)
+            .map(|(_, to)| *to)
+            .next_back()
+            .unwrap_or(current);
+        let versions: Vec<PlanVersionId> = std::iter::once(in_force)
+            .chain(
+                switches
+                    .iter()
+                    .filter(|(on, _)| *on > after)
+                    .map(|(_, to)| *to),
+            )
+            .collect();
+        for version in versions {
+            if !plan_is_free_tx(conn, version, tenant_id).await? {
+                return Ok(true);
+            }
+        }
+        if fees_charge_past(conn, tenant_id, subscription_id, after).await? {
             return Ok(true);
         }
     }
     Ok(false)
+}
+
+/// Whether a fee of the subscription in force past `after`, written ahead or not, can bill: a row
+/// whose fee does not read counts, as billing it fails rather than writes nothing.
+async fn fees_charge_past(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    after: chrono::NaiveDate,
+) -> StoreResult<bool> {
+    use diesel_models::subscription_add_ons::SubscriptionAddOnRow;
+    use diesel_models::subscription_components::SubscriptionComponentRow;
+    let past = |to: Option<chrono::NaiveDate>| to.is_none_or(|to| to > after);
+    let components: Vec<SubscriptionComponentRow> =
+        SubscriptionComponentRow::list_all_by_subscriptions(conn, tenant_id, &[subscription_id])
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?
+            .into_iter()
+            .filter(|row| past(row.effective_to))
+            .collect();
+    let add_ons: Vec<SubscriptionAddOnRow> =
+        SubscriptionAddOnRow::list_all_by_subscriptions(conn, tenant_id, &[subscription_id])
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?
+            .into_iter()
+            .filter(|row| past(row.effective_to))
+            .collect();
+    if components.is_empty() && add_ons.is_empty() {
+        return Ok(false);
+    }
+    let (components, add_ons) = crate::repositories::subscriptions::each_row_on(
+        conn, tenant_id, components, add_ons, after,
+    )
+    .await?;
+    Ok(components.iter().any(|row| match row {
+        Ok(component) => component.fee.charges(),
+        Err(_) => true,
+    }) || add_ons.iter().any(|row| match row {
+        Ok(add_on) => add_on.fee.charges(),
+        Err(_) => true,
+    }))
 }
 
 /// The end of the latest period lines ending on `ends` bill, never before `invoice_date`: a later

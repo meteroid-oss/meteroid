@@ -155,9 +155,9 @@ fn pro_version(platform_monthly: &str) -> Value {
                 "preset": "flat_fee",
                 "prices": [
                     {"option": "monthly", "currency": "EUR", "cadence": "monthly",
-                     "model": {"type": "flat", "amount": platform_monthly}},
+                     "model": {"type": "flat", "price": platform_monthly}},
                     {"option": "annual", "currency": "EUR", "cadence": "annual",
-                     "model": {"type": "flat", "amount": "490.00"}}
+                     "model": {"type": "flat", "price": "490.00"}}
                 ]
             },
             {
@@ -248,12 +248,12 @@ async fn test_rest_v2_plan_authored_through_its_draft() {
     assert_eq!(platform["prices"][0]["option"], "monthly");
     assert_eq!(
         platform["prices"][0]["model"],
-        json!({"type": "flat", "amount": "49"})
+        json!({"type": "flat", "price": "49"})
     );
     assert_eq!(platform["prices"][1]["option"], "annual");
     assert_eq!(platform["prices"][1]["cadence"], "annual");
     assert_eq!(
-        platform["prices"][1]["model"]["amount"], "490",
+        platform["prices"][1]["model"]["price"], "490",
         "decimal strings read normalized"
     );
 
@@ -284,6 +284,21 @@ async fn test_rest_v2_plan_authored_through_its_draft() {
     assert_eq!(replayed.status, StatusCode::CREATED);
     assert_eq!(replayed.header("Idempotent-Replayed"), Some("true"));
     assert_eq!(replayed.body["id"], plan_id.as_str());
+    // The version is part of the request: none sent is unpinned, so a retry replays across a
+    // deploy publishing a new version, and pinning it on the retry is another request.
+    let served_at = replayed.header("Meteroid-Version").unwrap().to_owned();
+    let pinned = f
+        .send(
+            f.client
+                .post(f.url("/api/v2/plans"))
+                .bearer_auth(&f.api_key)
+                .header("Idempotency-Key", "create-pro")
+                .header("Meteroid-Version", served_at)
+                .json(&create),
+        )
+        .await;
+    assert_eq!(pinned.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(pinned.body["code"], "idempotency_key_reused");
     let reused = f
         .post_once(
             "/api/v2/plans",
@@ -294,8 +309,8 @@ async fn test_rest_v2_plan_authored_through_its_draft() {
     assert_eq!(reused.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(reused.body["code"], "idempotency_key_reused");
 
-    // A claim its process left unanswered (a crash): refused while it may still run, taken over
-    // once it is long past any request's run, and the request runs again.
+    // A claim its process left unanswered (a crash): refused while it may still run; once long
+    // past any request's run, never run again when its write committed, else taken over.
     assert_eq!(left_unanswered(&f, "create-pro", 5).await, 1);
     let running = f
         .post_once("/api/v2/plans", "create-pro", create.clone())
@@ -303,6 +318,15 @@ async fn test_rest_v2_plan_authored_through_its_draft() {
     assert_eq!(running.status, StatusCode::CONFLICT);
     assert_eq!(running.body["code"], "idempotency_request_in_progress");
     left_unanswered(&f, "create-pro", 11).await;
+    let lost = f
+        .post_once("/api/v2/plans", "create-pro", create.clone())
+        .await;
+    assert_eq!(lost.status, StatusCode::CONFLICT, "{:#}", lost.body);
+    assert_eq!(
+        lost.body["code"], "idempotency_response_lost",
+        "its write committed"
+    );
+    assert_eq!(forget_write_mark(&f, "create-pro").await, 1);
     let rerun = f
         .post_once("/api/v2/plans", "create-pro", create.clone())
         .await;
@@ -330,7 +354,7 @@ async fn test_rest_v2_plan_authored_through_its_draft() {
         "the draft keeps its number"
     );
     assert_eq!(
-        charge(&second.body["version"], "platform")["prices"][0]["model"]["amount"],
+        charge(&second.body["version"], "platform")["prices"][0]["model"]["price"],
         "59"
     );
 
@@ -383,6 +407,30 @@ async fn test_rest_v2_plan_authored_through_its_draft() {
     assert_eq!(none.status, StatusCode::CONFLICT);
     assert_eq!(none.body["code"], "no_draft");
 
+    // A draft changing only what v2 does not render (set from the dashboard) still publishes.
+    let carried = f.put("/api/v2/plans/studio/draft", pro_version("59")).await;
+    assert_eq!(carried.status, StatusCode::OK, "{:#}", carried.body);
+    {
+        use diesel_async::RunQueryDsl;
+        let changed = diesel::sql_query(
+            "UPDATE plan_version SET period_start_day = 15 WHERE is_draft_version \
+             AND plan_id = (SELECT id FROM plan WHERE code = 'studio' AND tenant_id = $1)",
+        )
+        .bind::<diesel::sql_types::Uuid, _>(*crate::data::ids::TENANT_ID)
+        .execute(&mut f.setup.store.get_conn().await.unwrap())
+        .await
+        .unwrap();
+        assert_eq!(changed, 1);
+    }
+    let anchored = f
+        .post("/api/v2/plans/studio/draft/publish", json!({}))
+        .await;
+    assert_eq!(anchored.status, StatusCode::OK, "{:#}", anchored.body);
+    assert_eq!(
+        anchored.body["active_version"], 2,
+        "published, not discarded"
+    );
+
     // The plan is listed, without its versions.
     let plans = f.get("/api/v2/plans?status=active").await;
     assert_eq!(plans.status, StatusCode::OK, "{:#}", plans.body);
@@ -415,9 +463,9 @@ async fn test_rest_v2_conventions() {
     let f = fixture().await;
     seed_catalog(&f).await;
 
-    // The version header: the first version by default, a later date (`2026-12-15`, a dev
-    // version, included) resolves to the latest version on or before it, an earlier one is
-    // refused, as a problem, the version still echoed.
+    // The version header: the latest version by default; a date after the latest (`2026-12-15`,
+    // a dev version, included) or before the first is refused, as a problem, the version still
+    // echoed.
     let plain = f.get("/api/v2/products").await;
     assert_eq!(plain.status, StatusCode::OK);
     assert_eq!(plain.header("Meteroid-Version"), Some("2026-12-01"));
@@ -430,7 +478,8 @@ async fn test_rest_v2_conventions() {
                 .header("Meteroid-Version", "2027-03-15"),
         )
         .await;
-    assert_eq!(later.status, StatusCode::OK);
+    assert_eq!(later.status, StatusCode::BAD_REQUEST);
+    assert_eq!(later.body["code"], "unsupported_version");
     assert_eq!(later.header("Meteroid-Version"), Some("2026-12-01"));
     let dev = f
         .send(
@@ -440,8 +489,17 @@ async fn test_rest_v2_conventions() {
                 .header("Meteroid-Version", "2026-12-15"),
         )
         .await;
-    assert_eq!(dev.status, StatusCode::OK);
+    assert_eq!(dev.status, StatusCode::BAD_REQUEST);
     assert_eq!(dev.header("Meteroid-Version"), Some("2026-12-01"));
+    let pinned = f
+        .send(
+            f.client
+                .get(f.url("/api/v2/products"))
+                .bearer_auth(&f.api_key)
+                .header("Meteroid-Version", "2026-12-01"),
+        )
+        .await;
+    assert_eq!(pinned.status, StatusCode::OK);
     let earlier = f
         .send(
             f.client
@@ -527,7 +585,7 @@ async fn test_rest_v2_conventions() {
                 "draft": {"charges": [{
                     "product": "seat",
                     "quantity": {"type": "managed", "quantity": "users"},
-                    "prices": [{"currency": "EUR", "model": {"type": "flat", "amount": "10"}}]
+                    "prices": [{"currency": "EUR", "model": {"type": "flat", "price": "10"}}]
                 }]}
             }),
         )
@@ -858,7 +916,7 @@ async fn test_rest_v2_metrics_and_rate_cards() {
     assert_eq!(batch["rates"][0]["key"], json!(["fast"]));
     assert_eq!(batch["rates"][0]["to"], "2");
     assert!(batch["rates"][0].get("from").is_none(), "a first rate");
-    assert_eq!(batch["actor"]["type"], "api_token");
+    assert_eq!(batch["actor"]["type"], "api_key");
     let first = f.get("/api/v2/rate-cards/llm-rates/changes?limit=1").await;
     assert_eq!(listed(&first).len(), 1);
     assert_eq!(first.body["has_more"], true);
@@ -1048,7 +1106,7 @@ async fn test_rest_v2_entitlements_and_archives() {
                 "code": "more-calls",
                 "name": "More calls",
                 "charge": {"product": "api", "preset": "flat_fee", "prices": [
-                    {"currency": "EUR", "cadence": "monthly", "model": {"type": "flat", "amount": "20"}}
+                    {"currency": "EUR", "cadence": "monthly", "model": {"type": "flat", "price": "20"}}
                 ]},
                 "entitlements": [calls.clone()]
             }),
@@ -1256,7 +1314,7 @@ async fn test_rest_v2_references_stay_in_their_tenant() {
             "/api/v2/add-ons",
             json!({"code": "their-add-on", "name": "Theirs", "charge": {
             "product": "theirs", "preset": "flat_fee", "prices": [
-                {"currency": "EUR", "cadence": "monthly", "model": {"type": "flat", "amount": "5"}}
+                {"currency": "EUR", "cadence": "monthly", "model": {"type": "flat", "price": "5"}}
             ]}}),
         ))
         .await;
@@ -1267,7 +1325,7 @@ async fn test_rest_v2_references_stay_in_their_tenant() {
             "/api/v2/plans",
             json!({"code": "their-plan", "name": "Theirs", "draft": {"charges": [{
             "product": "theirs", "preset": "flat_fee", "prices": [
-                {"currency": "EUR", "cadence": "monthly", "model": {"type": "flat", "amount": "5"}}
+                {"currency": "EUR", "cadence": "monthly", "model": {"type": "flat", "price": "5"}}
             ]}]}}),
         ))
         .await;
@@ -1324,7 +1382,7 @@ async fn test_rest_v2_references_stay_in_their_tenant() {
     );
     let with_their_product = json!({"code": "borrower", "name": "Borrower", "draft": {"charges": [{
     "product": product_id, "preset": "flat_fee", "prices": [
-        {"currency": "EUR", "cadence": "monthly", "model": {"type": "flat", "amount": "5"}}
+        {"currency": "EUR", "cadence": "monthly", "model": {"type": "flat", "price": "5"}}
     ]}]}});
     let refused = f.post("/api/v2/plans", with_their_product).await;
     assert_eq!(
@@ -1342,7 +1400,7 @@ async fn test_rest_v2_references_stay_in_their_tenant() {
     let coupon = f
         .post(
             "/api/v2/coupons",
-            json!({"code": "BORROWED", "discount": {"type": "percentage", "percentage": "10"},
+            json!({"code": "BORROWED", "discount": {"type": "percentage", "percent": "10"},
                    "applies_to": {"plans": [plan_id]}}),
         )
         .await;
@@ -1381,7 +1439,7 @@ async fn test_rest_v2_features() {
         created.body["type"],
         json!({"type": "limit", "counted_by": "events", "metric": "bandwidth",
                "policy": {"resets": {"type": "billing_cycle"}, "at_limit": "deny",
-                          "grace_pct": 0, "thresholds": []}})
+                          "grace_percent": "0", "threshold_percents": []}})
     );
     assert_eq!(created.body["product"]["code"], "api");
     assert_eq!(created.body["unit"], "calls");
@@ -1433,16 +1491,16 @@ async fn test_rest_v2_features() {
             "/api/v2/features/api-calls",
             json!({"name": "API requests",
                    "type": {"policy": {"resets": {"type": "billing_cycle"}, "at_limit": "deny",
-                                       "grace_pct": 10, "thresholds": [80, 50]}},
+                                       "grace_percent": "10", "threshold_percents": ["80", "50"]}},
                    "defaults": [{"feature": "api-calls", "value": {"type": "limit", "limit": "5000"}}]}),
         )
         .await;
     assert_eq!(updated.status, StatusCode::OK, "{:#}", updated.body);
     assert_eq!(updated.body["name"], "API requests");
-    assert_eq!(updated.body["type"]["policy"]["grace_pct"], 10);
+    assert_eq!(updated.body["type"]["policy"]["grace_percent"], "10");
     assert_eq!(
-        updated.body["type"]["policy"]["thresholds"],
-        json!([50, 80])
+        updated.body["type"]["policy"]["threshold_percents"],
+        json!(["50", "80"])
     );
     assert_eq!(
         updated.body["type"]["metric"], "bandwidth",
@@ -1517,7 +1575,7 @@ async fn test_rest_v2_coupons_and_credit_units() {
             json!({"code": "solo", "name": "Solo", "draft": {"currency": "EUR", "charges": [{
                 "product": "platform", "preset": "flat_fee",
                 "prices": [{"currency": "EUR", "cadence": "monthly",
-                            "model": {"type": "flat", "amount": "10"}}]
+                            "model": {"type": "flat", "price": "10"}}]
             }]}}),
         )
         .await;
@@ -1530,7 +1588,7 @@ async fn test_rest_v2_coupons_and_credit_units() {
             json!({
                 "code": "SPRING20",
                 "description": "Spring",
-                "discount": {"type": "percentage", "percentage": "20"},
+                "discount": {"type": "percentage", "percent": "20"},
                 "duration": {"type": "months", "months": 3},
                 "applies_to": {"plans": ["solo"]}
             }),
@@ -1541,7 +1599,7 @@ async fn test_rest_v2_coupons_and_credit_units() {
     assert!(coupon_id.starts_with("cou_"));
     assert_eq!(
         created.body["discount"],
-        json!({"type": "percentage", "percentage": "20"})
+        json!({"type": "percentage", "percent": "20"})
     );
     assert_eq!(
         created.body["duration"],
@@ -1562,7 +1620,7 @@ async fn test_rest_v2_coupons_and_credit_units() {
     let taken = f
         .post(
             "/api/v2/coupons",
-            json!({"code": "SPRING20", "discount": {"type": "percentage", "percentage": "5"}}),
+            json!({"code": "SPRING20", "discount": {"type": "percentage", "percent": "5"}}),
         )
         .await;
     assert_eq!(taken.status, StatusCode::CONFLICT);
@@ -1573,15 +1631,15 @@ async fn test_rest_v2_coupons_and_credit_units() {
             "/api/v2/coupons/SPRING20",
             json!({
                 "description": null,
-                "discount": {"type": "fixed", "currency": "EUR", "amount": "5",
-                             "amounts": {"USD": "6"}},
+                "discount": {"type": "fixed", "currency": "EUR", "amount_decimal": "5",
+                             "amounts_decimal": {"USD": "6"}},
                 "duration": {"type": "forever"}
             }),
         )
         .await;
     assert_eq!(updated.status, StatusCode::OK, "{:#}", updated.body);
     assert!(updated.body.get("description").is_none());
-    assert_eq!(updated.body["discount"]["amounts"]["USD"], "6");
+    assert_eq!(updated.body["discount"]["amounts_decimal"]["USD"], "6");
     assert_eq!(updated.body["duration"]["type"], "forever");
     let invoices = f
         .patch(
@@ -1649,12 +1707,28 @@ async fn test_rest_v2_coupons_and_credit_units() {
             .iter()
             .any(|c| c["id"] == coupon_id.as_str())
     );
+    // `include_archived` and `status` together are refused, never one silently ignored.
+    let archived_too = f.get("/api/v2/coupons?include_archived=true").await;
+    assert!(
+        listed(&archived_too)
+            .iter()
+            .any(|c| c["id"] == coupon_id.as_str())
+    );
+    for path in [
+        "/api/v2/coupons?status=active&include_archived=true",
+        "/api/v2/plans?status=active&include_archived=true",
+        "/api/v2/features?status=active&include_archived=true",
+    ] {
+        let both = f.get(path).await;
+        assert_eq!(both.status, StatusCode::UNPROCESSABLE_ENTITY, "{path}");
+        assert_eq!(both.body["errors"][0]["path"], "include_archived", "{path}");
+    }
 
     // The code is free again; the archived coupon cannot take it back.
     let reused = f
         .post(
             "/api/v2/coupons",
-            json!({"code": "SPRING20", "discount": {"type": "percentage", "percentage": "10"}}),
+            json!({"code": "SPRING20", "discount": {"type": "percentage", "percent": "10"}}),
         )
         .await;
     assert_eq!(reused.status, StatusCode::CREATED, "{:#}", reused.body);
@@ -1830,7 +1904,7 @@ async fn test_rest_v2_families_quantities_and_rate_cards_archived() {
             json!({"code": "relic-plan", "name": "Relic", "family": "legacy",
                    "draft": {"charges": [{"product": "platform", "preset": "flat_fee", "prices": [
                        {"currency": "EUR", "cadence": "monthly",
-                        "model": {"type": "flat", "amount": "5"}}]}]}}),
+                        "model": {"type": "flat", "price": "5"}}]}]}}),
         )
         .await;
     refused_at(&plan, "/family");
@@ -1978,8 +2052,20 @@ async fn test_rest_v2_families_quantities_and_rate_cards_archived() {
     assert_eq!(again.status, StatusCode::CREATED, "{:#}", again.body);
 }
 
+/// The key's claim as a process that died before any of its transactions committed leaves it.
+pub(crate) async fn forget_write_mark(f: &Fixture, key: &str) -> usize {
+    use diesel_async::RunQueryDsl;
+    diesel::sql_query(
+        "DELETE FROM api_idempotency_key WHERE operation = 'v2.write' AND idempotency_key = $1",
+    )
+    .bind::<diesel::sql_types::Text, _>(key)
+    .execute(&mut f.setup.store.get_conn().await.unwrap())
+    .await
+    .unwrap()
+}
+
 /// The key's claim as a process that died leaves it: no response, claimed `minutes` ago.
-async fn left_unanswered(f: &Fixture, key: &str, minutes: i32) -> usize {
+pub(crate) async fn left_unanswered(f: &Fixture, key: &str, minutes: i32) -> usize {
     use diesel_async::RunQueryDsl;
     diesel::sql_query(
         "UPDATE api_idempotency_key SET response_status = NULL, response_body = NULL, \
@@ -2031,6 +2117,7 @@ async fn test_rest_v2_me() {
     assert_eq!(theirs.status, StatusCode::OK, "{:#}", theirs.body);
     assert_ne!(theirs.body["tenant"]["id"], tenant["id"]);
     assert_eq!(theirs.body["tenant"]["environment"], "development");
+    assert_eq!(theirs.body["tenant"]["livemode"], false);
     assert_eq!(
         theirs.body["organization"]["id"],
         me.body["organization"]["id"]

@@ -9,14 +9,16 @@
 //! step is recorded on the customer's row and retried there. Never a status: retried forever.
 use crate::StoreResult;
 use crate::domain::customer_payment_methods::ResolvedPaymentMethod;
+use crate::domain::dunning_policy::DunningPolicy;
 use crate::domain::pgmq::{PaymentRequestEvent, PgmqMessageNew, PgmqQueue};
 use crate::errors::StoreError;
-use crate::repositories::customer_payment_methods::CustomerPaymentMethodsInterface;
+use crate::repositories::invoice_account::{self, is_issued};
 use crate::repositories::pgmq::PgmqInterface;
 use crate::services::Services;
 use crate::services::lifecycle::derived::Issue;
 use crate::services::orchestration::payment_transaction_failed::hard_declined_on;
 use crate::store::PgConn;
+use billing_core::settlement::Charge;
 use chrono::{DateTime, Duration, Utc};
 use common_domain::ids::{CustomerId, InvoiceId, SubscriptionId, TenantId};
 use diesel_models::billing_controller::BillingControllerRow;
@@ -85,6 +87,9 @@ static FAILING: std::sync::LazyLock<opentelemetry::metrics::Gauge<u64>> = std::s
 
 const ALERT_AFTER: i32 = crate::domain::subscriptions::BILLING_FAILURES_SHOWN;
 
+/// Failed tries of a dunning cancellation, an hour apart, before it is given up as an error.
+const DUNNING_CANCEL_ATTEMPTS: i32 = 24;
+
 /// What one pass of the controller did.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ControllerRun {
@@ -97,6 +102,8 @@ pub struct ControllerRun {
 pub struct ControllerSweep {
     pub customers: usize,
     pub lost: usize,
+    /// Customers billed by no controller row until this sweep (an import that skipped it).
+    pub enrolled: usize,
     /// Plan windows whose cadence origin is still to decide (a backfill counter, zero once done).
     pub pending_origins: i64,
 }
@@ -689,8 +696,9 @@ impl Services {
         Ok(took)
     }
 
-    /// A hard-declined invoice's wait for a new card ran out: the policy's cancellation, unless
-    /// it was paid or its retries revived meanwhile, which the cancellation checks again.
+    /// A hard-declined invoice's wait for a new card ran out, or the attempt in flight when its
+    /// last retry failed never resolved: the policy's cancellation, unless it was paid or its
+    /// retries revived meanwhile, which the cancellation checks again.
     async fn dunning_cancel(
         &self,
         tenant_id: TenantId,
@@ -698,17 +706,68 @@ impl Services {
         subscription_id: Option<SubscriptionId>,
         now: DateTime<Utc>,
     ) -> StoreResult<()> {
-        let policy = {
+        let (policy, held, charge) = {
             let mut conn = self.store.get_conn().await?;
-            crate::domain::dunning_policy::DunningPolicy::of_tenant(&mut conn, tenant_id).await?
+            let (policy, held) = DunningPolicy::of_tenant_held(&mut conn, tenant_id).await?;
+            let invoice = InvoiceRow::find_by_id(&mut conn, tenant_id, invoice_id)
+                .await
+                .map_err(Into::<Report<StoreError>>::into)?;
+            let charge = if is_issued(&invoice) {
+                Some(invoice_account::charge_tx(&mut conn, &invoice).await?)
+            } else {
+                None
+            };
+            (policy, held, charge)
         };
+        // An attempt in flight owns the invoice: this looks again a day later. A
+        // cancellation the closed gate holds is kept while due, looked at daily until it reopens.
+        if matches!(charge, Some(Charge::InFlight))
+            || (held && matches!(charge, Some(Charge::Due(_))))
+        {
+            let mut conn = self.store.get_conn().await?;
+            InvoiceRow::postpone_dunning_cancel(
+                &mut conn,
+                tenant_id,
+                invoice_id,
+                (now + Duration::days(1)).naive_utc(),
+                false,
+            )
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+            return Ok(());
+        }
         // The tenant may have switched to keeping the subscription during the wait. Taken once
-        // the cancellation is through, a failed one is tried again; it checks the invoice again.
+        // the cancellation is through; a failed one is tried again later, a few times.
         if let Some(subscription_id) =
             subscription_id.filter(|_| policy.hard_decline_grace_days().is_some())
+            && let Err(error) = Box::pin(self.cancel_after_exhausted_retries(
+                tenant_id,
+                subscription_id,
+                invoice_id,
+            ))
+            .await
         {
-            Box::pin(self.cancel_after_exhausted_retries(tenant_id, subscription_id, invoice_id))
-                .await?;
+            let mut conn = self.store.get_conn().await?;
+            let failures = InvoiceRow::postpone_dunning_cancel(
+                &mut conn,
+                tenant_id,
+                invoice_id,
+                (now + Duration::hours(1)).naive_utc(),
+                true,
+            )
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?
+            .unwrap_or(0);
+            if failures < DUNNING_CANCEL_ATTEMPTS {
+                return Err(error);
+            }
+            log::error!(
+                "dunning cancellation of invoice {invoice_id} given up after {failures} failures: {error:?}"
+            );
+            InvoiceRow::set_dunning_cancel_at(&mut conn, tenant_id, invoice_id, None)
+                .await
+                .map_err(Into::<Report<StoreError>>::into)?;
+            return Ok(());
         }
         let mut conn = self.store.get_conn().await?;
         InvoiceRow::take_due_dunning_cancel(&mut conn, tenant_id, invoice_id, now.naive_utc())
@@ -782,17 +841,22 @@ impl Services {
         }
         let ResolvedPaymentMethod::CustomerPaymentMethod(payment_method_id) = self
             .store
-            .resolve_payment_method_for_subscription(tenant_id, subscription_id)
+            .resolve_payment_method_for_subscription_tx(conn, tenant_id, subscription_id)
             .await?
         else {
             log::info!("No automatic payment method for invoice {invoice_id}; stopping dunning");
             return Ok(());
         };
-        // A hard decline since: only a new method (or refreshed card details) revives it.
-        let latest_failure =
-            PaymentTransactionRow::latest_failed_for_invoice(conn, invoice_id, tenant_id)
-                .await
-                .map_err(Into::<Report<StoreError>>::into)?;
+        // A hard decline of this method since: only refreshed card details (or another method)
+        // revive it. A customer's own attempt on another card does not.
+        let latest_failure = PaymentTransactionRow::latest_automatic_failure_on(
+            conn,
+            invoice_id,
+            tenant_id,
+            payment_method_id,
+        )
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
         let method = CustomerPaymentMethodRow::get_by_id(conn, &tenant_id, &payment_method_id)
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
@@ -990,10 +1054,18 @@ impl Services {
                     }
                 };
                 let due = wake.is_some_and(|at| at <= now);
+                if previous.is_some_and(|rewoken| rewoken.enrolled) {
+                    sweep.enrolled += 1;
+                    log::warn!(
+                        "customer {customer_id} of tenant {tenant_id} had no billing controller: enrolled by the sweep"
+                    );
+                    continue;
+                }
                 // A dirty customer runs anyway: its wake is not lost.
-                if let Some((previous, false)) = previous
+                if let Some(previous) = previous
+                    && !previous.dirty
                     && due
-                    && previous.is_none_or(|at| at > now)
+                    && previous.previous.is_none_or(|at| at > now)
                 {
                     lost += 1;
                     log::warn!("billing controller of customer {customer_id} lost its wake");

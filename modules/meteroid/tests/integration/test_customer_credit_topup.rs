@@ -366,6 +366,18 @@ async fn a_declined_top_up_leaves_no_document_and_its_key_retries() -> TestResul
         declined.current_context(),
         StoreError::FailedPrecondition(_)
     ));
+    // v2 answers `402 payment_declined`, the reason the customer may read, not the provider's.
+    let problem = meteroid::api_rest::v2::problem::Problem::from(declined);
+    assert_eq!(problem.status, 402);
+    assert_eq!(
+        problem.code,
+        meteroid::api_rest::v2::problem::ProblemCode::PaymentDeclined
+    );
+    let detail = problem.detail.unwrap_or_default();
+    assert!(
+        !detail.is_empty() && !detail.contains("top-up payment failed"),
+        "{detail}"
+    );
     let failed = operations(&setup, CUST_UBER_ID).await?.remove(0);
     assert_eq!(failed.state, "FAILED");
     assert!(

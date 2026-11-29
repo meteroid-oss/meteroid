@@ -1,5 +1,6 @@
 use crate::StoreResult;
 use crate::errors::{StoreError, StoreErrorReport};
+use crate::repositories::api_idempotency::WriteMark;
 use crate::services::clients::usage::UsageClient;
 use crate::utils::timed_cache::TimedCache;
 use common_domain::ids::{OrganizationId, TenantId, UserId};
@@ -374,13 +375,26 @@ impl StoreInternal {
             + 'a,
         R: Send + 'a,
     {
+        let mark = WriteMark::current();
         let result = conn
             .transaction(async |conn| {
-                let res = callback(conn);
-                res.await.map_err(crate::errors::StoreErrorContainer::from)
+                let result = callback(conn)
+                    .await
+                    .map_err(crate::errors::StoreErrorContainer::from)?;
+                let marked = match &mark {
+                    Some(mark) => mark
+                        .record_at_commit(conn, false)
+                        .await
+                        .map_err(crate::errors::StoreErrorContainer::from)?,
+                    None => false,
+                };
+                Ok::<_, crate::errors::StoreErrorContainer>((result, marked))
             })
-            .await?;
-
+            .await;
+        let (result, marked) = result?;
+        if let (Some(mark), true) = (&mark, marked) {
+            mark.committed();
+        }
         Ok(result)
     }
 }
@@ -402,19 +416,32 @@ impl StoreInternal {
             + 'a,
         R: Send + 'a,
     {
+        let mark = WriteMark::current();
         let result = conn
             .transaction(async |conn| {
                 let (result, tenants) = callback(conn)
                     .await
                     .map_err(crate::errors::StoreErrorContainer::from)?;
+                // Before the bump, which writes when it has tenants and stays last.
+                let marked = match &mark {
+                    Some(mark) => mark
+                        .record_at_commit(conn, !tenants.is_empty())
+                        .await
+                        .map_err(crate::errors::StoreErrorContainer::from)?,
+                    None => false,
+                };
                 diesel_models::query::credit_inputs::bump_tenants(conn, &tenants)
                     .await
                     .map_err(|e| {
                         crate::errors::StoreErrorContainer::from(Report::<StoreError>::from(e))
                     })?;
-                Ok::<_, crate::errors::StoreErrorContainer>(result)
+                Ok::<_, crate::errors::StoreErrorContainer>((result, marked))
             })
-            .await?;
+            .await;
+        let (result, marked) = result?;
+        if let (Some(mark), true) = (&mark, marked) {
+            mark.committed();
+        }
         Ok(result)
     }
 }

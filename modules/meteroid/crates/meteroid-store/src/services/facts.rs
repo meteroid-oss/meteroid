@@ -223,10 +223,85 @@ pub(crate) async fn record_cancellation_tx(
     .await)
 }
 
+/// The end of the subscription's running trial when that trial cancels it then (R-153), while it
+/// still owns the end date: an operator who moved or cleared it made the trial go on (R-140). A
+/// term ending first only hides the trial's end.
+pub(crate) async fn trial_cancels_on_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+) -> StoreResult<Option<NaiveDate>> {
+    use crate::domain::trials::TrialEnd;
+    let Some(until) = db(SubscriptionTrialRow::find(conn, subscription_id).await)?
+        .filter(|trial| {
+            trial.outcome.is_none() && TrialEnd::parse(&trial.end_action) == TrialEnd::Cancel
+        })
+        .map(|trial| trial.until_date)
+    else {
+        return Ok(None);
+    };
+    let end_date =
+        db(SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await)?
+            .subscription
+            .end_date;
+    let owned = end_date == Some(until)
+        || (end_date.is_some_and(|end| end < until)
+            && end_date == term_ends_on_tx(conn, tenant_id, subscription_id).await?);
+    Ok(owned.then_some(until))
+}
+
+/// The end of the subscription's term when it does not renew (R-152).
+async fn term_ends_on_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+) -> StoreResult<Option<NaiveDate>> {
+    Ok(db(
+        diesel_models::subscription_phases::SubscriptionTermRow::find(
+            conn,
+            &tenant_id,
+            subscription_id,
+        )
+        .await,
+    )?
+    .filter(|row| !row.auto_renew)
+    .map(|row| row.term_end))
+}
+
+/// The subscription's end date written as asked by a trial or an operator, or earlier when its
+/// term ends first (fable-06 #1): neither moves the ending a term owns. An operator moving a
+/// cancelling trial's end date makes the trial go on (R-140).
+pub(crate) async fn record_end_date_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    asked: Option<NaiveDate>,
+    actor: &Actor,
+) -> StoreResult<()> {
+    let term_ends = term_ends_on_tx(conn, tenant_id, subscription_id).await?;
+    let end_date = [asked, term_ends].into_iter().flatten().min();
+    write_end_date_tx(conn, tenant_id, subscription_id, end_date, actor).await
+}
+
+/// The term written as its ending (R-152), or earlier when a running trial still cancels the
+/// subscription first: a term never undoes the trial's ending, nor brings back one an operator
+/// moved. `asked` is the term being written, the stored one is about to be replaced.
+pub(crate) async fn record_term_end_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    asked: Option<NaiveDate>,
+    actor: &Actor,
+) -> StoreResult<()> {
+    let trial_ends = trial_cancels_on_tx(conn, tenant_id, subscription_id).await?;
+    let end_date = [asked, trial_ends].into_iter().flatten().min();
+    write_end_date_tx(conn, tenant_id, subscription_id, end_date, actor).await
+}
+
 /// The subscription's fixed term moved to `end_date` (its midnight), or withdrawn with `None`: it
 /// completes then, or renews until cancelled (R-140). Its `end_date` column is set beside it. The
 /// usage its claim gains or gives back moves as a cancellation's does (R-143).
-pub(crate) async fn record_end_date_tx(
+async fn write_end_date_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,

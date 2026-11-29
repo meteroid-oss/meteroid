@@ -103,13 +103,10 @@ fn bucket_ceil(ts: NaiveDateTime, granularity: CostGranularity) -> NaiveDateTime
 }
 
 /// Whether the metric's segmentation lets an event with these properties through, as the
-/// metering query applies it.
+/// metering query applies it: an absent property reads as `""`, as ClickHouse reads a map.
 fn segmentation_admits(metric: &BillableMetric, properties: &HashMap<String, String>) -> bool {
-    let has = |key: &str, values: &[String]| {
-        properties
-            .get(key)
-            .is_some_and(|value| values.iter().any(|allowed| allowed == value))
-    };
+    let value = |key: &str| properties.get(key).map_or("", String::as_str);
+    let has = |key: &str, values: &[String]| values.iter().any(|allowed| allowed == value(key));
     // A dimension declared without values filters nothing, as metering reads it.
     match metric.complete_segmentation_matrix() {
         None => true,
@@ -122,9 +119,8 @@ fn segmentation_admits(metric: &BillableMetric, properties: &HashMap<String, Str
             dimension1_key,
             dimension2_key,
             values,
-        }) => properties
-            .get(dimension1_key)
-            .and_then(|dimension1| values.get(dimension1))
+        }) => values
+            .get(value(dimension1_key))
             .is_some_and(|linked| linked.is_empty() || has(dimension2_key, linked)),
     }
 }
@@ -307,7 +303,7 @@ fn running_entry(metrics: &mut Vec<MetricRunningCost>, window: &PlannedWindow) -
 fn add_cost(costs: &mut Vec<UsageCost>, cost: UsageCost) {
     match costs
         .iter_mut()
-        .find(|known| known.currency == cost.currency)
+        .find(|known| known.currency == cost.currency && known.unit == cost.unit)
     {
         Some(known) => known.amount += cost.amount,
         None => costs.push(cost),
@@ -941,7 +937,14 @@ impl ServicesEdge {
                 (billed, invoice_date, BilledSpan::Period)
             }
         };
-        windows_at(conn, &billed, invoice_date, span).await
+        windows_at(
+            conn,
+            self.services.usage_client.as_ref(),
+            &billed,
+            invoice_date,
+            span,
+        )
+        .await
     }
 
     /// The usage windows of the customer's upcoming invoices and of its recurring invoices dated
@@ -1008,7 +1011,16 @@ impl ServicesEdge {
                 cycle.anchor,
             )
             .await?;
-            windows.extend(windows_at(conn, subscription_details, anchor, span).await?);
+            windows.extend(
+                windows_at(
+                    conn,
+                    self.services.usage_client.as_ref(),
+                    subscription_details,
+                    anchor,
+                    span,
+                )
+                .await?,
+            );
         }
 
         let mut seen = HashSet::new();
@@ -1624,6 +1636,7 @@ impl ServicesEdge {
                     windows.extend(
                         windows_at(
                             conn,
+                            self.services.usage_client.as_ref(),
                             &details,
                             subscription.current_period_start,
                             BilledSpan::Period,
@@ -1791,6 +1804,28 @@ mod tests {
     use common_domain::ids::{BillableMetricId, ProductFamilyId};
     use rust_decimal_macros::dec;
 
+    #[test]
+    fn costs_add_up_by_currency_and_unit() {
+        let cost = |amount, currency: &str, unit| UsageCost {
+            amount,
+            currency: currency.to_owned(),
+            unit,
+        };
+        let mut costs = Vec::new();
+        add_cost(&mut costs, cost(dec!(10), "USD", CostUnit::Currency));
+        add_cost(&mut costs, cost(dec!(3), "USD", CostUnit::CreditUnit));
+        add_cost(&mut costs, cost(dec!(5), "USD", CostUnit::Currency));
+        add_cost(&mut costs, cost(dec!(2), "EUR", CostUnit::Currency));
+        assert_eq!(
+            costs,
+            vec![
+                cost(dec!(15), "USD", CostUnit::Currency),
+                cost(dec!(3), "USD", CostUnit::CreditUnit),
+                cost(dec!(2), "EUR", CostUnit::Currency),
+            ]
+        );
+    }
+
     fn june(day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, 6, 1).unwrap() + Duration::days(i64::from(day) - 1)
     }
@@ -1851,6 +1886,7 @@ mod tests {
             precision: 2,
             overage: None,
             card: None,
+            pool: None,
         }
     }
 
@@ -2005,6 +2041,85 @@ mod tests {
         assert!(takes_in(&window, "api_calls", &event(&[("tier", "pro")])));
         assert!(!takes_in(&window, "api_calls", &event(&[("tier", "free")])));
         assert!(!takes_in(&window, "api_calls", &event(&[])));
+    }
+
+    #[test]
+    fn a_segmentation_reads_an_absent_property_as_empty_like_clickhouse() {
+        use crate::domain::billable_metrics::Dimension;
+        let props = |pairs: &[(&str, &str)]| -> HashMap<String, String> {
+            pairs
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+                .collect()
+        };
+        let segmented = |matrix| BillableMetric {
+            segmentation_matrix: Some(matrix),
+            ..metric()
+        };
+        let dimension = |key: &str, values: &[&str]| Dimension {
+            key: key.to_owned(),
+            values: values.iter().map(|v| (*v).to_owned()).collect(),
+        };
+
+        let single = segmented(SegmentationMatrix::Single(dimension("region", &["", "eu"])));
+        assert!(segmentation_admits(&single, &props(&[])));
+        assert!(segmentation_admits(&single, &props(&[("region", "")])));
+        assert!(segmentation_admits(&single, &props(&[("region", "eu")])));
+        assert!(!segmentation_admits(&single, &props(&[("region", "us")])));
+        let eu_only = segmented(SegmentationMatrix::Single(dimension("region", &["eu"])));
+        assert!(!segmentation_admits(&eu_only, &props(&[])));
+
+        let linked = segmented(SegmentationMatrix::Linked {
+            dimension1_key: "provider".to_owned(),
+            dimension2_key: "model".to_owned(),
+            values: HashMap::from([
+                ("".to_owned(), vec!["".to_owned()]),
+                ("openai".to_owned(), vec!["gpt".to_owned()]),
+            ]),
+        });
+        assert!(segmentation_admits(&linked, &props(&[])));
+        assert!(segmentation_admits(
+            &linked,
+            &props(&[("provider", "openai"), ("model", "gpt")])
+        ));
+        assert!(!segmentation_admits(
+            &linked,
+            &props(&[("provider", "openai")])
+        ));
+        assert!(!segmentation_admits(&linked, &props(&[("model", "gpt")])));
+    }
+
+    #[test]
+    fn a_metric_filter_reads_an_absent_property_as_empty_like_clickhouse() {
+        use crate::domain::billable_metrics::{MetricFilter, MetricFilterOp, MetricFilters};
+        let filter = |op, values: &[&str]| {
+            MetricFilters(vec![MetricFilter {
+                property: "tier".to_owned(),
+                op,
+                values: values.iter().map(|v| (*v).to_owned()).collect(),
+            }])
+        };
+        let absent = HashMap::new();
+        let empty = HashMap::from([("tier".to_owned(), String::new())]);
+        let pro = HashMap::from([("tier".to_owned(), "pro".to_owned())]);
+
+        let in_empty = filter(MetricFilterOp::In, &[""]);
+        assert!(in_empty.admits(&absent));
+        assert!(in_empty.admits(&empty));
+        assert!(!in_empty.admits(&pro));
+
+        let not_in_empty = filter(MetricFilterOp::NotIn, &[""]);
+        assert!(!not_in_empty.admits(&absent));
+        assert!(!not_in_empty.admits(&empty));
+        assert!(not_in_empty.admits(&pro));
+
+        assert!(!filter(MetricFilterOp::Equal, &["pro"]).admits(&absent));
+        for op in [MetricFilterOp::In, MetricFilterOp::NotIn] {
+            assert!(
+                filter(op, &[]).admits(&absent),
+                "metering skips a filter without values"
+            );
+        }
     }
 
     #[test]

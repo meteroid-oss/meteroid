@@ -6,16 +6,18 @@ use crate::domain::{BillableMetric, Period, SubscriptionDetails, SubscriptionFee
 use crate::errors::StoreError;
 use crate::repositories::credit::customer_credit::normalized_currency;
 use crate::repositories::subscriptions::SubscriptionInterface;
-use crate::services::clients::usage::{GroupedUsageData, UsageData};
+use crate::services::clients::usage::{GroupedUsageData, UsageClient, UsageData};
 use crate::services::credit::invalid;
 use crate::services::credit::unit_wallets::OverageRates;
 use crate::services::invoice_lines::component::{
-    PinnedPrices, capacity_overage_lines, convert_usage_units, rated_usage_lines, usage_lines,
+    PinnedPrices, capacity_overage_lines, convert_usage_units, pooled_usage_lines,
+    rated_usage_lines,
 };
 use crate::services::invoice_lines::invoice_lines::{BilledSpan, MeteredFee};
 use crate::services::invoice_lines::invoice_lines::{build_tax_engine, rates_of};
 use crate::services::invoice_lines::tax_inputs::{customer_for_tax, product_tax_config_with_conn};
 use crate::services::invoices::upcoming::upcoming_invoice_details;
+use crate::services::volume_agreements::ReadPool;
 use crate::store::{PgConn, Store};
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use common_domain::ids::{
@@ -52,6 +54,8 @@ pub struct PlannedWindow {
     /// The rates its usage is rated by dimension at: the entries of the rate card its price
     /// names, or the price's own rates.
     pub card: Option<billing_core::pricing::CardRates>,
+    /// For a volume agreement member, what its tiers are picked at besides its own usage.
+    pub pool: Option<ReadPool>,
 }
 
 /// What a credit-priced window bills in money for the credits no unit credit covers.
@@ -113,7 +117,8 @@ pub async fn subscriptions_windows(
         let details = store
             .get_subscription_details_with_conn(conn, tenant_id, subscription.id)
             .await?;
-        let mut subscription_windows = subscription_windows(conn, &details).await?;
+        let mut subscription_windows =
+            subscription_windows(conn, store.usage_client.as_ref(), &details).await?;
         resolve_window_taxes(store, conn, &details, &mut subscription_windows, now).await?;
         windows.extend(subscription_windows);
     }
@@ -217,6 +222,7 @@ const RATE_PROBE_MINOR: i64 = 1_000_000;
 
 pub async fn subscription_windows(
     conn: &mut PgConn,
+    client: &dyn UsageClient,
     details: &SubscriptionDetails,
 ) -> StoreResult<Vec<PlannedWindow>> {
     // A free trial's usage is never billed: the invoice ending it opens cycle 0, with no arrears.
@@ -227,14 +233,15 @@ pub async fn subscription_windows(
         return Ok(Vec::new());
     }
     let (upcoming, invoice_date) = upcoming_invoice_details(details);
-    windows_at(conn, &upcoming, invoice_date, BilledSpan::Period).await
+    windows_at(conn, client, &upcoming, invoice_date, BilledSpan::Period).await
 }
 
 /// The windows the invoice of `invoice_date` (keyed as `billed_at` keys it) carries for the
 /// subscription, its period's own or its final one (`span`), read from its facts as billing
-/// evaluates them (R-084, R-016, R-002).
+/// evaluates them (R-084, R-016, R-002); a member's with its pool, read on `client` (ADR-0021).
 pub(crate) async fn windows_at(
     conn: &mut PgConn,
+    client: &dyn UsageClient,
     details: &SubscriptionDetails,
     invoice_date: NaiveDate,
     span: BilledSpan,
@@ -244,6 +251,7 @@ pub(crate) async fn windows_at(
         let subscription = &details.subscription;
         let carried = crate::services::evaluate::windows::invoice_windows(
             conn,
+            client,
             subscription.tenant_id,
             subscription.id,
             invoice_date,
@@ -320,6 +328,7 @@ pub(crate) async fn windows_at(
                 precision: window_precision,
                 overage,
                 card: None,
+                pool: window.pool,
             });
         }
         rate_windows(
@@ -464,7 +473,8 @@ fn folded(window: &PlannedWindow, groups: Vec<GroupedUsageData>) -> Vec<GroupedU
     folded
 }
 
-/// What a window's usage, read as `groups` up to `until`, prices at, honouring `pinned` draft prices.
+/// What a window's usage, read as `groups` up to `until`, prices at, honouring `pinned` draft
+/// prices; a volume agreement member's tiered or volume price at its pool, as its invoice does.
 pub fn price_window_groups(
     window: &PlannedWindow,
     until: NaiveDateTime,
@@ -489,14 +499,23 @@ pub fn price_window_groups(
             |_| None,
         )?,
         (MeteredFee::Usage(model), None) => {
-            usage_lines(model, &usage.data, window.precision, |dimensions| {
-                pinned.unit_price(
-                    window.metric.id,
-                    window.sub_component_id,
-                    window.sub_add_on_id,
-                    dimensions,
-                )
-            })?
+            let basis = window
+                .pool
+                .map(|pool| pool.basis(usage.data.iter().map(|group| group.value).sum()));
+            pooled_usage_lines(
+                model,
+                &usage.data,
+                window.precision,
+                |dimensions| {
+                    pinned.unit_price(
+                        window.metric.id,
+                        window.sub_component_id,
+                        window.sub_add_on_id,
+                        dimensions,
+                    )
+                },
+                basis,
+            )?
         }
         (
             MeteredFee::CapacityOverage {

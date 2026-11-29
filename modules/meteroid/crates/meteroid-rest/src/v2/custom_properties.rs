@@ -5,7 +5,7 @@
 //! uses the model and the checks here.
 use crate::AppState;
 use crate::v2::extract::{Path, Query};
-use crate::v2::pagination::{PageQuery, page};
+use crate::v2::pagination::{ListQuery, Order, page};
 use crate::v2::problem::{FieldError, Problem, ProblemCode};
 use axum::Extension;
 use axum::Json;
@@ -262,6 +262,8 @@ pub struct CustomPropertyDefinitionListQuery {
     pub limit: Option<u32>,
     /// The `next_cursor` of the previous page.
     pub after: Option<String>,
+    /// `desc`, newest first (the default), or `asc`, oldest first.
+    pub order: Option<Order>,
 }
 
 /// A custom property to define.
@@ -380,8 +382,8 @@ pub fn definition_id(raw: &str) -> Result<CustomPropertyDefinitionId, Problem> {
 
 /// List custom property definitions
 ///
-/// The tenant's definitions in creation order, paged by cursor; archived ones left out unless
-/// asked.
+/// The tenant's definitions newest first unless `order=asc`, paged by cursor; archived ones left
+/// out unless asked.
 #[utoipa::path(
     get,
     tag = "Custom properties",
@@ -410,10 +412,8 @@ pub async fn list_definitions(
     let paged = page(
         definitions,
         |definition| definition.id.as_uuid(),
-        &PageQuery {
-            limit: query.limit,
-            after: query.after,
-        },
+        &ListQuery::new(query.limit, query.after, query.order),
+        "custom_property_definitions",
     )?;
     Ok(Json(paged.map(to_api).into()))
 }
@@ -426,7 +426,7 @@ pub async fn list_definitions(
     tag = "Custom properties",
     path = "/api/v2/custom-property-definitions/{id}",
     operation_id = "get_custom_property_definition",
-    params(("id" = String, Path, description = "Definition id")),
+    params(("id" = String, Path, description = "Definition id: a key names a definition only within its entity type, and is freed once archived")),
     responses(
         (status = 200, description = "The definition", body = CustomPropertyDefinition),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),

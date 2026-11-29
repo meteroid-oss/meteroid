@@ -174,6 +174,7 @@ impl AddOnRow {
         tenant_id: TenantId,
         include_archived: bool,
         after: Option<AddOnId>,
+        newest_first: bool,
         limit: i64,
     ) -> DbResult<Vec<AddOnRow>> {
         use crate::schema::add_on::dsl as ao_dsl;
@@ -184,10 +185,17 @@ impl AddOnRow {
         if !include_archived {
             query = query.filter(ao_dsl::archived_at.is_null());
         }
-        if let Some(after) = after {
-            query = query.filter(ao_dsl::id.gt(after));
+        query = match (after, newest_first) {
+            (Some(after), true) => query.filter(ao_dsl::id.lt(after)),
+            (Some(after), false) => query.filter(ao_dsl::id.gt(after)),
+            (None, _) => query,
+        };
+        let query = if newest_first {
+            query.order(ao_dsl::id.desc())
+        } else {
+            query.order(ao_dsl::id.asc())
         }
-        let query = query.order(ao_dsl::id.asc()).limit(limit);
+        .limit(limit);
 
         crate::debug_sql(&query);
 

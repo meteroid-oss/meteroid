@@ -78,6 +78,8 @@ export const withoutCardText = (
       return 'Cancels'
     case TrialWithoutCard_Kind.SWITCH:
       return switchedTo(trial.withoutCard?.planVersionId, planName)
+    case TrialWithoutCard_Kind.CONVERT:
+      return 'Converts, its first invoice unpaid'
     default:
       return 'Awaits payment'
   }

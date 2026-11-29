@@ -5,6 +5,7 @@ use common_domain::actor::Actor;
 use common_domain::ids::BaseId;
 use meteroid_store::domain::outbox_event::OutboxEvent;
 use meteroid_store::domain::pgmq::{PgmqMessage, QuoteConversionRequestEvent};
+use meteroid_store::domain::workflow_origin::spawn_in_origin;
 use meteroid_store::{Services, StoreResult};
 use std::sync::Arc;
 
@@ -32,7 +33,7 @@ impl PgmqHandler for QuoteConversion {
             .map(|(msg_id, event)| {
                 let services = self.services.clone();
 
-                let task = tokio::spawn(async move {
+                let task = spawn_in_origin(async move {
                     let QuoteConversionRequestEvent::QuoteAccepted(quote_accepted) = event;
 
                     let tenant_id = quote_accepted.tenant_id;

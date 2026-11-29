@@ -322,6 +322,52 @@ impl TenantRow {
         .into_db_result()
     }
 
+    /// Schedules the deletion of a non-production tenant, remembering its status for a restore.
+    pub async fn mark_pending_deletion(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        at: chrono::NaiveDateTime,
+    ) -> DbResult<usize> {
+        use crate::schema::tenant::dsl as t_dsl;
+        use diesel::NullableExpressionMethods;
+        use diesel_async::RunQueryDsl;
+
+        diesel::update(
+            t_dsl::tenant
+                .filter(t_dsl::id.eq(tenant_id))
+                .filter(t_dsl::environment.ne(TenantEnvironmentEnum::Production))
+                .filter(t_dsl::status.ne(TenantStatusEnum::PendingDeletion)),
+        )
+        .set((
+            t_dsl::status_before_deletion.eq(t_dsl::status.nullable()),
+            t_dsl::status.eq(TenantStatusEnum::PendingDeletion),
+            t_dsl::archived_at.eq(Some(at)),
+        ))
+        .execute(conn)
+        .await
+        .attach("Error while scheduling the tenant deletion")
+        .into_db_result()
+    }
+
+    /// Brings a tenant pending deletion back to the status it had before.
+    pub async fn restore_from_deletion(conn: &mut PgConn, tenant_id: TenantId) -> DbResult<usize> {
+        use common_domain::ids::BaseId;
+        use diesel_async::RunQueryDsl;
+
+        diesel::sql_query(
+            "UPDATE tenant SET status = COALESCE(status_before_deletion, 'ACTIVE'), \
+               archived_at = CASE WHEN COALESCE(status_before_deletion, 'ACTIVE') IN ('ACTIVE', 'PAUSED') \
+                 THEN NULL ELSE archived_at END, \
+               status_before_deletion = NULL \
+             WHERE id = $1 AND status = 'PENDING_DELETION' AND environment <> 'PRODUCTION'",
+        )
+        .bind::<diesel::sql_types::Uuid, _>(tenant_id.as_uuid())
+        .execute(conn)
+        .await
+        .attach("Error while restoring a tenant")
+        .into_db_result()
+    }
+
     /// Hard-delete a non-Production tenant. Every tenant-scoped row cascades
     /// away via the ON DELETE CASCADE foreign keys. Production is refused in the
     /// query layer as a last line of defense.
@@ -587,5 +633,183 @@ impl TenantRowPatch {
             .await
             .attach("Error while updating tenant")
             .into_db_result()
+    }
+}
+
+#[derive(diesel::QueryableByName)]
+struct DocumentTestModeRow {
+    #[diesel(sql_type = diesel::sql_types::Bool)]
+    test_mode: bool,
+}
+
+/// A tenant whose payment credentials don't match its environment.
+#[derive(Debug, diesel::QueryableByName)]
+pub struct GatewayEnvironmentMismatchRow {
+    #[diesel(sql_type = diesel::sql_types::Uuid)]
+    pub tenant_id: TenantId,
+    #[diesel(sql_type = diesel::sql_types::Text)]
+    pub tenant_name: String,
+    #[diesel(sql_type = diesel::sql_types::Text)]
+    pub environment: String,
+    #[diesel(sql_type = diesel::sql_types::Text)]
+    pub connectors: String,
+}
+
+impl TenantRow {
+    /// Whether a document prints the test mark. A finalized invoice, and a credit note through
+    /// its invoice, keep the environment the invoice was finalized in (none before the upgrade
+    /// had a mark); anything else (drafts, previews, no invoice) follows the tenant as it is now.
+    pub async fn document_test_mode(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        invoice_id: Option<common_domain::ids::InvoiceId>,
+    ) -> DbResult<bool> {
+        use common_domain::ids::BaseId;
+        use diesel_async::RunQueryDsl;
+
+        diesel::sql_query(
+            "SELECT NOT (t.documents_as_production OR COALESCE( \
+                 (SELECT COALESCE(i.production_revenue, TRUE) \
+                    FROM invoice i \
+                   WHERE i.id = $2 AND i.tenant_id = t.id AND i.finalized_at IS NOT NULL), \
+                 t.environment = 'PRODUCTION')) AS test_mode \
+             FROM tenant t WHERE t.id = $1",
+        )
+        .bind::<diesel::sql_types::Uuid, _>(tenant_id.as_uuid())
+        .bind::<diesel::sql_types::Nullable<diesel::sql_types::Uuid>, _>(
+            invoice_id.map(|id| id.as_uuid()),
+        )
+        .get_result::<DocumentTestModeRow>(conn)
+        .await
+        .map(|row| row.test_mode)
+        .attach("Error while reading the test mode of a document")
+        .into_db_result()
+    }
+
+    /// Tenants of one kind of mismatch, for the startup log: non-production tenants kept on the
+    /// previous document behaviour since the upgrade, with their live credentials if any (an empty
+    /// `connectors`), and production tenants on test credentials.
+    pub async fn list_gateway_environment_mismatches(
+        conn: &mut PgConn,
+        live_outside_production: bool,
+    ) -> DbResult<Vec<GatewayEnvironmentMismatchRow>> {
+        use diesel_async::RunQueryDsl;
+
+        diesel::sql_query(
+            "SELECT t.id AS tenant_id, t.name AS tenant_name, t.environment::text AS environment, \
+                    COALESCE(string_agg(c.alias, ', ' ORDER BY c.alias), '') AS connectors \
+             FROM tenant t \
+             LEFT JOIN connector c ON c.tenant_id = t.id \
+              AND c.connector_type = 'PAYMENT_PROVIDER' AND c.provider <> 'MOCK' \
+              AND c.status IN ('ACTIVE', 'DISABLED') \
+              AND CASE WHEN $1 \
+                    THEN COALESCE((c.account ->> 'livemode')::boolean, TRUE) \
+                    ELSE (c.account ->> 'livemode')::boolean IS FALSE \
+                  END \
+             WHERE t.archived_at IS NULL \
+               AND CASE WHEN $1 \
+                     THEN t.documents_as_production AND t.environment <> 'PRODUCTION' \
+                     ELSE t.environment = 'PRODUCTION' \
+                   END \
+             GROUP BY t.id, t.name, t.environment \
+             HAVING $1 OR count(c.id) > 0 \
+             ORDER BY t.name",
+        )
+        .bind::<diesel::sql_types::Bool, _>(live_outside_production)
+        .load(conn)
+        .await
+        .attach("Error while listing tenants whose payment credentials don't match them")
+        .into_db_result()
+    }
+}
+
+#[derive(diesel::QueryableByName)]
+struct CountRow {
+    #[diesel(sql_type = diesel::sql_types::BigInt)]
+    n: i64,
+}
+
+/// An invoicing entity numbering like one of another tenant of the organization issuing real
+/// documents (production, or kept unmarked at the upgrade).
+#[derive(Debug, diesel::QueryableByName)]
+pub struct SharedNumberingRow {
+    #[diesel(sql_type = diesel::sql_types::Text)]
+    pub legal_name: String,
+    #[diesel(sql_type = diesel::sql_types::Text)]
+    pub invoice_number_pattern: String,
+    #[diesel(sql_type = diesel::sql_types::Text)]
+    pub other_tenant: String,
+    /// Both carry this VAT number: the same seller for sure. Otherwise only their legal names
+    /// match, as two entities left at their defaults do.
+    #[diesel(sql_type = diesel::sql_types::Bool)]
+    pub same_vat_number: bool,
+}
+
+impl TenantRow {
+    /// The organization's live production tenants but `except`, counted with the organization
+    /// row locked until the transaction ends: two promotions can't both pass on one count.
+    pub async fn lock_and_count_production(
+        conn: &mut PgConn,
+        organization_id: OrganizationId,
+        except: Option<TenantId>,
+    ) -> DbResult<i64> {
+        use common_domain::ids::BaseId;
+        use diesel_async::RunQueryDsl;
+
+        diesel::sql_query("SELECT 1 FROM organization WHERE id = $1 FOR NO KEY UPDATE")
+            .bind::<diesel::sql_types::Uuid, _>(organization_id.as_uuid())
+            .execute(conn)
+            .await
+            .attach("Error while locking the organization")
+            .into_db_result()?;
+        diesel::sql_query(
+            "SELECT count(*) AS n FROM tenant \
+             WHERE organization_id = $1 AND environment = 'PRODUCTION' AND archived_at IS NULL \
+               AND id IS DISTINCT FROM $2",
+        )
+        .bind::<diesel::sql_types::Uuid, _>(organization_id.as_uuid())
+        .bind::<diesel::sql_types::Nullable<diesel::sql_types::Uuid>, _>(
+            except.map(|id| id.as_uuid()),
+        )
+        .get_result::<CountRow>(conn)
+        .await
+        .map(|row| row.n)
+        .attach("Error while counting production tenants")
+        .into_db_result()
+    }
+
+    /// An invoicing entity of `tenant_id` issuing for the same seller (VAT number, else legal
+    /// name) with the same invoice number pattern as one of another tenant of its organization
+    /// issuing real documents: both would issue the same numbers. Same VAT number first.
+    pub async fn shared_numbering(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+    ) -> DbResult<Option<SharedNumberingRow>> {
+        use common_domain::ids::BaseId;
+        use diesel::OptionalExtension;
+        use diesel_async::RunQueryDsl;
+
+        diesel::sql_query(
+            "SELECT e.legal_name, e.invoice_number_pattern, ot.name AS other_tenant, \
+                    COALESCE(NULLIF(btrim(e.vat_number), '') = NULLIF(btrim(o.vat_number), ''), FALSE) \
+                      AS same_vat_number \
+             FROM invoicing_entity e \
+             JOIN tenant t ON t.id = e.tenant_id \
+             JOIN tenant ot ON ot.organization_id = t.organization_id AND ot.id <> t.id \
+                           AND (ot.environment = 'PRODUCTION' OR ot.documents_as_production) \
+                           AND ot.archived_at IS NULL \
+             JOIN invoicing_entity o ON o.tenant_id = ot.id \
+                           AND o.invoice_number_pattern = e.invoice_number_pattern \
+                           AND COALESCE(NULLIF(btrim(o.vat_number), ''), o.legal_name) \
+                             = COALESCE(NULLIF(btrim(e.vat_number), ''), e.legal_name) \
+             WHERE e.tenant_id = $1 \
+             ORDER BY same_vat_number DESC, e.legal_name LIMIT 1",
+        )
+        .bind::<diesel::sql_types::Uuid, _>(tenant_id.as_uuid())
+        .get_result::<SharedNumberingRow>(conn)
+        .await
+        .optional()
+        .attach("Error while comparing invoice numberings")
+        .into_db_result()
     }
 }

@@ -446,3 +446,62 @@ async fn the_same_offer_applied_twice_is_refused_and_a_replay_writes_nothing(
         1
     );
 }
+
+/// An offer an operator applied to a running subscription counts as given: once it gives a trial
+/// too, as Starter's start offer, the customer's next subscription gets no trial from it.
+/// Rules: R-173, R-159
+#[rstest]
+#[tokio::test]
+async fn an_offer_applied_by_an_operator_counts_for_its_trial(#[future] test_env: TestEnv) {
+    use meteroid_store::domain::offers::{OfferPatch, StartOfferChange};
+    use meteroid_store::domain::trials::{TrialEndAction, TrialWithoutCard};
+    let env = test_env.await;
+    env.set_now(at(1, 5, 12));
+    let loyalty = catalog_offer(&env, None, vec![discount(dec!(10), 2)]).await;
+    let first = starter().create(env.services()).await;
+    apply(&env, first, loyalty.id)
+        .await
+        .expect("given by an operator");
+    env.services()
+        .update_offer(
+            TENANT_ID,
+            loyalty.id,
+            OfferPatch {
+                trial: Some(Some(OfferTrial {
+                    days: 14,
+                    free: true,
+                    trial_plan_id: None,
+                    card_required: false,
+                    end_action: TrialEndAction::Convert,
+                    without_card: TrialWithoutCard::AwaitPayment,
+                })),
+                ..OfferPatch::default()
+            },
+        )
+        .await
+        .expect("a trial added to the offer");
+    env.services()
+        .set_plan_start_offer(
+            Actor::User { id: USER_ID },
+            TENANT_ID,
+            PLAN_STARTER_ID,
+            StartOfferChange::Catalog(loyalty.id),
+        )
+        .await
+        .expect("Starter starts with it");
+
+    let second = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(day(1, 5))
+        .on_start()
+        .create(env.services())
+        .await;
+    assert!(
+        env.services()
+            .subscription_trial(TENANT_ID, second)
+            .await
+            .expect("its trial read")
+            .is_none(),
+        "the offer was given once already"
+    );
+}

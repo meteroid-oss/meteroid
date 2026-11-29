@@ -94,7 +94,9 @@ export const SetupDialog = ({ endpoint, onClose, onEditAll }: Props) => {
         <p className="text-xs text-muted-foreground">
           Already copied: the URL,{' '}
           {endpoint.eventTypes.length === 0
-            ? 'all events'
+            ? endpoint.v1Payloads
+              ? "all API v1's events"
+              : 'all events'
             : `${endpoint.eventTypes.length} event type${endpoint.eventTypes.length === 1 ? '' : 's'}`}
           {otherHeaders > 0 && `, ${otherHeaders} other header${otherHeaders === 1 ? '' : 's'}`}.{' '}
           <button

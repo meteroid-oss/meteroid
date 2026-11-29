@@ -26,6 +26,8 @@ pub struct SubscriptionPageFilter {
     pub created_before: Option<DateTime<Utc>>,
     /// Only those whose trial matches.
     pub trial: Option<crate::domain::trials::TrialListFilter>,
+    /// Newest first, else oldest first.
+    pub newest_first: bool,
 }
 
 /// A subscription with the handles API v2 reads beside it.
@@ -110,6 +112,7 @@ impl SubscriptionPagesInterface for Store {
             filter.created_after.map(|at| at.naive_utc()),
             filter.created_before.map(|at| at.naive_utc()),
             after,
+            filter.newest_first,
             i64::try_from(limit).unwrap_or(i64::MAX),
         )
         .await

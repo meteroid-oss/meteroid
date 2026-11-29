@@ -501,7 +501,7 @@ impl QuoteGrantValue {
 fn money_label(amount: Decimal, currency: &str) -> String {
     let exponent = meteroid_money::iso::find(currency).map_or(2, |found| found.exponent);
     (amount * Decimal::from(10_i64.pow(exponent)))
-        .round()
+        .round_dp_with_strategy(0, rust_decimal::RoundingStrategy::MidpointAwayFromZero)
         .to_i64()
         .map_or_else(
             || format!("{} {currency}", amount.normalize()),
@@ -741,9 +741,9 @@ pub fn takes_discount(fee: &SubscriptionFee) -> bool {
     )
 }
 
-/// The fee with every price taken down by `percent`, rounded half away from zero. Flat amounts
-/// (packages, tier flat fees and caps) round to the currency's precision; unit rates, tier rates
-/// included, keep two more decimals than they had.
+/// The fee with every price taken down by `percent`, rounded half away from zero. Amounts billed
+/// once (rates, capacity bases, tier flat fees and caps) round to the currency's precision; rates
+/// a quantity multiplies keep at least 8 decimals and two more than their own, and the line rounds once.
 pub fn discount_fee(fee: &SubscriptionFee, percent: Decimal, precision: u32) -> SubscriptionFee {
     let factor = (Decimal::ONE_HUNDRED - percent) / Decimal::ONE_HUNDRED;
     let half_up = |d: Decimal, dp: u32| {
@@ -751,11 +751,16 @@ pub fn discount_fee(fee: &SubscriptionFee, percent: Decimal, precision: u32) -> 
             .normalize()
     };
     let flat = |d: &Decimal| half_up(d * factor, precision);
-    let unit = |d: &Decimal| half_up(d * factor, d.scale().max(precision) + 2);
+    let unit = |d: &Decimal| {
+        half_up(
+            d * factor,
+            crate::domain::price_components::unit_rate_decimals(*d),
+        )
+    };
 
     let discount_model = |model: &mut RatingModel| match model {
         RatingModel::PerUnit { rate } => *rate = unit(rate),
-        RatingModel::Package { rate, .. } => *rate = flat(rate),
+        RatingModel::Package { rate, .. } => *rate = unit(rate),
         RatingModel::Tiered { tiers } | RatingModel::Volume { tiers } => {
             for tier in tiers {
                 tier.rate = unit(&tier.rate);
@@ -774,9 +779,10 @@ pub fn discount_fee(fee: &SubscriptionFee, percent: Decimal, precision: u32) -> 
                 discount_model(model);
                 *rate = model.headline_rate();
             }
-            None => *rate = flat(rate),
+            None => *rate = unit(rate),
         },
-        SubscriptionFee::Rate { rate } | SubscriptionFee::Credit { rate, .. } => *rate = flat(rate),
+        SubscriptionFee::Rate { rate } => *rate = flat(rate),
+        SubscriptionFee::Credit { rate, .. } => *rate = unit(rate),
         SubscriptionFee::Capacity {
             rate, overage_rate, ..
         } => {
@@ -786,7 +792,7 @@ pub fn discount_fee(fee: &SubscriptionFee, percent: Decimal, precision: u32) -> 
         SubscriptionFee::Slot { model, .. } => discount_model(model),
         SubscriptionFee::Usage { model, .. } => match model {
             UsagePricingModel::PerUnit { rate } => *rate = unit(rate),
-            UsagePricingModel::Package { rate, .. } => *rate = flat(rate),
+            UsagePricingModel::Package { rate, .. } => *rate = unit(rate),
             UsagePricingModel::Tiered { tiers, .. } | UsagePricingModel::Volume { tiers, .. } => {
                 for tier in tiers {
                     tier.rate = unit(&tier.rate);
@@ -1183,6 +1189,16 @@ mod tests {
         assert_eq!(read, launch);
     }
 
+    /// 10.125 EUR reads as the invoice bills it (R-001).
+    #[test]
+    fn a_money_label_rounds_half_away_from_zero() {
+        assert_eq!(money_label(dec!(10.125), "EUR"), "€10,13");
+        assert_eq!(
+            money_label(dec!(-10.125), "EUR"),
+            money_label(dec!(-10.13), "EUR")
+        );
+    }
+
     #[test]
     fn a_flat_fee_rounds_to_the_currency() {
         let fee = discount_fee(&SubscriptionFee::Rate { rate: dec!(99.99) }, dec!(12.5), 2);
@@ -1193,6 +1209,49 @@ mod tests {
     fn a_half_cent_rounds_away_from_zero() {
         let fee = discount_fee(&SubscriptionFee::Rate { rate: dec!(10.05) }, dec!(50), 2);
         assert!(matches!(fee, SubscriptionFee::Rate { rate } if rate == dec!(5.03)));
+    }
+
+    /// 15% off a 10.70 quantity fee, the dated discount's rule too: 9.095 a unit, so 1,000 units
+    /// bill 9,095.00, not the 9,100.00 of a unit rounded to the cent.
+    #[test]
+    fn a_dated_discount_on_a_quantity_fee_keeps_its_unit_rate() {
+        let fee = discount_fee(
+            &SubscriptionFee::Recurring {
+                rate: dec!(10.70),
+                quantity: 1000,
+                billing_type: crate::domain::enums::BillingType::Advance,
+                model: None,
+            },
+            dec!(15),
+            2,
+        );
+        let SubscriptionFee::Recurring { rate, quantity, .. } = fee else {
+            panic!("still a quantity fee");
+        };
+        assert_eq!(rate, dec!(9.095));
+        assert_eq!((rate * Decimal::from(quantity)).round_dp(2), dec!(9095.00));
+    }
+
+    /// A third off a 0.10 seat is 0.06666667, at the catalog's 8 decimals.
+    #[test]
+    fn a_unit_rate_rounds_at_eight_decimals() {
+        let fee = discount_fee(
+            &SubscriptionFee::Slot {
+                unit: "seat".into(),
+                quantity_id: None,
+                model: RatingModel::PerUnit { rate: dec!(0.10) },
+                min_slots: None,
+                max_slots: None,
+                initial_slots: 3,
+            },
+            dec!(33.333333),
+            2,
+        );
+        assert!(matches!(
+            fee,
+            SubscriptionFee::Slot { model: RatingModel::PerUnit { rate }, .. }
+                if rate == dec!(0.06666667)
+        ));
     }
 
     #[test]
@@ -1279,14 +1338,14 @@ mod tests {
             } => {
                 assert_eq!(tiers[0].rate, dec!(0.0405));
                 assert_eq!(tiers[1].rate, dec!(0.027));
-                assert_eq!(rate, dec!(0.0405));
+                assert_eq!(rate, dec!(0.027), "headed by its lowest paid tier");
             }
             _ => panic!("still a tiered recurring fee"),
         }
     }
 
     #[test]
-    fn a_package_rate_rounds_to_the_currency() {
+    fn a_package_rate_keeps_its_unit_rate() {
         let fee = discount_fee(
             &SubscriptionFee::OneTime {
                 rate: dec!(30),
@@ -1302,8 +1361,81 @@ mod tests {
         assert!(matches!(
             fee,
             SubscriptionFee::OneTime { model: Some(RatingModel::Package { rate, .. }), .. }
-                if rate == dec!(15.03)
+                if rate == dec!(15.025)
         ));
+    }
+
+    /// 15% off packages of 10 seats at 10.70: 100 packages bill 909.50, not 910.00.
+    #[test]
+    fn a_seat_package_rate_is_multiplied_before_it_rounds() {
+        let fee = discount_fee(
+            &SubscriptionFee::Slot {
+                unit: "seat".into(),
+                quantity_id: None,
+                model: RatingModel::Package {
+                    block_size: 10,
+                    rate: dec!(10.70),
+                },
+                min_slots: None,
+                max_slots: None,
+                initial_slots: 1000,
+            },
+            dec!(15),
+            2,
+        );
+        let SubscriptionFee::Slot {
+            model: RatingModel::Package { rate, .. },
+            ..
+        } = fee
+        else {
+            panic!("still a seat package");
+        };
+        assert_eq!(rate, dec!(9.095));
+        assert_eq!((rate * dec!(100)).round_dp(2), dec!(909.50));
+    }
+
+    /// 15% off a 10.70 credit pack bought 1,000 times bills 9,095.00, not 9,100.00.
+    #[test]
+    fn a_credit_pack_rate_is_multiplied_before_it_rounds() {
+        let fee = discount_fee(
+            &SubscriptionFee::Credit {
+                rate: dec!(10.70),
+                quantity: 1000,
+                credit_amount: dec!(10),
+                expiry: None,
+                credit_unit: None,
+                rollover: None,
+                once: false,
+                pays_for: vec![],
+            },
+            dec!(15),
+            2,
+        );
+        let SubscriptionFee::Credit { rate, quantity, .. } = fee else {
+            panic!("still a credit pack");
+        };
+        assert_eq!(rate, dec!(9.095));
+        assert_eq!((rate * Decimal::from(quantity)).round_dp(2), dec!(9095.00));
+    }
+
+    /// A per-token rate keeps two decimals more than its own: 10B tokens bill 637.50, not 600.00.
+    #[test]
+    fn a_sub_micro_usage_rate_keeps_its_precision() {
+        let rate_of = |rate: Decimal| match discount_fee(
+            &usage(UsagePricingModel::PerUnit { rate }),
+            dec!(15),
+            2,
+        ) {
+            SubscriptionFee::Usage {
+                model: UsagePricingModel::PerUnit { rate },
+                ..
+            } => rate,
+            _ => panic!("still a per-unit usage fee"),
+        };
+        let rate = rate_of(dec!(0.000000075));
+        assert_eq!(rate, dec!(0.00000006375));
+        assert_eq!(rate * dec!(10000000000), dec!(637.50));
+        assert_eq!(rate_of(dec!(0.000000125)), dec!(0.00000010625));
     }
 
     #[test]

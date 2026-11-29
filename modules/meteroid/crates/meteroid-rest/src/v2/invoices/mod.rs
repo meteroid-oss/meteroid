@@ -25,4 +25,5 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(actions::mark_invoice_paid))
         .routes(routes!(actions::record_invoice_payment))
         .routes(routes!(actions::reverse_invoice_payment))
+        .routes(routes!(actions::create_invoice_payment_link))
 }

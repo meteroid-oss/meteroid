@@ -67,7 +67,8 @@ pub(in crate::services) async fn check_end_date(
             | SubscriptionStatusEnum::Aborted
             | SubscriptionStatusEnum::Completed
     ) {
-        return Err(conflict("The subscription has ended: its end date stays"));
+        return Err(conflict("The subscription has ended: its end date stays")
+            .attach_opaque(crate::errors::StateRefusal::SubscriptionEnded));
     }
     if let Some(current) = sub.end_date
         && current <= today
@@ -92,9 +93,10 @@ pub(in crate::services) async fn check_end_date(
         .iter()
         .any(|event| event.event_type == ScheduledEventTypeEnum::CancelSubscription)
     {
-        return Err(conflict(
-            "A cancellation is scheduled: revoke it before moving the end date",
-        ));
+        return Err(
+            conflict("A cancellation is scheduled: revoke it before moving the end date")
+                .attach_opaque(crate::errors::StateRefusal::SubscriptionChangePending),
+        );
     }
     // A change dated on or after the end would apply to no day (R-092).
     if let Some(asked) = asked
@@ -107,7 +109,8 @@ pub(in crate::services) async fn check_end_date(
         return Err(conflict(format!(
             "A change is scheduled on {}, on or after the end date asked: withdraw it first",
             change.scheduled_date
-        )));
+        ))
+        .attach_opaque(crate::errors::StateRefusal::SubscriptionChangePending));
     }
     // Only what is not billed yet moves: every charge due by now bills the same days either way.
     let before = due_charges(conn, details, now, sub.end_date).await?;

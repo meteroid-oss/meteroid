@@ -337,13 +337,17 @@ struct FixedQuantityModel {
 }
 
 /// The models behind the lines credited by quantity, by line: the fee each line's subscription
-/// component or add-on billed on the line's start.
+/// component or add-on billed on the line's start; and the lines whose row no longer resolves,
+/// which a quantity cannot credit.
 async fn fixed_quantity_models_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
     invoice: &Invoice,
     requested: &[CreditLineItem],
-) -> StoreResult<HashMap<String, FixedQuantityModel>> {
+) -> StoreResult<(
+    HashMap<String, FixedQuantityModel>,
+    std::collections::HashSet<String>,
+)> {
     use crate::domain::SubscriptionFee;
     use diesel_models::subscription_add_ons::SubscriptionAddOnRow;
     use diesel_models::subscription_components::SubscriptionComponentRow;
@@ -360,7 +364,7 @@ async fn fixed_quantity_models_tx(
         })
         .collect();
     let Some(subscription_id) = invoice.subscription_id.filter(|_| !by_quantity.is_empty()) else {
-        return Ok(HashMap::new());
+        return Ok((HashMap::new(), std::collections::HashSet::new()));
     };
     let components =
         SubscriptionComponentRow::list_all_by_subscriptions(conn, tenant_id, &[subscription_id])
@@ -372,13 +376,16 @@ async fn fixed_quantity_models_tx(
             .map_err(Into::<Report<StoreError>>::into)?;
 
     let mut fees: HashMap<(chrono::NaiveDate, uuid::Uuid), SubscriptionFee> = HashMap::new();
+    let mut unresolved: std::collections::HashSet<(chrono::NaiveDate, uuid::Uuid)> =
+        std::collections::HashSet::new();
     let days: Vec<chrono::NaiveDate> = by_quantity
         .iter()
         .map(|line| line.start_date)
         .unique()
         .collect();
     for on in days {
-        let (on_components, on_add_ons) = crate::repositories::subscriptions::resolve_rows_on(
+        // A row that no longer resolves leaves its lines unresolved, the others still read.
+        let (on_components, on_add_ons) = crate::repositories::subscriptions::each_row_on(
             conn,
             tenant_id,
             components.clone(),
@@ -386,16 +393,21 @@ async fn fixed_quantity_models_tx(
             on,
         )
         .await?;
-        fees.extend(
-            on_components
-                .into_iter()
-                .map(|c| ((on, c.id.as_uuid()), c.fee)),
-        );
-        fees.extend(
-            on_add_ons
-                .into_iter()
-                .map(|a| ((on, a.id.as_uuid()), a.fee)),
-        );
+        let mut read = |row: uuid::Uuid, fee: StoreResult<SubscriptionFee>| match fee {
+            Ok(fee) => {
+                fees.insert((on, row), fee);
+            }
+            Err(error) => {
+                log::warn!("a credit note cannot read row {row} by quantity: {error:?}");
+                unresolved.insert((on, row));
+            }
+        };
+        for (component, row) in on_components.into_iter().zip(&components) {
+            read(row.id.as_uuid(), component.map(|c| c.fee));
+        }
+        for (add_on, row) in on_add_ons.into_iter().zip(&add_ons) {
+            read(row.id.as_uuid(), add_on.map(|a| a.fee));
+        }
     }
 
     let modelled = |fee: Option<&SubscriptionFee>, line: &LineItem| -> Option<FixedQuantityModel> {
@@ -428,18 +440,26 @@ async fn fixed_quantity_models_tx(
             _ => None,
         }
     };
-    Ok(by_quantity
+    let row_of = |line: &LineItem| match (line.sub_component_id, line.sub_add_on_id) {
+        (Some(id), _) => Some(id.as_uuid()),
+        (None, Some(id)) => Some(id.as_uuid()),
+        (None, None) => None,
+    };
+    let unmodelled = by_quantity
+        .iter()
+        .filter(|&&line| {
+            row_of(line).is_some_and(|row| unresolved.contains(&(line.start_date, row)))
+        })
+        .map(|line| line.local_id.clone())
+        .collect();
+    let models = by_quantity
         .into_iter()
         .filter_map(|line| {
-            let row = match (line.sub_component_id, line.sub_add_on_id) {
-                (Some(id), _) => Some(id.as_uuid()),
-                (None, Some(id)) => Some(id.as_uuid()),
-                (None, None) => None,
-            };
-            let fee = row.and_then(|row| fees.get(&(line.start_date, row)));
+            let fee = row_of(line).and_then(|row| fees.get(&(line.start_date, row)));
             modelled(fee, line).map(|model| (line.local_id.clone(), model))
         })
-        .collect())
+        .collect();
+    Ok((models, unmodelled))
 }
 
 /// What crediting `credited` of a modelled line's `units` gives back, in minor units: the
@@ -1512,7 +1532,8 @@ pub(crate) async fn create_credit_note_tx(
 
     // 2. Resolve which lines are being credited and how (full / partial qty / per-subline)
     let requested: Vec<CreditLineItem> = params.line_items.unwrap_or_default();
-    let fixed_models = fixed_quantity_models_tx(conn, tenant_id, &invoice, &requested).await?;
+    let (fixed_models, unresolved_lines) =
+        fixed_quantity_models_tx(conn, tenant_id, &invoice, &requested).await?;
 
     // Map original invoice lines by local_id for lookup
     let invoice_lines_by_id: HashMap<&str, &LineItem> = invoice
@@ -1723,6 +1744,12 @@ pub(crate) async fn create_credit_note_tx(
                                 )));
                             }
                             credit
+                        }
+                        None if unresolved_lines.contains(&item.local_id) => {
+                            bail!(StoreError::InvalidArgument(format!(
+                                "the price of \"{}\" no longer resolves, so its units cannot be valued: credit it by amount",
+                                item.name
+                            )));
                         }
                         None => {
                             // A model prices the units it billed: only a line without one needs

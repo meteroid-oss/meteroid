@@ -2,9 +2,11 @@
 //! resolve the same window, the same group key and the same crossed thresholds.
 use crate::domain::BillableMetric;
 use crate::domain::entitlements::{PeriodUnit, ResetPeriod};
+use crate::domain::enums::BillingPeriodEnum;
 use crate::domain::usage_alert_events::LIMIT_PCT;
 use crate::domain::usage_limits::UsageMonitorValidationError as Invalid;
 use crate::services::usage_grouping::{self, foldable, metric_dimensions};
+use crate::utils::periods::find_period_containing_date;
 use chrono::{DateTime, Datelike, Days, Duration, Months, NaiveDate, NaiveDateTime, NaiveTime};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
@@ -24,6 +26,39 @@ pub struct BillingCyclePeriod {
     pub period_start: NaiveDate,
     /// Exclusive: the next cycle starts on `current_period_end`.
     pub period_end: Option<NaiveDate>,
+}
+
+impl BillingCyclePeriod {
+    /// The stored cycle, or while the renewal that advances it lags (`today` at or past its end) the
+    /// cycle holding today; empty, as v1 left it, when the subscription ends by the stored end.
+    pub fn current_at(
+        self,
+        today: NaiveDate,
+        ends_on: Option<NaiveDate>,
+        billing_start_date: NaiveDate,
+        period: &BillingPeriodEnum,
+        billing_day_anchor: u32,
+    ) -> Self {
+        let Some(end) = self.period_end.filter(|end| today >= *end) else {
+            return self;
+        };
+        if ends_on.is_some_and(|day| day <= end) {
+            return Self {
+                period_start: end,
+                period_end: Some(end),
+            };
+        }
+        let current =
+            find_period_containing_date(billing_start_date, today, period, billing_day_anchor);
+        if current.start >= end {
+            Self {
+                period_start: current.start,
+                period_end: Some(current.end),
+            }
+        } else {
+            self
+        }
+    }
 }
 
 /// Compute the time window over which to count usage for a metered entitlement.
@@ -636,6 +671,57 @@ mod tests {
             day(2024, 2, 10),
         );
         assert_eq!((lifetime.start, lifetime.end), (activation, None));
+    }
+
+    /// A cycle whose renewal lags reads the cycle holding today (P5): usage of the hour past the
+    /// stored end is counted, and the reset is ahead.
+    #[test]
+    fn a_billing_cycle_whose_renewal_lags_reads_the_cycle_holding_today() {
+        let date = |m, d| NaiveDate::from_ymd_opt(2024, m, d).unwrap();
+        let monthly = BillingPeriodEnum::Monthly;
+        let stored = BillingCyclePeriod {
+            period_start: date(1, 15),
+            period_end: Some(date(2, 15)),
+        };
+        assert_eq!(
+            stored.current_at(date(2, 14), None, date(1, 15), &monthly, 15),
+            stored
+        );
+        let current = stored.current_at(date(2, 15), Some(date(9, 1)), date(1, 15), &monthly, 15);
+        assert_eq!(
+            current,
+            BillingCyclePeriod {
+                period_start: date(2, 15),
+                period_end: Some(date(3, 15)),
+            }
+        );
+        let bounds = compute_usage_period(
+            &ResetPeriod::BillingCycle,
+            Some(current),
+            None,
+            day(2024, 2, 15),
+        );
+        assert_eq!(
+            (bounds.start, bounds.end),
+            (day(2024, 2, 15), Some(day(2024, 3, 15)))
+        );
+        // Ended by its stored end, it is not renewed: the window is empty, as v1 left it.
+        let ended = stored.current_at(date(2, 15), Some(date(2, 15)), date(1, 15), &monthly, 15);
+        assert_eq!(
+            ended,
+            BillingCyclePeriod {
+                period_start: date(2, 15),
+                period_end: Some(date(2, 15)),
+            }
+        );
+        let open_ended = BillingCyclePeriod {
+            period_start: date(1, 15),
+            period_end: None,
+        };
+        assert_eq!(
+            open_ended.current_at(date(6, 1), None, date(1, 15), &monthly, 15),
+            open_ended
+        );
     }
 
     #[test]

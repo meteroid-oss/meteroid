@@ -197,6 +197,16 @@ impl UnitPrice {
     }
 }
 
+/// A usage price per unit of usage at its lowest paid rate, a block spread over its units, and
+/// whether a cheaper-looking tier was passed over for it: a free allowance is not a rate. `None`
+/// when it has no single rate (rate cards, rates by dimension, shares of an amount).
+pub fn usage_rate_per_unit(model: &UsagePricingModel) -> Option<(Decimal, bool)> {
+    let unit = UnitPrice::of_usage(model);
+    let rate = unit.amount?;
+    let block = Decimal::from(unit.block_size.unwrap_or(1).max(1));
+    Some((rate / block, unit.from_lowest))
+}
+
 /// `components` already narrowed to one option's cells in one currency; `term` the card's period,
 /// a fee billed on another shown beside its amount. Extras as charged; `in_order` orders them.
 pub(crate) fn priced(
@@ -561,6 +571,45 @@ pub(crate) fn headline_prices(
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod rate_tests {
+    use super::*;
+    use rust_decimal_macros::dec;
+
+    fn tier(first_unit: u64, rate: Decimal) -> TierRow {
+        TierRow {
+            first_unit,
+            rate,
+            flat_fee: None,
+            flat_cap: None,
+        }
+    }
+
+    #[test]
+    fn a_free_allowance_is_not_the_rate() {
+        let allowance = UsagePricingModel::Tiered {
+            tiers: vec![tier(0, Decimal::ZERO), tier(1000, dec!(0.02))],
+            block_size: None,
+        };
+        assert_eq!(usage_rate_per_unit(&allowance), Some((dec!(0.02), false)));
+        let volume = UsagePricingModel::Volume {
+            tiers: vec![
+                tier(0, Decimal::ZERO),
+                tier(100, dec!(0.10)),
+                tier(1000, dec!(0.08)),
+            ],
+            block_size: Some(10),
+        };
+        assert_eq!(usage_rate_per_unit(&volume), Some((dec!(0.008), true)));
+        let package = UsagePricingModel::Package {
+            block_size: 100,
+            rate: dec!(9),
+        };
+        assert_eq!(usage_rate_per_unit(&package), Some((dec!(0.09), false)));
+        assert_eq!(usage_rate_per_unit(&UsagePricingModel::Dynamic), None);
+    }
 }
 
 #[cfg(test)]

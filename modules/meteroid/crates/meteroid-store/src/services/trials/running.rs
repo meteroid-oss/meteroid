@@ -281,6 +281,12 @@ impl Services {
         before: &SubscriptionTrialRow,
     ) -> StoreResult<SubscriptionTrial> {
         let subscription_id = subscription.id;
+        crate::services::volume_agreements::recheck_memberships_tx(
+            conn,
+            tenant_id,
+            subscription_id,
+        )
+        .await?;
         super::ending::decide_trial_end_tx(self, conn, actor, subscription, common_clock::now())
             .await?;
         self.derive_state_tx(conn, actor, tenant_id, subscription_id, common_clock::now())

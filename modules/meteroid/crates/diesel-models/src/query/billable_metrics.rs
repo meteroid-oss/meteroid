@@ -72,6 +72,7 @@ impl BillableMetricRow {
         product_family_id: Option<ProductFamilyId>,
         include_archived: bool,
         after: Option<BillableMetricId>,
+        newest_first: bool,
         limit: i64,
     ) -> DbResult<Vec<BillableMetricRow>> {
         use crate::schema::billable_metric::dsl as bm_dsl;
@@ -86,13 +87,18 @@ impl BillableMetricRow {
         if let Some(product_family_id) = product_family_id {
             query = query.filter(bm_dsl::product_family_id.eq(product_family_id));
         }
-        if let Some(after) = after {
-            query = query.filter(bm_dsl::id.gt(after));
+        query = match (after, newest_first) {
+            (Some(after), true) => query.filter(bm_dsl::id.lt(after)),
+            (Some(after), false) => query.filter(bm_dsl::id.gt(after)),
+            (None, _) => query,
+        };
+        let query = if newest_first {
+            query.order(bm_dsl::id.desc())
+        } else {
+            query.order(bm_dsl::id.asc())
         }
-        let query = query
-            .order(bm_dsl::id.asc())
-            .limit(limit)
-            .select(BillableMetricRow::as_select());
+        .limit(limit)
+        .select(BillableMetricRow::as_select());
 
         crate::debug_sql(&query);
 

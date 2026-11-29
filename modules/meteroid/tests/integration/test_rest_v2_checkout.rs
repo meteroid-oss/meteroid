@@ -94,7 +94,7 @@ async fn test_rest_v2_checkout_sessions() {
     let every = |interval: &str| {
         recurring
             .iter()
-            .find(|entry| entry["interval"] == interval)
+            .find(|entry| entry["cadence"] == interval)
             .unwrap_or_else(|| panic!("{interval}: {after_trial}"))["amount"]
             .as_i64()
             .unwrap()
@@ -178,7 +178,7 @@ async fn test_rest_v2_checkout_sessions() {
         );
     }
 
-    // Listed by cursor, in creation order, without their page.
+    // Listed by cursor, newest first, without their page.
     let other = f
         .post(
             "/api/v2/checkout-sessions",
@@ -192,7 +192,7 @@ async fn test_rest_v2_checkout_sessions() {
         .get("/api/v2/checkout-sessions?customer=spotify&limit=1")
         .await;
     assert_eq!(first.status, StatusCode::OK, "{:#}", first.body);
-    assert_eq!(ids(&first.body), vec![id.clone()]);
+    assert_eq!(ids(&first.body), vec![other_id.clone()]);
     assert_eq!(first.body["has_more"], true);
     assert!(first.body["data"][0].get("url").is_none());
     let cursor = first.body["next_cursor"].as_str().unwrap().to_owned();
@@ -201,19 +201,32 @@ async fn test_rest_v2_checkout_sessions() {
             "/api/v2/checkout-sessions?customer=spotify&limit=1&after={cursor}"
         ))
         .await;
-    assert_eq!(ids(&second.body), vec![other_id.clone()]);
+    assert_eq!(ids(&second.body), vec![id.clone()]);
     assert_eq!(second.body["has_more"], false);
     // A query value that does not read is refused at its parameter, as a bad limit is.
     let shouting = f.get("/api/v2/checkout-sessions?status=CREATED").await;
     assert_eq!(shouting.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(shouting.body["code"], "validation_failed");
     assert_eq!(shouting.body["errors"][0]["path"], "status");
+    // A parameter the list does not take is refused, never read as no filter.
+    let misnamed = f.get("/api/v2/checkout-sessions?customer_id=spotify").await;
+    assert_eq!(misnamed.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(misnamed.body["errors"][0]["path"], "customer_id");
+    assert_eq!(misnamed.body["errors"][0]["code"], "unknown");
+    // A cursor keeps the order its page was read in.
+    let reversed = f
+        .get(&format!(
+            "/api/v2/checkout-sessions?customer=spotify&limit=1&order=asc&after={cursor}"
+        ))
+        .await;
+    assert_eq!(reversed.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(reversed.body["errors"][0]["path"], "after");
     // Several statuses, the parameter repeated.
     let open = f
         .get("/api/v2/checkout-sessions?customer=spotify&status=created&status=awaiting_payment")
         .await;
     assert_eq!(open.status, StatusCode::OK, "{:#}", open.body);
-    assert_eq!(ids(&open.body), vec![id.clone(), other_id.clone()]);
+    assert_eq!(ids(&open.body), vec![other_id.clone(), id.clone()]);
     let closed = f
         .get("/api/v2/checkout-sessions?customer=spotify&status=completed&status=expired")
         .await;

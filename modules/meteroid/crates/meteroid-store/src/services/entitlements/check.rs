@@ -17,9 +17,10 @@ use crate::services::entitlements::resolve::{UsageReading, resolve_resource_inpu
 use crate::store::PgConn;
 use crate::{Store, StoreResult};
 use chrono::{DateTime, Utc};
-use common_domain::ids::{AliasOr, CustomerId, FeatureId, TenantId};
+use common_domain::ids::{AliasOr, CustomerId, FeatureId, SubscriptionId, TenantId};
 use diesel_models::entitlement_app_counts::{EntitlementAppCountOpRow, EntitlementAppCountRow};
 use diesel_models::entitlements::FeatureRow;
+use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::bail;
 use rust_decimal::Decimal;
 
@@ -47,6 +48,10 @@ impl Store {
             let feature: Feature = FeatureRow::find_by_id_or_code(&mut conn, feature, tenant_id)
                 .await?
                 .try_into()?;
+            if let Some(subscription_id) = request.subscription_id {
+                ensure_customer_subscription(&mut conn, tenant_id, customer_id, subscription_id)
+                    .await?;
+            }
             let resource =
                 resolve_resource_input(&mut conn, tenant_id, customer_id, &input).await?;
             log_asserted(
@@ -84,11 +89,7 @@ impl Store {
                 .as_ref()
                 .map(|(r, _)| r.attributes_ignored.clone())
                 .unwrap_or_default(),
-            warnings: request
-                .subscription_id
-                .map(|_| "subscription_id_ignored".to_owned())
-                .into_iter()
-                .collect(),
+            warnings: vec![],
             usage_source: UsageSource::Read,
             usage_as_of: None,
         };
@@ -97,13 +98,14 @@ impl Store {
         };
 
         // The live engine answers first: a level it reads from a fresh monitor needs no read here.
-        let live_request = live_request(
+        let mut live_request = live_request(
             &feature,
             customer_id,
             &resolved.levels,
             resource.as_ref().map(|(r, _)| r),
             requested,
         );
+        live_request.named_subscription = request.subscription_id;
         let live = self
             .hooks
             .credit
@@ -305,6 +307,28 @@ fn live_request(
             .find(|l| l.own)
             .and_then(|l| l.deciding_subscription),
         resource: resource.cloned(),
+        named_subscription: None,
+    }
+}
+
+/// Refuses a `subscription_id` that is not one of the customer's, as v1 did.
+async fn ensure_customer_subscription(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    customer_id: CustomerId,
+    subscription_id: SubscriptionId,
+) -> StoreResult<()> {
+    let found =
+        SubscriptionRow::list_subscriptions_by_ids(conn, &tenant_id, &[subscription_id]).await?;
+    if found
+        .iter()
+        .any(|row| row.subscription.customer_id == customer_id)
+    {
+        Ok(())
+    } else {
+        bail!(StoreError::InvalidArgument(
+            "subscription_id is not a subscription of the customer".to_owned()
+        ))
     }
 }
 

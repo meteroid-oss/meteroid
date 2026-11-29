@@ -1,1 +1,0 @@
-DROP INDEX CONCURRENTLY IF EXISTS subscription_tenant_plan_version_idx;

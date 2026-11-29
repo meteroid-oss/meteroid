@@ -1,6 +1,7 @@
 //! Dated versions inside v2 (ADR-0013 §2). A request names one with `Meteroid-Version:
-//! YYYY-MM-DD`; it resolves to the latest version published on or before that date, the first
-//! when none is sent, and the resolved version is echoed on every response.
+//! YYYY-MM-DD`; it resolves to the latest version published on or before that date, the latest
+//! when none is sent, and the resolved version is echoed on every response. A date after the
+//! latest is refused: it would move to a version not published yet once one is.
 //!
 //! Handlers always speak the latest shape. A breaking change adds its date to [`VERSIONS`] and a
 //! transformer that rewrites requests up from, and responses down to, the version a caller is
@@ -31,8 +32,10 @@ fn published() -> impl Iterator<Item = NaiveDate> {
     })
 }
 
+/// What a request sending no `Meteroid-Version` is served at: the latest version, as a webhook
+/// endpoint created without one is pinned to.
 pub fn default_version() -> ApiVersion {
-    ApiVersion(published().next().expect("v2 has a version"))
+    latest_version()
 }
 
 /// The latest published version: what a webhook endpoint created without a `Meteroid-Version`
@@ -41,7 +44,7 @@ pub fn latest_version() -> ApiVersion {
     ApiVersion(published().last().expect("v2 has a version"))
 }
 
-/// The version `asked` resolves to: the latest published on or before it.
+/// The version `asked` resolves to: the latest published on or before it, none after the latest.
 pub fn resolve(asked: Option<&str>) -> Result<ApiVersion, Problem> {
     let Some(asked) = asked.map(str::trim).filter(|asked| !asked.is_empty()) else {
         return Ok(default_version());
@@ -58,6 +61,14 @@ pub fn resolve(asked: Option<&str>) -> Result<ApiVersion, Problem> {
             "{VERSION_HEADER} is a date, YYYY-MM-DD; '{asked}' is not one"
         ))
     })?;
+    let latest = latest_version();
+    if date > latest.0 {
+        return Err(refused(format!(
+            "{asked} is after the latest version of the API, {}: pin a published version, not \
+             today's date",
+            latest.as_header()
+        )));
+    }
     published()
         .filter(|version| *version <= date)
         .last()
@@ -81,20 +92,25 @@ mod tests {
             resolve(Some("2026-12-01")).unwrap().as_header(),
             "2026-12-01"
         );
-        assert_eq!(
-            resolve(Some("2026-12-14")).unwrap().as_header(),
-            "2026-12-01"
-        );
-        assert_eq!(
-            resolve(Some("2026-12-15")).unwrap().as_header(),
-            "2026-12-01"
-        );
-        assert_eq!(
-            resolve(Some("2027-03-15")).unwrap().as_header(),
-            "2026-12-01"
-        );
-        assert_eq!(latest_version(), default_version());
+        assert_eq!(resolve(None).unwrap(), latest_version());
         assert!(resolve(Some("2026-11-30")).is_err());
         assert!(resolve(Some("latest")).is_err());
+    }
+
+    /// A date after the latest version would move to the next one once it is published.
+    #[test]
+    fn a_date_after_the_latest_version_is_refused() {
+        for asked in ["2026-12-02", "2026-12-15", "2027-03-15", "2099-01-01"] {
+            let problem = resolve(Some(asked)).unwrap_err();
+            assert_eq!(problem.code, ProblemCode::UnsupportedVersion, "{asked}");
+            assert!(
+                problem
+                    .detail
+                    .as_deref()
+                    .unwrap_or_default()
+                    .contains("2026-12-01"),
+                "{asked}"
+            );
+        }
     }
 }

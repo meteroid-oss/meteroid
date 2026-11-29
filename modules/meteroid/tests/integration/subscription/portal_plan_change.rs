@@ -387,6 +387,156 @@ async fn portal_never_offers_a_hidden_option() {
     assert_eq!(refused.code(), Code::InvalidArgument, "{refused:?}");
 }
 
+/// Pro at 99.00 a month to Starter at 100.00 a year: cheaper per month, a downgrade whatever
+/// the longer period, so self-serve refuses it while downgrades are arranged by the team.
+#[tokio::test]
+async fn a_cheaper_plan_on_a_longer_period_is_a_downgrade_the_portal_refuses() {
+    use super::currency_portal::{journey, monthly_subscription, plan, rate};
+    use common_domain::ids::PriceId;
+    use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
+    use rust_decimal_macros::dec;
+
+    let env = test_env().await;
+    let pro = plan(
+        &env,
+        "Pro",
+        2,
+        "EUR",
+        vec![rate(
+            PriceId::new(),
+            DieselBillingPeriodEnum::Monthly,
+            dec!(99),
+        )],
+    )
+    .await;
+    let starter = plan(
+        &env,
+        "Starter",
+        1,
+        "EUR",
+        vec![rate(
+            PriceId::new(),
+            DieselBillingPeriodEnum::Annual,
+            dec!(100),
+        )],
+    )
+    .await;
+    journey(&env, true).await;
+    let sub = monthly_subscription(&env, pro).await;
+
+    let previewed = preview(&env, sub, starter)
+        .await
+        .expect("previewed")
+        .preview
+        .expect("a preview");
+    assert_eq!(
+        previewed.change_direction,
+        portal::ChangeDirection::Downgrade as i32
+    );
+    let refused = confirm(&env, sub, starter)
+        .await
+        .expect_err("a downgrade is arranged with the team");
+    assert_eq!(refused.code(), Code::FailedPrecondition, "{refused:?}");
+    assert_eq!(env.get_subscription(sub).await.plan_version_id, pro);
+}
+
+async fn credit_notes_of(env: &TestEnv, sub: SubscriptionId) -> i64 {
+    use diesel_async::RunQueryDsl;
+    diesel::sql_query("SELECT count(*) AS n FROM credit_note WHERE subscription_id = $1")
+        .bind::<diesel::sql_types::Uuid, _>(sub.as_uuid())
+        .get_result::<Count>(&mut env.conn().await)
+        .await
+        .expect("count credit notes")
+        .n
+}
+
+/// Pro sold at 99.00 a month or 950.00 a year. From monthly, the annual option is an upgrade on
+/// its plan, a commitment; from annual, the monthly option is a downgrade, scheduled at the
+/// period's end with no note giving back the year.
+#[tokio::test]
+async fn an_option_switch_is_an_upgrade_to_the_longer_period_and_waits_to_the_shorter() {
+    use super::currency_portal::{journey, plan, rate};
+    use common_domain::ids::PriceId;
+    use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
+    use rust_decimal_macros::dec;
+
+    let env = test_env().await;
+    let pro = plan(
+        &env,
+        "Pro",
+        1,
+        "EUR",
+        vec![
+            rate(PriceId::new(), DieselBillingPeriodEnum::Monthly, dec!(99)),
+            rate(PriceId::new(), DieselBillingPeriodEnum::Annual, dec!(950)),
+        ],
+    )
+    .await;
+    journey(&env, true).await;
+    let switch_to = |sub: SubscriptionId, option: &str| portal::PreviewPlanChangeRequest {
+        subscription_id: sub.to_string(),
+        new_plan_version_id: pro.to_string(),
+        option: Some(option.to_string()),
+        levels: vec![],
+    };
+    let subscribed = |option: &'static str| {
+        subscription()
+            .customer(CUST_UBER_ID)
+            .plan_version(pro)
+            .option(option)
+            .start_date(chrono::Utc::now().date_naive())
+            .on_start()
+            .no_trial()
+            .create(env.services())
+    };
+
+    let monthly = subscribed("monthly").await;
+    let to_annual = client(&env)
+        .preview_plan_change(request(&env, switch_to(monthly, "annual")))
+        .await
+        .expect("the annual option previewed")
+        .into_inner()
+        .preview
+        .expect("a preview");
+    assert_eq!(
+        to_annual.change_direction,
+        portal::ChangeDirection::Upgrade as i32
+    );
+
+    let annual = subscribed("annual").await;
+    let to_monthly = client(&env)
+        .preview_plan_change(request(&env, switch_to(annual, "monthly")))
+        .await
+        .expect("the monthly option previewed")
+        .into_inner()
+        .preview
+        .expect("a preview");
+    assert_eq!(
+        to_monthly.change_direction,
+        portal::ChangeDirection::Downgrade as i32
+    );
+    let confirmed = client(&env)
+        .confirm_plan_change(request(
+            &env,
+            portal::ConfirmPlanChangeRequest {
+                subscription_id: annual.to_string(),
+                new_plan_version_id: pro.to_string(),
+                option: Some("monthly".to_string()),
+                levels: vec![],
+            },
+        ))
+        .await
+        .expect("the monthly option confirmed")
+        .into_inner();
+    assert_eq!(
+        confirmed.status,
+        portal::PlanChangeStatus::PlanChangeScheduled as i32,
+        "{confirmed:?}"
+    );
+    assert!(confirmed.adjustment_invoice_id.is_none(), "{confirmed:?}");
+    assert_eq!(credit_notes_of(&env, annual).await, 0, "the year is kept");
+}
+
 #[derive(diesel::QueryableByName)]
 struct Count {
     #[diesel(sql_type = diesel::sql_types::BigInt)]

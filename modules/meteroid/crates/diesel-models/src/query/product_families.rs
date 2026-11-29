@@ -34,6 +34,7 @@ impl ProductFamilyRow {
         tenant_id: TenantId,
         include_archived: bool,
         after: Option<ProductFamilyId>,
+        newest_first: bool,
         limit: i64,
     ) -> DbResult<Vec<ProductFamilyRow>> {
         use crate::schema::product_family::dsl as pf_dsl;
@@ -45,10 +46,17 @@ impl ProductFamilyRow {
         if !include_archived {
             query = query.filter(pf_dsl::archived_at.is_null());
         }
-        if let Some(after) = after {
-            query = query.filter(pf_dsl::id.gt(after));
+        query = match (after, newest_first) {
+            (Some(after), true) => query.filter(pf_dsl::id.lt(after)),
+            (Some(after), false) => query.filter(pf_dsl::id.gt(after)),
+            (None, _) => query,
+        };
+        let query = if newest_first {
+            query.order(pf_dsl::id.desc())
+        } else {
+            query.order(pf_dsl::id.asc())
         }
-        let query = query.order(pf_dsl::id.asc()).limit(limit);
+        .limit(limit);
 
         crate::debug_sql(&query);
 

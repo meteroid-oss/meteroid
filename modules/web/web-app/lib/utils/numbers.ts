@@ -71,6 +71,44 @@ export const minorToMajorUnit = (amount: bigint | number, currencyCode: string):
   return Number(amount) / Math.pow(10, precision)
 }
 
+/** A decimal major amount in minor units at `precision`, rounded half away from zero. */
+export const toMinor = (major: string | Decimal, precision: number): bigint =>
+  BigInt(
+    new Decimal(major)
+      .mul(new Decimal(10).pow(precision))
+      .toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
+      .toFixed(0)
+  )
+
+/** Minor units as an exact major-unit decimal: `1500n` is `1500` in JPY, `15.00` in EUR. */
+export const toMajor = (amount: bigint | number, currencyCode: string): string => {
+  const precision = currencyPrecision(currencyCode)
+  return new Decimal(amount.toString()).div(new Decimal(10).pow(precision)).toFixed(precision)
+}
+
+const DECIMAL = /^-?(\d+\.?\d*|\.\d+)$/
+
+/** A typed major amount (`"50.5"`) in minor units of the currency; undefined unless a decimal. */
+export const parseMinor = (value: string, currencyCode: string): bigint | undefined => {
+  const trimmed = value.trim()
+  return DECIMAL.test(trimmed) ? toMinor(trimmed, currencyPrecision(currencyCode)) : undefined
+}
+
+/** A major amount, rounded half away from zero to the currency's precision and formatted. */
+export const formatMajor = (amount: string | number | Decimal, currencyCode: string): string => {
+  const value = new Decimal(amount)
+  return formatCurrency(
+    value.isFinite() ? toMinor(value, currencyPrecision(currencyCode)) : 0n,
+    currencyCode
+  )
+}
+
+/** The currency's smallest amount as an input `step`: `0.01`, `1` for JPY, `0.001` for KWD. */
+export const minorStep = (currencyCode: string): string => {
+  const precision = currencyPrecision(currencyCode)
+  return new Decimal(10).pow(-precision).toFixed(precision)
+}
+
 export const majorToMinorUnit = (amount: number, currencyCode: string): bigint => {
   const precision = currencyPrecision(currencyCode)
 

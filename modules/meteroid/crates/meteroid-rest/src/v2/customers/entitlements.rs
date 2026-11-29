@@ -262,11 +262,11 @@ async fn path_resource(
         }))
 }
 
-fn etag_header(etag: &str) -> Result<HeaderValue, Problem> {
+pub(crate) fn etag_header(etag: &str) -> Result<HeaderValue, Problem> {
     HeaderValue::from_str(&format!("\"{etag}\"")).map_err(|_| Problem::internal())
 }
 
-async fn snapshot_of(
+pub(crate) async fn snapshot_of(
     state: &AppState,
     tenant_id: TenantId,
     customer_id: CustomerId,
@@ -333,8 +333,8 @@ fn snapshot_example() -> serde_json::Value {
     let policy = serde_json::json!({
         "resets": {"type": "never"},
         "at_limit": "deny_new",
-        "grace_pct": 0,
-        "thresholds": []
+        "grace_percent": "0",
+        "threshold_percents": []
     });
     serde_json::json!({
         "etag": "3f2a9c1e7b6d4e50",
@@ -426,6 +426,7 @@ pub async fn get_entitlements(
     RawQuery(query): RawQuery,
     headers: HeaderMap,
 ) -> Result<Response, Problem> {
+    crate::v2::extract::only_the_resource(query.as_deref())?;
     let customer = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
     let input = query_input(&state, auth.tenant_id, customer.id, query.as_deref()).await?;
     snapshot_response(
@@ -470,6 +471,7 @@ pub async fn get_entitlement(
     Path((id_or_external_id, feature)): Path<(String, String)>,
     RawQuery(query): RawQuery,
 ) -> Result<Json<CustomerEntitlementRead>, Problem> {
+    crate::v2::extract::only_the_resource(query.as_deref())?;
     let customer = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
     let feature = ids::feature(&state, auth.tenant_id, &feature).await?;
     let input = query_input(&state, auth.tenant_id, customer.id, query.as_deref()).await?;

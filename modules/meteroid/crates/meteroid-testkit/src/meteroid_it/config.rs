@@ -43,6 +43,7 @@ pub fn mocked_config(
         ("RECONCILIATION_ENABLED", "false".to_owned()),
         // Off in tests: sweeps are driven explicitly with a bound `now`.
         ("PAYMENT_REMINDERS_ENABLED", "false".to_owned()),
+        ("CARD_EXPIRY_NOTICES_ENABLED", "false".to_owned()),
         ("WEBHOOK_DELIVERY_CONCURRENCY", "4".to_owned()),
         // Test receivers listen on loopback.
         ("WEBHOOK_ALLOW_PRIVATE_DESTINATIONS", "true".to_owned()),

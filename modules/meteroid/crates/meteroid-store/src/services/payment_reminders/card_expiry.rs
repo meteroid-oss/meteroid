@@ -8,14 +8,19 @@ use chrono::NaiveDateTime;
 use common_domain::ids::{CustomerId, CustomerPaymentMethodId, TenantId};
 use diesel_models::query::customer_payment_methods::{
     ExpiringCardRow, list_expiring_charged_cards, record_expiry_notice,
+    record_expiry_notice_failure,
 };
 use error_stack::Report;
 use scoped_futures::ScopedFutureExt;
 
 /// How long before a card's last valid day its customer is told.
 pub const NOTICE_DAYS_BEFORE: i64 = 30;
-/// Cards handled per sweep; the rest wait for the next one.
+/// Cards listed at a time.
 const BATCH: i64 = 500;
+/// Batches per sweep, the sweep running daily; the rest wait for the next one.
+const MAX_BATCHES: usize = 20;
+/// Sweeps that may fail to tell a card's customer of an expiry before the card is skipped.
+const MAX_FAILED_NOTICES: i32 = 3;
 
 impl ServicesEdge {
     /// One pass with an explicit clock; how many customers were told.
@@ -25,28 +30,70 @@ impl ServicesEdge {
 }
 
 impl Services {
+    /// Notified cards drop out of the listing and failed ones are skipped for the rest of the
+    /// sweep, so each batch takes the next ones; a card failing `MAX_FAILED_NOTICES` sweeps is
+    /// skipped for good for that expiry.
     pub(crate) async fn run_card_expiry_sweep(&self, now: NaiveDateTime) -> StoreResult<usize> {
         let today = now.date();
-        let mut conn = self.store.get_conn().await?;
-        let cards = list_expiring_charged_cards(
-            &mut conn,
-            today,
-            today + chrono::Duration::days(NOTICE_DAYS_BEFORE),
-            BATCH,
-        )
-        .await
-        .map_err(Into::<Report<StoreError>>::into)?;
-        drop(conn);
-
         let mut notified = 0;
-        for card in cards {
-            let id = card.id;
-            match self.notify_expiring_card(card).await {
-                Ok(()) => notified += 1,
-                Err(e) => log::warn!("Expiring card {id} was not notified: {e:?}"),
+        let mut failed: Vec<uuid::Uuid> = Vec::new();
+        for _ in 0..MAX_BATCHES {
+            let mut conn = self.store.get_conn().await?;
+            let cards = list_expiring_charged_cards(
+                &mut conn,
+                today,
+                today + chrono::Duration::days(NOTICE_DAYS_BEFORE),
+                &failed,
+                MAX_FAILED_NOTICES,
+                BATCH,
+            )
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+            drop(conn);
+
+            let listed = cards.len();
+            for card in cards {
+                let (id, tenant_id) = (card.id, TenantId::from(card.tenant_id));
+                let (exp_year, exp_month) = (card.card_exp_year, card.card_exp_month);
+                match self.notify_expiring_card(card).await {
+                    Ok(()) => notified += 1,
+                    Err(e) => {
+                        log::warn!("Expiring card {id} was not notified: {e:?}");
+                        failed.push(id);
+                        self.count_failed_notice(tenant_id, id, exp_year, exp_month)
+                            .await;
+                    }
+                }
+            }
+            if listed < BATCH as usize {
+                break;
             }
         }
         Ok(notified)
+    }
+
+    async fn count_failed_notice(
+        &self,
+        tenant_id: TenantId,
+        id: uuid::Uuid,
+        exp_year: i32,
+        exp_month: i32,
+    ) {
+        let counted = match self.store.get_conn().await {
+            Ok(mut conn) => record_expiry_notice_failure(
+                &mut conn,
+                tenant_id,
+                CustomerPaymentMethodId::from(id),
+                exp_year,
+                exp_month,
+            )
+            .await
+            .map_err(|e| format!("{e:?}")),
+            Err(e) => Err(format!("{e:?}")),
+        };
+        if let Err(e) = counted {
+            log::warn!("Failed notice of expiring card {id} not counted: {e}");
+        }
     }
 
     async fn notify_expiring_card(&self, card: ExpiringCardRow) -> StoreResult<()> {

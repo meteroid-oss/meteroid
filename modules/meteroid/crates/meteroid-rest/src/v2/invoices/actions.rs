@@ -81,7 +81,7 @@ fn invoice_id(raw: &str) -> Result<InvoiceId, Problem> {
     responses(
         (status = 200, description = "Refreshed", body = Invoice, example = json!(crate::v2::examples::response("refresh_invoice"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "Not a draft that can be refreshed", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Not a draft that can be refreshed (`invoice_not_draft`)", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -139,7 +139,7 @@ pub async fn finalize_invoice(
     responses(
         (status = 200, description = "Voided", body = Invoice, example = json!(crate::v2::examples::response("void_invoice"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "The invoice's state refuses it", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Not an issued invoice (`invoice_not_finalized`), or paid or being paid", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -167,7 +167,7 @@ pub async fn void_invoice(
     responses(
         (status = 200, description = "Written off", body = Invoice, example = json!(crate::v2::examples::response("mark_invoice_uncollectible"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "Not an issued invoice", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Not an issued invoice (`invoice_not_finalized`)", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -253,7 +253,7 @@ pub async fn mark_invoice_paid(
         (status = 200, description = "Recorded: the invoice with its payments", body = Invoice, example = json!(crate::v2::examples::response("record_invoice_payment"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The key was used for another payment", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "An amount or a date refused, an invoice not issued, or no Idempotency-Key", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "An amount or a date refused, an invoice not issued", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -311,7 +311,7 @@ pub async fn record_invoice_payment(
         (status = 200, description = "Reversed: the invoice with its payments", body = Invoice, example = json!(crate::v2::examples::response("reverse_invoice_payment"))),
         (status = 404, description = "Not found, or not a payment of the invoice", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The key was used for another reversal", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "The payment cannot be reversed, or no Idempotency-Key", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "The payment cannot be reversed", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -349,4 +349,75 @@ pub async fn reverse_invoice_payment(
         )
         .await?;
     Ok(written(&state, auth.tenant_id, StatusCode::OK, id).await)
+}
+
+/// A link to an invoice's hosted payment page.
+#[derive(serde::Serialize, utoipa::ToSchema, Debug, Clone)]
+pub struct InvoicePaymentLink {
+    /// The page the customer pays the invoice on, by the means its invoicing entity's providers
+    /// offer. It carries a token: whoever holds it reads and pays this invoice, so send it to the
+    /// customer only. It works until 30 days past the due date (120 days past the issue at most,
+    /// 10 days from now at least); asked again meanwhile, the same link may be given.
+    pub url: String,
+}
+
+/// Issue a payment link
+///
+/// The hosted page the customer pays an issued, unpaid invoice on: the link the invoice's email
+/// and PDF carry. Refused for a draft, a void or written-off invoice (`invoice_not_finalized`),
+/// and for one paid, carried to the next invoice or merged into a consolidated one (`conflict`).
+/// It takes no `Idempotency-Key`: asked again, it answers a working link again, the same one
+/// while it lasts, so a retry is safe.
+#[utoipa::path(
+    post,
+    tag = "Invoices",
+    path = "/api/v2/invoices/{id}/payment-link",
+    params(("id" = String, Path, description = "Invoice id")),
+    responses(
+        (status = 200, description = "The link", body = InvoicePaymentLink, example = json!(crate::v2::examples::response("create_invoice_payment_link"))),
+        (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Not an issued invoice (`invoice_not_finalized`), or nothing to pay on it (`conflict`)", body = Problem, content_type = "application/problem+json"),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn create_invoice_payment_link(
+    Extension(auth): Extension<AuthorizedAsTenant>,
+    delegated: Option<Extension<crate::auth::DelegatedCredentials>>,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Response, Problem> {
+    use axum::response::IntoResponse;
+    use meteroid_store::domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum};
+    use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
+
+    let invoice = invoice_of(&state, auth.tenant_id, &id).await?;
+    if invoice.status != InvoiceStatusEnum::Finalized {
+        return Err(Problem::conflict(
+            crate::v2::problem::ProblemCode::InvoiceNotFinalized,
+            "Only an issued invoice is paid: finalize the draft first",
+        ));
+    }
+    if invoice.is_consolidated_child()
+        || matches!(
+            invoice.payment_status,
+            InvoicePaymentStatus::Paid | InvoicePaymentStatus::Carried
+        )
+    {
+        return Err(Problem::conflict(
+            crate::v2::problem::ProblemCode::Conflict,
+            "Nothing is to pay on this invoice: it is paid, carried to the next invoice, or merged \
+             into a consolidated one",
+        ));
+    }
+    let token = state
+        .store
+        .invoice_portal_token(auth.tenant_id, invoice.id, delegated.is_some())
+        .await?;
+    let link = InvoicePaymentLink {
+        url: format!(
+            "{}/portal/invoice-payment?token={token}",
+            state.portal_url.trim_end_matches('/')
+        ),
+    };
+    Ok((StatusCode::OK, axum::Json(link)).into_response())
 }

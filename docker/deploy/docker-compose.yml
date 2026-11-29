@@ -199,6 +199,9 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+      # The API serves once its migrations ran, which an upgrade can make take long: the worker
+      # waits for it, so failed checks only count after an hour (as the Helm startupProbe).
+      start_period: 3600s
     networks:
       - meteroid_net
     logging: *logging

@@ -141,7 +141,7 @@ async fn test_rest_v2_resource_types_and_customer_resources() {
         )
         .await;
     refused_at(&key_taken, StatusCode::CONFLICT, "/keys");
-    assert_eq!(key_taken.body["code"], "key_taken");
+    assert_eq!(key_taken.body["code"], "code_taken");
     let keyless = f
         .post(
             "/api/v2/resource-types",
@@ -193,7 +193,7 @@ async fn test_rest_v2_resource_types_and_customer_resources() {
         )
         .await;
     assert_eq!(clashing.status, StatusCode::CONFLICT, "{:#}", clashing.body);
-    assert_eq!(clashing.body["code"], "key_taken");
+    assert_eq!(clashing.body["code"], "code_taken");
     let nameless = f
         .patch("/api/v2/resource-types/site", json!({"name": null}))
         .await;
@@ -310,7 +310,7 @@ async fn test_rest_v2_resource_types_and_customer_resources() {
         .await;
     assert_eq!(unknown_type.status, StatusCode::NOT_FOUND);
 
-    // Listed by keyset in creation order, by type, archived ones left out unless asked.
+    // Listed by keyset newest first, by type, archived ones left out unless asked.
     let s2 = site(&f, SPOTIFY, "s2", json!({})).await;
     let s3 = site(&f, SPOTIFY, "s3", json!({})).await;
     let w1 = f
@@ -327,7 +327,7 @@ async fn test_rest_v2_resource_types_and_customer_resources() {
         .get(&format!("{SPOTIFY}/resources?type=site&limit=2"))
         .await;
     assert_eq!(first.status, StatusCode::OK, "{:#}", first.body);
-    assert_eq!(ids(&first), vec![s1.clone(), s2.clone()]);
+    assert_eq!(ids(&first), vec![s3.clone(), s2.clone()]);
     assert_eq!(first.body["has_more"], true);
     let cursor = first.body["next_cursor"].as_str().unwrap().to_owned();
     let second = f
@@ -335,7 +335,7 @@ async fn test_rest_v2_resource_types_and_customer_resources() {
             "{SPOTIFY}/resources?type=site&limit=2&after={cursor}"
         ))
         .await;
-    assert_eq!(ids(&second), vec![s3.clone()]);
+    assert_eq!(ids(&second), vec![s1.clone()]);
     assert_eq!(second.body["has_more"], false);
     assert!(second.body["next_cursor"].is_null());
     let workspaces = f.get(&format!("{SPOTIFY}/resources?type=workspace")).await;
@@ -369,13 +369,13 @@ async fn test_rest_v2_resource_types_and_customer_resources() {
         "a PUT leaves its archive alone"
     );
     let live = f.get(&format!("{SPOTIFY}/resources?type=site")).await;
-    assert_eq!(ids(&live), vec![s1.clone(), s2.clone()]);
+    assert_eq!(ids(&live), vec![s2.clone(), s1.clone()]);
     let with_archived = f
         .get(&format!(
             "{SPOTIFY}/resources?type=site&include_archived=true"
         ))
         .await;
-    assert_eq!(ids(&with_archived), vec![s1.clone(), s2.clone(), s3]);
+    assert_eq!(ids(&with_archived), vec![s3, s2.clone(), s1.clone()]);
     let restored = f
         .post(&format!("{SPOTIFY}/resources/site/s3/unarchive"), json!({}))
         .await;
@@ -1311,7 +1311,7 @@ async fn test_rest_v2_customer_entitlement_overrides() {
         snapshot.body
     );
 
-    // Listed in creation order by keyset, by feature.
+    // Listed newest first by keyset, by feature.
     let ids = |answer: &Answer| -> Vec<String> {
         listed(answer)
             .iter()
@@ -1322,14 +1322,14 @@ async fn test_rest_v2_customer_entitlement_overrides() {
     let on_s2_id = on_s2.body["id"].as_str().unwrap().to_owned();
     let first = f.get(&format!("{overrides}?limit=2")).await;
     assert_eq!(first.status, StatusCode::OK, "{:#}", first.body);
-    assert_eq!(ids(&first), vec![id.clone(), on_s1_id.clone()]);
+    assert_eq!(ids(&first), vec![on_s2_id.clone(), on_s1_id.clone()]);
     assert_eq!(first.body["has_more"], true);
     let cursor = first.body["next_cursor"].as_str().unwrap().to_owned();
     let second = f.get(&format!("{overrides}?limit=2&after={cursor}")).await;
-    assert_eq!(ids(&second), vec![on_s2_id.clone()]);
+    assert_eq!(ids(&second), vec![id.clone()]);
     assert_eq!(second.body["has_more"], false);
     let of_projects = f.get(&format!("{overrides}?feature=projects")).await;
-    assert_eq!(ids(&of_projects), vec![on_s1_id.clone(), on_s2_id.clone()]);
+    assert_eq!(ids(&of_projects), vec![on_s2_id.clone(), on_s1_id.clone()]);
     let none_for_uber = f.get("/api/v2/customers/uber/entitlement-overrides").await;
     assert!(listed(&none_for_uber).is_empty());
     let no_feature = f.get(&format!("{overrides}?feature=nope")).await;
@@ -1440,7 +1440,7 @@ async fn test_rest_v2_customer_entitlement_overrides() {
         ))
         .await;
     assert_eq!(not_theirs.status, StatusCode::NOT_FOUND);
-    assert_eq!(ids(&f.get(&overrides).await), vec![on_s1_id, on_s2_id]);
+    assert_eq!(ids(&f.get(&overrides).await), vec![on_s2_id, on_s1_id]);
     let snapshot = f.get(&format!("{SPOTIFY}/entitlements")).await;
     assert_eq!(
         of_snapshot(&snapshot.body, "seats")["value"],
@@ -1735,7 +1735,11 @@ async fn test_rest_v2_check_limits_counted_from_events() {
     let snapshot = env.snapshot().await;
     let alerted = of_snapshot(&snapshot, "alerted");
     let level = &alerted["levels"][0];
-    assert_eq!(level["policy"]["thresholds"], json!([50, 80]), "{level:#}");
+    assert_eq!(
+        level["policy"]["threshold_percents"],
+        json!(["50", "80"]),
+        "{level:#}"
+    );
     assert_eq!(level["policy"]["at_limit"], "deny");
     assert_eq!(level["policy"]["resets"], json!({"type": "billing_cycle"}));
     assert_eq!(level["used"], "40");
@@ -1745,7 +1749,7 @@ async fn test_rest_v2_check_limits_counted_from_events() {
         subscription.to_string().as_str()
     );
     let graced = of_snapshot(&snapshot, "graced");
-    assert_eq!(graced["levels"][0]["policy"]["grace_pct"], 10);
+    assert_eq!(graced["levels"][0]["policy"]["grace_percent"], "10");
     assert_eq!(
         of_snapshot(&snapshot, "billed")["levels"][0]["policy"]["at_limit"],
         "allow_and_bill"

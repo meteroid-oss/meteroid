@@ -22,19 +22,25 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
+/// What a customer has several of (a site, a workspace): the keys identifying one, and the
+/// attributes entitlement conditions read.
 #[derive(Serialize, ToSchema, Debug, Clone)]
 pub struct ResourceType {
     #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
     pub id: ResourceTypeId,
     /// Immutable: conditions name attributes as `<code>.<attribute>`, paths as `<code>=<key>`.
     pub code: String,
+    /// What one is called (`Site`).
     pub name: String,
+    /// What several are called (`Sites`).
     pub plural_name: String,
     /// The identifying keys, the canonical one first, then its aliases.
     pub keys: Vec<String>,
     /// Each attribute with its closed list of values.
     pub attributes: BTreeMap<String, Vec<String>>,
+    /// Archived: it still resolves in checks, and takes no new resource nor row.
     pub archived: bool,
+    /// When it was archived; absent when it is not.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archived_at: Option<ApiDateTime>,
     pub created_at: ApiDateTime,
@@ -43,6 +49,7 @@ pub struct ResourceType {
 /// A tenant has few types: the list is not paged.
 #[derive(Serialize, ToSchema, Debug, Clone)]
 pub struct ResourceTypeList {
+    /// The types, by code.
     pub data: Vec<ResourceType>,
 }
 
@@ -54,21 +61,25 @@ pub struct ResourceTypeListQuery {
     pub include_archived: bool,
 }
 
+/// A resource type to create.
 #[derive(Deserialize, ToSchema, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct CreateResourceType {
     /// Lowercase letters, digits and underscores (`site`); immutable.
     pub code: String,
+    /// What one is called (`Site`), 1 to 255 characters.
     pub name: String,
+    /// What several are called (`Sites`).
     pub plural_name: String,
     /// At least one, the canonical first (`["site_id", "website_id"]`). A key another type holds
-    /// is `409 key_taken`.
+    /// is `409 code_taken` at `/keys`.
     pub keys: Vec<String>,
+    /// Each attribute with its closed list of values; none when left out.
     #[serde(default)]
     pub attributes: BTreeMap<String, Vec<String>>,
 }
 
-/// A merge patch: a field left out is unchanged; the lists replace. None can be cleared.
+/// A merge patch: a field left out is unchanged; the lists replace. No field can be cleared.
 #[derive(Deserialize, ToSchema, Debug, Clone, Default)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateResourceType {
@@ -124,20 +135,25 @@ fn label(value: &str, path: &str) -> Result<String, Problem> {
     Ok(value.to_owned())
 }
 
-/// A key another type holds, read at `/keys`.
-fn key_taken(mut problem: Problem) -> Problem {
-    if problem.code == ProblemCode::KeyTaken {
-        let message = problem.detail.clone().unwrap_or_default();
-        problem.errors.push(FieldError {
-            path: "/keys".to_owned(),
-            code: "duplicate".to_owned(),
-            message,
-        });
+/// A key another type holds, read at `/keys` as v2's one conflict code, `code_taken`.
+fn key_taken(problem: Problem) -> Problem {
+    if problem.code != ProblemCode::KeyTaken {
+        return problem;
     }
-    problem
+    let message = problem.detail.clone().unwrap_or_default();
+    let mut taken = Problem::conflict(ProblemCode::CodeTaken, message.clone());
+    taken.errors.push(FieldError {
+        path: "/keys".to_owned(),
+        code: "duplicate".to_owned(),
+        message,
+    });
+    taken
 }
 
 /// List resource types
+///
+/// The tenant's resource types, by code; archived ones only with `include_archived`. A tenant
+/// has few, so the list is not paged.
 #[utoipa::path(
     get,
     tag = "Resources",
@@ -163,14 +179,18 @@ pub async fn list_resource_types(
 }
 
 /// Create a resource type
+///
+/// A type of what customers have several of, with the keys identifying one (unique across the
+/// tenant's types: one another type holds is `409 key_taken`) and its attributes' closed lists
+/// of values. Its code is immutable.
 #[utoipa::path(
     post,
     tag = "Resources",
     path = "/api/v2/resource-types",
-    request_body = CreateResourceType,
+    request_body(content = CreateResourceType, example = json!(crate::v2::examples::request("create_resource_type"))),
     responses(
         (status = 201, description = "Created", body = ResourceType),
-        (status = 409, description = "`code_taken` at `/code`, or `key_taken` at `/keys`", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`code_taken` at `/code` or at `/keys`", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
@@ -183,6 +203,12 @@ pub async fn create_resource_type(
     let code = body.code.trim().to_owned();
     let name = label(&body.name, "/name")?;
     let plural_name = label(&body.plural_name, "/plural_name")?;
+    crate::v2::bounds::count(
+        body.keys.len(),
+        crate::v2::bounds::MAX_KEYS,
+        "/keys",
+        "keys",
+    )?;
     if body.keys.is_empty() {
         return Err(Problem::field(
             "/keys",
@@ -207,6 +233,8 @@ pub async fn create_resource_type(
 }
 
 /// Get a resource type
+///
+/// A resource type, by id or code, archived or not.
 #[utoipa::path(
     get,
     tag = "Resources",
@@ -228,16 +256,20 @@ pub async fn get_resource_type(
 }
 
 /// Update a resource type
+///
+/// A merge patch: its names, keys and attributes, each list replaced whole. Keys are checked as
+/// on create; removing an attribute value a resource or a row's condition uses is refused, the
+/// uses listed.
 #[utoipa::path(
     patch,
     tag = "Resources",
     path = "/api/v2/resource-types/{id_or_code}",
     params(("id_or_code" = String, Path, description = "Resource type id or code")),
-    request_body(content = UpdateResourceType, content_type = "application/merge-patch+json"),
+    request_body(content = UpdateResourceType, content_type = "application/merge-patch+json", example = json!(crate::v2::examples::request("update_resource_type"))),
     responses(
         (status = 200, description = "Updated", body = ResourceType),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "`key_taken`, or keys or an attribute value still in use", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`code_taken` at `/keys`, or keys or an attribute value still in use", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
@@ -248,6 +280,9 @@ pub async fn update_resource_type(
     Path(id_or_code): Path<String>,
     Body(patch): Body<UpdateResourceType>,
 ) -> Result<Json<ResourceType>, Problem> {
+    if let Some(Some(keys)) = &patch.keys {
+        crate::v2::bounds::count(keys.len(), crate::v2::bounds::MAX_KEYS, "/keys", "keys")?;
+    }
     let found = ids::resource_type(&state, auth.tenant_id, &id_or_code).await?;
     let name = kept(patch.name, "/name")?
         .map(|name| label(&name, "/name"))
@@ -327,6 +362,8 @@ pub async fn archive_resource_type(
 }
 
 /// Unarchive a resource type
+///
+/// It takes new resources and rows again.
 #[utoipa::path(
     post,
     tag = "Resources",

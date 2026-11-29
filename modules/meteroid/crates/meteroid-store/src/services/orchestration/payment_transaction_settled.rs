@@ -1038,22 +1038,41 @@ impl Services {
                                     session.customer_id,
                                 )
                                 .await?;
-                                services.bill_subscription_with_data_tx(
-                                    conn,
-                                    &Actor::Customer {
-                                        id: session.customer_id,
-                                    },
-                                    event.tenant_id,
-                                    subscription.clone(),
-                                    customer,
-                                    make_billing_mode(),
-                                    crate::services::invoices::PeriodBilling::Bill,
-                                )
-                                .await?
-                                .ok_or(
-                                    Report::new(StoreError::InsertError)
-                                        .attach("No invoice for the payment settled"),
-                                )?;
+                                let billed = services
+                                    .bill_subscription_with_data_tx(
+                                        conn,
+                                        &Actor::Customer {
+                                            id: session.customer_id,
+                                        },
+                                        event.tenant_id,
+                                        subscription.clone(),
+                                        customer,
+                                        make_billing_mode(),
+                                        crate::services::invoices::PeriodBilling::Bill,
+                                    )
+                                    .await?;
+                                // A plan billed at nothing writes no invoice (R-104): it still
+                                // activates, what was collected kept as credit, never retried.
+                                if billed.is_none() {
+                                    log::warn!(
+                                        "Activation checkout {checkout_session_id} billed nothing: subscription {subscription_id} activates, its payment kept as credit"
+                                    );
+                                    if matches!(phase, CheckoutPaymentPhase::Settled) {
+                                        keep_collected_payment_tx(
+                                            conn,
+                                            &*services.store.hooks.credit,
+                                            event.tenant_id,
+                                            session.customer_id,
+                                            event.payment_transaction_id,
+                                            None,
+                                            event.amount,
+                                            &event.currency,
+                                            collected_at(event),
+                                            "Payment for an activation that billed nothing",
+                                        )
+                                        .await?;
+                                    }
+                                }
 
                                 let billing_start_date = subscription
                                     .subscription
@@ -1461,6 +1480,7 @@ impl Services {
                         credit_note_id: None,
                         refund_mode: None,
                         decline_kind: None,
+                        settled_now: false,
                     };
 
                     Ok(Some((event, settled)))

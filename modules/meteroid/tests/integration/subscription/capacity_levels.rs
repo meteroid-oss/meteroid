@@ -800,3 +800,47 @@ async fn a_level_change_rereads_the_pending_changes_under_the_lock() {
     );
     assert_eq!(levels_row(&env, sub_id).await.price_id, Some(PRICE_125K_ID));
 }
+
+/// A dated discount takes every price off its charge, as a coupon on its line: 20% off the €125K
+/// level over February bills €383.20, and February's 100,000 over at 0.4% bills 400.00 on March's
+/// invoice, which renews at €479 again.
+/// Rules: R-149
+#[tokio::test]
+async fn a_dated_discount_takes_the_overage_down_too() {
+    let env = test_env_with_usage(usage_on(&[(d(2, 1), d(3, 1), 225_000)])).await;
+    env.set_now(d(1, 15).and_hms_opt(12, 0, 0).unwrap().and_utc());
+    seed_volume_plans(&env).await;
+    let sub_id = on_level(&env, CUST_UBER_ID, d(1, 1), 125_000).await;
+    let held = levels_row(&env, sub_id).await;
+    env.services()
+        .add_dated_discount(
+            Actor::System,
+            TENANT_ID,
+            sub_id,
+            meteroid_store::domain::subscription_phases::DatedDiscountInput {
+                component: held.id,
+                percent: Decimal::from(20),
+                start_date: d(2, 1),
+                until: d(3, 1),
+                prorated: false,
+                label: None,
+                reason: None,
+            },
+        )
+        .await
+        .expect("20% off February");
+
+    env.run_until(d(3, 2)).await;
+    let invoices = env.get_invoices(sub_id).await;
+    let billed = |start: NaiveDate, usage: bool| -> i64 {
+        invoices
+            .iter()
+            .flat_map(|invoice| &invoice.line_items)
+            .filter(|line| line.start_date == start && line.metric_id.is_some() == usage)
+            .map(|line| line.amount_subtotal)
+            .sum()
+    };
+    assert_eq!(billed(d(2, 1), false), 38_320, "February's level 20% off");
+    assert_eq!(billed(d(2, 1), true), 40_000, "February's overage 20% off");
+    assert_eq!(billed(d(3, 1), false), 47_900, "March at the level's price");
+}

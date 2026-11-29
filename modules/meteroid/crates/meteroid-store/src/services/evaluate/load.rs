@@ -212,6 +212,9 @@ pub struct Overlay {
     pub billing_day_anchor: Option<u32>,
     /// A cancellation not recorded yet, requested on `rows.on`: the ending a preview lays over.
     pub ending: Option<Ending>,
+    /// A plan change: its coupons rescoped to `rows.plan_window`'s plan on `rows.on`, as the
+    /// change writes them.
+    pub rescopes_coupons: bool,
     /// Whether that cancellation keeps the advance billed (R-196).
     pub ending_keeps_advance: bool,
 }
@@ -222,6 +225,7 @@ impl Overlay {
             rows,
             billing_day_anchor: None,
             ending: None,
+            rescopes_coupons: false,
             ending_keeps_advance: false,
         }
     }
@@ -254,6 +258,7 @@ impl Overlay {
                 at,
                 kind: EndingKind::Cancel,
             }),
+            rescopes_coupons: false,
             ending_keeps_advance: false,
         }
     }
@@ -335,6 +340,18 @@ pub(crate) async fn load_facts_on_rows(
     as_of: NaiveDate,
 ) -> StoreResult<LoadedFacts> {
     let sub = &details.subscription;
+    if let Some(row) = details
+        .price_components
+        .iter()
+        .map(|c| c.id.as_uuid())
+        .chain(details.add_ons.iter().map(|a| a.id.as_uuid()))
+        .find(|id| details.unpriced_rows.contains(id))
+    {
+        return Err(facts_error(FactsError::UnpricedFee {
+            subscription: sub.id,
+            row,
+        }));
+    }
     let rows: Vec<Row> = details
         .price_components
         .iter()

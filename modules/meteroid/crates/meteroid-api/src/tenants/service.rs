@@ -4,7 +4,7 @@ use common_grpc::middleware::server::auth::RequestExt;
 use meteroid_app::conversions::ProtoConv;
 use meteroid_app::features::{
     PORTAL_EMBEDDING_NOT_IN_PLAN, ResolvedEntitlements, ensure_change_allowed,
-    ensure_production_tenant_allowed, gates,
+    ensure_production_tenant_allowed, gates, production_tenant_limit,
 };
 use meteroid_grpc::meteroid::api::tenants::v1::{
     ActiveTenantRequest, ActiveTenantResponse, CancelTenantDeletionRequest,
@@ -64,6 +64,9 @@ impl TenantsService for TenantServiceComponents {
         let tenant_id = request.tenant()?;
         let organization_id = request.organization()?;
         let actor = request.actor_typed()?;
+        // Moving a tenant in or out of production decides whether it charges real money: an
+        // admin's call, as deleting it is.
+        let admin = request.require_admin();
 
         let inner = request
             .into_inner()
@@ -74,19 +77,25 @@ impl TenantsService for TenantServiceComponents {
 
         let req = mapping::tenants::update_req_to_domain(inner)?;
 
-        if req.environment == Some(TenantEnvironmentEnum::Production) {
+        if req.documents_as_production.is_some() {
+            admin.clone()?;
+        }
+        if let Some(environment) = &req.environment {
             let current = self
                 .store
                 .find_tenant_by_id(tenant_id)
                 .await
                 .map_err(Into::<TenantApiError>::into)?;
-            if current.tenant.environment != TenantEnvironmentEnum::Production {
-                ensure_production_tenant_allowed(
-                    self.feature_resolver.as_ref(),
-                    &self.store,
-                    organization_id,
-                )
-                .await?;
+            if current.tenant.environment != *environment {
+                admin?;
+                if *environment == TenantEnvironmentEnum::Production {
+                    ensure_production_tenant_allowed(
+                        self.feature_resolver.as_ref(),
+                        &self.store,
+                        organization_id,
+                    )
+                    .await?;
+                }
             }
         }
         // No longer offered: a tenant that has it keeps it, or turns it off for good.
@@ -127,9 +136,11 @@ impl TenantsService for TenantServiceComponents {
             .await
             .map_err(Into::<TenantApiError>::into)?;
 
+        let production_limit =
+            production_tenant_limit(self.feature_resolver.as_ref(), organization_id).await;
         let res = self
             .store
-            .update_tenant(actor, req, organization_id, tenant_id)
+            .update_tenant_within_quota(actor, req, organization_id, tenant_id, production_limit)
             .await
             .map(mapping::tenants::domain_to_server)
             .map_err(Into::<TenantApiError>::into)?;
@@ -315,6 +326,7 @@ impl TenantsService for TenantServiceComponents {
         let organization_id = request.organization()?;
 
         let actor = request.actor_typed()?;
+        let admin = request.require_admin();
         let request = request.into_inner();
         let preset = request.sandbox_preset();
         let template = request
@@ -325,6 +337,7 @@ impl TenantsService for TenantServiceComponents {
         let req = mapping::tenants::create_req_to_domain(request)?;
 
         if req.environment == TenantEnvironmentEnum::Production {
+            admin?;
             ensure_production_tenant_allowed(
                 self.feature_resolver.as_ref(),
                 &self.store,
@@ -333,12 +346,14 @@ impl TenantsService for TenantServiceComponents {
             .await?;
         }
 
+        let production_limit =
+            production_tenant_limit(self.feature_resolver.as_ref(), organization_id).await;
         let mut copied = Vec::new();
         let res = if let Some(copy) = copy_from {
             let source = TenantId::from_proto(copy.tenant_id)?;
             let created = self
                 .store
-                .insert_tenant_copy(
+                .insert_tenant_copy_within_quota(
                     actor,
                     source,
                     req,
@@ -347,6 +362,7 @@ impl TenantsService for TenantServiceComponents {
                         catalog: copy.catalog,
                         invoicing: copy.invoicing,
                     },
+                    production_limit,
                 )
                 .await
                 .map_err(Into::<TenantApiError>::into)?;
@@ -383,7 +399,7 @@ impl TenantsService for TenantServiceComponents {
             .map_err(Into::<TenantApiError>::into)?
         } else {
             self.store
-                .insert_tenant(req, organization_id)
+                .insert_tenant_within_quota(req, organization_id, production_limit)
                 .await
                 .map_err(Into::<TenantApiError>::into)?
         };

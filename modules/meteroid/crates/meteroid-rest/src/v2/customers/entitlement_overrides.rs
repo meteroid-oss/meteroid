@@ -11,7 +11,7 @@ use crate::v2::entitlements::rows::entitlement_id;
 use crate::v2::extract::{Body, Path, Query, kept};
 use crate::v2::idempotency::committed_write;
 use crate::v2::ids;
-use crate::v2::pagination::{Cursor, PageQuery, keyset};
+use crate::v2::pagination::{Cursor, ListQuery, Order, keyset};
 use crate::v2::problem::{FieldError, Problem, ProblemCode};
 use axum::Extension;
 use axum::Json;
@@ -40,6 +40,8 @@ pub struct OverrideListQuery {
     pub feature: Option<String>,
     pub limit: Option<u32>,
     pub after: Option<String>,
+    /// `desc`, newest first (the default), or `asc`, oldest first.
+    pub order: Option<Order>,
 }
 
 /// A customer's override: a row on the customer, or with `resource` for one of its stored
@@ -132,7 +134,7 @@ async fn render(
 
 /// List a customer's overrides
 ///
-/// The open rows on the customer and on its stored resources, in creation order.
+/// The open rows on the customer and on its stored resources, newest first unless `order=asc`.
 #[utoipa::path(
     get,
     tag = "Customers",
@@ -154,12 +156,10 @@ pub async fn list_entitlement_overrides(
     Path(id_or_external_id): Path<String>,
     Query(query): Query<OverrideListQuery>,
 ) -> Result<Json<EntitlementOverrideList>, Problem> {
-    let paging = PageQuery {
-        limit: query.limit,
-        after: query.after,
-    };
+    const LIST: &str = "entitlement_overrides";
+    let paging = ListQuery::new(query.limit, query.after, query.order);
     let limit = paging.limit()?;
-    let cursor = paging.cursor()?;
+    let cursor = paging.cursor(LIST)?;
     let customer = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
     let feature: Option<FeatureId> = match query.feature.as_deref() {
         Some(raw) => Some(ids::feature(&state, auth.tenant_id, raw).await?.id),
@@ -172,10 +172,11 @@ pub async fn list_entitlement_overrides(
             EntitlementEntityId::Customer(customer.id),
             feature,
             cursor.map(|Cursor(after)| EntitlementId::from(after)),
+            paging.newest_first(),
             limit + 1,
         )
         .await?;
-    let paged = keyset(rows, limit, |row| row.id.as_uuid());
+    let paged = keyset(rows, limit, LIST, |row| row.id.as_uuid());
     let codes = Codes::of_rows(&state, auth.tenant_id, &paged.data).await?;
     Ok(Json(EntitlementOverrideList {
         data: paged
@@ -302,6 +303,9 @@ pub async fn create_entitlement_override(
 }
 
 /// Get a customer's override
+///
+/// One of the customer's open override rows, by id; a revoked one is `404`, its history kept
+/// (`GET /entitlements/{id}/history`).
 #[utoipa::path(
     get,
     tag = "Customers",
@@ -338,7 +342,7 @@ pub async fn get_entitlement_override(
         ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
         ("id" = String, Path, description = "Entitlement id"),
     ),
-    request_body(content = UpdateEntitlementOverride, content_type = "application/merge-patch+json"),
+    request_body(content = UpdateEntitlementOverride, content_type = "application/merge-patch+json", example = json!(crate::v2::examples::request("update_entitlement_override"))),
     responses(
         (status = 200, description = "The successor", body = Entitlement),
         (status = 404, description = "Not found, or revoked", body = Problem, content_type = "application/problem+json"),
@@ -507,7 +511,7 @@ mod examples {
             "valid_until": "2027-01-01T00:00:00.000Z",
             "reason": "Pilot extension",
             "owner": {"type": "customer", "id": CUSTOMER},
-            "created_by": {"type": "api_token", "id": "tkn_2aS4dF6gH8jK1lZ3xC5vB7"},
+            "created_by": {"type": "api_key", "id": "tkn_2aS4dF6gH8jK1lZ3xC5vB7"},
             "created_at": CREATED_AT,
             "updated_at": CREATED_AT
         })
@@ -523,7 +527,7 @@ mod examples {
             "resource_type": "site",
             "resource": {"id": "res_8qW2eR4tY6uI8oP1aS3dF5", "type": "site", "key": "s1"},
             "owner": {"type": "customer", "id": CUSTOMER},
-            "created_by": {"type": "api_token", "id": "tkn_2aS4dF6gH8jK1lZ3xC5vB7"},
+            "created_by": {"type": "api_key", "id": "tkn_2aS4dF6gH8jK1lZ3xC5vB7"},
             "created_at": CREATED_AT,
             "updated_at": CREATED_AT
         })

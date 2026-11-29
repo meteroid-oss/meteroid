@@ -4,7 +4,7 @@ use super::render;
 use crate::AppState;
 use crate::v2::extract::{Path, Query};
 use crate::v2::ids;
-use crate::v2::pagination::{Cursor, PageQuery, keyset};
+use crate::v2::pagination::{Cursor, ListQuery, keyset};
 use crate::v2::problem::Problem;
 use crate::v2::subscriptions::resolve::not_found_at;
 use axum::Extension;
@@ -16,7 +16,7 @@ use meteroid_store::repositories::QuotesInterface;
 
 /// List quotes
 ///
-/// The tenant's quotes in creation order, paged by cursor, without what is read on a single one
+/// The tenant's quotes, newest first unless `order=asc`, without what is read on a single one
 /// (charges, add-ons, coupons, minimum, schedule, term, signatures, totals).
 #[utoipa::path(
     get,
@@ -34,13 +34,11 @@ pub async fn list_quotes(
     State(state): State<AppState>,
     Query(query): Query<QuoteListQuery>,
 ) -> Result<Json<QuoteList>, Problem> {
+    const LIST: &str = "quotes";
     let tenant_id = auth.tenant_id;
-    let page = PageQuery {
-        limit: query.limit,
-        after: query.after.clone(),
-    };
+    let page = ListQuery::new(query.limit, query.after.clone(), query.order);
     let limit = page.limit()?;
-    let cursor = page.cursor()?;
+    let cursor = page.cursor(LIST)?;
     let customer_id = match query.customer.as_deref() {
         Some(raw) => Some(
             ids::customer(&state, tenant_id, raw)
@@ -59,10 +57,11 @@ pub async fn list_quotes(
                 .status
                 .map(|statuses| statuses.into_iter().map(Into::into).collect()),
             cursor.map(|Cursor(after)| QuoteId::from(after)),
+            page.newest_first(),
             limit + 1,
         )
         .await?;
-    let page = keyset(rows, limit, |quote| quote.id.as_uuid());
+    let page = keyset(rows, limit, LIST, |quote| quote.id.as_uuid());
     let data = render::summaries(&state, tenant_id, &page.data).await?;
     Ok(Json(QuoteList {
         data,

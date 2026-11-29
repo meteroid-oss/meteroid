@@ -429,46 +429,64 @@ pub struct ExpiringCardRow {
 
 /// Cards valid through a day in `from..=to`, still unnotified for that expiry, that are their
 /// customer's current method and that a running subscription charges automatically online, where
-/// the customer's invoicing entity sends the expiring-card email.
+/// the customer's invoicing entity sends the expiring-card email. Taken a card per tenant in turn,
+/// so one tenant's backlog never holds another's back; an unreadable expiry, a card in `skip` and
+/// one whose notice failed `max_failures` times are skipped.
 pub async fn list_expiring_charged_cards(
     conn: &mut PgConn,
     from: chrono::NaiveDate,
     to: chrono::NaiveDate,
+    skip: &[uuid::Uuid],
+    max_failures: i32,
     limit: i64,
 ) -> DbResult<Vec<ExpiringCardRow>> {
-    use diesel::sql_types::{Date, Int8};
+    use diesel::sql_types::{Array, Date, Int4, Int8, Uuid};
     use diesel_async::RunQueryDsl;
 
     diesel::sql_query(
-        "SELECT DISTINCT cpm.id, cpm.tenant_id, cpm.customer_id, cpm.card_brand, cpm.card_last4,
-                cpm.card_exp_month, cpm.card_exp_year
-         FROM customer_payment_method cpm
-         JOIN customer c ON c.id = cpm.customer_id AND c.current_payment_method_id = cpm.id
-         JOIN invoicing_entity_email_settings es
-           ON es.invoicing_entity_id = c.invoicing_entity_id
-          AND NOT ('payment_method_expiring' = ANY (es.disabled_kinds))
-         JOIN subscription s ON s.customer_id = c.id AND s.tenant_id = c.tenant_id
-         WHERE cpm.archived_at IS NULL
-           AND c.archived_at IS NULL
-           AND cpm.payment_method_type = 'CARD'
-           AND cpm.card_exp_month BETWEEN 1 AND 12
-           AND cpm.card_exp_year IS NOT NULL
-           AND (make_date(cpm.card_exp_year, cpm.card_exp_month, 1) + interval '1 month'
-                - interval '1 day')::date BETWEEN $1 AND $2
-           AND s.status IN ('ACTIVE', 'TRIAL_ACTIVE')
-           AND s.charge_automatically
-           AND (s.payment_methods_config IS NULL OR s.payment_methods_config ->> 'type' = 'online')
-           AND NOT EXISTS (
-               SELECT 1 FROM payment_method_expiry_notice n
-               WHERE n.payment_method_id = cpm.id
-                 AND n.exp_year = cpm.card_exp_year
-                 AND n.exp_month = cpm.card_exp_month)
-         ORDER BY cpm.id
+        "WITH due AS (
+             SELECT DISTINCT cpm.id, cpm.tenant_id, cpm.customer_id, cpm.card_brand,
+                    cpm.card_last4, cpm.card_exp_month, cpm.card_exp_year
+             FROM customer_payment_method cpm
+             JOIN customer c ON c.id = cpm.customer_id AND c.current_payment_method_id = cpm.id
+             JOIN invoicing_entity_email_settings es
+               ON es.invoicing_entity_id = c.invoicing_entity_id
+              AND NOT ('payment_method_expiring' = ANY (es.disabled_kinds))
+             JOIN subscription s ON s.customer_id = c.id AND s.tenant_id = c.tenant_id
+             WHERE cpm.archived_at IS NULL
+               AND c.archived_at IS NULL
+               AND cpm.payment_method_type = 'CARD'
+               -- CASE: make_date runs only on a valid month and year, whatever the plan's order.
+               AND CASE
+                       WHEN cpm.card_exp_month BETWEEN 1 AND 12
+                            AND cpm.card_exp_year BETWEEN 1 AND 9999
+                       THEN (make_date(cpm.card_exp_year, cpm.card_exp_month, 1)
+                             + interval '1 month' - interval '1 day')::date BETWEEN $1 AND $2
+                       ELSE false
+                   END
+               AND s.status IN ('ACTIVE', 'TRIAL_ACTIVE')
+               AND s.charge_automatically
+               AND (s.payment_methods_config IS NULL
+                    OR s.payment_methods_config ->> 'type' = 'online')
+               AND cpm.id <> ALL ($4)
+               AND NOT EXISTS (
+                   SELECT 1 FROM payment_method_expiry_notice n
+                   WHERE n.payment_method_id = cpm.id
+                     AND n.exp_year = cpm.card_exp_year
+                     AND n.exp_month = cpm.card_exp_month
+                     AND (n.told OR n.failed_attempts >= $5))
+         )
+         SELECT id, tenant_id, customer_id, card_brand, card_last4, card_exp_month, card_exp_year
+         FROM (SELECT due.*, row_number() OVER (PARTITION BY tenant_id ORDER BY id) AS turn
+               FROM due) ranked
+         ORDER BY turn, id
          LIMIT $3",
     )
     .bind::<Date, _>(from)
     .bind::<Date, _>(to)
     .bind::<Int8, _>(limit)
+    .bind::<Array<Uuid>, _>(skip.to_vec())
+    .bind::<Int4, _>(max_failures)
     .load(conn)
     .await
     .attach("Error while listing expiring cards")
@@ -483,13 +501,46 @@ pub async fn record_expiry_notice(
     exp_year: i32,
     exp_month: i32,
 ) -> DbResult<bool> {
-    use diesel::sql_types::{Int4, Uuid};
+    use diesel::sql_types::{Int4, Timestamptz, Uuid};
     use diesel_async::RunQueryDsl;
 
     diesel::sql_query(
         "INSERT INTO payment_method_expiry_notice (payment_method_id, tenant_id, exp_year, exp_month)
          VALUES ($1, $2, $3, $4)
-         ON CONFLICT DO NOTHING",
+         ON CONFLICT (payment_method_id, exp_year, exp_month)
+         DO UPDATE SET told = TRUE, notified_at = $5
+         WHERE NOT payment_method_expiry_notice.told",
+    )
+    .bind::<Uuid, _>(payment_method_id)
+    .bind::<Uuid, _>(tenant_id)
+    .bind::<Int4, _>(exp_year)
+    .bind::<Int4, _>(exp_month)
+    .bind::<Timestamptz, _>(common_clock::now())
+    .execute(conn)
+    .await
+    .map(|inserted| inserted > 0)
+    .attach("Error while recording a card expiry notice")
+    .into_db_result()
+}
+
+/// Counts a failed attempt to tell the card's customer of this expiry, unless they were told.
+pub async fn record_expiry_notice_failure(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    payment_method_id: CustomerPaymentMethodId,
+    exp_year: i32,
+    exp_month: i32,
+) -> DbResult<()> {
+    use diesel::sql_types::{Int4, Uuid};
+    use diesel_async::RunQueryDsl;
+
+    diesel::sql_query(
+        "INSERT INTO payment_method_expiry_notice
+             (payment_method_id, tenant_id, exp_year, exp_month, told, failed_attempts)
+         VALUES ($1, $2, $3, $4, FALSE, 1)
+         ON CONFLICT (payment_method_id, exp_year, exp_month)
+         DO UPDATE SET failed_attempts = payment_method_expiry_notice.failed_attempts + 1
+         WHERE NOT payment_method_expiry_notice.told",
     )
     .bind::<Uuid, _>(payment_method_id)
     .bind::<Uuid, _>(tenant_id)
@@ -497,7 +548,7 @@ pub async fn record_expiry_notice(
     .bind::<Int4, _>(exp_month)
     .execute(conn)
     .await
-    .map(|inserted| inserted > 0)
-    .attach("Error while recording a card expiry notice")
+    .map(|_| ())
+    .attach("Error while counting a failed card expiry notice")
     .into_db_result()
 }

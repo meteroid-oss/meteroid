@@ -8,6 +8,11 @@ import {
   DialogTitle,
   FieldLabel,
   Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
 } from '@md/ui'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
@@ -32,6 +37,9 @@ interface Props {
   onCreated: (endpointId: string, secret: string) => void
 }
 
+// `default`: the server picks v1 while every endpoint the tenant ever had is on v1, else latest.
+type PayloadChoice = 'default' | 'v1' | 'latest'
+
 const isValidUrl = (raw: string) => {
   try {
     const url = new URL(raw)
@@ -42,7 +50,7 @@ const isValidUrl = (raw: string) => {
 }
 
 export const EndpointDialog = ({ open, onOpenChange, editing, onCreated }: Props) => {
-  const { create, update } = useWebhooks()
+  const { create, update, endpoints } = useWebhooks()
   const { tenant } = useTenant()
   // Production endpoints get real data: no public test inbox suggested there.
   const suggestTestInbox = tenant != null && tenant.environment !== TenantEnvironmentEnum.PRODUCTION
@@ -53,6 +61,8 @@ export const EndpointDialog = ({ open, onOpenChange, editing, onCreated }: Props
   const [allEvents, setAllEvents] = useState(true)
   const [eventTypes, setEventTypes] = useState<string[]>([])
   const [headers, setHeaders] = useState<HeaderDraft[]>([])
+  const [payloads, setPayloads] = useState<PayloadChoice>('default')
+  const defaultIsV1 = endpoints.length > 0 && endpoints.every(endpoint => endpoint.v1Payloads)
 
   useEffect(() => {
     if (!open) return
@@ -61,6 +71,7 @@ export const EndpointDialog = ({ open, onOpenChange, editing, onCreated }: Props
     setAllEvents(editing == null || editing.eventTypes.length === 0)
     setEventTypes(editing?.eventTypes ?? [])
     setHeaders(draftsFrom(editing?.headers ?? []))
+    setPayloads('default')
   }, [open, editing])
 
   const trimmedUrl = url.trim()
@@ -106,6 +117,7 @@ export const EndpointDialog = ({ open, onOpenChange, editing, onCreated }: Props
         description: desc,
         eventTypes: selected,
         headers: toHeaderInputs(headers),
+        v1Payloads: payloads === 'default' ? undefined : payloads === 'v1',
       },
       {
         onSuccess: res => {
@@ -179,10 +191,33 @@ export const EndpointDialog = ({ open, onOpenChange, editing, onCreated }: Props
             <EventTypeSelect
               allEvents={allEvents}
               onAllEventsChange={setAllEvents}
+              v1Payloads={
+                editing
+                  ? editing.v1Payloads
+                  : payloads === 'v1' || (payloads === 'default' && defaultIsV1)
+              }
               value={eventTypes}
               onChange={setEventTypes}
             />
           </div>
+
+          {!isEdit && (
+            <div className="space-y-1.5">
+              <FieldLabel>Payload version</FieldLabel>
+              <Select value={payloads} onValueChange={value => setPayloads(value as PayloadChoice)}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="default">
+                    {defaultIsV1 ? 'As your other endpoints (API v1)' : 'As your other endpoints'}
+                  </SelectItem>
+                  <SelectItem value="v1">API v1 payloads</SelectItem>
+                  <SelectItem value="latest">Latest (API v2 envelopes)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          )}
 
           <div className="space-y-1.5">
             <FieldLabel>Custom headers (optional)</FieldLabel>

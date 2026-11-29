@@ -161,6 +161,20 @@ pub struct DetailedSubscription {
 }
 
 impl DetailedSubscription {
+    /// The metrics its charges and add-ons price.
+    pub(crate) fn metric_ids(&self) -> Vec<common_domain::ids::BillableMetricId> {
+        let mut metric_ids = self
+            .components
+            .iter()
+            .map(|c| &c.fee)
+            .chain(self.add_ons.iter().map(|a| &a.fee))
+            .filter_map(|fee| fee.metric_id())
+            .collect::<Vec<_>>();
+        metric_ids.sort_by_key(|id| id.as_uuid());
+        metric_ids.dedup();
+        metric_ids
+    }
+
     /// Whether it bills anything: a fee of its own, an add-on or a minimum commitment.
     pub(crate) fn charges(&self, plan_minimum: bool) -> bool {
         self.components
@@ -786,15 +800,7 @@ impl Services {
             .get(&sub.subscription.plan_version_id)
             .cloned();
 
-        let mut metric_ids = sub
-            .components
-            .iter()
-            .map(|c| &c.fee)
-            .chain(sub.add_ons.iter().map(|a| &a.fee))
-            .filter_map(|fee| fee.metric_id())
-            .collect::<Vec<_>>();
-        metric_ids.sort_by_key(|id| id.as_uuid());
-        metric_ids.dedup();
+        let metric_ids = sub.metric_ids();
 
         Ok(ProcessedSubscription {
             subscription: subscription_row,

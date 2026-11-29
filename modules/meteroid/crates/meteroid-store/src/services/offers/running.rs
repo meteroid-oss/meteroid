@@ -70,9 +70,13 @@ fn ensure_running(details: &SubscriptionDetails) -> StoreResult<()> {
             ScheduledEventTypeEnum::CancelSubscription | ScheduledEventTypeEnum::ApplyPlanChange
         )
     }) {
-        return Err(Report::new(StoreError::FailedPrecondition(
-            "the subscription has a pending cancellation or plan change".to_string(),
-        )));
+        return Err(
+            crate::errors::StateRefusal::SubscriptionChangePending.report(
+                StoreError::FailedPrecondition(
+                    "the subscription has a pending cancellation or plan change".to_string(),
+                ),
+            ),
+        );
     }
     Ok(())
 }

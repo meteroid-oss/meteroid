@@ -658,6 +658,8 @@ diesel::table! {
         add_on_ids -> Nullable<Array<Nullable<Uuid>>>,
         duration_months -> Nullable<Int4>,
         discounts_from -> Nullable<Date>,
+        off_plan_windows -> Jsonb,
+        off_plan_add_on_ids -> Nullable<Array<Nullable<Uuid>>>,
         store_committed_at -> Timestamptz,
         discounts_until -> Nullable<Date>,
     }
@@ -1730,6 +1732,7 @@ diesel::table! {
         retry_days -> Array<Nullable<Int4>>,
         exhausted_action -> DunningExhaustedActionEnum,
         updated_at -> Timestamptz,
+        gate_open -> Bool,
     }
 }
 
@@ -1796,6 +1799,7 @@ diesel::table! {
         revoked_at -> Nullable<Timestamptz>,
         revoked_by -> Nullable<Uuid>,
         policy_override -> Nullable<Jsonb>,
+        v1_resolution -> Bool,
     }
 }
 
@@ -2097,6 +2101,7 @@ diesel::table! {
         customer_id -> Uuid,
         subscription_id -> Uuid,
         cancel_at -> Timestamp,
+        attempts -> Int4,
     }
 }
 
@@ -2495,6 +2500,8 @@ diesel::table! {
         payment_method_check -> Nullable<Text>,
         payment_method_check_reason -> Nullable<Text>,
         payment_method_checked_at -> Nullable<Timestamptz>,
+        reminders_stopped_at -> Nullable<Timestamptz>,
+        meteroid_pushed -> Nullable<Jsonb>,
     }
 }
 
@@ -2609,6 +2616,7 @@ diesel::table! {
         created_at -> Timestamptz,
         updated_at -> Timestamptz,
         request_id -> Nullable<Text>,
+        readiness_confirmed_checks -> Array<Nullable<Text>>,
     }
 }
 
@@ -2696,6 +2704,7 @@ diesel::table! {
         resume_at_source_by -> Nullable<Timestamptz>,
         payment_method_held -> Bool,
         payment_method_waived -> Bool,
+        pending_change -> Nullable<Text>,
     }
 }
 
@@ -2810,6 +2819,13 @@ diesel::table! {
         add_on_end -> Nullable<Text>,
         removed_at -> Nullable<Timestamp>,
         created_at -> Timestamp,
+    }
+}
+
+diesel::table! {
+    one_off_pass (name) {
+        name -> Text,
+        completed_at -> Timestamptz,
     }
 }
 
@@ -2973,6 +2989,8 @@ diesel::table! {
         exp_year -> Int4,
         exp_month -> Int4,
         notified_at -> Timestamptz,
+        told -> Bool,
+        failed_attempts -> Int4,
     }
 }
 
@@ -4436,6 +4454,7 @@ diesel::table! {
 diesel::table! {
     subscription_activity (subscription_id) {
         subscription_id -> Uuid,
+        tenant_id -> Uuid,
         updated_at -> Timestamptz,
     }
 }
@@ -4798,6 +4817,9 @@ diesel::table! {
         max_resources_per_customer_type -> Int4,
         entitlement_op_retention_days -> Int4,
         entitlement_op_log_complete_from -> Nullable<Timestamptz>,
+        legacy_invoices_production -> Bool,
+        documents_as_production -> Bool,
+        status_before_deletion -> Nullable<TenantStatusEnum>,
     }
 }
 
@@ -4941,6 +4963,19 @@ diesel::table! {
         period_end -> Date,
         quantity -> Numeric,
         closed_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
+    volume_agreement_invoice_basis (invoice_id, billable_metric_id, period_start) {
+        tenant_id -> Uuid,
+        invoice_id -> Uuid,
+        agreement_id -> Uuid,
+        billable_metric_id -> Uuid,
+        period_start -> Date,
+        period_end -> Date,
+        quantity -> Numeric,
+        recorded_at -> Timestamptz,
     }
 }
 
@@ -5149,6 +5184,8 @@ diesel::table! {
         request_id -> Nullable<Text>,
         started_at -> Timestamptz,
         finished_at -> Nullable<Timestamptz>,
+        subject -> Nullable<Text>,
+        money_object -> Nullable<Text>,
     }
 }
 
@@ -5710,6 +5747,8 @@ diesel::joinable!(volume_agreement -> customer (owner_customer_id));
 diesel::joinable!(volume_agreement -> tenant (tenant_id));
 diesel::joinable!(volume_agreement_basis -> billable_metric (billable_metric_id));
 diesel::joinable!(volume_agreement_basis -> volume_agreement (agreement_id));
+diesel::joinable!(volume_agreement_invoice_basis -> invoice (invoice_id));
+diesel::joinable!(volume_agreement_invoice_basis -> volume_agreement (agreement_id));
 diesel::joinable!(volume_agreement_member -> subscription (subscription_id));
 diesel::joinable!(volume_agreement_member -> volume_agreement (agreement_id));
 diesel::joinable!(volume_agreement_metric -> billable_metric (billable_metric_id));

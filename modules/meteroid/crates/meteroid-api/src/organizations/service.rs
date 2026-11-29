@@ -48,7 +48,12 @@ pub async fn signup_production_tenant(
         email_delivery_mode: None,
         invoicing_entity,
     };
-    match store.insert_tenant(tenant, organization_id).await {
+    let production_limit =
+        meteroid_app::features::production_tenant_limit(entitlements, organization_id).await;
+    match store
+        .insert_tenant_within_quota(tenant, organization_id, production_limit)
+        .await
+    {
         Ok(tenant) => Some(tenant),
         Err(e) => {
             log::error!("signup: Production tenant for {organization_id} not created: {e:?}");

@@ -546,8 +546,8 @@ impl SubscriptionRow {
 }
 
 impl SubscriptionForDisplayRow {
-    /// A page of the tenant's subscriptions in id order, those after `after`, at most `limit`:
-    /// API v2's keyset over an unbounded collection (ADR-0013 §3).
+    /// A page of the tenant's subscriptions by id, newest first or oldest first, those past
+    /// `after`, at most `limit`: API v2's keyset over an unbounded collection (ADR-0013 §3).
     #[allow(clippy::too_many_arguments)]
     pub async fn list_page(
         conn: &mut PgConn,
@@ -560,6 +560,7 @@ impl SubscriptionForDisplayRow {
         created_after: Option<chrono::NaiveDateTime>,
         created_before: Option<chrono::NaiveDateTime>,
         after: Option<SubscriptionId>,
+        newest_first: bool,
         limit: i64,
     ) -> DbResult<Vec<SubscriptionForDisplayRow>> {
         use crate::schema::plan::dsl as p_dsl;
@@ -586,20 +587,25 @@ impl SubscriptionForDisplayRow {
             query = query.filter(s_dsl::id.eq_any(trial.subscription_ids(tenant_id)));
         }
         if let Some(updated_after) = updated_after {
-            // Changed after it: its own row, else it or what is read beside it as committed
-            // (`subscription_activity`).
-            use diesel::sql_types::Timestamptz;
+            // Changed after it: its own row (its creation when never changed since), or what is
+            // read beside it as committed (`subscription_activity`). Each arm reads its index.
+            use diesel::sql_types::{Timestamp, Timestamptz, Uuid};
             query = query.filter(
                 diesel::dsl::sql::<diesel::sql_types::Bool>(
-                    "(coalesce(subscription.updated_at, subscription.created_at AT TIME ZONE 'UTC') > ",
+                    "subscription.id IN (SELECT u.id FROM subscription u WHERE u.tenant_id = ",
                 )
+                .bind::<Uuid, _>(tenant_id)
+                .sql(" AND u.updated_at > ")
                 .bind::<Timestamptz, _>(updated_after)
-                .sql(
-                    " OR EXISTS (SELECT 1 FROM subscription_activity a \
-                     WHERE a.subscription_id = subscription.id AND a.updated_at > ",
-                )
+                .sql(" UNION ALL SELECT c.id FROM subscription c WHERE c.tenant_id = ")
+                .bind::<Uuid, _>(tenant_id)
+                .sql(" AND c.updated_at IS NULL AND c.created_at > ")
+                .bind::<Timestamp, _>(updated_after.naive_utc())
+                .sql(" UNION ALL SELECT a.subscription_id FROM subscription_activity a WHERE a.tenant_id = ")
+                .bind::<Uuid, _>(tenant_id)
+                .sql(" AND a.updated_at > ")
                 .bind::<Timestamptz, _>(updated_after)
-                .sql("))"),
+                .sql(")"),
             );
         }
         if let Some(created_after) = created_after {
@@ -608,13 +614,18 @@ impl SubscriptionForDisplayRow {
         if let Some(created_before) = created_before {
             query = query.filter(s_dsl::created_at.lt(created_before));
         }
-        if let Some(after) = after {
-            query = query.filter(s_dsl::id.gt(after));
+        query = match (after, newest_first) {
+            (Some(after), true) => query.filter(s_dsl::id.lt(after)),
+            (Some(after), false) => query.filter(s_dsl::id.gt(after)),
+            (None, _) => query,
+        };
+        let query = if newest_first {
+            query.order(s_dsl::id.desc())
+        } else {
+            query.order(s_dsl::id.asc())
         }
-        let query = query
-            .order(s_dsl::id.asc())
-            .limit(limit)
-            .select(SubscriptionForDisplayRow::as_select());
+        .limit(limit)
+        .select(SubscriptionForDisplayRow::as_select());
 
         crate::debug_sql(&query);
 

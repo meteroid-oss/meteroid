@@ -303,6 +303,8 @@ pub struct FeaturePageFilter {
     pub level: Option<Option<ResourceTypeId>>,
     /// `None` pages by id.
     pub order: Option<FeatureListOrder>,
+    /// Each key descending: by id, newest first.
+    pub newest_first: bool,
 }
 
 fn invalid(message: impl Into<String>) -> Report<StoreError> {
@@ -926,6 +928,7 @@ pub(crate) async fn redate_entitlement_tx(
     }
     let feature = feature_of(conn, open.feature_id, tenant_id).await?;
     let owner = CheckedOwner::check(conn, tenant_id, open.entity).await?;
+    let policy_override = open.successor_policy_override();
     let successor = new_row(
         conn,
         tenant_id,
@@ -941,7 +944,7 @@ pub(crate) async fn redate_entitlement_tx(
             valid_from,
             valid_until,
             reason: open.reason,
-            policy_override: open.policy_override,
+            policy_override,
         },
         Some(actor),
         Some(lineage),
@@ -1439,6 +1442,7 @@ impl EntitlementsInterface for Store {
                 async move {
                     let open: Entitlement = lock_open(conn, tenant_id, id).await?.try_into()?;
                     let feature = feature_of(conn, open.feature_id, tenant_id).await?;
+                    let kept_override = open.successor_policy_override();
                     let spec = EntitlementSpec {
                         feature_id: open.feature_id,
                         value: update.value.unwrap_or(open.value),
@@ -1448,7 +1452,7 @@ impl EntitlementsInterface for Store {
                         valid_from: update.valid_from.unwrap_or(open.valid_from),
                         valid_until: update.valid_until.unwrap_or(open.valid_until),
                         reason: update.reason.unwrap_or(open.reason),
-                        policy_override: update.policy_override.unwrap_or(open.policy_override),
+                        policy_override: update.policy_override.unwrap_or(kept_override),
                     };
                     let owner = CheckedOwner::check(conn, tenant_id, open.entity).await?;
                     let successor = new_row(
@@ -1706,6 +1710,7 @@ impl EntitlementsInterface for Store {
             filter.level,
             filter.order.map(Into::into),
             after,
+            filter.newest_first,
             i64::try_from(limit).unwrap_or(i64::MAX),
         )
         .await?
@@ -1922,9 +1927,11 @@ async fn replaced_by_deletion(
                 .await?
                 .into();
             if status.is_terminal() {
-                return Err(Report::new(StoreError::Conflict(
-                    "The subscription has ended: its entitlements no longer change".into(),
-                )));
+                return Err(crate::errors::StateRefusal::SubscriptionEnded.report(
+                    StoreError::Conflict(
+                        "The subscription has ended: its entitlements no longer change".into(),
+                    ),
+                ));
             }
             Ok(false)
         }
@@ -2219,6 +2226,7 @@ async fn build_chain_for_subscription(
         conn,
         tenant_id,
         std::slice::from_ref(&sub.subscription),
+        true,
     )
     .await?
     .get(&sub_id)

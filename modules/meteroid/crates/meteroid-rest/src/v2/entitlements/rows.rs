@@ -75,8 +75,12 @@ pub async fn get_entitlement_history(
     Query(query): Query<PageQuery>,
 ) -> Result<Json<EntitlementHistory>, Problem> {
     let id = entitlement_id(&id)?;
+    const LIST: &str = "entitlement_history";
     let limit = query.limit()?;
-    let cursor = query.cursor()?;
+    let cursor = query
+        .after()
+        .map(|after| Cursor::decode(after, LIST))
+        .transpose()?;
     // Newest first, by keyset over the version's id (UUIDv7: its creation).
     let versions = state
         .store
@@ -90,7 +94,9 @@ pub async fn get_entitlement_history(
     if versions.is_empty() && cursor.is_none() {
         return Err(Problem::not_found(format!("entitlement {id}")));
     }
-    let paged = keyset(versions, limit, |version| version.version_id.as_uuid());
+    let paged = keyset(versions, limit, LIST, |version| {
+        version.version_id.as_uuid()
+    });
     let codes = Codes::of_rows(&state, auth.tenant_id, &paged.data).await?;
     Ok(Json(EntitlementHistory {
         data: paged

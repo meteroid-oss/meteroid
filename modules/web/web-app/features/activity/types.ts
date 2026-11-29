@@ -73,6 +73,7 @@ export const KNOWN_ACTIVITY_TYPES = [
   'subscription.slots_changed',
   'subscription.amendment_cancelled',
   'subscription.amended',
+  'subscription.trial_end_action_failed',
   'api_token.created',
   'api_token.revoked',
   'connector.connected',

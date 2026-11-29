@@ -4,7 +4,7 @@
 //! express; [`render`] reads a stored charge back as its canonical composition. Plans, add-ons
 //! and (next) subscription extras share both.
 use crate::v2::bounds;
-use crate::v2::problem::Problem;
+use crate::v2::problem::{Problem, ProblemCode};
 use common_domain::ids::{
     BillableMetricId, CreditUnitId, ManagedQuantityId, ProductId, RateCardId,
 };
@@ -132,7 +132,7 @@ impl Timing {
 /// only. `flat_fee`: a fixed recurring fee, one unit billed in advance; `seats`: per seat of a
 /// managed quantity, in advance; `usage`: metered usage, in arrears; `usage_levels`: usage sold
 /// in levels a buyer picks, in advance; `one_time`: a fee billed once; `credit_pack`: a pack of
-/// credit, its price buying `grants`.
+/// credit, its price buying its `grant`.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Preset {
@@ -147,7 +147,7 @@ pub enum Preset {
     UsageLevels,
     /// A fee billed once.
     OneTime,
-    /// A pack of credit: its price buys `grants` of credit.
+    /// A pack of credit: its price buys its `grant` of credit.
     CreditPack,
 }
 
@@ -195,11 +195,71 @@ pub enum Quantity {
     Metered(MeteredQuantity),
 }
 
+/// A whole count of units written as a decimal string, as every quantity is (`"1000"`); a
+/// JSON integer is read too.
+pub mod count_str {
+    use rust_decimal::Decimal;
+    use rust_decimal::prelude::ToPrimitive;
+    use serde::de::Error;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(count: &u64, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(count)
+    }
+
+    pub fn serialize_opt<S: Serializer>(
+        count: &Option<u64>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match count {
+            Some(count) => serializer.collect_str(count),
+            None => serializer.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Count {
+            Number(u64),
+            Text(String),
+        }
+        match Count::deserialize(deserializer)? {
+            Count::Number(count) => Ok(count),
+            Count::Text(text) => text
+                .trim()
+                .parse::<Decimal>()
+                .ok()
+                .filter(|count| count.fract().is_zero())
+                .and_then(|count| count.to_u64())
+                .ok_or_else(|| D::Error::custom(format!("'{text}' is not a whole count of units"))),
+        }
+    }
+}
+
+/// [`count_str`] of a `u32` count.
+pub mod count_str_u32 {
+    use serde::de::Error;
+    use serde::{Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(count: &u32, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(count)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+        let count = super::count_str::deserialize(deserializer)?;
+        u32::try_from(count).map_err(|_| D::Error::custom(format!("{count} is too large a count")))
+    }
+}
+
 /// A tier of a graduated or volume price: it runs from `first_unit` up to the next tier's.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Tier {
-    /// The first unit the tier prices; the first tier starts at 0, the next ones strictly above.
+    /// The first unit the tier prices, a whole decimal string; the first tier starts at `"0"`,
+    /// the next ones strictly above.
+    #[serde(with = "count_str")]
+    #[schema(value_type = String, format = "decimal", example = "1000")]
     pub first_unit: u64,
     /// Per unit in the tier, a decimal string in the currency's major unit.
     #[schema(value_type = String, format = "decimal")]
@@ -251,11 +311,12 @@ pub struct PackageModel {
     pub package_price: Decimal,
 }
 
-/// One amount, whatever the quantity (which is 1).
+/// One price, whatever the quantity (which is 1).
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct FlatModel {
     /// A decimal string in the currency's major unit.
+    #[serde(rename = "price")]
     #[schema(value_type = String, format = "decimal", example = "49")]
     pub amount: Decimal,
 }
@@ -340,12 +401,107 @@ pub struct PercentageModel {
 #[serde(deny_unknown_fields)]
 pub struct DynamicModel {}
 
+/// A price v2's model cannot express (written through API v1 or the dashboard): read only, so a
+/// read never fails, and refused on a write. Read it in full with API v1.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct LegacyModel {
+    /// What v2 cannot express of it.
+    pub reason: String,
+}
+
+fn legacy_written(path: &str) -> Problem {
+    Problem::not_expressible(
+        path,
+        "a `legacy` price is read only: write the charge in one of v2's price models",
+    )
+}
+
+/// The charge `stored` as v2 reads one it cannot express: what it is (its product, by code, or
+/// none, and name), each price `legacy` with `reason`, in `currency` when it holds no price.
+pub fn legacy_charge(
+    product: Option<String>,
+    stored: &StoredCharge,
+    aliases: &[String],
+    names: &impl Names,
+    currency: &str,
+    reason: &str,
+) -> Charge {
+    let model = || {
+        PriceModel::Legacy(LegacyModel {
+            reason: reason.to_owned(),
+        })
+    };
+    let mut prices: Vec<ApiPrice> = stored
+        .prices
+        .iter()
+        .map(|price| ApiPrice {
+            options: price.options.clone(),
+            currency: price.currency.clone(),
+            cadence: price.cadence.into(),
+            model: model(),
+            credit_unit: api_credit_unit(&price.credit_unit, names),
+            grant: None,
+        })
+        .collect();
+    if prices.is_empty() {
+        prices.push(ApiPrice {
+            options: OptionSet::Every,
+            currency: currency.to_owned(),
+            cadence: Cadence::default(),
+            model: model(),
+            credit_unit: None,
+            grant: None,
+        });
+    }
+    Charge {
+        product: product.unwrap_or_default(),
+        name: Some(stored.name.clone()),
+        preset: None,
+        quantity: None,
+        included: None,
+        timing: None,
+        prices: spread(prices, aliases),
+    }
+}
+
+/// [`render`], a charge v2 cannot express read as a `legacy` one ([`legacy_charge`]).
+pub fn render_or_legacy(
+    stored: &StoredCharge,
+    aliases: &[String],
+    names: &impl Names,
+    currency: &str,
+    path: &str,
+) -> Result<Charge, Problem> {
+    match render(stored, aliases, names, path) {
+        Err(problem) if problem.code == ProblemCode::NotExpressible => {
+            let reason = problem
+                .errors
+                .first()
+                .map(|error| error.message.clone())
+                .or(problem.detail)
+                .unwrap_or_default();
+            Ok(legacy_charge(
+                Some(names.product(stored.product_id)),
+                stored,
+                aliases,
+                names,
+                currency,
+                &reason,
+            ))
+        }
+        rendered => rendered,
+    }
+}
+
 /// A level of a price sold in levels: a fee each period including some usage, with an overage
 /// rate beyond it.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Level {
-    /// The usage the level includes each period.
+    /// The usage the level includes each period, a whole decimal string.
+    #[serde(with = "count_str")]
+    #[schema(value_type = String, format = "decimal", example = "10000")]
     pub included: u64,
     /// The level's fee each period, billed in advance; a decimal string in the currency's major
     /// unit.
@@ -385,6 +541,7 @@ pub enum PriceModel {
     Levels(LevelsModel),
     Percentage(PercentageModel),
     Dynamic(DynamicModel),
+    Legacy(LegacyModel),
 }
 
 impl PriceModel {
@@ -400,6 +557,7 @@ impl PriceModel {
             PriceModel::Levels(_) => "levels",
             PriceModel::Percentage(_) => "percentage",
             PriceModel::Dynamic(_) => "dynamic",
+            PriceModel::Legacy(_) => "legacy",
         }
     }
 }
@@ -409,9 +567,8 @@ impl PriceModel {
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct PriceCreditUnit {
-    /// The credit unit the price's amounts are in.
-    #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
-    pub unit: CreditUnitId,
+    /// The credit unit the price's amounts are in, by code or id; responses name it by code.
+    pub unit: String,
     /// What one credit is worth when billed, a decimal string in the price currency's major
     /// unit; not negative.
     #[schema(value_type = String, format = "decimal")]
@@ -445,9 +602,13 @@ pub struct Expiry {
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Rollover {
-    /// Cap per rolled grant, positive, in the grant's currency or credit unit; none carries all
-    /// that is left.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Cap per rolled grant, positive, a decimal string in the grant's currency (major unit) or
+    /// credit unit; none carries all that is left.
+    #[serde(
+        rename = "max_amount_decimal",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     #[schema(value_type = Option<String>, format = "decimal")]
     pub max_amount: Option<Decimal>,
     /// When the rolled-over credit expires.
@@ -460,26 +621,23 @@ pub struct Rollover {
 pub struct CreditGrant {
     /// Positive, a decimal string in the price's currency (major unit), or in `credit_unit`
     /// when set.
+    #[serde(rename = "amount_decimal")]
     #[schema(value_type = String, format = "decimal")]
     pub amount: Decimal,
-    /// The credit unit granted; none: credit in the price's currency.
+    /// The credit unit granted, by code or id; responses name it by code. Left out: credit in the
+    /// price's currency.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[serde(serialize_with = "common_domain::ids::string_serde_opt::serialize")]
-    pub credit_unit: Option<CreditUnitId>,
+    pub credit_unit: Option<String>,
     /// When the granted credit expires; none: never.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_after: Option<Expiry>,
     /// What is left at expiry carried into a new grant; none: nothing carries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rollover: Option<Rollover>,
-    /// The products whose charges the credit pays; empty pays for any. Not for credit units.
-    #[serde(
-        default,
-        with = "common_domain::ids::string_serde_vec",
-        skip_serializing_if = "Vec::is_empty"
-    )]
-    #[schema(value_type = Vec<String>)]
-    pub applicable_product_ids: Vec<ProductId>,
+    /// The products whose charges the credit pays, by code or id; responses name them by code.
+    /// Empty pays for any. Not for credit units.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub products: Vec<String>,
 }
 
 /// A price of a charge in an option, a currency and a cadence.
@@ -500,9 +658,9 @@ pub struct ChargePrice {
     /// The credit unit the price's amounts are in; none: money.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credit_unit: Option<PriceCreditUnit>,
-    /// A credit pack's grant.
+    /// A credit pack's grant: what one pack bought gives.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub grants: Option<CreditGrant>,
+    pub grant: Option<CreditGrant>,
 }
 
 /// A product billed by a quantity, on a timing, at its prices. Responses always carry the
@@ -550,6 +708,10 @@ pub struct ChargeRefs {
     pub quantity: Option<(ManagedQuantityId, String)>,
     /// By the reference a price sent.
     pub rate_cards: HashMap<String, RateCardId>,
+    /// By the code or id a price's credit unit, or its grant's, sent.
+    pub credit_units: HashMap<String, CreditUnitId>,
+    /// By the code or id a grant's `products` sent.
+    pub products: HashMap<String, ProductId>,
 }
 
 /// A charge as the domain holds it: its structure (none: an included product) and its prices,
@@ -677,7 +839,7 @@ fn shape(charge: &Charge, path: &str) -> Result<(Option<Quantity>, Timing), Prob
             "usage levels are priced with the levels model".to_owned(),
         ));
     }
-    if preset == Preset::CreditPack && charge.prices.iter().any(|p| p.grants.is_none()) {
+    if preset == Preset::CreditPack && charge.prices.iter().any(|p| p.grant.is_none()) {
         return Err(conflict(
             "prices",
             "a credit pack's prices each say what they grant".to_owned(),
@@ -752,7 +914,7 @@ pub fn check_price(price: &ChargePrice, metered: bool, path: &str) -> Result<(),
             }
         }
         PriceModel::Package(m) => amounts.push((format!("{model}/package_price"), m.package_price)),
-        PriceModel::Flat(m) => amounts.push((format!("{model}/amount"), m.amount)),
+        PriceModel::Flat(m) => amounts.push((format!("{model}/price"), m.amount)),
         PriceModel::DimensionRates(m) => {
             bounds::count(
                 m.rates.len(),
@@ -806,14 +968,15 @@ pub fn check_price(price: &ChargePrice, metered: bool, path: &str) -> Result<(),
             amounts.push((format!("{model}/percent"), m.percent));
         }
         PriceModel::Dynamic(_) => {}
+        PriceModel::Legacy(_) => return Err(legacy_written(&model)),
     }
     if let Some(unit) = &price.credit_unit {
         amounts.push((format!("{path}/credit_unit/rate"), unit.rate));
     }
-    if let Some(grant) = &price.grants {
+    if let Some(grant) = &price.grant {
         if grant.amount <= Decimal::ZERO {
             return Err(Problem::field(
-                format!("{path}/grants/amount"),
+                format!("{path}/grant/amount_decimal"),
                 "invalid",
                 "a credit pack grants a positive amount of credit",
             ));
@@ -825,7 +988,7 @@ pub fn check_price(price: &ChargePrice, metered: bool, path: &str) -> Result<(),
             && max <= Decimal::ZERO
         {
             return Err(Problem::field(
-                format!("{path}/grants/rollover/max_amount"),
+                format!("{path}/grant/rollover/max_amount_decimal"),
                 "invalid",
                 "a rollover cap is positive",
             ));
@@ -1067,6 +1230,7 @@ fn usage_model(
         }),
         PriceModel::Percentage(m) => Ok(UsagePricingModel::Percentage { percent: m.percent }),
         PriceModel::Dynamic(_) => Ok(UsagePricingModel::Dynamic),
+        PriceModel::Legacy(_) => Err(legacy_written(&format!("{path}/model"))),
         PriceModel::Flat(_) | PriceModel::Levels(_) => Err(Problem::not_expressible(
             format!("{path}/model"),
             format!(
@@ -1184,17 +1348,38 @@ pub fn to_domain(charge: &Charge, refs: &ChargeRefs, path: &str) -> Result<Domai
             )
         })
     };
+    let credit_unit_id = |raw: &str, at: String| {
+        refs.credit_units
+            .get(raw)
+            .copied()
+            .ok_or_else(|| Problem::field(at, "not_found", format!("credit unit {raw} not found")))
+    };
     let input = |price: &ChargePrice, pricing: Pricing| -> Result<(PriceInput, String), Problem> {
         let currency = price.currency.trim().to_ascii_uppercase();
+        let index = charge
+            .prices
+            .iter()
+            .position(|listed| std::ptr::eq(listed, price))
+            .unwrap_or_default();
+        let credit_unit = price
+            .credit_unit
+            .as_ref()
+            .map(|unit| {
+                Ok::<_, Problem>(DomainCreditUnit {
+                    unit_id: credit_unit_id(
+                        &unit.unit,
+                        format!("{}/credit_unit/unit", price_path(index)),
+                    )?,
+                    rate: unit.rate,
+                })
+            })
+            .transpose()?;
         Ok((
             PriceInput {
                 cadence: price.cadence.into(),
                 currency,
                 pricing,
-                credit_unit: price.credit_unit.as_ref().map(|unit| DomainCreditUnit {
-                    unit_id: unit.unit,
-                    rate: unit.rate,
-                }),
+                credit_unit,
             },
             price.option.trim().to_owned(),
         ))
@@ -1205,7 +1390,7 @@ pub fn to_domain(charge: &Charge, refs: &ChargeRefs, path: &str) -> Result<Domai
             "only metered usage has an included allowance",
         ));
     }
-    let granting = charge.prices.iter().any(|price| price.grants.is_some());
+    let granting = charge.prices.iter().any(|price| price.grant.is_some());
     if granting && !matches!(quantity, Some(Quantity::Fixed(_))) {
         return Err(Problem::not_expressible(
             format!("{path}/prices"),
@@ -1239,14 +1424,33 @@ pub fn to_domain(charge: &Charge, refs: &ChargeRefs, path: &str) -> Result<Domai
                     .iter()
                     .enumerate()
                     .map(|(index, price)| {
-                        let (PriceModel::Flat(flat), Some(grant)) = (&price.model, &price.grants)
+                        let (PriceModel::Flat(flat), Some(grant)) = (&price.model, &price.grant)
                         else {
                             return Err(Problem::not_expressible(
                                 format!("{}/model", price_path(index)),
                                 "a credit pack has a flat price and a grant",
                             ));
                         };
-                        let grant_path = format!("{}/grants", price_path(index));
+                        let grant_path = format!("{}/grant", price_path(index));
+                        let pays_for = grant
+                            .products
+                            .iter()
+                            .enumerate()
+                            .map(|(k, raw)| {
+                                refs.products.get(raw).copied().ok_or_else(|| {
+                                    Problem::field(
+                                        format!("{grant_path}/products/{k}"),
+                                        "not_found",
+                                        format!("product {raw} not found"),
+                                    )
+                                })
+                            })
+                            .collect::<Result<Vec<_>, Problem>>()?;
+                        let granted_unit = grant
+                            .credit_unit
+                            .as_deref()
+                            .map(|raw| credit_unit_id(raw, format!("{grant_path}/credit_unit")))
+                            .transpose()?;
                         input(
                             price,
                             Pricing::Credit {
@@ -1260,7 +1464,7 @@ pub fn to_domain(charge: &Charge, refs: &ChargeRefs, path: &str) -> Result<Domai
                                         domain_expiry(e, &format!("{grant_path}/expires_after"))
                                     })
                                     .transpose()?,
-                                credit_unit_id: grant.credit_unit,
+                                credit_unit_id: granted_unit,
                                 rollover: grant
                                     .rollover
                                     .as_ref()
@@ -1275,7 +1479,7 @@ pub fn to_domain(charge: &Charge, refs: &ChargeRefs, path: &str) -> Result<Domai
                                     })
                                     .transpose()?,
                                 once,
-                                pays_for: grant.applicable_product_ids.clone(),
+                                pays_for,
                             },
                         )
                     })
@@ -1551,6 +1755,7 @@ pub trait Names {
     fn metric(&self, id: BillableMetricId) -> String;
     fn quantity(&self, id: ManagedQuantityId) -> String;
     fn rate_card(&self, id: RateCardId) -> String;
+    fn credit_unit(&self, id: CreditUnitId) -> String;
 }
 
 fn unreadable(path: &str, message: impl Into<String>) -> Problem {
@@ -1645,9 +1850,9 @@ fn agreed<T: PartialEq + Clone>(
     Ok(agreed)
 }
 
-fn api_credit_unit(unit: &Option<DomainCreditUnit>) -> Option<PriceCreditUnit> {
+fn api_credit_unit(unit: &Option<DomainCreditUnit>, names: &impl Names) -> Option<PriceCreditUnit> {
     unit.as_ref().map(|unit| PriceCreditUnit {
-        unit: unit.unit_id,
+        unit: names.credit_unit(unit.unit_id),
         rate: unit.rate.normalize(),
     })
 }
@@ -1659,7 +1864,7 @@ struct ApiPrice {
     cadence: Cadence,
     model: PriceModel,
     credit_unit: Option<PriceCreditUnit>,
-    grants: Option<CreditGrant>,
+    grant: Option<CreditGrant>,
 }
 
 /// The charge as its canonical composition. `aliases` are the version's options by position
@@ -1672,13 +1877,13 @@ pub fn render(
 ) -> Result<Charge, Problem> {
     let product = names.product(charge.product_id);
     let base = |prices: Vec<ApiPrice>| -> Vec<ChargePrice> { spread(prices, aliases) };
-    let api = |price: &StoredPrice, model: PriceModel, grants: Option<CreditGrant>| ApiPrice {
+    let api = |price: &StoredPrice, model: PriceModel, grant: Option<CreditGrant>| ApiPrice {
         options: price.options.clone(),
         currency: price.currency.clone(),
         cadence: price.cadence.into(),
         model,
-        credit_unit: api_credit_unit(&price.credit_unit),
-        grants,
+        credit_unit: api_credit_unit(&price.credit_unit, names),
+        grant,
     };
     let mismatch = || unreadable(path, "a price does not fit how the charge bills");
     let fixed = |value: u32| {
@@ -1778,13 +1983,13 @@ pub fn render(
                             }),
                             Some(CreditGrant {
                                 amount: credit_amount.normalize(),
-                                credit_unit: *credit_unit_id,
+                                credit_unit: (*credit_unit_id).map(|id| names.credit_unit(id)),
                                 expires_after: expiry.map(api_expiry),
                                 rollover: rollover.map(|r| Rollover {
                                     max_amount: r.max_amount.map(|m| m.normalize()),
                                     expires_after: api_expiry(r.expiry),
                                 }),
-                                applicable_product_ids: pays_for.clone(),
+                                products: pays_for.iter().map(|id| names.product(*id)).collect(),
                             }),
                         ),
                         *quantity,
@@ -1992,7 +2197,7 @@ fn spread(prices: Vec<ApiPrice>, aliases: &[String]) -> Vec<ChargePrice> {
                     cadence: price.cadence,
                     model: price.model.clone(),
                     credit_unit: price.credit_unit.clone(),
-                    grants: price.grants.clone(),
+                    grant: price.grant.clone(),
                 },
             ));
         }
@@ -2034,6 +2239,9 @@ mod tests {
         fn rate_card(&self, _: RateCardId) -> String {
             "llm".to_owned()
         }
+        fn credit_unit(&self, _: CreditUnitId) -> String {
+            "tokens".to_owned()
+        }
     }
 
     fn refs() -> ChargeRefs {
@@ -2043,6 +2251,8 @@ mod tests {
             metric_id: Some(BillableMetricId::new()),
             quantity: Some((ManagedQuantityId::new(), "Seats".to_owned())),
             rate_cards: HashMap::new(),
+            credit_units: HashMap::from([("tokens".to_owned(), CreditUnitId::new())]),
+            products: HashMap::from([("api".to_owned(), ProductId::new())]),
         }
     }
 
@@ -2085,25 +2295,44 @@ mod tests {
         .unwrap()
     }
 
+    /// A grant names what it pays and its unit by code, as every reference of a charge does.
     #[test]
     fn a_credit_pack_keeps_the_products_it_pays_for() {
-        let bandwidth = ProductId::new();
         let read = round_trip(serde_json::json!({
             "product": "credit",
             "preset": "credit_pack",
             "prices": [{
                 "currency": "EUR",
-                "model": {"type": "flat", "amount": "0"},
-                "grants": {
-                    "amount": "20",
+                "model": {"type": "flat", "price": "0"},
+                "grant": {
+                    "amount_decimal": "20",
+                    "credit_unit": "tokens",
                     "expires_after": {"unit": "billing_period"},
-                    "applicable_product_ids": [bandwidth.as_base62()]
+                    "rollover": {"max_amount_decimal": "5", "expires_after": {"unit": "billing_period"}},
+                    "products": ["api"]
                 }
             }]
         }));
         assert_eq!(read.preset, Some(Preset::CreditPack));
-        let grant = read.prices[0].grants.as_ref().expect("a grant");
-        assert_eq!(grant.applicable_product_ids, vec![bandwidth]);
+        let grant = read.prices[0].grant.as_ref().expect("a grant");
+        assert_eq!(grant.products, vec!["api".to_owned()]);
+        assert_eq!(grant.credit_unit.as_deref(), Some("tokens"));
+        let json = serde_json::to_value(grant).unwrap();
+        assert_eq!(json["rollover"]["max_amount_decimal"], "5");
+        let unknown = charge(serde_json::json!({
+            "product": "credit",
+            "preset": "credit_pack",
+            "prices": [{
+                "currency": "EUR",
+                "model": {"type": "flat", "price": "0"},
+                "grant": {"amount_decimal": "20", "products": ["nothing"]}
+            }]
+        }));
+        let problem = to_domain(&unknown, &refs(), "/charges/0").unwrap_err();
+        assert_eq!(
+            problem.errors[0].path,
+            "/charges/0/prices/0/grant/products/0"
+        );
     }
 
     #[test]
@@ -2112,8 +2341,8 @@ mod tests {
             "product": "platform",
             "preset": "flat_fee",
             "prices": [
-                {"option": "annual", "currency": "eur", "cadence": "annual", "model": {"type": "flat", "amount": "490.00"}},
-                {"option": "monthly", "currency": "EUR", "model": {"type": "flat", "amount": "49"}}
+                {"option": "annual", "currency": "eur", "cadence": "annual", "model": {"type": "flat", "price": "490.00"}},
+                {"option": "monthly", "currency": "EUR", "model": {"type": "flat", "price": "49"}}
             ]
         }));
         assert_eq!(read.preset, Some(Preset::FlatFee));
@@ -2263,13 +2492,53 @@ mod tests {
         assert!(read(serde_json::json!({"type": "dynamic", "multiplier": "1.1"})).is_err());
     }
 
+    /// A read never fails on a charge v2 cannot express: it reads as `legacy` prices, which a
+    /// write refuses.
+    #[test]
+    fn a_charge_v2_cannot_express_reads_as_legacy() {
+        let refs = refs();
+        let metered_charge = charge(metered(
+            serde_json::json!({"type": "per_unit", "unit_price": "0.01"}),
+        ));
+        let mut mismatched = stored(&to_domain(&metered_charge, &refs, "/charges/0").unwrap());
+        mismatched.structure = Some(FeeStructure::Rate {});
+        let refused = render(&mismatched, &[], &Ids, "/charges/0").unwrap_err();
+        assert_eq!(refused.code, ProblemCode::NotExpressible);
+
+        let read = render_or_legacy(&mismatched, &[], &Ids, "EUR", "/charges/0").unwrap();
+        assert_eq!(read.product, "api");
+        assert!(read.quantity.is_none());
+        assert_eq!(read.prices.len(), 1);
+        assert_eq!(read.prices[0].currency, "EUR");
+        let PriceModel::Legacy(legacy) = &read.prices[0].model else {
+            panic!("{read:?}");
+        };
+        assert!(!legacy.reason.is_empty());
+        assert_eq!(
+            serde_json::to_value(&read.prices[0].model).unwrap()["type"],
+            "legacy"
+        );
+
+        assert!(to_domain(&read, &refs, "/charges/0").is_err());
+
+        let without_product = legacy_charge(
+            None,
+            &mismatched,
+            &[],
+            &Ids,
+            "USD",
+            "a charge without a product",
+        );
+        assert_eq!(without_product.product, "");
+    }
+
     #[test]
     fn what_the_domain_cannot_express_is_refused() {
         let refs = refs();
         let flat_seats = charge(serde_json::json!({
             "product": "seats",
             "quantity": {"type": "managed", "quantity": "seats"},
-            "prices": [{"currency": "EUR", "model": {"type": "flat", "amount": "10"}}]
+            "prices": [{"currency": "EUR", "model": {"type": "flat", "price": "10"}}]
         }));
         let problem = to_domain(&flat_seats, &refs, "/charges/1").unwrap_err();
         assert_eq!(
@@ -2303,7 +2572,7 @@ mod tests {
             "quantity": {"type": "fixed", "value": "1"},
             "prices": [
                 {"currency": "EUR", "model": {"type": "per_unit", "unit_price": "30"}},
-                {"currency": "USD", "model": {"type": "flat", "amount": "35"}}
+                {"currency": "USD", "model": {"type": "flat", "price": "35"}}
             ]
         }));
         assert_eq!(read.preset, Some(Preset::FlatFee));

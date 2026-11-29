@@ -36,7 +36,7 @@ async fn create(f: &Fixture, key: &str, customer: &str, extra: Value) -> Answer 
 async fn discount_coupon(f: &Fixture, code: &str, limit: Option<i32>) -> String {
     let mut body = json!({
         "code": code,
-        "discount": {"type": "percentage", "percentage": "20"},
+        "discount": {"type": "percentage", "percent": "20"},
         "duration": {"type": "months", "months": 3}
     });
     if let Some(limit) = limit {
@@ -208,7 +208,7 @@ async fn plan_offer_reads_and_writes_trial_grants_and_eligibility() {
     let discount = json!({
         "type": "discount",
         "window": {"from": "billing_start", "duration": {"type": "months", "months": 3}},
-        "discount": {"type": "percentage", "percentage": "20"}
+        "discount": {"type": "percentage", "percent": "20"}
     });
     let set = f
         .patch(
@@ -331,10 +331,10 @@ async fn subscription_grants_render_as_a_tagged_union_with_their_rows() {
             json!({"offer": {"type": "own", "grants": [
                 {"type": "discount",
                  "window": {"from": "billing_start", "duration": {"type": "months", "months": 3}},
-                 "discount": {"type": "percentage", "percentage": "20"}},
+                 "discount": {"type": "percentage", "percent": "20"}},
                 {"type": "credit",
                  "window": {"from": "start", "duration": {"type": "days", "days": 30}},
-                 "amount": "25", "currency": "EUR"}
+                 "amount_decimal": "25", "currency": "EUR"}
             ]}}),
         )
         .await;
@@ -347,7 +347,7 @@ async fn subscription_grants_render_as_a_tagged_union_with_their_rows() {
     let discount = grant(sub, "discount");
     assert_eq!(
         discount["discount"],
-        json!({"type": "percentage", "percentage": "20"})
+        json!({"type": "percentage", "percent": "20"})
     );
     assert!(
         discount["applied_coupon"]
@@ -358,7 +358,7 @@ async fn subscription_grants_render_as_a_tagged_union_with_their_rows() {
     );
     assert!(discount["dates"]["start_date"].is_string());
     let credit = grant(sub, "credit");
-    assert_eq!(credit["amount"], "25");
+    assert_eq!(credit["amount_decimal"], "25");
     assert_eq!(credit["scope"], "customer");
     assert!(
         credit["credit_grant"].as_str().unwrap().starts_with("cgr_"),
@@ -441,7 +441,7 @@ async fn end_grant_and_end_coupon_endpoints_are_idempotent() {
             json!({"offer": {"type": "own", "grants": [
                 {"type": "credit",
                  "window": {"from": "start", "duration": {"type": "days", "days": 30}},
-                 "amount": "25", "currency": "EUR"}
+                 "amount_decimal": "25", "currency": "EUR"}
             ]}}),
         )
         .await;

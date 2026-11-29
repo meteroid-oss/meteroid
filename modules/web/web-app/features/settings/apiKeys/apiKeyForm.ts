@@ -65,9 +65,14 @@ export const RESOURCES: { key: ApiResourceKey; label: string; description: strin
   {
     key: 'subscriptions',
     label: 'Subscriptions',
-    description: 'Subscriptions and checkout sessions',
+    description:
+      'Subscriptions and checkout sessions. Writing them can charge a saved payment method',
   },
-  { key: 'invoices', label: 'Invoices', description: 'Invoices and credit notes' },
+  {
+    key: 'invoices',
+    label: 'Invoices',
+    description: 'Invoices and credit notes. Finalizing one can charge a saved payment method',
+  },
   {
     key: 'payments',
     label: 'Payments & credits',
@@ -76,7 +81,8 @@ export const RESOURCES: { key: ApiResourceKey; label: string; description: strin
   {
     key: 'catalog',
     label: 'Catalog',
-    description: 'Plans, products, add-ons, coupons, features, metrics, rate cards',
+    description:
+      'Plans, products, add-ons, coupons, offers, features, metrics, rate cards, cost cards',
   },
   { key: 'usage', label: 'Usage & events', description: 'Ingest events, read usage' },
   { key: 'entitlements', label: 'Entitlements', description: 'Entitlement checks and overrides' },

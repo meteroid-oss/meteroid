@@ -9,7 +9,7 @@ use super::model::{
 };
 use crate::AppState;
 use crate::v2::Reader;
-use crate::v2::charges::{OptionSet, StoredCharge, StoredPrice, render};
+use crate::v2::charges::{OptionSet, StoredCharge, StoredPrice, legacy_charge, render_or_legacy};
 use crate::v2::customers::resources::resource_refs;
 use crate::v2::documents::{self, ProductCodes};
 use crate::v2::entitlements::model::{Codes, Entitlement};
@@ -204,11 +204,11 @@ pub struct ChargeSource {
     pub origin: ChargeOrigin,
     pub add_on: Option<AddOnId>,
     pub stored: StoredCharge,
+    /// A charge without a product (written through v1): read as a `legacy` one.
+    pub without_product: bool,
 }
 
-fn without_product(path: &str) -> Problem {
-    Problem::not_expressible(path, "a charge without a product: read it with API v1")
-}
+const WITHOUT_PRODUCT: &str = "a charge without a product";
 
 /// The subscription's charges, plan and amendment charges first (in the order they were added),
 /// then its add-ons'.
@@ -220,9 +220,12 @@ pub fn charge_sources(details: &SubscriptionDetails) -> Result<Vec<ChargeSource>
     add_ons.sort_by_key(|add_on| add_on.id.as_uuid());
     let mut sources = Vec::with_capacity(components.len() + add_ons.len());
     for component in components {
-        let path = format!("/charges/{}", sources.len());
-        let product_id = component.product_id.ok_or_else(|| without_product(&path))?;
+        let without_product = component.product_id.is_none();
+        let product_id = component
+            .product_id
+            .unwrap_or_else(|| ProductId::from(uuid::Uuid::nil()));
         sources.push(ChargeSource {
+            without_product,
             origin: if component.price_component_id.is_some() && !component.added_by_amendment {
                 ChargeOrigin::Plan
             } else {
@@ -240,9 +243,12 @@ pub fn charge_sources(details: &SubscriptionDetails) -> Result<Vec<ChargeSource>
         });
     }
     for add_on in add_ons {
-        let path = format!("/charges/{}", sources.len());
-        let product_id = add_on.product_id.ok_or_else(|| without_product(&path))?;
+        let without_product = add_on.product_id.is_none();
+        let product_id = add_on
+            .product_id
+            .unwrap_or_else(|| ProductId::from(uuid::Uuid::nil()));
         sources.push(ChargeSource {
+            without_product,
             origin: ChargeOrigin::AddOn,
             add_on: Some(add_on.add_on_id),
             stored: fee_charge(
@@ -270,7 +276,23 @@ pub async fn render_charges(
         .iter()
         .enumerate()
         .map(|(index, source)| {
-            let charge = render(&source.stored, &[], &names, &format!("/charges/{index}"))?;
+            let currency = source
+                .stored
+                .prices
+                .first()
+                .map(|price| price.currency.as_str())
+                .unwrap_or_default();
+            let charge = if source.without_product {
+                legacy_charge(None, &source.stored, &[], &names, currency, WITHOUT_PRODUCT)
+            } else {
+                render_or_legacy(
+                    &source.stored,
+                    &[],
+                    &names,
+                    currency,
+                    &format!("/charges/{index}"),
+                )?
+            };
             Ok(SubscriptionCharge {
                 origin: source.origin,
                 add_on: source.add_on.map(|id| add_on_ref(add_on_codes, id)),
@@ -434,6 +456,8 @@ pub fn base(
         entitlement_overrides: None,
         warnings: Vec::new(),
         metrics_not_attributed: Vec::new(),
+        checkout_session: None,
+        payment_methods: sub.payment_methods_config.clone().map(Into::into),
         invoicing: Invoicing {
             net_terms: sub.net_terms,
             purchase_order: sub.purchase_order.clone(),
@@ -861,7 +885,7 @@ pub async fn redeemed_coupons(
         let withdrawn = applications
             .iter()
             .any(|a| a.coupon_id == Some(applied.coupon.id) && a.withdrawn_at.is_some());
-        let end_date = applied.lasts_until();
+        let end_date = applied.discount_ends_on();
         let exhausted = applied
             .coupon
             .recurring_value

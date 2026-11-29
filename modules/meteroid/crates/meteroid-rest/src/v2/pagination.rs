@@ -1,22 +1,26 @@
-//! Cursor pagination (ADR-0013 §3): `?limit=&after=` answering `{data, next_cursor, has_more}`.
+//! Cursor pagination (ADR-0013 §3): `?limit=&after=&order=` answering `{data, next_cursor,
+//! has_more}`.
 //!
-//! A cursor is opaque to callers: the base64url of the last id of the page. The catalog lists
-//! are bounded per tenant and paged here by keyset over the id (UUIDv7, so in creation order). An
-//! unbounded collection (subscriptions, invoices) pages in SQL instead, `id > cursor ORDER BY id
-//! LIMIT limit + 1`, with the same cursor ([`Cursor`]). A list whose order is not its ids' (credit
-//! grants by creation, a credit ledger by effective date) pages by keyset over the columns it is
-//! ordered by, its cursor carrying the last item's key ([`KeyCursor`]), as opaque.
+//! A list keyed by id reads newest first (`order=desc`, the default) or oldest first
+//! (`order=asc`), by keyset over the id (UUIDv7, so in creation order): in SQL,
+//! `id < cursor ORDER BY id DESC LIMIT limit + 1` (`>` and `ASC` oldest first), the page cut by
+//! [`keyset`]; a list held whole is cut by [`page`]. A cursor is opaque to callers: the base64url
+//! of the list's name, its order when oldest first, and the last id of the page, so a cursor of
+//! another list, or read in the other order, is refused. A
+//! history (credit grants, a ledger, deliveries, changes) reads newest first only, by keyset over
+//! the columns it is ordered by, its cursor carrying the last item's key ([`KeyCursor`]).
 use crate::v2::problem::Problem;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
-use utoipa::IntoParams;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 pub const DEFAULT_LIMIT: u32 = 20;
 pub const MAX_LIMIT: u32 = 100;
 
+/// The paging of a history, newest first only: `?limit=&after=`.
 #[derive(Debug, Clone, Default, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct PageQuery {
@@ -26,22 +30,93 @@ pub struct PageQuery {
     pub after: Option<String>,
 }
 
-/// Where a page starts: after the item of this id.
+/// The order a list keyed by id reads in, by creation.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Order {
+    /// Newest first.
+    #[default]
+    Desc,
+    /// Oldest first.
+    Asc,
+}
+
+impl Order {
+    pub fn newest_first(self) -> bool {
+        self == Order::Desc
+    }
+
+    /// The name a cursor of `list` read in this order carries: the list's own newest first.
+    fn list(self, list: &str) -> String {
+        match self {
+            Order::Desc => list.to_owned(),
+            Order::Asc => format!("{list}:asc"),
+        }
+    }
+}
+
+/// The paging of a list keyed by id: `?limit=&after=&order=`.
+#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ListQuery {
+    /// How many items, 1 to 100; 20 by default.
+    pub limit: Option<u32>,
+    /// The `next_cursor` of the previous page.
+    pub after: Option<String>,
+    /// `desc`, newest first (the default), or `asc`, oldest first. Send the same one with each
+    /// page's cursor.
+    pub order: Option<Order>,
+}
+
+impl ListQuery {
+    pub fn new(limit: Option<u32>, after: Option<String>, order: Option<Order>) -> Self {
+        Self {
+            limit,
+            after,
+            order,
+        }
+    }
+
+    pub fn order(&self) -> Order {
+        self.order.unwrap_or_default()
+    }
+
+    pub fn newest_first(&self) -> bool {
+        self.order().newest_first()
+    }
+
+    pub fn limit(&self) -> Result<usize, Problem> {
+        checked_limit(self.limit)
+    }
+
+    /// The item of `list` the page starts after, its cursor read in this order.
+    pub fn cursor(&self, list: &str) -> Result<Option<Cursor>, Problem> {
+        self.after
+            .as_deref()
+            .filter(|after| !after.trim().is_empty())
+            .map(|after| Cursor::decode(after, &self.order().list(list)))
+            .transpose()
+    }
+
+    /// The cursor of `list` after the item `id`, in this order.
+    pub fn next_cursor(&self, id: Uuid, list: &str) -> String {
+        Cursor(id).encode(&self.order().list(list))
+    }
+}
+
+/// Where a page starts: after the item of this id, in the list's order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cursor(pub Uuid);
 
 impl Cursor {
-    pub fn encode(&self) -> String {
-        URL_SAFE_NO_PAD.encode(self.0.to_string())
+    /// The cursor of `list` after this item.
+    pub fn encode(&self, list: &str) -> String {
+        KeyCursor::new(list, vec![self.0.to_string()]).encode()
     }
 
-    pub fn decode(cursor: &str) -> Result<Self, Problem> {
-        let refused = || Problem::field("after", "invalid", "Not a cursor of this list");
-        let bytes = URL_SAFE_NO_PAD
-            .decode(cursor.trim())
-            .map_err(|_| refused())?;
-        let text = String::from_utf8(bytes).map_err(|_| refused())?;
-        Uuid::parse_str(&text).map(Cursor).map_err(|_| refused())
+    pub fn decode(cursor: &str, list: &str) -> Result<Self, Problem> {
+        let parts = KeyCursor::decode(cursor, list, 1)?;
+        KeyCursor::parse_id(&parts[0]).map(Cursor)
     }
 }
 
@@ -98,9 +173,41 @@ impl KeyCursor {
     }
 }
 
+/// A list taking both `status` and `include_archived` refuses them together: a status list says
+/// itself whether archived items are read (`archived` among them).
+pub fn archived_or_status<T>(
+    status: &Option<Vec<T>>,
+    include_archived: bool,
+) -> Result<(), Problem> {
+    if include_archived && status.is_some() {
+        return Err(Problem::field(
+            "include_archived",
+            "invalid",
+            "Send `status` or `include_archived`, not both: list `archived` among the statuses",
+        ));
+    }
+    Ok(())
+}
+
 /// What a cursor that is not one of the list's answers.
 pub fn refused_cursor() -> Problem {
-    Problem::field("after", "invalid", "Not a cursor of this list")
+    Problem::field(
+        "after",
+        "invalid",
+        "Not a cursor of this list, read in this order",
+    )
+}
+
+fn checked_limit(limit: Option<u32>) -> Result<usize, Problem> {
+    match limit {
+        None => Ok(DEFAULT_LIMIT as usize),
+        Some(limit) if (1..=MAX_LIMIT).contains(&limit) => Ok(limit as usize),
+        Some(_) => Err(Problem::field(
+            "limit",
+            "invalid",
+            format!("limit is 1 to {MAX_LIMIT}"),
+        )),
+    }
 }
 
 impl PageQuery {
@@ -112,22 +219,13 @@ impl PageQuery {
     }
 
     pub fn limit(&self) -> Result<usize, Problem> {
-        match self.limit {
-            None => Ok(DEFAULT_LIMIT as usize),
-            Some(limit) if (1..=MAX_LIMIT).contains(&limit) => Ok(limit as usize),
-            Some(_) => Err(Problem::field(
-                "limit",
-                "invalid",
-                format!("limit is 1 to {MAX_LIMIT}"),
-            )),
-        }
+        checked_limit(self.limit)
     }
 
-    pub fn cursor(&self) -> Result<Option<Cursor>, Problem> {
-        self.after
-            .as_deref()
-            .filter(|after| !after.trim().is_empty())
-            .map(Cursor::decode)
+    /// The item of `list` the page starts after.
+    pub fn cursor(&self, list: &str) -> Result<Option<Cursor>, Problem> {
+        self.after()
+            .map(|after| Cursor::decode(after, list))
             .transpose()
     }
 }
@@ -150,41 +248,49 @@ impl<T> Paged<T> {
     }
 }
 
-/// The page of `items` `query` asks for, the items ordered by `key` (their id).
+/// The page of `items` of `list` that `query` asks for, each keyed by its id (`key`).
 pub fn page<T>(
     mut items: Vec<T>,
     key: impl Fn(&T) -> Uuid,
-    query: &PageQuery,
+    query: &ListQuery,
+    list: &str,
 ) -> Result<Paged<T>, Problem> {
     let limit = query.limit()?;
-    let cursor = query.cursor()?;
+    let cursor = query.cursor(list)?;
+    let newest_first = query.newest_first();
     items.sort_by_key(|item| key(item));
-    let mut data: Vec<T> = items
+    if newest_first {
+        items.reverse();
+    }
+    let rows: Vec<T> = items
         .into_iter()
-        .filter(|item| cursor.is_none_or(|Cursor(after)| key(item) > after))
+        .filter(|item| {
+            cursor.is_none_or(|Cursor(after)| {
+                if newest_first {
+                    key(item) < after
+                } else {
+                    key(item) > after
+                }
+            })
+        })
         .take(limit + 1)
         .collect();
-    let has_more = data.len() > limit;
-    data.truncate(limit);
-    let next_cursor = if has_more {
-        data.last().map(|item| Cursor(key(item)).encode())
-    } else {
-        None
-    };
-    Ok(Paged {
-        data,
-        next_cursor,
-        has_more,
-    })
+    Ok(keyset(rows, limit, list, key))
 }
 
-/// The page of rows a store read in SQL by keyset (`id > cursor ORDER BY id LIMIT limit + 1`):
-/// the row past `limit` only tells that more follow.
-pub fn keyset<T>(mut rows: Vec<T>, limit: usize, key: impl Fn(&T) -> Uuid) -> Paged<T> {
+/// The page of rows of `list` a store read in SQL by keyset over their id, `limit + 1` of them:
+/// the row past `limit` only tells that more follow. Its cursor carries the order the rows read
+/// in (two rows at least when more follow).
+pub fn keyset<T>(mut rows: Vec<T>, limit: usize, list: &str, key: impl Fn(&T) -> Uuid) -> Paged<T> {
     let has_more = rows.len() > limit;
+    let order = match rows.as_slice() {
+        [first, second, ..] if key(first) < key(second) => Order::Asc,
+        _ => Order::Desc,
+    };
     rows.truncate(limit);
     let next_cursor = if has_more {
-        rows.last().map(|row| Cursor(key(row)).encode())
+        rows.last()
+            .map(|row| Cursor(key(row)).encode(&order.list(list)))
     } else {
         None
     };
@@ -207,7 +313,8 @@ macro_rules! v2_list {
         pub struct $name {
             /// The items of the page, in the list's order.
             pub data: Vec<$item>,
-            /// Pass it as `after` for the next page; none on the last.
+            /// Pass it as `after` for the next page; null on the last.
+            #[schema(required)]
             pub next_cursor: Option<String>,
             /// Whether another page follows: `next_cursor` is set when it does.
             pub has_more: bool,
@@ -229,48 +336,98 @@ macro_rules! v2_list {
 mod tests {
     use super::*;
 
+    fn query(limit: u32, after: Option<String>, order: Option<Order>) -> ListQuery {
+        ListQuery::new(Some(limit), after, order)
+    }
+
     #[test]
-    fn pages_follow_each_other_by_cursor() {
+    fn pages_follow_each_other_newest_first_by_default() {
         let ids: Vec<Uuid> = (1..=5).map(Uuid::from_u128).collect();
-        let query = PageQuery {
-            limit: Some(2),
-            after: None,
-        };
-        let first = page(ids.clone(), |id| *id, &query).unwrap();
-        assert_eq!(first.data, ids[..2]);
+        let newest: Vec<Uuid> = ids.iter().rev().copied().collect();
+        let first = page(ids.clone(), |id| *id, &query(2, None, None), "items").unwrap();
+        assert_eq!(first.data, newest[..2]);
         assert!(first.has_more);
         let second = page(
             ids.clone(),
             |id| *id,
-            &PageQuery {
-                limit: Some(2),
-                after: first.next_cursor,
-            },
+            &query(2, first.next_cursor, None),
+            "items",
         )
         .unwrap();
-        assert_eq!(second.data, ids[2..4]);
+        assert_eq!(second.data, newest[2..4]);
         let last = page(
             ids.clone(),
             |id| *id,
-            &PageQuery {
-                limit: Some(2),
-                after: second.next_cursor,
-            },
+            &query(2, second.next_cursor, None),
+            "items",
         )
         .unwrap();
-        assert_eq!(last.data, ids[4..]);
+        assert_eq!(last.data, newest[4..]);
         assert!(!last.has_more);
         assert_eq!(last.next_cursor, None);
     }
 
     #[test]
+    fn pages_read_oldest_first_with_asc() {
+        let ids: Vec<Uuid> = (1..=5).map(Uuid::from_u128).collect();
+        let asc = Some(Order::Asc);
+        let first = page(ids.clone(), |id| *id, &query(2, None, asc), "items").unwrap();
+        assert_eq!(first.data, ids[..2]);
+        let second = page(
+            ids.clone(),
+            |id| *id,
+            &query(2, first.next_cursor, asc),
+            "items",
+        )
+        .unwrap();
+        assert_eq!(second.data, ids[2..4]);
+    }
+
+    #[test]
+    fn archived_ones_are_asked_by_status_or_include_archived_not_both() {
+        assert!(archived_or_status::<u8>(&None, true).is_ok());
+        assert!(archived_or_status(&Some(vec![1]), false).is_ok());
+        let refused = archived_or_status(&Some(vec![1]), true).unwrap_err();
+        assert_eq!(refused.errors[0].path, "include_archived");
+    }
+
+    #[test]
+    fn a_cursor_reads_only_on_its_own_list() {
+        let ids: Vec<Uuid> = (1..=5).map(Uuid::from_u128).collect();
+        let first = page(ids.clone(), |id| *id, &query(2, None, None), "invoices").unwrap();
+        let cursor = first.next_cursor.unwrap();
+        assert!(Cursor::decode(&cursor, "invoices").is_ok());
+        let refused = page(
+            ids.clone(),
+            |id| *id,
+            &query(2, Some(cursor.clone()), None),
+            "customers",
+        )
+        .unwrap_err();
+        assert_eq!(refused.errors[0].path, "after");
+        let reversed = page(
+            ids.clone(),
+            |id| *id,
+            &query(2, Some(cursor), Some(Order::Asc)),
+            "invoices",
+        )
+        .unwrap_err();
+        assert_eq!(reversed.errors[0].path, "after", "a cursor keeps its order");
+        let oldest = page(ids, |id| *id, &query(2, None, Some(Order::Asc)), "invoices").unwrap();
+        let next = query(2, oldest.next_cursor.clone(), Some(Order::Asc));
+        assert!(next.cursor("invoices").is_ok());
+        assert_eq!(
+            next.next_cursor(Uuid::from_u128(2), "invoices"),
+            oldest.next_cursor.unwrap()
+        );
+        let bare = URL_SAFE_NO_PAD.encode(Uuid::from_u128(3).to_string());
+        assert!(Cursor::decode(&bare, "invoices").is_err());
+    }
+
+    #[test]
     fn a_limit_out_of_range_is_refused() {
-        let query = PageQuery {
-            limit: Some(0),
-            after: None,
-        };
-        assert!(page(Vec::<Uuid>::new(), |id| *id, &query).is_err());
-        assert!(Cursor::decode("not a cursor").is_err());
+        assert!(page(Vec::<Uuid>::new(), |id| *id, &query(0, None, None), "items").is_err());
+        assert!(Cursor::decode("not a cursor", "items").is_err());
     }
 
     #[test]
@@ -288,6 +445,6 @@ mod tests {
         assert_eq!(KeyCursor::parse_id(&parts[2]).unwrap(), id);
         assert!(KeyCursor::decode(&cursor, "grants", 3).is_err());
         assert!(KeyCursor::decode(&cursor, "ledger", 2).is_err());
-        assert!(KeyCursor::decode(&Cursor(id).encode(), "ledger", 3).is_err());
+        assert!(KeyCursor::decode(&Cursor(id).encode("ledger"), "ledger", 3).is_err());
     }
 }

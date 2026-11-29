@@ -97,6 +97,9 @@ pub enum TrialWithoutCard {
     Cancel,
     /// It switches to this plan version on the trial's end.
     Switch { plan_version_id: PlanVersionId },
+    /// A trial running at the upgrade (B1): it converts as on v2.3.3, Active with its opening
+    /// invoice unpaid. Never written on an offer nor asked.
+    Convert,
 }
 
 impl TrialWithoutCard {
@@ -105,6 +108,7 @@ impl TrialWithoutCard {
             TrialWithoutCard::AwaitPayment => "AWAIT_PAYMENT",
             TrialWithoutCard::Cancel => "CANCEL",
             TrialWithoutCard::Switch { .. } => "SWITCH",
+            TrialWithoutCard::Convert => "CONVERT",
         }
     }
 
@@ -120,6 +124,7 @@ impl TrialWithoutCard {
             ("AWAIT_PAYMENT", _) => TrialWithoutCard::AwaitPayment,
             ("CANCEL", _) => TrialWithoutCard::Cancel,
             ("SWITCH", Some(plan_version_id)) => TrialWithoutCard::Switch { plan_version_id },
+            ("CONVERT", _) => TrialWithoutCard::Convert,
             _ => return None,
         })
     }
@@ -137,6 +142,15 @@ pub enum TrialOutcome {
     AwaitingPayment,
     /// A manual end: the trial's access holds until an operator decides.
     AwaitingDecision,
+}
+
+/// What ending a running trial today does (R-153), as the end itself decides it: its outcome
+/// and, switching plan, the version it switches to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TrialEndPreview {
+    pub effective_date: NaiveDate,
+    pub outcome: TrialOutcome,
+    pub switch_to: Option<PlanVersionId>,
 }
 
 impl TrialOutcome {
@@ -423,12 +437,11 @@ impl TrialTerms {
     }
 }
 
-/// A plan's trial written: its terms (`None` removes it), a catalog offer named, or its whole
-/// start offer (API v2 `offer`, R-188).
+/// A plan's trial written: its terms (`None` removes it), or its whole start offer, a catalog
+/// offer named through it (API v2 `offer`, R-188).
 #[derive(Debug, Clone)]
 pub enum PlanTrialChange {
     Terms(Option<TrialTerms>),
-    Offer(OfferId),
     StartOffer(crate::domain::offers::StartOfferChange),
 }
 
@@ -589,5 +602,20 @@ impl From<diesel_models::subscription_facts::SubscriptionTrialRow> for Subscript
             outcome: row.outcome.as_deref().and_then(TrialOutcome::parse),
             ended_at: row.ended_at,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TrialWithoutCard;
+
+    #[test]
+    fn a_trial_running_at_the_upgrade_reads_as_converting() {
+        assert_eq!(
+            TrialWithoutCard::parse("CONVERT", None),
+            Some(TrialWithoutCard::Convert)
+        );
+        assert_eq!(TrialWithoutCard::Convert.as_str(), "CONVERT");
+        assert_eq!(TrialWithoutCard::Convert.plan_version_id(), None);
     }
 }

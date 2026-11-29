@@ -2,7 +2,7 @@
 //! COMPLETE ending. Renewing, it has none: without uplift the term just rolls on; with one, a
 //! renewal phase at the term's end restates each fee at its price plus the uplift, and applying it
 //! rolls the term and appends the next. Billing reads the ending and the phases, never this.
-use chrono::{Datelike, Months, NaiveDate};
+use chrono::{Datelike, Months, NaiveDate, NaiveTime};
 use common_domain::actor::Actor;
 use common_domain::ids::{SubscriptionId, TenantId};
 use diesel_models::PgConn;
@@ -20,7 +20,7 @@ use crate::domain::scheduled_events::PhaseSeats;
 use crate::domain::subscription_components::SubscriptionFee;
 use crate::domain::subscription_phases::{
     Cancellation, PhaseComponent, PhaseTerms, SubscriptionPhaseInput, SubscriptionTerm,
-    SubscriptionTermInput, price_of,
+    SubscriptionTermInput, scaled_price_of, shared_price_of,
 };
 use crate::errors::StoreError;
 use crate::services::Services;
@@ -43,6 +43,17 @@ pub(crate) fn months_on_anchor(end: NaiveDate, months: u32, anchor: u32) -> Opti
         .pred_opt()?
         .day();
     next.with_day(anchor.clamp(1, last))
+}
+
+/// The end the term renewing on `term_end` writes next, when a change dated `from` lands past
+/// it: that renewal could not write its own renewal phase before the change (R-162).
+pub(crate) fn past_next_end(
+    term_end: NaiveDate,
+    months: u32,
+    anchor: u32,
+    from: NaiveDate,
+) -> Option<NaiveDate> {
+    months_on_anchor(term_end, months, anchor).filter(|next| from > *next)
 }
 
 /// The term's end on or after `today`: a term renewing without uplift rolls on unwritten.
@@ -435,7 +446,7 @@ pub(in crate::services) async fn attach_renewal_tx(
 ) -> StoreResult<SubscriptionTermRow> {
     let (tenant_id, subscription_id) = (row.tenant_id, row.subscription_id);
     let complete_on = (!row.auto_renew).then_some(row.term_end);
-    crate::services::facts::record_end_date_tx(
+    crate::services::facts::record_term_end_tx(
         conn,
         tenant_id,
         subscription_id,
@@ -497,9 +508,9 @@ pub(in crate::services) async fn attach_renewal_tx(
     db(row.upsert(conn).await)
 }
 
-/// Every fee at its price on `on` plus `percent` (each amount of a price of another model than
-/// one amount scaled, R-191), and the seat floors in force: terms are absolute, so a renewal
-/// restates what it keeps.
+/// Every fee at its price on `on` plus `percent` (every amount of a capacity or of a price of
+/// another model than one amount scaled, R-191), and the seat floors in force: terms are
+/// absolute, so a renewal restates what it keeps.
 pub(crate) async fn renewal_terms(
     conn: &mut PgConn,
     tenant_id: TenantId,
@@ -525,19 +536,17 @@ pub(crate) async fn renewal_terms(
             )));
         }
         let fee = fees.fee_of(row)?;
-        if let Some(price) = price_of(&fee) {
+        if let Some(price) = shared_price_of(&fee) {
             components.push(PhaseComponent {
                 lineage: Some(lineage_of(row)),
-                price: Some(crate::domain::subscription_phases::scaled_price(
-                    price, factor, precision,
-                )),
+                price: Some(scaled_price_of(&fee, price, factor, precision)),
                 name: Some(row.name.clone()),
                 ..Default::default()
             });
         } else if fee.charges() {
             components.push(PhaseComponent {
                 lineage: Some(lineage_of(row)),
-                fee: Some(fee.scaled(factor)),
+                fee: Some(fee.scaled(factor, precision)),
                 name: Some(row.name.clone()),
                 ..Default::default()
             });
@@ -632,14 +641,34 @@ pub(in crate::services) async fn renewed_tx(
     let anchor = anchor_of(conn, change.tenant_id, change.subscription_id).await?;
     row.renewal_terms = None;
     row.renewal_rollout_id = None;
-    row.term_end = months_on_anchor(
+    let next = months_on_anchor(
         row.term_end,
         u32::try_from(row.renewal_months).unwrap_or(1),
         anchor,
     )
     .ok_or_else(|| invalid("the term's next end is out of range"))?;
+    row.term_end = renewal_from_tx(conn, change.tenant_id, change.subscription_id, next).await?;
     attach_renewal_tx(services, conn, &Actor::System, row).await?;
     Ok(())
+}
+
+/// The first renewal on or after `day`: a cadence changed since the term was set moves its grid,
+/// and the next end stays on it rather than failing every day (R-152).
+async fn renewal_from_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    day: NaiveDate,
+) -> StoreResult<NaiveDate> {
+    let loaded = crate::services::subscriptions::phases::facts_through_ending(
+        conn,
+        tenant_id,
+        subscription_id,
+        false,
+    )
+    .await?;
+    let at = day.and_time(NaiveTime::MIN).and_utc();
+    Ok(billing_core::evaluate::renewal_on_or_after(&loaded.facts, day, at).unwrap_or(day))
 }
 
 /// Writes a converted quote's term on its subscription (ADR-0022 §2): its end the term's months
@@ -725,7 +754,7 @@ pub(in crate::services) async fn attach_pending_renewal_tx(
 
 #[cfg(test)]
 mod anchor_tests {
-    use super::months_on_anchor;
+    use super::{months_on_anchor, past_next_end};
     use chrono::NaiveDate;
 
     fn day(y: i32, m: u32, d: u32) -> NaiveDate {
@@ -753,6 +782,34 @@ mod anchor_tests {
         assert_eq!(
             months_on_anchor(day(2026, 1, 31), 1, 31),
             Some(day(2026, 2, 28))
+        );
+        let mut monthly = day(2026, 1, 31);
+        let mut ends = Vec::new();
+        for _ in 0..3 {
+            monthly = months_on_anchor(monthly, 1, 31).unwrap();
+            ends.push(monthly);
+        }
+        assert_eq!(
+            ends,
+            vec![day(2026, 2, 28), day(2026, 3, 31), day(2026, 4, 30)]
+        );
+    }
+
+    /// A term ending on Mar 31 renewing for two months next ends on May 31: a change on that day
+    /// stays, one on June 1 is past it.
+    #[test]
+    fn a_change_past_the_next_term_end_is_told() {
+        assert_eq!(
+            past_next_end(day(2026, 3, 31), 2, 31, day(2026, 5, 31)),
+            None
+        );
+        assert_eq!(
+            past_next_end(day(2026, 3, 31), 2, 31, day(2026, 6, 1)),
+            Some(day(2026, 5, 31))
+        );
+        assert_eq!(
+            past_next_end(day(2026, 3, 31), 2, 31, day(2026, 4, 30)),
+            None
         );
     }
 }

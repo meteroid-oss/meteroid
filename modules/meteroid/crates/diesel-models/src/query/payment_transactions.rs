@@ -302,6 +302,38 @@ impl PaymentTransactionRow {
             .into_db_result()
     }
 
+    /// The latest declined automatic attempt against this invoice on `method`: what a retry
+    /// charging it would run into.
+    pub async fn latest_automatic_failure_on(
+        conn: &mut PgConn,
+        inv_uid: InvoiceId,
+        tenant_uid: TenantId,
+        method: CustomerPaymentMethodId,
+    ) -> DbResult<Option<PaymentTransactionRow>> {
+        use crate::schema::payment_transaction::dsl as pt_dsl;
+        use diesel_async::RunQueryDsl;
+
+        let query = pt_dsl::payment_transaction
+            .filter(pt_dsl::invoice_id.eq(inv_uid))
+            .filter(pt_dsl::tenant_id.eq(tenant_uid))
+            .filter(pt_dsl::payment_type.eq(PaymentTypeEnum::Payment))
+            .filter(pt_dsl::status.eq(PaymentStatusEnum::Failed))
+            .filter(pt_dsl::refunded_at.is_null())
+            .filter(pt_dsl::initiated_by_customer_id.is_null())
+            .filter(pt_dsl::payment_method_id.eq(method))
+            .order_by(pt_dsl::created_at.desc())
+            .select(PaymentTransactionRow::as_select());
+
+        crate::debug_sql(&query);
+
+        query
+            .first(conn)
+            .await
+            .optional()
+            .attach("Error while fetching the latest failed automatic payment transaction")
+            .into_db_result()
+    }
+
     /// The latest failed attempt of each of the customer's errored subscription invoices.
     pub async fn latest_failed_for_errored_invoices_of_customer(
         conn: &mut PgConn,

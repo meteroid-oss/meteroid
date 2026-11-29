@@ -155,6 +155,7 @@ mod tests {
                     add_ons: Some(vec![support]),
                     until: None,
                     from: None,
+                    off_plan: Vec::new(),
                 }])
             },
         );
@@ -183,6 +184,7 @@ mod tests {
                 add_ons: None,
                 until: None,
                 from: None,
+                off_plan: Vec::new(),
             },
             Coupon {
                 coupon_id: Uuid::from_u128(2).into(),
@@ -190,6 +192,7 @@ mod tests {
                 add_ons: None,
                 until: None,
                 from: None,
+                off_plan: Vec::new(),
             },
         ];
         let assembled = assemble(vec![line(6_000), line(4_000)], &inputs(coupons));
@@ -234,6 +237,7 @@ mod tests {
                 add_ons: None,
                 until: None,
                 from: None,
+                off_plan: Vec::new(),
             }]),
         );
         assert_eq!(discounted.lines[0].taxable, 3_750);

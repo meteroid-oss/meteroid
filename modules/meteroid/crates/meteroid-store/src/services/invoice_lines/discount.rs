@@ -41,6 +41,7 @@ fn to_core(coupon: &AppliedCouponDetailed, currency: &str, plan: Option<PlanId>)
             .map(<[AddOnId]>::to_vec),
         until: coupon.lasts_until(),
         from: coupon.applied_coupon.discounts_from,
+        off_plan: off_plan(coupon),
         value: match &coupon.coupon.discount_in(currency) {
             Some(CouponDiscount::Percentage(percentage)) => {
                 core::CouponValue::Percentage(*percentage)
@@ -57,6 +58,20 @@ fn to_core(coupon: &AppliedCouponDetailed, currency: &str, plan: Option<PlanId>)
             Some(CouponDiscount::Credit { .. }) | None => core::CouponValue::Credit,
         },
     }
+}
+
+/// The windows `coupon`'s subscription spent off its coupon's plans (B13).
+fn off_plan(coupon: &AppliedCouponDetailed) -> Vec<core::OffPlan> {
+    coupon
+        .applied_coupon
+        .off_plan
+        .iter()
+        .map(|window| core::OffPlan {
+            from: window.from,
+            until: window.until,
+            add_ons: window.add_on_ids.clone(),
+        })
+        .collect()
 }
 
 /// The coupons that apply to the invoice being computed (R-089).
@@ -416,7 +431,7 @@ pub fn calculate_next_invoice_coupons_discount(
 mod tests {
     use super::*;
     use crate::domain::coupons::Coupon;
-    use crate::domain::subscription_coupons::AppliedCoupon;
+    use crate::domain::subscription_coupons::{AppliedCoupon, OffPlanWindow};
     use common_domain::ids::BaseId;
     use common_domain::ids::{AppliedCouponId, CouponId, CustomerId, SubscriptionId, TenantId};
     use rust_decimal::Decimal;
@@ -486,6 +501,7 @@ mod tests {
                 effective_from: day(1),
                 discounts_from: None,
                 discounts_until: None,
+                off_plan: Vec::new(),
             },
         }
     }
@@ -592,6 +608,80 @@ mod tests {
         let taken = queue.taken(coupons, "USD", &[quarter.applied_coupon.id]);
         assert_eq!(taken[&march], vec![quarter.applied_coupon.id]);
         assert_eq!(taken[&april], Vec::<AppliedCouponId>::new());
+    }
+
+    /// "20% off Starter" moved off Starter on Feb 1: the Feb 1 invoice takes 20% of January's
+    /// 40.00 of arrears, none of February's 99.00; it ends there, nothing of it left off Starter.
+    /// Rules: B13
+    #[test]
+    fn a_redemption_off_its_plan_keeps_the_lines_before_the_switch() {
+        let mut starter = applied_coupon("STARTER", CouponDiscount::Percentage(Decimal::from(20)));
+        starter.applied_coupon.off_plan = vec![OffPlanWindow {
+            from: day(2),
+            until: None,
+            add_on_ids: vec![],
+        }];
+        let parts = [dated(day(1), 4_000), dated(day(2), 9_900)].concat();
+        let inputs = coupon_inputs(
+            &applicable_coupons(std::slice::from_ref(&starter)),
+            "USD",
+            None,
+        );
+        let (applied, taxable) = core::discount_parts(&parts, "USD", &inputs);
+        assert_eq!(applied.iter().map(|a| a.value).sum::<i64>(), 800);
+        assert_eq!(taxable, vec![Some(3_200), None]);
+        assert_eq!(
+            calculate_coupons_discount(9_900, "USD", None, std::slice::from_ref(&starter))
+                .discount_subunit,
+            0
+        );
+        assert_eq!(starter.discount_ends_on(), Some(day(2)));
+
+        starter.applied_coupon.off_plan[0].until = Some(day(4));
+        assert_eq!(starter.discount_ends_on(), None);
+        assert_eq!(
+            calculate_coupons_discount(9_900, "USD", None, &[starter]).discount_subunit,
+            1_980
+        );
+    }
+
+    /// [20.00 off, 10% off] on 100.00: the portal shows 70.00, as the invoice bills it, the 10%
+    /// taken first (P1).
+    /// Rules: R-020
+    #[test]
+    fn the_portal_discounts_a_price_as_the_invoice_does() {
+        let fixed = applied_coupon(
+            "TWENTY",
+            CouponDiscount::Fixed {
+                currency: "USD".to_string(),
+                amount: Decimal::from(20),
+            },
+        );
+        let ten = applied_coupon("TEN", CouponDiscount::Percentage(Decimal::from(10)));
+        let coupons = [fixed, ten];
+        let (net, discounts) =
+            crate::domain::portal_credit::apply_discounts(10_000, "USD", &coupons);
+        assert_eq!(net, 7_000);
+        assert_eq!(
+            calculate_coupons_discount(10_000, "USD", None, &coupons).discount_subunit,
+            3_000
+        );
+        assert_eq!(
+            discounts
+                .iter()
+                .map(|d| (d.code.as_str(), d.percentage, d.amount_minor))
+                .collect::<Vec<_>>(),
+            vec![
+                ("TEN", Some(Decimal::from(10)), None),
+                ("TWENTY", None, Some(2_000))
+            ]
+        );
+
+        let third = applied_coupon("THIRD", CouponDiscount::Percentage(Decimal::new(3333, 2)));
+        assert_eq!(
+            crate::domain::portal_credit::apply_discounts(1_000, "USD", &[third]).0,
+            667
+        );
     }
 
     #[test]
@@ -790,6 +880,20 @@ mod tests {
         assert_eq!(next(Some(day(3))), 500);
         assert_eq!(next(Some(day(4))), 0);
         assert_eq!(next(None), 500);
+    }
+
+    /// A phase's 20% promotion from April: the next invoice of a March period counts none of it.
+    #[test]
+    fn next_invoice_discount_drops_a_coupon_still_to_start() {
+        let mut promotion = applied_coupon("P", CouponDiscount::Percentage(Decimal::from(20)));
+        promotion.applied_coupon.discounts_from = Some(day(4));
+        let coupons = std::slice::from_ref(&promotion);
+        let next = |start: Option<NaiveDate>| {
+            calculate_next_invoice_coupons_discount(5_000, "USD", None, coupons, &[], start)
+        };
+        assert_eq!(next(Some(day(3))), 0);
+        assert_eq!(next(Some(day(4))), 1_000);
+        assert_eq!(next(Some(day(5))), 1_000);
     }
 
     fn new_line_item(amount_subtotal: i64) -> LineItem {

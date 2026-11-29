@@ -1,17 +1,16 @@
 //! The customer's own routes, read with its token: who it is and what it is subscribed to; what
-//! it may use is `client::entitlements`. Each reads what v2 reads, rendered by v2.
+//! it may use is `client::entitlements`. Each reads what v2 reads, rendered by v2, and answers
+//! as v2.3.3 did, its errors included (`legacy_errors`).
 use crate::AppState;
 use crate::client::AuthorizedAsCustomer;
 use crate::client::mapping;
-use crate::client::model::{ClientCustomer, ClientSubscriptionList};
-use crate::v2::extract::Query;
-use crate::v2::pagination::{Cursor, PageQuery, keyset};
+use crate::client::model::{ClientCustomer, ClientSubscriptionListResponse};
 use crate::v2::problem::Problem;
 use crate::v2::subscriptions::render;
 use axum::Extension;
 use axum::Json;
 use axum::extract::State;
-use common_domain::ids::{BaseId, SubscriptionId};
+use meteroid_rest_common::error::RestErrorResponse;
 use meteroid_store::domain::enums::SubscriptionStatusEnum;
 use meteroid_store::repositories::SubscriptionPagesInterface;
 use meteroid_store::repositories::customers::CustomersInterfaceAuto;
@@ -25,6 +24,9 @@ const CURRENT_SUBSCRIPTION_STATUSES: [SubscriptionStatusEnum; 4] = [
     SubscriptionStatusEnum::TrialExpired,
 ];
 
+/// v2.3.3 listed the newest 100.
+const MAX_SUBSCRIPTIONS: usize = 100;
+
 /// Get the customer
 ///
 /// The customer the token was minted for.
@@ -34,9 +36,10 @@ const CURRENT_SUBSCRIPTION_STATUSES: [SubscriptionStatusEnum; 4] = [
     path = "/api/client/v1/customer",
     responses(
         (status = 200, description = "Customer", body = ClientCustomer),
-        (status = 401, description = "Missing, invalid or expired token (`token_expired`)", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "The token does not grant read access", body = Problem, content_type = "application/problem+json"),
-        (status = 404, description = "Customer not found", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "Missing, invalid or expired token (`TOKEN_EXPIRED`)", body = RestErrorResponse),
+        (status = 403, description = "The token does not grant read access", body = RestErrorResponse),
+        (status = 404, description = "Customer not found", body = RestErrorResponse),
+        (status = 429, description = "Too many requests", body = RestErrorResponse),
     ),
     security(("customer_token" = []))
 )]
@@ -54,28 +57,25 @@ pub async fn get_customer(
 
 /// List subscriptions
 ///
-/// The customer's current subscriptions in creation order, paged by cursor; cancelled, completed
-/// and aborted ones are left out. Each reads as API v2's summary of a subscription.
+/// The customer's current subscriptions, newest first, at most 100; cancelled, completed and
+/// aborted ones are left out. Each carries API v2's summary of a subscription beside v2.3.3's
+/// fields.
 #[utoipa::path(
     get,
     tag = "Subscriptions",
     path = "/api/client/v1/subscriptions",
-    params(PageQuery),
     responses(
-        (status = 200, description = "A page of the customer's subscriptions", body = ClientSubscriptionList),
-        (status = 401, description = "Missing, invalid or expired token (`token_expired`)", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "The token does not grant read access", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "The cursor or limit is refused", body = Problem, content_type = "application/problem+json"),
+        (status = 200, description = "Customer subscriptions", body = ClientSubscriptionListResponse),
+        (status = 401, description = "Missing, invalid or expired token (`TOKEN_EXPIRED`)", body = RestErrorResponse),
+        (status = 403, description = "The token does not grant read access", body = RestErrorResponse),
+        (status = 429, description = "Too many requests", body = RestErrorResponse),
     ),
     security(("customer_token" = []))
 )]
 pub async fn list_subscriptions(
     Extension(auth): Extension<AuthorizedAsCustomer>,
     State(app_state): State<AppState>,
-    Query(query): Query<PageQuery>,
-) -> Result<Json<ClientSubscriptionList>, Problem> {
-    let limit = query.limit()?;
-    let cursor = query.cursor()?;
+) -> Result<Json<ClientSubscriptionListResponse>, Problem> {
     let listed = app_state
         .store
         .list_subscriptions_after(
@@ -84,26 +84,23 @@ pub async fn list_subscriptions(
                 customer_id: Some(auth.customer_id),
                 plan_id: None,
                 status: Some(CURRENT_SUBSCRIPTION_STATUSES.to_vec()),
+                newest_first: true,
                 ..SubscriptionPageFilter::default()
             },
-            cursor.map(|Cursor(after)| SubscriptionId::from(after)),
-            limit + 1,
+            None,
+            MAX_SUBSCRIPTIONS,
         )
         .await?;
-    let paged = keyset(listed, limit, |item| item.subscription.id.as_uuid());
-    let plan_names: Vec<String> = paged
-        .data
+    let rows: Vec<_> = listed
         .iter()
-        .map(|item| item.subscription.plan_name.clone())
+        .map(|item| item.subscription.clone())
         .collect();
-    let summaries = render::summaries(&app_state, auth.tenant_id, paged.data).await?;
-    Ok(Json(ClientSubscriptionList {
+    let summaries = render::summaries(&app_state, auth.tenant_id, listed).await?;
+    Ok(Json(ClientSubscriptionListResponse {
         data: summaries
             .into_iter()
-            .zip(plan_names)
-            .map(|(summary, plan_name)| mapping::subscription_to_client(summary, plan_name))
+            .zip(rows)
+            .map(|(summary, row)| mapping::subscription_to_client(summary, row))
             .collect(),
-        next_cursor: paged.next_cursor,
-        has_more: paged.has_more,
     }))
 }

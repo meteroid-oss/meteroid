@@ -404,11 +404,12 @@ pub trait RefundOps: Send + Sync {
     /// reconcile sweep, which polls a REFUND row still Pending to find out what really
     /// happened. Providers with no refund GET return `Unsupported`; the sweep skips them.
     /// `external_transaction_id` is the parent payment when the caller knows it: Mollie only
-    /// reads a refund through its payment.
+    /// reads a refund through its payment. `currency` is the refund's, when the caller knows it.
     async fn fetch_refund(
         &self,
         external_refund_id: &str,
         external_transaction_id: Option<&str>,
+        currency: Option<&str>,
     ) -> Result<RefundSnapshot, Report<ConnectorError>>;
 }
 

@@ -4,7 +4,9 @@ use std::collections::HashMap;
 
 use crate::{DbResult, PgConn};
 
-use common_domain::ids::{BaseId, PlanId, PlanVersionId, PriceComponentId, ProductId, TenantId};
+use common_domain::ids::{
+    BaseId, PlanId, PlanVersionId, PriceComponentId, ProductFamilyId, ProductId, TenantId,
+};
 use diesel::{
     ExpressionMethods, JoinOnDsl, NullableExpressionMethods, OptionalExtension, QueryDsl,
     SelectableHelper,
@@ -75,6 +77,35 @@ pub async fn products_by_charge_name(
         .get_results(conn)
         .await
         .attach("Error while listing the products of a plan's charges")
+        .into_db_result()
+}
+
+/// The live catalog products of `product_family_id` that plan charges are sold as, with each
+/// charge's name and structure, the oldest product first.
+pub async fn family_products_by_charge_name(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    product_family_id: ProductFamilyId,
+) -> DbResult<Vec<(String, ProductId, serde_json::Value)>> {
+    use crate::schema::plan_version::dsl as pv;
+    use crate::schema::price_component::dsl as pc;
+    use crate::schema::product::dsl as p;
+    use diesel_async::RunQueryDsl;
+
+    pc::price_component
+        .inner_join(pv::plan_version)
+        .inner_join(p::product.on(pc::product_id.eq(p::id.nullable())))
+        .filter(pv::tenant_id.eq(tenant_id))
+        .filter(p::tenant_id.eq(tenant_id))
+        .filter(p::product_family_id.eq(product_family_id))
+        .filter(p::catalog.eq(true))
+        .filter(p::archived_at.is_null())
+        .filter(pc::fee_structure.is_not_null())
+        .order((p::created_at.asc(), p::id.asc()))
+        .select((pc::name, p::id, pc::fee_structure.assume_not_null()))
+        .get_results(conn)
+        .await
+        .attach("Error while listing the products of a family's charges")
         .into_db_result()
 }
 

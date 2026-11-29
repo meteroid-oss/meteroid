@@ -302,9 +302,13 @@ impl ApiTokensInterface for Store {
                         )
                         .into());
                     }
-                    ApiTokenRow::notify_changed(conn, crate::tenant_changes::CHANNEL, tenant_id)
-                        .await
-                        .map_err(Into::<Report<StoreError>>::into)?;
+                    ApiTokenRow::notify_changed(
+                        conn,
+                        crate::tenant_changes::API_TOKEN_CHANNEL,
+                        tenant_id,
+                    )
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
                     let activity = Activity::new(
                         ActivityType::ApiTokenCreated,
                         EntityType::ApiToken,
@@ -364,9 +368,13 @@ impl ApiTokensInterface for Store {
                 ApiTokenRow::delete_by_id(conn, id, tenant_id)
                     .await
                     .map_err(|err| StoreError::DatabaseError(err.error))?;
-                ApiTokenRow::notify_changed(conn, crate::tenant_changes::CHANNEL, tenant_id)
-                    .await
-                    .map_err(|err| StoreError::DatabaseError(err.error))?;
+                ApiTokenRow::notify_changed(
+                    conn,
+                    crate::tenant_changes::API_TOKEN_CHANNEL,
+                    tenant_id,
+                )
+                .await
+                .map_err(|err| StoreError::DatabaseError(err.error))?;
 
                 let activity = Activity::new(
                     ActivityType::ApiTokenRevoked,

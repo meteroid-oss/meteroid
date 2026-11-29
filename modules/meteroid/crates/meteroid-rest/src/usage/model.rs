@@ -151,8 +151,9 @@ pub struct MetricUsage {
     #[schema(value_type = String, format = "decimal")]
     pub total_value: rust_decimal::Decimal,
     pub grouped_usage: Vec<GroupedUsage>,
-    /// Beta: what the metric's usage adds so far to the subscription's next invoice, per currency
-    /// or credit unit; empty while it bills nothing, as during a free trial or once cancelled.
+    /// Beta: what the metric's usage adds so far to the subscription's next invoice, before
+    /// discounts and credits, per currency or credit unit; empty while it bills nothing, as during
+    /// a free trial or once cancelled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub costs: Option<Vec<UsageCost>>,
     /// v2 only: `total_value` at its pace until the period's end.

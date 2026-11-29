@@ -186,6 +186,32 @@ pub(crate) async fn phase_change_tx(
     .await)?)
 }
 
+/// A change dated past the end the uplift renewal pending on the term's end writes next is
+/// refused: that renewal could not write its own renewal phase before the change (R-152, R-162).
+async fn refuse_past_next_renewal_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    term: Option<&SubscriptionTermRow>,
+    from: NaiveDate,
+) -> StoreResult<()> {
+    let Some(term) = term.filter(|term| term.auto_renew && term.renewal_phase_id.is_some()) else {
+        return Ok(());
+    };
+    let anchor =
+        crate::services::subscriptions::terms::anchor_of(conn, tenant_id, subscription_id).await?;
+    let months = u32::try_from(term.renewal_months).unwrap_or(1);
+    match crate::services::subscriptions::terms::past_next_end(term.term_end, months, anchor, from)
+    {
+        Some(next) => Err(Report::new(StoreError::InvalidArgument(format!(
+            "A change on {from} lands after the contract term's next end, {next}: the term's \
+             renewal on {} could not be written. End or change the term first",
+            term.term_end
+        )))),
+        None => Ok(()),
+    }
+}
+
 /// The subscription's timeline changes still to apply on or after `from` withdrawn, newest
 /// first; their phases, items and term stay, to be replayed by [`replay_tx`].
 pub(crate) async fn lift_tx(
@@ -196,7 +222,9 @@ pub(crate) async fn lift_tx(
 ) -> StoreResult<Lifted> {
     let today = common_clock::now().date_naive();
     let ahead = |day: NaiveDate| day >= from && day > today;
-    let term = match db(SubscriptionTermRow::find(conn, &tenant_id, subscription_id).await)? {
+    let stored = db(SubscriptionTermRow::find(conn, &tenant_id, subscription_id).await)?;
+    refuse_past_next_renewal_tx(conn, tenant_id, subscription_id, stored.as_ref(), from).await?;
+    let term = match stored {
         Some(term) if term.renewal_phase_id.is_some() && ahead(term.term_end) => {
             crate::services::subscriptions::terms::detach_renewal_tx(
                 conn,
@@ -813,8 +841,9 @@ impl Services {
     }
 }
 
-/// A timeline change as its rows read: its day, the fees and add-ons it opens (name and fee) and
-/// the names of those it closes, so two writings of it compare equal whatever their row ids.
+/// A timeline change as its rows read: its day, the fees and add-ons it opens (name and price, or
+/// stored fee when unpriced) and the names of those it closes, so two writings of it compare equal
+/// whatever their row ids.
 async fn written_as(
     conn: &mut PgConn,
     subscription_id: SubscriptionId,
@@ -834,17 +863,18 @@ async fn written_as(
                 components
                     .iter()
                     .find(|row| row.id.as_uuid() == *id)
-                    .map(|row| (row.name.clone(), row.legacy_fee.clone()))
+                    .map(|row| (row.name.clone(), row.price_id, row.legacy_fee.clone()))
                     .or_else(|| {
                         add_ons
                             .iter()
                             .find(|row| row.id.as_uuid() == *id)
-                            .map(|row| (row.name.clone(), row.legacy_fee.clone()))
+                            .map(|row| (row.name.clone(), row.price_id, row.legacy_fee.clone()))
                     })
                     .map_or_else(
                         || format!("? {id}"),
-                        |(name, fee)| match (with_fee, fee) {
-                            (true, Some(fee)) => format!("{name} {fee}"),
+                        |(name, price, fee)| match (with_fee, price, fee) {
+                            (true, Some(price), _) => format!("{name} {price}"),
+                            (true, None, Some(fee)) => format!("{name} {fee}"),
                             _ => name,
                         },
                     )

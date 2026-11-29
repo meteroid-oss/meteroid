@@ -1,4 +1,7 @@
-pub use api_idempotency::{ApiIdempotentResponsesInterface, ApiResponseClaim};
+pub use api_idempotency::{
+    ApiIdempotentResponsesInterface, ApiResponseClaim, V2_OPERATION, V2_PURGED_OPERATIONS,
+    V2_WRITE_OPERATION, WriteMark,
+};
 pub use catalog_codes::CatalogCodesInterface;
 pub use credit::CustomerCreditWalletsInterface;
 pub use credit_notes::CreditNoteInterface;

@@ -2,6 +2,7 @@ use crate::AppState;
 use crate::events::mapping;
 use crate::events::model::{IngestEventsRequest, IngestEventsResponse};
 use crate::rate_limit::{RateLimiters, rate_limit_eps};
+use crate::v2::events::MAX_EVENTS;
 use axum::Extension;
 use axum::Json;
 use axum::extract::State;
@@ -98,12 +99,93 @@ pub async fn ingest_checked(
     fail_on_error: bool,
 ) -> Result<usage::IngestEventsResult, RestApiError> {
     rate_limit_eps(limiters, entitlements, authorized_state, events.len()).await?;
+    let keep_last_events = keep_last(store, authorized_state).await?;
+    send(
+        services,
+        authorized_state,
+        events,
+        allow_backfilling,
+        fail_on_error,
+        keep_last_events,
+    )
+    .await
+}
 
-    let keep_last_events = store
+/// What became of a batch ingested in chunks: the events metering refused, and where it stopped
+/// when a chunk could not be ingested.
+#[derive(Debug, Default)]
+pub struct ChunkedIngest {
+    pub failures: Vec<usage::IngestEventsFailure>,
+    pub stopped: Option<Stopped>,
+}
+
+/// A chunk metering did not take: the events before `sent` were ingested, the others not sent.
+#[derive(Debug)]
+pub struct Stopped {
+    pub sent: usize,
+    pub error: RestApiError,
+}
+
+/// A batch larger than metering takes in one call, in chunks of [`MAX_EVENTS`], partial failures
+/// on. The events per second are counted once for the whole batch, before any chunk: a `429`
+/// (its `Retry-After` one the batch can meet) or a `413` (a batch to split) ingests nothing.
+pub async fn ingest_chunked(
+    store: &Store,
+    services: &Services,
+    limiters: &RateLimiters,
+    entitlements: &dyn Entitlements,
+    authorized_state: &AuthorizedAsTenant,
+    events: Vec<grpc::Event>,
+    allow_backfilling: bool,
+) -> Result<ChunkedIngest, RestApiError> {
+    let mut ingested = ChunkedIngest::default();
+    if events.is_empty() {
+        return Ok(ingested);
+    }
+    rate_limit_eps(limiters, entitlements, authorized_state, events.len()).await?;
+    let keep_last_events = keep_last(store, authorized_state).await?;
+    for (number, chunk) in events.chunks(MAX_EVENTS).enumerate() {
+        match send(
+            services,
+            authorized_state,
+            chunk.to_vec(),
+            allow_backfilling,
+            false,
+            keep_last_events,
+        )
+        .await
+        {
+            Ok(result) => ingested.failures.extend(result.failures),
+            Err(error) => {
+                ingested.stopped = Some(Stopped {
+                    sent: number * MAX_EVENTS,
+                    error,
+                });
+                break;
+            }
+        }
+    }
+    Ok(ingested)
+}
+
+async fn keep_last(
+    store: &Store,
+    authorized_state: &AuthorizedAsTenant,
+) -> Result<bool, RestApiError> {
+    store
         .keep_last_events(authorized_state.tenant_id)
         .await
-        .map_err(RestApiError::from)?;
+        .map_err(RestApiError::from)
+}
 
+async fn send(
+    services: &Services,
+    authorized_state: &AuthorizedAsTenant,
+    events: Vec<grpc::Event>,
+    allow_backfilling: bool,
+    fail_on_error: bool,
+    keep_last_events: bool,
+) -> Result<usage::IngestEventsResult, RestApiError> {
     services
         .usage_clients()
         .ingest_events(

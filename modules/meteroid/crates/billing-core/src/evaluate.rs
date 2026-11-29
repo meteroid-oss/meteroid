@@ -103,12 +103,14 @@ pub struct UsageNeed {
 }
 
 /// A usage window as [`evaluate`] bills it: the row pricing it, the days it bills `[from, until)`
-/// (an ending's day alone when both are that day), the instants its usage is read over, the share
-/// of a capacity's allowance it holds and the document its charges go on.
+/// (an ending's day alone when both are that day), the period of its grid it is keyed on, the
+/// instants its usage is read over, the share of a capacity's allowance it holds and the document
+/// its charges go on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BilledWindow<'a, F> {
     pub row: &'a FeeFact<F>,
     pub days: (NaiveDate, NaiveDate),
+    pub period: (NaiveDate, NaiveDate),
     pub read: UsageWindow,
     pub allowance: DayFraction,
     pub document: DocumentSlot,
@@ -119,6 +121,7 @@ pub struct BilledWindow<'a, F> {
 struct Begun {
     row: usize,
     days: (NaiveDate, NaiveDate),
+    period: (NaiveDate, NaiveDate),
     read: UsageWindow,
     allowance: DayFraction,
     document: DocumentSlot,
@@ -235,6 +238,7 @@ pub fn usage_windows<'a, F>(
         .map(|window| BilledWindow {
             row: &facts.fees[window.row],
             days: window.days,
+            period: window.period,
             read: window.read,
             allowance: window.allowance,
             document: window.document,
@@ -329,6 +333,7 @@ struct UsagePiece<'a, F> {
     row: &'a FeeFact<F>,
     from: NaiveDate,
     until: NaiveDate,
+    period: (NaiveDate, NaiveDate),
     read: UsageWindow,
     cut: bool,
     plan: Option<FactRef>,
@@ -1621,6 +1626,7 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
             out.begun.push(Begun {
                 row,
                 days: (piece.from, piece.until),
+                period: piece.period,
                 read: piece.read,
                 allowance: piece.allowance,
                 document,
@@ -1695,6 +1701,7 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
                 row: interval.row,
                 from,
                 until,
+                period: window.period,
                 read: UsageWindow {
                     from: read_from.min(read_until),
                     until: read_until,
@@ -1730,6 +1737,7 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
                         row: last.row,
                         from: first.from,
                         until: last.until,
+                        period: last.period,
                         read: UsageWindow {
                             from: first.read.from,
                             until: last.read.until,
@@ -1798,9 +1806,10 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
         else {
             return;
         };
-        if grid.period_containing(end).is_none_or(|period| {
-            (period.0 != end && continues.is_some()) || self.arrears_behind_watermark(period)
-        }) {
+        let Some(period) = grid.period_containing(end) else {
+            return;
+        };
+        if (period.0 != end && continues.is_some()) || self.arrears_behind_watermark(period) {
             return;
         }
         self.queue(
@@ -1808,6 +1817,7 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
                 row,
                 from: end,
                 until: end,
+                period,
                 read: UsageWindow {
                     from: row
                         .usage_from

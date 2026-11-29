@@ -1,4 +1,4 @@
-//! `POST /api/v2/subscriptions/{id_or_external_id}/grants/{grant_id}/end` and
+//! `POST /api/v2/subscriptions/{id_or_external_id}/grants/{id}/end` and
 //! `…/coupons/{coupon}/end`: a grant, or a code's redemption, ended early (R-185), in every
 //! edition. Ending what is already ended answers the subscription unchanged.
 use super::model::Subscription;
@@ -55,16 +55,16 @@ async fn ended(state: &AppState, tenant_id: TenantId, id: SubscriptionId) -> Res
 #[utoipa::path(
     post,
     tag = "Subscriptions",
-    path = "/api/v2/subscriptions/{id_or_external_id}/grants/{grant_id}/end",
+    path = "/api/v2/subscriptions/{id_or_external_id}/grants/{id}/end",
     operation_id = "end_subscription_grant",
     params(
         ("id_or_external_id" = String, Path, description = "Subscription id or external id"),
-        ("grant_id" = OfferGrantId, Path, description = "The grant, as the subscription's `grants` name it"),
+        ("id" = OfferGrantId, Path, description = "The grant, as the subscription's `grants` name it"),
     ),
     responses(
         (status = 200, description = "The subscription, the grant ended", body = Subscription, example = json!(crate::v2::examples::response("end_subscription_grant"))),
         (status = 404, description = "The subscription is not found, or the grant is not given to it", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "The grant wrote nothing yet (`not_applicable` at `grant_id`)", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "The grant wrote nothing yet (`not_applicable` at `id`)", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -82,7 +82,7 @@ pub async fn end_subscription_grant(
         .services
         .end_grant(auth.as_actor(), auth.tenant_id, id, grant_id)
         .await
-        .map_err(|error| refused_at(error, "grant_id"))?;
+        .map_err(|error| refused_at(error, "id"))?;
     Ok(ended(&state, auth.tenant_id, id).await)
 }
 

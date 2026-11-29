@@ -1,5 +1,7 @@
 //! Tenant rows are cached in each process. A trigger on `tenant` notifies every change on
 //! [`CHANNEL`], and each process listens, so a change made by one replica reaches them all.
+//! The listener holds a session-level `LISTEN`: `DATABASE_URL` must reach PostgreSQL directly
+//! or through a session pool, never a PgBouncer transaction pool (changes would only age out).
 
 use std::time::Duration;
 
@@ -12,6 +14,9 @@ use tokio_postgres::AsyncMessage;
 use crate::Store;
 
 pub const CHANNEL: &str = "meteroid_tenant_changed";
+/// API keys change far more often than tenants: on their own channel, a key change forgets the
+/// keys' cache only, not every replica's tenant caches.
+pub const API_TOKEN_CHANNEL: &str = "meteroid_api_token_changed";
 
 /// `None`: any tenant may have changed (the listener reconnected and may have missed some).
 pub type TenantChange = Option<TenantId>;
@@ -41,6 +46,11 @@ impl Store {
         }
         let _ = self.tenant_changes.send(change);
     }
+
+    /// An API key of the tenant changed: the REST API keys' cache forgets it.
+    pub fn forget_api_tokens(&self, change: TenantChange) {
+        let _ = self.tenant_changes.send(change);
+    }
 }
 
 /// Listens for the process's lifetime, reconnecting with a capped backoff.
@@ -67,18 +77,24 @@ async fn listen(store: &Store) -> Result<(), tokio_postgres::Error> {
         let mut messages = futures::stream::poll_fn(move |cx| connection.poll_message(cx));
         while let Some(Ok(message)) = messages.next().await {
             if let AsyncMessage::Notification(n) = message
-                && tx.send(n.payload().to_string()).is_err()
+                && tx
+                    .send((n.channel().to_string(), n.payload().to_string()))
+                    .is_err()
             {
                 break;
             }
         }
     });
-    client.batch_execute(&format!("LISTEN {CHANNEL}")).await?;
+    client
+        .batch_execute(&format!("LISTEN {CHANNEL}; LISTEN {API_TOKEN_CHANNEL}"))
+        .await?;
     store.forget_tenant(None).await;
-    while let Some(payload) = rx.recv().await {
-        match uuid::Uuid::parse_str(&payload) {
-            Ok(id) => store.forget_tenant(Some(TenantId::from(id))).await,
-            Err(_) => store.forget_tenant(None).await,
+    while let Some((channel, payload)) = rx.recv().await {
+        let change = uuid::Uuid::parse_str(&payload).ok().map(TenantId::from);
+        if channel == API_TOKEN_CHANNEL {
+            store.forget_api_tokens(change);
+        } else {
+            store.forget_tenant(change).await;
         }
     }
     pump.abort();

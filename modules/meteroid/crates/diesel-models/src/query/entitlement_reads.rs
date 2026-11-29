@@ -19,13 +19,15 @@ fn archived_feature_ids(param_tenant_id: TenantId) -> _ {
 }
 
 impl EntitlementRow {
-    /// The owner's open rows (of `feature` only, when given) after the lineage `after`, by lineage.
+    /// The owner's open rows (of `feature` only, when given) past the lineage `after`, by
+    /// lineage newest first or oldest first.
     pub async fn page_open_of_owner(
         conn: &mut PgConn,
         param_tenant_id: TenantId,
         owner: EntitlementEntityId,
         feature: Option<FeatureId>,
         after: Option<EntitlementId>,
+        newest_first: bool,
         limit: i64,
     ) -> DbResult<Vec<EntitlementRow>> {
         use crate::schema::entitlement::dsl;
@@ -41,11 +43,17 @@ impl EntitlementRow {
         if let Some(feature) = feature {
             query = query.filter(dsl::feature_id.eq(feature));
         }
-        if let Some(after) = after {
-            query = query.filter(dsl::lineage_id.gt(after));
-        }
+        query = match (after, newest_first) {
+            (Some(after), true) => query.filter(dsl::lineage_id.lt(after)),
+            (Some(after), false) => query.filter(dsl::lineage_id.gt(after)),
+            (None, _) => query,
+        };
+        let query = if newest_first {
+            query.order(dsl::lineage_id.desc())
+        } else {
+            query.order(dsl::lineage_id.asc())
+        };
         query
-            .order(dsl::lineage_id.asc())
             .limit(limit)
             .select(EntitlementRow::as_select())
             .get_results(conn)

@@ -570,7 +570,7 @@ mod tests {
             "{funded:#}"
         );
         assert!(
-            find("checkout.payment_kept_as_credit").example["data"]["checkout_session"]["status"]
+            find("checkout_session.payment_kept_as_credit").example["data"]["checkout_session"]["status"]
                 .is_string()
         );
         // A retention or renewal notice carries its subscription as the document shows one.

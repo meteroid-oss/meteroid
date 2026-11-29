@@ -119,7 +119,10 @@ export const EndpointsList = ({
                     className="w-px whitespace-nowrap text-sm text-muted-foreground"
                     onClick={e => e.stopPropagation()}
                   >
-                    <EventTypesSummary eventTypes={endpoint.eventTypes} />
+                    <EventTypesSummary
+                      eventTypes={endpoint.eventTypes}
+                      v1Payloads={endpoint.v1Payloads}
+                    />
                   </TableCell>
                   <TableCell className="w-px whitespace-nowrap text-sm text-muted-foreground">
                     {rates.get(endpoint.id) ?? '–'}

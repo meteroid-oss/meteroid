@@ -151,13 +151,7 @@ impl Services {
                 ensure_immediate_amendment_allowed(&sub_details, &added, &removed, precision)?;
             }
 
-            let change_direction =
-                crate::services::subscriptions::proration::detect_change_direction(
-                    &[],
-                    &added,
-                    &removed,
-                    precision,
-                );
+            let change_direction = amendment_direction(&added, &removed, precision);
 
             let period_start = sub_details.subscription.current_period_start;
             let period_end = sub_details
@@ -602,6 +596,12 @@ impl Services {
                         )
                         .await?;
                 }
+                crate::services::volume_agreements::recheck_memberships_tx(
+                    conn,
+                    tenant_id,
+                    subscription_id,
+                )
+                .await?;
 
                 // What the rows just written owe goes on an adjustment invoice; what reconcile
                 // takes back of the lines billing them, latest first, on notes (R-078, R-080).
@@ -1009,6 +1009,12 @@ impl Services {
         )
         .await?;
         let timeline = timeline_rewrite::replay_tx(self, conn, actor, lifted).await?;
+        crate::services::volume_agreements::recheck_memberships_tx(
+            conn,
+            tenant_id,
+            subscription_id,
+        )
+        .await?;
         // A period's end already past (the controller behind): dated as a late change.
         if effective_date <= common_clock::now().date_naive() {
             crate::repositories::subscriptions::usage_attribution::settle_late_change(
@@ -1378,11 +1384,27 @@ fn amendment_metadata(
     })
 }
 
+/// An amendment's direction: it stays on the subscription's own plan, so a longer period is a
+/// commitment, an upgrade, as a change of cadence on the plan reads it.
+pub(crate) fn amendment_direction(
+    added: &[AddedComponent],
+    removed: &[RemovedComponent],
+    precision: u8,
+) -> crate::domain::subscription_changes::ChangeDirection {
+    crate::services::subscriptions::proration::detect_plan_change_direction(
+        &[],
+        added,
+        removed,
+        precision,
+        true,
+    )
+}
+
 pub(crate) const MINIMUM_COMMITMENT_AMENDMENT_AT_PERIOD_END: &str = "This subscription has a minimum commitment; changes to it take effect at the end of the billing period.";
 
 /// Under a minimum, an increase applies at once and counts toward the period's true-up. Anything
 /// removed or decreased waits for the period's end: every removal must be the old side of an
-/// override (same `net_key`) that the override raises, as `detect_change_direction` reads it.
+/// override (same `net_key`) that the override raises, as [`amendment_direction`] reads it.
 pub(crate) fn ensure_immediate_amendment_allowed(
     sub_details: &SubscriptionDetails,
     added: &[AddedComponent],
@@ -1390,7 +1412,6 @@ pub(crate) fn ensure_immediate_amendment_allowed(
     precision: u8,
 ) -> StoreResult<()> {
     use crate::domain::subscription_changes::ChangeDirection;
-    use crate::services::subscriptions::proration::detect_change_direction;
     if sub_details.minimum.is_none() {
         return Ok(());
     }
@@ -1402,13 +1423,13 @@ pub(crate) fn ensure_immediate_amendment_allowed(
                 .cloned()
                 .collect();
             !new.is_empty()
-                && detect_change_direction(&[], &new, std::slice::from_ref(old), precision)
+                && amendment_direction(&new, std::slice::from_ref(old), precision)
                     == ChangeDirection::Upgrade
         })
     };
     let increase = !added.is_empty()
         && removed.iter().all(raised)
-        && detect_change_direction(&[], added, removed, precision) != ChangeDirection::Downgrade;
+        && amendment_direction(added, removed, precision) != ChangeDirection::Downgrade;
     if !increase {
         return Err(Report::new(StoreError::FailedPrecondition(
             MINIMUM_COMMITMENT_AMENDMENT_AT_PERIOD_END.to_owned(),
@@ -2571,6 +2592,57 @@ mod tests {
         SubscriptionFee::Rate {
             rate: Decimal::from(n),
         }
+    }
+
+    /// 99.00 a month amended to 950.00 a year on the subscription's plan: a commitment, an upgrade
+    /// (a minimum then lets it apply at once), as the same change of cadence through a plan change.
+    #[test]
+    fn a_monthly_to_annual_amendment_is_an_upgrade() {
+        use crate::domain::enums::SubscriptionFeeBillingPeriod;
+        use crate::domain::subscription_changes::{
+            AddedComponent, ChangeDirection, RemovedComponent,
+        };
+        let key = Some("platform".to_string());
+        let removed = RemovedComponent {
+            name: "Platform".to_string(),
+            current_fee: rate(99),
+            current_period: SubscriptionFeeBillingPeriod::Monthly,
+            net_key: key.clone(),
+        };
+        let added = AddedComponent {
+            name: "Platform".to_string(),
+            fee: rate(950),
+            period: SubscriptionFeeBillingPeriod::Annual,
+            net_key: key,
+            billed_component_id: None,
+            billed_add_on_id: None,
+            instance_quantity: None,
+            price_component_id: None,
+        };
+        assert_eq!(
+            super::amendment_direction(
+                std::slice::from_ref(&added),
+                std::slice::from_ref(&removed),
+                2
+            ),
+            ChangeDirection::Upgrade
+        );
+        assert_eq!(
+            super::amendment_direction(
+                &[AddedComponent {
+                    fee: rate(99),
+                    period: SubscriptionFeeBillingPeriod::Monthly,
+                    ..added
+                }],
+                &[RemovedComponent {
+                    current_fee: rate(950),
+                    current_period: SubscriptionFeeBillingPeriod::Annual,
+                    ..removed
+                }],
+                2
+            ),
+            ChangeDirection::Downgrade
+        );
     }
 
     #[test]

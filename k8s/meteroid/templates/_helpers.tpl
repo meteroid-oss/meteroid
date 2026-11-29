@@ -152,6 +152,23 @@ app.kubernetes.io/component: worker
 {{- end }}
 
 {{/*
+A deployment's update strategy, from the component's `strategy` value: Recreate by default;
+`rollingUpdate` settings apply to a RollingUpdate only.
+*/}}
+{{- define "meteroid.strategy" -}}
+{{- $strategy := . | default dict -}}
+{{- $type := $strategy.type | default "Recreate" -}}
+{{- if not (has $type (list "Recreate" "RollingUpdate")) -}}
+{{- fail (printf "strategy.type must be Recreate or RollingUpdate, not %q" $type) -}}
+{{- end -}}
+type: {{ $type }}
+{{- if and (eq $type "RollingUpdate") $strategy.rollingUpdate }}
+rollingUpdate:
+  {{- toYaml $strategy.rollingUpdate | nindent 2 }}
+{{- end }}
+{{- end }}
+
+{{/*
 The worker's values: `worker`, overridden by the former `scheduler` key, read until 2.1.
 */}}
 {{- define "meteroid.workerValues" -}}

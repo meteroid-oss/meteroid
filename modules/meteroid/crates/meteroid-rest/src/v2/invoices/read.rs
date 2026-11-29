@@ -6,7 +6,7 @@ use crate::v2::Reader;
 use crate::v2::documents::{self, ProductCodes, document_not_found, filter_not_found, moment};
 use crate::v2::extract::{Path, Query};
 use crate::v2::ids;
-use crate::v2::pagination::{Cursor, PageQuery};
+use crate::v2::pagination::{Cursor, ListQuery};
 use crate::v2::problem::Problem;
 use crate::v2::refs::{CreditNoteRef, ReferenceIds, Refs};
 use axum::Extension;
@@ -15,6 +15,7 @@ use axum::extract::State;
 use axum::response::Response;
 use common_domain::ids::{BaseId, InvoiceId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
+use meteroid_store::domain::enums::InvoiceStatusEnum;
 use meteroid_store::domain::{Invoice as DomainInvoice, PaymentTransaction};
 use meteroid_store::repositories::document_pages::InvoicePageFilter;
 use meteroid_store::repositories::payment_transactions::PaymentTransactionInterface;
@@ -51,7 +52,8 @@ pub fn summary(invoice: &DomainInvoice, corrected_by: Option<InvoiceId>, refs: &
     let details = &invoice.customer_details;
     Invoice {
         id: invoice.id,
-        number: invoice.invoice_number.clone(),
+        number: (invoice.status != InvoiceStatusEnum::Draft)
+            .then(|| invoice.invoice_number.clone()),
         status: invoice.status.into(),
         kind: invoice.invoice_type.clone().into(),
         customer: refs.customer_or(invoice.customer_id, details.alias.as_deref(), &details.name),
@@ -60,6 +62,12 @@ pub fn summary(invoice: &DomainInvoice, corrected_by: Option<InvoiceId>, refs: &
         currency: invoice.currency.clone(),
         invoice_date: invoice.invoice_date,
         period_start: invoice.billing_period_start,
+        period_end: invoice
+            .line_items
+            .iter()
+            .filter(|line| line.start_date == invoice.billing_period_start)
+            .map(|line| line.end_date)
+            .max(),
         due_date: invoice.due_at.map(|at| at.date()),
         net_terms: invoice.net_terms,
         tax_inclusive: invoice.tax_inclusive,
@@ -183,10 +191,12 @@ pub async fn invoice_of(
 
 // ── Handlers ────────────────────────────────────────────────────────
 
+const LIST: &str = "invoices";
+
 /// List invoices
 ///
-/// The tenant's invoices in creation order, paged by cursor, without what is read on a single
-/// one (lines, payments, credit notes). An invoice merged into a consolidated one is listed under
+/// The tenant's invoices, newest first unless `order=asc`, paged by cursor, without what is read
+/// on a single one (lines, payments, credit notes). An invoice merged into a consolidated one is listed under
 /// its subscription only.
 #[utoipa::path(
     get,
@@ -206,12 +216,9 @@ pub async fn list_invoices(
     Query(query): Query<InvoiceListQuery>,
 ) -> Result<Json<InvoiceList>, Problem> {
     let tenant_id = auth.tenant_id;
-    let page = PageQuery {
-        limit: query.limit,
-        after: query.after.clone(),
-    };
+    let page = ListQuery::new(query.limit, query.after.clone(), query.order);
     let limit = page.limit()?;
-    let cursor = page.cursor()?;
+    let cursor = page.cursor(LIST)?;
     let customer_id = match query.customer.as_deref() {
         Some(raw) => Some(
             ids::customer(&state, tenant_id, raw)
@@ -270,6 +277,7 @@ pub async fn list_invoices(
                 updated_after: updated_after.map(|at| at.naive_utc()),
                 created_after,
                 created_before,
+                newest_first: page.newest_first(),
             },
             cursor.map(|Cursor(after)| InvoiceId::from(after)),
             limit + 1,
@@ -280,7 +288,7 @@ pub async fn list_invoices(
     let next_cursor = if has_more {
         items
             .last()
-            .map(|item| Cursor(item.invoice.id.as_uuid()).encode())
+            .map(|item| page.next_cursor(item.invoice.id.as_uuid(), LIST))
     } else {
         None
     };

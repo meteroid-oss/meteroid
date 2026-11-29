@@ -11,8 +11,8 @@ use crate::webhooks_out::{
     WebhookOutAttemptRow, WebhookOutAttemptRowNew, WebhookOutDeliveryListRow,
     WebhookOutDeliveryRow, WebhookOutDeliveryRowNew, WebhookOutEndpointRow,
     WebhookOutEndpointRowNew, WebhookOutEndpointRowPatch, WebhookOutMessageRow,
-    WebhookOutMessageRowNew, WebhookOutMessageVersionRow, WebhookOutRetiredSecretRow,
-    WebhookOutRetiredSecretRowNew,
+    WebhookOutMessageRowNew, WebhookOutMessageVersionRow, WebhookOutRenderedMessageRow,
+    WebhookOutRetiredSecretRow, WebhookOutRetiredSecretRowNew,
 };
 use crate::{DbResult, PgConn};
 
@@ -149,6 +149,23 @@ impl WebhookOutEndpointRow {
             .get_results(conn)
             .await
             .attach("Error while listing webhook endpoints")
+            .into_db_result()
+    }
+
+    /// The payload versions of every endpoint the tenant ever had, archived ones included.
+    pub async fn api_versions_by_tenant(
+        conn: &mut PgConn,
+        tenant_uid: TenantId,
+    ) -> DbResult<Vec<Option<String>>> {
+        use crate::schema::webhook_out_endpoint::dsl as e_dsl;
+        use diesel_async::RunQueryDsl;
+
+        e_dsl::webhook_out_endpoint
+            .filter(e_dsl::tenant_id.eq(tenant_uid))
+            .select(e_dsl::api_version)
+            .get_results(conn)
+            .await
+            .attach("Error while reading the webhook endpoints' payload versions")
             .into_db_result()
     }
 
@@ -1254,6 +1271,74 @@ impl WebhookOutDeliveryRow {
             .get_results(conn)
             .await
             .attach("Error while computing webhook endpoint stats")
+            .into_db_result()
+    }
+}
+
+/// The messages of `webhook_out_message` rendered at a v2 version, each read at the latest one;
+/// test events left out.
+const RENDERED_MESSAGES: &str = "SELECT DISTINCT ON (m.created_at, m.id) \
+     m.id, m.tenant_id, m.event_type, v.payload, m.created_at \
+     FROM webhook_out_message m \
+     JOIN webhook_out_message_version v ON v.message_id = m.id \
+     WHERE m.tenant_id = $1 AND m.event_type <> 'webhook.test'";
+
+impl WebhookOutRenderedMessageRow {
+    /// A page of the tenant's messages rendered at a v2 version, newest first by
+    /// `(created_at, id)`, those before `before`, of `event_types` only when given.
+    pub async fn list_page(
+        conn: &mut PgConn,
+        tenant_uid: TenantId,
+        event_types: Option<Vec<String>>,
+        before: Option<(NaiveDateTime, EventId)>,
+        limit: i64,
+    ) -> DbResult<Vec<WebhookOutRenderedMessageRow>> {
+        use diesel_async::RunQueryDsl;
+
+        let query = diesel::sql_query(format!(
+            "{RENDERED_MESSAGES} \
+             AND ($2::timestamp IS NULL OR (m.created_at, m.id) < ($2::timestamp, $3::uuid)) \
+             AND ($4::text[] IS NULL OR m.event_type = ANY($4::text[])) \
+             ORDER BY m.created_at DESC, m.id DESC, v.api_version DESC \
+             LIMIT $5"
+        ))
+        .bind::<sql_types::Uuid, _>(*tenant_uid)
+        .bind::<sql_types::Nullable<sql_types::Timestamp>, _>(before.map(|(at, _)| at))
+        .bind::<sql_types::Nullable<sql_types::Uuid>, _>(before.map(|(_, id)| *id))
+        .bind::<sql_types::Nullable<sql_types::Array<sql_types::Text>>, _>(event_types)
+        .bind::<sql_types::BigInt, _>(limit);
+
+        crate::debug_sql(&query);
+
+        query
+            .get_results(conn)
+            .await
+            .attach("Error while listing webhook events")
+            .into_db_result()
+    }
+
+    /// The tenant's message of this id, when it was rendered at a v2 version.
+    pub async fn find(
+        conn: &mut PgConn,
+        tenant_uid: TenantId,
+        id: EventId,
+    ) -> DbResult<Option<WebhookOutRenderedMessageRow>> {
+        use diesel_async::RunQueryDsl;
+
+        let query = diesel::sql_query(format!(
+            "{RENDERED_MESSAGES} AND m.id = $2 \
+             ORDER BY m.created_at DESC, m.id DESC, v.api_version DESC LIMIT 1"
+        ))
+        .bind::<sql_types::Uuid, _>(*tenant_uid)
+        .bind::<sql_types::Uuid, _>(*id);
+
+        crate::debug_sql(&query);
+
+        query
+            .get_result(conn)
+            .await
+            .optional()
+            .attach("Error while reading a webhook event")
             .into_db_result()
     }
 }

@@ -1,6 +1,7 @@
 import { format } from 'date-fns'
 
 import { eligibilitySummary, isOpen } from '@/features/eligibility/eligibility'
+import { parseUtc } from '@/lib/utils/date'
 import { CouponDiscount_CreditScope } from '@/rpc/api/coupons/v1/models_pb'
 
 import type { Rule } from '@/features/eligibility/eligibility'
@@ -74,11 +75,23 @@ export const otherAmountsOf = (
     .filter(a => a.currency !== fixed.currency)
     .map(a => ({ currency: a.currency, amount: a.amount }))
 
-// TODO time & timezone, to UTC (as the expiry always was)
+/** A picked day (the picker's local midnight) as that day in UTC, which coupon dates are. */
 export const couponDate = (date: Date | undefined) =>
-  date ? format(date, "y-MM-dd'T'HH:mm:ss") : undefined
+  date ? format(date, "yyyy-MM-dd'T'HH:mm:ss'Z'") : undefined
 
-export const parseCouponDate = (value: string | undefined) => (value ? new Date(value) : undefined)
+/** A coupon's UTC date as the same day and time on the viewer's calendar, `couponDate`'s inverse. */
+export const parseCouponDate = (value: string | undefined) => {
+  if (!value) return undefined
+  const utc = parseUtc(value)
+  return new Date(
+    utc.getUTCFullYear(),
+    utc.getUTCMonth(),
+    utc.getUTCDate(),
+    utc.getUTCHours(),
+    utc.getUTCMinutes(),
+    utc.getUTCSeconds()
+  )
+}
 
 export interface CouponTerms {
   validFrom?: Date

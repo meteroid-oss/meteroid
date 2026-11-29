@@ -99,7 +99,18 @@ async fn test_rest_v2_customers() {
         )
         .await;
     assert_eq!(taken.status, StatusCode::CONFLICT, "{:#}", taken.body);
+    assert_eq!(taken.body["code"], "code_taken");
     assert_eq!(taken.body["errors"][0]["path"], "/external_id");
+    for shaped_like_an_id in [id.clone(), "cus_acme".to_owned()] {
+        let refused = f
+            .post(
+                "/api/v2/customers",
+                json!({"external_id": shaped_like_an_id, "name": "Shadow", "currency": "EUR"}),
+            )
+            .await;
+        assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused.body["errors"][0]["path"], "/external_id");
+    }
     let nameless = f
         .post("/api/v2/customers", json!({"currency": "EUR"}))
         .await;
@@ -158,7 +169,7 @@ async fn test_rest_v2_customers() {
     assert_eq!(unknown.status, StatusCode::NOT_FOUND);
     assert_eq!(unknown.body["code"], "not_found");
 
-    // Listed by cursor, in creation order, narrowed by a search.
+    // Listed by cursor, newest first, narrowed by a search.
     for (alias, name) in [("beta-v2", "Beta"), ("gamma-v2", "Gamma")] {
         let created = f
             .post(
@@ -172,7 +183,7 @@ async fn test_rest_v2_customers() {
     assert_eq!(first.status, StatusCode::OK, "{:#}", first.body);
     assert_eq!(first.body["data"].as_array().unwrap().len(), 2);
     assert_eq!(first.body["has_more"], true);
-    assert_eq!(first.body["data"][0]["external_id"], "acme-v2");
+    assert_eq!(first.body["data"][0]["external_id"], "gamma-v2");
     let cursor = first.body["next_cursor"].as_str().unwrap().to_owned();
     let second = f
         .get(&format!(
@@ -181,9 +192,16 @@ async fn test_rest_v2_customers() {
         .await;
     assert_eq!(second.status, StatusCode::OK, "{:#}", second.body);
     assert_eq!(second.body["data"].as_array().unwrap().len(), 1);
-    assert_eq!(second.body["data"][0]["external_id"], "gamma-v2");
+    assert_eq!(second.body["data"][0]["external_id"], "acme-v2");
     assert_eq!(second.body["has_more"], false);
     assert!(second.body["next_cursor"].is_null());
+    let oldest = f
+        .get("/api/v2/customers?search=-v2&limit=1&order=asc")
+        .await;
+    assert_eq!(oldest.body["data"][0]["external_id"], "acme-v2");
+    let elsewhere = f.get(&format!("/api/v2/invoices?after={cursor}")).await;
+    assert_eq!(elsewhere.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(elsewhere.body["errors"][0]["path"], "after");
     let mut all = ids(&first.body);
     all.extend(ids(&second.body));
     assert_eq!(all.len(), 3);
@@ -289,8 +307,12 @@ async fn test_rest_v2_customers() {
     assert!(archived.body["archived_at"].is_string());
     let live = f.get("/api/v2/customers?search=-v2").await;
     assert_eq!(live.body["data"].as_array().unwrap().len(), 2);
-    let gone = f.get("/api/v2/customers?search=-v2&archived=true").await;
-    assert_eq!(gone.body["data"][0]["external_id"], "gamma-v2");
+    let every = f
+        .get("/api/v2/customers?search=-v2&include_archived=true")
+        .await;
+    assert_eq!(every.body["data"].as_array().unwrap().len(), 3);
+    assert_eq!(every.body["data"][0]["external_id"], "gamma-v2");
+    assert_eq!(every.body["data"][0]["archived"], true);
     let read_archived = f.get("/api/v2/customers/gamma-v2").await;
     assert_eq!(read_archived.status, StatusCode::OK);
     assert_eq!(read_archived.body["archived"], true);
@@ -340,7 +362,7 @@ async fn test_rest_v2_customers() {
         "{:#}",
         subscribed.body
     );
-    assert_eq!(subscribed.body["code"], "conflict");
+    assert_eq!(subscribed.body["code"], "customer_has_live_subscriptions");
     assert_eq!(
         f.get("/api/v2/customers/beta-v2").await.body["archived"],
         false
@@ -807,4 +829,41 @@ async fn test_rest_v2_custom_property_definitions_read_in_core() {
     let item = &spec.body["paths"][path];
     assert_eq!(item["get"]["x-meteroid-edition"], "oss", "{item:#}");
     assert!(item.get("post").is_none(), "{item:#}");
+}
+
+/// Rules: ADR-0013 §11 (payment methods, read only)
+#[tokio::test]
+async fn test_rest_v2_customer_payment_methods() {
+    use crate::data::ids::CUST_UBER_PAYMENT_METHOD_ID;
+    let f = fixture().await;
+    run_mock_payment_provider_seed(&f.setup.store.pool, false).await;
+    crate::data::payment::run_customer_payment_methods_seed(&f.setup.store.pool).await;
+
+    let listed = f.get("/api/v2/customers/uber/payment-methods").await;
+    assert_eq!(listed.status, StatusCode::OK, "{:#}", listed.body);
+    let card = listed.body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|method| method["id"] == CUST_UBER_PAYMENT_METHOD_ID.to_string())
+        .cloned()
+        .unwrap_or_else(|| panic!("{:#}", listed.body));
+    assert_eq!(card["type"], "card");
+    assert_eq!(card["card"]["last4"], "4242");
+    assert!(card["label"].as_str().unwrap().contains("4242"), "{card:#}");
+    assert!(card["default"].is_boolean(), "{card:#}");
+
+    let one = f
+        .get(&format!(
+            "/api/v2/customers/uber/payment-methods/{CUST_UBER_PAYMENT_METHOD_ID}"
+        ))
+        .await;
+    assert_eq!(one.status, StatusCode::OK, "{:#}", one.body);
+    assert_eq!(one.body, card);
+    let elsewhere = f
+        .get(&format!(
+            "/api/v2/customers/spotify/payment-methods/{CUST_UBER_PAYMENT_METHOD_ID}"
+        ))
+        .await;
+    assert_eq!(elsewhere.status, StatusCode::NOT_FOUND);
 }

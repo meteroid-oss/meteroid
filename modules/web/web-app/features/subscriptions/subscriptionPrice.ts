@@ -4,7 +4,7 @@ import { formatPerUnit } from '@/features/billing/metrics/units'
 import { formatWalletAmount } from '@/features/credit/format'
 import { billedSlots, seatCountKey, slotFeeTotal } from '@/features/subscriptions/utils/fees'
 import { currencyPrecision } from '@/lib/data/currency-precision'
-import { formatCurrency, formatCurrencyNoRounding } from '@/lib/utils/numbers'
+import { formatCurrency, formatCurrencyNoRounding, toMinor } from '@/lib/utils/numbers'
 import { SubscriptionFeeBillingPeriod } from '@/rpc/api/subscriptions/v1/models_pb'
 
 import type { MetricUnit } from '@/features/billing/metrics/units'
@@ -44,13 +44,7 @@ const PERIOD_ORDER = [
   SubscriptionFeeBillingPeriod.YEARLY,
 ]
 
-export const toMinor = (major: string | Decimal, precision: number): bigint =>
-  BigInt(
-    new Decimal(major)
-      .mul(new Decimal(10).pow(precision))
-      .toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
-      .toFixed(0)
-  )
+export { toMinor }
 
 const parseDecimal = (value: string | undefined): Decimal | undefined => {
   if (!value) return undefined

@@ -715,6 +715,7 @@ impl RefundOps for MollieConnector {
         &self,
         external_refund_id: &str,
         external_transaction_id: Option<&str>,
+        _currency: Option<&str>,
     ) -> Result<RefundSnapshot, Report<ConnectorError>> {
         let Some(payment_id) = external_transaction_id else {
             return Err(Report::new(ConnectorError::Unsupported {
@@ -2687,7 +2688,7 @@ mod tests {
     #[tokio::test]
     async fn fetch_refund_needs_the_payment() {
         let err = test_adapter(&test_connector())
-            .fetch_refund("re_1", None)
+            .fetch_refund("re_1", None, None)
             .await
             .unwrap_err();
         assert!(matches!(

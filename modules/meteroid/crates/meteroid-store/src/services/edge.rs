@@ -12,6 +12,7 @@ use crate::domain::outbox_event::{
 use crate::domain::payment_transactions::{PaymentNextAction, PaymentTransaction};
 use crate::domain::subscription_changes::PlanTarget;
 use crate::domain::subscriptions::PaymentMethodsConfig;
+use crate::domain::usage_attribution::MetricCodes;
 use crate::domain::{
     CheckoutSession, CreateSubscription, CreateSubscriptionFromQuote, CreatedSubscription,
     Customer, DetailedInvoice, Invoice, InvoicingEntityProviderSensitive, SetupIntent,
@@ -35,7 +36,7 @@ use chrono::Datelike;
 use chrono::NaiveDate;
 use common_domain::ids::{
     BaseId, CheckoutSessionId, CreditNoteId, CustomerConnectionId, CustomerId,
-    CustomerPaymentMethodId, InvoiceId, PlanVersionId, SubscriptionId, TenantId,
+    CustomerPaymentMethodId, InvoiceId, PlanVersionId, ResourceTypeId, SubscriptionId, TenantId,
 };
 use diesel_models::checkout_sessions::CheckoutSessionRow;
 use diesel_models::customers::CustomerRow;
@@ -1289,6 +1290,51 @@ impl ServicesEdge {
             .attach("No subscription inserted")
     }
 
+    /// The metrics `params` prices that a resource of `resource_type_id` never bills (§3.6): what
+    /// its create would answer in `metrics_not_attributed`, read before anything is written.
+    pub async fn metrics_not_attributed_to(
+        &self,
+        params: &CreateSubscription,
+        tenant_id: TenantId,
+        resource_type_id: ResourceTypeId,
+    ) -> StoreResult<Vec<MetricCodes>> {
+        let mut conn = self.get_conn().await?;
+        let batch = std::slice::from_ref(params);
+        let context = self
+            .services
+            .gather_subscription_context(
+                &mut conn,
+                batch,
+                tenant_id,
+                &self.store.settings.crypt_key,
+            )
+            .await?;
+        let mut metric_ids = Vec::new();
+        for mut sub in self.services.build_subscription_details(batch, &context)? {
+            let template = crate::services::plan_phases::creation_phases_tx(
+                &mut conn,
+                tenant_id,
+                sub.subscription.plan_version_id,
+                params.phases.clone(),
+                true,
+            )
+            .await?;
+            if !template.is_empty() {
+                sub.with_phases(template)?;
+            }
+            metric_ids.extend(sub.metric_ids());
+        }
+        let warned = crate::repositories::subscriptions::usage_attribution::sale_warnings(
+            &mut conn,
+            tenant_id,
+            params.subscription.plan_version_id,
+            Some(resource_type_id),
+            &metric_ids,
+        )
+        .await?;
+        Ok(warned.metrics_not_attributed)
+    }
+
     /// Components and add-ons are already processed, so we skip plan-based processing.
     pub async fn insert_subscription_from_quote(
         &self,
@@ -1687,11 +1733,11 @@ impl ServicesEdge {
             .await
     }
 
-    /// API v2's PATCH of a subscription, in one transaction: its end date moved (R-140), v1's
-    /// patch (`patch_subscription`) and its external id, checked free under the transaction, all
-    /// written or none. A refusal carries the part it refuses (`SubscriptionUpdatePart`) when it is
-    /// the end date's or the external id's; an external id another subscription holds is a
-    /// `DuplicateValue`.
+    /// API v2's PATCH of a subscription, in one transaction: its entitlement overrides, its end
+    /// date moved (R-140), v1's patch (`patch_subscription`) and its external id, checked free
+    /// under the transaction, all written or none. A refusal carries the part it refuses
+    /// (`SubscriptionUpdatePart`) when it is the overrides', the end date's or the external id's;
+    /// an external id another subscription holds is a `DuplicateValue`.
     pub async fn update_subscription(
         &self,
         actor: Actor,
@@ -1706,9 +1752,26 @@ impl ServicesEdge {
                 let actor = &actor;
                 async move {
                     // Customer first, as every transaction writing the subscription or its facts.
-                    SubscriptionRow::lock_customer_of_tenant(conn, tenant_id, subscription_id)
+                    let customer =
+                        SubscriptionRow::lock_customer_of_tenant(conn, tenant_id, subscription_id)
+                            .await
+                            .map_err(Into::<Report<StoreError>>::into)?;
+                    if let Some(specs) = update.entitlement_overrides {
+                        crate::repositories::entitlements::replace_entitlements_tx(
+                            conn,
+                            Some(actor),
+                            tenant_id,
+                            common_domain::ids::EntitlementEntityId::Subscription(subscription_id),
+                            specs,
+                        )
                         .await
-                        .map_err(Into::<Report<StoreError>>::into)?;
+                        .map_err(|error| {
+                            error.attach_opaque(SubscriptionUpdatePart::EntitlementOverrides)
+                        })?;
+                        diesel_models::query::credit_inputs::bump_customer(conn, &customer)
+                            .await
+                            .map_err(Into::<Report<StoreError>>::into)?;
+                    }
                     if let Some(Some(external_id)) = &update.external_id {
                         if external_id.trim().is_empty() || external_id.len() > 255 {
                             return Err(Report::new(StoreError::InvalidArgument(
@@ -2975,6 +3038,7 @@ impl ServicesEdge {
                             "Checkout session is not in a valid state for completion".to_string(),
                         )));
                     }
+                    session.ensure_trial_readable()?;
 
                     ensure_billing_information_if_required(conn, tenant_id, session.customer_id)
                         .await?;
@@ -3584,6 +3648,7 @@ impl ServicesEdge {
                             "Checkout session is not in a valid state for completion".to_string(),
                         )));
                     }
+                    session.ensure_trial_readable()?;
 
                     ensure_billing_information_if_required(conn, tenant_id, session.customer_id)
                         .await?;

@@ -60,6 +60,8 @@ async fn test_rate_limit() {
                 publishable_non_prod_rps: 2,
                 prod_usage_costs_rpm: 100,
                 non_prod_usage_costs_rpm: 100,
+                prod_check_rps: 2,
+                non_prod_check_rps: 2,
             },
             grpc: GrpcRateLimitConfig { rpm: 2 },
         },
@@ -219,10 +221,10 @@ async fn test_rate_limit() {
         .expect("Expected a 429 from the client API within 10 requests of one customer");
     let headers = resp.headers();
     assert!(headers.contains_key("Retry-After"));
-    // The client API answers in v2's conventions: a problem.
+    // A route v2.3.3 served answers its error body, `{code, message}`.
     assert_eq!(
         headers.get("content-type").and_then(|v| v.to_str().ok()),
-        Some("application/problem+json")
+        Some("application/json")
     );
     let exposed = headers
         .get("access-control-expose-headers")
@@ -233,7 +235,8 @@ async fn test_rate_limit() {
         .json::<serde_json::Value>()
         .await
         .expect("Failed to deserialize body");
-    assert_eq!(body["code"], "rate_limited", "{body}");
+    assert_eq!(body["code"], "TOO_MANY_REQUESTS", "{body}");
+    assert!(body["message"].is_string(), "{body}");
 
     let other_customer = http_client
         .get(&client_url)
@@ -307,7 +310,9 @@ async fn test_rate_limit() {
 
     // ── Events per second, counted within the request ───────────────────────
 
-    let events: Vec<serde_json::Value> = (0..101)
+    // A batch larger than the bucket (100), up to ten of them, is granted once the bucket is
+    // full, leaving it in debt; the next one waits, and its Retry-After is one it can meet.
+    let events: Vec<serde_json::Value> = (0..150)
         .map(|i| {
             serde_json::json!({
                 "event_id": format!("eps-{i}"),
@@ -316,16 +321,25 @@ async fn test_rate_limit() {
             })
         })
         .collect();
-    let resp = http_client
-        .post(format!(
-            "{}/api/v2/events/ingest",
-            setup.config.rest_api_external_url
-        ))
-        .bearer_auth(&api_key)
-        .json(&serde_json::json!({ "events": events }))
-        .send()
-        .await
-        .expect("HTTP request failed");
+    let ingest = || {
+        http_client
+            .post(format!(
+                "{}/api/v2/events/ingest",
+                setup.config.rest_api_external_url
+            ))
+            .bearer_auth(&api_key)
+            .json(&serde_json::json!({ "events": events }))
+            .send()
+    };
+    // Past the limiter, the mock metering refuses every ingest.
+    let reached_metering = reqwest::StatusCode::UNPROCESSABLE_ENTITY;
+    let first = ingest().await.expect("HTTP request failed");
+    assert_eq!(
+        first.status(),
+        reached_metering,
+        "a batch larger than the bucket is not refused forever"
+    );
+    let resp = ingest().await.expect("HTTP request failed");
     assert_eq!(resp.status(), reqwest::StatusCode::TOO_MANY_REQUESTS);
     let retry_after: u64 = resp
         .headers()
@@ -335,7 +349,45 @@ async fn test_rate_limit() {
         .unwrap()
         .parse()
         .unwrap();
-    assert!(retry_after >= 1, "{retry_after}");
+    assert!((1..=2).contains(&retry_after), "{retry_after}");
+
+    tokio::time::sleep(std::time::Duration::from_secs(retry_after)).await;
+    let retried = ingest().await.expect("HTTP request failed");
+    assert_eq!(
+        retried.status(),
+        reached_metering,
+        "the batch is let through after its Retry-After"
+    );
+
+    // Above ten buckets (1,000 events), a batch would lock the tenant out for over ten seconds:
+    // refused whole before it is counted, to be split.
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    let oversized: Vec<serde_json::Value> = (0..1_001)
+        .map(|i| {
+            serde_json::json!({
+                "messageId": format!("seg-{i}"),
+                "type": "track",
+                "event": "api_calls",
+                "groupId": "any",
+            })
+        })
+        .collect();
+    let resp = http_client
+        .post(format!(
+            "{}/api/v2/events/segment",
+            setup.config.rest_api_external_url
+        ))
+        .bearer_auth(&api_key)
+        .json(&oversized)
+        .send()
+        .await
+        .expect("HTTP request failed");
+    assert_eq!(resp.status(), reqwest::StatusCode::PAYLOAD_TOO_LARGE);
+    let body = resp.text().await.unwrap();
+    assert!(
+        body.contains("split it into batches of at most 1000 events"),
+        "{body}"
+    );
 
     // ── gRPC rate limit ──────────────────────────────────────────────────────
 
@@ -608,6 +660,15 @@ async fn test_usage_cost_reads_share_a_per_minute_quota() {
 
     let status = get(format!("{base}/api/v1/usage/subscription/{subscription}")).await;
     assert_eq!(status, reqwest::StatusCode::TOO_MANY_REQUESTS);
+    let status = get(format!(
+        "{base}/api/v2/subscriptions/{subscription}/upcoming-invoice"
+    ))
+    .await;
+    assert_eq!(
+        status,
+        reqwest::StatusCode::TOO_MANY_REQUESTS,
+        "the upcoming invoice reads usage: it shares the quota"
+    );
 
     let status = get(format!("{base}/api/v1/customers")).await;
     assert_eq!(

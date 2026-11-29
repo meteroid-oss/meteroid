@@ -491,6 +491,8 @@ pub struct QuoteListQuery {
     pub limit: Option<u32>,
     /// The `next_cursor` of the previous page.
     pub after: Option<String>,
+    /// `desc`, newest first (the default), or `asc`, oldest first.
+    pub order: Option<crate::v2::pagination::Order>,
 }
 
 // ── Writing ─────────────────────────────────────────────────────────

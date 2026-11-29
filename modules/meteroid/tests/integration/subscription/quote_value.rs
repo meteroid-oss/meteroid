@@ -32,6 +32,8 @@ async fn a_quote_is_valued_as_billing_bills_it(#[future] test_env: TestEnv) {
                 dec!(10),
                 2,
                 2,
+                Some(2),
+                &[],
             ),
         )
         .await

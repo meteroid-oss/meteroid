@@ -161,6 +161,14 @@ pub struct WorkersConfig {
     #[envconfig(from = "PAYMENT_REMINDERS_ENABLED", default = "true")]
     pub payment_reminders_enabled: bool,
 
+    // Expiring-card notices, on their own switch; defaults to daily, 08:20 UTC.
+    #[envconfig(from = "CARD_EXPIRY_SWEEP_CRON", default = "20 8 * * *")]
+    pub card_expiry_sweep_cron: ParsedCron,
+
+    // Kill switch for the expiring-card notices.
+    #[envconfig(from = "CARD_EXPIRY_NOTICES_ENABLED", default = "true")]
+    pub card_expiry_notices_enabled: bool,
+
     // Entitlement validity scan (rows reaching `valid_from`/`valid_until`); every 5 minutes.
     #[envconfig(from = "ENTITLEMENT_VALIDITY_SCAN_CRON", default = "*/5 * * * *")]
     pub entitlement_validity_scan_cron: ParsedCron,
@@ -421,6 +429,12 @@ pub struct RestRateLimitConfig {
     pub prod_usage_costs_rpm: u64,
     #[envconfig(from = "RATE_LIMIT_REST_NON_PROD_USAGE_COSTS_RPM", default = "120")]
     pub non_prod_usage_costs_rpm: u64,
+    /// Per tenant, on API v2's entitlement and wallet checks: a bucket of their own, so the hot
+    /// path neither starves nor is starved by the rest of the API.
+    #[envconfig(from = "RATE_LIMIT_REST_PROD_CHECK_RPS", default = "1000")]
+    pub prod_check_rps: u64,
+    #[envconfig(from = "RATE_LIMIT_REST_NON_PROD_CHECK_RPS", default = "250")]
+    pub non_prod_check_rps: u64,
 }
 
 impl Default for RestRateLimitConfig {
@@ -438,6 +452,8 @@ impl Default for RestRateLimitConfig {
             publishable_non_prod_rps: 10,
             prod_usage_costs_rpm: 600,
             non_prod_usage_costs_rpm: 120,
+            prod_check_rps: 1000,
+            non_prod_check_rps: 250,
         }
     }
 }

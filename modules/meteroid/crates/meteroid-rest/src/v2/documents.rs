@@ -160,8 +160,8 @@ pub struct DocumentLine {
     pub amount: i64,
     /// What is taxed of `amount`, discounts and promotional credit taken off.
     pub taxable_amount: i64,
-    /// A fraction as a decimal string: `"0.2"` is 20%.
-    #[schema(value_type = String, format = "decimal")]
+    /// A percentage as a decimal string: `"20"` is 20%.
+    #[schema(value_type = String, format = "decimal", example = "20")]
     pub tax_rate: Decimal,
     /// The tax on `taxable_amount`, in minor units.
     pub tax: i64,
@@ -308,7 +308,7 @@ pub fn line(line: &LineItem, products: &ProductCodes) -> DocumentLine {
         unit_price: line.unit_price.map(|price| price.normalize()),
         amount: line.amount_subtotal,
         taxable_amount: line.taxable_amount,
-        tax_rate: line.tax_rate.normalize(),
+        tax_rate: percent(line.tax_rate),
         tax: line.tax_amount,
         total: line.amount_total,
         start_date: line.start_date,
@@ -366,8 +366,8 @@ pub enum TaxExemption {
 pub struct DocumentTax {
     /// As printed (`VAT 20%`).
     pub name: String,
-    /// A fraction as a decimal string: `"0.2"` is 20%.
-    #[schema(value_type = String, format = "decimal")]
+    /// A percentage as a decimal string: `"20"` is 20%.
+    #[schema(value_type = String, format = "decimal", example = "20")]
     pub rate: Decimal,
     /// What the rate applies to, in minor units: negative where credit or proration lines net
     /// below zero.
@@ -385,12 +385,22 @@ pub struct DocumentTax {
     pub reference: Option<String>,
 }
 
+/// A rate the store keeps as a fraction (`0.2`), as v2 reads every percentage: `20`.
+pub fn percent(fraction: Decimal) -> Decimal {
+    (fraction * Decimal::ONE_HUNDRED).normalize()
+}
+
+/// A percentage as v2 writes it (`20`), as the store keeps it: `0.2`.
+pub fn fraction(percent: Decimal) -> Decimal {
+    (percent / Decimal::ONE_HUNDRED).normalize()
+}
+
 pub fn taxes(breakdown: &[TaxBreakdownItem]) -> Vec<DocumentTax> {
     breakdown
         .iter()
         .map(|item| DocumentTax {
             name: item.name.clone(),
-            rate: item.tax_rate.normalize(),
+            rate: percent(item.tax_rate),
             taxable_amount: item.taxable_amount,
             amount: item.tax_amount,
             exemption: item

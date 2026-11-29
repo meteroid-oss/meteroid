@@ -471,3 +471,29 @@ fn moment_patch(value: Option<String>) -> Result<Option<Option<NaiveDateTime>>, 
         Some(value) => NaiveDateTime::from_proto_opt(Some(value)).map(Some),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::moment_patch;
+    use chrono::NaiveDate;
+
+    #[test]
+    fn a_moment_with_a_zone_is_stored_as_its_utc_time() {
+        let midnight = NaiveDate::from_ymd_opt(2026, 12, 1)
+            .unwrap()
+            .and_hms_opt(0, 0, 0)
+            .unwrap();
+        for sent in [
+            "2026-12-01T00:00:00Z",
+            "2026-12-01T02:00:00+02:00",
+            "2026-12-01T00:00:00",
+        ] {
+            assert_eq!(
+                moment_patch(Some(sent.to_string())).unwrap(),
+                Some(Some(midnight))
+            );
+        }
+        assert_eq!(moment_patch(Some(String::new())).unwrap(), Some(None));
+        assert_eq!(moment_patch(None).unwrap(), None);
+    }
+}

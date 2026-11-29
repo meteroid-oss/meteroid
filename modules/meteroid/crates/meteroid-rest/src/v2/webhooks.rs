@@ -12,7 +12,9 @@ use crate::AppState;
 use crate::v2::extract::{Body, Path, Query};
 use crate::v2::idempotency::holds_secret;
 use crate::v2::ids;
-use crate::v2::pagination::{Cursor, PageQuery, keyset, page, refused_cursor};
+use crate::v2::pagination::{
+    Cursor, KeyCursor, ListQuery, PageQuery, keyset, page, refused_cursor,
+};
 use crate::v2::problem::Problem;
 use crate::v2::version::{ApiVersion, VERSION_HEADER, VERSIONS, latest_version};
 use crate::webhooks::out_model::WebhookOutEventTypeEnum;
@@ -166,7 +168,8 @@ pub struct WebhookEndpoint {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     /// The event types it receives, as a payload's `type` names them (`invoice.paid`). Empty:
-    /// every event type but the beta ones, sent only to endpoints naming them.
+    /// every event type of its `api_version` but the beta ones, sent only to endpoints naming
+    /// them; with no `api_version` (API v1's payloads), API v1's event types.
     #[schema(value_type = Vec<WebhookOutEventTypeEnum>)]
     pub event_types: Vec<String>,
     /// A disabled endpoint receives nothing: its deliveries are cancelled.
@@ -207,7 +210,9 @@ pub struct WebhookEndpoint {
     /// When it last changed; absent if it never did.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<ApiDateTime>,
-    /// Set by `POST …/archive`, read only in its answer: an archived endpoint is no longer read.
+    /// Archived (`POST …/archive`): it receives nothing more, and is read only in that answer.
+    pub archived: bool,
+    /// When it was archived; absent on a live endpoint.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archived_at: Option<ApiDateTime>,
 }
@@ -301,7 +306,8 @@ pub struct CreateWebhookEndpoint {
     /// What the endpoint is for; blank reads as none.
     #[serde(default)]
     pub description: Option<String>,
-    /// As a payload's `type` names them; every event type but the beta ones when empty.
+    /// As a payload's `type` names them; every event type of its `api_version` but the beta
+    /// ones when empty.
     #[serde(default)]
     #[schema(value_type = Vec<WebhookOutEventTypeEnum>)]
     pub event_types: Vec<String>,
@@ -325,7 +331,8 @@ pub struct UpdateWebhookEndpoint {
     #[serde(default, with = "::serde_with::rust::double_option")]
     #[schema(value_type = Option<String>)]
     pub description: Option<Option<String>>,
-    /// Replaces the list; empty receives every event type but the beta ones.
+    /// Replaces the list; empty receives every event type of its `api_version` but the beta
+    /// ones (API v1's event types with no `api_version`).
     #[serde(default)]
     #[schema(value_type = Option<Vec<WebhookOutEventTypeEnum>>)]
     pub event_types: Option<Vec<String>>,
@@ -363,6 +370,32 @@ pub struct DeliveryListQuery {
     pub status: Option<Vec<DeliveryStatus>>,
 }
 
+/// An event's payload, exactly as its endpoints at a v2 version received it: one of
+/// `WebhookEvent`'s members, told apart by `type`.
+#[derive(Serialize, ToSchema, Debug, Clone)]
+#[schema(as = WebhookEvent, value_type = Object)]
+pub struct WebhookEventPayload(pub serde_json::Value);
+
+crate::v2_list!(WebhookEventList, WebhookEventPayload);
+
+#[derive(Deserialize, IntoParams, Debug, Clone)]
+#[into_params(parameter_in = Query)]
+pub struct EventListQuery {
+    /// How many items, 1 to 100; 20 by default.
+    pub limit: Option<u32>,
+    /// The `next_cursor` of the previous page. On this list a cursor reads only as long as its
+    /// event is kept (30 days by default, as deliveries are).
+    pub after: Option<String>,
+    /// Only the events of these types: repeat the parameter for several
+    /// (`?type=invoice.paid&type=invoice.voided`).
+    #[serde(rename = "type")]
+    #[param(style = Form, explode, value_type = Option<Vec<WebhookOutEventTypeEnum>>)]
+    pub event_type: Option<Vec<String>>,
+}
+
+/// The type of a test event: never one of `EventType`, never listed by `GET /webhooks/events`.
+pub const TEST_EVENT_TYPE: &str = "webhook.test";
+
 // ── Mapping ─────────────────────────────────────────────────────────
 
 fn endpoint(endpoint: DomainEndpoint) -> WebhookEndpoint {
@@ -394,6 +427,7 @@ fn endpoint(endpoint: DomainEndpoint) -> WebhookEndpoint {
         api_version: endpoint.api_version,
         created_at: endpoint.created_at.into(),
         updated_at: endpoint.updated_at.map(Into::into),
+        archived: endpoint.archived_at.is_some(),
         archived_at: endpoint.archived_at.map(Into::into),
     }
 }
@@ -425,6 +459,16 @@ fn header_in(header: WebhookHeaderInput) -> DomainHeaderInput {
 
 // ── Checks ──────────────────────────────────────────────────────────
 
+/// The event type `name` names, as a payload's `type` does; `add_on.` reads as `addon.`, the one
+/// name every version sends (ADR-0013 §15).
+fn event_type_named(name: &str) -> Option<WebhookOutEventTypeEnum> {
+    let name = name.trim();
+    let canonical = name
+        .strip_prefix("add_on.")
+        .map(|action| format!("addon.{action}"));
+    WebhookOutEventTypeEnum::from_str(canonical.as_deref().unwrap_or(name)).ok()
+}
+
 /// The event types asked, each one an endpoint can receive: written as a payload's `type` names
 /// it, which is how they are stored and matched.
 fn event_types(asked: &[String], path: &str) -> Result<Vec<String>, Problem> {
@@ -434,8 +478,7 @@ fn event_types(asked: &[String], path: &str) -> Result<Vec<String>, Problem> {
         .iter()
         .enumerate()
         .map(|(index, name)| {
-            WebhookOutEventTypeEnum::from_str(name.trim())
-                .ok()
+            event_type_named(name)
                 .filter(|event| {
                     !crate::v2::document::RETIRED_EVENT_TYPES.contains(&event.to_string().as_str())
                 })
@@ -541,12 +584,13 @@ async fn find_endpoint(
 
 /// List webhook endpoints
 ///
-/// The tenant's endpoints in creation order, paged by cursor (a tenant has 50 at most).
+/// The tenant's endpoints, newest first unless `order=asc`, paged by cursor (a tenant has 50 at
+/// most).
 #[utoipa::path(
     get,
     tag = "Webhooks",
     path = "/api/v2/webhooks/endpoints",
-    params(PageQuery),
+    params(ListQuery),
     responses(
         (status = 200, description = "A page of webhook endpoints", body = WebhookEndpointList, example = json!(crate::v2::examples::response("list_webhook_endpoints"))),
         (status = 401, description = "Unauthorized", body = Problem, content_type = "application/problem+json"),
@@ -556,13 +600,18 @@ async fn find_endpoint(
 pub async fn list_webhook_endpoints(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Query(query): Query<PageQuery>,
+    Query(query): Query<ListQuery>,
 ) -> Result<Json<WebhookEndpointList>, Problem> {
     let endpoints = state.store.list_webhook_endpoints(auth.tenant_id).await?;
     Ok(Json(
-        page(endpoints, |item| item.id.as_uuid(), &query)?
-            .map(endpoint)
-            .into(),
+        page(
+            endpoints,
+            |item| item.id.as_uuid(),
+            &query,
+            "webhook_endpoints",
+        )?
+        .map(endpoint)
+        .into(),
     ))
 }
 
@@ -582,6 +631,7 @@ pub async fn list_webhook_endpoints(
         (status = 409, description = "The tenant has the most endpoints it may have", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused: a URL the worker would not send to, an unknown event type…", body = Problem, content_type = "application/problem+json"),
     ),
+    extensions(("x-holds-secret" = json!(true))),
     security(("bearer_auth" = []))
 )]
 pub async fn create_webhook_endpoint(
@@ -596,6 +646,7 @@ pub async fn create_webhook_endpoint(
         Some(Extension(version)) if request_headers.contains_key(VERSION_HEADER) => version,
         _ => latest_version(),
     };
+    event_types_bound(Some(&body.event_types))?;
     let url = url(&state, &body.url)?;
     let description = description(body.description)?;
     let event_types = event_types(&body.event_types, "/event_types")?;
@@ -679,6 +730,7 @@ pub async fn update_webhook_endpoint(
     Path(id): Path<String>,
     Body(body): Body<UpdateWebhookEndpoint>,
 ) -> Result<Json<WebhookEndpoint>, Problem> {
+    event_types_bound(body.event_types.as_ref())?;
     let found = find_endpoint(&state, auth.tenant_id, &id).await?;
     let url = body
         .url
@@ -793,6 +845,7 @@ pub async fn get_webhook_endpoint_secret(
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "Rotated 10 times in 24 hours, each secret still signing", body = Problem, content_type = "application/problem+json"),
     ),
+    extensions(("x-holds-secret" = json!(true))),
     security(("bearer_auth" = []))
 )]
 pub async fn rotate_webhook_endpoint_secret(
@@ -837,13 +890,16 @@ pub async fn list_webhook_deliveries(
     Path(id): Path<String>,
     Query(query): Query<DeliveryListQuery>,
 ) -> Result<Json<WebhookDeliveryList>, Problem> {
+    const LIST: &str = "webhook_deliveries";
     let paging = PageQuery {
         limit: query.limit,
         after: query.after.clone(),
     };
     let limit = paging.limit()?;
     let before = paging
-        .cursor()?
+        .after()
+        .map(|after| Cursor::decode(after, LIST))
+        .transpose()?
         .map(|Cursor(before)| WebhookDeliveryId::from(before));
     let found = find_endpoint(&state, auth.tenant_id, &id).await?;
     let rows = state
@@ -861,7 +917,7 @@ pub async fn list_webhook_deliveries(
         // A delivery purged since (or never the endpoint's): no page from it would be exact.
         .ok_or_else(refused_cursor)?;
     Ok(Json(
-        keyset(rows, limit, |item| item.delivery.id.as_uuid())
+        keyset(rows, limit, LIST, |item| item.delivery.id.as_uuid())
             .map(|item| delivery(item.delivery, item.event_type))
             .into(),
     ))
@@ -943,6 +999,196 @@ pub async fn resend_webhook_delivery(
     Ok(Json(delivery(resent, details.message.event_type)))
 }
 
+/// Send a test event
+///
+/// Queues one `webhook.test` event for the endpoint at once, signed as every delivery is: in
+/// v2's envelope `{id, type, created_at, api_version, data: {endpoint}}` for an endpoint at a v2
+/// version, in v1's payload for one created through v1. Its delivery is `manual`, read and
+/// resent as any other; it is never listed among the events. Refused while the endpoint is
+/// disabled.
+#[utoipa::path(
+    post,
+    tag = "Webhooks",
+    path = "/api/v2/webhooks/endpoints/{id}/test",
+    params(("id" = String, Path, description = "Webhook endpoint id")),
+    responses(
+        (status = 202, description = "Queued", body = WebhookDelivery),
+        (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The endpoint is disabled", body = Problem, content_type = "application/problem+json"),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn send_test_webhook_event(
+    Extension(auth): Extension<AuthorizedAsTenant>,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<(StatusCode, Json<WebhookDelivery>), Problem> {
+    use meteroid_rest_common::api_versions::{receives_v2_payloads, resolved, webhook_envelope};
+    use meteroid_store::domain::webhooks_out::{WebhookOutMessageNew, WebhookOutMessageVersion};
+
+    let found = find_endpoint(&state, auth.tenant_id, &id).await?;
+    if found.disabled {
+        return Err(Problem::new(
+            StatusCode::CONFLICT,
+            crate::v2::problem::ProblemCode::Conflict,
+            "The endpoint is disabled: enable it to send it a test event",
+        ));
+    }
+    let event_id = EventId::new();
+    let created_at = ApiDateTime::now();
+    let version = found
+        .api_version
+        .as_deref()
+        .filter(|version| receives_v2_payloads(Some(version)))
+        .map(|version| WebhookOutMessageVersion {
+            api_version: version.to_owned(),
+            payload: webhook_envelope(
+                event_id,
+                TEST_EVENT_TYPE,
+                created_at,
+                resolved(version).unwrap_or(version),
+                &serde_json::json!({ "endpoint": found.id.to_string() }),
+            ),
+        });
+    let message = WebhookOutMessageNew {
+        id: event_id,
+        tenant_id: auth.tenant_id,
+        event_type: TEST_EVENT_TYPE.to_owned(),
+        payload: serde_json::json!({
+            "id": event_id.to_string(),
+            "type": TEST_EVENT_TYPE,
+            "data": { "endpoint_id": found.id.to_string() },
+            "timestamp": created_at,
+        }),
+    };
+    let queued = state
+        .store
+        .create_manual_webhook_delivery(auth.tenant_id, found.id, message, version)
+        .await?;
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(delivery(queued, TEST_EVENT_TYPE.to_owned())),
+    ))
+}
+
+/// List events
+///
+/// Every event sent to the tenant's endpoints at a v2 version in the last 30 days (a
+/// self-hosted instance sets `WEBHOOK_RETENTION_DAYS`), newest first by when it was recorded,
+/// each payload exactly as its endpoints received it: to catch up after an outage, or check
+/// what was sent. An event no endpoint subscribed to, or sent only in v1's payloads, is not
+/// kept. Test events are left out. Needs an unrestricted key: a payload is the whole resource.
+#[utoipa::path(
+    get,
+    tag = "Webhooks",
+    path = "/api/v2/webhooks/events",
+    params(EventListQuery),
+    responses(
+        (status = 200, description = "A page of events, newest first", body = WebhookEventList),
+        (status = 422, description = "A parameter is refused", body = Problem, content_type = "application/problem+json"),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn list_webhook_events(
+    Extension(auth): Extension<AuthorizedAsTenant>,
+    State(state): State<AppState>,
+    Query(query): Query<EventListQuery>,
+) -> Result<Json<WebhookEventList>, Problem> {
+    const LIST: &str = "webhook_events";
+    let paging = PageQuery {
+        limit: query.limit,
+        after: query.after.clone(),
+    };
+    let limit = paging.limit()?;
+    let before = match paging.after() {
+        Some(after) => {
+            let parts = KeyCursor::decode(after, LIST, 2)?;
+            Some((
+                KeyCursor::parse_moment(&parts[0])?.naive_utc(),
+                EventId::from(KeyCursor::parse_id(&parts[1])?),
+            ))
+        }
+        None => None,
+    };
+    let event_types = query
+        .event_type
+        .map(|asked| {
+            asked
+                .iter()
+                .map(|name| {
+                    event_type_named(name)
+                        .map(|event| event.to_string())
+                        .ok_or_else(|| {
+                            Problem::field(
+                                "type",
+                                "invalid",
+                                format!("'{}' is not an event type", name.trim()),
+                            )
+                        })
+                })
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .transpose()?;
+    let mut rows = state
+        .store
+        .list_webhook_events(
+            auth.tenant_id,
+            event_types,
+            before,
+            i64::try_from(limit + 1).unwrap_or(i64::MAX),
+        )
+        .await?;
+    let has_more = rows.len() > limit;
+    rows.truncate(limit);
+    let next_cursor = rows.last().filter(|_| has_more).map(|row| {
+        KeyCursor::new(
+            LIST,
+            vec![
+                KeyCursor::moment(row.created_at.and_utc()),
+                row.id.as_uuid().to_string(),
+            ],
+        )
+        .encode()
+    });
+    Ok(Json(WebhookEventList {
+        data: rows
+            .into_iter()
+            .map(|row| WebhookEventPayload(row.payload))
+            .collect(),
+        next_cursor,
+        has_more,
+    }))
+}
+
+/// Get an event
+///
+/// Its payload exactly as its endpoints at a v2 version received it, while it is kept. Needs an
+/// unrestricted key.
+#[utoipa::path(
+    get,
+    tag = "Webhooks",
+    path = "/api/v2/webhooks/events/{id}",
+    params(("id" = String, Path, description = "Event id, `evt_…`: a payload's `id`")),
+    responses(
+        (status = 200, description = "The event", body = WebhookEventPayload),
+        (status = 404, description = "Not found, or no longer kept", body = Problem, content_type = "application/problem+json"),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn get_webhook_event(
+    Extension(auth): Extension<AuthorizedAsTenant>,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<WebhookEventPayload>, Problem> {
+    let id: EventId = ids::plain_id(&id, "event")?;
+    state
+        .store
+        .get_webhook_event(auth.tenant_id, id)
+        .await?
+        .map(|message| Json(WebhookEventPayload(message.payload)))
+        .ok_or_else(|| Problem::not_found(format!("event {id}")))
+}
+
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_webhook_endpoints, create_webhook_endpoint))
@@ -950,9 +1196,27 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(archive_webhook_endpoint))
         .routes(routes!(get_webhook_endpoint_secret))
         .routes(routes!(rotate_webhook_endpoint_secret))
+        .routes(routes!(send_test_webhook_event))
         .routes(routes!(list_webhook_deliveries))
         .routes(routes!(get_webhook_delivery))
         .routes(routes!(resend_webhook_delivery))
+        .routes(routes!(list_webhook_events))
+        .routes(routes!(get_webhook_event))
+}
+
+/// Refuses an endpoint's event types past their bound (`v2::bounds`); its headers have theirs
+/// (`check_headers`).
+fn event_types_bound(event_types: Option<&Vec<String>>) -> Result<(), Problem> {
+    use crate::v2::bounds::{MAX_EVENT_TYPES, count};
+    if let Some(event_types) = event_types {
+        count(
+            event_types.len(),
+            MAX_EVENT_TYPES,
+            "/event_types",
+            "event types",
+        )?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -971,6 +1235,11 @@ mod tests {
         );
         let unknown = event_types(&["INVOICE_PAID".to_owned()], "/event_types").unwrap_err();
         assert_eq!(unknown.errors[0].path, "/event_types/0");
+        assert_eq!(
+            event_types(&["add_on.created".to_owned()], "/event_types").unwrap(),
+            vec!["addon.created"],
+            "the catalog's spelling reads as the one sent"
+        );
     }
 
     #[test]

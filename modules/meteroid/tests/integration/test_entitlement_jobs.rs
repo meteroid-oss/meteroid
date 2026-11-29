@@ -319,7 +319,10 @@ async fn the_phase_two_rekey_copies_alert_state_to_the_customer_level() {
     .await
     .unwrap();
 
-    let up = include_str!("../../migrations/diesel/2026-11-26-011437_entitlements_v2/up.sql");
+    let up = meteroid_testkit::release::migration_part(
+        include_str!("../../migrations/diesel/2026-11-29-191723_entitlements_v2/up.sql"),
+        "entitlements_v2",
+    );
     let rekey = &up[up.find("-- UUID v5 over raw bytes").unwrap()
         ..up.find("CREATE TYPE \"EntitlementEffectEnum\"").unwrap()];
     conn.batch_execute(rekey).await.unwrap();
@@ -344,10 +347,27 @@ async fn the_phase_two_rekey_copies_alert_state_to_the_customer_level() {
         .await
         .unwrap();
     assert!(states.iter().all(|s| s.id != old_id));
+    // The last reading moves to the customer level, aged so that only an unavailable metering
+    // reads it, until the recompute the mark asks for replaces it.
+    let kept: Vec<Id> = diesel::sql_query(
+        "SELECT monitor_id AS id FROM usage_monitor_state \
+         WHERE used = 3 AND computed_at <= now() - interval '1 hour'",
+    )
+    .load(&mut conn)
+    .await
+    .unwrap();
+    assert_eq!(
+        kept.into_iter().map(|k| k.id).collect::<Vec<_>>(),
+        vec![level_monitor_id(
+            api_calls,
+            sub.customer_id,
+            EvalLevel::Customer
+        )]
+    );
     assert_eq!(marked(&mut conn).await, vec![sub.customer_id]);
 }
 
-/// The migration's UUID v5 matches `Uuid::new_v5` on a pinned vector.
+/// The migration's UUID v5, its SHA-1 in plpgsql, matches `Uuid::new_v5` on a pinned vector.
 #[tokio::test]
 async fn the_rekey_uuid_v5_matches_rust() {
     use diesel_async::SimpleAsyncConnection;
@@ -355,7 +375,10 @@ async fn the_rekey_uuid_v5_matches_rust() {
     let db = meteroid_it::container::create_test_database().await;
     let setup = meteroid_it::container::start_meteroid(db, SeedLevel::MINIMAL).await;
     let mut conn = setup.store.get_conn().await.unwrap();
-    let up = include_str!("../../migrations/diesel/2026-11-26-011437_entitlements_v2/up.sql");
+    let up = meteroid_testkit::release::migration_part(
+        include_str!("../../migrations/diesel/2026-11-29-191723_entitlements_v2/up.sql"),
+        "entitlements_v2",
+    );
     conn.batch_execute(
         &up[up.find("-- UUID v5 over raw bytes").unwrap()..up.find("-- EE monitors move").unwrap()],
     )
@@ -374,6 +397,18 @@ async fn the_rekey_uuid_v5_matches_rust() {
     let pinned = Uuid::parse_str("db80be34-523c-57a2-8779-3e4095381496").unwrap();
     assert_eq!(id.id, pinned);
     assert_eq!(Uuid::new_v5(&ns, name.as_bytes()), pinned);
+
+    // Names over one SHA-1 block, and on its padding boundaries.
+    for len in [0usize, 39, 40, 47, 48, 100, 300] {
+        let name: Vec<u8> = (0..len).map(|i| (i * 37 % 256) as u8).collect();
+        let id: Id = diesel::sql_query("SELECT pg_temp.uuid_v5($1, $2) AS id")
+            .bind::<SqlUuid, _>(ns)
+            .bind::<diesel::sql_types::Binary, _>(name.clone())
+            .get_result(&mut conn)
+            .await
+            .unwrap();
+        assert_eq!(id.id, Uuid::new_v5(&ns, &name), "{len} bytes");
+    }
 }
 
 /// No trigger of v2 is left on the tables it writes: every write path sets what triggers used to.

@@ -21,7 +21,7 @@ use crate::repositories::entitlements::with_origin_names;
 use crate::repositories::subscriptions::SubscriptionInterface;
 use crate::repositories::subscriptions::usage_attribution::usage_scopes_of;
 use crate::services::Services;
-use crate::services::entitlements::limits::rules::hard_limit_reached;
+pub use crate::services::entitlements::limits::rules::hard_limit_reached;
 use crate::services::entitlements::limits::{level_monitor_id, load_metrics};
 use crate::services::entitlements::resolve::UsageReading;
 use crate::services::entitlements::snapshot::LevelRead;

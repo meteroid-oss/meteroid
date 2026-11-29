@@ -1481,9 +1481,17 @@ pub mod coupons {
     pub fn applied_coupon_detailed_to_grpc(
         applied_coupon: domain::AppliedCouponDetailed,
     ) -> coupon_api::AppliedCouponDetailed {
+        // Shown as API v2 shows it: ended once its months are over, or once its subscription left
+        // its plans with nothing of it to discount there (billing still reads `is_active`).
+        let today = common_clock::now().date_naive();
+        let ended = applied_coupon
+            .discount_ends_on()
+            .is_some_and(|end| end <= today);
+        let mut applied = applied_coupon_to_grpc(&applied_coupon.applied_coupon);
+        applied.is_active &= !ended;
         coupon_api::AppliedCouponDetailed {
             coupon: Some(coupon_mapping::to_server(applied_coupon.coupon)),
-            applied_coupon: Some(applied_coupon_to_grpc(&applied_coupon.applied_coupon)),
+            applied_coupon: Some(applied),
             in_grants: false,
         }
     }

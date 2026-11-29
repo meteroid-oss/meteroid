@@ -95,7 +95,7 @@ async fn test_rest_v2_prices_and_bounds_are_checked_at_their_pointer() {
             plan_of(
                 "euro",
                 &[],
-                flat(json!({"currency": "EURO", "model": {"type": "flat", "amount": "49"}})),
+                flat(json!({"currency": "EURO", "model": {"type": "flat", "price": "49"}})),
             ),
         )
         .await;
@@ -103,7 +103,7 @@ async fn test_rest_v2_prices_and_bounds_are_checked_at_their_pointer() {
     let mut version_currency = plan_of(
         "zzz",
         &[],
-        flat(json!({"currency": "EUR", "model": {"type": "flat", "amount": "49"}})),
+        flat(json!({"currency": "EUR", "model": {"type": "flat", "price": "49"}})),
     );
     version_currency["draft"]["currency"] = json!("ZZZ");
     refused_at(
@@ -136,13 +136,13 @@ async fn test_rest_v2_prices_and_bounds_are_checked_at_their_pointer() {
                 "charge": {
                     "product": "support",
                     "preset": "flat_fee",
-                    "prices": [{"currency": "EUR", "model": {"type": "flat", "amount": "-29"}}]
+                    "prices": [{"currency": "EUR", "model": {"type": "flat", "price": "-29"}}]
                 }
             }),
         )
         .await;
     // Any other negative price is refused: the pricer would bill it at 0 (R-142).
-    refused_at(&rebate, "/charge/prices/0/model/amount");
+    refused_at(&rebate, "/charge/prices/0/model/price");
     // Zero is a free price.
     let free = f
         .post(
@@ -150,7 +150,7 @@ async fn test_rest_v2_prices_and_bounds_are_checked_at_their_pointer() {
             plan_of(
                 "zero-price",
                 &[],
-                flat(json!({"currency": "EUR", "model": {"type": "flat", "amount": "0"}})),
+                flat(json!({"currency": "EUR", "model": {"type": "flat", "price": "0"}})),
             ),
         )
         .await;
@@ -165,9 +165,9 @@ async fn test_rest_v2_prices_and_bounds_are_checked_at_their_pointer() {
                 &["monthly", "annual"],
                 json!({"product": "platform", "preset": "flat_fee", "prices": [
                     {"option": "*", "currency": "EUR", "cadence": "monthly",
-                     "model": {"type": "flat", "amount": "49"}},
+                     "model": {"type": "flat", "price": "49"}},
                     {"option": "annual", "currency": "EUR", "cadence": "annual",
-                     "model": {"type": "flat", "amount": "490"}}
+                     "model": {"type": "flat", "price": "490"}}
                 ]}),
             ),
         )
@@ -188,8 +188,8 @@ async fn test_rest_v2_prices_and_bounds_are_checked_at_their_pointer() {
                 "cadences-one",
                 &[],
                 json!({"product": "platform", "preset": "flat_fee", "prices": [
-                    {"currency": "EUR", "cadence": "monthly", "model": {"type": "flat", "amount": "49"}},
-                    {"currency": "EUR", "cadence": "annual", "model": {"type": "flat", "amount": "490"}}
+                    {"currency": "EUR", "cadence": "monthly", "model": {"type": "flat", "price": "49"}},
+                    {"currency": "EUR", "cadence": "annual", "model": {"type": "flat", "price": "490"}}
                 ]}),
             ),
         )
@@ -203,7 +203,7 @@ async fn test_rest_v2_prices_and_bounds_are_checked_at_their_pointer() {
     let mut late_terms = plan_of(
         "terms",
         &[],
-        flat(json!({"currency": "EUR", "model": {"type": "flat", "amount": "49"}})),
+        flat(json!({"currency": "EUR", "model": {"type": "flat", "price": "49"}})),
     );
     late_terms["draft"]["net_terms"] = json!(400);
     refused_at(
@@ -213,7 +213,7 @@ async fn test_rest_v2_prices_and_bounds_are_checked_at_their_pointer() {
     let trialed = plan_of(
         "trial",
         &[],
-        flat(json!({"currency": "EUR", "model": {"type": "flat", "amount": "49"}})),
+        flat(json!({"currency": "EUR", "model": {"type": "flat", "price": "49"}})),
     );
     let created = f.post("/api/v2/plans", trialed).await;
     assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
@@ -307,7 +307,7 @@ async fn test_rest_v2_archived_plans_metric_codes_checkout_coupons_and_search() 
             plan_of(
                 "retired",
                 &[],
-                flat(json!({"currency": "EUR", "model": {"type": "flat", "amount": "9"}})),
+                flat(json!({"currency": "EUR", "model": {"type": "flat", "price": "9"}})),
             ),
         )
         .await;
@@ -413,7 +413,7 @@ async fn test_rest_v2_archived_plans_metric_codes_checkout_coupons_and_search() 
     let coupon = f
         .post(
             "/api/v2/coupons",
-            json!({"code": "GONE5", "discount": {"type": "percentage", "percentage": "5"}}),
+            json!({"code": "GONE5", "discount": {"type": "percentage", "percent": "5"}}),
         )
         .await;
     assert_eq!(coupon.status, StatusCode::CREATED, "{:#}", coupon.body);
@@ -503,7 +503,7 @@ async fn test_rest_v2_a_body_is_refused_at_the_field_it_fails_at() {
                 &["monthly"],
                 flat(json!({
                     "currency": "EUR",
-                    "model": {"type": "flat", "amount": "10", "amout": "10"}
+                    "model": {"type": "flat", "price": "10", "amout": "10"}
                 })),
             ),
         )

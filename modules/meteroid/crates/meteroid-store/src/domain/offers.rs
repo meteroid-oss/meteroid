@@ -414,7 +414,13 @@ pub(crate) fn grant_of_row(
             row.id
         )))
     };
-    let (kind, window) = kind_and_window_of_row(&row)?;
+    let (kind, mut window) = kind_and_window_of_row(&row)?;
+    // A coupon's own offer reads its window from the coupon: an edit of its duration reaches it.
+    if let Some(coupon) =
+        coupon.filter(|coupon| coupon.offer_id == Some(row.offer_id) && coupon.discount.is_some())
+    {
+        window = window_of_coupon(coupon);
+    }
     let definition = match kind {
         GrantKind::Discount | GrantKind::Credit => {
             let coupon = coupon.ok_or_else(|| bad("its coupon is missing"))?;
@@ -902,6 +908,63 @@ mod tests {
     use chrono::{NaiveDate, NaiveDateTime, TimeZone, Utc};
 
     use super::{GrantAnchor, GrantDuration, GrantKind, GrantWindow};
+
+    /// "20% off for 3 months" wrapped into its own offer, then edited to 12: its grant reads 12
+    /// months; a catalog offer's grant naming the coupon keeps the window it was given.
+    #[test]
+    fn a_coupons_own_grant_reads_its_window_from_the_coupon() {
+        use common_domain::ids::{BaseId, CouponId, OfferGrantId, OfferId, TenantId};
+        use rust_decimal::Decimal;
+
+        let now = common_clock::now().naive_utc();
+        let wrapper = OfferId::new();
+        let coupon = crate::domain::coupons::Coupon {
+            id: CouponId::new(),
+            code: "TWENTY".to_owned(),
+            description: String::new(),
+            tenant_id: TenantId::new(),
+            discount: Some(super::CouponDiscount::Percentage(Decimal::from(20))),
+            expires_at: None,
+            redemption_limit: None,
+            recurring_value: None,
+            duration_months: Some(12),
+            reusable: true,
+            disabled: false,
+            created_at: now,
+            updated_at: now,
+            last_redemption_at: None,
+            archived_at: None,
+            redemption_count: 0,
+            plan_ids: vec![],
+            add_on_ids: vec![],
+            eligibility: None,
+            valid_from: None,
+            fixed_amounts: Default::default(),
+            offer_id: Some(wrapper),
+        };
+        let row = |offer_id| diesel_models::offers::OfferGrantRow {
+            id: OfferGrantId::new(),
+            tenant_id: coupon.tenant_id,
+            offer_id,
+            seq: 0,
+            kind: "DISCOUNT".to_owned(),
+            anchor: "BILLING_START".to_owned(),
+            duration_kind: "MONTHS".to_owned(),
+            duration_value: Some(3),
+            coupon_id: Some(coupon.id),
+            feature_id: None,
+            entitlement: None,
+            add_on_id: None,
+            quantity: None,
+            add_on_end: None,
+            removed_at: None,
+            created_at: now,
+        };
+        let own = super::grant_of_row(row(wrapper), Some(&coupon)).expect("its own grant");
+        assert_eq!(own.window.duration, GrantDuration::Months(12));
+        let catalog = super::grant_of_row(row(OfferId::new()), Some(&coupon)).expect("a grant");
+        assert_eq!(catalog.window.duration, GrantDuration::Months(3));
+    }
 
     fn day(y: i32, m: u32, d: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, d).unwrap()

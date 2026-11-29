@@ -55,9 +55,42 @@ See [`values.yaml`](values.yaml). The values you will set in most installs:
 | `<component>.image.repository`, `<component>.image.tag` | Another image, over `global.imageRegistry`. The defaults are the edition's image and the chart's `appVersion` |
 | `<component>.resources`, `<component>.autoscaling` | Unset by default; autoscaling needs CPU requests |
 | `<component>.extraEnv` | Extra environment variables for a component |
+| `api.strategy`, `worker.strategy` | The deployments' update strategy: `Recreate` (default) or `RollingUpdate`, with `rollingUpdate` settings. See [Upgrading](#upgrading) |
 
 Components are `api`, `worker`, `metering` and `web`. The worker runs the scheduled jobs and queue consumers. Until
 2.1 the chart also reads the former `scheduler` key, over `worker`: move its settings to `worker`.
+
+## Upgrading
+
+The API and worker run the database migrations when they start. The migrations of a release can drop columns and
+tables the previous release reads, so its pods must not keep serving once the new ones have migrated. That is why the
+API and worker deployments default to `strategy: {type: Recreate}`, so an upgrade has a short downtime. Recreate works
+per Deployment: it stops a deployment's old pods before its own new ones start, but a new API pod can migrate while
+old worker pods are still stopping. Before a release that migrates, scale both the API and the worker to zero, then
+`helm upgrade`. Metering and the web app keep rolling updates.
+
+Set `RollingUpdate` only for a release whose notes say its pods can run alongside the previous release's:
+
+```yaml
+api:
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+worker:
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 0, maxUnavailable: 1}
+```
+
+The API's startup probe waits up to 60 minutes (`api.httpStartupProbe.failureThreshold`, 720, times its
+`periodSeconds`, 5) while the migrations run: a lock held by another connection is retried 120 times, each try
+waiting up to 10 s for the lock then 5 s, and each try runs the release again up to the lock. Lower it only with
+the release's own run time measured; a probe that gives up first restarts the pod, which starts the release over.
+
+Upgrades are forward-only: rolling back means restoring a backup of the database taken before the upgrade, then
+installing the previous chart version. Before upgrading a 2.3.x installation, run the preflights, scale the API and
+worker to zero, back up the database, then `helm upgrade`, as described in
+[`modules/meteroid/migrations/UPGRADING.md`](../../modules/meteroid/migrations/UPGRADING.md).
 
 ## Private or air-gapped registry
 

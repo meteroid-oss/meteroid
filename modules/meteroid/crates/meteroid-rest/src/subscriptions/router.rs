@@ -6,14 +6,14 @@ use std::str::FromStr;
 use axum::{extract::State, response::IntoResponse};
 
 use crate::subscriptions::mapping::{
-    check_usage_filter_update, domain_to_rest, domain_to_rest_details, pending_events_to_rest,
-    rest_to_domain_create_request, rest_to_domain_update_request, scheduled_cancellation_date,
-    with_warnings,
+    domain_to_rest, domain_to_rest_details, pending_events_to_rest, rest_to_domain_create_request,
+    rest_to_domain_update_request, scheduled_cancellation_date, with_warnings,
 };
 use crate::subscriptions::model::{
     Subscription, SubscriptionCreateRequest, SubscriptionDetails, SubscriptionListResponse,
     SubscriptionRequest, SubscriptionUpdateRequest, SubscriptionUpdateResponse,
 };
+use crate::subscriptions::usage_filter;
 use axum::Extension;
 use common_domain::ids::{AliasOr, BaseId, CustomerId, SubscriptionId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
@@ -111,10 +111,14 @@ pub async fn list_subscriptions(
             RestApiError::from(e)
         })?;
 
+    let resource_ids: Vec<_> = res.items.iter().filter_map(|s| s.resource_id).collect();
+    let filters =
+        usage_filter::filters_of(&app_state.store, authorized_state.tenant_id, &resource_ids)
+            .await?;
     let subscriptions: Vec<Subscription> = res
         .items
         .into_iter()
-        .map(domain_to_rest)
+        .map(|s| domain_to_rest(s).map(|s| usage_filter::with_filter(s, &filters)))
         .collect::<Result<Vec<_>, _>>()?;
 
     Ok(Json(SubscriptionListResponse {
@@ -163,6 +167,7 @@ pub async fn subscription_details(
             RestApiError::from(e)
         })
         .and_then(domain_to_rest_details)?;
+    let res = details_with_filter(&app_state, &authorized_state, res).await?;
     let warnings = app_state
         .store
         .get_subscription_warnings(authorized_state.tenant_id, subscription_id)
@@ -211,6 +216,7 @@ pub async fn subscription_summary(
             RestApiError::from(e)
         })
         .and_then(domain_to_rest)?;
+    let res = subscription_with_filter(&app_state, &authorized_state, res).await?;
 
     Ok(Json(res))
 }
@@ -285,10 +291,13 @@ pub async fn create_subscription(
             RestApiError::from(e)
         })?;
 
-    let create = rest_to_domain_create_request(
+    let usage_filter = payload.usage_filter.clone();
+    let asked_resource_id = payload.resource_id;
+    let mut create = rest_to_domain_create_request(
         resolved_plan_version,
         resolved_customer_id,
         resolved_coupon_ids,
+        asked_resource_id,
         payload,
     )?;
     ensure_credit_pricing_allowed(
@@ -302,6 +311,19 @@ pub async fn create_subscription(
         }),
     )
     .await?;
+    if let Some(filter) = usage_filter.as_ref() {
+        create.subscription.resource_id = Some(
+            usage_filter::create_filter_resource(
+                &app_state.services,
+                &app_state.store,
+                authorized_state.tenant_id,
+                &create,
+                filter,
+                asked_resource_id,
+            )
+            .await?,
+        );
+    }
 
     let created = app_state
         .services
@@ -336,6 +358,7 @@ pub async fn create_subscription(
             RestApiError::from(e)
         })
         .and_then(domain_to_rest_details)?;
+    let res = details_with_filter(&app_state, &authorized_state, res).await?;
     let res = SubscriptionDetails {
         warnings: created.warnings,
         metrics_not_attributed: created
@@ -412,8 +435,11 @@ pub async fn cancel_subscription(
         });
     let scheduled_cancellation_date = scheduled_cancellation_date(&pending_events);
 
+    let subscription =
+        subscription_with_filter(&app_state, &authorized_state, domain_to_rest(subscription)?)
+            .await?;
     Ok(Json(super::model::CancelSubscriptionResponse {
-        subscription: domain_to_rest(subscription)?,
+        subscription,
         pending_events,
         scheduled_cancellation_date,
     }))
@@ -449,20 +475,29 @@ pub async fn update_subscription(
     ApiPath(subscription_id): ApiPath<SubscriptionId>,
     ApiValid(ApiJson(request)): ApiValid<ApiJson<SubscriptionUpdateRequest>>,
 ) -> Result<impl IntoResponse, RestApiError> {
-    let current_resource_id = if matches!(
-        (&request.usage_filter, &request.resource_id),
-        (Some(None), None)
-    ) {
-        app_state
-            .store
-            .get_subscription(authorized_state.tenant_id, subscription_id)
-            .await
-            .map_err(RestApiError::from)?
-            .resource_id
-    } else {
-        None
+    let request = match request.usage_filter.clone() {
+        None => request,
+        Some(filter) => {
+            let current = app_state
+                .store
+                .get_subscription(authorized_state.tenant_id, subscription_id)
+                .await
+                .map_err(RestApiError::from)?;
+            let resource_id = usage_filter::update_resource(
+                &app_state.store,
+                authorized_state.tenant_id,
+                &current,
+                filter.as_ref(),
+                request.resource_id,
+            )
+            .await?;
+            SubscriptionUpdateRequest {
+                resource_id,
+                usage_filter: None,
+                ..request
+            }
+        }
     };
-    check_usage_filter_update(&request, current_resource_id)?;
     let patch = rest_to_domain_update_request(subscription_id, request)?;
 
     app_state
@@ -489,6 +524,7 @@ pub async fn update_subscription(
             RestApiError::from(e)
         })
         .and_then(domain_to_rest_details)?;
+    let details = details_with_filter(&app_state, &authorized_state, details).await?;
     let warnings = app_state
         .store
         .get_subscription_warnings(authorized_state.tenant_id, subscription_id)
@@ -498,4 +534,28 @@ pub async fn update_subscription(
     Ok(Json(SubscriptionUpdateResponse {
         subscription: with_warnings(details, warnings),
     }))
+}
+
+async fn subscription_with_filter(
+    app_state: &AppState,
+    authorized_state: &AuthorizedAsTenant,
+    subscription: Subscription,
+) -> Result<Subscription, RestApiError> {
+    let resource_ids: Vec<_> = subscription.resource_id.into_iter().collect();
+    let filters =
+        usage_filter::filters_of(&app_state.store, authorized_state.tenant_id, &resource_ids)
+            .await?;
+    Ok(usage_filter::with_filter(subscription, &filters))
+}
+
+async fn details_with_filter(
+    app_state: &AppState,
+    authorized_state: &AuthorizedAsTenant,
+    details: SubscriptionDetails,
+) -> Result<SubscriptionDetails, RestApiError> {
+    let resource_ids: Vec<_> = details.resource_id.into_iter().collect();
+    let filters =
+        usage_filter::filters_of(&app_state.store, authorized_state.tenant_id, &resource_ids)
+            .await?;
+    Ok(usage_filter::details_with_filter(details, &filters))
 }

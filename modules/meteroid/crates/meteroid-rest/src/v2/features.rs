@@ -6,15 +6,15 @@ use crate::v2::entitlements::model::{
     Codes, EntitlementInput, FeatureKey, FeatureKind, Policy, checked_policy,
 };
 use crate::v2::entitlements::{Entitlement, canonical, own_defaults};
-use crate::v2::extract::{Body, Path};
+use crate::v2::extract::{Body, Path, Query};
 use crate::v2::idempotency::committed_write;
 use crate::v2::ids;
-use crate::v2::pagination::{Cursor, PageQuery, keyset};
+use crate::v2::pagination::{Cursor, ListQuery, Order, keyset};
 use crate::v2::problem::{FieldError, Problem, ProblemCode};
 use crate::v2::refs::{ProductRef, ResourceTypeRef};
 use axum::Extension;
 use axum::Json;
-use axum::extract::{RawQuery, State};
+use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use common_domain::ids::{
     AliasOr, BaseId, BillableMetricId, FeatureId, ManagedQuantityId, ProductId, ResourceTypeId,
@@ -88,6 +88,7 @@ pub enum FeatureType {
 #[serde(deny_unknown_fields)]
 pub struct BooleanFeature {}
 
+/// A value feature's type: a `number`, a `text`, one of a `select`'s options, or `json`.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum FeatureValueType {
@@ -114,6 +115,7 @@ pub struct ValueFeature {
     pub ordered: Option<bool>,
 }
 
+/// What counts a limit's usage.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum LimitCountedBy {
@@ -156,6 +158,8 @@ pub struct Feature {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub product: Option<ProductRef>,
     pub status: FeatureStatus,
+    /// `status` is `archived`, as every archivable resource says it.
+    pub archived: bool,
     #[serde(rename = "type")]
     pub kind: FeatureType,
     /// What a number or a limit counts (`projects`, `requests per minute`).
@@ -182,12 +186,17 @@ pub struct FeatureListQuery {
     /// asked.
     #[param(style = Form, explode)]
     pub status: Option<Vec<FeatureStatus>>,
+    /// The archived features too; refused with `status`, which lists `archived` itself.
+    #[serde(default)]
+    pub include_archived: bool,
     /// Only the features applying per this resource type (by code or id), or `customer`.
     pub applies_per: Option<String>,
     /// How many items, 1 to 100; 20 by default.
     pub limit: Option<u32>,
     /// The `next_cursor` of the previous page.
     pub after: Option<String>,
+    /// `desc`, newest first (the default), or `asc`, oldest first.
+    pub order: Option<Order>,
 }
 
 /// A feature to create, with its default rows.
@@ -276,7 +285,7 @@ pub struct UpdateFeature {
 
 // ── Mapping ─────────────────────────────────────────────────────────
 
-const MAX_CODE_LENGTH: usize = 128;
+pub(crate) const MAX_CODE_LENGTH: usize = 128;
 
 fn check_code(code: &str) -> Result<(), Problem> {
     let valid = !code.is_empty()
@@ -617,6 +626,7 @@ impl FeatureCodes {
             name: feature.name,
             description: feature.description,
             product,
+            archived: feature.status == FeatureStatusEnum::Archived,
             status: feature.status.into(),
             kind,
             unit: feature.unit,
@@ -729,45 +739,12 @@ fn archived_conflict(feature: &domain::Feature) -> Problem {
     )
 }
 
-/// The list query: `status` repeats, which the form extractor does not read.
-fn list_query(raw: Option<&str>) -> Result<FeatureListQuery, Problem> {
-    let mut query = FeatureListQuery::default();
-    for (key, value) in url::form_urlencoded::parse(raw.unwrap_or_default().as_bytes()) {
-        let value = value.into_owned();
-        match key.as_ref() {
-            "product" => query.product = Some(value),
-            "applies_per" => query.applies_per = Some(value),
-            "after" => query.after = Some(value),
-            "limit" => {
-                query.limit =
-                    Some(value.trim().parse::<u32>().map_err(|_| {
-                        Problem::field("limit", "invalid", "limit is a whole number")
-                    })?)
-            }
-            "status" => {
-                let status = serde_json::from_value::<FeatureStatus>(serde_json::Value::String(
-                    value.trim().to_owned(),
-                ))
-                .map_err(|_| {
-                    Problem::field(
-                        "status",
-                        "invalid",
-                        "status is `active`, `disabled` or `archived`",
-                    )
-                })?;
-                query.status.get_or_insert_with(Vec::new).push(status);
-            }
-            _ => {}
-        }
-    }
-    Ok(query)
-}
-
 // ── Handlers ────────────────────────────────────────────────────────
 
 /// List features
 ///
-/// The tenant's features in creation order, paged by cursor: the active and disabled ones, or
+/// The tenant's features, newest first unless `order=asc`, paged by cursor: the active and
+/// disabled ones, or
 /// those of `status` (`archived` to list the archived ones).
 #[utoipa::path(
     get,
@@ -784,9 +761,8 @@ fn list_query(raw: Option<&str>) -> Result<FeatureListQuery, Problem> {
 pub async fn list_features(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    RawQuery(raw): RawQuery,
+    Query(query): Query<FeatureListQuery>,
 ) -> Result<Json<FeatureList>, Problem> {
-    let query = list_query(raw.as_deref())?;
     let product_id = match query.product.as_deref() {
         Some(product) => Some(
             ids::product_id(&state, auth.tenant_id, product)
@@ -805,14 +781,20 @@ pub async fn list_features(
                 .id,
         )),
     };
-    let page = PageQuery {
-        limit: query.limit,
-        after: query.after,
-    };
+    const LIST: &str = "features";
+    let page = ListQuery::new(query.limit, query.after, query.order);
     let limit = page.limit()?;
-    let after = page.cursor()?.map(|Cursor(after)| FeatureId::from(after));
+    let after = page
+        .cursor(LIST)?
+        .map(|Cursor(after)| FeatureId::from(after));
+    crate::v2::pagination::archived_or_status(&query.status, query.include_archived)?;
     let statuses = match query.status {
         Some(statuses) => statuses.into_iter().map(Into::into).collect(),
+        None if query.include_archived => vec![
+            FeatureStatusEnum::Active,
+            FeatureStatusEnum::Disabled,
+            FeatureStatusEnum::Archived,
+        ],
         None => vec![FeatureStatusEnum::Active, FeatureStatusEnum::Disabled],
     };
     let features = state
@@ -824,13 +806,14 @@ pub async fn list_features(
                 product_id,
                 level,
                 order: None,
+                newest_first: page.newest_first(),
             },
             after,
             limit + 1,
         )
         .await
         .map_err(|error| Problem::at("after", error))?;
-    let paged = keyset(features, limit, |feature| feature.id.as_uuid());
+    let paged = keyset(features, limit, LIST, |feature| feature.id.as_uuid());
     let data = to_api(&state, auth.tenant_id, paged.data).await?;
     Ok(Json(FeatureList {
         data,
@@ -884,8 +867,8 @@ pub async fn get_feature(
                     "policy": {
                         "resets": {"type": "billing_cycle"},
                         "at_limit": "deny",
-                        "grace_pct": 10,
-                        "thresholds": [80]
+                        "grace_percent": "10",
+                        "threshold_percents": ["80"]
                     }
                 },
                 "unit": "calls",
@@ -1122,7 +1105,7 @@ fn as_updated(current: &domain::Feature, update: &FeatureUpdate) -> domain::Feat
     tag = "Features",
     path = "/api/v2/features/{id_or_code}",
     params(("id_or_code" = String, Path, description = "Feature id or code")),
-    request_body(content = UpdateFeature, content_type = "application/merge-patch+json"),
+    request_body(content = UpdateFeature, content_type = "application/merge-patch+json", example = json!(crate::v2::examples::request("update_feature"))),
     responses(
         (status = 200, description = "Updated", body = Feature),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
@@ -1429,6 +1412,7 @@ mod examples {
             "code": "api_calls",
             "name": "API calls",
             "status": "active",
+            "archived": false,
             "type": {
                 "type": "limit",
                 "counted_by": "events",
@@ -1436,8 +1420,8 @@ mod examples {
                 "policy": {
                     "resets": {"type": "billing_cycle"},
                     "at_limit": "deny",
-                    "grace_pct": 10,
-                    "thresholds": [80]
+                    "grace_percent": "10",
+                    "threshold_percents": ["80"]
                 }
             },
             "unit": "calls",
@@ -1448,7 +1432,7 @@ mod examples {
                 "effect": "set",
                 "level": "customer",
                 "owner": {"type": "feature", "id": feature},
-                "created_by": {"type": "api_token", "id": "tkn_2aS4dF6gH8jK1lZ3xC5vB7"},
+                "created_by": {"type": "api_key", "id": "tkn_2aS4dF6gH8jK1lZ3xC5vB7"},
                 "created_at": CREATED_AT,
                 "updated_at": CREATED_AT
             }],
@@ -1463,14 +1447,15 @@ mod examples {
             "code": "projects",
             "name": "Projects",
             "status": "active",
+            "archived": false,
             "type": {
                 "type": "limit",
                 "counted_by": "app",
                 "policy": {
                     "resets": {"type": "never"},
                     "at_limit": "deny_new",
-                    "grace_pct": 0,
-                    "thresholds": []
+                    "grace_percent": "0",
+                    "threshold_percents": []
                 }
             },
             "unit": "projects",

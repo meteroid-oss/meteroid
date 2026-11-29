@@ -935,7 +935,7 @@ async fn handle_refund_observed(
     occurred_at: chrono::DateTime<chrono::Utc>,
 ) -> Result<(), Report<errors::AdapterWebhookError>> {
     let snapshot = connector_impl
-        .fetch_refund(external_refund_id, None)
+        .fetch_refund(external_refund_id, None, None)
         .await
         .change_context(errors::AdapterWebhookError::ProviderError)?;
 

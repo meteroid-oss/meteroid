@@ -551,8 +551,11 @@ fn check_thresholds(thresholds: &[i64]) -> Result<(), Problem> {
     if thresholds.iter().any(|threshold| *threshold < 0) {
         return Err(refused("A threshold is not negative"));
     }
-    if thresholds.len() > 5 {
-        return Err(refused("A wallet has 5 thresholds at most"));
+    if thresholds.len() > crate::v2::bounds::MAX_LOW_BALANCE_THRESHOLDS {
+        return Err(refused(&format!(
+            "A wallet has {} thresholds at most",
+            crate::v2::bounds::MAX_LOW_BALANCE_THRESHOLDS
+        )));
     }
     if !thresholds.windows(2).all(|pair| pair[0] < pair[1]) {
         return Err(refused("Thresholds are ascending, without duplicates"));
@@ -573,7 +576,7 @@ fn check_thresholds(thresholds: &[i64]) -> Result<(), Problem> {
         ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
         ("wallet" = String, Path, description = "An ISO 4217 currency, or a credit unit code"),
     ),
-    request_body(content = UpdateWallet, content_type = "application/merge-patch+json"),
+    request_body(content = UpdateWallet, content_type = "application/merge-patch+json", example = json!(crate::v2::examples::request("update_wallet"))),
     responses(
         (status = 200, description = "The wallet as configured", body = Wallet),
         (status = 403, description = "Automatic top-ups are not in the organization's plan", body = Problem, content_type = "application/problem+json"),
@@ -877,15 +880,8 @@ impl From<v1::CreditGrantKind> for GrantKind {
     }
 }
 
-/// An amount in minor units of its currency.
-#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct CreditMoney {
-    /// In minor units of `currency`.
-    pub amount: i64,
-    /// ISO 4217.
-    pub currency: String,
-}
+/// What a grant or a movement cost: v2's one `Money`.
+pub use crate::v2::subscriptions::model::Money as CreditMoney;
 
 /// A lot of credit given to or bought by the customer.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
@@ -1243,10 +1239,10 @@ pub async fn list_credit_grants(
 #[utoipa::path(
     get,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_external_id}/credit-grants/{grant_id}",
+    path = "/api/v2/customers/{id_or_external_id}/credit-grants/{id}",
     params(
         ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
-        ("grant_id" = String, Path, description = "Credit grant id"),
+        ("id" = String, Path, description = "Credit grant id"),
     ),
     responses(
         (status = 200, description = "The credit grant", body = CustomerCreditGrant),
@@ -1267,7 +1263,7 @@ pub async fn get_credit_grant(
     ))
 }
 
-/// The customer's grant, as `GET /customers/{id}/credit-grants/{grant_id}` reads it.
+/// The customer's grant, as `GET /customers/{id_or_external_id}/credit-grants/{id}` reads it.
 pub(crate) async fn credit_grant(
     state: &impl Reader,
     tenant_id: TenantId,
@@ -1367,12 +1363,12 @@ fn required_key(headers: &HeaderMap, what: &str) -> Result<String, Problem> {
     tag = "Customers",
     path = "/api/v2/customers/{id_or_external_id}/credit-grants",
     params(("id_or_external_id" = String, Path, description = "Customer id, or its external id")),
-    request_body = CreateCreditGrant,
+    request_body(content = CreateCreditGrant, example = json!(crate::v2::examples::request("create_credit_grant"))),
     responses(
         (status = 201, description = "Granted", body = CustomerCreditGrant),
         (status = 403, description = "Scoped credit is not in the organization's plan", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "A field is refused, or no Idempotency-Key was sent", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -1384,6 +1380,14 @@ pub async fn create_credit_grant(
     Body(body): Body<CreateCreditGrant>,
 ) -> Result<Response, Problem> {
     let key = required_key(&headers, "A credit grant")?;
+    if let Some(products) = &body.products {
+        crate::v2::bounds::count(
+            products.len(),
+            crate::v2::bounds::MAX_PLANS,
+            "/products",
+            "products",
+        )?;
+    }
     let tenant_id = auth.tenant_id;
     if body.amount <= 0 {
         return Err(Problem::field(
@@ -1945,12 +1949,13 @@ async fn charged(
     tag = "Customers",
     path = "/api/v2/customers/{id_or_external_id}/top-ups",
     params(("id_or_external_id" = String, Path, description = "Customer id, or its external id")),
-    request_body = CreateTopUp,
+    request_body(content = CreateTopUp, example = json!(crate::v2::examples::request("create_top_up"))),
     responses(
         (status = 201, description = "Paid, settling, or waiting for the customer", body = TopUp),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "The charge was declined", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "A field is refused, or no Idempotency-Key was sent", body = Problem, content_type = "application/problem+json"),
+        (status = 402, description = "The charge was declined (`payment_declined`), its reason in `detail` fit to show the customer", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The same top-up is being retried concurrently (`conflict`): retry", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many top-ups for this customer in a rolling day", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))

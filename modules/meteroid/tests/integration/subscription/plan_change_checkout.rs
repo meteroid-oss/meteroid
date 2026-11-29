@@ -1599,3 +1599,174 @@ async fn test_plan_change_checkout_from_free_trial_with_customer_credit(
     );
     assert_ledger_balances(env.store(), TENANT_ID, customer_id).await;
 }
+
+/// What a plan change checkout charges once the change leaves its coupon's plans: the session's
+/// amount, paid, and the invoice it issues.
+async fn checked_out(
+    env: &TestEnv,
+    sub_id: common_domain::ids::SubscriptionId,
+    target: common_domain::ids::PlanVersionId,
+    change_date: NaiveDate,
+) -> meteroid_store::services::invoice_lines::invoice_lines::ComputedInvoiceContent {
+    let preview = env
+        .services()
+        .compute_plan_change_checkout_invoice(sub_id, TENANT_ID, target, change_date)
+        .await
+        .expect("the checkout's amount");
+    let customer_id = env.get_subscription(sub_id).await.customer_id;
+    let session = env
+        .services()
+        .create_plan_change_checkout_session(
+            TENANT_ID,
+            sub_id,
+            target,
+            customer_id,
+            None,
+            change_date,
+        )
+        .await
+        .expect("a plan change session");
+    match env
+        .services()
+        .complete_checkout(
+            TENANT_ID,
+            session.id,
+            CUST_UBER_PAYMENT_METHOD_ID,
+            preview.amount_due as u64,
+            "EUR".to_string(),
+            None,
+        )
+        .await
+        .expect("checked out at the previewed amount")
+    {
+        CheckoutCompletionResult::Completed {
+            subscription_id, ..
+        } => assert_eq!(subscription_id, sub_id),
+        _ => panic!("Expected Completed"),
+    }
+    assert_eq!(env.get_subscription(sub_id).await.plan_version_id, target);
+    preview
+}
+
+/// "20% off" the free-trial plan, left for Starter on day 8 by checkout: Starter's first invoice
+/// takes none of it, so the checkout charges what the invoice bills, 3900 (it charged 3120).
+/// Rules: B13
+#[rstest]
+#[tokio::test]
+async fn test_plan_change_checkout_off_a_coupons_plans_charges_its_first_invoice(
+    #[future] test_env: TestEnv,
+) {
+    let env = test_env.await;
+    env.seed_payments().await;
+    let coupon_id = env
+        .create_plan_restricted_coupon("FREETRIALPLAN20", 20, vec![PLAN_PAID_FREE_TRIAL_ID])
+        .await;
+    let sub_id = subscription()
+        .plan_version(PLAN_VERSION_PAID_FREE_TRIAL_ID)
+        .start_date(NaiveDate::from_ymd_opt(2024, 1, 1).unwrap())
+        .on_start()
+        .trial_days(14)
+        .auto_charge()
+        .coupon(coupon_id)
+        .create(env.services())
+        .await;
+
+    let charged = checked_out(
+        &env,
+        sub_id,
+        PLAN_VERSION_STARTER_ID,
+        NaiveDate::from_ymd_opt(2024, 1, 8).unwrap(),
+    )
+    .await;
+    assert_eq!(
+        (charged.subtotal, charged.discount, charged.total),
+        (3900, 0, 3900)
+    );
+    let invoices = env.get_invoices(sub_id).await;
+    invoices.assert().has_count(1);
+    invoices
+        .assert()
+        .invoice_at(0)
+        .with_context("Starter's first invoice, off the coupon's plan")
+        .has_discount(0)
+        .has_total(charged.total);
+}
+
+/// "20% off" the paid-trial plan, moved to Pro on Jan 16 by checkout: the adjustment invoice bills
+/// what the checkout charged, and the preview's renewal on Pro, like Pro's February, takes none
+/// of the coupon.
+/// Rules: B13
+#[rstest]
+#[tokio::test]
+async fn test_plan_change_checkout_off_a_coupons_plans_charges_its_adjustment(
+    #[future] test_env: TestEnv,
+) {
+    use chrono::TimeZone;
+    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    let env = test_env.await;
+    env.seed_payments().await;
+    env.set_now(chrono::Utc.with_ymd_and_hms(2024, 1, 1, 12, 0, 0).unwrap());
+    let coupon_id = env
+        .create_plan_restricted_coupon("PAIDTRIALPLAN20", 20, vec![PLAN_PAID_TRIAL_ID])
+        .await;
+    let sub_id = subscription()
+        .plan_version(PLAN_VERSION_PAID_TRIAL_ID)
+        .start_date(NaiveDate::from_ymd_opt(2024, 1, 1).unwrap())
+        .on_start()
+        .trial_days(7)
+        .auto_charge()
+        .coupon(coupon_id)
+        .create(env.services())
+        .await;
+    env.get_invoices(sub_id)
+        .await
+        .assert()
+        .invoice_at(0)
+        .with_context("the paid trial's January, on the coupon's plan")
+        .has_discount(1980);
+
+    env.set_now(chrono::Utc.with_ymd_and_hms(2024, 1, 16, 12, 0, 0).unwrap());
+    let previewed = env
+        .services()
+        .preview_plan_change_in_full(
+            sub_id,
+            TENANT_ID,
+            PLAN_VERSION_PRO_ID,
+            vec![],
+            Some(PlanChangeMode::Immediate),
+        )
+        .await
+        .expect("the change previewed");
+    let renewal = previewed.outcome.next_invoice.expect("Pro's renewal");
+    assert_eq!(
+        renewal.discount, 0,
+        "Pro's renewal is off the coupon's plan"
+    );
+
+    let charged = checked_out(
+        &env,
+        sub_id,
+        PLAN_VERSION_PRO_ID,
+        NaiveDate::from_ymd_opt(2024, 1, 16).unwrap(),
+    )
+    .await;
+    let invoices = env.get_invoices(sub_id).await;
+    invoices.assert().has_count(2);
+    invoices
+        .assert()
+        .invoice_at(1)
+        .with_context("the adjustment the checkout paid")
+        .has_discount(charged.discount)
+        .has_total(charged.total);
+
+    env.set_now(chrono::Utc.with_ymd_and_hms(2024, 2, 1, 1, 0, 0).unwrap());
+    env.process_cycles().await;
+    let invoices = env.get_invoices(sub_id).await;
+    invoices.assert().has_count(3);
+    invoices
+        .assert()
+        .invoice_at(2)
+        .with_context("Pro's February, as previewed")
+        .has_discount(0)
+        .has_subtotal(renewal.subtotal);
+}

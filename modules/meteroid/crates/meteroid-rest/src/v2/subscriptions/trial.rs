@@ -1,6 +1,6 @@
 //! `/api/v2/subscriptions/{id_or_external_id}/trial`: a running trial extended, or ended today
 //! with its end action (R-153), and what ending it would do.
-use super::changes::{left_out, require_key, today};
+use super::changes::{left_out, require_key};
 use super::model::{DocumentType, ExtendTrial, Subscription, SubscriptionStatus, TrialEndPreview};
 use super::render::{self, AfterChange};
 use crate::AppState;
@@ -16,7 +16,7 @@ use common_domain::ids::{SubscriptionId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::{HeaderMap, StatusCode};
 use meteroid_store::domain::subscription_changes::PlanChangeMode;
-use meteroid_store::domain::trials::{TrialEndAction, TrialMove, TrialWithoutCard};
+use meteroid_store::domain::trials::{TrialEndAction, TrialMove, TrialOutcome};
 use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -118,29 +118,6 @@ pub async fn end_trial(
     moved(&state, &auth, id, TrialMove::Now, None).await
 }
 
-/// What ending the trial today does: its end action, a manual one converting, and for a
-/// conversion of a subscription charged automatically without a payment method what its trial
-/// says then.
-fn ending_now(
-    action: TrialEndAction,
-    charged_without_method: bool,
-    without_card: TrialWithoutCard,
-) -> TrialEndAction {
-    match action {
-        TrialEndAction::Convert | TrialEndAction::Manual if charged_without_method => {
-            match without_card {
-                TrialWithoutCard::AwaitPayment => TrialEndAction::Convert,
-                TrialWithoutCard::Cancel => TrialEndAction::Cancel,
-                TrialWithoutCard::Switch { plan_version_id } => {
-                    TrialEndAction::Fallback { plan_version_id }
-                }
-            }
-        }
-        TrialEndAction::Manual => TrialEndAction::Convert,
-        other => other,
-    }
-}
-
 async fn preview(
     state: &AppState,
     tenant_id: TenantId,
@@ -162,15 +139,15 @@ async fn preview(
             format!("The trial ended on {}", recorded.trial.until),
         ));
     }
-    let effective_date = today().max(recorded.trial.from);
-    let charged_without_method = details.subscription.charge_automatically
-        && !trials::has_payment_method(state, tenant_id, &details).await?;
-    let action = ending_now(
-        recorded.end_action(&details),
-        charged_without_method,
-        recorded.without_card(),
-    );
+    let preview = state.services.preview_trial_end(tenant_id, id).await?;
+    let effective_date = preview.effective_date;
     let currency = details.subscription.currency.clone();
+    let action = match (preview.outcome, preview.switch_to) {
+        (_, Some(plan_version_id)) => TrialEndAction::Fallback { plan_version_id },
+        (TrialOutcome::Cancelled, None) => TrialEndAction::Cancel,
+        _ => TrialEndAction::Convert,
+    };
+    let awaits_payment = preview.outcome == TrialOutcome::AwaitingPayment;
     let (status, documents, missing, subscription_after) = match action {
         TrialEndAction::Convert | TrialEndAction::Manual => {
             let invoice = trials::opening_invoice(state, &details, effective_date).await?;
@@ -181,7 +158,7 @@ async fn preview(
                 &currency,
             )
             .await?;
-            let status = if charged_without_method {
+            let status = if awaits_payment {
                 TrialStatus::AwaitingPayment
             } else {
                 TrialStatus::Converted
@@ -192,7 +169,7 @@ async fn preview(
                 &details,
                 &details,
                 AfterChange {
-                    status: Some(if charged_without_method {
+                    status: Some(if awaits_payment {
                         SubscriptionStatus::TrialExpired
                     } else {
                         SubscriptionStatus::Active
@@ -292,48 +269,4 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(extend_trial))
         .routes(routes!(end_trial))
         .routes(routes!(preview_trial_end))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use common_domain::ids::{BaseId, PlanVersionId};
-
-    #[test]
-    fn ending_now_applies_the_end_action_a_manual_one_converting() {
-        let switch = PlanVersionId::new();
-        let card = TrialWithoutCard::Cancel;
-        assert_eq!(
-            ending_now(TrialEndAction::Manual, false, card),
-            TrialEndAction::Convert
-        );
-        assert_eq!(
-            ending_now(TrialEndAction::Cancel, true, card),
-            TrialEndAction::Cancel
-        );
-        assert_eq!(
-            ending_now(TrialEndAction::Convert, true, card),
-            TrialEndAction::Cancel
-        );
-        assert_eq!(
-            ending_now(
-                TrialEndAction::Convert,
-                true,
-                TrialWithoutCard::Switch {
-                    plan_version_id: switch
-                }
-            ),
-            TrialEndAction::Fallback {
-                plan_version_id: switch
-            }
-        );
-        assert_eq!(
-            ending_now(
-                TrialEndAction::Convert,
-                true,
-                TrialWithoutCard::AwaitPayment
-            ),
-            TrialEndAction::Convert
-        );
-    }
 }

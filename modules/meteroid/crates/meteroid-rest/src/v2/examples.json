@@ -194,7 +194,7 @@
                 "cadence": "monthly",
                 "model": {
                   "type": "flat",
-                  "amount": "49"
+                  "price": "49"
                 }
               },
               {
@@ -203,7 +203,7 @@
                 "cadence": "annual",
                 "model": {
                   "type": "flat",
-                  "amount": "490"
+                  "price": "490"
                 }
               }
             ]
@@ -240,12 +240,12 @@
                   "type": "levels",
                   "levels": [
                     {
-                      "included": 10000000,
+                      "included": "10000000",
                       "price": "99",
                       "overage_unit_price": "0.00001"
                     },
                     {
-                      "included": 50000000,
+                      "included": "50000000",
                       "price": "399",
                       "overage_unit_price": "0.000008"
                     }
@@ -269,6 +269,7 @@
       "description": "For teams shipping AI features to production.",
       "type": "standard",
       "status": "draft",
+      "archived": false,
       "family": {
         "id": "pf_4xN37N01VKgBTsOBjaJXO9",
         "code": "default"
@@ -318,7 +319,7 @@
                 "cadence": "monthly",
                 "model": {
                   "type": "flat",
-                  "amount": "49"
+                  "price": "49"
                 }
               },
               {
@@ -327,7 +328,7 @@
                 "cadence": "annual",
                 "model": {
                   "type": "flat",
-                  "amount": "490"
+                  "price": "490"
                 }
               }
             ]
@@ -378,12 +379,12 @@
                   "type": "levels",
                   "levels": [
                     {
-                      "included": 10000000,
+                      "included": "10000000",
                       "price": "99",
                       "overage_unit_price": "0.00001"
                     },
                     {
-                      "included": 50000000,
+                      "included": "50000000",
                       "price": "399",
                       "overage_unit_price": "0.000008"
                     }
@@ -412,6 +413,7 @@
       "description": "For teams shipping AI features to production.",
       "type": "standard",
       "status": "active",
+      "archived": false,
       "family": {
         "id": "pf_4xN37N01VKgBTsOBjaJXO9",
         "code": "default"
@@ -462,7 +464,7 @@
                 "cadence": "monthly",
                 "model": {
                   "type": "flat",
-                  "amount": "49"
+                  "price": "49"
                 }
               },
               {
@@ -471,7 +473,7 @@
                 "cadence": "annual",
                 "model": {
                   "type": "flat",
-                  "amount": "490"
+                  "price": "490"
                 }
               }
             ]
@@ -522,12 +524,12 @@
                   "type": "levels",
                   "levels": [
                     {
-                      "included": 10000000,
+                      "included": "10000000",
                       "price": "99",
                       "overage_unit_price": "0.00001"
                     },
                     {
-                      "included": 50000000,
+                      "included": "50000000",
                       "price": "399",
                       "overage_unit_price": "0.000008"
                     }
@@ -556,6 +558,7 @@
       "description": "For teams shipping AI features to production.",
       "type": "standard",
       "status": "active",
+      "archived": false,
       "family": {
         "id": "pf_4xN37N01VKgBTsOBjaJXO9",
         "code": "default"
@@ -606,7 +609,7 @@
                 "cadence": "monthly",
                 "model": {
                   "type": "flat",
-                  "amount": "49"
+                  "price": "49"
                 }
               },
               {
@@ -615,7 +618,7 @@
                 "cadence": "annual",
                 "model": {
                   "type": "flat",
-                  "amount": "490"
+                  "price": "490"
                 }
               }
             ]
@@ -666,12 +669,12 @@
                   "type": "levels",
                   "levels": [
                     {
-                      "included": 10000000,
+                      "included": "10000000",
                       "price": "99",
                       "overage_unit_price": "0.00001"
                     },
                     {
-                      "included": 50000000,
+                      "included": "50000000",
                       "price": "399",
                       "overage_unit_price": "0.000008"
                     }
@@ -701,6 +704,7 @@
           "name": "LeetCode",
           "type": "standard",
           "status": "active",
+          "archived": false,
           "family": {
             "id": "pf_4xN37N01VKgBTsOBjaJXO9",
             "code": "default"
@@ -720,6 +724,7 @@
           "name": "Notion",
           "type": "standard",
           "status": "active",
+          "archived": false,
           "family": {
             "id": "pf_4xN37N01VKgBTsOBjaJXO9",
             "code": "default"
@@ -762,7 +767,7 @@
             },
             "discount": {
               "type": "percentage",
-              "percentage": "20"
+              "percent": "20"
             }
           }
         ],
@@ -778,6 +783,7 @@
       "description": "For teams shipping AI features to production.",
       "type": "standard",
       "status": "active",
+      "archived": false,
       "family": {
         "id": "pf_4xN37N01VKgBTsOBjaJXO9",
         "code": "default"
@@ -817,7 +823,7 @@
             },
             "discount": {
               "type": "percentage",
-              "percentage": "20"
+              "percent": "20"
             },
             "add_ons": []
           }
@@ -867,7 +873,7 @@
                 "cadence": "monthly",
                 "model": {
                   "type": "flat",
-                  "amount": "49"
+                  "price": "49"
                 }
               },
               {
@@ -876,7 +882,7 @@
                 "cadence": "annual",
                 "model": {
                   "type": "flat",
-                  "amount": "490"
+                  "price": "490"
                 }
               }
             ]
@@ -927,12 +933,12 @@
                   "type": "levels",
                   "levels": [
                     {
-                      "included": 10000000,
+                      "included": "10000000",
                       "price": "99",
                       "overage_unit_price": "0.00001"
                     },
                     {
-                      "included": 50000000,
+                      "included": "50000000",
                       "price": "399",
                       "overage_unit_price": "0.000008"
                     }
@@ -978,7 +984,7 @@
               "cadence": "monthly",
               "model": {
                 "type": "flat",
-                "amount": "59"
+                "price": "59"
               }
             },
             {
@@ -987,7 +993,7 @@
               "cadence": "annual",
               "model": {
                 "type": "flat",
-                "amount": "490"
+                "price": "490"
               }
             }
           ]
@@ -1024,12 +1030,12 @@
                 "type": "levels",
                 "levels": [
                   {
-                    "included": 10000000,
+                    "included": "10000000",
                     "price": "99",
                     "overage_unit_price": "0.00001"
                   },
                   {
-                    "included": 50000000,
+                    "included": "50000000",
                     "price": "399",
                     "overage_unit_price": "0.000008"
                   }
@@ -1052,6 +1058,7 @@
       "description": "For teams shipping AI features to production.",
       "type": "standard",
       "status": "active",
+      "archived": false,
       "family": {
         "id": "pf_4xN37N01VKgBTsOBjaJXO9",
         "code": "default"
@@ -1103,7 +1110,7 @@
                 "cadence": "monthly",
                 "model": {
                   "type": "flat",
-                  "amount": "59"
+                  "price": "59"
                 }
               },
               {
@@ -1112,7 +1119,7 @@
                 "cadence": "annual",
                 "model": {
                   "type": "flat",
-                  "amount": "490"
+                  "price": "490"
                 }
               }
             ]
@@ -1163,12 +1170,12 @@
                   "type": "levels",
                   "levels": [
                     {
-                      "included": 10000000,
+                      "included": "10000000",
                       "price": "99",
                       "overage_unit_price": "0.00001"
                     },
                     {
-                      "included": 50000000,
+                      "included": "50000000",
                       "price": "399",
                       "overage_unit_price": "0.000008"
                     }
@@ -1216,6 +1223,7 @@
       "name": "Scale",
       "type": "standard",
       "status": "archived",
+      "archived": true,
       "family": {
         "id": "pf_4xN37N01VKgBTsOBjaJXO9",
         "code": "default"
@@ -1266,7 +1274,7 @@
                 "cadence": "monthly",
                 "model": {
                   "type": "flat",
-                  "amount": "199"
+                  "price": "199"
                 }
               },
               {
@@ -1275,7 +1283,7 @@
                 "cadence": "annual",
                 "model": {
                   "type": "flat",
-                  "amount": "490"
+                  "price": "490"
                 }
               }
             ]
@@ -1326,12 +1334,12 @@
                   "type": "levels",
                   "levels": [
                     {
-                      "included": 20000000,
+                      "included": "20000000",
                       "price": "99",
                       "overage_unit_price": "0.00001"
                     },
                     {
-                      "included": 50000000,
+                      "included": "50000000",
                       "price": "399",
                       "overage_unit_price": "0.000008"
                     }
@@ -1359,6 +1367,7 @@
       "name": "Scale",
       "type": "standard",
       "status": "active",
+      "archived": false,
       "family": {
         "id": "pf_4xN37N01VKgBTsOBjaJXO9",
         "code": "default"
@@ -1409,7 +1418,7 @@
                 "cadence": "monthly",
                 "model": {
                   "type": "flat",
-                  "amount": "199"
+                  "price": "199"
                 }
               },
               {
@@ -1418,7 +1427,7 @@
                 "cadence": "annual",
                 "model": {
                   "type": "flat",
-                  "amount": "490"
+                  "price": "490"
                 }
               }
             ]
@@ -1469,12 +1478,12 @@
                   "type": "levels",
                   "levels": [
                     {
-                      "included": 20000000,
+                      "included": "20000000",
                       "price": "99",
                       "overage_unit_price": "0.00001"
                     },
                     {
-                      "included": 50000000,
+                      "included": "50000000",
                       "price": "399",
                       "overage_unit_price": "0.000008"
                     }
@@ -1540,12 +1549,12 @@
       },
       "status": "trial_active",
       "currency": "EUR",
-      "period": "monthly",
+      "cadence": "monthly",
       "activation": "on_start",
       "billing_day_anchor": 25,
       "dates": {
-        "start": "2026-11-25",
-        "billing_start": "2026-12-09",
+        "start_date": "2026-11-25",
+        "billing_start_date": "2026-12-09",
         "activated_at": "2026-11-25T00:00:00.000Z"
       },
       "current_period": {
@@ -1601,7 +1610,7 @@
               "cadence": "monthly",
               "model": {
                 "type": "flat",
-                "amount": "49"
+                "price": "49"
               }
             }
           ]
@@ -1654,7 +1663,7 @@
                 "type": "levels",
                 "levels": [
                   {
-                    "included": 10000000,
+                    "included": "10000000",
                     "price": "99",
                     "overage_unit_price": "0.00001"
                   }
@@ -1695,7 +1704,7 @@
           },
           "discount": {
             "type": "percentage",
-            "percentage": "20"
+            "percent": "20"
           },
           "add_ons": [],
           "status": "scheduled",
@@ -1752,12 +1761,12 @@
       },
       "status": "active",
       "currency": "EUR",
-      "period": "monthly",
+      "cadence": "monthly",
       "activation": "on_start",
       "billing_day_anchor": 25,
       "dates": {
-        "start": "2026-11-25",
-        "billing_start": "2026-11-25",
+        "start_date": "2026-11-25",
+        "billing_start_date": "2026-11-25",
         "activated_at": "2026-11-25T00:00:00.000Z"
       },
       "current_period": {
@@ -1794,7 +1803,7 @@
               "cadence": "monthly",
               "model": {
                 "type": "flat",
-                "amount": "49"
+                "price": "49"
               }
             }
           ]
@@ -1847,7 +1856,7 @@
                 "type": "levels",
                 "levels": [
                   {
-                    "included": 10000000,
+                    "included": "10000000",
                     "price": "99",
                     "overage_unit_price": "0.00001"
                   }
@@ -1894,12 +1903,12 @@
           },
           "status": "active",
           "currency": "EUR",
-          "period": "monthly",
+          "cadence": "monthly",
           "activation": "on_start",
           "billing_day_anchor": 25,
           "dates": {
-            "start": "2026-11-25",
-            "billing_start": "2026-11-25",
+            "start_date": "2026-11-25",
+            "billing_start_date": "2026-11-25",
             "activated_at": "2026-11-25T00:00:00.000Z"
           },
           "current_period": {
@@ -1942,12 +1951,12 @@
       },
       "status": "active",
       "currency": "EUR",
-      "period": "monthly",
+      "cadence": "monthly",
       "activation": "on_start",
       "billing_day_anchor": 25,
       "dates": {
-        "start": "2026-11-25",
-        "billing_start": "2026-11-25",
+        "start_date": "2026-11-25",
+        "billing_start_date": "2026-11-25",
         "activated_at": "2026-11-25T00:00:00.000Z"
       },
       "current_period": {
@@ -1991,12 +2000,12 @@
       },
       "status": "active",
       "currency": "EUR",
-      "period": "monthly",
+      "cadence": "monthly",
       "activation": "on_start",
       "billing_day_anchor": 25,
       "dates": {
-        "start": "2026-11-25",
-        "billing_start": "2026-11-25",
+        "start_date": "2026-11-25",
+        "billing_start_date": "2026-11-25",
         "activated_at": "2026-11-25T00:00:00.000Z"
       },
       "current_period": {
@@ -2033,7 +2042,7 @@
               "cadence": "monthly",
               "model": {
                 "type": "flat",
-                "amount": "49"
+                "price": "49"
               }
             }
           ]
@@ -2086,7 +2095,7 @@
                 "type": "levels",
                 "levels": [
                   {
-                    "included": 10000000,
+                    "included": "10000000",
                     "price": "99",
                     "overage_unit_price": "0.00001"
                   }
@@ -2174,12 +2183,12 @@
         },
         "status": "active",
         "currency": "EUR",
-        "period": "monthly",
+        "cadence": "monthly",
         "activation": "on_start",
         "billing_day_anchor": 25,
         "dates": {
-          "start": "2026-11-25",
-          "billing_start": "2026-11-25",
+          "start_date": "2026-11-25",
+          "billing_start_date": "2026-11-25",
           "activated_at": "2026-11-25T00:00:00.000Z"
         },
         "current_period": {
@@ -2216,7 +2225,7 @@
                 "cadence": "monthly",
                 "model": {
                   "type": "flat",
-                  "amount": "49"
+                  "price": "49"
                 }
               }
             ]
@@ -2269,7 +2278,7 @@
                   "type": "levels",
                   "levels": [
                     {
-                      "included": 10000000,
+                      "included": "10000000",
                       "price": "99",
                       "overage_unit_price": "0.00001"
                     }
@@ -2329,12 +2338,12 @@
         },
         "status": "active",
         "currency": "EUR",
-        "period": "monthly",
+        "cadence": "monthly",
         "activation": "on_start",
         "billing_day_anchor": 25,
         "dates": {
-          "start": "2026-11-25",
-          "billing_start": "2026-11-25",
+          "start_date": "2026-11-25",
+          "billing_start_date": "2026-11-25",
           "activated_at": "2026-11-25T00:00:00.000Z"
         },
         "current_period": {
@@ -2371,7 +2380,7 @@
                 "cadence": "monthly",
                 "model": {
                   "type": "flat",
-                  "amount": "49"
+                  "price": "49"
                 }
               }
             ]
@@ -2424,7 +2433,7 @@
                   "type": "levels",
                   "levels": [
                     {
-                      "included": 10000000,
+                      "included": "10000000",
                       "price": "99",
                       "overage_unit_price": "0.00001"
                     }
@@ -2586,12 +2595,12 @@
         },
         "status": "active",
         "currency": "EUR",
-        "period": "monthly",
+        "cadence": "monthly",
         "activation": "on_start",
         "billing_day_anchor": 25,
         "dates": {
-          "start": "2026-11-25",
-          "billing_start": "2026-11-25",
+          "start_date": "2026-11-25",
+          "billing_start_date": "2026-11-25",
           "activated_at": "2026-11-25T00:00:00.000Z"
         },
         "current_period": {
@@ -2628,7 +2637,7 @@
                 "cadence": "monthly",
                 "model": {
                   "type": "flat",
-                  "amount": "49"
+                  "price": "49"
                 }
               }
             ]
@@ -2681,7 +2690,7 @@
                   "type": "levels",
                   "levels": [
                     {
-                      "included": 50000000,
+                      "included": "50000000",
                       "price": "399",
                       "overage_unit_price": "0.000008"
                     }
@@ -2744,12 +2753,12 @@
         },
         "status": "active",
         "currency": "EUR",
-        "period": "monthly",
+        "cadence": "monthly",
         "activation": "on_start",
         "billing_day_anchor": 25,
         "dates": {
-          "start": "2026-11-25",
-          "billing_start": "2026-11-25",
+          "start_date": "2026-11-25",
+          "billing_start_date": "2026-11-25",
           "activated_at": "2026-11-25T00:00:00.000Z"
         },
         "current_period": {
@@ -2786,7 +2795,7 @@
                 "cadence": "monthly",
                 "model": {
                   "type": "flat",
-                  "amount": "49"
+                  "price": "49"
                 }
               }
             ]
@@ -2839,7 +2848,7 @@
                   "type": "levels",
                   "levels": [
                     {
-                      "included": 50000000,
+                      "included": "50000000",
                       "price": "399",
                       "overage_unit_price": "0.000008"
                     }
@@ -3027,12 +3036,12 @@
         },
         "status": "active",
         "currency": "EUR",
-        "period": "monthly",
+        "cadence": "monthly",
         "activation": "on_start",
         "billing_day_anchor": 25,
         "dates": {
-          "start": "2026-11-25",
-          "billing_start": "2026-11-25",
+          "start_date": "2026-11-25",
+          "billing_start_date": "2026-11-25",
           "activated_at": "2026-11-25T00:00:00.000Z"
         },
         "current_period": {
@@ -3069,7 +3078,7 @@
                 "cadence": "monthly",
                 "model": {
                   "type": "flat",
-                  "amount": "49"
+                  "price": "49"
                 }
               }
             ]
@@ -3122,7 +3131,7 @@
                   "type": "levels",
                   "levels": [
                     {
-                      "included": 50000000,
+                      "included": "50000000",
                       "price": "399",
                       "overage_unit_price": "0.000008"
                     }
@@ -3155,7 +3164,7 @@
                 "cadence": "monthly",
                 "model": {
                   "type": "flat",
-                  "amount": "99"
+                  "price": "99"
                 }
               }
             ]
@@ -3229,12 +3238,12 @@
         },
         "status": "active",
         "currency": "EUR",
-        "period": "monthly",
+        "cadence": "monthly",
         "activation": "on_start",
         "billing_day_anchor": 25,
         "dates": {
-          "start": "2026-11-25",
-          "billing_start": "2026-11-25",
+          "start_date": "2026-11-25",
+          "billing_start_date": "2026-11-25",
           "activated_at": "2026-11-25T00:00:00.000Z"
         },
         "current_period": {
@@ -3271,7 +3280,7 @@
                 "cadence": "monthly",
                 "model": {
                   "type": "flat",
-                  "amount": "49"
+                  "price": "49"
                 }
               }
             ]
@@ -3324,7 +3333,7 @@
                   "type": "levels",
                   "levels": [
                     {
-                      "included": 50000000,
+                      "included": "50000000",
                       "price": "399",
                       "overage_unit_price": "0.000008"
                     }
@@ -3357,7 +3366,7 @@
                 "cadence": "monthly",
                 "model": {
                   "type": "flat",
-                  "amount": "99"
+                  "price": "99"
                 }
               }
             ]
@@ -3517,12 +3526,12 @@
         },
         "status": "active",
         "currency": "EUR",
-        "period": "monthly",
+        "cadence": "monthly",
         "activation": "on_start",
         "billing_day_anchor": 25,
         "dates": {
-          "start": "2026-11-25",
-          "billing_start": "2026-11-25",
+          "start_date": "2026-11-25",
+          "billing_start_date": "2026-11-25",
           "activated_at": "2026-11-25T00:00:00.000Z"
         },
         "current_period": {
@@ -3559,7 +3568,7 @@
                 "cadence": "monthly",
                 "model": {
                   "type": "flat",
-                  "amount": "199"
+                  "price": "199"
                 }
               }
             ]
@@ -3612,7 +3621,7 @@
                   "type": "levels",
                   "levels": [
                     {
-                      "included": 20000000,
+                      "included": "20000000",
                       "price": "99",
                       "overage_unit_price": "0.00001"
                     }
@@ -3645,7 +3654,7 @@
                 "cadence": "monthly",
                 "model": {
                   "type": "flat",
-                  "amount": "99"
+                  "price": "99"
                 }
               }
             ]
@@ -3713,12 +3722,12 @@
         },
         "status": "active",
         "currency": "EUR",
-        "period": "monthly",
+        "cadence": "monthly",
         "activation": "on_start",
         "billing_day_anchor": 25,
         "dates": {
-          "start": "2026-11-25",
-          "billing_start": "2026-11-25",
+          "start_date": "2026-11-25",
+          "billing_start_date": "2026-11-25",
           "activated_at": "2026-11-25T00:00:00.000Z"
         },
         "current_period": {
@@ -3755,7 +3764,7 @@
                 "cadence": "monthly",
                 "model": {
                   "type": "flat",
-                  "amount": "49"
+                  "price": "49"
                 }
               }
             ]
@@ -3808,7 +3817,7 @@
                   "type": "levels",
                   "levels": [
                     {
-                      "included": 50000000,
+                      "included": "50000000",
                       "price": "399",
                       "overage_unit_price": "0.000008"
                     }
@@ -3841,7 +3850,7 @@
                 "cadence": "monthly",
                 "model": {
                   "type": "flat",
-                  "amount": "99"
+                  "price": "99"
                 }
               }
             ]
@@ -3934,12 +3943,12 @@
         },
         "status": "cancelled",
         "currency": "EUR",
-        "period": "monthly",
+        "cadence": "monthly",
         "activation": "on_start",
         "billing_day_anchor": 25,
         "dates": {
-          "start": "2026-11-25",
-          "billing_start": "2026-11-25",
+          "start_date": "2026-11-25",
+          "billing_start_date": "2026-11-25",
           "activated_at": "2026-11-25T00:00:00.000Z"
         },
         "current_period": {
@@ -3976,7 +3985,7 @@
                 "cadence": "monthly",
                 "model": {
                   "type": "flat",
-                  "amount": "49"
+                  "price": "49"
                 }
               }
             ]
@@ -4029,7 +4038,7 @@
                   "type": "levels",
                   "levels": [
                     {
-                      "included": 50000000,
+                      "included": "50000000",
                       "price": "399",
                       "overage_unit_price": "0.000008"
                     }
@@ -4062,7 +4071,7 @@
                 "cadence": "monthly",
                 "model": {
                   "type": "flat",
-                  "amount": "99"
+                  "price": "99"
                 }
               }
             ]
@@ -4143,12 +4152,12 @@
         },
         "status": "active",
         "currency": "EUR",
-        "period": "monthly",
+        "cadence": "monthly",
         "activation": "on_start",
         "billing_day_anchor": 25,
         "dates": {
-          "start": "2026-11-25",
-          "billing_start": "2026-11-25",
+          "start_date": "2026-11-25",
+          "billing_start_date": "2026-11-25",
           "activated_at": "2026-11-25T00:00:00.000Z"
         },
         "current_period": {
@@ -4185,7 +4194,7 @@
                 "cadence": "monthly",
                 "model": {
                   "type": "flat",
-                  "amount": "49"
+                  "price": "49"
                 }
               }
             ]
@@ -4238,7 +4247,7 @@
                   "type": "levels",
                   "levels": [
                     {
-                      "included": 50000000,
+                      "included": "50000000",
                       "price": "399",
                       "overage_unit_price": "0.000008"
                     }
@@ -4271,7 +4280,7 @@
                 "cadence": "monthly",
                 "model": {
                   "type": "flat",
-                  "amount": "99"
+                  "price": "99"
                 }
               }
             ]
@@ -4336,12 +4345,12 @@
       },
       "status": "active",
       "currency": "EUR",
-      "period": "monthly",
+      "cadence": "monthly",
       "activation": "on_start",
       "billing_day_anchor": 25,
       "dates": {
-        "start": "2026-11-25",
-        "billing_start": "2026-11-25",
+        "start_date": "2026-11-25",
+        "billing_start_date": "2026-11-25",
         "activated_at": "2026-11-25T00:00:00.000Z"
       },
       "current_period": {
@@ -4378,7 +4387,7 @@
               "cadence": "monthly",
               "model": {
                 "type": "flat",
-                "amount": "49"
+                "price": "49"
               }
             }
           ]
@@ -4431,7 +4440,7 @@
                 "type": "levels",
                 "levels": [
                   {
-                    "included": 50000000,
+                    "included": "50000000",
                     "price": "399",
                     "overage_unit_price": "0.000008"
                   }
@@ -4464,7 +4473,7 @@
               "cadence": "monthly",
               "model": {
                 "type": "flat",
-                "amount": "99"
+                "price": "99"
               }
             }
           ]
@@ -4518,12 +4527,12 @@
       },
       "status": "trial_active",
       "currency": "EUR",
-      "period": "monthly",
+      "cadence": "monthly",
       "activation": "on_start",
       "billing_day_anchor": 25,
       "dates": {
-        "start": "2026-11-25",
-        "billing_start": "2026-12-16",
+        "start_date": "2026-11-25",
+        "billing_start_date": "2026-12-16",
         "activated_at": "2026-11-25T00:00:00.000Z"
       },
       "current_period": {
@@ -4579,7 +4588,7 @@
               "cadence": "monthly",
               "model": {
                 "type": "flat",
-                "amount": "49"
+                "price": "49"
               }
             }
           ]
@@ -4632,7 +4641,7 @@
                 "type": "levels",
                 "levels": [
                   {
-                    "included": 10000000,
+                    "included": "10000000",
                     "price": "99",
                     "overage_unit_price": "0.00001"
                   }
@@ -4677,12 +4686,12 @@
       },
       "status": "active",
       "currency": "EUR",
-      "period": "monthly",
+      "cadence": "monthly",
       "activation": "on_start",
       "billing_day_anchor": 28,
       "dates": {
-        "start": "2026-11-25",
-        "billing_start": "2026-11-28",
+        "start_date": "2026-11-25",
+        "billing_start_date": "2026-11-28",
         "activated_at": "2026-11-25T00:00:00.000Z"
       },
       "current_period": {
@@ -4734,7 +4743,7 @@
               "cadence": "monthly",
               "model": {
                 "type": "flat",
-                "amount": "49"
+                "price": "49"
               }
             }
           ]
@@ -4787,7 +4796,7 @@
                 "type": "levels",
                 "levels": [
                   {
-                    "included": 10000000,
+                    "included": "10000000",
                     "price": "99",
                     "overage_unit_price": "0.00001"
                   }
@@ -4909,12 +4918,12 @@
         },
         "status": "active",
         "currency": "EUR",
-        "period": "monthly",
+        "cadence": "monthly",
         "activation": "on_start",
         "billing_day_anchor": 28,
         "dates": {
-          "start": "2026-11-25",
-          "billing_start": "2026-11-28",
+          "start_date": "2026-11-25",
+          "billing_start_date": "2026-11-28",
           "activated_at": "2026-11-25T00:00:00.000Z"
         },
         "current_period": {
@@ -4966,7 +4975,7 @@
                 "cadence": "monthly",
                 "model": {
                   "type": "flat",
-                  "amount": "49"
+                  "price": "49"
                 }
               }
             ]
@@ -5019,7 +5028,7 @@
                   "type": "levels",
                   "levels": [
                     {
-                      "included": 10000000,
+                      "included": "10000000",
                       "price": "99",
                       "overage_unit_price": "0.00001"
                     }
@@ -5730,7 +5739,6 @@
     },
     "response": {
       "id": "inv_4iCk81THc8Tny54nqZktu9",
-      "number": "draft",
       "status": "draft",
       "type": "one_off",
       "customer": {
@@ -5818,7 +5826,6 @@
     },
     "response": {
       "id": "inv_4iCk81THc8Tny54nqZktu9",
-      "number": "draft",
       "status": "draft",
       "type": "one_off",
       "customer": {
@@ -6247,7 +6254,8 @@
       "rate_limit_per_sec": 20,
       "api_version": "2026-12-01",
       "created_at": "2026-11-25T23:51:27.404Z",
-      "secret": "whsec_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      "secret": "whsec_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "archived": false
     }
   },
   "list_webhook_endpoints": {
@@ -6275,7 +6283,8 @@
           "needs_setup": false,
           "rate_limit_per_sec": 20,
           "api_version": "2026-12-01",
-          "created_at": "2026-11-25T23:51:27.404Z"
+          "created_at": "2026-11-25T23:51:27.404Z",
+          "archived": false
         }
       ],
       "next_cursor": null,
@@ -6305,7 +6314,8 @@
       "needs_setup": false,
       "rate_limit_per_sec": 20,
       "api_version": "2026-12-01",
-      "created_at": "2026-11-25T23:51:27.404Z"
+      "created_at": "2026-11-25T23:51:27.404Z",
+      "archived": false
     }
   },
   "update_webhook_endpoint": {
@@ -6341,7 +6351,8 @@
       "rate_limit_per_sec": 20,
       "api_version": "2026-12-01",
       "created_at": "2026-11-25T23:51:27.404Z",
-      "updated_at": "2026-11-25T23:51:27.429Z"
+      "updated_at": "2026-11-25T23:51:27.429Z",
+      "archived": false
     }
   },
   "get_webhook_endpoint_secret": {
@@ -6400,6 +6411,7 @@
       "api_version": "2026-12-01",
       "created_at": "2026-11-25T23:51:27.404Z",
       "updated_at": "2026-11-25T23:51:27.489Z",
+      "archived": true,
       "archived_at": "2026-11-25T23:51:27.489Z"
     }
   },
@@ -6477,7 +6489,6 @@
   "refresh_invoice": {
     "response": {
       "id": "inv_4iCk81THc8Tny54nqZktu9",
-      "number": "draft",
       "status": "draft",
       "type": "one_off",
       "customer": {
@@ -6573,7 +6584,7 @@
           },
           "discount": {
             "type": "percentage",
-            "percentage": "20"
+            "percent": "20"
           }
         },
         {
@@ -6585,7 +6596,7 @@
               "days": 90
             }
           },
-          "amount": "25",
+          "amount_decimal": "25",
           "currency": "EUR",
           "scope": "customer"
         }
@@ -6624,7 +6635,7 @@
           },
           "discount": {
             "type": "percentage",
-            "percentage": "20"
+            "percent": "20"
           },
           "add_ons": []
         },
@@ -6638,7 +6649,7 @@
               "days": 90
             }
           },
-          "amount": "25",
+          "amount_decimal": "25",
           "currency": "EUR",
           "scope": "customer"
         }
@@ -6672,7 +6683,7 @@
           },
           "discount": {
             "type": "percentage",
-            "percentage": "30"
+            "percent": "30"
           }
         },
         {
@@ -6684,7 +6695,7 @@
               "days": 90
             }
           },
-          "amount": "25",
+          "amount_decimal": "25",
           "currency": "EUR",
           "scope": "customer"
         }
@@ -6720,7 +6731,7 @@
           },
           "discount": {
             "type": "percentage",
-            "percentage": "30"
+            "percent": "30"
           },
           "add_ons": []
         },
@@ -6734,7 +6745,7 @@
               "days": 90
             }
           },
-          "amount": "25",
+          "amount_decimal": "25",
           "currency": "EUR",
           "scope": "customer"
         }
@@ -6773,12 +6784,12 @@
       },
       "status": "active",
       "currency": "EUR",
-      "period": "monthly",
+      "cadence": "monthly",
       "activation": "on_start",
       "billing_day_anchor": 25,
       "dates": {
-        "start": "2026-11-25",
-        "billing_start": "2026-11-25",
+        "start_date": "2026-11-25",
+        "billing_start_date": "2026-11-25",
         "activated_at": "2026-11-25T00:00:00.000Z"
       },
       "current_period": {
@@ -6815,7 +6826,7 @@
               "cadence": "monthly",
               "model": {
                 "type": "flat",
-                "amount": "49"
+                "price": "49"
               }
             }
           ]
@@ -6868,7 +6879,7 @@
                 "type": "levels",
                 "levels": [
                   {
-                    "included": 10000000,
+                    "included": "10000000",
                     "price": "99",
                     "overage_unit_price": "0.00001"
                   }
@@ -6893,7 +6904,7 @@
           },
           "discount": {
             "type": "percentage",
-            "percentage": "20"
+            "percent": "20"
           },
           "add_ons": [],
           "status": "scheduled",
@@ -6923,7 +6934,7 @@
               "days": 90
             }
           },
-          "amount": "25",
+          "amount_decimal": "25",
           "currency": "EUR",
           "scope": "customer",
           "status": "active",
@@ -6980,12 +6991,12 @@
       },
       "status": "active",
       "currency": "EUR",
-      "period": "monthly",
+      "cadence": "monthly",
       "activation": "on_start",
       "billing_day_anchor": 25,
       "dates": {
-        "start": "2026-11-25",
-        "billing_start": "2026-11-25",
+        "start_date": "2026-11-25",
+        "billing_start_date": "2026-11-25",
         "activated_at": "2026-11-25T00:00:00.000Z"
       },
       "current_period": {
@@ -7022,7 +7033,7 @@
               "cadence": "monthly",
               "model": {
                 "type": "flat",
-                "amount": "49"
+                "price": "49"
               }
             }
           ]
@@ -7075,7 +7086,7 @@
                 "type": "levels",
                 "levels": [
                   {
-                    "included": 10000000,
+                    "included": "10000000",
                     "price": "99",
                     "overage_unit_price": "0.00001"
                   }
@@ -7116,7 +7127,7 @@
           },
           "discount": {
             "type": "percentage",
-            "percentage": "20"
+            "percent": "20"
           },
           "add_ons": [],
           "status": "scheduled",
@@ -7173,12 +7184,12 @@
       },
       "status": "active",
       "currency": "EUR",
-      "period": "monthly",
+      "cadence": "monthly",
       "activation": "on_start",
       "billing_day_anchor": 25,
       "dates": {
-        "start": "2026-11-25",
-        "billing_start": "2026-11-25",
+        "start_date": "2026-11-25",
+        "billing_start_date": "2026-11-25",
         "activated_at": "2026-11-25T00:00:00.000Z"
       },
       "current_period": {
@@ -7215,7 +7226,7 @@
               "cadence": "monthly",
               "model": {
                 "type": "flat",
-                "amount": "49"
+                "price": "49"
               }
             }
           ]
@@ -7268,7 +7279,7 @@
                 "type": "levels",
                 "levels": [
                   {
-                    "included": 10000000,
+                    "included": "10000000",
                     "price": "99",
                     "overage_unit_price": "0.00001"
                   }
@@ -7293,7 +7304,7 @@
           },
           "discount": {
             "type": "percentage",
-            "percentage": "20"
+            "percent": "20"
           },
           "add_ons": [],
           "status": "scheduled",
@@ -7323,7 +7334,7 @@
               "days": 90
             }
           },
-          "amount": "25",
+          "amount_decimal": "25",
           "currency": "EUR",
           "scope": "customer",
           "status": "ended",
@@ -7377,12 +7388,12 @@
       },
       "status": "active",
       "currency": "EUR",
-      "period": "monthly",
+      "cadence": "monthly",
       "activation": "on_start",
       "billing_day_anchor": 25,
       "dates": {
-        "start": "2026-11-25",
-        "billing_start": "2026-11-25",
+        "start_date": "2026-11-25",
+        "billing_start_date": "2026-11-25",
         "activated_at": "2026-11-25T00:00:00.000Z"
       },
       "current_period": {
@@ -7419,7 +7430,7 @@
               "cadence": "monthly",
               "model": {
                 "type": "flat",
-                "amount": "49"
+                "price": "49"
               }
             }
           ]
@@ -7472,7 +7483,7 @@
                 "type": "levels",
                 "levels": [
                   {
-                    "included": 10000000,
+                    "included": "10000000",
                     "price": "99",
                     "overage_unit_price": "0.00001"
                   }
@@ -7513,7 +7524,7 @@
           },
           "discount": {
             "type": "percentage",
-            "percentage": "20"
+            "percent": "20"
           },
           "add_ons": [],
           "status": "ended",
@@ -7552,5 +7563,585 @@
       "created_at": "2026-11-25T23:51:25.750Z",
       "updated_at": "2026-11-28T10:15:00.000Z"
     }
+  },
+  "create_add_on": {
+    "request": {
+      "code": "priority-support",
+      "name": "Priority support",
+      "description": "A named contact and a four-hour first answer.",
+      "charge": {
+        "product": "support",
+        "preset": "flat_fee",
+        "prices": [
+          {
+            "currency": "EUR",
+            "cadence": "monthly",
+            "model": {
+              "type": "flat",
+              "price": "199"
+            }
+          }
+        ]
+      },
+      "max_instances": 1,
+      "self_serviceable": true,
+      "entitlements": [
+        {
+          "feature": "priority_support",
+          "value": {
+            "type": "on"
+          }
+        }
+      ]
+    }
+  },
+  "update_add_on": {
+    "request": {
+      "name": "Priority support (24/7)",
+      "prices": [
+        {
+          "currency": "EUR",
+          "cadence": "monthly",
+          "model": {
+            "type": "flat",
+            "price": "249"
+          }
+        }
+      ]
+    }
+  },
+  "create_checkout_session": {
+    "request": {
+      "customer": "northwind",
+      "plan": "growth",
+      "option": "monthly",
+      "quantities": {
+        "seats": "5"
+      },
+      "success_url": "https://app.northwind.example/billing?checkout=done",
+      "cancel_url": "https://app.northwind.example/billing",
+      "expires_in_hours": 24
+    }
+  },
+  "update_coupon": {
+    "request": {
+      "description": "Launch offer, extended to the end of March",
+      "expires_at": "2027-03-31T23:59:59Z"
+    }
+  },
+  "create_credit_note": {
+    "request": {
+      "invoice": "inv_3sPWEvyMpZDnFU0LPAYm4r",
+      "type": "credit_to_balance",
+      "reason": "Two seats were added by mistake",
+      "lines": [
+        {
+          "line": "s5UPZ8Rwoc28i",
+          "quantity": "2"
+        }
+      ]
+    }
+  },
+  "update_credit_note": {
+    "request": {
+      "custom_properties": {
+        "cost_center": "RND-42"
+      }
+    }
+  },
+  "create_credit_unit": {
+    "request": {
+      "code": "CREDIT",
+      "name": "Credit",
+      "plural_name": "Credits",
+      "precision": 2,
+      "symbol": "cr",
+      "prices": {
+        "EUR": "0.01"
+      }
+    }
+  },
+  "update_credit_unit": {
+    "request": {
+      "prices": {
+        "EUR": "0.009"
+      }
+    }
+  },
+  "create_credit_grant": {
+    "request": {
+      "amount": 5000,
+      "type": "promotional",
+      "reason": "Welcome credit",
+      "expires_at": "2027-06-30T00:00:00Z"
+    }
+  },
+  "update_entitlement_override": {
+    "request": {
+      "value": {
+        "type": "limit",
+        "limit": "20"
+      },
+      "valid_until": "2027-01-31T00:00:00Z",
+      "reason": "Pilot extended by a month"
+    }
+  },
+  "create_portal_token": {
+    "request": {
+      "scopes": [
+        "read"
+      ],
+      "expires_in": 3600
+    }
+  },
+  "put_resource": {
+    "request": {
+      "name": "Northwind EU",
+      "attributes": {
+        "environment": "production"
+      }
+    }
+  },
+  "create_top_up": {
+    "request": {
+      "amount": 10000,
+      "collection": "send_invoice"
+    }
+  },
+  "update_wallet": {
+    "request": {
+      "low_balance_thresholds": [
+        500,
+        2000
+      ],
+      "auto_top_up": {
+        "method": "fixed",
+        "threshold": 1000,
+        "amount": 10000,
+        "customer_consent_attested": true
+      }
+    }
+  },
+  "update_feature": {
+    "request": {
+      "name": "Projects",
+      "description": "Projects a workspace may hold."
+    }
+  },
+  "create_managed_quantity": {
+    "request": {
+      "code": "workspaces",
+      "name": "Workspaces",
+      "on_increase": "immediately",
+      "on_decrease": "at_period_end"
+    }
+  },
+  "update_managed_quantity": {
+    "request": {
+      "name": "Shared workspaces"
+    }
+  },
+  "create_metric": {
+    "request": {
+      "code": "large-model-tokens",
+      "name": "Large model tokens",
+      "event_code": "completion",
+      "aggregation": "sum",
+      "aggregation_key": "tokens",
+      "filters": [
+        {
+          "property": "model",
+          "op": "equal",
+          "values": [
+            "large"
+          ]
+        }
+      ],
+      "unit_singular": "token",
+      "unit_plural": "tokens"
+    }
+  },
+  "update_metric": {
+    "request": {
+      "name": "Large and medium model tokens",
+      "filters": [
+        {
+          "property": "model",
+          "op": "in",
+          "values": [
+            "large",
+            "medium"
+          ]
+        }
+      ]
+    }
+  },
+  "preview_metric_attribution": {
+    "request": {
+      "attributed_to": {
+        "type": "resource_type",
+        "resource_type": "site",
+        "property": "site_id"
+      }
+    }
+  },
+  "create_product_family": {
+    "request": {
+      "code": "ai-api",
+      "name": "AI API"
+    }
+  },
+  "update_product_family": {
+    "request": {
+      "name": "AI platform"
+    }
+  },
+  "create_product": {
+    "request": {
+      "code": "fine-tuning",
+      "name": "Fine-tuning",
+      "description": "Training jobs on the customer's own data.",
+      "family": "ai-api"
+    },
+    "response": {
+      "id": "prd_3dPyc0ZiS1tQ5kVgo2BmXa",
+      "code": "fine-tuning",
+      "name": "Fine-tuning",
+      "description": "Training jobs on the customer's own data.",
+      "family": {
+        "id": "pf_6Wm1nRk0qJ8sHtY2vXcB4e",
+        "code": "ai-api"
+      },
+      "entitlements": [],
+      "archived": false,
+      "created_at": "2026-11-25T23:51:24.911Z"
+    }
+  },
+  "update_product": {
+    "request": {
+      "description": "Training jobs on the customer's own data, up to 10 at once.",
+      "entitlements": [
+        {
+          "feature": "fine_tuning_jobs",
+          "value": {
+            "type": "limit",
+            "limit": "10"
+          }
+        }
+      ]
+    }
+  },
+  "create_rate_card": {
+    "request": {
+      "code": "llm-rates",
+      "name": "LLM rates",
+      "metric": "tokens",
+      "dimensions": [
+        "model"
+      ],
+      "unit_size": "1000000",
+      "on_unmatched": "hold"
+    }
+  },
+  "update_rate_card": {
+    "request": {
+      "name": "LLM rates 2027",
+      "on_unmatched": "ignore"
+    }
+  },
+  "update_rate_card_rates": {
+    "request": {
+      "effective_from": "2027-01-01",
+      "rates": [
+        {
+          "key": [
+            "large"
+          ],
+          "currency": "EUR",
+          "rate": "8",
+          "label": "Large model"
+        },
+        {
+          "key": [
+            "medium"
+          ],
+          "currency": "EUR",
+          "rate": "2.5",
+          "label": "Medium model"
+        }
+      ],
+      "remove": [
+        {
+          "key": [
+            "legacy"
+          ],
+          "currency": "EUR"
+        }
+      ]
+    }
+  },
+  "create_resource_type": {
+    "request": {
+      "code": "site",
+      "name": "Site",
+      "plural_name": "Sites",
+      "keys": [
+        "site_id",
+        "website_id"
+      ],
+      "attributes": {
+        "environment": [
+          "production",
+          "staging"
+        ]
+      }
+    }
+  },
+  "update_resource_type": {
+    "request": {
+      "attributes": {
+        "environment": [
+          "production",
+          "staging",
+          "development"
+        ]
+      }
+    }
+  },
+  "estimate_subscription_usage": {
+    "request": {
+      "code": "completion",
+      "properties": {
+        "tokens": 1200,
+        "model": "large"
+      }
+    }
+  },
+  "get_me": {
+    "response": {
+      "tenant": {
+        "id": "ten_2Qm5yXcV8bLkTr3nJpWdE1",
+        "name": "Lumen AI",
+        "environment": "production",
+        "livemode": true,
+        "currency": "EUR"
+      },
+      "organization": {
+        "id": "org_0Fh7gT2kLp9QwE4rZx6VbN",
+        "name": "Lumen AI"
+      },
+      "key": {
+        "kind": "secret_key",
+        "id": "tkn_7Yu3iO1pA5sD9fG2hJ4kLz",
+        "name": "Billing backend",
+        "created_at": "2026-11-20T09:12:44.000Z"
+      }
+    }
+  },
+  "get_product": {
+    "response": {
+      "id": "prd_3dPyc0ZiS1tQ5kVgo2BmXa",
+      "code": "fine-tuning",
+      "name": "Fine-tuning",
+      "description": "Training jobs on the customer's own data.",
+      "family": {
+        "id": "pf_6Wm1nRk0qJ8sHtY2vXcB4e",
+        "code": "ai-api"
+      },
+      "entitlements": [],
+      "archived": false,
+      "created_at": "2026-11-25T23:51:24.911Z"
+    }
+  },
+  "list_products": {
+    "response": {
+      "data": [
+        {
+          "id": "prd_3dPyc0ZiS1tQ5kVgo2BmXa",
+          "code": "fine-tuning",
+          "name": "Fine-tuning",
+          "description": "Training jobs on the customer's own data.",
+          "family": {
+            "id": "pf_6Wm1nRk0qJ8sHtY2vXcB4e",
+            "code": "ai-api"
+          },
+          "entitlements": [],
+          "archived": false,
+          "created_at": "2026-11-25T23:51:24.911Z"
+        },
+        {
+          "id": "prd_6FN43isgTC2zWDd4nMSHRU",
+          "code": "platform",
+          "name": "Platform",
+          "family": {
+            "id": "pf_4xN37N01VKgBTsOBjaJXO9",
+            "code": "default"
+          },
+          "entitlements": [],
+          "archived": false,
+          "created_at": "2026-11-25T23:51:24.120Z"
+        }
+      ],
+      "next_cursor": null,
+      "has_more": false
+    }
+  },
+  "list_payment_methods": {
+    "response": {
+      "data": [
+        {
+          "id": "pm_5Hc2LwQ9eR1tY7uI3oPa6S",
+          "type": "card",
+          "label": "Visa •••• 4242",
+          "card": {
+            "brand": "visa",
+            "last4": "4242",
+            "exp_month": 12,
+            "exp_year": 2028
+          },
+          "default": true,
+          "created_at": "2026-11-26T08:14:03.502Z",
+          "updated_at": "2026-11-26T08:14:03.502Z"
+        }
+      ],
+      "next_cursor": null,
+      "has_more": false
+    }
+  },
+  "get_payment_method": {
+    "response": {
+      "id": "pm_5Hc2LwQ9eR1tY7uI3oPa6S",
+      "type": "card",
+      "label": "Visa •••• 4242",
+      "card": {
+        "brand": "visa",
+        "last4": "4242",
+        "exp_month": 12,
+        "exp_year": 2028
+      },
+      "default": true,
+      "created_at": "2026-11-26T08:14:03.502Z",
+      "updated_at": "2026-11-26T08:14:03.502Z"
+    }
+  },
+  "list_invoicing_entities": {
+    "response": {
+      "data": [
+        {
+          "id": "ive_33J0JGPQ1hlPEUrNbGRUJA",
+          "legal_name": "Lumen AI SAS",
+          "default": true,
+          "country": "FR",
+          "accounting_currency": "EUR",
+          "address": {
+            "line1": "12 rue de la Paix",
+            "city": "Paris",
+            "postal_code": "75002",
+            "country": "FR"
+          },
+          "vat_number": "FR40123456789",
+          "net_terms": 30
+        }
+      ],
+      "next_cursor": null,
+      "has_more": false
+    }
+  },
+  "get_invoicing_entity": {
+    "response": {
+      "id": "ive_33J0JGPQ1hlPEUrNbGRUJA",
+      "legal_name": "Lumen AI SAS",
+      "default": true,
+      "country": "FR",
+      "accounting_currency": "EUR",
+      "address": {
+        "line1": "12 rue de la Paix",
+        "city": "Paris",
+        "postal_code": "75002",
+        "country": "FR"
+      },
+      "vat_number": "FR40123456789",
+      "net_terms": 30
+    }
+  },
+  "create_invoice_payment_link": {
+    "response": {
+      "url": "https://billing.lumen.example/portal/invoice-payment?token=example-payment-link"
+    }
+  },
+  "create_quote": {
+    "request": {
+      "customer": "northwind",
+      "plan": "growth",
+      "option": "annual",
+      "quantities": {
+        "seats": "20"
+      },
+      "levels": {
+        "tokens": "10000000"
+      },
+      "coupons": [
+        "WINTER20"
+      ],
+      "start_date": "2027-01-01",
+      "expires_at": "2026-12-15T00:00:00Z",
+      "signers": {
+        "recipients": [
+          {
+            "name": "Ada Keller",
+            "email": "ada@northwind.example"
+          }
+        ]
+      },
+      "create_subscription_on_acceptance": true,
+      "invoicing": {
+        "net_terms": 30
+      },
+      "overview": "Growth for the Northwind platform team, 20 seats."
+    }
+  },
+  "update_quote": {
+    "request": {
+      "customer": "northwind",
+      "plan": "growth",
+      "option": "annual",
+      "quantities": {
+        "seats": "25"
+      },
+      "levels": {
+        "tokens": "10000000"
+      },
+      "coupons": [
+        "WINTER20"
+      ],
+      "start_date": "2027-01-01",
+      "expires_at": "2026-12-15T00:00:00Z",
+      "signers": {
+        "recipients": [
+          {
+            "name": "Ada Keller",
+            "email": "ada@northwind.example"
+          }
+        ]
+      },
+      "create_subscription_on_acceptance": true,
+      "invoicing": {
+        "net_terms": 30
+      },
+      "overview": "Growth for the Northwind platform team, 25 seats."
+    }
+  },
+  "send_quote": {
+    "request": {
+      "message": "Here is the quote we discussed: sign it before December 15."
+    }
+  },
+  "cancel_quote": {
+    "request": {
+      "reason": "Replaced by a quote for the scale plan"
+    }
+  },
+  "duplicate_quote": {
+    "request": {}
   }
 }

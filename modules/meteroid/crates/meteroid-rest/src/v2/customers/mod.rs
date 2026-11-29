@@ -13,6 +13,7 @@ pub(crate) mod credits;
 mod entitlement_overrides;
 pub(crate) mod entitlements;
 pub mod model;
+pub(crate) mod payment_methods;
 pub(crate) mod read;
 pub(crate) mod resources;
 mod write;
@@ -55,4 +56,6 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(credits::get_credit_grant))
         .routes(routes!(credits::list_ledger))
         .routes(routes!(credits::create_top_up))
+        .routes(routes!(payment_methods::list_payment_methods))
+        .routes(routes!(payment_methods::get_payment_method))
 }

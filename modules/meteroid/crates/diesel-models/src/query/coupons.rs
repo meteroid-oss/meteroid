@@ -273,14 +273,15 @@ impl CouponRow {
             .into_db_result()
     }
 
-    /// A page of the tenant's coupons by keyset (API v2): those of `filter` after `after`, in id
-    /// order, at most `limit`. No filter: every coupon not archived; `INACTIVE`: disabled,
-    /// expired or used up, and not archived.
+    /// A page of the tenant's coupons by keyset (API v2): those of `filter` past `after`, by id
+    /// newest first or oldest first, at most `limit`. No filter: every coupon not archived;
+    /// `INACTIVE`: disabled, expired or used up, and not archived.
     pub async fn list_page(
         conn: &mut PgConn,
         tenant_id: TenantId,
         filter: Option<Vec<CouponFilter>>,
         after: Option<CouponId>,
+        newest_first: bool,
         limit: i64,
         with_offer_coupons: bool,
     ) -> DbResult<Vec<CouponRow>> {
@@ -300,9 +301,11 @@ impl CouponRow {
         if !with_offer_coupons {
             query = query.filter(c_dsl::discount.is_not_null());
         }
-        if let Some(after) = after {
-            query = query.filter(c_dsl::id.gt(after));
-        }
+        query = match (after, newest_first) {
+            (Some(after), true) => query.filter(c_dsl::id.lt(after)),
+            (Some(after), false) => query.filter(c_dsl::id.gt(after)),
+            (None, _) => query,
+        };
 
         let is_expired = c_dsl::expires_at
             .is_not_null()
@@ -344,7 +347,12 @@ impl CouponRow {
             );
         }
 
-        let query = query.order(c_dsl::id.asc()).limit(limit);
+        let query = if newest_first {
+            query.order(c_dsl::id.desc())
+        } else {
+            query.order(c_dsl::id.asc())
+        }
+        .limit(limit);
 
         crate::debug_sql(&query);
 

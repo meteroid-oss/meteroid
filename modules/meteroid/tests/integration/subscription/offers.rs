@@ -1347,30 +1347,18 @@ async fn an_eligibility_only_change_keeps_the_grants_and_their_ids(#[future] tes
 #[rstest]
 #[tokio::test]
 async fn a_shared_start_offer_edited_from_one_plan_is_copied_to_it(#[future] test_env: TestEnv) {
-    use meteroid_store::repositories::PricingPagesInterface;
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
     let own = start_offer(&env, PLAN_STARTER_ID, None, vec![discount(dec!(20), 3)]).await;
-    env.store()
-        .update_plan_listing(
-            Actor::User { id: USER_ID },
-            meteroid_store::domain::PlanPatch {
-                id: PLAN_PRO_ID,
-                tenant_id: TENANT_ID,
-                name: None,
-                description: None,
-                active_version_id: None,
-                self_service_rank: None,
-                issues_license: None,
-            },
-            None,
-            None,
-            Some(meteroid_store::domain::trials::PlanTrialChange::Offer(
-                own.id,
-            )),
-        )
-        .await
-        .expect("Pro names Starter's offer");
+    // No service names another plan's own offer any more: the shared state is written as is.
+    diesel_models::trial_offers::TrialOfferRow::set_for_plan(
+        &mut env.conn().await,
+        &TENANT_ID,
+        PLAN_PRO_ID,
+        Some(own.id),
+    )
+    .await
+    .expect("Pro names Starter's offer");
     let mut sharing = plan_start_offer(&env, PLAN_PRO_ID).await.plans;
     sharing.sort();
     let mut both = vec![PLAN_STARTER_ID, PLAN_PRO_ID];

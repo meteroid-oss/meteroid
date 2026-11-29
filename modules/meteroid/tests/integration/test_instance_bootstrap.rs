@@ -160,7 +160,8 @@ async fn test_instance_bootstrap_converges_and_installs_pinned_api_key() {
         .unwrap();
     assert_eq!(stale.status(), reqwest::StatusCode::UNAUTHORIZED);
 
-    // Rolling the pinned key leaves it expiring; the next run reinstalls it as the only key.
+    // The API refuses to roll the pinned key; rolled in the store all the same, the next run
+    // reinstalls it as the only key.
     let pinned_id = setup
         .store
         .find_api_tokens_by_tenant_id(tenant_id)

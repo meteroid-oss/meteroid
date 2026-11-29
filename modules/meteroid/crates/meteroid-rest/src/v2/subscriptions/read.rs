@@ -7,7 +7,7 @@ use crate::AppState;
 use crate::v2::documents::moment;
 use crate::v2::extract::{Path, Query};
 use crate::v2::ids;
-use crate::v2::pagination::{Cursor, PageQuery};
+use crate::v2::pagination::{Cursor, ListQuery, keyset};
 use crate::v2::problem::Problem;
 use axum::Extension;
 use axum::Json;
@@ -17,10 +17,12 @@ use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use meteroid_store::repositories::SubscriptionPagesInterface;
 use meteroid_store::repositories::subscription_pages::SubscriptionPageFilter;
 
+const LIST: &str = "subscriptions";
+
 /// List subscriptions
 ///
-/// The tenant's subscriptions in creation order, paged by cursor, without what is read on a
-/// single one (charges, quantities, add-ons, coupons, schedule).
+/// The tenant's subscriptions, newest first unless `order=asc`, paged by cursor, without what is
+/// read on a single one (charges, quantities, add-ons, coupons, schedule).
 #[utoipa::path(
     get,
     tag = "Subscriptions",
@@ -39,12 +41,9 @@ pub async fn list_subscriptions(
     Query(query): Query<SubscriptionListQuery>,
 ) -> Result<Json<SubscriptionList>, Problem> {
     let tenant_id = auth.tenant_id;
-    let page = PageQuery {
-        limit: query.limit,
-        after: query.after.clone(),
-    };
+    let page = ListQuery::new(query.limit, query.after.clone(), query.order);
     let limit = page.limit()?;
-    let cursor = page.cursor()?;
+    let cursor = page.cursor(LIST)?;
     let customer_id = match query.customer.as_deref() {
         Some(raw) => Some(
             ids::customer(&state, tenant_id, raw)
@@ -69,7 +68,7 @@ pub async fn list_subscriptions(
     let created_after = at(&query.created_after, "created_after")?;
     let created_before = at(&query.created_before, "created_before")?;
     let trial = trial_filter(&query)?;
-    let mut items = state
+    let items = state
         .store
         .list_subscriptions_after(
             tenant_id,
@@ -83,25 +82,18 @@ pub async fn list_subscriptions(
                 created_after,
                 created_before,
                 trial,
+                newest_first: page.newest_first(),
             },
             cursor.map(|Cursor(after)| SubscriptionId::from(after)),
             limit + 1,
         )
         .await?;
-    let has_more = items.len() > limit;
-    items.truncate(limit);
-    let next_cursor = if has_more {
-        items
-            .last()
-            .map(|item| Cursor(item.subscription.id.as_uuid()).encode())
-    } else {
-        None
-    };
-    let data = render::summaries(&state, tenant_id, items).await?;
+    let paged = keyset(items, limit, LIST, |item| item.subscription.id.as_uuid());
+    let data = render::summaries(&state, tenant_id, paged.data).await?;
     Ok(Json(SubscriptionList {
         data,
-        next_cursor,
-        has_more,
+        next_cursor: paged.next_cursor,
+        has_more: paged.has_more,
     }))
 }
 
@@ -142,7 +134,6 @@ fn trial_filter(
     responses(
         (status = 200, description = "The subscription", body = Subscription, example = json!(crate::v2::examples::response("get_subscription"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "A charge uses what v2 cannot express: read it with v1", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -161,8 +152,8 @@ pub async fn get_subscription(
 ///
 /// The subscription as lists read it: its own fields (status, dates, period, MRR, invoicing),
 /// without what is read beside on a single one (charges, quantities, levels, add-ons, coupons,
-/// schedule, minimum). Cheaper than the whole read, and never refused for a charge v2 cannot
-/// express.
+/// schedule, minimum). Cheaper than the whole read; like it, never refused for a charge v2
+/// cannot express (the full read prices such a charge with a `legacy` model).
 #[utoipa::path(
     get,
     tag = "Subscriptions",

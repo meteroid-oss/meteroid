@@ -152,13 +152,21 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
         OutboxEvent::PlanCreated(e)
         | OutboxEvent::PlanPublished(e)
         | OutboxEvent::PlanArchived(e) => {
-            // The version the event is about, as `GET /plans/{id}?version=` reads it.
+            // The version the event is about, as `GET /plans/{id}?version=` reads it; the plan
+            // without it when v2 cannot express that version, as its subscriptions fall back too.
             let version = e.version.to_string();
             let read =
                 match crate::v2::plans::full_plan(reader, tenant_id, e.plan_id, Some(&version))
                     .await
                 {
-                    Ok(plan) => crate::v2::plans::render_plan(reader, tenant_id, &plan, true).await,
+                    Ok(plan) => {
+                        match crate::v2::plans::render_plan(reader, tenant_id, &plan, true).await {
+                            Err(problem) if problem.code == ProblemCode::NotExpressible => {
+                                crate::v2::plans::render_plan(reader, tenant_id, &plan, false).await
+                            }
+                            rendered => rendered,
+                        }
+                    }
                     Err(problem) => Err(problem),
                 };
             resource_or_id(read, e.plan_id)
@@ -1003,7 +1011,7 @@ async fn wallet(
     }
 }
 
-/// The grant as `GET /customers/{id}/credit-grants/{grant_id}` reads it.
+/// The grant as `GET /customers/{id_or_external_id}/credit-grants/{id}` reads it.
 async fn grant(
     reader: &impl Reader,
     tenant_id: TenantId,
@@ -1213,12 +1221,14 @@ pub enum EventActorType {
     Workflow,
 }
 
+/// Who made the change an event tells of.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 pub struct EventActor {
     #[serde(rename = "type")]
     pub actor_type: EventActorType,
     /// Its prefixed id; absent for `system`.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(format = "MeteroidId")]
     pub id: Option<String>,
 }
 
@@ -1257,7 +1267,7 @@ pub struct WalletFundedEventData {
     /// The movement, as `GET /customers/{id}/credit-ledger` lists it.
     #[schema(value_type = LedgerEntry)]
     pub ledger_entry: Value,
-    /// The grant credited, as `GET /customers/{id}/credit-grants/{grant_id}` reads it.
+    /// The grant credited, as `GET /customers/{id_or_external_id}/credit-grants/{id}` reads it.
     #[schema(value_type = CustomerCreditGrant)]
     pub credit_grant: Value,
     /// Why the credit came in: the grant's source, or what gave a draw back (`credit_note`;
@@ -1275,7 +1285,7 @@ pub struct WalletDebitedEventData {
     /// The movement, as `GET /customers/{id}/credit-ledger` lists it.
     #[schema(value_type = LedgerEntry)]
     pub ledger_entry: Value,
-    /// The grant the credit left, as `GET /customers/{id}/credit-grants/{grant_id}` reads it.
+    /// The grant the credit left, as `GET /customers/{id_or_external_id}/credit-grants/{id}` reads it.
     #[schema(value_type = CustomerCreditGrant)]
     pub credit_grant: Value,
     /// Why the credit left, as it was recorded.
@@ -1306,7 +1316,7 @@ impl From<CreditGrantLapseReason> for GrantLapseReason {
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 pub struct CreditGrantExpiredEventData {
     pub customer: CustomerRef,
-    /// The grant, as `GET /customers/{id}/credit-grants/{grant_id}` reads it.
+    /// The grant, as `GET /customers/{id_or_external_id}/credit-grants/{id}` reads it.
     #[schema(value_type = CustomerCreditGrant)]
     pub credit_grant: Value,
     /// The lapse, as `GET /customers/{id}/credit-ledger` lists it.
@@ -1326,7 +1336,7 @@ pub struct CreditGrantUpdatedEventData {
     /// The wallet, as `GET /customers/{id}/wallets/{wallet}` reads it.
     #[schema(value_type = Wallet)]
     pub wallet: Value,
-    /// The grant, as `GET /customers/{id}/credit-grants/{grant_id}` reads it.
+    /// The grant, as `GET /customers/{id_or_external_id}/credit-grants/{id}` reads it.
     #[schema(value_type = CustomerCreditGrant)]
     pub credit_grant: Value,
     /// When its credit becomes usable, as dated again.
@@ -1501,7 +1511,13 @@ pub struct EntitlementAlertEventData {
     /// With `level: resource_type`: the resource whose limit the usage crossed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resource: Option<LevelResource>,
-    /// 100 is the limit itself. Rely on it rather than on the order of arrival.
+    /// The percent of the limit crossed, `"100"` the limit itself. Rely on it rather than on
+    /// the order of arrival.
+    #[serde(
+        rename = "threshold_percent",
+        serialize_with = "crate::v2::vocab::percent_str::serialize"
+    )]
+    #[schema(value_type = String, format = "decimal", example = "80")]
     pub threshold_pct: u32,
     #[serde(with = "rust_decimal::serde::str")]
     #[schema(value_type = String, format = "decimal")]
@@ -1662,7 +1678,7 @@ pub struct SqlScheduledRunCompletedEventData {
     #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
     pub saved_query: SqlQueryId,
     pub query_name: String,
-    /// None when the run was refused before it started (a plan limit, an invalid query).
+    /// Absent when the run was refused before it started (a plan limit, an invalid query).
     /// `GET /api/v1/sql/query_runs/{run}` gives a fresh link to its CSV once `result_url` expired.
     #[serde(
         skip_serializing_if = "Option::is_none",
@@ -1857,7 +1873,8 @@ pub struct OfferAppliedEventData {
 }
 
 /// Why a grant ended: `withdrawn` its subscription never started; `subscription_ended` its
-/// subscription ended; `window_ended` its window is over; `revoked` ended early on request.
+/// subscription ended; `window_ended` its window is over; `revoked` ended early on request;
+/// `plan_changed` its subscription moved off the plans its coupon is restricted to.
 #[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum OfferGrantEndReason {
@@ -1865,6 +1882,7 @@ pub enum OfferGrantEndReason {
     SubscriptionEnded,
     WindowEnded,
     Revoked,
+    PlanChanged,
 }
 
 impl From<usage_alert_events::GrantEndReason> for OfferGrantEndReason {
@@ -1876,6 +1894,7 @@ impl From<usage_alert_events::GrantEndReason> for OfferGrantEndReason {
             }
             usage_alert_events::GrantEndReason::WindowEnded => OfferGrantEndReason::WindowEnded,
             usage_alert_events::GrantEndReason::Revoked => OfferGrantEndReason::Revoked,
+            usage_alert_events::GrantEndReason::PlanChanged => OfferGrantEndReason::PlanChanged,
         }
     }
 }
@@ -1923,6 +1942,12 @@ pub struct BudgetAlertEventData {
     pub subscription: Option<SubscriptionRef>,
     #[serde(flatten)]
     pub denomination: CreditDenomination,
+    /// The percent of the budget reached, `"100"` the budget itself.
+    #[serde(
+        rename = "threshold_percent",
+        serialize_with = "crate::v2::vocab::percent_str::serialize"
+    )]
+    #[schema(value_type = String, format = "decimal", example = "80")]
     pub threshold_pct: u32,
     /// Spend of the period, usage not invoiced yet included.
     pub used: i64,
@@ -2069,7 +2094,8 @@ pub fn data_schema(event: WebhookOutEventTypeEnum) -> &'static str {
         | E::RefundFailed
         | E::PaymentReversed
         | E::PaymentReinstated
-        | E::PaymentFailed => "PaymentEventData",
+        | E::PaymentFailed
+        | E::PaymentSucceeded => "PaymentEventData",
         E::QuoteAccepted
         | E::QuoteConverted
         | E::QuoteSent
@@ -2149,14 +2175,34 @@ pub const VERSIONS_NOTE: &str = "Payload versions. An endpoint's `api_version` p
      event is processed is named by its `id` alone (a wallet, which has none, by its currency \
      or credit unit).";
 
-/// The schema of an event type's whole payload: `<Resource>Event` for an event about a resource,
-/// `<Notice>Event` for a notification's `<Notice>EventData`.
+/// What the `Webhooks` tag says of ordering and recovery, a paragraph of its own.
+pub const DELIVERY_NOTE: &str = "Ordering and recovery. Events are not delivered in order: \
+     each is sent on its own, several at once to one endpoint, and a failed one is retried with \
+     backoff (5 seconds, 5 minutes, 30 minutes, 2, 5, 10 and 10 hours, 8 attempts in all) while \
+     later ones go through. Order them by `created_at`, and treat `data` as the resource when \
+     the event was processed, not as of the event: compare its `updated_at` with what you hold, \
+     or read the resource again. Deduplicate by `id`. Every payload of the last 30 days (a \
+     self-hosted instance sets `WEBHOOK_RETENTION_DAYS`) that was sent to an endpoint at a v2 \
+     version is listed by `GET /api/v2/webhooks/events`, to catch up after an outage; \
+     `POST /api/v2/webhooks/endpoints/{id}/test` sends a test event.";
+
+/// The schema of an event type's whole payload, named after it (`invoice.paid` is
+/// `InvoicePaidEvent`), its `type` that one value: a member of the `WebhookEvent` union.
 pub fn envelope_schema(event: WebhookOutEventTypeEnum) -> String {
-    let data = data_schema(event);
-    data.strip_suffix("Data")
-        .map(str::to_owned)
-        .unwrap_or_else(|| format!("{data}Event"))
+    let mut name = String::new();
+    for part in event.to_string().split(['.', '_']) {
+        let mut chars = part.chars();
+        if let Some(first) = chars.next() {
+            name.extend(first.to_uppercase());
+            name.push_str(chars.as_str());
+        }
+    }
+    name.push_str("Event");
+    name
 }
+
+/// The event types whose payload carries `previous_attributes`.
+pub const PREVIOUS_ATTRIBUTES_EVENTS: [&str; 2] = ["customer.updated", "subscription.updated"];
 
 /// The notifications' `data` schemas, which the v2 document holds beside the resources' for the
 /// webhooks it publishes (`document::attach_webhooks`).
@@ -2239,12 +2285,20 @@ mod tests {
         }
         assert_eq!(
             envelope_schema(WebhookOutEventTypeEnum::InvoicePaid),
-            "InvoiceEvent"
+            "InvoicePaidEvent"
         );
         assert_eq!(
             envelope_schema(WebhookOutEventTypeEnum::WalletFunded),
             "WalletFundedEvent"
         );
+        assert_eq!(
+            envelope_schema(WebhookOutEventTypeEnum::SqlScheduledRunCompleted),
+            "SqlScheduledRunCompletedEvent"
+        );
+        let names: std::collections::BTreeSet<String> = WebhookOutEventTypeEnum::iter()
+            .map(envelope_schema)
+            .collect();
+        assert_eq!(names.len(), WebhookOutEventTypeEnum::iter().count());
     }
 
     /// `offer.applied`, `offer.grant_ended` and the trial events carry refs, the grants as a

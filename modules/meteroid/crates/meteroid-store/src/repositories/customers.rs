@@ -1149,10 +1149,11 @@ impl CustomersInterface for Store {
         .map_err(Into::<Report<StoreError>>::into)?;
 
         if blocking_subscriptions.total_results > 0 {
-            return Err(StoreError::InvalidArgument(
-                "Cannot archive customer with active subscriptions. Cancel all active subscriptions before archiving.".to_string(),
-            )
-            .into());
+            return Err(crate::errors::StateRefusal::CustomerHasLiveSubscriptions.report(
+                StoreError::InvalidArgument(
+                    "Cannot archive customer with active subscriptions. Cancel all active subscriptions before archiving.".to_string(),
+                ),
+            ));
         }
 
         let customer_id = customer.id;

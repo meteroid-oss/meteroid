@@ -17,7 +17,7 @@ use http::request::Parts;
 use http::{HeaderMap, Request};
 use meteroid_rest_common::error::{ErrorCode, RestErrorResponse};
 use meteroid_store::Store;
-use meteroid_store::domain::api_key_permissions::ApiKeyPermissions;
+use meteroid_store::domain::api_key_permissions::{AccessLevel, ApiKeyPermissions, ApiResource};
 use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::OrganizationsInterface;
 use meteroid_store::repositories::api_tokens::{ApiTokensInterface, is_publishable_key};
@@ -175,6 +175,9 @@ async fn authenticate(
                 log::debug!("Failed to validate a delegated token: {err:?}");
                 delegated_error(err)
             })?;
+        if let Some(scoped) = scope_permissions(granted.reach.scopes.as_deref()) {
+            req.extensions.insert(RestrictedKeyPermissions(scoped));
+        }
         req.extensions.insert(granted.authorized);
         req.extensions.insert(granted.reach);
         req.extensions.insert(DelegatedCredentials);
@@ -209,6 +212,10 @@ async fn authenticate(
         return Err((StatusCode::UNAUTHORIZED, json).into_response());
     }
     check_key_permissions(permissions.as_ref(), &req.method, path)?;
+    if let Some(permissions) = &permissions {
+        req.extensions
+            .insert(RestrictedKeyPermissions(permissions.clone()));
+    }
 
     // Check for Connect Account header
     // When present, resolve to the child org's tenant instead of the platform's.
@@ -230,6 +237,13 @@ async fn authenticate(
                 delegated_error(err)
             })?;
 
+        if let Some(scoped) = scope_permissions(granted.reach.scopes.as_deref()) {
+            let narrowed = match &permissions {
+                Some(key) => narrowest(key, &scoped),
+                None => scoped,
+            };
+            req.extensions.insert(RestrictedKeyPermissions(narrowed));
+        }
         req.extensions.insert(granted.authorized);
         req.extensions.insert(granted.reach);
         req.extensions.insert(DelegatedCredentials);
@@ -271,6 +285,62 @@ async fn authenticate(
     };
     req.extensions.insert(state);
     Ok(())
+}
+
+/// A restricted key's grants, for a handler whose request asks more than its route needs (a
+/// customer created onto its sign-up plan starts a subscription).
+#[derive(Clone, Debug)]
+pub struct RestrictedKeyPermissions(pub ApiKeyPermissions);
+
+impl RestrictedKeyPermissions {
+    /// Whether `restricted`, the request's key grants when restricted, allows `resource`.
+    pub fn allow(
+        restricted: Option<&Self>,
+        resource: meteroid_store::domain::api_key_permissions::ApiResource,
+        write: bool,
+    ) -> bool {
+        restricted.is_none_or(|key| key.0.allows(resource, write))
+    }
+}
+
+/// What delegated credentials' Connect scopes grant, as a restricted key's permissions: the
+/// `customers:*` scopes on customers, the `billing:*` ones on everything else. None when they
+/// are not held to scopes, or hold `connect:full`.
+fn scope_permissions(scopes: Option<&[String]>) -> Option<ApiKeyPermissions> {
+    let scopes = scopes?;
+    if scopes.iter().any(|scope| scope == "connect:full") {
+        return None;
+    }
+    let level = |resource: ApiResource| {
+        let customers = resource == ApiResource::Customers;
+        scopes
+            .iter()
+            .map(|scope| match scope.as_str() {
+                "connect:read" => AccessLevel::Read,
+                "customers:write" if customers => AccessLevel::Write,
+                "customers:read" if customers => AccessLevel::Read,
+                "billing:write" if !customers => AccessLevel::Write,
+                "billing:read" if !customers => AccessLevel::Read,
+                _ => AccessLevel::None,
+            })
+            .max()
+            .unwrap_or_default()
+    };
+    Some(ApiKeyPermissions::new(
+        ApiKeyPermissions::default()
+            .grants()
+            .map(|(resource, _)| (resource, level(resource)))
+            .collect::<Vec<_>>(),
+    ))
+}
+
+/// What both grant.
+fn narrowest(a: &ApiKeyPermissions, b: &ApiKeyPermissions) -> ApiKeyPermissions {
+    ApiKeyPermissions::new(
+        a.grants()
+            .map(|(resource, level)| (resource, level.min(b.level(resource))))
+            .collect::<Vec<_>>(),
+    )
 }
 
 fn check_key_permissions(
@@ -480,8 +550,66 @@ async fn validate_api_key(
 
 #[cfg(test)]
 mod tests {
-    use super::{is_customer_money_route, is_restricted_money_route};
+    use super::{
+        RestrictedKeyPermissions, is_customer_money_route, is_restricted_money_route, narrowest,
+        scope_permissions,
+    };
     use http::Method;
+    use meteroid_store::domain::api_key_permissions::{
+        AccessLevel, ApiKeyPermissions, ApiResource,
+    };
+
+    #[test]
+    fn an_unrestricted_key_allows_all_and_a_restricted_one_its_grants() {
+        assert!(RestrictedKeyPermissions::allow(
+            None,
+            ApiResource::Subscriptions,
+            true
+        ));
+        let customers = RestrictedKeyPermissions(ApiKeyPermissions::new([(
+            ApiResource::Customers,
+            AccessLevel::Write,
+        )]));
+        assert!(RestrictedKeyPermissions::allow(
+            Some(&customers),
+            ApiResource::Customers,
+            true
+        ));
+        assert!(!RestrictedKeyPermissions::allow(
+            Some(&customers),
+            ApiResource::Subscriptions,
+            true
+        ));
+    }
+
+    #[test]
+    fn connect_scopes_restrict_as_a_key_does() {
+        let scopes = |names: &[&str]| {
+            scope_permissions(Some(
+                &names
+                    .iter()
+                    .map(|name| (*name).to_owned())
+                    .collect::<Vec<_>>(),
+            ))
+        };
+        assert!(scope_permissions(None).is_none(), "not held to scopes");
+        assert!(scopes(&["customers:read", "connect:full"]).is_none());
+        let customers = scopes(&["customers:write"]).unwrap();
+        assert!(customers.allows(ApiResource::Customers, true));
+        assert!(!customers.allows(ApiResource::Subscriptions, true));
+        let read = scopes(&["connect:read", "billing:write"]).unwrap();
+        assert!(read.allows(ApiResource::Customers, false));
+        assert!(!read.allows(ApiResource::Customers, true));
+        assert!(read.allows(ApiResource::Subscriptions, true));
+        let key = ApiKeyPermissions::new([
+            (ApiResource::Customers, AccessLevel::Write),
+            (ApiResource::Subscriptions, AccessLevel::Read),
+        ]);
+        let both = narrowest(&key, &read);
+        assert_eq!(both.level(ApiResource::Customers), AccessLevel::Read);
+        assert_eq!(both.level(ApiResource::Subscriptions), AccessLevel::Read);
+        assert_eq!(both.level(ApiResource::Invoices), AccessLevel::None);
+    }
 
     #[test]
     fn customer_money_routes_are_recognized_whatever_the_customer_reference() {

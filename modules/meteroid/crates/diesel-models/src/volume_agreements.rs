@@ -2,7 +2,7 @@
 //! of them. Billing reads these and writes the window bases; the module writes the rest.
 use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::ids::{
-    BillableMetricId, CustomerId, SubscriptionId, TenantId, VolumeAgreementId,
+    BillableMetricId, CustomerId, InvoiceId, SubscriptionId, TenantId, VolumeAgreementId,
     VolumeAgreementMemberId,
 };
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
@@ -64,4 +64,19 @@ pub struct VolumeAgreementBasisRow {
     pub period_end: NaiveDate,
     pub quantity: Decimal,
     pub closed_at: DateTime<Utc>,
+}
+
+/// The basis a member invoice's pooled lines of one window were priced at, recorded once at issue.
+#[derive(Debug, Clone, PartialEq, Queryable, Selectable, Insertable)]
+#[diesel(table_name = crate::schema::volume_agreement_invoice_basis)]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
+pub struct VolumeAgreementInvoiceBasisRow {
+    pub tenant_id: TenantId,
+    pub invoice_id: InvoiceId,
+    pub agreement_id: VolumeAgreementId,
+    pub billable_metric_id: BillableMetricId,
+    pub period_start: NaiveDate,
+    pub period_end: NaiveDate,
+    pub quantity: Decimal,
+    pub recorded_at: DateTime<Utc>,
 }

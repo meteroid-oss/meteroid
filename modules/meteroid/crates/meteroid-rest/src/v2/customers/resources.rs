@@ -9,7 +9,7 @@ use crate::AppState;
 use crate::v2::Reader;
 use crate::v2::extract::{Body, Path, Query};
 use crate::v2::ids;
-use crate::v2::pagination::{Cursor, PageQuery, keyset};
+use crate::v2::pagination::{Cursor, ListQuery, Order, keyset};
 use crate::v2::problem::{Problem, ProblemCode};
 pub use crate::v2::refs::ResourceRef;
 use crate::v2::refs::ResourceTypeRef;
@@ -37,6 +37,7 @@ use utoipa::{IntoParams, ToSchema};
 pub struct ResourceName {
     /// A stored resource's id.
     #[serde(default)]
+    #[schema(value_type = Option<ResourceId>)]
     pub id: Option<String>,
     /// With `key`: the resource type's code, or its id.
     #[serde(default, rename = "type")]
@@ -323,6 +324,8 @@ pub(crate) fn query_resource(raw: Option<&str>) -> Result<Option<ResourceName>, 
 
 // ── Stored resources ────────────────────────────────────────────────
 
+/// One of what a customer has several of (a site, a workspace), stored with its key, name and
+/// attributes.
 #[derive(Serialize, ToSchema, Debug, Clone)]
 pub struct Resource {
     #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
@@ -404,6 +407,9 @@ fn not_found(resource_type: &ResourceType, key: &str) -> Problem {
 }
 
 /// Get a customer's resource
+///
+/// One of the customer's stored resources, by its type's code and its key value, archived or
+/// not.
 #[utoipa::path(
     get,
     tag = "Customers",
@@ -443,7 +449,7 @@ pub async fn get_resource(
         ("type" = String, Path, description = "Resource type code or id"),
         ("key" = String, Path, description = "The resource's key value"),
     ),
-    request_body = PutResource,
+    request_body(content = PutResource, example = json!(crate::v2::examples::request("put_resource"))),
     responses(
         (status = 200, description = "Replaced", body = Resource),
         (status = 201, description = "Created", body = Resource),
@@ -532,6 +538,8 @@ pub async fn archive_resource(
 }
 
 /// Unarchive a customer's resource
+///
+/// It can be named by new subscriptions, quotes, checkout sessions and overrides again.
 #[utoipa::path(
     post,
     tag = "Customers",
@@ -605,11 +613,13 @@ pub struct ResourceListQuery {
     pub limit: Option<u32>,
     /// The `next_cursor` of the previous page.
     pub after: Option<String>,
+    /// `desc`, newest first (the default), or `asc`, oldest first.
+    pub order: Option<Order>,
 }
 
 /// List a customer's resources
 ///
-/// Its stored resources in creation order, paged by cursor.
+/// Its stored resources newest first unless `order=asc`, paged by cursor.
 #[utoipa::path(
     get,
     tag = "Customers",
@@ -631,12 +641,10 @@ pub async fn list_resources(
     Path(id_or_external_id): Path<String>,
     Query(query): Query<ResourceListQuery>,
 ) -> Result<Json<ResourceList>, Problem> {
-    let paging = PageQuery {
-        limit: query.limit,
-        after: query.after.clone(),
-    };
+    const LIST: &str = "resources";
+    let paging = ListQuery::new(query.limit, query.after.clone(), query.order);
     let limit = paging.limit()?;
-    let cursor = paging.cursor()?;
+    let cursor = paging.cursor(LIST)?;
     let customer = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
     let types = state
         .store
@@ -664,10 +672,11 @@ pub async fn list_resources(
             resource_type_id,
             query.include_archived,
             cursor.map(|Cursor(after)| ResourceId::from(after)),
+            paging.newest_first(),
             limit + 1,
         )
         .await?;
-    let paged = keyset(rows, limit, |resource| resource.id.as_uuid());
+    let paged = keyset(rows, limit, LIST, |resource| resource.id.as_uuid());
     Ok(Json(ResourceList {
         data: paged
             .data

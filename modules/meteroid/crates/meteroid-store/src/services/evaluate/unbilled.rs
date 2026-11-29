@@ -23,7 +23,6 @@ use crate::domain::enums::InvoiceType;
 use crate::domain::invoice_lines::SubLineItem;
 use crate::domain::{Invoice, UsagePeriod};
 use crate::errors::StoreError;
-use crate::repositories::SubscriptionInterface;
 use crate::services::clients::usage::{
     EventSearchOptions, EventSearchResult, IngestEventsRequest, IngestEventsResult, UsageClient,
     UsageData, WindowedUsageData,
@@ -280,7 +279,7 @@ impl Services {
             }
             let details = self
                 .store
-                .get_subscription_details_with_conn(conn, tenant_id, subscription_id)
+                .subscription_details_before(conn, tenant_id, subscription_id, at)
                 .await?;
             for (invoice_date, metrics) in open {
                 let invoice: Option<Invoice> = InvoiceRow::find_existing_recurring_invoice(

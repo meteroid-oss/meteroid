@@ -494,14 +494,17 @@ impl CheckoutSessionRow {
             .into_db_result()
     }
 
-    /// A page of the tenant's plan checkouts in id order (API v2), those after `after`, at most
-    /// `limit`. A top-up checkout buys credit, not a plan: it is not listed.
+    /// A page of the tenant's plan checkouts by id (API v2), newest first or oldest first, those
+    /// past `after`, at most `limit`. A top-up checkout buys credit, not a plan: it is not listed.
+    #[allow(clippy::too_many_arguments)]
     pub async fn list_page(
         conn: &mut PgConn,
         tenant_id: TenantId,
         customer_id: Option<CustomerId>,
+        subscription_id: Option<SubscriptionId>,
         status: Option<Vec<CheckoutSessionStatusEnum>>,
         after: Option<CheckoutSessionId>,
+        newest_first: bool,
         limit: i64,
     ) -> DbResult<Vec<CheckoutSessionRow>> {
         use crate::schema::checkout_session::dsl as cs_dsl;
@@ -516,15 +519,26 @@ impl CheckoutSessionRow {
             query = query.filter(cs_dsl::customer_id.eq(cid));
         }
 
+        if let Some(sid) = subscription_id {
+            query = query.filter(cs_dsl::subscription_id.eq(sid));
+        }
+
         if let Some(statuses) = status {
             query = query.filter(cs_dsl::status.eq_any(statuses));
         }
 
-        if let Some(after) = after {
-            query = query.filter(cs_dsl::id.gt(after));
-        }
+        query = match (after, newest_first) {
+            (Some(after), true) => query.filter(cs_dsl::id.lt(after)),
+            (Some(after), false) => query.filter(cs_dsl::id.gt(after)),
+            (None, _) => query,
+        };
 
-        let query = query.order(cs_dsl::id.asc()).limit(limit);
+        let query = if newest_first {
+            query.order(cs_dsl::id.desc())
+        } else {
+            query.order(cs_dsl::id.asc())
+        }
+        .limit(limit);
 
         crate::debug_sql(&query);
 

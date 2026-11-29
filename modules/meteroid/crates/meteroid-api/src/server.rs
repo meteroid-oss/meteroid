@@ -269,7 +269,10 @@ pub async fn start_api_server_with_incoming(
             feature_resolver.clone(),
             sandboxes,
         ))
-        .add_service(api::apitokens::service(store.clone()))
+        .add_service(api::apitokens::service(
+            store.clone(),
+            meteroid_app::bootstrap::instance::pinned_api_token_id(&config.instance_bootstrap),
+        ))
         .add_service(api::pricecomponents::service(
             store.clone(),
             feature_resolver.clone(),

@@ -39,6 +39,7 @@ pub trait ProductFamilyInterface {
         tenant_id: TenantId,
         include_archived: bool,
         after: Option<ProductFamilyId>,
+        newest_first: bool,
         limit: usize,
     ) -> StoreResult<Vec<domain::ProductFamily>>;
 
@@ -202,6 +203,7 @@ impl ProductFamilyInterface for Store {
         tenant_id: TenantId,
         include_archived: bool,
         after: Option<ProductFamilyId>,
+        newest_first: bool,
         limit: usize,
     ) -> StoreResult<Vec<domain::ProductFamily>> {
         let mut conn = self.get_conn().await?;
@@ -210,6 +212,7 @@ impl ProductFamilyInterface for Store {
             tenant_id,
             include_archived,
             after,
+            newest_first,
             i64::try_from(limit).unwrap_or(i64::MAX),
         )
         .await

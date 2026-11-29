@@ -625,6 +625,32 @@ impl SubscriptionEndingRow {
             .attach("Error while reading endings")
             .into_db_result()
     }
+
+    /// When each of `subscription_ids` ends, by its earliest ending: those without one are left out.
+    pub async fn earliest_of(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        subscription_ids: &[SubscriptionId],
+    ) -> DbResult<Vec<(SubscriptionId, NaiveDateTime)>> {
+        use crate::schema::subscription_ending::dsl as e;
+
+        if subscription_ids.is_empty() {
+            return Ok(vec![]);
+        }
+        let earliest: Vec<(SubscriptionId, Option<NaiveDateTime>)> = e::subscription_ending
+            .filter(e::tenant_id.eq(tenant_id))
+            .filter(e::subscription_id.eq_any(subscription_ids))
+            .group_by(e::subscription_id)
+            .select((e::subscription_id, diesel::dsl::min(e::at)))
+            .load(conn)
+            .await
+            .attach("Error while reading endings")
+            .into_db_result()?;
+        Ok(earliest
+            .into_iter()
+            .filter_map(|(id, at)| Some((id, at?)))
+            .collect())
+    }
 }
 
 impl crate::subscription_components::SubscriptionComponentRow {

@@ -499,12 +499,22 @@ impl Services {
             .and_then(cadence_of)
             .unwrap_or(stored_period);
         if plan_version != row.plan_version_id {
-            crate::services::subscriptions::utils::rescope_coupons_to_plan_tx(
-                conn,
-                subscription_id,
-                plan_version,
-            )
-            .await?;
+            // Each switch on its day: the lines of the plan it leaves keep their coupons (B13).
+            let mut moves: Vec<(PlanVersionId, NaiveDate)> =
+                switches.iter().map(|(_, to, on)| (*to, *on)).collect();
+            if moves.last().is_none_or(|(to, _)| *to != plan_version) {
+                moves.push((plan_version, now.date_naive()));
+            }
+            for (to, on) in moves {
+                crate::services::subscriptions::utils::rescope_coupons_to_plan_tx(
+                    conn,
+                    tenant_id,
+                    subscription_id,
+                    to,
+                    on,
+                )
+                .await?;
+            }
         }
         if plan_version != row.plan_version_id || cadence != stored_period {
             db(SubscriptionRow::update_plan_version(

@@ -124,6 +124,21 @@ pub struct WebhookOutMessageRowNew {
     pub payload: serde_json::Value,
 }
 
+/// A message as API v2 lists it: its payload at the latest version it was rendered at.
+#[derive(QueryableByName, Debug, Clone)]
+pub struct WebhookOutRenderedMessageRow {
+    #[diesel(sql_type = diesel::sql_types::Uuid)]
+    pub id: EventId,
+    #[diesel(sql_type = diesel::sql_types::Uuid)]
+    pub tenant_id: TenantId,
+    #[diesel(sql_type = diesel::sql_types::Text)]
+    pub event_type: String,
+    #[diesel(sql_type = diesel::sql_types::Jsonb)]
+    pub payload: serde_json::Value,
+    #[diesel(sql_type = diesel::sql_types::Timestamp)]
+    pub created_at: NaiveDateTime,
+}
+
 /// An event's payload rendered at an API version with payloads of its own (ADR-0013 §15).
 #[derive(Queryable, Selectable, Insertable, Debug, Clone)]
 #[diesel(table_name = crate::schema::webhook_out_message_version)]

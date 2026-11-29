@@ -150,10 +150,13 @@ pub(in crate::services) async fn refuse_while_a_change_is_pending(
     )
     .await?;
     if !pending.is_empty() {
-        return Err(Report::new(StoreError::FailedPrecondition(
-            "A change is already scheduled for this subscription: cancel it to change level"
-                .to_string(),
-        )));
+        return Err(
+            crate::errors::StateRefusal::SubscriptionChangePending
+                .report(StoreError::FailedPrecondition(
+                "A change is already scheduled for this subscription: cancel it to change level"
+                    .to_string(),
+            )),
+        );
     }
     Ok(())
 }

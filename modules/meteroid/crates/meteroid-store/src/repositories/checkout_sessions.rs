@@ -119,14 +119,17 @@ pub trait CheckoutSessionsInterface {
         status: Option<CheckoutSessionStatus>,
     ) -> StoreResult<Vec<CheckoutSession>>;
 
-    /// A page of the tenant's plan checkouts by keyset (API v2): in id order, those after
-    /// `after`, at most `limit`. Top-up checkouts are left out.
+    /// A page of the tenant's plan checkouts by keyset over the id (API v2), newest first or
+    /// oldest first, those past `after`, at most `limit`. Top-up checkouts are left out.
+    #[allow(clippy::too_many_arguments)]
     async fn list_checkout_sessions_after(
         &self,
         tenant_id: TenantId,
         customer_id: Option<CustomerId>,
+        subscription_id: Option<SubscriptionId>,
         status: Option<Vec<CheckoutSessionStatus>>,
         after: Option<CheckoutSessionId>,
+        newest_first: bool,
         limit: usize,
     ) -> StoreResult<Vec<CheckoutSession>>;
 
@@ -316,8 +319,10 @@ impl CheckoutSessionsInterface for Store {
         &self,
         tenant_id: TenantId,
         customer_id: Option<CustomerId>,
+        subscription_id: Option<SubscriptionId>,
         status: Option<Vec<CheckoutSessionStatus>>,
         after: Option<CheckoutSessionId>,
+        newest_first: bool,
         limit: usize,
     ) -> StoreResult<Vec<CheckoutSession>> {
         let mut conn = self.get_conn().await?;
@@ -326,8 +331,10 @@ impl CheckoutSessionsInterface for Store {
             &mut conn,
             tenant_id,
             customer_id,
+            subscription_id,
             status.map(|statuses| statuses.into_iter().map(status_domain_to_db).collect()),
             after,
+            newest_first,
             i64::try_from(limit).unwrap_or(i64::MAX),
         )
         .await

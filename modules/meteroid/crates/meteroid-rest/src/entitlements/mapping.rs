@@ -14,6 +14,7 @@ use meteroid_store::domain::entitlement_policy::{
 };
 use meteroid_store::domain::entitlements::{self as domain};
 use meteroid_store::services::entitlements::app_counts::AppCountResult;
+use meteroid_store::services::entitlements::hard_limit_reached;
 use rust_decimal::Decimal;
 use std::collections::BTreeMap;
 
@@ -177,8 +178,8 @@ pub fn legacy_terms(value: &EntitlementValue) -> Result<Option<LegacyLimitTerms>
     };
     if matches!(m.group_by, Some(Some(_))) {
         return Err(
-            "`group_by` is no longer supported: a limit applies per resource instead \
-                    (the feature's `level`)"
+            "`group_by` is no longer supported, send it as null or omit it: a limit applies \
+                    per resource instead (the feature's `level`)"
                 .into(),
         );
     }
@@ -684,11 +685,12 @@ fn legacy_value(f: &SnapshotFeature) -> Option<domain::EffectiveEntitlementValue
                 enabled,
                 group_by,
             } => {
+                // As the store's: a grouped limit refuses per group, never as a whole.
                 let limit_reached = match (&overage_behavior, limit, own.used) {
                     (domain::OverageBehavior::Block { grace_period_pct }, Some(l), Some(used)) => {
                         enabled
-                            && used * Decimal::ONE_HUNDRED
-                                >= l * Decimal::from(100 + grace_period_pct.unwrap_or(0))
+                            && group_by.is_none()
+                            && hard_limit_reached(used, l, *grace_period_pct)
                     }
                     _ => false,
                 };
@@ -715,6 +717,15 @@ fn legacy_value(f: &SnapshotFeature) -> Option<domain::EffectiveEntitlementValue
     )
 }
 
+/// Rows that are all outside their validity window: v1 lists the feature as it listed one
+/// without rows, not at all.
+fn nothing_in_force(f: &SnapshotFeature) -> bool {
+    f.value.is_none()
+        && f.levels
+            .iter()
+            .all(|l| matches!(l.value, LevelValue::Empty))
+}
+
 pub fn snapshot_to_rest(s: Snapshot, codes: &TypeCodes) -> EntitlementSnapshot {
     EntitlementSnapshot {
         etag: s.etag,
@@ -723,6 +734,7 @@ pub fn snapshot_to_rest(s: Snapshot, codes: &TypeCodes) -> EntitlementSnapshot {
         data: s
             .features
             .into_iter()
+            .filter(|f| !nothing_in_force(f))
             .map(|f| SnapshotEntitlement {
                 value: legacy_value(&f).map_or_else(|| absent_value(&f), effective_value_to_rest),
                 feature: feature_ref(f.feature.to_ref()),

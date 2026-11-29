@@ -134,7 +134,8 @@ pub struct CheckRequest {
     pub current_count: Option<Decimal>,
     /// Server key only.
     pub explain: bool,
-    /// Accepted and ignored (§3.7).
+    /// v1's: the subscription whose hard budgets and credit at zero apply, besides the
+    /// customer-wide ones; it does not change which subscription decides the value (§3.7).
     pub subscription_id: Option<SubscriptionId>,
     /// The key the call came with, for the asserted-attribute log line.
     pub api_key_id: Option<ApiTokenId>,
@@ -227,8 +228,11 @@ pub struct LiveCheckRequest {
     /// The own level's: budgets and credit at zero follow it for a feature without a metric.
     pub deciding_subscription: Option<SubscriptionId>,
     /// The check's resource: budgets and credit at zero follow the subscription billing its
-    /// events (§3.7), never one the request names.
+    /// events (§3.7), unless the request names one.
     pub resource: Option<ResolvedResource>,
+    /// v1's `subscription_id`, one of the customer's: its budgets and credit at zero decide, as
+    /// they did in v1.
+    pub named_subscription: Option<SubscriptionId>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

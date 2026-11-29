@@ -1,6 +1,7 @@
 use common_domain::ids::{PlanId, ProductFamilyId};
 use common_grpc::middleware::server::auth::RequestExt;
 use error_stack::Report;
+use meteroid_app::errors;
 use meteroid_grpc::meteroid::api::pricingpage::v1::{
     GetPlanPricingPageRequest, GetPlanPricingPageResponse, GetPricingPageRequest,
     GetPricingPageResponse, UpdatePlanPricingPageRequest, UpdatePlanPricingPageResponse,
@@ -16,13 +17,10 @@ use super::mapping;
 
 fn store_status(report: Report<StoreError>) -> Status {
     match report.current_context() {
-        StoreError::InvalidArgument(message) => Status::invalid_argument(message.clone()),
-        StoreError::FailedPrecondition(message) => Status::failed_precondition(message.clone()),
-        StoreError::ValueNotFound(message) => Status::not_found(message.clone()),
         StoreError::DuplicateValue { .. } => {
             Status::already_exists("Another plan of this product line was marked popular")
         }
-        _ => Status::internal("Error in pricing page service"),
+        _ => errors::store_status("Error in pricing page service", &report),
     }
 }
 

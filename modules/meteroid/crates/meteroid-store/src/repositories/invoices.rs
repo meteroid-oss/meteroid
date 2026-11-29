@@ -935,8 +935,8 @@ impl InvoiceInterface for Store {
                 // The SQL delete filters on Draft, so anything else would report success
                 // while deleting nothing — and emit an event for a still-live invoice.
                 if invoice.status != domain::enums::InvoiceStatusEnum::Draft {
-                    bail!(StoreError::InvalidArgument(
-                        "Only draft invoices can be deleted".to_string()
+                    return Err(crate::errors::StateRefusal::InvoiceNotDraft.report(
+                        StoreError::InvalidArgument("Only draft invoices can be deleted".to_string()),
                     ));
                 }
 
@@ -1029,8 +1029,10 @@ impl InvoiceInterface for Store {
 
                 // 2. Validate invoice can be voided (must be finalized and not paid)
                 if invoice.status != domain::enums::InvoiceStatusEnum::Finalized {
-                    bail!(StoreError::InvalidArgument(
-                        "Only finalized invoices can be voided".to_string()
+                    return Err(crate::errors::StateRefusal::InvoiceNotFinalized.report(
+                        StoreError::InvalidArgument(
+                            "Only finalized invoices can be voided".to_string(),
+                        ),
                     ));
                 }
 
@@ -1283,9 +1285,11 @@ impl Store {
                     domain::InvoiceStatusEnum::Finalized => {
                         self.set_invoice_uncollectible(conn, id, tenant_id).await
                     }
-                    _ => Err(Report::new(StoreError::InvalidArgument(
-                        "Invoice must be in Finalized status to mark as uncollectible".into(),
-                    ))),
+                    _ => Err(crate::errors::StateRefusal::InvoiceNotFinalized.report(
+                        StoreError::InvalidArgument(
+                            "Invoice must be in Finalized status to mark as uncollectible".into(),
+                        ),
+                    )),
                 }
             }
             .scope_boxed()

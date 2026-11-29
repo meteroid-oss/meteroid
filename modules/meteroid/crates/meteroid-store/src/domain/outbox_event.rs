@@ -1513,6 +1513,11 @@ pub struct PaymentTransactionEvent {
     pub refund_mode: Option<RefundMode>,
     #[serde(default)]
     pub decline_kind: Option<DeclineKind>,
+    /// This save is the one that settled the payment. A later save of the settled payment (a
+    /// partial refund or reversal) leaves it false.
+    #[serde(default)]
+    #[ghost({false})]
+    pub settled_now: bool,
 }
 
 #[skip_serializing_none]
@@ -1629,8 +1634,7 @@ pub struct ProductEvent {
     pub tenant_id: TenantId,
     pub name: String,
     pub description: Option<String>,
-    /// None: a product has no fee structure, its charges do. Set on events of products
-    /// created before.
+    /// As REST v1 shows the product: its charges' single fee type, else its retained one.
     #[serde(default)]
     pub fee_type: Option<FeeTypeEnum>,
     pub product_family_id: ProductFamilyId,

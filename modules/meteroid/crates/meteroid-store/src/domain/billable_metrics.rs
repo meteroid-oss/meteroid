@@ -233,14 +233,17 @@ pub struct MetricFilters(pub Vec<MetricFilter>);
 json_value_serde!(MetricFilters);
 
 impl MetricFilters {
-    /// Whether an event with these properties feeds the metric. Every filter needs the property,
-    /// the negations included, as metering applies them.
+    /// Whether an event with these properties feeds the metric, as metering's ClickHouse query
+    /// decides: a filter without values is skipped, an absent property reads as `""`, and a
+    /// negation needs the property.
     pub fn admits(&self, properties: &HashMap<String, String>) -> bool {
-        self.0.iter().all(|filter| {
-            properties
-                .get(&filter.property)
-                .is_some_and(|value| filter.values.contains(value) != filter.op.is_negation())
-        })
+        self.0
+            .iter()
+            .filter(|filter| !filter.values.is_empty())
+            .all(|filter| match properties.get(&filter.property) {
+                Some(value) => filter.values.contains(value) != filter.op.is_negation(),
+                None => !filter.op.is_negation() && filter.values.iter().any(String::is_empty),
+            })
     }
 }
 

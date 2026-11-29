@@ -28,6 +28,8 @@ pub struct InvoicePageFilter {
     pub created_after: Option<DateTime<Utc>>,
     /// Only those created before it.
     pub created_before: Option<DateTime<Utc>>,
+    /// Newest first, else oldest first.
+    pub newest_first: bool,
 }
 
 /// What a page of credit notes is narrowed to.
@@ -41,6 +43,8 @@ pub struct CreditNotePageFilter {
     pub created_after: Option<DateTime<Utc>>,
     /// Only those created before it.
     pub created_before: Option<DateTime<Utc>>,
+    /// Newest first, else oldest first.
+    pub newest_first: bool,
 }
 
 #[async_trait::async_trait]
@@ -92,6 +96,7 @@ impl DocumentPagesInterface for Store {
             filter.created_after,
             filter.created_before,
             after,
+            filter.newest_first,
             i64::try_from(limit).unwrap_or(i64::MAX),
         )
         .await
@@ -121,6 +126,7 @@ impl DocumentPagesInterface for Store {
             filter.created_after,
             filter.created_before,
             after,
+            filter.newest_first,
             i64::try_from(limit).unwrap_or(i64::MAX),
         )
         .await

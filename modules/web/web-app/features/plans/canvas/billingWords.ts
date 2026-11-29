@@ -4,6 +4,7 @@ import { formatPerUnit, rawQuantity, unitNoun, unitPlural } from '@/features/bil
 import { TERMS, hasTerm, termAdverb, termPer } from '@/features/plans/currencies/priceCells'
 import { fixedQuantityTotal } from '@/features/pricing/fixedQuantity'
 import { cardRatesLabelOfMultiplier } from '@/features/productCatalog/ratecards/markup'
+import { currencyPrecision } from '@/lib/data/currency-precision'
 import { FeeStructure_BillingType } from '@/rpc/api/prices/v1/models_pb'
 
 import type { MetricUnit } from '@/features/billing/metrics/units'
@@ -36,7 +37,7 @@ export const money =
   (currency: string): Money =>
   amount => {
     const value = new Decimal(amount || 0)
-    const fraction = value.isInteger() ? 0 : 2
+    const fraction = value.isInteger() ? 0 : currencyPrecision(currency)
     try {
       return value.toNumber().toLocaleString('en-US', {
         style: 'currency',

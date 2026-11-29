@@ -55,7 +55,7 @@ const MAX_PROMOTION_MONTHS: u32 = 120;
 pub enum PhaseMinimum {
     /// The one before stays.
     Kept,
-    /// None from the phase's start.
+    /// No minimum from the phase's start.
     Ended,
     /// This amount per period, in minor units, on `products` (by id or code; every charge when
     /// empty).
@@ -311,8 +311,11 @@ pub struct PhaseEntitlement {
 /// The least seats of a managed quantity the phase bills, over every charge counting it.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone)]
 pub struct PhaseSeatFloor {
-    /// The quantity, by its id or its code.
-    pub quantity: String,
+    /// The managed quantity, by its id or its code; responses name it by code.
+    pub managed_quantity: String,
+    /// The least count billed, a whole decimal string.
+    #[serde(with = "crate::v2::charges::count_str_u32")]
+    #[schema(value_type = String, format = "decimal", example = "10")]
     pub seats: u32,
 }
 
@@ -399,7 +402,7 @@ pub async fn terms_in(
     Ok(domain::PhaseTerms {
         components: charges_in(reader, tenant_id, asked.charges, scope, at).await?,
         add_ons: add_ons_in(reader, tenant_id, asked.add_ons, scope, at).await?,
-        promotions: promotions_in(reader, tenant_id, asked.promotions, at).await?,
+        promotions: promotions_in(reader, tenant_id, asked.promotions, scope.currency, at).await?,
         min_seats: seats_in(quantities, asked.min_seats, at)?,
         minimum: minimum_in(reader, tenant_id, asked.minimum, at).await?,
         plan: None,
@@ -1006,6 +1009,7 @@ async fn promotions_in(
     reader: &impl Reader,
     tenant_id: TenantId,
     promotions: &[PhasePromotionInput],
+    currency: &str,
     at: &str,
 ) -> Result<Vec<domain::PhasePromotion>, Problem> {
     bounds::count(
@@ -1028,6 +1032,7 @@ async fn promotions_in(
                 entitlement_in(reader, tenant_id, &p.feature, &p.value, p.effect, &path).await?,
             ),
         };
+        promotion_in_currency(&definition, currency, &path)?;
         if let Some(months) = promotion.months()
             && !(1..=MAX_PROMOTION_MONTHS).contains(&months)
         {
@@ -1045,6 +1050,39 @@ async fn promotions_in(
     Ok(out)
 }
 
+/// Refuses an amount the subscription's invoices in `currency` never take: a fixed discount in
+/// another currency with no amount in it would take off nothing, a credit in another be never drawn.
+fn promotion_in_currency(
+    definition: &GrantDefinition,
+    currency: &str,
+    path: &str,
+) -> Result<(), Problem> {
+    use meteroid_store::domain::coupons::CouponDiscount;
+    let same = |other: &str| other.eq_ignore_ascii_case(currency);
+    match definition {
+        GrantDefinition::Discount(discount) => match &discount.discount {
+            CouponDiscount::Fixed { currency: own, .. }
+                if !same(own) && !discount.fixed_amounts.keys().any(|c| same(c)) =>
+            {
+                Err(Problem::field(
+                    format!("{path}/discount"),
+                    "invalid",
+                    format!(
+                        "A fixed discount has an amount in the subscription's currency, {currency}"
+                    ),
+                ))
+            }
+            _ => Ok(()),
+        },
+        GrantDefinition::Credit(credit) if !same(&credit.currency) => Err(Problem::field(
+            format!("{path}/currency"),
+            "invalid",
+            format!("A credit is in the subscription's currency, {currency}"),
+        )),
+        _ => Ok(()),
+    }
+}
+
 fn seats_in(
     quantities: &[ManagedQuantity],
     floors: &[PhaseSeatFloor],
@@ -1052,14 +1090,14 @@ fn seats_in(
 ) -> Result<Vec<PhaseSeats>, Problem> {
     let mut min_seats = Vec::with_capacity(floors.len());
     for (k, floor) in floors.iter().enumerate() {
-        let raw = floor.quantity.trim();
+        let raw = floor.managed_quantity.trim();
         let quantity = match ids::parse_id::<ManagedQuantityId>(raw) {
             Some(id) => quantities.iter().find(|q| q.id == id),
             None => quantities.iter().find(|q| q.code == raw),
         }
         .ok_or_else(|| {
             Problem::field(
-                format!("{at}/min_seats/{k}/quantity"),
+                format!("{at}/min_seats/{k}/managed_quantity"),
                 "not_found",
                 format!("managed quantity {raw}"),
             )
@@ -1420,7 +1458,7 @@ pub fn seats_out(seats: &[PhaseSeats]) -> Vec<PhaseSeatFloor> {
     seats
         .iter()
         .map(|floor| PhaseSeatFloor {
-            quantity: if floor.code.is_empty() {
+            managed_quantity: if floor.code.is_empty() {
                 floor.quantity_id.to_string()
             } else {
                 floor.code.clone()
@@ -1428,4 +1466,44 @@ pub fn seats_out(seats: &[PhaseSeats]) -> Vec<PhaseSeatFloor> {
             seats: floor.slots,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::promotion_in_currency;
+    use meteroid_store::domain::coupons::{CouponCreditScope, CouponDiscount};
+    use meteroid_store::domain::offers::{GrantCredit, GrantDefinition, GrantDiscount};
+    use rust_decimal::Decimal;
+
+    fn fixed(currency: &str, amounts: &[&str]) -> GrantDefinition {
+        GrantDefinition::Discount(GrantDiscount {
+            discount: CouponDiscount::Fixed {
+                currency: currency.to_string(),
+                amount: Decimal::TEN,
+            },
+            fixed_amounts: amounts
+                .iter()
+                .map(|c| (c.to_string(), Decimal::TEN))
+                .collect(),
+            add_on_ids: vec![],
+        })
+    }
+
+    fn credit(currency: &str) -> GrantDefinition {
+        GrantDefinition::Credit(GrantCredit {
+            currency: currency.to_string(),
+            amount: Decimal::TEN,
+            scope: CouponCreditScope::Customer,
+        })
+    }
+
+    /// A EUR subscription takes a EUR amount off, or one given in EUR besides; a USD credit never.
+    #[test]
+    fn a_promotion_has_an_amount_in_the_subscription_s_currency() {
+        assert!(promotion_in_currency(&fixed("EUR", &[]), "EUR", "/p").is_ok());
+        assert!(promotion_in_currency(&fixed("USD", &["EUR"]), "EUR", "/p").is_ok());
+        assert!(promotion_in_currency(&fixed("USD", &[]), "EUR", "/p").is_err());
+        assert!(promotion_in_currency(&credit("EUR"), "EUR", "/p").is_ok());
+        assert!(promotion_in_currency(&credit("USD"), "EUR", "/p").is_err());
+    }
 }

@@ -2950,6 +2950,131 @@ async fn a_reissued_invoice_gives_back_only_its_unused_days() {
     assert_eq!(on_original.len(), 1, "the reissue's note alone");
 }
 
+/// Starter's Platform Fee row made unresolvable (its charge now claims a one-time shape its rate
+/// price cannot price): the subscription still reads, the row flagged unpriced, and billing it
+/// fails with billing's own error; its line cannot be credited by quantity (by amount instead),
+/// while a note crediting the Seats line by quantity is still modelled, 1000 (A12).
+#[tokio::test]
+async fn an_unresolvable_priced_row_reads_flagged_and_refuses_billing_and_quantity_credits() {
+    use common_domain::actor::Actor;
+    use diesel_async::RunQueryDsl;
+    use meteroid_store::errors::StoreError;
+    use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
+
+    let env = crate::harness::test_env_with_seed(SeedLevel::PLANS).await;
+    env.set_now(
+        NaiveDate::from_ymd_opt(2024, 1, 1)
+            .unwrap()
+            .and_hms_opt(1, 0, 0)
+            .unwrap()
+            .and_utc(),
+    );
+    let id = crate::harness::subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(NaiveDate::from_ymd_opt(2024, 1, 1).unwrap())
+        .on_start()
+        .no_trial()
+        .create(env.services())
+        .await;
+    let january = env.get_invoices(id).await[0].clone();
+    diesel::sql_query(
+        "UPDATE price_component SET fee_structure = jsonb_build_object('type', 'OneTime') \
+         WHERE id = $1",
+    )
+    .bind::<diesel::sql_types::Uuid, _>(COMP_STARTER_PLATFORM_FEE_ID.as_uuid())
+    .execute(&mut env.conn().await)
+    .await
+    .expect("the charge's shape broken");
+
+    let details = env
+        .store()
+        .get_subscription_details(TENANT_ID, id)
+        .await
+        .expect("a subscription with an unresolvable priced row still reads");
+    let platform = details
+        .price_components
+        .iter()
+        .find(|c| c.name == "Platform Fee")
+        .expect("the platform fee shown");
+    assert_eq!(details.unpriced_rows, vec![platform.id.as_uuid()]);
+    let refused = env
+        .services()
+        .compute_upcoming_invoice(&details)
+        .await
+        .expect_err("billing an unresolvable priced row is an error");
+    assert!(
+        matches!(
+            refused.downcast_ref::<meteroid_store::services::evaluate::load::FactsError>(),
+            Some(meteroid_store::services::evaluate::load::FactsError::UnpricedFee { .. })
+        ),
+        "{refused:?}"
+    );
+
+    let line_of = |name: &str| {
+        january
+            .line_items
+            .iter()
+            .find(|line| line.name == name)
+            .expect("the line")
+            .local_id
+            .clone()
+    };
+    let by_quantity = env
+        .store()
+        .create_credit_note(
+            Actor::System,
+            TENANT_ID,
+            CreateCreditNoteParams {
+                invoice_id: january.id,
+                line_items: vec![CreditLineItem::Line {
+                    local_id: line_of("Platform Fee"),
+                    quantity: dec!(1),
+                }],
+                reason: Some("The platform fee refunded".to_string()),
+                memo: None,
+                credit_type: CreditType::DebtCancellation,
+                custom_properties: None,
+            },
+        )
+        .await
+        .expect_err("an unresolvable line is not credited by quantity");
+    assert!(
+        matches!(
+            by_quantity.current_context(),
+            StoreError::InvalidArgument(why) if why.contains("no longer resolves")
+        ),
+        "{by_quantity:?}"
+    );
+
+    let seats = january
+        .line_items
+        .iter()
+        .find(|line| line.name == "Seats")
+        .expect("the seats line")
+        .local_id
+        .clone();
+    let note = env
+        .store()
+        .create_credit_note(
+            Actor::System,
+            TENANT_ID,
+            CreateCreditNoteParams {
+                invoice_id: january.id,
+                line_items: vec![CreditLineItem::Line {
+                    local_id: seats,
+                    quantity: dec!(1),
+                }],
+                reason: Some("One seat too many".to_string()),
+                memo: None,
+                credit_type: CreditType::DebtCancellation,
+                custom_properties: None,
+            },
+        )
+        .await
+        .expect("the seats line is still credited");
+    assert_eq!(note.subtotal, -1_000);
+}
+
 // =============================================================================
 // Notes and voids decided by the invoice's account
 // =============================================================================

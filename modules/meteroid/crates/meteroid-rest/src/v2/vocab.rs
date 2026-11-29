@@ -8,11 +8,113 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use utoipa::ToSchema;
 
+/// Whole percents as decimal strings, `"20"` for 20%, where the store keeps whole ones (a
+/// limit's grace and alerts, a budget's alerts); a JSON integer is read too.
+pub mod percent_str {
+    use rust_decimal::Decimal;
+    use rust_decimal::prelude::ToPrimitive;
+    use serde::de::Error;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Percent {
+        Number(u32),
+        Text(String),
+    }
+
+    fn read<E: Error>(percent: Percent) -> Result<u32, E> {
+        match percent {
+            Percent::Number(percent) => Ok(percent),
+            Percent::Text(text) => text
+                .trim()
+                .parse::<Decimal>()
+                .ok()
+                .filter(|percent| percent.fract().is_zero() && !percent.is_sign_negative())
+                .and_then(|percent| percent.to_u32())
+                .ok_or_else(|| E::custom(format!("'{text}' is not a whole percent"))),
+        }
+    }
+
+    pub fn serialize<S: Serializer>(percent: &u32, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(percent)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+        read(Percent::deserialize(deserializer)?)
+    }
+
+    pub mod opt {
+        use serde::{Deserialize, Deserializer, Serializer};
+
+        pub fn serialize<S: Serializer>(
+            percent: &Option<u32>,
+            serializer: S,
+        ) -> Result<S::Ok, S::Error> {
+            match percent {
+                Some(percent) => serializer.collect_str(percent),
+                None => serializer.serialize_none(),
+            }
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(
+            deserializer: D,
+        ) -> Result<Option<u32>, D::Error> {
+            Option::<super::Percent>::deserialize(deserializer)?
+                .map(super::read)
+                .transpose()
+        }
+    }
+
+    pub mod vec {
+        use serde::{Deserialize, Deserializer, Serializer};
+
+        pub fn serialize<S: Serializer>(
+            percents: &[u32],
+            serializer: S,
+        ) -> Result<S::Ok, S::Error> {
+            serializer.collect_seq(percents.iter().map(u32::to_string))
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(
+            deserializer: D,
+        ) -> Result<Vec<u32>, D::Error> {
+            Vec::<super::Percent>::deserialize(deserializer)?
+                .into_iter()
+                .map(super::read)
+                .collect()
+        }
+    }
+
+    pub mod opt_vec {
+        use serde::{Deserialize, Deserializer, Serializer};
+
+        pub fn serialize<S: Serializer>(
+            percents: &Option<Vec<u32>>,
+            serializer: S,
+        ) -> Result<S::Ok, S::Error> {
+            match percents {
+                Some(percents) => super::vec::serialize(percents, serializer),
+                None => serializer.serialize_none(),
+            }
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(
+            deserializer: D,
+        ) -> Result<Option<Vec<u32>>, D::Error> {
+            Option::<Vec<super::Percent>>::deserialize(deserializer)?
+                .map(|percents| percents.into_iter().map(super::read).collect())
+                .transpose()
+        }
+    }
+}
+
 /// A percentage off each invoice it discounts.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct PercentageDiscount {
-    /// Above 0, at most 100.
+    /// Above 0, at most 100: `"20"` is 20%.
+    #[serde(rename = "percent")]
     #[schema(value_type = String, format = "decimal", example = "20")]
     pub percentage: Decimal,
 }
@@ -24,9 +126,14 @@ pub struct FixedDiscount {
     /// ISO 4217.
     pub currency: String,
     /// Positive, in the major unit of `currency`.
+    #[serde(rename = "amount_decimal")]
     #[schema(value_type = String, format = "decimal", example = "10")]
     pub amount: Decimal,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        rename = "amounts_decimal",
+        default,
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
     #[schema(schema_with = other_amounts)]
     pub amounts: BTreeMap<String, Decimal>,
 }
@@ -56,6 +163,7 @@ pub struct ForeverDuration {}
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct DaysDuration {
+    /// 1 to 3,660.
     #[schema(minimum = 1, maximum = 3660)]
     pub days: u32,
 }
@@ -286,16 +394,55 @@ mod tests {
         assert!(serde_json::from_value::<AddOnEndInput>(json!({"type": "revert"})).is_err());
     }
 
+    #[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq)]
+    struct Percents {
+        #[serde(with = "percent_str")]
+        one: u32,
+        #[serde(with = "percent_str::vec")]
+        many: Vec<u32>,
+    }
+
+    #[test]
+    fn a_whole_percent_reads_as_a_decimal_string() {
+        let read: Percents =
+            serde_json::from_value(serde_json::json!({"one": "10", "many": [80, "100"]})).unwrap();
+        assert_eq!(
+            read,
+            Percents {
+                one: 10,
+                many: vec![80, 100]
+            }
+        );
+        assert_eq!(
+            serde_json::to_value(&read).unwrap(),
+            serde_json::json!({"one": "10", "many": ["80", "100"]})
+        );
+        for refused in ["12.5", "-1", "ten"] {
+            assert!(
+                serde_json::from_value::<Percents>(serde_json::json!({"one": refused, "many": []}))
+                    .is_err(),
+                "{refused}"
+            );
+        }
+    }
+
     #[test]
     fn a_discount_value_is_a_percentage_or_fixed() {
         let fixed: DiscountValue = serde_json::from_value(
-            json!({"type": "fixed", "currency": "EUR", "amount": "10", "amounts": {"USD": "11"}}),
+            json!({"type": "fixed", "currency": "EUR", "amount_decimal": "10", "amounts_decimal": {"USD": "11"}}),
         )
         .unwrap();
         assert!(matches!(fixed, DiscountValue::Fixed(_)));
         assert!(
             serde_json::from_value::<DiscountValue>(
-                json!({"type": "credit", "currency": "EUR", "amount": "10"})
+                json!({"type": "fixed", "currency": "EUR", "amount": "10"})
+            )
+            .is_err(),
+            "a decimal is never a plain `amount`"
+        );
+        assert!(
+            serde_json::from_value::<DiscountValue>(
+                json!({"type": "credit", "currency": "EUR", "amount_decimal": "10"})
             )
             .is_err()
         );

@@ -339,6 +339,8 @@ pub enum GrantEndReason {
     WindowEnded,
     /// Ended early on request (R-185).
     Revoked,
+    /// Its subscription moved off the plans its coupon is restricted to (B13).
+    PlanChanged,
 }
 
 /// A grant of an applied offer ended (`offer.grant_ended`): its window over, or before it.

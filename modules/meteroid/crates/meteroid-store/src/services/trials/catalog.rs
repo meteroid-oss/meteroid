@@ -63,26 +63,6 @@ pub(crate) async fn plan_trials_tx(
         .collect()
 }
 
-/// The plan's trial set to an offer, or removed, in the caller's transaction.
-pub(crate) async fn set_plan_trial_offer_tx(
-    internal: &crate::store::StoreInternal,
-    conn: &mut PgConn,
-    actor: &Actor,
-    tenant_id: TenantId,
-    plan_id: PlanId,
-    offer: Option<OfferId>,
-) -> StoreResult<()> {
-    db(PlanRow::find_by_id(conn, plan_id, tenant_id).await)?;
-    if let Some(offer) = offer {
-        let found = db(TrialOfferRow::find(conn, &tenant_id, offer).await)?;
-        if found.is_none_or(|row| row.archived_at.is_some()) {
-            return Err(invalid(format!("no trial offer {offer} to give")));
-        }
-    }
-    db(TrialOfferRow::set_for_plan(conn, &tenant_id, plan_id, offer).await)?;
-    audit_tx(internal, conn, actor, tenant_id, plan_id).await
-}
-
 /// The plan's trial set to `terms`, in the caller's transaction, as its start offer's trial: the
 /// rest of the start offer kept (R-188). `None` removes the trial, the offer with it when it
 /// gives nothing else.

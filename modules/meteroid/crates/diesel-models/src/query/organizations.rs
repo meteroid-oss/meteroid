@@ -229,6 +229,18 @@ impl OrganizationRow {
             .into_db_result()
     }
 
+    pub async fn clear_archived_at(conn: &mut PgConn, id: OrganizationId) -> DbResult<usize> {
+        use crate::schema::organization::dsl as o_dsl;
+        use diesel_async::RunQueryDsl;
+
+        diesel::update(o_dsl::organization.filter(o_dsl::id.eq(id)))
+            .set(o_dsl::archived_at.eq(None::<chrono::NaiveDateTime>))
+            .execute(conn)
+            .await
+            .attach("Error while restoring organization")
+            .into_db_result()
+    }
+
     /// Hard-delete every archived organization that no longer has any tenant —
     /// the final step once its tenants have all been purged.
     pub async fn delete_empty_archived(conn: &mut PgConn) -> DbResult<usize> {

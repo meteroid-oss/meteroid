@@ -162,13 +162,18 @@ fn pack_denomination(fee: &SubscriptionFee) -> Option<String> {
 /// the fixed fees in total, then per credit denomination the packs' fees, the credit of the packs
 /// tied to the period and their rollover cap, and the billing period's length. Any decrease, a
 /// credit denomination removed, or a shorter period is a downgrade, even beside an increase;
-/// otherwise any increase is an upgrade. A longer period (monthly to annual) counts as an
-/// increase of the fixed fees, whatever its discount per month. Usage prices are not compared.
-pub fn detect_change_direction(
+/// otherwise any increase is an upgrade. A period is that of the fixed recurring fees, usage,
+/// one-time fees and credit packs left out. A longer one (monthly to annual) is an upgrade, a
+/// commitment, on the same plan whatever its discount; across plans only at the same or a higher
+/// price per month.
+/// Usage prices are not compared. `same_plan`: the change stays on the subscription's own plan
+/// (another option or cadence, an amendment).
+pub fn detect_plan_change_direction(
     matched: &[MatchedComponent],
     added: &[AddedComponent],
     removed: &[RemovedComponent],
     precision: u8,
+    same_plan: bool,
 ) -> ChangeDirection {
     use std::cmp::Ordering;
     use std::collections::BTreeMap;
@@ -198,14 +203,21 @@ pub fn detect_change_direction(
     let mut new_packs: BTreeMap<String, PackTotals> = BTreeMap::new();
     let mut old_period: Option<i32> = None;
     let mut new_period: Option<i32> = None;
-    let shortest = |acc: &mut Option<i32>, period: &SubscriptionFeeBillingPeriod| {
-        if period.as_months() > 0 {
-            *acc = Some(acc.map_or(period.as_months(), |m| m.min(period.as_months())));
-        }
-    };
+    let shortest =
+        |acc: &mut Option<i32>, fee: &SubscriptionFee, period: &SubscriptionFeeBillingPeriod| {
+            let recurring = !matches!(
+                fee,
+                SubscriptionFee::Usage { .. }
+                    | SubscriptionFee::OneTime { .. }
+                    | SubscriptionFee::Credit { .. }
+            );
+            if recurring && period.as_months() > 0 {
+                *acc = Some(acc.map_or(period.as_months(), |m| m.min(period.as_months())));
+            }
+        };
 
     let mut old_side = |f: &SubscriptionFee, p: &SubscriptionFeeBillingPeriod| {
-        shortest(&mut old_period, p);
+        shortest(&mut old_period, f, p);
         if let Some(key) = pack_denomination(f) {
             old_packs.entry(key).or_default().add(f, p);
         }
@@ -217,7 +229,7 @@ pub fn detect_change_direction(
         old_side(&r.current_fee, &r.current_period);
     }
     let mut new_side = |f: &SubscriptionFee, p: &SubscriptionFeeBillingPeriod| {
-        shortest(&mut new_period, p);
+        shortest(&mut new_period, f, p);
         if let Some(key) = pack_denomination(f) {
             new_packs.entry(key).or_default().add(f, p);
         }
@@ -251,8 +263,9 @@ pub fn detect_change_direction(
             .map(|m| (&m.new_fee, &m.new_period))
             .chain(added.iter().map(|a| (&a.fee, &a.period))),
     );
-    // A longer billing period commits the customer to more, whatever its discount per month.
-    let longer = matches!((old_period, new_period), (Some(old), Some(new)) if new > old);
+    // A longer billing period commits the customer to more, but not to a cheaper plan.
+    let longer = matches!((old_period, new_period), (Some(old), Some(new)) if new > old)
+        && (same_plan || new_fixed >= old_fixed);
     outcomes.push(if longer {
         Ordering::Greater
     } else {
@@ -447,6 +460,15 @@ mod tests {
     use super::*;
     use rust_decimal::Decimal;
 
+    fn detect_change_direction(
+        matched: &[MatchedComponent],
+        added: &[AddedComponent],
+        removed: &[RemovedComponent],
+        precision: u8,
+    ) -> ChangeDirection {
+        detect_plan_change_direction(matched, added, removed, precision, false)
+    }
+
     fn rate_fee(amount: i64) -> SubscriptionFee {
         SubscriptionFee::Rate {
             rate: Decimal::new(amount, 0),
@@ -577,36 +599,140 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_longer_period_is_an_upgrade_despite_its_discount() {
-        let annual = SubscriptionFeeBillingPeriod::Annual;
-        let matched = MatchedComponent {
+    fn switch(
+        from: (SubscriptionFee, SubscriptionFeeBillingPeriod),
+        to: (SubscriptionFee, SubscriptionFeeBillingPeriod),
+    ) -> MatchedComponent {
+        MatchedComponent {
             product_id: product_id(),
             current_name: "Platform".to_string(),
-            current_fee: rate_fee(9_900),
-            current_period: monthly(),
+            current_fee: from.0,
+            current_period: from.1,
             new_name: "Platform".to_string(),
-            new_fee: rate_fee(95_000),
-            new_period: annual,
+            new_fee: to.0,
+            new_period: to.1,
             current_net_key: None,
             billed_component_id: None,
             price_component_id: None,
+        }
+    }
+
+    fn usage_switch() -> MatchedComponent {
+        switch((usage_fee(), monthly()), (usage_fee(), monthly()))
+    }
+
+    /// On the same plan, 99.00 a month to 950.00 a year (79.17 a month) is an upgrade, a
+    /// commitment; across plans it is a downgrade, cheaper per month, and 1188.00 a year (the same
+    /// per month) an upgrade. Back to monthly is a shorter period, a downgrade either way.
+    #[test]
+    fn a_longer_period_is_an_upgrade_on_its_plan_and_unless_cheaper_across_plans() {
+        let annual = SubscriptionFeeBillingPeriod::Annual;
+        let to_annual = |cents| switch((rate_fee(9_900), monthly()), (rate_fee(cents), annual));
+        let direction = |m: MatchedComponent, same_plan| {
+            detect_plan_change_direction(&[m], &[], &[], 2, same_plan)
         };
+        assert_eq!(direction(to_annual(95_000), true), ChangeDirection::Upgrade);
         assert_eq!(
-            detect_change_direction(std::slice::from_ref(&matched), &[], &[], 2),
+            direction(to_annual(95_000), false),
+            ChangeDirection::Downgrade
+        );
+        assert_eq!(
+            direction(to_annual(118_800), false),
             ChangeDirection::Upgrade
         );
-        // Back to monthly: a shorter period.
-        let back = MatchedComponent {
-            current_fee: rate_fee(95_000),
-            current_period: annual,
-            new_fee: rate_fee(9_900),
-            new_period: monthly(),
-            ..matched
-        };
+        let back = || switch((rate_fee(95_000), annual), (rate_fee(9_900), monthly()));
+        assert_eq!(direction(back(), true), ChangeDirection::Downgrade);
+        assert_eq!(direction(back(), false), ChangeDirection::Downgrade);
+    }
+
+    /// Pro at 99.00 a month to Starter at 100.00 a year: cheaper per month, a downgrade whatever
+    /// the longer period, so self-serve refuses it when downgrades are off.
+    #[test]
+    fn a_cheaper_target_on_a_longer_period_is_a_downgrade() {
+        let to_starter = switch(
+            (rate_fee(9_900), monthly()),
+            (rate_fee(10_000), SubscriptionFeeBillingPeriod::Annual),
+        );
         assert_eq!(
-            detect_change_direction(&[back], &[], &[], 2),
+            detect_change_direction(&[to_starter], &[], &[], 2),
             ChangeDirection::Downgrade
+        );
+    }
+
+    /// Monthly usage beside the fees: 950.00 a year to 99.00 a month is a shorter period, a
+    /// downgrade (it read as an upgrade, the usage making both sides monthly), on its plan too;
+    /// 99.00 a month to 950.00 a year an upgrade on its plan, a downgrade across plans.
+    #[test]
+    fn usage_takes_no_part_in_the_period_rules() {
+        let annual = SubscriptionFeeBillingPeriod::Annual;
+        let to_monthly = || switch((rate_fee(95_000), annual), (rate_fee(9_900), monthly()));
+        assert_eq!(
+            detect_change_direction(&[to_monthly(), usage_switch()], &[], &[], 2),
+            ChangeDirection::Downgrade
+        );
+        assert_eq!(
+            detect_plan_change_direction(&[to_monthly(), usage_switch()], &[], &[], 2, true),
+            ChangeDirection::Downgrade
+        );
+        assert_eq!(
+            detect_plan_change_direction(
+                &[
+                    switch((rate_fee(9_900), monthly()), (rate_fee(95_000), annual)),
+                    usage_switch()
+                ],
+                &[],
+                &[],
+                2,
+                true
+            ),
+            ChangeDirection::Upgrade
+        );
+        let to_annual = |cents| switch((rate_fee(9_900), monthly()), (rate_fee(cents), annual));
+        assert_eq!(
+            detect_change_direction(&[to_annual(118_800), usage_switch()], &[], &[], 2),
+            ChangeDirection::Upgrade
+        );
+        assert_eq!(
+            detect_change_direction(&[to_annual(95_000), usage_switch()], &[], &[], 2),
+            ChangeDirection::Downgrade
+        );
+        let one_time = AddedComponent {
+            name: "Setup".to_string(),
+            fee: SubscriptionFee::OneTime {
+                rate: Decimal::new(50, 0),
+                quantity: 1,
+                model: None,
+            },
+            period: SubscriptionFeeBillingPeriod::OneTime,
+            net_key: None,
+            billed_component_id: None,
+            billed_add_on_id: None,
+            instance_quantity: None,
+            price_component_id: None,
+        };
+        let same = switch((rate_fee(9_900), annual), (rate_fee(9_900), annual));
+        assert_eq!(
+            detect_change_direction(&[same], &[one_time], &[], 2),
+            ChangeDirection::Lateral
+        );
+    }
+
+    /// 950.00 a year beside a 50.00 monthly credit pack, to 99.00 a month: a shorter period, a
+    /// downgrade (the pack made both sides monthly, so it read as an upgrade); back to annual an
+    /// upgrade on its plan.
+    #[test]
+    fn a_credit_pack_takes_no_part_in_the_period_rules() {
+        let annual = SubscriptionFeeBillingPeriod::Annual;
+        let pack_kept = || matched(period_pack(5_000, 5_000), period_pack(5_000, 5_000));
+        let to_monthly = switch((rate_fee(95_000), annual), (rate_fee(9_900), monthly()));
+        assert_eq!(
+            detect_plan_change_direction(&[to_monthly, pack_kept()], &[], &[], 2, true),
+            ChangeDirection::Downgrade
+        );
+        let to_annual = switch((rate_fee(9_900), monthly()), (rate_fee(95_000), annual));
+        assert_eq!(
+            detect_plan_change_direction(&[to_annual, pack_kept()], &[], &[], 2, true),
+            ChangeDirection::Upgrade
         );
     }
 

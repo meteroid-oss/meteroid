@@ -13,7 +13,6 @@ export const TopSection = () => {
         title="Signups"
         loading={!stats.isFetched}
         value={stats.data?.signups?.count?.toString() ?? 'No data'}
-        // trend={formattedTrend(stats.data?.totalNetRevenue?.trend)}
       />
       <StatCard
         title="Active subscriptions"

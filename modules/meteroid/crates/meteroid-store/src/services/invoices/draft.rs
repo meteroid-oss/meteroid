@@ -734,6 +734,7 @@ impl Services {
                     total: 0,
                     tax_amount: 0,
                     amount_due: 0,
+                    pool_bases: Vec::new(),
                 },
                 invoicing_entity: None,
             });

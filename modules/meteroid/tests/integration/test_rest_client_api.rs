@@ -1,5 +1,6 @@
 //! Browser-facing client API (`/api/client/v1`): customer portal token auth, customer
-//! isolation, the shapes of API v2 (the entitlement snapshot with its `ETag`, the checks), the
+//! isolation, the shapes of API v2 (the entitlement snapshot with its `ETag`, the `POST` check),
+//! v2.3.3's `GET` check, the
 //! resources and attributes a token claims, CORS and the published spec. Its public routes, read
 //! with a publishable key, are `test_rest_client_public`.
 
@@ -23,7 +24,8 @@ use meteroid_store::jwt_claims::{PortalJwtClaims, PortalScope, ResourceAccess};
 use meteroid_store::repositories::EntitlementsInterface;
 use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 
-/// What the checks of the client and of the server answer alike; `as_of` is when each answered.
+/// What the `POST` checks of the client and of the server answer alike; `as_of` is when each
+/// answered.
 const CHECK_FIELDS: [&str; 11] = [
     "feature",
     "allowed",
@@ -149,20 +151,41 @@ impl Fixture {
         body
     }
 
-    /// Refused on every customer route, as a problem carrying the request id.
+    /// Refused on every customer route: as v2.3.3 answered on its routes, `{code, message}`,
+    /// else as a problem carrying the request id.
     async fn assert_rejected(&self, token: Option<&str>, status: StatusCode, code: &str) {
         for path in [
             "/customer",
             "/entitlements",
-            "/entitlements/sso/check",
             "/subscriptions",
+            "/entitlements/sso/check",
         ] {
             let (actual, body) = self.client_get(path, token).await;
             assert_eq!(actual, status, "{path}: {body}");
-            assert_eq!(body["code"], code, "{path}: {body}");
-            assert_eq!(body["status"], status.as_u16(), "{path}: {body}");
-            assert!(body["request_id"].is_string(), "{path}: {body}");
+            assert_eq!(body["code"], code.to_uppercase(), "{path}: {body}");
+            assert!(body["message"].is_string(), "{path}: {body}");
+            assert!(body.get("status").is_none(), "{path}: {body}");
         }
+        let request = self
+            .http
+            .post(format!("{}/api/client/v1/entitlements/check", self.base))
+            .json(&json!({ "feature": "sso" }));
+        let request = match token {
+            Some(token) => request.bearer_auth(token),
+            None => request,
+        };
+        let (actual, _, body) = self.send(request).await;
+        assert_eq!(actual, status, "POST /entitlements/check: {body}");
+        assert_eq!(body["code"], code, "POST /entitlements/check: {body}");
+        assert_eq!(
+            body["status"],
+            status.as_u16(),
+            "POST /entitlements/check: {body}"
+        );
+        assert!(
+            body["request_id"].is_string(),
+            "POST /entitlements/check: {body}"
+        );
     }
 }
 
@@ -278,7 +301,14 @@ async fn test_rest_client_api() {
     let server_customer = fx
         .server_get(&format!("/api/v2/customers/{}", CUST_UBER_ID.as_base62()))
         .await;
+    // v2.3.3's fields, kept deprecated: `billing_email` beside `email`, `alias` beside
+    // `external_id`.
+    assert_eq!(customer["billing_email"], server_customer["email"]);
+    assert_eq!(customer["alias"], server_customer["external_id"]);
     for field in keys(&customer) {
+        if field == "billing_email" || field == "alias" {
+            continue;
+        }
         assert!(
             [
                 "external_id",
@@ -293,19 +323,14 @@ async fn test_rest_client_api() {
             .contains(&field),
             "{field}"
         );
-        // API v2 names the customer's alias `external_id` (ADR-0013 §3).
-        let server_field = if field == "alias" {
-            "external_id"
-        } else {
-            field
-        };
-        assert_eq!(customer[field], server_customer[server_field], "{field}");
+        assert_eq!(customer[field], server_customer[field], "{field}");
     }
     assert_eq!(customer["id"], CUST_UBER_ID.as_base62());
     assert_eq!(customer["name"], "Uber");
     assert_eq!(customer["type"], "company");
 
-    // Entitlements: the server API's snapshot of the customer, unchanged, with its etag.
+    // Entitlements: the server API's snapshot of the customer, unchanged, with its etag, and
+    // v2.3.3's list beside it.
     let uber = CUST_UBER_ID.as_base62();
     let (status, headers, entitlements) = fx
         .send(fx.client(Method::GET, "/entitlements", &uber_token))
@@ -314,7 +339,21 @@ async fn test_rest_client_api() {
     let server_entitlements = fx
         .server_get(&format!("/api/v2/customers/{uber}/entitlements"))
         .await;
-    assert_eq!(entitlements, server_entitlements);
+    let mut snapshot = entitlements.clone();
+    let v2_3_3_list = snapshot
+        .as_object_mut()
+        .unwrap()
+        .remove("data")
+        .expect("v2.3.3's list");
+    assert_eq!(snapshot, server_entitlements);
+    assert!(
+        v2_3_3_list
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["feature"]["code"] == "sso"),
+        "{v2_3_3_list}"
+    );
     let etag = entitlements["etag"].as_str().unwrap();
     assert_eq!(
         headers.get("etag").and_then(|v| v.to_str().ok()),
@@ -335,16 +374,100 @@ async fn test_rest_client_api() {
         .await;
     assert_eq!(status, StatusCode::NOT_MODIFIED, "{unchanged}");
 
-    // Checks, GET and POST: the token's customer, answered as the server API answers it.
-    let server_check = fx
-        .server_get(&format!("/api/v2/customers/{uber}/entitlements/sso/check"))
+    // The `GET` check is v2.3.3's: the token's customer, answered as the server API v1 answers
+    // it, with its `{code, message}` errors.
+    let server_v1_check = fx
+        .server_get(&format!("/api/v1/customers/{uber}/entitlements/sso/check"))
         .await;
-    assert_eq!(server_check["allowed"], true, "{server_check}");
     let (status, headers, by_query) = fx
         .send(fx.client(Method::GET, "/entitlements/sso/check", &uber_token))
         .await;
     assert_eq!(status, StatusCode::OK, "{by_query}");
     assert!(headers.get("deprecation").is_none());
+    assert_eq!(by_query["has_access"], true, "{by_query}");
+    assert_eq!(by_query["allowed"], true, "{by_query}");
+    assert_eq!(by_query["reason"], "WITHIN_LIMIT", "{by_query}");
+    assert_eq!(by_query["limits"], json!([]), "{by_query}");
+    assert!(by_query["as_of"].is_string(), "{by_query}");
+    assert!(by_query["lag_ms"].is_i64(), "{by_query}");
+    assert!(by_query["exact"].is_boolean(), "{by_query}");
+    assert_eq!(by_query["feature"]["code"], "sso");
+    let mut answered = by_query.clone();
+    let mut expected = server_v1_check.clone();
+    for answer in [&mut answered, &mut expected] {
+        answer.as_object_mut().unwrap().remove("as_of");
+    }
+    assert_eq!(answered, expected);
+    let (status, headers, scoped) = fx
+        .send(fx.client(
+            Method::GET,
+            &format!("/entitlements/sso/check?subscription_id={subscription_id}&requested=2"),
+            &uber_token,
+        ))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{scoped}");
+    assert_eq!(scoped["has_access"], true, "{scoped}");
+    assert!(headers.get("deprecation").is_some());
+    // `group` is refused, as the server API v1 refuses it: no limit is grouped since the upgrade.
+    for path in [
+        format!("/api/v1/customers/{uber}/entitlements/sso/check?group[site]=x"),
+        "/api/client/v1/entitlements/sso/check?group[site]=x".to_owned(),
+    ] {
+        let request = fx.http.get(format!("{}{path}", fx.base));
+        let token = if path.starts_with("/api/client/") {
+            &uber_token
+        } else {
+            &fx.api_key
+        };
+        let (status, _, grouped) = fx.send(request.bearer_auth(token)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{path}: {grouped}");
+        assert_eq!(grouped["code"], "BAD_REQUEST", "{path}: {grouped}");
+        assert!(
+            grouped["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("group[site]")),
+            "{path}: {grouped}"
+        );
+    }
+    let (status, refused) = fx
+        .client_get("/entitlements/no-such-feature/check", Some(&uber_token))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{refused}");
+    assert_eq!(refused["code"], "NOT_FOUND", "{refused}");
+    assert!(refused["message"].is_string(), "{refused}");
+    assert!(refused.get("status").is_none(), "{refused}");
+    let spotify_check = fx
+        .client_ok("/entitlements/sso/check", &spotify_token)
+        .await;
+    assert_eq!(spotify_check["has_access"], false, "{spotify_check}");
+    assert_eq!(spotify_check["reason"], "NO_ENTITLEMENT", "{spotify_check}");
+    let spotify = CUST_SPOTIFY_ID.as_base62();
+    let (status, refused) = fx
+        .client_get(
+            &format!("/entitlements/sso/check?subscription_id={subscription_id}"),
+            Some(&spotify_token),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "another customer's subscription: {refused}"
+    );
+    assert_eq!(refused["code"], "BAD_REQUEST", "{refused}");
+    let (status, refused) = fx
+        .client_get(
+            "/entitlements/sso/check?resources[site_id]=s1",
+            Some(&uber_token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["code"], "BAD_REQUEST", "{refused}");
+
+    // The `POST` check is API v2's: the token's customer, answered as the server API v2 answers.
+    let server_check = fx
+        .server_get(&format!("/api/v2/customers/{uber}/entitlements/sso/check"))
+        .await;
+    assert_eq!(server_check["allowed"], true, "{server_check}");
     let (status, headers, by_body) = fx
         .client_post(
             "/entitlements/check",
@@ -355,21 +478,25 @@ async fn test_rest_client_api() {
     assert_eq!(status, StatusCode::OK, "{by_body}");
     assert!(headers.get("deprecation").is_none());
     for key in CHECK_FIELDS {
-        assert_eq!(by_query[key], server_check[key], "GET {key}");
         assert_eq!(by_body[key], server_check[key], "POST {key}");
     }
-    assert_eq!(by_query["feature"]["code"], "sso");
-    assert_eq!(by_query["value"], json!({ "type": "on" }));
-    assert!(by_query.get("reason").is_none(), "{by_query}");
-    let (status, refused) = fx
-        .client_get("/entitlements/no-such-feature/check", Some(&uber_token))
+    assert_eq!(by_body["value"], json!({ "type": "on" }));
+    assert!(by_body.get("reason").is_none(), "{by_body}");
+    assert!(by_body.get("has_access").is_none(), "{by_body}");
+    let (status, _, refused) = fx
+        .client_post(
+            "/entitlements/check",
+            &uber_token,
+            json!({ "feature": "no-such-feature" }),
+        )
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{refused}");
     assert_eq!(refused["code"], "not_found", "{refused}");
     let spotify_check = fx
-        .client_ok("/entitlements/sso/check", &spotify_token)
+        .server_get(&format!(
+            "/api/v2/customers/{spotify}/entitlements/sso/check"
+        ))
         .await;
-    assert_eq!(spotify_check["allowed"], false, "{spotify_check}");
     assert_eq!(spotify_check["reason"], "not_entitled", "{spotify_check}");
 
     // `explain` and `current_count` take a secret key.
@@ -379,7 +506,7 @@ async fn test_rest_client_api() {
     ] {
         let (status, body) = fx.client_get(path, Some(&uber_token)).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{path}: {body}");
-        assert_eq!(body["code"], "forbidden", "{path}: {body}");
+        assert_eq!(body["code"], "FORBIDDEN", "{path}: {body}");
     }
     for body in [
         json!({ "feature": "sso", "explain": true }),
@@ -392,25 +519,19 @@ async fn test_rest_client_api() {
         assert_eq!(refused["code"], "forbidden", "{body}: {refused}");
     }
 
-    // The client API takes API v2's inputs: v1's, and the inputs no check takes any more, are
+    // The `POST` takes API v2's inputs: v1's, and the inputs no check takes any more, are
     // refused.
-    for (query, parameter) in [
-        ("group[region]=eu", "group"),
-        ("group_by=region", "group_by"),
-        ("as_of=2024-01-01T00:00:00Z", "as_of"),
-        ("subscription_id=sub_1", "subscription_id"),
-        ("resources[site_id]=s1", "resources"),
-    ] {
-        let path = format!("/entitlements/sso/check?{query}");
-        let (status, body) = fx.client_get(&path, Some(&uber_token)).await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{path}: {body}");
-        assert_eq!(body["errors"][0]["path"], parameter, "{path}: {body}");
-    }
     let (status, body) = fx
         .client_get("/entitlements?resources[site_id]=s1", Some(&uber_token))
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
-    assert_eq!(body["errors"][0]["path"], "resources", "{body}");
+    assert_eq!(body["code"], "BAD_REQUEST", "{body}");
+    assert!(
+        body["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("resource=res_")),
+        "{body}"
+    );
     for body in [
         json!({ "feature": "sso", "subscription_id": subscription_id }),
         json!({ "feature": "sso", "resources": { "site_id": "s1" } }),
@@ -491,14 +612,23 @@ async fn test_rest_client_api() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    for path in [
-        "/entitlements?resource[type]=site&resource[key]=s2",
-        "/entitlements?attributes[site.environment]=production",
-        "/entitlements/sso/check?resource[type]=site&resource[key]=s2",
+    for (path, code) in [
+        (
+            "/entitlements?resource[type]=site&resource[key]=s2",
+            "FORBIDDEN",
+        ),
+        (
+            "/entitlements?attributes[site.environment]=production",
+            "FORBIDDEN",
+        ),
+        (
+            "/entitlements/sso/check?resource[type]=site&resource[key]=s2",
+            "FORBIDDEN",
+        ),
     ] {
         let (status, body) = fx.client_get(path, Some(&claimed)).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{path}: {body}");
-        assert_eq!(body["code"], "forbidden", "{path}: {body}");
+        assert_eq!(body["code"], code, "{path}: {body}");
     }
     for path in [
         "/entitlements?resource[type]=site&resource[key]=s1",
@@ -516,22 +646,34 @@ async fn test_rest_client_api() {
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
 
-    // Subscriptions: API v2's summary of each, less what only the merchant reads.
+    // Subscriptions: as v2.3.3 listed them, unpaged, each with API v2's summary less what only
+    // the merchant reads.
     let subscriptions = fx.client_ok("/subscriptions", &uber_token).await;
-    assert_eq!(subscriptions["has_more"], false, "{subscriptions}");
+    assert_eq!(keys(&subscriptions), ["data"], "{subscriptions}");
     let listed = subscriptions["data"].as_array().unwrap();
     assert_eq!(listed.len(), 1, "{subscriptions}");
     let listed = &listed[0];
+    // v2.3.3's flat fields, kept deprecated beside the nested ones.
+    const V2_3_3_FIELDS: [&str; 8] = [
+        "plan_id",
+        "plan_name",
+        "plan_version",
+        "billing_period",
+        "start_date",
+        "end_date",
+        "current_period_start",
+        "current_period_end",
+    ];
     let mut listed_keys = keys(listed);
-    listed_keys.retain(|key| *key != "trial");
+    listed_keys.retain(|key| *key != "trial" && !V2_3_3_FIELDS.contains(key));
     assert_eq!(
         listed_keys,
         [
+            "cadence",
             "currency",
             "current_period",
             "dates",
             "id",
-            "period",
             "plan",
             "status",
         ]
@@ -540,11 +682,26 @@ async fn test_rest_client_api() {
         .server_get(&format!("/api/v2/subscriptions/{subscription_id}/summary"))
         .await;
     for field in keys(listed) {
-        if field == "plan" {
+        if ["plan", "status"].contains(&field) || V2_3_3_FIELDS.contains(&field) {
             continue;
         }
         assert_eq!(listed[field], summary[field], "{field}");
     }
+    assert_eq!(
+        listed["status"],
+        summary["status"].as_str().unwrap().to_uppercase(),
+        "v2.3.3's status"
+    );
+    assert_eq!(listed["plan_name"], "LeetCode");
+    assert_eq!(listed["plan_version"], listed["plan"]["version"]);
+    assert_eq!(listed["billing_period"], "MONTHLY");
+    assert_eq!(listed["start_date"], listed["dates"]["start_date"]);
+    assert_eq!(listed["end_date"], listed["dates"]["end_date"]);
+    assert_eq!(
+        listed["current_period_start"],
+        listed["current_period"]["start"]
+    );
+    assert!(listed["plan_id"].as_str().is_some_and(|id| !id.is_empty()));
     for field in ["code", "version", "option"] {
         assert_eq!(
             listed["plan"][field], summary["plan"][field],
@@ -553,7 +710,7 @@ async fn test_rest_client_api() {
     }
     assert_eq!(listed["id"], subscription_id);
     assert_eq!(listed["plan"]["name"], "LeetCode");
-    assert_eq!(listed["period"], "monthly");
+    assert_eq!(listed["cadence"], "monthly");
     for internal in [
         "mrr",
         "invoicing",
@@ -574,10 +731,7 @@ async fn test_rest_client_api() {
         .await;
     assert_eq!(spotify["id"], CUST_SPOTIFY_ID.as_base62());
     let spotify_subscriptions = fx.client_ok("/subscriptions", &spotify_token).await;
-    assert_eq!(
-        spotify_subscriptions,
-        json!({ "data": [], "next_cursor": null, "has_more": false })
-    );
+    assert_eq!(spotify_subscriptions, json!({ "data": [] }));
     let spotify_entitlements = fx.client_ok("/entitlements", &spotify_token).await;
     assert!(
         spotify_entitlements["entitlements"]
@@ -802,6 +956,20 @@ async fn test_rest_client_api() {
     assert!(client_spec["components"]["securitySchemes"]["customer_token"].is_object());
     assert!(client_spec["components"]["securitySchemes"]["publishable_key"].is_object());
     assert!(client_spec["components"]["schemas"]["Problem"].is_object());
+    let get_check = &client_spec["paths"]["/api/client/v1/entitlements/{feature}/check"]["get"];
+    let answered = get_check["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
+        .as_str()
+        .unwrap();
+    let v1_check =
+        &client_spec["components"]["schemas"][answered.trim_start_matches("#/components/schemas/")];
+    for field in ["has_access", "reason", "limits", "as_of", "lag_ms", "exact"] {
+        assert!(
+            v1_check["required"]
+                .as_array()
+                .is_some_and(|required| required.contains(&json!(field))),
+            "{field}: {v1_check}"
+        );
+    }
     let server_spec = fx.server_get("/api-docs/openapi.json").await;
     assert!(
         keys(&server_spec["paths"])

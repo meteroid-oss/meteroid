@@ -17,6 +17,22 @@ const MIGRATIONS_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../migrati
 
 /// The first migration main does not have.
 pub const FIRST_AFTER_MAIN: &str = "20261116171538";
+/// The first migration v2.3.3 does not have.
+pub const FIRST_AFTER_V2_3_3: &str = "20261129191537";
+
+/// One original migration's part of a consolidated `up.sql` or `down.sql`: what its
+/// `-- ══ <name> ══` header heads, up to the next such header.
+pub fn migration_part<'a>(sql: &'a str, name: &str) -> &'a str {
+    let header = format!("-- ══ {name} ══\n");
+    let start = sql
+        .find(&header)
+        .unwrap_or_else(|| panic!("no part {name}"))
+        + header.len();
+    let end = sql[start..]
+        .find("\n-- ══ ")
+        .map_or(sql.len(), |at| start + at);
+    &sql[start..end]
+}
 
 pub async fn postgres(name: &str) -> (ContainerAsync<GenericImage>, String) {
     let container = crate::meteroid_it::container::start_with_retry("start postgres", || {
@@ -142,12 +158,12 @@ pub async fn catalog(client: &Client) -> Vec<String> {
         "SELECT 'enum ' || t.typname || ' ' || e.enumsortorder || ' ' || e.enumlabel
          FROM pg_type t JOIN pg_enum e ON e.enumtypid = t.oid
          WHERE t.typnamespace = 'public'::regnamespace",
-        // pgcrypto, created by the entitlements migration, stays installed on a revert.
+        // An extension's functions are the server's, not the migrations'.
         "SELECT 'function ' || p.proname || ' ' || md5(pg_get_functiondef(p.oid))
          FROM pg_proc p
          WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f'
-           AND NOT EXISTS (SELECT 1 FROM pg_depend d JOIN pg_extension x ON x.oid = d.refobjid
-                           WHERE d.objid = p.oid AND d.deptype = 'e' AND x.extname = 'pgcrypto')",
+           AND NOT EXISTS (SELECT 1 FROM pg_depend d
+                           WHERE d.objid = p.oid AND d.deptype = 'e')",
         "SELECT 'trigger ' || tgrelid::regclass || ' ' || tgname || ' ' || tgenabled::text
                 || ' ' || pg_get_triggerdef(oid)
          FROM pg_trigger
@@ -342,4 +358,29 @@ pub async fn at_main(base_url: &str) -> Result<AtMain, Box<dyn std::error::Error
         sandbox,
         unresolvable,
     })
+}
+
+pub struct AtV233 {
+    pub url: String,
+    pub db: Client,
+    pub tenant: Uuid,
+}
+
+/// A new database of the server at `base_url`, at v2.3.3's schema, with one active production
+/// tenant.
+pub async fn at_v2_3_3(base_url: &str) -> Result<AtV233, Box<dyn std::error::Error>> {
+    let url = database(base_url, &format!("v2_3_3_{}", Uuid::now_v7().simple())).await;
+    migrate(&url, "", Some(FIRST_AFTER_V2_3_3)).await?;
+    let db = client(&url).await;
+    let (organization, tenant) = (Uuid::now_v7(), Uuid::now_v7());
+    db.batch_execute(&format!(
+        "INSERT INTO organization (id, trade_name, slug, default_country)
+         VALUES ('{organization}', 'O', 'o-{organization}', 'FR');
+         INSERT INTO tenant (id, name, slug, organization_id, reporting_currency, status,
+             environment)
+         VALUES ('{tenant}', 't-{tenant}', 't-{tenant}', '{organization}', 'EUR', 'ACTIVE',
+                 'PRODUCTION');"
+    ))
+    .await?;
+    Ok(AtV233 { url, db, tenant })
 }

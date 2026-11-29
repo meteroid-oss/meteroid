@@ -367,3 +367,22 @@ async fn a_cancellation_before_the_term_end_supersedes_it(#[future] test_env: Te
         ))
     );
 }
+
+/// The sweep goes through active tenants only: a paused tenant's renewals wait for it.
+#[rstest]
+#[tokio::test]
+async fn a_paused_tenant_is_not_swept(#[future] test_env: TestEnv) {
+    use meteroid_store::repositories::tenants::TenantInterface;
+
+    let env = test_env.await;
+    env.set_now(at(1, 15, 12));
+    let sub_id = starter(&env).await;
+    set_term(&env, sub_id, term(day(5, 1), true, 10))
+        .await
+        .expect("renewing on May 1");
+
+    env.store().pause_tenant(TENANT_ID).await.expect("pause");
+    assert_eq!(sweep(&env, day(1, 22)).await.team, 0);
+    env.store().resume_tenant(TENANT_ID).await.expect("resume");
+    assert_eq!(sweep(&env, day(1, 22)).await.team, 1);
+}

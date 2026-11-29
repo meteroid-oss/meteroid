@@ -250,24 +250,42 @@ pub async fn spawn_workers(
     }
 
     {
+        use meteroid_store::leader_lock::{LeaderLock, PgLeaderElection};
+
         let store = store.clone();
+        let elector = Arc::new(PgLeaderElection::new(
+            store.pool.clone(),
+            LeaderLock::IdempotencyKeyCleanup,
+        ));
         join_set.spawn(async move {
-            misc::idempotency_key_cleanup::run_idempotency_key_cleanup_worker(store).await;
+            misc::idempotency_key_cleanup::run_idempotency_key_cleanup_worker(store, elector).await;
         });
     }
 
     {
+        use meteroid_store::leader_lock::{LeaderLock, PgLeaderElection};
+
         let store = store.clone();
         let entitlements = entitlements.clone();
+        let elector = Arc::new(PgLeaderElection::new(
+            store.pool.clone(),
+            LeaderLock::RenewalNotices,
+        ));
         join_set.spawn(async move {
-            misc::renewal_notices::run_renewal_notices_worker(store, entitlements).await;
+            misc::renewal_notices::run_renewal_notices_worker(store, entitlements, elector).await;
         });
     }
 
     {
+        use meteroid_store::leader_lock::{LeaderLock, PgLeaderElection};
+
         let store = store.clone();
+        let elector = Arc::new(PgLeaderElection::new(
+            store.pool.clone(),
+            LeaderLock::LifecycleNotices,
+        ));
         join_set.spawn(async move {
-            misc::lifecycle_notices::run_lifecycle_notices_worker(store).await;
+            misc::lifecycle_notices::run_lifecycle_notices_worker(store, elector).await;
         });
     }
 
@@ -369,6 +387,21 @@ pub async fn spawn_workers(
                 services, elector, schedule,
             )
             .await;
+        });
+    }
+
+    if config.workers.card_expiry_notices_enabled {
+        use meteroid_store::leader_lock::LeaderLock;
+        use meteroid_store::leader_lock::PgLeaderElection;
+
+        let services = services.clone();
+        let elector = Arc::new(PgLeaderElection::new(
+            store.pool.clone(),
+            LeaderLock::CardExpirySweep,
+        ));
+        let schedule = config.workers.card_expiry_sweep_cron.clone();
+        join_set.spawn(async move {
+            misc::card_expiry_sweeper::run_card_expiry_sweeper(services, elector, schedule).await;
         });
     }
 
@@ -576,6 +609,35 @@ pub async fn spawn_workers(
         });
     }
     {
+        use distributed_lock::LeaderElection;
+        use meteroid_store::leader_lock::LeaderLock;
+        use meteroid_store::leader_lock::PgLeaderElection;
+
+        // Debts carried before the upgrade that no invoice takes any more reopen, once (B12).
+        let services = services.clone();
+        let elector = PgLeaderElection::new(store.pool.clone(), LeaderLock::StrandedDebtsReopen);
+        join_set.spawn(async move {
+            let guard = match elector.try_acquire().await {
+                Ok(Some(guard)) => guard,
+                Ok(None) => return,
+                Err(e) => {
+                    log::warn!(
+                        "Stranded carried debts not reopened, leader election failed: {e:?}"
+                    );
+                    return;
+                }
+            };
+            match services.reopen_stranded_debts().await {
+                Ok(0) => {}
+                Ok(reopened) => {
+                    log::info!("Reopened {reopened} invoices of stranded carried debts")
+                }
+                Err(e) => log::warn!("Stranded carried debts not reopened: {e:?}"),
+            }
+            guard.release().await;
+        });
+    }
+    {
         let services = services.clone();
         join_set.spawn(async move {
             billing::controller::run_worker(services).await;
@@ -616,10 +678,11 @@ pub async fn spawn_workers(
                 || async {
                     let sweep = services.sweep_billing_controller().await?;
                     log::info!(
-                        "billing controller sweep: {} customers, {} lost wakeups, {} plan windows \
-                         of undecided origin",
+                        "billing controller sweep: {} customers, {} lost wakeups, {} enrolled, \
+                         {} plan windows of undecided origin",
                         sweep.customers,
                         sweep.lost,
+                        sweep.enrolled,
                         sweep.pending_origins
                     );
                     Ok(())

@@ -29,9 +29,13 @@ use diesel_models::plan_versions::PlanVersionRow;
 use diesel_models::subscriptions::SubscriptionRow;
 use rust_decimal::prelude::*;
 
+use crate::domain::subscription_coupons::OffPlanWindow;
 use crate::services::Services;
 use crate::utils::periods::calculate_advance_period_range;
-use common_domain::ids::{AddOnId, CouponId, PlanVersionId, SubscriptionId, TenantId};
+use common_domain::ids::{
+    AddOnId, AppliedCouponId, CouponId, PlanVersionId, SubscriptionId, TenantId,
+};
+use diesel_models::offers::OfferApplicationItemRow;
 
 /// A product/price that needs to be created inside the persist transaction.
 #[derive(Debug, Clone)]
@@ -763,56 +767,209 @@ pub(crate) fn check_add_on_price(
     Ok(())
 }
 
-/// Rescopes the discounts of `subscription_id` redeemed on its whole invoice to what a redemption
-/// on the plan `plan_version_id` is a version of takes: still the whole invoice on a plan in the
-/// coupon's scope, else the lines of its add-ons, else nothing (the redemption ends).
-pub(crate) async fn rescope_coupons_to_plan_tx(
+/// A redemption whose windows off its coupon's plans a move to a plan changes (B13).
+pub(crate) struct CouponRescope {
+    pub applied_coupon_id: AppliedCouponId,
+    pub windows: Vec<OffPlanWindow>,
+    pub on_plan: bool,
+    /// Its offer grant ends with the discount: off the plans with no add-on to discount.
+    pub ends_grant: bool,
+}
+
+/// The discounts of `subscription_id` redeemed on its whole invoice rescoped to its plan from
+/// `on`, `plan_version_id` a version of it: off the coupon's plans, the lines starting from `on`
+/// are discounted only if they bill the add-ons the redemption recorded, the earlier ones (arrears)
+/// keeping it; back on them, discounted whole again (B13). Read only, for previews to lay over.
+pub(crate) async fn coupons_rescoped_to_plan(
     conn: &mut PgConn,
     subscription_id: SubscriptionId,
     plan_version_id: PlanVersionId,
-) -> StoreResult<()> {
+    on: NaiveDate,
+) -> StoreResult<Vec<CouponRescope>> {
     let mut whole_invoice = Vec::new();
     for row in AppliedCouponDetailedRow::list_by_subscription_id(conn, &subscription_id).await? {
         let scoped_to_add_ons = row.applied_coupon.add_on_ids.is_some();
+        let recorded: Option<Vec<AddOnId>> = row
+            .applied_coupon
+            .off_plan_add_on_ids
+            .clone()
+            .map(|ids| ids.into_iter().flatten().collect());
         let applied: AppliedCouponDetailed = row.try_into()?;
         if applied.applied_coupon.is_active && !applied.coupon.is_credit() && !scoped_to_add_ons {
-            whole_invoice.push((applied.applied_coupon.id, applied.coupon.id));
+            whole_invoice.push((applied.applied_coupon, recorded));
         }
     }
     if whole_invoice.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
-    let coupon_ids: Vec<CouponId> = whole_invoice.iter().map(|(_, c)| *c).unique().collect();
+    let coupon_ids: Vec<CouponId> = whole_invoice
+        .iter()
+        .map(|(a, _)| a.coupon_id)
+        .unique()
+        .collect();
     let plans = CouponPlanRow::list_by_coupon_ids(conn, &coupon_ids).await?;
-    let add_ons = CouponAddOnRow::list_by_coupon_ids(conn, &coupon_ids).await?;
     if plans.values().all(Vec::is_empty) {
-        return Ok(());
+        return Ok(Vec::new());
     }
+    let catalog = if whole_invoice.iter().any(|(_, recorded)| recorded.is_none()) {
+        CouponAddOnRow::list_by_coupon_ids(conn, &coupon_ids).await?
+    } else {
+        HashMap::new()
+    };
     let plan_id = PlanVersionRow::get_plan_ids_by_version_ids(conn, &[plan_version_id])
         .await?
         .remove(&plan_version_id);
+    let ids: Vec<AppliedCouponId> = whole_invoice.iter().map(|(a, _)| a.id).collect();
+    let granted = OfferApplicationItemRow::targets_with_grants(conn, &ids).await?;
 
-    for (applied_coupon_id, coupon_id) in whole_invoice {
-        let Some(plan_ids) = plans.get(&coupon_id).filter(|plans| !plans.is_empty()) else {
+    let mut rescoped = Vec::new();
+    for (applied, recorded) in whole_invoice {
+        let Some(plan_ids) = plans
+            .get(&applied.coupon_id)
+            .filter(|plans| !plans.is_empty())
+        else {
             continue;
         };
-        if plan_id.is_some_and(|plan_id| plan_ids.contains(&plan_id)) {
+        let on_plan = plan_id.is_some_and(|plan_id| plan_ids.contains(&plan_id));
+        let open = applied
+            .off_plan
+            .last()
+            .filter(|window| window.until.is_none());
+        let owned = granted.contains(&applied.id);
+        // An ended grant stays ended.
+        if on_plan && owned && open.is_some_and(|window| window.add_on_ids.is_empty()) {
             continue;
         }
-        match add_ons
-            .get(&coupon_id)
-            .filter(|add_ons| !add_ons.is_empty())
-        {
-            Some(add_on_ids) => {
-                AppliedCouponRow::scope_to_add_ons(conn, applied_coupon_id, add_on_ids).await?;
-            }
-            None => AppliedCouponRow::deactivate(conn, applied_coupon_id).await?,
+        let add_on_ids = recorded
+            .unwrap_or_else(|| catalog.get(&applied.coupon_id).cloned().unwrap_or_default());
+        let Some(windows) = off_plan_after(&applied.off_plan, on_plan, on, &add_on_ids) else {
+            continue;
+        };
+        rescoped.push(CouponRescope {
+            applied_coupon_id: applied.id,
+            windows,
+            on_plan,
+            ends_grant: !on_plan && add_on_ids.is_empty() && owned,
+        });
+    }
+    Ok(rescoped)
+}
+
+/// Rescopes the discounts of `subscription_id` redeemed on its whole invoice to its plan from
+/// `on`, as [`coupons_rescoped_to_plan`] reads them. A grant whose discount ends so is ended
+/// on `on`.
+pub(crate) async fn rescope_coupons_to_plan_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    plan_version_id: PlanVersionId,
+    on: NaiveDate,
+) -> StoreResult<()> {
+    let rescoped = coupons_rescoped_to_plan(conn, subscription_id, plan_version_id, on).await?;
+    if rescoped.is_empty() {
+        return Ok(());
+    }
+    let mut ended = Vec::new();
+    for rescope in rescoped {
+        if rescope.ends_grant {
+            ended.push(rescope.applied_coupon_id);
         }
+        let windows = serde_json::to_value(&rescope.windows).map_err(|e| {
+            Report::new(StoreError::SerdeError(
+                "applied coupon off-plan windows".to_string(),
+                e,
+            ))
+        })?;
+        AppliedCouponRow::set_off_plan_windows(conn, rescope.applied_coupon_id, windows).await?;
         log::info!(
-            "Applied coupon {applied_coupon_id} of subscription {subscription_id} rescoped: plan version {plan_version_id} is not in its coupon's plans"
+            "Applied coupon {} of subscription {subscription_id} rescoped on {on}: plan version {plan_version_id} {} its coupon's plans",
+            rescope.applied_coupon_id,
+            if rescope.on_plan {
+                "is back on"
+            } else {
+                "is off"
+            },
         );
     }
-    Ok(())
+    crate::services::offers::apply::end_coupon_items_tx(
+        conn,
+        tenant_id,
+        subscription_id,
+        &ended,
+        on.and_time(chrono::NaiveTime::MIN),
+    )
+    .await
+}
+
+/// The windows off its coupon's plans a redemption spent once its subscription is on one of
+/// them (`on_plan`) or not from `on`, `add_on_ids` what it discounts off them; `None`: unchanged.
+/// Off them, a window opens on `on`; back on them, the open one closes, or goes if opened that
+/// day. Earlier windows are kept.
+pub(crate) fn off_plan_after(
+    windows: &[OffPlanWindow],
+    on_plan: bool,
+    on: NaiveDate,
+    add_on_ids: &[AddOnId],
+) -> Option<Vec<OffPlanWindow>> {
+    let open = windows.last().filter(|window| window.until.is_none());
+    let mut after = windows.to_vec();
+    match (on_plan, open) {
+        (false, None) => after.push(OffPlanWindow {
+            from: on,
+            until: None,
+            add_on_ids: add_on_ids.to_vec(),
+        }),
+        (true, Some(open)) => {
+            let from = open.from;
+            after.pop();
+            if from < on {
+                after.push(OffPlanWindow {
+                    until: Some(on),
+                    ..open.clone()
+                });
+            }
+        }
+        _ => return None,
+    }
+    Some(after)
+}
+
+#[cfg(test)]
+mod off_plan_tests {
+    use super::off_plan_after;
+    use crate::domain::subscription_coupons::OffPlanWindow;
+    use chrono::NaiveDate;
+
+    fn day(month: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2024, month, 1).unwrap()
+    }
+
+    fn window(from: u32, until: Option<u32>) -> OffPlanWindow {
+        OffPlanWindow {
+            from: day(from),
+            until: until.map(day),
+            add_on_ids: vec![],
+        }
+    }
+
+    /// Starter → Pro on Feb 1 → Pro again on Mar 1 → Starter on Apr 1 → Pro on Jun 1 → Starter
+    /// on Jun 1, for "20% off Starter": every window is kept, one closed the day it opened goes.
+    #[test]
+    fn a_redemption_keeps_every_window_off_its_plans() {
+        assert_eq!(off_plan_after(&[], true, day(1), &[]), None);
+        let feb = off_plan_after(&[], false, day(2), &[]).expect("off Starter");
+        assert_eq!(feb, vec![window(2, None)]);
+        assert_eq!(off_plan_after(&feb, false, day(3), &[]), None);
+        let apr = off_plan_after(&feb, true, day(4), &[]).expect("back on Starter");
+        assert_eq!(apr, vec![window(2, Some(4))]);
+        assert_eq!(off_plan_after(&apr, true, day(5), &[]), None);
+        let jun = off_plan_after(&apr, false, day(6), &[]).expect("off Starter again");
+        assert_eq!(jun, vec![window(2, Some(4)), window(6, None)]);
+        assert_eq!(
+            off_plan_after(&jun, true, day(6), &[]),
+            Some(vec![window(2, Some(4))])
+        );
+    }
 }
 
 pub fn extract_billing_period(

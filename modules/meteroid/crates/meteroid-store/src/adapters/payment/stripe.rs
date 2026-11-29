@@ -67,7 +67,25 @@ use stripe_client::webhook_endpoints::{
     CreateWebhookEndpointRequest, UpdateWebhookEndpointRequest, WebhookEndpointApi,
 };
 
+pub mod amounts;
 mod wallet;
+
+use amounts::{from_stripe, to_stripe};
+
+/// An amount Stripe cannot take exactly in `currency`: refused, never rounded.
+fn unsendable(amount: i64, currency: &str) -> String {
+    format!("Stripe cannot take {amount} minor units of {currency} exactly")
+}
+
+/// An amount Stripe cannot take is no decline: the attempt is cancelled, with the reason on the
+/// transaction, so no dunning starts and reminders take the invoice over.
+fn unsendable_charge(amount: i64, currency: &str) -> ChargeOutcome {
+    ChargeOutcome::Cancelled(ChargeCancelled {
+        external_id: None,
+        message: unsendable(amount, currency),
+        provider_request_id: None,
+    })
+}
 
 /// The bits describe Stripe's *protocol* capability, gated by impl state: every
 /// one advertised here is implemented, refunds and webhook self-registration
@@ -425,11 +443,21 @@ impl PaymentOps for StripeConnector {
         ]);
 
         let pm_type = to_stripe_setup_pm_type(&request.payment_method_type);
+        let Some(amount) = to_stripe(request.amount_minor, request.currency) else {
+            log::error!(
+                "Stripe charge not sent: tenant {}, transaction {}, {} minor units of {} not sendable",
+                self.connector.tenant_id.as_base62(),
+                request.transaction_id.as_base62(),
+                request.amount_minor,
+                request.currency,
+            );
+            return Ok(unsendable_charge(request.amount_minor, request.currency));
+        };
 
         let result = Self::client()
             .create_payment_intent(
                 PaymentIntentRequest {
-                    amount: request.amount_minor,
+                    amount,
                     currency: request.currency.to_string(),
                     customer: Some(request.customer_external_id.to_string()),
                     setup_mandate_details: None,
@@ -502,11 +530,17 @@ impl RefundOps for StripeConnector {
             metadata.insert("meteroid.refund_reason".to_string(), text.clone());
         }
 
+        let amount = to_stripe(request.amount_minor, request.currency).ok_or_else(|| {
+            Report::new(ConnectorError::Refund(unsendable(
+                request.amount_minor,
+                request.currency,
+            )))
+        })?;
         let refund = Self::client()
             .create_refund(
                 CreateRefund {
                     payment_intent: request.external_transaction_id.to_string(),
-                    amount: Some(request.amount_minor),
+                    amount: Some(amount),
                     reason: request.reason.as_ref().and_then(to_stripe_refund_reason),
                     metadata,
                 },
@@ -516,13 +550,14 @@ impl RefundOps for StripeConnector {
             .await
             .map_err(map_stripe_error)?;
 
-        Ok(refund_to_outcome(refund))
+        Ok(refund_to_outcome(refund, request.currency))
     }
 
     async fn fetch_refund(
         &self,
         external_refund_id: &str,
         _external_transaction_id: Option<&str>,
+        currency: Option<&str>,
     ) -> Result<RefundSnapshot, Report<ConnectorError>> {
         let secret_key = self.secret_key();
 
@@ -531,7 +566,7 @@ impl RefundOps for StripeConnector {
             .await
             .map_err(map_stripe_error)?;
 
-        Ok(refund_snapshot(refund))
+        Ok(refund_snapshot(refund, currency.unwrap_or_default()))
     }
 }
 
@@ -572,18 +607,18 @@ impl ReconcileOps for StripeConnector {
 /// A Stripe balance transaction's fee: its breakdown, rate and timing kept for audit.
 fn provider_fee(txn: &stripe_client::charges::StripeBalanceTransaction) -> ProviderFee {
     ProviderFee {
-        amount: txn.fee,
+        amount: from_stripe(txn.fee, &txn.currency),
         currency: txn.currency.to_ascii_uppercase(),
         details: serde_json::json!({
             "balance_transaction": txn.id,
             "fee_details": txn.fee_details.iter().map(|detail| serde_json::json!({
                 "type": detail.fee_type,
-                "amount": detail.amount,
+                "amount": from_stripe(detail.amount, &detail.currency),
                 "currency": detail.currency.to_ascii_uppercase(),
                 "description": detail.description,
             })).collect::<Vec<_>>(),
-            "amount": txn.amount,
-            "net": txn.net,
+            "amount": from_stripe(txn.amount, &txn.currency),
+            "net": from_stripe(txn.net, &txn.currency),
             "exchange_rate": txn.exchange_rate,
             "status": txn.status,
             "created": txn.created,
@@ -609,7 +644,10 @@ fn provider_fee(txn: &stripe_client::charges::StripeBalanceTransaction) -> Provi
 fn remote_status_from_intent(intent: StripePaymentIntent) -> RemoteTransactionStatus {
     match intent.status {
         StripePaymentStatus::Succeeded => RemoteTransactionStatus::Succeeded {
-            amount_received_minor: intent.amount_received.unwrap_or(intent.amount),
+            amount_received_minor: from_stripe(
+                intent.amount_received.unwrap_or(intent.amount),
+                &intent.currency,
+            ),
             currency: intent.currency.clone(),
             // `StripePaymentIntent` doesn't carry Stripe's `created` timestamp
             // (stripe-client crate); wall-clock is a stand-in until it's added.
@@ -885,7 +923,10 @@ fn intent_to_outcome(intent: StripePaymentIntent, publishable_key: &str) -> Char
     match intent.status {
         StripePaymentStatus::Succeeded => ChargeOutcome::Succeeded(ChargeReceipt {
             external_id: intent.id,
-            amount_received_minor: intent.amount_received.unwrap_or(intent.amount),
+            amount_received_minor: from_stripe(
+                intent.amount_received.unwrap_or(intent.amount),
+                &intent.currency,
+            ),
             // Same caveat as `remote_status_from_intent`: no provider timestamp
             // available on `StripePaymentIntent` yet, so this uses wall-clock.
             processed_at: common_clock::now().naive_utc(),
@@ -1064,10 +1105,13 @@ fn refund_processed_at(refund: &StripeRefund) -> chrono::NaiveDateTime {
 
 /// `Canceled` is a refund Stripe gave up on — the funds never left, so the row is
 /// `Failed` like a decline, just without provider error text.
-fn refund_to_outcome(refund: StripeRefund) -> RefundOutcome {
+fn refund_to_outcome(refund: StripeRefund, requested_currency: &str) -> RefundOutcome {
     match remote_refund_status(&refund) {
         RemoteRefundStatus::Succeeded => RefundOutcome::Succeeded(RefundReceipt {
-            amount_refunded_minor: refund.amount,
+            amount_refunded_minor: from_stripe(
+                refund.amount,
+                refund.currency.as_deref().unwrap_or(requested_currency),
+            ),
             processed_at: refund_processed_at(&refund),
             external_refund_id: refund.id,
             provider_request_id: None,
@@ -1089,23 +1133,31 @@ fn refund_to_outcome(refund: StripeRefund) -> RefundOutcome {
     }
 }
 
-fn refund_snapshot(refund: StripeRefund) -> RefundSnapshot {
+/// A refund read back; one Stripe sends without a currency is in `requested_currency`.
+fn refund_snapshot(refund: StripeRefund, requested_currency: &str) -> RefundSnapshot {
+    let currency = refund
+        .currency
+        .clone()
+        .unwrap_or_else(|| requested_currency.to_string());
     RefundSnapshot {
         external_transaction_id: refund
             .payment_intent
             .clone()
             .or_else(|| refund.charge.clone())
             .unwrap_or_default(),
-        amount_minor: refund.amount,
+        amount_minor: from_stripe(refund.amount, &currency),
         status: remote_refund_status(&refund),
         // Stripe reports the cumulative refunded total on the charge, never on a refund.
         cumulative_refunded_minor: None,
-        currency: refund.currency.clone().unwrap_or_default(),
+        currency,
         external_refund_id: refund.id,
     }
 }
 
-fn observed_refunds_on_wire(refunds: &Option<StripeRefundList>) -> Vec<ObservedRefundOnWire> {
+fn observed_refunds_on_wire(
+    refunds: &Option<StripeRefundList>,
+    currency: &str,
+) -> Vec<ObservedRefundOnWire> {
     refunds
         .as_ref()
         .map(|list| {
@@ -1113,7 +1165,7 @@ fn observed_refunds_on_wire(refunds: &Option<StripeRefundList>) -> Vec<ObservedR
                 .iter()
                 .map(|r| ObservedRefundOnWire {
                     external_refund_id: r.id.clone(),
-                    amount_minor: Some(r.amount),
+                    amount_minor: Some(from_stripe(r.amount, currency)),
                     status: match r.status.as_deref() {
                         Some(refund_status::SUCCEEDED) => ObservedRefundStatus::Succeeded,
                         Some(refund_status::FAILED) | Some(refund_status::CANCELED) => {
@@ -1262,7 +1314,10 @@ fn normalize_kind(event_type: &str, object: EventObject) -> Option<NormalizedEve
             NormalizedEventKind::PaymentSucceeded(PaymentSucceededEvent {
                 external_transaction_id: pi.id,
                 received: Some(ReceivedAmount {
-                    amount_minor: pi.amount_received.unwrap_or(pi.amount),
+                    amount_minor: from_stripe(
+                        pi.amount_received.unwrap_or(pi.amount),
+                        &pi.currency,
+                    ),
                     currency: pi.currency,
                 }),
                 meteroid_transaction_id: pi.metadata.get("meteroid.transaction_id").cloned(),
@@ -1334,7 +1389,7 @@ fn normalize_kind(event_type: &str, object: EventObject) -> Option<NormalizedEve
                 .and_then(|r| r.data.last())
                 .map(|r| r.id.clone())
                 .unwrap_or_default();
-            let refunds = observed_refunds_on_wire(&charge.refunds);
+            let refunds = observed_refunds_on_wire(&charge.refunds, &charge.currency);
             // `amount_refunded_minor` is always the charge's cumulative
             // refunded total (`charge.amount_refunded`), never a single
             // refund's delta; `refunds` carries the individual ids so the
@@ -1342,7 +1397,7 @@ fn normalize_kind(event_type: &str, object: EventObject) -> Option<NormalizedEve
             NormalizedEventKind::PaymentRefunded(PaymentRefundedEvent {
                 external_transaction_id: parent_pi,
                 external_refund_id: refund_id,
-                amount_refunded_minor: charge.amount_refunded,
+                amount_refunded_minor: from_stripe(charge.amount_refunded, &charge.currency),
                 currency: charge.currency,
                 refunds,
             })
@@ -1357,7 +1412,10 @@ fn normalize_kind(event_type: &str, object: EventObject) -> Option<NormalizedEve
                     .clone()
                     .or_else(|| refund.charge.clone()),
                 status: remote_refund_status(&refund),
-                amount_minor: Some(refund.amount),
+                amount_minor: refund
+                    .currency
+                    .as_deref()
+                    .map(|currency| from_stripe(refund.amount, currency)),
                 external_refund_id: refund.id,
             })
         }
@@ -1468,7 +1526,7 @@ fn dispute_event(d: stripe_client::webhook::StripeDispute) -> DisputeEvent {
     DisputeEvent {
         external_dispute_id: d.id,
         external_transaction_id: d.payment_intent.unwrap_or(d.charge),
-        amount_minor: d.amount,
+        amount_minor: from_stripe(d.amount, &d.currency),
         currency: d.currency,
         failure: dispute_failure(&d.reason),
         reason: Some(d.reason),
@@ -1547,6 +1605,20 @@ mod tests {
             "created, not available_on"
         );
         assert_eq!((fee.amount, fee.currency.as_str()), (345, "USD"));
+    }
+
+    #[test]
+    fn an_isk_fee_breakdown_is_kept_in_iso_minor_units() {
+        let txn: stripe_client::charges::StripeBalanceTransaction = serde_json::from_str(
+            r#"{"id":"txn_isk","amount":490000,"fee":14300,"net":475700,"currency":"isk",
+            "fee_details":[{"amount":14300,"currency":"isk","type":"stripe_fee"}]}"#,
+        )
+        .unwrap();
+        let fee = super::provider_fee(&txn);
+        assert_eq!(fee.amount, 143);
+        assert_eq!(fee.details["fee_details"][0]["amount"], 143);
+        assert_eq!(fee.details["amount"], 4900);
+        assert_eq!(fee.details["net"], 4757);
     }
 
     #[test]
@@ -1892,6 +1964,66 @@ mod tests {
             }
             other => panic!("expected PaymentRequiresAction, got {:?}", other),
         }
+    }
+
+    #[test]
+    fn an_amount_stripe_cannot_take_cancels_the_charge() {
+        for (amount, currency) in [(1_234_567, "MGA"), (1_234, "KWD")] {
+            assert_eq!(to_stripe(amount, currency), None);
+            let ChargeOutcome::Cancelled(cancelled) = unsendable_charge(amount, currency) else {
+                panic!("an unsendable amount is no decline");
+            };
+            assert!(cancelled.external_id.is_none());
+            assert!(cancelled.message.contains(currency));
+        }
+        assert_eq!(to_stripe(1_230, "KWD"), Some(1_230));
+    }
+
+    /// Stripe states ISK with two decimals and MGA with none; Meteroid reads ISO minor units.
+    #[test]
+    fn amounts_read_from_stripe_are_in_iso_minor_units() {
+        let adapter = test_adapter();
+        let payload = serde_json::to_vec(&serde_json::json!({
+            "id": "evt_isk", "type": "payment_intent.succeeded",
+            "data": {"object": {"object": "payment_intent", "id": "pi_isk", "amount": 490000,
+                "amount_received": 490000, "currency": "isk", "livemode": false,
+                "status": "succeeded", "metadata": {}}}
+        }))
+        .unwrap();
+        match adapter
+            .parse_event(&payload, &HeaderMap::new())
+            .unwrap()
+            .unwrap()
+            .kind
+        {
+            NormalizedEventKind::PaymentSucceeded(e) => assert_eq!(
+                e.received.map(|r| r.amount_minor),
+                Some(4900),
+                "490000 on the wire is 4900 kronur"
+            ),
+            other => panic!("expected PaymentSucceeded, got {other:?}"),
+        }
+
+        let mut intent = test_intent(StripePaymentStatus::Succeeded);
+        intent.currency = "mga".to_string();
+        intent.amount = 5000;
+        match intent_to_outcome(intent, "pk_test_x") {
+            ChargeOutcome::Succeeded(r) => assert_eq!(r.amount_received_minor, 500_000),
+            other => panic!("expected Succeeded, got {other:?}"),
+        }
+
+        let mut refund = test_refund("succeeded");
+        refund.currency = Some("ugx".to_string());
+        refund.amount = 3_700_000;
+        assert_eq!(refund_snapshot(refund, "UGX").amount_minor, 37_000);
+
+        let txn: stripe_client::charges::StripeBalanceTransaction =
+            serde_json::from_value(serde_json::json!({
+                "id": "txn_isk", "amount": 490000, "fee": 14300, "net": 475700,
+                "currency": "isk", "created": 1764201600, "fee_details": []
+            }))
+            .unwrap();
+        assert_eq!(provider_fee(&txn).amount, 143);
     }
 
     fn test_intent(status: StripePaymentStatus) -> StripePaymentIntent {
@@ -2391,11 +2523,21 @@ mod tests {
         .expect("parse refund fixture")
     }
 
+    #[test]
+    fn a_refund_without_a_currency_reads_in_the_transaction_s() {
+        let mut refund = test_refund("succeeded");
+        refund.currency = None;
+        refund.amount = 3_700_000;
+        let snapshot = refund_snapshot(refund, "UGX");
+        assert_eq!(snapshot.amount_minor, 37_000);
+        assert_eq!(snapshot.currency, "UGX");
+    }
+
     /// A canceled refund never moved money, so it is a failure like a decline —
     /// leaving it Pending would keep the amount locked out of `refundable_amount`.
     #[test]
     fn refund_outcome_maps_stripe_statuses() {
-        match refund_to_outcome(test_refund("succeeded")) {
+        match refund_to_outcome(test_refund("succeeded"), "USD") {
             RefundOutcome::Succeeded(r) => {
                 assert_eq!(r.external_refund_id, "re_out");
                 assert_eq!(r.amount_refunded_minor, 900);
@@ -2408,16 +2550,29 @@ mod tests {
             other => panic!("expected Succeeded, got {other:?}"),
         }
         assert!(matches!(
-            refund_to_outcome(test_refund("pending")),
+            refund_to_outcome(test_refund("pending"), "USD"),
             RefundOutcome::Pending(_)
         ));
         assert!(matches!(
-            refund_to_outcome(test_refund("failed")),
+            refund_to_outcome(test_refund("failed"), "USD"),
             RefundOutcome::Failed(_)
         ));
-        match refund_to_outcome(test_refund("canceled")) {
+        match refund_to_outcome(test_refund("canceled"), "USD") {
             RefundOutcome::Failed(f) => assert_eq!(f.code.as_deref(), Some("canceled")),
             other => panic!("expected Failed, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_refund_without_a_currency_converts_in_the_requested_one() {
+        let refund: StripeRefund = serde_json::from_str(
+            r#"{"id":"re_isk","object":"refund","amount":100000,"created":1721728695,
+                "status":"succeeded","payment_intent":"pi_isk"}"#,
+        )
+        .expect("parse refund fixture");
+        match refund_to_outcome(refund, "ISK") {
+            RefundOutcome::Succeeded(r) => assert_eq!(r.amount_refunded_minor, 1000),
+            other => panic!("expected Succeeded, got {other:?}"),
         }
     }
 
@@ -2425,7 +2580,7 @@ mod tests {
     /// refund, so the snapshot must leave it unset rather than echo this amount.
     #[test]
     fn refund_snapshot_leaves_the_cumulative_total_unknown() {
-        let snapshot = refund_snapshot(test_refund("succeeded"));
+        let snapshot = refund_snapshot(test_refund("succeeded"), "USD");
         assert_eq!(snapshot.external_refund_id, "re_out");
         assert_eq!(snapshot.external_transaction_id, "pi_out");
         assert_eq!(snapshot.amount_minor, 900);

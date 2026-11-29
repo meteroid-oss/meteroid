@@ -4,7 +4,9 @@
 //! then made — with the problems a refused request answers.
 use crate::meteroid_it;
 use crate::meteroid_it::clients::AllClients;
-use crate::test_rest_v2::{Answer, Fixture, fixture, moment_from, second_tenant_key, seed_catalog};
+use crate::test_rest_v2::{
+    Answer, Fixture, fixture, left_unanswered, moment_from, second_tenant_key, seed_catalog,
+};
 use meteroid_grpc::meteroid::api;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
@@ -24,9 +26,9 @@ fn version(platform_monthly: &str, seat: &str) -> Value {
                 "preset": "flat_fee",
                 "prices": [
                     {"option": "monthly", "currency": "EUR", "cadence": "monthly",
-                     "model": {"type": "flat", "amount": platform_monthly}},
+                     "model": {"type": "flat", "price": platform_monthly}},
                     {"option": "annual", "currency": "EUR", "cadence": "annual",
-                     "model": {"type": "flat", "amount": "1990"}}
+                     "model": {"type": "flat", "price": "1990"}}
                 ]
             },
             {
@@ -87,7 +89,7 @@ pub(crate) async fn seed(f: &Fixture) {
                 "charge": {
                     "product": "support",
                     "preset": "flat_fee",
-                    "prices": [{"currency": "EUR", "model": {"type": "flat", "amount": "29"}}]
+                    "prices": [{"currency": "EUR", "model": {"type": "flat", "price": "29"}}]
                 }
             }),
         )
@@ -180,11 +182,12 @@ async fn test_rest_v2_subscription_created_read_and_listed() {
                 "quantities": {"users": "5"},
                 "levels": {"api": "10000"},
                 "charges": {
-                    "override": [{"charge": "platform", "price": {"type": "flat", "amount": "39"}}]
+                    "override": [{"charge": "platform", "price": {"type": "flat", "price": "39"}}]
                 },
                 "add_ons": [{"add_on": "support"}],
                 "coupons": ["launch10"],
-                "invoicing": {"charge_automatically": false, "net_terms": 14, "purchase_order": "PO-7"}
+                "invoicing": {"charge_automatically": false, "net_terms": 14, "purchase_order": "PO-7"},
+                "payment_methods": {"type": "external"}
             }),
         )
         .await;
@@ -192,6 +195,8 @@ async fn test_rest_v2_subscription_created_read_and_listed() {
     let sub = &created.body;
     let id = sub["id"].as_str().unwrap().to_owned();
     assert_eq!(sub["external_id"], "crm-spotify-1");
+    assert_eq!(sub["payment_methods"], json!({"type": "external"}));
+    assert!(sub.get("checkout_session").is_none());
     assert_eq!(sub["customer"]["external_id"], "spotify");
     assert_eq!(
         plan_named(&sub["plan"]),
@@ -200,7 +205,7 @@ async fn test_rest_v2_subscription_created_read_and_listed() {
     assert!(sub["plan"]["id"].as_str().unwrap().starts_with("plan_"));
     assert!(sub["customer"]["id"].as_str().unwrap().starts_with("cus_"));
     assert_eq!(sub["currency"], "EUR");
-    assert_eq!(sub["period"], "monthly");
+    assert_eq!(sub["cadence"], "monthly");
     assert_eq!(sub["quantities"]["users"]["held"], "5");
     assert_eq!(sub["invoicing"]["net_terms"], 14);
     assert_eq!(sub["invoicing"]["purchase_order"], "PO-7");
@@ -212,7 +217,7 @@ async fn test_rest_v2_subscription_created_read_and_listed() {
     assert_eq!(platform["prices"][0]["option"], "*");
     assert_eq!(
         platform["prices"][0]["model"],
-        json!({"type": "flat", "amount": "39"}),
+        json!({"type": "flat", "price": "39"}),
         "the price overridden"
     );
     let seats = charge(sub, "seat");
@@ -222,7 +227,7 @@ async fn test_rest_v2_subscription_created_read_and_listed() {
     );
     let api = charge(sub, "api");
     assert_eq!(api["preset"], "usage_levels");
-    assert_eq!(api["prices"][0]["model"]["levels"][0]["included"], 10000);
+    assert_eq!(api["prices"][0]["model"]["levels"][0]["included"], "10000");
     let support = charge(sub, "support");
     assert_eq!(support["origin"], "add_on");
     assert_eq!(support["add_on"]["code"], "support");
@@ -457,7 +462,7 @@ async fn test_rest_v2_subscription_created_read_and_listed() {
     assert_eq!(uber.status, StatusCode::CREATED, "{:#}", uber.body);
     assert_eq!(
         charge(&uber.body, "api")["prices"][0]["model"]["levels"][0]["included"],
-        1000
+        "1000"
     );
     let uber_id = uber.body["id"].as_str().unwrap().to_owned();
     let without_add_on = f
@@ -717,7 +722,7 @@ async fn test_rest_v2_subscription_changes() {
     assert_eq!(leveled.body["status"], "applied");
     assert_eq!(
         charge(&leveled.body["subscription"], "api")["prices"][0]["model"]["levels"][0]["included"],
-        10000
+        "10000"
     );
 
     // An upgrade, previewed then applied at once.
@@ -737,7 +742,7 @@ async fn test_rest_v2_subscription_changes() {
         "monthly"
     );
     let platform_after = charge(&previewed.body["subscription_after"], "platform");
-    assert_eq!(platform_after["prices"][0]["model"]["amount"], "199");
+    assert_eq!(platform_after["prices"][0]["model"]["price"], "199");
     let still = f.get(base).await;
     assert_eq!(
         still.body["plan"]["code"], "studio",
@@ -804,6 +809,34 @@ async fn test_rest_v2_subscription_changes() {
     assert_eq!(change["type"], "plan_change");
     assert_eq!(change["plan"]["code"], "studio");
     assert_eq!(change["effective_date"], scheduled.body["effective_date"]);
+    assert_eq!(change["id"], scheduled.body["scheduled_change"]);
+
+    // A scheduled change is revoked by its id; one that is none is not found.
+    let change_id = change["id"].as_str().unwrap().to_owned();
+    let revoked_change = f.delete(&format!("{base}/schedule/{change_id}")).await;
+    assert_eq!(
+        revoked_change.status,
+        StatusCode::OK,
+        "{:#}",
+        revoked_change.body
+    );
+    assert_eq!(revoked_change.body["plan"]["code"], "scale");
+    let emptied = f.get(&format!("{base}/schedule")).await;
+    assert_eq!(emptied.body["changes"], json!([]));
+    let gone = f.delete(&format!("{base}/schedule/{change_id}")).await;
+    assert_eq!(gone.status, StatusCode::NOT_FOUND, "{:#}", gone.body);
+    let rescheduled = f
+        .post_once(
+            &format!("{base}/plan-change"),
+            "downgrade-again",
+            json!({"plan": "studio", "when": {"type": "period_end"}}),
+        )
+        .await;
+    assert_eq!(
+        rescheduled.body["status"], "scheduled",
+        "{:#}",
+        rescheduled.body
+    );
 
     // A cancellation at the period's end, revoked, then made at once.
     let cancel_preview = f
@@ -942,7 +975,7 @@ async fn test_rest_v2_subscription_previews_in_full() {
     assert_eq!(after["levels"]["api"], "10000");
     assert_eq!(
         charge(after, "api")["prices"][0]["model"]["levels"][0]["included"],
-        10000
+        "10000"
     );
     assert!(amount(&after["mrr"]["amount"]) > mrr, "{after:#}");
     documents_with_lines(&level.body);
@@ -987,7 +1020,7 @@ async fn test_rest_v2_subscription_previews_in_full() {
     assert_eq!(after["quantities"]["users"]["held"], "8");
     assert_eq!(after["levels"]["api"], "1000");
     assert_eq!(
-        charge(after, "platform")["prices"][0]["model"]["amount"],
+        charge(after, "platform")["prices"][0]["model"]["price"],
         "199"
     );
     assert_eq!(
@@ -1110,7 +1143,7 @@ async fn test_rest_v2_subscription_write_kept_when_not_read_back() {
         )
         .await;
     assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
-    // A charge without its product, as data older than products reads: v2 cannot read it back.
+    // A charge without its product, as data older than products reads: v2 reads it as `legacy`.
     {
         use diesel_async::RunQueryDsl;
         diesel::sql_query(
@@ -1124,18 +1157,25 @@ async fn test_rest_v2_subscription_write_kept_when_not_read_back() {
         .unwrap();
     }
     let base = "/api/v2/subscriptions/comodo-legacy";
-    let unreadable = f.get(base).await;
-    assert_eq!(unreadable.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let legacy = f.get(base).await;
+    assert_eq!(legacy.status, StatusCode::OK, "{:#}", legacy.body);
+    assert!(
+        legacy
+            .body
+            .to_string()
+            .contains("a charge without a product"),
+        "{:#}",
+        legacy.body
+    );
 
-    // The cancellation is made: it answers what it did, without the subscription, and its
-    // retry replays that answer rather than cancelling again.
+    // The cancellation is made: it answers what it did, and its retry replays that answer
+    // rather than cancelling again.
     let body = json!({"when": {"type": "period_end"}});
     let cancelled = f
         .post_once(&format!("{base}/cancel"), "cancel-legacy", body.clone())
         .await;
     assert_eq!(cancelled.status, StatusCode::OK, "{:#}", cancelled.body);
     assert_eq!(cancelled.body["status"], "scheduled");
-    assert!(cancelled.body.get("subscription").is_none());
     assert!(cancelled.body["scheduled_change"].is_string());
     let replayed = f
         .post_once(&format!("{base}/cancel"), "cancel-legacy", body)
@@ -1146,6 +1186,55 @@ async fn test_rest_v2_subscription_write_kept_when_not_read_back() {
     let schedule = f.get(&format!("{base}/schedule")).await;
     assert_eq!(schedule.status, StatusCode::OK, "{:#}", schedule.body);
     assert_eq!(schedule.body["changes"].as_array().unwrap().len(), 1);
+}
+
+/// Rules: ADR-0013 §3 (a write committed whose response was lost is never made again)
+#[tokio::test]
+async fn test_rest_v2_subscription_writes_never_rerun_once_committed() {
+    let f = fixture().await;
+    seed(&f).await;
+    let count = |answer: &Answer| answer.body["data"].as_array().unwrap().len();
+    let before = count(&f.get("/api/v2/subscriptions?customer=comodo").await);
+    let body = json!({
+        "customer": "comodo",
+        "plan": "studio",
+        "option": "monthly",
+        "quantities": {"users": "2"},
+        "invoicing": {"charge_automatically": false}
+    });
+    let created = f
+        .post_once("/api/v2/subscriptions", "create-lost", body.clone())
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
+    let id = created.body["id"].as_str().unwrap().to_owned();
+
+    // The pod died once the subscription committed, before its response was kept.
+    assert_eq!(left_unanswered(&f, "create-lost", 11).await, 1);
+    let retried = f
+        .post_once("/api/v2/subscriptions", "create-lost", body)
+        .await;
+    assert_eq!(retried.status, StatusCode::CONFLICT, "{:#}", retried.body);
+    assert_eq!(retried.body["code"], "idempotency_response_lost");
+    assert_eq!(
+        count(&f.get("/api/v2/subscriptions?customer=comodo").await),
+        before + 1,
+        "no second subscription"
+    );
+
+    // A seat delta lost the same way is applied once.
+    let seats = format!("/api/v2/subscriptions/{id}/quantities/users");
+    let added = f
+        .post_once(&seats, "seat-lost", json!({"delta": "+1"}))
+        .await;
+    assert_eq!(added.status, StatusCode::OK, "{:#}", added.body);
+    assert_eq!(left_unanswered(&f, "seat-lost", 11).await, 1);
+    let again = f
+        .post_once(&seats, "seat-lost", json!({"delta": "+1"}))
+        .await;
+    assert_eq!(again.status, StatusCode::CONFLICT, "{:#}", again.body);
+    assert_eq!(again.body["code"], "idempotency_response_lost");
+    let read = f.get(&format!("/api/v2/subscriptions/{id}")).await;
+    assert_eq!(read.body["quantities"]["users"]["held"], "3");
 }
 
 /// A millisecond after `at`: times are read at the millisecond, stored at the microsecond.
@@ -1421,13 +1510,13 @@ async fn test_rest_v2_subscription_end_date_moved() {
     // The period's end, a renewal: it stops renewing there.
     let at_renewal = patch(&f, base, json!({"end_date": period_end.to_string()})).await;
     assert_eq!(at_renewal.status, StatusCode::OK, "{:#}", at_renewal.body);
-    assert_eq!(date_of(&at_renewal.body["dates"]["end"]), period_end);
+    assert_eq!(date_of(&at_renewal.body["dates"]["end_date"]), period_end);
 
     // Further on, inside a period not billed yet: taken (that period will bill up to it).
     let later = period_end + chrono::Duration::days(45);
     let moved = patch(&f, base, json!({"end_date": later.to_string()})).await;
     assert_eq!(moved.status, StatusCode::OK, "{:#}", moved.body);
-    assert_eq!(date_of(&moved.body["dates"]["end"]), later);
+    assert_eq!(date_of(&moved.body["dates"]["end_date"]), later);
     // The same again changes nothing.
     let again = patch(&f, base, json!({"end_date": later.to_string()})).await;
     assert_eq!(again.status, StatusCode::OK, "{:#}", again.body);
@@ -1460,7 +1549,7 @@ async fn test_rest_v2_subscription_end_date_moved() {
         "{:#}",
         on_the_change.body
     );
-    assert_eq!(on_the_change.body["code"], "conflict");
+    assert_eq!(on_the_change.body["code"], "subscription_change_pending");
     let after_the_change = patch(&f, base, json!({"end_date": later.to_string()})).await;
     assert_eq!(
         after_the_change.status,
@@ -1468,7 +1557,7 @@ async fn test_rest_v2_subscription_end_date_moved() {
         "{:#}",
         after_the_change.body
     );
-    assert_eq!(date_of(&after_the_change.body["dates"]["end"]), later);
+    assert_eq!(date_of(&after_the_change.body["dates"]["end_date"]), later);
 
     // A cancellation scheduled ends it first: the end date waits for its revocation.
     let cancelled = f
@@ -1710,7 +1799,7 @@ async fn test_rest_v2_cancellation_replaced_then_refused() {
         )
         .await;
     assert_eq!(again.status, StatusCode::CONFLICT, "{:#}", again.body);
-    assert_eq!(again.body["code"], "conflict");
+    assert_eq!(again.body["code"], "subscription_ended");
     let previewed = f
         .post(
             &format!("{base}/cancel/preview"),
@@ -1824,7 +1913,7 @@ async fn test_rest_v2_plan_change_keeps_the_cadence_of_its_option() {
         {"alias": "yearly", "name": "Yearly"}
     ]);
     pro["charges"][0]["prices"][1]["option"] = json!("yearly");
-    pro["charges"][0]["prices"][1]["model"]["amount"] = json!("2990");
+    pro["charges"][0]["prices"][1]["model"]["price"] = json!("2990");
     publish(&f, "pro-cadence", "Pro cadence", pro).await;
     let created = f
         .post_once(
@@ -1854,7 +1943,7 @@ async fn test_rest_v2_plan_change_keeps_the_cadence_of_its_option() {
         "yearly"
     );
     assert_eq!(
-        charge(&preview.body["subscription_after"], "platform")["prices"][0]["model"]["amount"],
+        charge(&preview.body["subscription_after"], "platform")["prices"][0]["model"]["price"],
         "2990"
     );
     let changed = f
@@ -1961,6 +2050,7 @@ async fn test_rest_v2_subscription_patch_is_one_write() {
                 end_date: None,
                 patch: Some(memo),
                 external_id: Some(Some("one-write-2".to_owned())),
+                entitlement_overrides: None,
             },
         )
         .await;
@@ -1988,7 +2078,7 @@ async fn test_rest_v2_subscription_patch_is_one_write() {
     )
     .await;
     assert_eq!(taken.status, StatusCode::OK, "{:#}", taken.body);
-    assert_eq!(date_of(&taken.body["dates"]["end"]), period_end);
+    assert_eq!(date_of(&taken.body["dates"]["end_date"]), period_end);
     assert_eq!(taken.body["invoicing"]["memo"], "Kept");
 }
 
@@ -2411,6 +2501,25 @@ async fn test_rest_v2_subscription_entitlement_overrides() {
         .await;
     refused_at(&refused, "/entitlement_overrides/0/effect");
     assert_eq!(history_len(&f.get(&history).await), 2, "nothing written");
+    // Rows the store accepts beside a field it refuses: neither is written.
+    let ten = json!([{"feature": "projects", "value": {"type": "limit", "limit": "10"}}]);
+    let refused = f
+        .patch(
+            &base,
+            json!({"entitlement_overrides": ten, "invoicing": {"charge_automatically": true}}),
+        )
+        .await;
+    assert_eq!(
+        refused.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{:#}",
+        refused.body
+    );
+    assert_eq!(history_len(&f.get(&history).await), 2, "the rows neither");
+    assert_eq!(
+        f.get(&base).await.body["entitlement_overrides"][0]["value"]["limit"],
+        "8"
+    );
 
     // The readout: the subscription's level with the count the app reported.
     let reported = f

@@ -134,6 +134,7 @@ pub trait QuotesInterface {
         customer_id: Option<CustomerId>,
         statuses: Option<Vec<QuoteStatusEnum>>,
         after: Option<QuoteId>,
+        newest_first: bool,
         limit: usize,
     ) -> StoreResult<Vec<Quote>>;
 
@@ -481,6 +482,7 @@ impl QuotesInterface for Store {
         customer_id: Option<CustomerId>,
         statuses: Option<Vec<QuoteStatusEnum>>,
         after: Option<QuoteId>,
+        newest_first: bool,
         limit: usize,
     ) -> StoreResult<Vec<Quote>> {
         use diesel::{ExpressionMethods, QueryDsl, SelectableHelper};
@@ -497,11 +499,13 @@ impl QuotesInterface for Store {
                 statuses.into_iter().map(Into::into).collect();
             query = query.filter(q::status.eq_any(statuses));
         }
-        if let Some(after) = after {
-            query = query.filter(q::id.gt(after));
-        }
+        query = match (after, newest_first) {
+            (Some(after), true) => query.filter(q::id.lt(after)).order(q::id.desc()),
+            (Some(after), false) => query.filter(q::id.gt(after)).order(q::id.asc()),
+            (None, true) => query.order(q::id.desc()),
+            (None, false) => query.order(q::id.asc()),
+        };
         let rows: Vec<QuoteRow> = query
-            .order(q::id.asc())
             .limit(i64::try_from(limit).unwrap_or(i64::MAX))
             .select(QuoteRow::as_select())
             .load(&mut conn)

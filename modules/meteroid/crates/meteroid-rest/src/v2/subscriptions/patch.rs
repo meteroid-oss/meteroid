@@ -1,9 +1,10 @@
 //! `PATCH /api/v2/subscriptions/{id_or_external_id}`: a JSON merge patch of what a subscription
 //! holds beside its billing — its invoicing terms and custom properties, on the store's patch v1
-//! uses, its external id — and of its end date, on the store's end date service (R-140), written
-//! in one transaction (`update_subscription`). A field left out is unchanged, `null` clears it.
+//! uses, its external id, its entitlement overrides — and of its end date, on the store's end
+//! date service (R-140), written in one transaction (`update_subscription`). A field left out is
+//! unchanged, `null` clears it.
 use super::create::override_specs;
-use super::model::{ResourceName, Subscription};
+use super::model::{PaymentMethods, ResourceName, Subscription};
 use super::render;
 use crate::AppState;
 use crate::v2::customers::resources::stored_resource_id;
@@ -16,13 +17,12 @@ use axum::Json;
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use chrono::NaiveDate;
-use common_domain::ids::{EntitlementEntityId, SubscriptionId, TenantId};
+use common_domain::ids::{SubscriptionId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use error_stack::Report;
 use meteroid_store::domain::{SubscriptionPatch, SubscriptionUpdate, SubscriptionUpdatePart};
 use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::CatalogCodesInterface;
-use meteroid_store::repositories::entitlements::EntitlementsInterface;
 use meteroid_store::repositories::subscriptions::SubscriptionInterface;
 use serde::Deserialize;
 use utoipa::ToSchema;
@@ -62,6 +62,11 @@ pub struct UpdateSubscription {
     /// Its invoicing terms from now on, merged field by field.
     #[serde(default)]
     pub invoicing: Option<InvoicingPatch>,
+    /// How its invoices are paid from now on, replaced whole; `null`: as its invoicing entity
+    /// offers.
+    #[serde(default, with = "::serde_with::rust::double_option")]
+    #[schema(value_type = Option<PaymentMethods>)]
+    pub payment_methods: Option<Option<PaymentMethods>>,
     /// The day it stops renewing and completes; `null`: it renews until cancelled. Only what is
     /// not billed yet moves: a date after today that cuts no period already billed (a date inside
     /// one is a cancellation on that date: `POST …/cancel`). Refused while a cancellation is
@@ -154,6 +159,9 @@ fn update_refused(error: Report<StoreError>, external_id: Option<&str>) -> Probl
         }
         Some(SubscriptionUpdatePart::ExternalId) => Problem::at("/external_id", error),
         Some(SubscriptionUpdatePart::EndDate) => Problem::at("/end_date", error),
+        Some(SubscriptionUpdatePart::EntitlementOverrides) => {
+            Problem::at("/entitlement_overrides", error)
+        }
         None => Problem::resource_or(None, error),
     }
 }
@@ -172,9 +180,8 @@ fn cleared_if_empty(value: Option<Option<String>>) -> Option<Option<String>> {
 /// id, resource (before it is active), end date and entitlement overrides: a field left out is
 /// unchanged, `null` clears it. The end date moves over what is not billed yet only (a date
 /// cutting a period billed is a cancellation on that date). `entitlement_overrides` is written
-/// whole, in its own transaction before the rest, which is written in one: a retry writes the
-/// same list again and changes nothing. Its plan, charges and seats change through the change
-/// endpoints, each with its preview.
+/// whole. Every field is written in one transaction: a refused patch changes nothing. Its plan,
+/// charges and seats change through the change endpoints, each with its preview.
 #[utoipa::path(
     patch,
     tag = "Subscriptions",
@@ -235,11 +242,12 @@ pub async fn update_subscription(
         net_terms: invoicing.net_terms,
         invoice_memo: cleared_if_empty(invoicing.memo),
         purchase_order: cleared_if_empty(invoicing.purchase_order),
-        payment_methods_config: None,
+        payment_methods_config: body.payment_methods.map(|methods| methods.map(Into::into)),
         custom_properties: body.custom_properties,
         resource_id,
     };
     let patches_row = patch.charge_automatically.is_some()
+        || patch.payment_methods_config.is_some()
         || patch.auto_advance_invoices.is_some()
         || patch.net_terms.is_some()
         || patch.invoice_memo.is_some()
@@ -247,20 +255,6 @@ pub async fn update_subscription(
         || patch.custom_properties.is_some()
         || patch.resource_id.is_some();
     let asked_id = external_id.clone().flatten();
-    // Its own transaction, first: the list is written whole, so a retry of a patch refused
-    // after it writes the same rows again and changes nothing.
-    if let Some(specs) = overrides {
-        state
-            .store
-            .replace_entitlements(
-                &auth.as_actor(),
-                tenant_id,
-                EntitlementEntityId::Subscription(id),
-                specs,
-            )
-            .await
-            .map_err(|error| Problem::at("/entitlement_overrides", error))?;
-    }
     state
         .services
         .update_subscription(
@@ -271,6 +265,7 @@ pub async fn update_subscription(
                 end_date: body.end_date,
                 patch: patches_row.then_some(patch),
                 external_id,
+                entitlement_overrides: overrides,
             },
         )
         .await

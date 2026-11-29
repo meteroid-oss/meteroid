@@ -127,7 +127,9 @@ pub struct UpcomingInvoice {
 /// charges, the current period's usage so far, discounts, tax, and the changes scheduled by its
 /// date (a cancellation, a plan change, an amendment). The credit it draws is estimated in billing
 /// order across the customer's pending invoices. For where usage is heading, read the
-/// subscription's usage (`projected_costs`).
+/// subscription's usage (`projected_costs`). It reads the period's usage, so it counts towards
+/// the usage cost reads' rate limit, as the usage reads do; like them, it is not behind the
+/// usage costs feature: the dashboard and the portal show the same forecast.
 #[utoipa::path(
     get,
     tag = "Subscriptions",
@@ -136,7 +138,8 @@ pub struct UpcomingInvoice {
     responses(
         (status = 200, description = "The subscription's next invoice", body = UpcomingInvoice),
         (status = 404, description = "The subscription is not found", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "The subscription has ended (cancelled, aborted, completed): it has no next invoice", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The subscription has ended (`subscription_ended`): it has no next invoice", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "Too many usage reads", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -145,6 +148,7 @@ pub async fn get_upcoming_invoice(
     State(state): State<AppState>,
     Path(id_or_external_id): Path<String>,
 ) -> Result<Json<UpcomingInvoice>, Problem> {
+    crate::rate_limit::rate_limit_usage_costs(&state, &auth).await?;
     let tenant_id = auth.tenant_id;
     let subscription_id = ids::subscription_id(&state, tenant_id, &id_or_external_id).await?;
     let details = state
@@ -153,7 +157,7 @@ pub async fn get_upcoming_invoice(
         .await?;
     if details.subscription.status.is_terminal() {
         return Err(Problem::conflict(
-            ProblemCode::Conflict,
+            ProblemCode::SubscriptionEnded,
             "The subscription has ended: it has no next invoice",
         ));
     }

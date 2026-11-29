@@ -1,6 +1,6 @@
 use crate::errors::InvoicingRenderError;
 use crate::services::einvoicing::{map_format, rejection_outcome};
-use crate::services::invoice_rendering::{line_credit_units, tenant_test_mode};
+use crate::services::invoice_rendering::{document_test_mode, line_credit_units};
 use crate::services::storage::{self, ObjectKind, ObjectStoreService};
 use common_domain::ids::{CreditNoteId, InvoicingEntityId, StoredDocumentId, TenantId};
 use error_stack::{Report, ResultExt};
@@ -98,7 +98,8 @@ impl CreditNotePreviewRenderingService {
             &credit_units,
             promotional_credit_restored,
         )?;
-        mapped.metadata.flags.test_mode = tenant_test_mode(&self.store, tenant_id).await?;
+        mapped.metadata.flags.test_mode =
+            document_test_mode(&self.store, tenant_id, related_invoice.id).await?;
 
         let svgs = self
             .generator
@@ -289,7 +290,7 @@ impl CreditNotePdfRenderingService {
             promotional_credit_restored,
         )?;
         mapped_credit_note.metadata.flags.test_mode =
-            tenant_test_mode(&self.store, tenant_id).await?;
+            document_test_mode(&self.store, tenant_id, related_invoice.id).await?;
 
         // A credit note is an e-invoice too — BT-3 is `381` and BG-3 names the
         // invoice it credits. Never fatal, for the same reason as an invoice:

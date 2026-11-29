@@ -235,9 +235,17 @@ impl Services {
                                 charge: self.trial_first_charge(&details).await,
                                 method,
                             },
-                            TrialPayment::Missing => TrialFollowUp::NoPaymentMethod(
-                                self.without_card(tenant_id, trial.as_ref()).await?,
-                            ),
+                            TrialPayment::Missing => {
+                                match self.without_card(tenant_id, trial.as_ref()).await? {
+                                    Some(without_card) => {
+                                        TrialFollowUp::NoPaymentMethod(without_card)
+                                    }
+                                    // A trial running at the upgrade converts, invoiced.
+                                    None => TrialFollowUp::Invoiced {
+                                        charge: self.trial_first_charge(&details).await,
+                                    },
+                                }
+                            }
                         }
                     }
                 };
@@ -316,7 +324,7 @@ impl Services {
                         self.preview_card_update_link()
                     }
                     TrialFollowUp::NoPaymentMethod(_) => {
-                        self.card_update_link(tenant_id, customer_id).await?
+                        self.card_update_link(tenant_id, customer_id, None).await?
                     }
                     TrialFollowUp::Ends => {
                         self.subscriptions_link(tenant_id, customer_id, None, ends_on, build)
@@ -512,19 +520,20 @@ impl Services {
         db(TrialOfferRow::find(&mut conn, &tenant_id, offer_id).await)
     }
 
-    /// What the trial's end does without a payment method, as given at its start.
+    /// What the trial's end does without a payment method, as given at its start; none for a trial
+    /// running at the upgrade, which converts as one invoiced.
     async fn without_card(
         &self,
         tenant_id: TenantId,
         trial: Option<&SubscriptionTrialRow>,
-    ) -> StoreResult<TrialWithoutCard> {
+    ) -> StoreResult<Option<TrialWithoutCard>> {
         let recorded = trial.and_then(|trial| {
             crate::domain::trials::TrialWithoutCard::parse(
                 &trial.without_card,
                 trial.without_card_plan_version_id,
             )
         });
-        Ok(match recorded.unwrap_or_default() {
+        Ok(Some(match recorded.unwrap_or_default() {
             crate::domain::trials::TrialWithoutCard::AwaitPayment => TrialWithoutCard::AwaitPayment,
             crate::domain::trials::TrialWithoutCard::Cancel => TrialWithoutCard::Cancel,
             crate::domain::trials::TrialWithoutCard::Switch { plan_version_id } => {
@@ -532,7 +541,8 @@ impl Services {
                     plan_name: self.plan_name_of(tenant_id, Some(plan_version_id)).await?,
                 }
             }
-        })
+            crate::domain::trials::TrialWithoutCard::Convert => return Ok(None),
+        }))
     }
 
     async fn plan_name_of(

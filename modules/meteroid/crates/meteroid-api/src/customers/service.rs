@@ -106,6 +106,14 @@ impl CustomersService for CustomerServiceComponents {
     ) -> Result<Response<CreateCustomerResponse>, Status> {
         let tenant_id = request.tenant()?;
         let actor_typed = request.actor_typed()?;
+        // Starting the customer on the sign-up plan subscribes it, as the backfill does.
+        if request.get_ref().subscribe_to_signup_plan
+            && !caller_permissions(&request).contains(Permission::SubscriptionsManage)
+        {
+            return Err(Status::permission_denied(
+                "Starting a customer on the sign-up plan needs the billing:subscriptions:manage permission",
+            ));
+        }
 
         let request = request.into_inner();
         let signup = request.subscribe_to_signup_plan;

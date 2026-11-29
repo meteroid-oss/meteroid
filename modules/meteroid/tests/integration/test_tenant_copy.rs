@@ -404,3 +404,191 @@ async fn test_a_tenant_change_reaches_every_cache() {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
 }
+
+/// The test mark of a finalized invoice is the environment it was finalized in; drafts and
+/// previews follow the tenant; a tenant kept on live credentials at the upgrade prints none.
+#[tokio::test]
+async fn test_the_test_mark_follows_the_document() {
+    use common_domain::ids::InvoiceId;
+    use meteroid_store::services::customer_emails::document_test_mode;
+
+    helpers::init::logging();
+    let postgres_connection_string =
+        meteroid_it::container::create_seeded_test_database(SeedLevel::PRODUCT).await;
+    let setup =
+        meteroid_it::container::start_meteroid(postgres_connection_string, SeedLevel::PRODUCT)
+            .await;
+    let store = &setup.store;
+    let (tenant, customer, entity) = (
+        ids::TENANT_ID.as_uuid(),
+        ids::CUST_SPOTIFY_ID.as_uuid(),
+        ids::INVOICING_ENTITY_ID.as_uuid(),
+    );
+    let invoice = |id: uuid::Uuid, finalized_at: &str| {
+        format!(
+            "INSERT INTO invoice(id,tenant_id,customer_id,currency,line_items,invoice_date,\
+             billing_period_start,total,net_terms,invoice_number,tax_amount,\
+             customer_details,amount_due,subtotal,seller_details,invoicing_entity_id,finalized_at,created_at) \
+             VALUES ('{id}','{tenant}','{customer}','EUR','[]','2026-11-01','2026-11-01',1000,30,\
+             '{id}',0,'{{}}',0,0,'{{}}','{entity}',{finalized_at},now())"
+        )
+    };
+    let set = |assignment: &str| format!("UPDATE tenant SET {assignment} WHERE id = '{tenant}'");
+    async fn test_mark(store: &Store, invoice: Option<uuid::Uuid>) -> bool {
+        document_test_mode(store, ids::TENANT_ID, invoice.map(InvoiceId::from))
+            .await
+            .unwrap()
+    }
+    let (finalized_in_development, draft, finalized_in_production) = (
+        uuid::Uuid::now_v7(),
+        uuid::Uuid::now_v7(),
+        uuid::Uuid::now_v7(),
+    );
+
+    execute(store, &invoice(finalized_in_development, "now()")).await;
+    execute(store, &invoice(draft, "NULL")).await;
+    assert!(test_mark(store, None).await);
+    assert!(test_mark(store, Some(finalized_in_development)).await);
+    assert!(test_mark(store, Some(draft)).await);
+
+    execute(store, &set("environment = 'PRODUCTION'")).await;
+    assert!(
+        !test_mark(store, None).await,
+        "a preview follows the tenant"
+    );
+    assert!(
+        !test_mark(store, Some(draft)).await,
+        "a draft follows the tenant"
+    );
+    assert!(
+        test_mark(store, Some(finalized_in_development)).await,
+        "a test invoice stays one after the promotion"
+    );
+
+    execute(store, &invoice(finalized_in_production, "now()")).await;
+    execute(store, &set("environment = 'STAGING'")).await;
+    assert!(
+        !test_mark(store, Some(finalized_in_production)).await,
+        "a real invoice never gets the mark"
+    );
+    assert!(test_mark(store, None).await);
+
+    execute(store, &set("documents_as_production = TRUE")).await;
+    assert!(!test_mark(store, None).await);
+    assert!(!test_mark(store, Some(finalized_in_development)).await);
+}
+
+/// Two tenants issuing real invoices for one seller (one VAT number) with one number pattern
+/// would issue the same numbers: a second production tenant needs its own pattern. Entities left
+/// at their defaults (no VAT number) are only warned about. The quota is counted in the
+/// transaction that adds the tenant.
+#[tokio::test]
+async fn test_a_second_production_tenant_needs_its_own_numbering() {
+    use meteroid_store::domain::entity_activity::Actor;
+    use meteroid_store::domain::invoicing_entities::InvoicingEntityNew;
+    use meteroid_store::domain::{TenantEnvironmentEnum as Environment, TenantNew};
+    use meteroid_store::errors::StoreError;
+    use meteroid_store::repositories::TenantInterface;
+    use meteroid_store::repositories::tenant_copy::{TenantCopyInterface, TenantCopyScope};
+
+    const VAT: &str = "FR40303265045";
+    helpers::init::logging();
+    let postgres_connection_string =
+        meteroid_it::container::create_seeded_test_database(SeedLevel::MINIMAL).await;
+    let setup =
+        meteroid_it::container::start_meteroid(postgres_connection_string, SeedLevel::MINIMAL)
+            .await;
+    let store = &setup.store;
+    let source = ids::TENANT_ID.as_uuid();
+    execute(
+        store,
+        &format!(
+            "UPDATE invoicing_entity SET legal_name = 'Acme SAS', vat_number = '{VAT}', \
+             invoice_number_pattern = 'INV-{{number}}' WHERE tenant_id = '{source}'"
+        ),
+    )
+    .await;
+    execute(
+        store,
+        &format!("UPDATE tenant SET environment = 'PRODUCTION' WHERE id = '{source}'"),
+    )
+    .await;
+    let named = std::cell::Cell::new(0);
+    let production = |pattern: Option<&str>, vat_number: Option<&str>| TenantNew {
+        name: {
+            named.set(named.get() + 1);
+            format!("Live {}", named.get())
+        },
+        environment: Environment::Production,
+        email_delivery_mode: None,
+        invoicing_entity: Some(InvoicingEntityNew {
+            legal_name: Some("Acme SAS".to_string()),
+            invoice_number_pattern: pattern.map(str::to_string),
+            vat_number: vat_number.map(str::to_string),
+            ..Default::default()
+        }),
+    };
+    let refused = |result: meteroid_store::StoreResult<_>| {
+        matches!(
+            result.map(|_| ()).expect_err("refused").current_context(),
+            StoreError::FailedPrecondition(_)
+        )
+    };
+
+    assert!(refused(
+        store
+            .insert_tenant_copy(
+                Actor::System,
+                ids::TENANT_ID,
+                production(None, None),
+                ids::ORGANIZATION_ID,
+                TenantCopyScope {
+                    catalog: false,
+                    invoicing: true,
+                },
+            )
+            .await
+            .map(|copy| copy.tenant)
+    ));
+    assert!(refused(
+        store
+            .insert_tenant(production(None, Some(VAT)), ids::ORGANIZATION_ID)
+            .await
+    ));
+    assert!(refused(
+        store
+            .insert_tenant_within_quota(
+                production(Some("LIVE-{number}"), Some(VAT)),
+                ids::ORGANIZATION_ID,
+                Some(1),
+            )
+            .await
+    ));
+    store
+        .insert_tenant_within_quota(
+            production(Some("LIVE-{number}"), Some(VAT)),
+            ids::ORGANIZATION_ID,
+            Some(2),
+        )
+        .await
+        .expect("its own pattern, within the quota");
+    store
+        .insert_tenant(production(None, None), ids::ORGANIZATION_ID)
+        .await
+        .expect("an entity with no VAT number is only warned about");
+
+    // A tenant kept unmarked at the upgrade issues real invoices too.
+    execute(
+        store,
+        &format!(
+            "UPDATE tenant SET environment = 'DEVELOPMENT', documents_as_production = TRUE \
+             WHERE id = '{source}'"
+        ),
+    )
+    .await;
+    assert!(refused(
+        store
+            .insert_tenant(production(None, Some(VAT)), ids::ORGANIZATION_ID)
+            .await
+    ));
+}

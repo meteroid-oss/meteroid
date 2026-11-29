@@ -4,7 +4,8 @@
 //! resolves its purchase the same way (`resolve_purchase`).
 use super::changes::require_key;
 use super::model::{
-    AddOnPurchase, CreateCharges, CreatePhase, CreateSubscription, Subscription, TrialInput,
+    Activation, AddOnPurchase, CreateCharges, CreatePhase, CreateSubscription, Subscription,
+    TrialInput,
 };
 use super::render;
 use super::resolve::{
@@ -16,13 +17,13 @@ use crate::v2::bounds;
 use crate::v2::customers::resources::stored_resource_id;
 use crate::v2::entitlements::model::{EntitlementInput, granted_feature, spec_of};
 use crate::v2::extract::Body;
-use crate::v2::idempotency::committed_write;
+use crate::v2::idempotency::committed;
 use crate::v2::ids;
 use crate::v2::phase_terms::{ChargeScope, PlanCharges, TermsAsked, plan_in, terms_in};
 use crate::v2::problem::{FieldError, Problem, ProblemCode, store_message};
 use axum::Extension;
 use axum::extract::State;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use common_domain::ids::{AddOnId, CouponId, ManagedQuantityId, SubscriptionId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::{HeaderMap, StatusCode};
@@ -33,7 +34,7 @@ use meteroid_store::domain::enums::BillingPeriodEnum;
 use meteroid_store::domain::plan_options::{PlanOption, PlanOptionRef};
 use meteroid_store::domain::price_cells::OptionPricing;
 use meteroid_store::domain::price_components::{PriceEntry, ProductRef};
-use meteroid_store::domain::prices::FeeStructure;
+use meteroid_store::domain::prices::{FeeStructure, Pricing};
 use meteroid_store::domain::subscription_add_ons::{
     CreateSubscriptionAddOn, CreateSubscriptionAddOns, SubscriptionAddOnCustomization,
     SubscriptionAddOnParameterization,
@@ -150,7 +151,7 @@ fn taken(external_id: &str) -> Problem {
 
 /// Create a subscription
 ///
-/// The customer (its id or its external id) on a plan (by code or id): its option by alias, seat
+/// The customer (its id or external id) on a plan (by code or id): its option by alias, seat
 /// counts by managed quantity code, usage levels by product code, price overrides, charges of its
 /// own, add-ons, its offer and trial, and coupons by id or code. It is sold in its customer's
 /// currency when the plan sells it, else in the plan's; a `currency` sent is checked against it.
@@ -163,10 +164,11 @@ fn taken(external_id: &str) -> Problem {
     path = "/api/v2/subscriptions",
     request_body(content = CreateSubscription, example = json!(crate::v2::examples::request("create_subscription"))),
     responses(
-        (status = 201, description = "Created", body = Subscription, example = json!(crate::v2::examples::response("create_subscription"))),
+        (status = 201, description = "Created; with `activation: on_checkout`, its `checkout_session`", body = Subscription, example = json!(crate::v2::examples::response("create_subscription"))),
+        (status = 202, description = "Created, but not read back at once: read it by `id`", body = SubscriptionAccepted),
         (status = 403, description = "A catalog offer, phases, or a trial switching to a paid plan, are not included in your plan (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "The customer is not found", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "The external id is taken (`code_taken`)", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The external id is taken (`code_taken`), or the plan version is not published (`plan_not_published`)", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused: an unknown option, a quantity no seat charge counts, a level the charge does not sell, a resource not the customer's or sold to another subscription over the term…; an offer or a coupon refused, at `/offer` or `/coupons/<i>` (`not_found`, `already_redeemed`, `already_applied`, `not_redeemable`, `not_eligible`, `not_applicable`)", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
@@ -251,7 +253,7 @@ pub async fn create_subscription(
             offer,
             trial,
             billing_day_anchor: body.billing_day_anchor,
-            payment_methods_config: None,
+            payment_methods_config: body.payment_methods.map(Into::into),
             auto_advance_invoices: invoicing.auto_finalize.unwrap_or(true),
             charge_automatically: invoicing.charge_automatically.unwrap_or(true),
             purchase_order: invoicing.purchase_order,
@@ -322,25 +324,67 @@ pub async fn create_subscription(
         .into_iter()
         .map(|m| m.catalog_code)
         .collect();
-    let read = match render::subscription(&state, tenant_id, id).await {
-        Ok(subscription) => Ok(subscription),
-        Err(problem) => {
-            log::warn!(
-                "Subscription {id} was created but is not read back whole in v2: {problem:?}"
-            );
-            render::summary(&state, tenant_id, id).await
-        }
+    let checkout_session = if body.activation == Activation::OnCheckout {
+        crate::v2::checkout_sessions::subscription_checkout(&state, tenant_id, id)
+            .await
+            .inspect_err(|problem| {
+                log::warn!("Subscription {id}'s checkout session is not read back: {problem:?}")
+            })
+            .ok()
+            .flatten()
+    } else {
+        None
+    };
+    let mut read = render::subscription(&state, tenant_id, id).await;
+    for delay in READ_BACK_RETRIES {
+        let Err(problem) = &read else { break };
+        log::warn!("Subscription {id} was created but is not read back yet: {problem:?}");
+        tokio::time::sleep(delay).await;
+        read = render::subscription(&state, tenant_id, id).await;
     }
-    .map(|subscription| Subscription {
+    let read = read.map(|subscription| Subscription {
         warnings,
         metrics_not_attributed,
+        checkout_session,
         ..subscription
     });
-    Ok(committed_write(
-        StatusCode::CREATED,
-        read,
-        || serde_json::json!({"id": id.to_string()}),
-    ))
+    Ok(match read {
+        Ok(subscription) => {
+            committed((StatusCode::CREATED, axum::Json(subscription)).into_response())
+        }
+        Err(problem) => {
+            log::error!("Subscription {id} was created but is not read back: {problem:?}");
+            committed(
+                (
+                    StatusCode::ACCEPTED,
+                    axum::Json(SubscriptionAccepted {
+                        id,
+                        detail: "The subscription was created but could not be read back: \
+                                 read it with `GET /subscriptions/{id}`"
+                            .to_owned(),
+                    }),
+                )
+                    .into_response(),
+            )
+        }
+    })
+}
+
+/// The pauses before reading a subscription just created again, when it is not read back.
+const READ_BACK_RETRIES: [std::time::Duration; 2] = [
+    std::time::Duration::from_millis(100),
+    std::time::Duration::from_millis(500),
+];
+
+/// What `POST /subscriptions` answers (`202`) for a subscription it created but could not read
+/// back: never a second one on a retry; read it by `id`.
+#[derive(serde::Serialize, utoipa::ToSchema, Debug, Clone)]
+pub struct SubscriptionAccepted {
+    /// The subscription created.
+    #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
+    pub id: common_domain::ids::SubscriptionId,
+    /// What to do, for a person to read.
+    pub detail: String,
 }
 
 /// The trial asked at `pointer` for a subscription billed from `billing_start`, as the store
@@ -542,6 +586,12 @@ pub(crate) async fn resolve_purchase(
         asked.charges.add.len(),
         bounds::MAX_CHARGES,
         "/charges/add",
+        "charges",
+    )?;
+    bounds::count(
+        asked.charges.remove.len(),
+        bounds::MAX_CHARGES,
+        "/charges/remove",
         "charges",
     )?;
     let plan_id = ids::plan_id(state, tenant_id, asked.plan)
@@ -838,6 +888,23 @@ pub(crate) async fn resolve_purchase(
     })
 }
 
+/// The cadence a subscription buying `cells` bills on, as the store sets it at creation: the
+/// shortest of its recurring fees', monthly when none recurs.
+pub(crate) fn bought_period(cells: &[meteroid_store::domain::PriceComponent]) -> BillingPeriodEnum {
+    cells
+        .iter()
+        .flat_map(|component| component.prices.iter())
+        .filter(|price| {
+            !matches!(
+                price.pricing,
+                Pricing::OneTime { .. } | Pricing::Credit { once: true, .. }
+            )
+        })
+        .map(|price| price.cadence)
+        .min()
+        .unwrap_or(BillingPeriodEnum::Monthly)
+}
+
 /// A creation's own phases need the `subscription_phases` feature.
 async fn phases_allowed(state: &AppState, auth: &AuthorizedAsTenant) -> Result<(), Problem> {
     if state
@@ -883,11 +950,12 @@ pub(crate) async fn phases_in(
             }
             None => None,
         };
+        let charges = switched.as_ref().unwrap_or(&bought);
         let scope = ChargeScope {
             currency,
-            period: BillingPeriodEnum::Monthly,
+            period: bought_period(&charges.cells),
             subscription: None,
-            plan: Some(switched.as_ref().unwrap_or(&bought)),
+            plan: Some(charges),
         };
         let mut terms = terms_in(
             state,
@@ -962,5 +1030,58 @@ mod tests {
             "LAUNCH"
         ));
         assert!(!names_code("anything", ""));
+    }
+
+    fn charge(prices: Vec<(BillingPeriodEnum, Pricing)>) -> meteroid_store::domain::PriceComponent {
+        use common_domain::ids::{BaseId, PriceComponentId, PriceId, ProductId};
+        meteroid_store::domain::PriceComponent {
+            id: PriceComponentId::new(),
+            name: "charge".to_owned(),
+            product_id: None,
+            fee_structure: None,
+            prices: prices
+                .into_iter()
+                .map(|(cadence, pricing)| meteroid_store::domain::prices::Price {
+                    id: PriceId::new(),
+                    product_id: ProductId::new(),
+                    cadence,
+                    currency: "EUR".to_owned(),
+                    pricing,
+                    tenant_id: TenantId::new(),
+                    created_at: chrono::NaiveDateTime::default(),
+                    archived_at: None,
+                    catalog: false,
+                    credit_unit: None,
+                })
+                .collect(),
+            option_prices: vec![],
+            legacy_pricing: None,
+        }
+    }
+
+    /// An annual option's subscription bills annually: what its phases' add-ons are priced on.
+    #[test]
+    fn a_subscription_bills_on_its_shortest_recurring_cadence() {
+        let rate = |rate: i64| Pricing::Rate {
+            rate: rust_decimal::Decimal::from(rate),
+        };
+        let setup = Pricing::OneTime {
+            unit_price: rust_decimal::Decimal::from(100),
+            quantity: 1,
+            model: None,
+        };
+        let annual = charge(vec![(BillingPeriodEnum::Annual, rate(1990))]);
+        let one_time = charge(vec![(BillingPeriodEnum::Monthly, setup)]);
+        assert_eq!(
+            bought_period(&[annual.clone(), one_time.clone()]),
+            BillingPeriodEnum::Annual
+        );
+        let quarterly = charge(vec![(BillingPeriodEnum::Quarterly, rate(300))]);
+        assert_eq!(
+            bought_period(&[annual, quarterly]),
+            BillingPeriodEnum::Quarterly
+        );
+        assert_eq!(bought_period(&[one_time]), BillingPeriodEnum::Monthly);
+        assert_eq!(bought_period(&[]), BillingPeriodEnum::Monthly);
     }
 }

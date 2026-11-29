@@ -14,8 +14,10 @@ use error_stack::Report;
 pub struct CustomerPageFilter {
     /// Matched anywhere in the name, the alias or the billing email, ignoring case.
     pub search: Option<String>,
-    /// The archived customers instead of the live ones.
-    pub archived: bool,
+    /// The archived customers too.
+    pub include_archived: bool,
+    /// Newest first, else oldest first.
+    pub newest_first: bool,
     /// Only those written after it.
     pub updated_after: Option<DateTime<Utc>>,
     /// Only those created after it.
@@ -46,7 +48,8 @@ impl TryFrom<CustomerRow> for ListedCustomer {
 
 #[async_trait::async_trait]
 pub trait CustomerPagesInterface {
-    /// The tenant's customers of `filter` in id order, those after `after`, at most `limit`.
+    /// The tenant's customers of `filter` by id, those past `after` in the filter's order, at
+    /// most `limit`.
     async fn list_customers_after(
         &self,
         tenant_id: TenantId,
@@ -80,11 +83,12 @@ impl CustomerPagesInterface for Store {
                 .search
                 .map(|search| search.trim().to_owned())
                 .filter(|search| !search.is_empty()),
-            filter.archived,
+            filter.include_archived,
             filter.updated_after,
             filter.created_after.map(|at| at.naive_utc()),
             filter.created_before.map(|at| at.naive_utc()),
             after,
+            filter.newest_first,
             i64::try_from(limit).unwrap_or(i64::MAX),
         )
         .await

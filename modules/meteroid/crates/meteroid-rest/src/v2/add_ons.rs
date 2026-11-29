@@ -3,13 +3,14 @@
 use crate::AppState;
 use crate::v2::Reader;
 use crate::v2::charges::{
-    Charge, ChargePrice, EVERY_OPTION, OptionSet, StoredCharge, StoredPrice, render, to_domain,
+    Charge, ChargePrice, EVERY_OPTION, OptionSet, StoredCharge, StoredPrice, render,
+    render_or_legacy, to_domain,
 };
 use crate::v2::entitlements::{Entitlement, EntitlementInput};
 use crate::v2::extract::{Body, Path, Query};
 use crate::v2::idempotency::committed_write;
 use crate::v2::ids;
-use crate::v2::pagination::{Cursor, PageQuery, keyset};
+use crate::v2::pagination::{Cursor, ListQuery, Order, keyset};
 use crate::v2::problem::Problem;
 use crate::v2::references::{CatalogNames, resolve_refs};
 use axum::Extension;
@@ -72,6 +73,8 @@ pub struct AddOnListQuery {
     pub limit: Option<u32>,
     /// The `next_cursor` of the previous page.
     pub after: Option<String>,
+    /// `desc`, newest first (the default), or `asc`, oldest first.
+    pub order: Option<Order>,
 }
 
 /// An add-on to create: a priced charge, with what it grants.
@@ -166,7 +169,12 @@ async fn to_api(
         .zip(charges)
         .zip(grants)
         .map(|((add_on, charge), entitlements)| {
-            let mut charge = render(&charge, &[], &names, "/charge")?;
+            let currency = charge
+                .prices
+                .first()
+                .map(|price| price.currency.clone())
+                .unwrap_or_default();
+            let mut charge = render_or_legacy(&charge, &[], &names, &currency, "/charge")?;
             // The add-on's own name is the charge's.
             charge.name = None;
             Ok(AddOn {
@@ -257,8 +265,8 @@ fn add_on_prices(
 
 /// List add-ons
 ///
-/// The tenant's add-ons in creation order, paged by cursor, each with its charge and what it
-/// grants. Archived ones are left out unless `include_archived`.
+/// The tenant's add-ons newest first unless `order=asc`, paged by cursor, each with its charge and
+/// what it grants. Archived ones are left out unless `include_archived`.
 #[utoipa::path(
     get,
     tag = "Add-ons",
@@ -275,10 +283,8 @@ pub async fn list_add_ons(
     State(state): State<AppState>,
     Query(query): Query<AddOnListQuery>,
 ) -> Result<Json<AddOnList>, Problem> {
-    let page_query = PageQuery {
-        limit: query.limit,
-        after: query.after,
-    };
+    const LIST: &str = "add_ons";
+    let page_query = ListQuery::new(query.limit, query.after, query.order);
     let limit = page_query.limit()?;
     let rows = state
         .store
@@ -286,12 +292,13 @@ pub async fn list_add_ons(
             auth.tenant_id,
             query.include_archived,
             page_query
-                .cursor()?
+                .cursor(LIST)?
                 .map(|Cursor(after)| AddOnId::from(after)),
+            page_query.newest_first(),
             limit + 1,
         )
         .await?;
-    let paged = keyset(rows, limit, |add_on| add_on.id.as_uuid());
+    let paged = keyset(rows, limit, LIST, |add_on| add_on.id.as_uuid());
     let data = to_api(&state, auth.tenant_id, paged.data).await?;
     Ok(Json(AddOnList {
         data,
@@ -333,7 +340,7 @@ pub async fn get_add_on(
     post,
     tag = "Add-ons",
     path = "/api/v2/add-ons",
-    request_body = CreateAddOn,
+    request_body(content = CreateAddOn, example = json!(crate::v2::examples::request("create_add_on"))),
     responses(
         (status = 201, description = "Created", body = AddOn),
         (status = 409, description = "The code is taken", body = Problem, content_type = "application/problem+json"),
@@ -427,7 +434,7 @@ pub async fn create_add_on(
     tag = "Add-ons",
     path = "/api/v2/add-ons/{id_or_code}",
     params(("id_or_code" = String, Path, description = "Add-on id or code")),
-    request_body(content = UpdateAddOn, content_type = "application/merge-patch+json"),
+    request_body(content = UpdateAddOn, content_type = "application/merge-patch+json", example = json!(crate::v2::examples::request("update_add_on"))),
     responses(
         (status = 200, description = "Updated", body = AddOn),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),

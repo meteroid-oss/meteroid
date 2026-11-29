@@ -35,6 +35,13 @@ pub struct TenantRow {
     pub entitlement_op_retention_days: i32,
     /// From when the app-count op log holds every op: the purge's horizon, never moving back.
     pub entitlement_op_log_complete_from: Option<chrono::DateTime<chrono::Utc>>,
+    /// Whether invoices finalized before `invoice.production_revenue` existed count as production.
+    pub legacy_invoices_production: bool,
+    /// A tenant existing at the upgrade, kept on the previous behaviour until an admin turns it
+    /// off: its documents and pages carry no test mark, and it may use live credentials.
+    pub documents_as_production: bool,
+    /// What a restore within the deletion window brings back.
+    pub status_before_deletion: Option<TenantStatusEnum>,
 }
 
 #[derive(Debug, Insertable)]
@@ -70,6 +77,7 @@ pub struct TenantRowPatch {
     pub email_test_recipients: Option<Vec<String>>,
     pub keep_last_events: Option<bool>,
     pub portal_embed_origins: Option<Vec<String>>,
+    pub documents_as_production: Option<bool>,
 }
 
 #[derive(Debug, Queryable, Selectable)]

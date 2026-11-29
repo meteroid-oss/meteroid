@@ -91,7 +91,9 @@ impl RateCardRow {
             .into_db_result()
     }
 
-    /// The tenant's cards after `after` in id order, at most `limit` (API v2 keyset pages).
+    /// The tenant's cards past `after` by id, newest first or oldest first, at most `limit` (API
+    /// v2 keyset pages).
+    #[allow(clippy::too_many_arguments)]
     pub async fn list_page(
         conn: &mut PgConn,
         tenant_id: TenantId,
@@ -99,6 +101,7 @@ impl RateCardRow {
         purpose: Option<crate::enums::RateCardPurposeEnum>,
         include_archived: bool,
         after: Option<RateCardId>,
+        newest_first: bool,
         limit: i64,
     ) -> DbResult<Vec<RateCardRow>> {
         use crate::schema::rate_card::dsl as c;
@@ -113,13 +116,18 @@ impl RateCardRow {
         if let Some(metric_id) = metric_id {
             query = query.filter(c::metric_id.eq(metric_id));
         }
-        if let Some(after) = after {
-            query = query.filter(c::id.gt(after));
+        query = match (after, newest_first) {
+            (Some(after), true) => query.filter(c::id.lt(after)),
+            (Some(after), false) => query.filter(c::id.gt(after)),
+            (None, _) => query,
+        };
+        let query = if newest_first {
+            query.order(c::id.desc())
+        } else {
+            query.order(c::id.asc())
         }
-        let query = query
-            .order(c::id.asc())
-            .limit(limit)
-            .select(RateCardRow::as_select());
+        .limit(limit)
+        .select(RateCardRow::as_select());
         crate::debug_sql(&query);
         query
             .load(conn)

@@ -15,6 +15,7 @@ import { priceWords } from '@/features/plans/canvas/billingWords'
 import { usePlanWithVersion } from '@/features/plans/hooks/usePlan'
 import { FIXED_MODEL_NAMES, fixedQuantityTotal } from '@/features/pricing/fixedQuantity'
 import { unitSizeLabel } from '@/features/productCatalog/ratecards/rateTable'
+import { currencyPrecision } from '@/lib/data/currency-precision'
 import { BillingPeriod } from '@/rpc/api/shared/v1/shared_pb'
 
 import type { ComponentFeeType } from '@/features/pricing/conversions'
@@ -46,7 +47,7 @@ export const formatPrice = (currency: string) => (price: string) => {
     return amountFloat.toLocaleString(undefined, {
       style: 'currency',
       currency,
-      minimumFractionDigits: 2,
+      minimumFractionDigits: currencyPrecision(currency),
       maximumFractionDigits: 8,
     })
   } catch {

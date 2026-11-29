@@ -88,6 +88,29 @@ impl InvoiceCarryForwardRow {
         Ok(amounts.iter().sum())
     }
 
+    /// Every customer and currency with a carried debt still waiting for an invoice, across
+    /// active tenants (paused and deleted ones bill nothing): what a pass reopening stranded
+    /// debts reads.
+    pub async fn list_pending_debtors(
+        conn: &mut PgConn,
+    ) -> DbResult<Vec<(TenantId, CustomerId, String)>> {
+        use crate::enums::TenantStatusEnum;
+        use crate::schema::invoice_carry_forward::dsl as c;
+        use crate::schema::tenant::dsl as t;
+        c::invoice_carry_forward
+            .inner_join(t::tenant)
+            .filter(t::status.eq(TenantStatusEnum::Active))
+            .filter(t::archived_at.is_null())
+            .filter(c::applied_invoice_id.is_null())
+            .filter(c::amount.gt(0))
+            .select((c::tenant_id, c::customer_id, c::currency))
+            .distinct()
+            .load(conn)
+            .await
+            .attach("Error while listing the customers with carried debts")
+            .into_db_result()
+    }
+
     /// What is waiting for `target`, without taking it.
     pub async fn sum_pending(
         conn: &mut PgConn,

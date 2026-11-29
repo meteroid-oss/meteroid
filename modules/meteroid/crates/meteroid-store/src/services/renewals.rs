@@ -101,10 +101,10 @@ pub fn next_renewal(row: &RenewalCandidateRow, today: NaiveDate) -> Option<Renew
             None,
         ));
     }
+    if row.ends_with_trial {
+        return None;
+    }
     if let Some(term) = term {
-        if row.term_written_by_trial {
-            return None;
-        }
         let mode = if term.auto_renew {
             RenewalMode::Renewing
         } else {
@@ -281,16 +281,40 @@ struct Due {
     customer: Option<u32>,
 }
 
-/// Sends the notices due on `today` (R-157, R-161). Replicas may run it together: the claim of
-/// each notice, written with its event or email, decides which one sends it.
+/// Sends the notices due on `today` (R-157, R-161), one active tenant at a time: one failing
+/// doesn't hold up the others. Run by the leader; the claim of each notice, written with its
+/// event or email, still decides which pass sends it.
 pub async fn sweep(
     store: &Store,
     gate: &dyn RetentionGate,
     today: NaiveDate,
 ) -> StoreResult<SweepReport> {
+    let tenants = {
+        let mut conn = store.get_conn().await?;
+        db(query::list_renewal_tenants(&mut conn).await)?
+    };
+    let mut report = SweepReport::default();
+    for tenant_id in tenants {
+        match sweep_tenant(store, gate, today, tenant_id).await {
+            Ok(swept) => {
+                report.team += swept.team;
+                report.customer += swept.customer;
+            }
+            Err(err) => log::warn!("Renewal notices of tenant {tenant_id} failed: {err:?}"),
+        }
+    }
+    Ok(report)
+}
+
+async fn sweep_tenant(
+    store: &Store,
+    gate: &dyn RetentionGate,
+    today: NaiveDate,
+    tenant_id: TenantId,
+) -> StoreResult<SweepReport> {
     let rows = {
         let mut conn = store.get_conn().await?;
-        db(query::list_renewal_candidates(&mut conn, None, None).await)?
+        db(query::list_renewal_candidates(&mut conn, Some(&[tenant_id]), None).await)?
     };
     let mut retention: HashMap<TenantId, bool> = HashMap::new();
     let mut settings: HashMap<TenantId, RenewalSettings> = HashMap::new();
@@ -461,7 +485,7 @@ mod tests {
             term_uplift_percent: None,
             term_notice_days: None,
             term_renewal_phase_id: None,
-            term_written_by_trial: false,
+            ends_with_trial: false,
         }
     }
 
@@ -545,8 +569,15 @@ mod tests {
     #[test]
     fn a_trial_term_is_left_to_the_trial() {
         let mut trial = with_term(row("MONTHLY", None), d(3, 15), false, 0);
-        trial.term_written_by_trial = true;
+        trial.ends_with_trial = true;
         assert_eq!(at(&trial, d(3, 1)), None);
+        let mut renewing = with_term(row("MONTHLY", None), d(9, 1), true, 30);
+        renewing.ends_with_trial = true;
+        assert_eq!(at(&renewing, d(3, 1)), None, "it never renews");
+        let mut ending = row("ANNUAL", Some(d(5, 1)));
+        ending.end_date = Some(d(3, 15));
+        ending.ends_with_trial = true;
+        assert_eq!(at(&ending, d(3, 1)), None);
     }
 
     #[test]

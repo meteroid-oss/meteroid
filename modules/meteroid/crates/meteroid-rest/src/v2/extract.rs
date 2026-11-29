@@ -175,9 +175,63 @@ pub struct Path<T>(pub T);
 
 /// A query string read as a `T`. A parameter repeated (`?status=active&status=paused`) reads as
 /// a list, as OpenAPI's `style: form, explode: true` writes one; sent once, as a list of one. A
-/// parameter that does not read is `422 validation_failed` naming it (`Problem::query_refused`).
+/// parameter that does not read, or that `T` does not have, is `422 validation_failed` naming it
+/// (`Problem::query_refused`).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Query<T>(pub T);
+
+/// A [`Query`] beside the resource and the attributes an entitlement check names, which the
+/// handler reads from the raw query (`resource`, `resource[…]`, `attributes[…]`), as it refuses
+/// v1's inputs by their own message.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct QueryBesideResource<T>(pub T);
+
+impl<T, S> FromRequestParts<S> for QueryBesideResource<T>
+where
+    T: DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = Problem;
+
+    async fn from_request_parts(
+        parts: &mut http::request::Parts,
+        _state: &S,
+    ) -> Result<Self, Self::Rejection> {
+        let rest: String = url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(
+                url::form_urlencoded::parse(parts.uri.query().unwrap_or_default().as_bytes())
+                    .filter(|(name, _)| !names_the_resource(name)),
+            )
+            .finish();
+        read_query(&rest).map(QueryBesideResource)
+    }
+}
+
+/// Refuses a raw query naming anything but a resource and its attributes, which the handler
+/// reads itself.
+pub fn only_the_resource(raw: Option<&str>) -> Result<(), Problem> {
+    let other = url::form_urlencoded::parse(raw.unwrap_or_default().as_bytes())
+        .map(|(name, _)| name.into_owned())
+        .find(|name| {
+            let base = name.split('[').next().unwrap_or_default();
+            !["resource", "resources", "attributes"].contains(&base)
+        });
+    other.map_or(Ok(()), |name| Err(unknown_parameter(&name)))
+}
+
+fn unknown_parameter(name: &str) -> Problem {
+    Problem::field(
+        name,
+        "unknown",
+        format!("The request has no parameter `{name}`"),
+    )
+}
+
+fn names_the_resource(name: &str) -> bool {
+    let base = name.split('[').next().unwrap_or_default();
+    ["resource", "resources", "attributes"].contains(&base)
+        || crate::v2::customers::checks::DROPPED_INPUTS.contains(&base)
+}
 
 impl<T, S> FromRequestParts<S> for Query<T>
 where
@@ -194,17 +248,43 @@ where
     }
 }
 
-/// `query` read as a `T`, refused at the parameter it fails at.
+/// `query` read as a `T`, refused at the parameter it fails at, or at the first one `T` does not
+/// have.
 pub fn read_query<T: DeserializeOwned>(query: &str) -> Result<T, Problem> {
+    let mut unknown: Option<String> = None;
+    let mut note = |path: serde_ignored::Path| {
+        unknown.get_or_insert_with(|| ignored_parameter(&path));
+    };
     let form = serde_html_form::Deserializer::from_bytes(query.as_bytes());
-    serde_path_to_error::deserialize(form).map_err(|error| {
+    let tracked = serde_ignored::Deserializer::new(form, &mut note);
+    let read: T = serde_path_to_error::deserialize(tracked).map_err(|error| {
         // At the root, a missing parameter names itself (`missing field `from``).
         let refusal = match error.path().iter().next() {
             None => error.inner().to_string(),
             Some(_) => format!("{}: {}", error.path(), error.inner()),
         };
         Problem::query_refused(&refusal)
-    })
+    })?;
+    match unknown {
+        None => Ok(read),
+        Some(parameter) => Err(unknown_parameter(&parameter)),
+    }
+}
+
+/// The parameter `serde_ignored` saw left unread: the first key of its path.
+fn ignored_parameter(path: &serde_ignored::Path) -> String {
+    use serde_ignored::Path;
+    match path {
+        Path::Map { parent, key } => match parent {
+            Path::Root => key.clone(),
+            parent => ignored_parameter(parent),
+        },
+        Path::Seq { parent, .. }
+        | Path::Some { parent }
+        | Path::NewtypeStruct { parent }
+        | Path::NewtypeVariant { parent } => ignored_parameter(parent),
+        Path::Root => String::new(),
+    }
 }
 
 /// A merge patch's field `null` cannot clear (a name, a list a resource needs): refused at
@@ -327,6 +407,15 @@ mod tests {
         }
         let missing = read_query::<Range>("to=2026-12-01").unwrap_err();
         assert_eq!(missing.errors[0].path, "from");
+    }
+
+    #[test]
+    fn a_parameter_the_query_does_not_have_is_refused_by_its_name() {
+        let problem = read_query::<Filters>("status=active&customer_id=cus_1").unwrap_err();
+        assert_eq!(problem.status, 422);
+        assert_eq!(problem.errors[0].path, "customer_id");
+        assert_eq!(problem.errors[0].code, "unknown");
+        assert!(read_query::<Filters>("limit=5").is_ok());
     }
 
     #[test]

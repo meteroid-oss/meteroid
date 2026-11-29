@@ -5,7 +5,7 @@ use crate::AppState;
 use crate::v2::extract::{Body, Path, Query};
 use crate::v2::idempotency::committed_write;
 use crate::v2::ids;
-use crate::v2::pagination::{PageQuery, keyset};
+use crate::v2::pagination::{ListQuery, Order, keyset};
 use crate::v2::problem::{Problem, store_message};
 use crate::v2::refs::{ProductRef, ReferenceIds, Refs};
 use axum::Extension;
@@ -69,6 +69,8 @@ pub struct CreditUnitListQuery {
     pub include_archived: bool,
     pub limit: Option<u32>,
     pub after: Option<String>,
+    /// `desc`, newest first (the default), or `asc`, oldest first.
+    pub order: Option<Order>,
 }
 
 /// A credit unit to create, with its product and prices.
@@ -304,8 +306,8 @@ async fn set_archived(
 
 /// List credit units
 ///
-/// The tenant's credit units in creation order with their prices, paged by cursor; archived ones
-/// only with `include_archived`.
+/// The tenant's credit units with their prices, newest first unless `order=asc`, paged by cursor;
+/// archived ones only with `include_archived`.
 #[utoipa::path(
     get,
     tag = "Credit units",
@@ -322,22 +324,21 @@ pub async fn list_credit_units(
     State(state): State<AppState>,
     Query(query): Query<CreditUnitListQuery>,
 ) -> Result<Json<CreditUnitList>, Problem> {
-    let page = PageQuery {
-        limit: query.limit,
-        after: query.after,
-    };
+    const LIST: &str = "credit_units";
+    let page = ListQuery::new(query.limit, query.after, query.order);
     let limit = page.limit()?;
-    let cursor = page.cursor()?;
+    let cursor = page.cursor(LIST)?;
     let rows = state
         .store
         .list_credit_units_after(
             auth.tenant_id,
             query.include_archived,
             cursor.map(|cursor| CreditUnitId::from(cursor.0)),
+            page.newest_first(),
             limit + 1,
         )
         .await?;
-    let paged = keyset(rows, limit, |unit| unit.id.as_uuid());
+    let paged = keyset(rows, limit, LIST, |unit| unit.id.as_uuid());
     let data = render(&state, auth.tenant_id, paged.data).await?;
     Ok(Json(CreditUnitList {
         data,
@@ -378,7 +379,7 @@ pub async fn get_credit_unit(
     post,
     tag = "Credit units",
     path = "/api/v2/credit-units",
-    request_body = CreateCreditUnit,
+    request_body(content = CreateCreditUnit, example = json!(crate::v2::examples::request("create_credit_unit"))),
     responses(
         (status = 201, description = "Created", body = CreditUnit),
         (status = 403, description = "Credit pricing is not in your plan", body = Problem, content_type = "application/problem+json"),
@@ -445,7 +446,7 @@ pub async fn create_credit_unit(
     tag = "Credit units",
     path = "/api/v2/credit-units/{id_or_code}",
     params(("id_or_code" = String, Path, description = "Credit unit id or code")),
-    request_body(content = UpdateCreditUnit, content_type = "application/merge-patch+json"),
+    request_body(content = UpdateCreditUnit, content_type = "application/merge-patch+json", example = json!(crate::v2::examples::request("update_credit_unit"))),
     responses(
         (status = 200, description = "Updated", body = CreditUnit),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),

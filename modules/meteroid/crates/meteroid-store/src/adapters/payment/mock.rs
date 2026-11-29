@@ -800,6 +800,7 @@ impl RefundOps for MockConnector {
         &self,
         external_refund_id: &str,
         _external_transaction_id: Option<&str>,
+        _currency: Option<&str>,
     ) -> Result<RefundSnapshot, Report<ConnectorError>> {
         let Some(refund) = MockRefundRef::parse(external_refund_id) else {
             return Err(Report::new(ConnectorError::Unsupported {
@@ -1650,7 +1651,7 @@ mod tests {
     async fn fetch_refund_resolves_a_minted_id() {
         let c = connector(None);
         let id = MockRefundRef::mint(300, "EUR");
-        let snapshot = adapter(&c).fetch_refund(&id, None).await.unwrap();
+        let snapshot = adapter(&c).fetch_refund(&id, None, None).await.unwrap();
         assert_eq!(snapshot.amount_minor, 300);
         assert_eq!(snapshot.currency, "EUR");
         assert!(matches!(snapshot.status, RemoteRefundStatus::Succeeded));
@@ -1660,7 +1661,7 @@ mod tests {
     async fn fetch_refund_rejects_an_id_it_never_minted() {
         let c = connector(None);
         let err = adapter(&c)
-            .fetch_refund("re_from_another_provider", None)
+            .fetch_refund("re_from_another_provider", None, None)
             .await;
         assert!(matches!(
             err.unwrap_err().current_context(),

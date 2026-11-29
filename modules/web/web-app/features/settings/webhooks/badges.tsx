@@ -70,16 +70,24 @@ export const DeliveryStatusBadge = ({ status }: { status: WebhookDeliveryStatusE
   </Badge>
 )
 
-export const eventTypesSummary = (eventTypes: string[]) =>
+export const eventTypesSummary = (eventTypes: string[], v1Payloads = false) =>
   eventTypes.length === 0
-    ? 'All events'
+    ? v1Payloads
+      ? "All API v1's events"
+      : 'All events'
     : eventTypes.length === 1
       ? eventTypes[0]
       : `${eventTypes.length} event types`
 
 /** The summary, listing every subscribed event type on hover once there are several. */
-export const EventTypesSummary = ({ eventTypes }: { eventTypes: string[] }) => {
-  const summary = eventTypesSummary(eventTypes)
+export const EventTypesSummary = ({
+  eventTypes,
+  v1Payloads,
+}: {
+  eventTypes: string[]
+  v1Payloads?: boolean
+}) => {
+  const summary = eventTypesSummary(eventTypes, v1Payloads)
   if (eventTypes.length < 2) return <span>{summary}</span>
 
   return (

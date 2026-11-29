@@ -683,7 +683,6 @@ export const InvoiceEditForm: React.FC<InvoiceEditFormProps> = ({
                         currency={invoice.currency}
                         showCurrency={false}
                         className="col-span-4"
-                        precision={2}
                         onChange={e => field.onChange(Number(e.target.value) || 0)}
                         onBlur={() => callPreview(methods.getValues())}
                         autoComplete="off"

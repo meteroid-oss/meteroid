@@ -455,7 +455,7 @@ pub struct SubLineItem {
     pub unit_price: rust_decimal::Decimal,
 }
 
-/// Unused dummy struct only used for an OpenAPI definition.
+/// The file's bytes, of the response's content type.
 #[derive(ToSchema)]
 #[schema(value_type = String, format = Binary)]
 pub struct BinaryFile(PhantomData<Vec<u8>>);

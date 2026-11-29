@@ -11,7 +11,7 @@ use crate::v2::documents::{
 use crate::v2::extract::{Body, Path, Query};
 use crate::v2::idempotency::{IDEMPOTENCY_KEY_HEADER, committed_write};
 use crate::v2::ids;
-use crate::v2::pagination::{Cursor, PageQuery};
+use crate::v2::pagination::{Cursor, ListQuery, Order};
 use crate::v2::problem::{Problem, ProblemCode};
 use crate::v2::refs::{CustomerRef, InvoiceRef, ReferenceIds, Refs, SubscriptionRef};
 use axum::Extension;
@@ -227,7 +227,7 @@ crate::v2_list!(CreditNoteList, CreditNote);
 #[derive(Deserialize, IntoParams, Debug, Clone, Default)]
 #[into_params(parameter_in = Query)]
 pub struct CreditNoteListQuery {
-    /// Only this customer's: its id or its external id.
+    /// Only this customer's: its id or external id.
     pub customer: Option<String>,
     /// Only those crediting this invoice, by id.
     pub invoice: Option<String>,
@@ -247,6 +247,8 @@ pub struct CreditNoteListQuery {
     pub limit: Option<u32>,
     /// The `next_cursor` of the previous page.
     pub after: Option<String>,
+    /// `desc`, newest first (the default), or `asc`, oldest first.
+    pub order: Option<Order>,
 }
 
 /// A JSON merge patch of a credit note: its custom properties.
@@ -514,7 +516,8 @@ async fn credit_note_of(
 
 /// List credit notes
 ///
-/// The tenant's credit notes in creation order, paged by cursor, without their lines.
+/// The tenant's credit notes, newest first unless `order=asc`, paged by cursor, without their
+/// lines.
 #[utoipa::path(
     get,
     tag = "Credit notes",
@@ -533,12 +536,10 @@ pub async fn list_credit_notes(
     Query(query): Query<CreditNoteListQuery>,
 ) -> Result<Json<CreditNoteList>, Problem> {
     let tenant_id = auth.tenant_id;
-    let page = PageQuery {
-        limit: query.limit,
-        after: query.after.clone(),
-    };
+    const LIST: &str = "credit_notes";
+    let page = ListQuery::new(query.limit, query.after.clone(), query.order);
     let limit = page.limit()?;
-    let cursor = page.cursor()?;
+    let cursor = page.cursor(LIST)?;
     let customer_id = match query.customer.as_deref() {
         Some(raw) => Some(
             ids::customer(&state, tenant_id, raw)
@@ -585,6 +586,7 @@ pub async fn list_credit_notes(
                     .map(|statuses| statuses.into_iter().map(Into::into).collect()),
                 created_after,
                 created_before,
+                newest_first: page.newest_first(),
             },
             cursor.map(|Cursor(after)| CreditNoteId::from(after)),
             limit + 1,
@@ -593,7 +595,9 @@ pub async fn list_credit_notes(
     let has_more = items.len() > limit;
     items.truncate(limit);
     let next_cursor = if has_more {
-        items.last().map(|note| Cursor(note.id.as_uuid()).encode())
+        items
+            .last()
+            .map(|note| page.next_cursor(note.id.as_uuid(), LIST))
     } else {
         None
     };
@@ -607,8 +611,8 @@ pub async fn list_credit_notes(
 
 /// Issue a credit note
 ///
-/// Credits a finalized invoice, by line (`lines`, each by its id on the invoice) or in full, on
-/// the store write the dashboard uses: the credit goes back as `type` says (to the customer's
+/// Credits a finalized invoice, by line (`lines`, each by its id on the invoice) or in full, as
+/// the dashboard does: the credit goes back as `type` says (to the customer's
 /// balance, refunded, or the invoice's debt cancelled), its tax reversed as it was charged.
 /// Finalized at once unless `status: draft`. An `Idempotency-Key` is required: a retry never
 /// credits twice.
@@ -616,12 +620,12 @@ pub async fn list_credit_notes(
     post,
     tag = "Credit notes",
     path = "/api/v2/credit-notes",
-    request_body = IssueCreditNote,
+    request_body(content = IssueCreditNote, example = json!(crate::v2::examples::request("create_credit_note"))),
     responses(
         (status = 201, description = "Issued", body = CreditNote),
         (status = 404, description = "No such invoice", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "The invoice's state refuses it: not finalized, or a payment of it in progress", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "A line or an amount refused (more than what is left of a line…), or no Idempotency-Key", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The invoice's state refuses it: not finalized (`invoice_not_finalized`), or a payment of it in progress", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "A line or an amount refused (more than what is left of a line…)", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -636,6 +640,20 @@ pub async fn create_credit_note(
             "A credit note is issued with an Idempotency-Key: a retry must never credit twice",
         ));
     }
+    crate::v2::bounds::count(
+        body.lines.len(),
+        crate::v2::bounds::MAX_LINES,
+        "/lines",
+        "lines",
+    )?;
+    for (index, line) in body.lines.iter().enumerate() {
+        crate::v2::bounds::count(
+            line.sub_lines.len(),
+            crate::v2::bounds::MAX_LINES,
+            &format!("/lines/{index}/sub_lines"),
+            "sub-lines",
+        )?;
+    }
     let tenant_id = auth.tenant_id;
     let invoice_id: InvoiceId = ids::plain_id(&body.invoice, "invoice")?;
     let invoice = state
@@ -645,7 +663,7 @@ pub async fn create_credit_note(
         .map_err(|error| document_not_found("invoice", invoice_id)(Problem::from(error)))?;
     if invoice.status != InvoiceStatusEnum::Finalized {
         return Err(Problem::conflict(
-            ProblemCode::Conflict,
+            ProblemCode::InvoiceNotFinalized,
             "A credit note credits a finalized invoice: a draft's lines are edited instead \
              (PATCH /api/v2/invoices/{id})",
         ));
@@ -718,7 +736,7 @@ pub async fn get_credit_note(
     tag = "Credit notes",
     path = "/api/v2/credit-notes/{id}",
     params(("id" = String, Path, description = "Credit note id")),
-    request_body(content = UpdateCreditNote, content_type = "application/merge-patch+json"),
+    request_body(content = UpdateCreditNote, content_type = "application/merge-patch+json", example = json!(crate::v2::examples::request("update_credit_note"))),
     responses(
         (status = 200, description = "Updated", body = CreditNote),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),

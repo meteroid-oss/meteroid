@@ -45,6 +45,20 @@ const CATALOG: &[&str] = &[
     "managed-quantities",
     "pricing-pages",
     "offers",
+    "cost-cards",
+];
+
+/// Routes only an unrestricted key reaches, on purpose: they act on (workflows, connected
+/// accounts, OAuth apps) or read across (margins, SQL) every resource.
+pub const FULL_ACCESS_ONLY: &[&str] = &[
+    "workflows",
+    "workflow-runs",
+    "unit-economics",
+    "ai",
+    "sql",
+    "connected-accounts",
+    "oauth-apps",
+    "oauth",
 ];
 
 const CUSTOMER_MONEY: &[&str] = &[
@@ -63,14 +77,26 @@ fn is_read_only_post(segments: &[&str]) -> bool {
         [
             "subscriptions",
             _,
-            "plan-change" | "amendments" | "cancel",
+            "plan-change" | "amendments" | "cancel" | "timeline",
             "preview"
         ] | ["subscriptions", _, "levels" | "quantities", _, "preview"]
+            | ["subscriptions", _, "trial", "end", "preview"]
+            | ["subscriptions", _, "usage", "estimate"]
             | ["metrics", _, "attribution", "preview"]
             | ["metrics", _, "attribution-preview"]
             | ["customers", _, "entitlements", "check"]
             | ["coupons", _, "check"]
     )
+}
+
+/// [`is_read_only_post`] of a whole path, v1's or v2's, a route template or a request's path.
+pub(crate) fn is_read_only_post_path(path: &str) -> bool {
+    let rest = path
+        .strip_prefix("/api/v1/")
+        .or_else(|| path.strip_prefix("/api/v2/"))
+        .unwrap_or(path);
+    let segments: Vec<&str> = rest.trim_end_matches('/').split('/').collect();
+    is_read_only_post(&segments)
 }
 
 /// GETs that reveal a secret: reading one is as good as holding write access.
@@ -120,12 +146,15 @@ pub fn requirement(method: &Method, path: &str) -> Requirement {
             resource(ApiResource::Subscriptions)
         }
         "invoices" | "credit-notes" => match sub {
-            "payments" => resource(ApiResource::Payments),
+            "payments" | "payment-link" => resource(ApiResource::Payments),
             _ => resource(ApiResource::Invoices),
         },
+        "invoicing-entities" => resource(ApiResource::Invoices),
         t if CATALOG.contains(&t) => resource(ApiResource::Catalog),
         "usage" | "events" => resource(ApiResource::Usage),
         "entitlements" | "licenses" | "licensing" => resource(ApiResource::Entitlements),
+        // An event carries the whole resource it is about (a customer, an invoice…).
+        "webhooks" if segments.get(1) == Some(&"events") => Requirement::Unrestricted,
         "webhooks" => resource(ApiResource::Webhooks),
         "batch-jobs" => resource(ApiResource::BatchJobs),
         _ => Requirement::Unrestricted,
@@ -153,6 +182,10 @@ mod tests {
             (Customers, true)
         );
         assert_eq!(needs(Method::DELETE, "/api/v2/plans/pro"), (Catalog, true));
+        assert_eq!(
+            needs(Method::GET, "/api/v2/invoicing-entities/ive_1"),
+            (Invoices, false)
+        );
     }
 
     #[test]
@@ -196,6 +229,25 @@ mod tests {
             ),
             (Entitlements, true)
         );
+        assert_eq!(
+            needs(Method::POST, "/api/v2/subscriptions/sub_1/timeline/preview"),
+            (Subscriptions, false)
+        );
+        assert_eq!(
+            needs(
+                Method::POST,
+                "/api/v2/subscriptions/sub_1/trial/end/preview"
+            ),
+            (Subscriptions, false)
+        );
+        assert_eq!(
+            needs(Method::POST, "/api/v2/subscriptions/sub_1/trial/end"),
+            (Subscriptions, true)
+        );
+        assert_eq!(
+            needs(Method::POST, "/api/v2/subscriptions/sub_1/usage/estimate"),
+            (Usage, false)
+        );
     }
 
     #[test]
@@ -227,6 +279,21 @@ mod tests {
         );
         assert_eq!(
             needs(Method::GET, "/api/v2/webhooks/endpoints/we_1"),
+            (Webhooks, false)
+        );
+    }
+
+    /// An event's payload is the resource it is about, whatever the key was given.
+    #[test]
+    fn reading_events_needs_an_unrestricted_key() {
+        for path in ["/api/v2/webhooks/events", "/api/v2/webhooks/events/evt_1"] {
+            assert!(
+                matches!(requirement(&Method::GET, path), Requirement::Unrestricted),
+                "{path}"
+            );
+        }
+        assert_eq!(
+            needs(Method::GET, "/api/v2/webhooks/deliveries/whd_1"),
             (Webhooks, false)
         );
     }
@@ -292,6 +359,10 @@ mod tests {
     fn the_offer_catalog_is_catalog_and_mid_life_offers_are_subscriptions() {
         assert_eq!(needs(Method::GET, "/api/v2/offers"), (Catalog, false));
         assert_eq!(
+            needs(Method::PATCH, "/api/v2/cost-cards/llm/rates"),
+            (Catalog, true)
+        );
+        assert_eq!(
             needs(Method::POST, "/api/v2/offers/ofr_1/archive"),
             (Catalog, true)
         );
@@ -350,6 +421,11 @@ mod tests {
         }
     }
 
+    /// Full access only by design: an event carries the whole resource it is about.
+    fn unrestricted_on_purpose(path: &str) -> bool {
+        path.starts_with("/api/v2/webhooks/events")
+    }
+
     /// A route added later must be mapped on purpose: restricted keys cannot reach it otherwise.
     #[test]
     fn every_core_route_needs_a_resource() {
@@ -365,7 +441,10 @@ mod tests {
                 (Method::DELETE, item.delete.is_some()),
             ];
             for (method, present) in methods {
-                if present && requirement(&method, path) == Requirement::Unrestricted {
+                if present
+                    && requirement(&method, path) == Requirement::Unrestricted
+                    && !unrestricted_on_purpose(path)
+                {
                     unmapped.push(format!("{method} {path}"));
                 }
             }

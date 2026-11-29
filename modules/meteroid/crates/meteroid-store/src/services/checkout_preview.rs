@@ -347,6 +347,7 @@ impl Services {
                 entitlements: Vec::new(),
                 minimum,
                 plan_option,
+                unpriced_rows: Vec::new(),
             },
             billing_start_date,
         ))
@@ -708,6 +709,7 @@ impl Services {
                 entitlements: Vec::new(),
                 minimum,
                 plan_option,
+                unpriced_rows: Vec::new(),
             },
             sub.billing_start_date.unwrap_or(contract_start),
         );
@@ -1193,6 +1195,7 @@ impl Services {
             effective_from,
             discounts_from: None,
             discounts_until: None,
+            off_plan: Vec::new(),
         };
 
         AppliedCouponDetailed {

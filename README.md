@@ -123,7 +123,9 @@ Behind a private or air-gapped registry, set `METEROID_REGISTRY` (default `ghcr.
 Hub, hence the variables. See [`.env.example`](docker/deploy/.env.example) for the offline settings.
 
 Upgrading from 0.19 or a 1.0.0 release candidate? Follow
-[Upgrading to 2.0](https://docs.meteroid.com/self-hosting/upgrading-to-2-0).
+[Upgrading to 2.0](https://docs.meteroid.com/self-hosting/upgrading-to-2-0). Upgrading from 2.3.x? Follow
+[`modules/meteroid/migrations/UPGRADING.md`](modules/meteroid/migrations/UPGRADING.md): it needs downtime and a
+backup, and cannot be rolled back other than by restoring that backup.
 
 ## Editions and images
 

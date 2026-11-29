@@ -54,6 +54,7 @@ pub trait BillableMetricInterface {
         product_family_id: Option<ProductFamilyId>,
         include_archived: bool,
         after: Option<BillableMetricId>,
+        newest_first: bool,
         limit: usize,
     ) -> StoreResult<Vec<domain::BillableMetric>>;
 
@@ -180,6 +181,7 @@ impl BillableMetricInterface for Store {
         product_family_id: Option<ProductFamilyId>,
         include_archived: bool,
         after: Option<BillableMetricId>,
+        newest_first: bool,
         limit: usize,
     ) -> StoreResult<Vec<domain::BillableMetric>> {
         let mut conn = self.get_conn().await?;
@@ -189,6 +191,7 @@ impl BillableMetricInterface for Store {
             product_family_id,
             include_archived,
             after,
+            newest_first,
             i64::try_from(limit).unwrap_or(i64::MAX),
         )
         .await

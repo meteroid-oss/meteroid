@@ -59,19 +59,19 @@ pub async fn published_version(
                     "not_found",
                     format!("The plan has no version {number}"),
                 ),
-                None => Problem::field(
+                None => Problem::state_at(
+                    ProblemCode::PlanNotPublished,
                     format!("{path}/plan"),
-                    "not_found",
-                    "The plan has no published version",
+                    "The plan has no published version: publish its draft first",
                 ),
             });
         }
         Err(error) => return Err(error.into()),
     };
     if fp.version.is_draft_version {
-        return Err(Problem::field(
+        return Err(Problem::state_at(
+            ProblemCode::PlanNotPublished,
             format!("{path}/version"),
-            "invalid",
             format!(
                 "Version {} is a draft: a subscription buys a published version",
                 fp.version.version
@@ -332,7 +332,7 @@ pub async fn override_price(
         cadence,
         model: asked.clone(),
         credit_unit: first.as_ref().and_then(|p| p.credit_unit.clone()),
-        grants: first.and_then(|p| p.grants),
+        grant: first.and_then(|p| p.grant),
     }];
     // An allowance is a per-unit price's: a model of its own replaces it.
     if !matches!(asked, PriceModel::PerUnit(_)) {

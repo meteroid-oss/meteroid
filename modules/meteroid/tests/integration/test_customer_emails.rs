@@ -594,6 +594,52 @@ async fn only_reminders_and_expiring_cards_ship_disabled(#[future] test_env: Tes
     assert_eq!(stored, vec!["payment_method_expiring", "payment_reminder"]);
 }
 
+const SUBSCRIPTION_LIFECYCLE_UP: &str =
+    include_str!("../../migrations/diesel/2026-11-29-191852_subscription_lifecycle/up.sql");
+
+/// The cancellation confirmation ships on for entities created after the upgrade, and the upgrade
+/// keeps it off for the entities that existed before it, with or without a settings row.
+#[rstest]
+#[tokio::test]
+async fn the_upgrade_keeps_the_cancellation_email_off_for_existing_entities(
+    #[future] test_env: TestEnv,
+) {
+    use diesel_async::{RunQueryDsl, SimpleAsyncConnection};
+    let env = test_env.await;
+    let with_row = create_entity(&env, "Existing").await;
+    let without_row = create_entity(&env, "Without settings").await;
+    delete_settings_row(&env, without_row).await;
+    diesel::sql_query(
+        "UPDATE invoicing_entity_email_settings SET disabled_kinds = '{payment_reminder}'
+         WHERE invoicing_entity_id = $1",
+    )
+    .bind::<diesel::sql_types::Uuid, _>(with_row.as_uuid())
+    .execute(&mut env.conn().await)
+    .await
+    .expect("the pre-release set");
+
+    let opt_out = crate::release_migrations::migration_section(
+        SUBSCRIPTION_LIFECYCLE_UP,
+        "Cancellation email for existing entities",
+    );
+    for _ in 0..2 {
+        env.conn()
+            .await
+            .batch_execute(opt_out)
+            .await
+            .expect("the opt-out runs, twice alike");
+    }
+    for entity in [with_row, without_row] {
+        let mut stored = stored_disabled_kinds(&env, entity).await.expect("a row");
+        stored.sort();
+        assert_eq!(stored, vec!["payment_reminder", "subscription_cancelled"]);
+    }
+
+    let created = create_entity(&env, "After the upgrade").await;
+    let stored = stored_disabled_kinds(&env, created).await.expect("a row");
+    assert!(!stored.iter().any(|kind| kind == "subscription_cancelled"));
+}
+
 #[rstest]
 #[tokio::test]
 async fn lazy_settings_upsert_keeps_reminders_disabled(#[future] test_env: TestEnv) {
@@ -1014,6 +1060,7 @@ async fn per_kind_toggle_skips_with_activity_but_tenant_switch_wins(#[future] te
                 alert_evaluation_interval_secs: None,
                 keep_last_events: None,
                 portal_embed_origins: None,
+                documents_as_production: None,
             },
             ORGANIZATION_ID,
             TENANT_ID,
@@ -3407,4 +3454,116 @@ async fn force_payment_status(
     .execute(&mut conn)
     .await
     .expect("payment status");
+}
+
+/// A role managing customers but not subscriptions creates customers, never one started on the
+/// sign-up plan: that subscribes it.
+#[rstest]
+#[tokio::test]
+async fn a_signup_start_at_customer_creation_needs_subscriptions_manage(
+    #[future] test_env: TestEnv,
+) {
+    use meteroid_grpc::meteroid::api::customers::v1 as customers;
+    let env = test_env.await;
+    let manager = UserId::new();
+    let role_id = RoleId::new();
+    {
+        let mut conn = env.conn().await;
+        UserRowNew {
+            id: manager,
+            email: "customers@meteroid.dev".to_string(),
+            password_hash: Some(
+                "$argon2id$v=19$m=19456,t=2,p=1$dawIX5+sybNHqfFoNvHFhw$uhtWJd50wiFDV8nR10RNZI4OCrOAJ1kiNZQF0OUSoGE"
+                    .to_string(),
+            ),
+        }
+        .insert(&mut conn)
+        .await
+        .expect("insert user");
+        OrganizationMemberRow {
+            user_id: manager,
+            organization_id: ORGANIZATION_ID,
+            role: DbOrganizationUserRole::Member,
+            role_id: None,
+        }
+        .insert(&mut conn)
+        .await
+        .expect("insert member");
+        use diesel::ExpressionMethods;
+        use diesel_async::RunQueryDsl;
+        use diesel_models::schema::role::dsl as r;
+        diesel::insert_into(r::role)
+            .values((
+                r::id.eq(role_id),
+                r::organization_id.eq(ORGANIZATION_ID),
+                r::name.eq("Customer manager"),
+                r::permissions.eq(vec![Some(Permission::CustomersManage.code().to_string())]),
+                r::is_system.eq(false),
+            ))
+            .execute(&mut conn)
+            .await
+            .expect("insert role");
+    }
+    env.store()
+        .assign_member_role(
+            ORGANIZATION_ID,
+            USER_ID,
+            manager,
+            OrganizationUserRole::Member,
+            Some(role_id),
+            meteroid_store::domain::org_security_audit_log::SecurityRequestContext::default(),
+        )
+        .await
+        .expect("assign role");
+    let token = AllClients::from_channel(env.setup.channel.clone(), "", "", "")
+        .users
+        .clone()
+        .login(meteroid_grpc::meteroid::api::users::v1::LoginRequest {
+            email: "customers@meteroid.dev".to_string(),
+            password: meteroid_it::svc_auth::SEED_PASSWORD.to_string(),
+        })
+        .await
+        .expect("login manager")
+        .into_inner()
+        .token;
+    let mut client =
+        AllClients::from_channel(env.setup.channel.clone(), &token, "TESTORG", "testslug")
+            .customers;
+    let request = |signup: bool| customers::CreateCustomerRequest {
+        subscribe_to_signup_plan: signup,
+        signup_product_family_id: None,
+        signup_levels: vec![],
+        data: Some(customers::CustomerNew {
+            name: format!("signup {signup}"),
+            customer_type: customers::CustomerType::Company as i32,
+            first_name: None,
+            last_name: None,
+            alias: None,
+            billing_email: None,
+            invoicing_emails: Vec::new(),
+            phone: None,
+            currency: "EUR".to_string(),
+            billing_address: None,
+            shipping_address: None,
+            invoicing_entity_id: None,
+            vat_number: None,
+            legal_number: None,
+            buyer_reference: None,
+            custom_taxes: vec![],
+            tax_status: None,
+            exemption_reason: None,
+            connected_account_id: None,
+            custom_properties: None,
+            preferred_locales: vec![],
+        }),
+    };
+    let denied = client
+        .create_customer(request(true))
+        .await
+        .expect_err("a sign-up start subscribes");
+    assert_eq!(denied.code(), Code::PermissionDenied, "{denied}");
+    client
+        .create_customer(request(false))
+        .await
+        .expect("customers:manage creates a customer");
 }

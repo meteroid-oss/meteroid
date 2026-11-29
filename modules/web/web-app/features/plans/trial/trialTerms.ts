@@ -13,7 +13,7 @@ import type { MessageInitShape } from '@bufbuild/protobuf'
 export const THIS_PLAN = 'current'
 
 export const AT_END = ['convert', 'manual', 'cancel', 'switch'] as const
-export const WITHOUT_CARD = ['await_payment', 'cancel', 'switch'] as const
+export const WITHOUT_CARD = ['await_payment', 'cancel', 'switch', 'convert'] as const
 export type AtEnd = (typeof AT_END)[number]
 export type WithoutCard = (typeof WITHOUT_CARD)[number]
 
@@ -28,6 +28,7 @@ const WITHOUT_CARD_KIND: Record<WithoutCard, TrialWithoutCard_Kind> = {
   await_payment: TrialWithoutCard_Kind.AWAIT_PAYMENT,
   cancel: TrialWithoutCard_Kind.CANCEL,
   switch: TrialWithoutCard_Kind.SWITCH,
+  convert: TrialWithoutCard_Kind.CONVERT,
 }
 
 export const atEndOf = (kind: TrialAtEnd_Kind | undefined): AtEnd =>
@@ -157,7 +158,9 @@ export const trialChips = (
             ? 'No card → awaits payment'
             : form.withoutCard === 'cancel'
               ? 'No card → cancels'
-              : `No card → switches to ${name(form.withoutCardPlanVersionId)}`,
+              : form.withoutCard === 'convert'
+                ? 'No card → converts, invoice unpaid'
+                : `No card → switches to ${name(form.withoutCardPlanVersionId)}`,
         tone: 'warning',
       })
       break

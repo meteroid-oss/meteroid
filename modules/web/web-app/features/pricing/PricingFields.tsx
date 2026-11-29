@@ -669,7 +669,6 @@ function TierTableFields({
                       currency={currency}
                       showCurrency={false}
                       className="max-w-xs"
-                      precision={2}
                     />
                   )}
                 />
@@ -691,7 +690,6 @@ function TierTableFields({
                       currency={currency}
                       showCurrency={false}
                       className="max-w-xs"
-                      precision={2}
                     />
                   )}
                 />

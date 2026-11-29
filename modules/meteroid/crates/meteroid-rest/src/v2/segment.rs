@@ -2,7 +2,8 @@
 //! sends them, ingested by the same metering path as `/api/v2/events/ingest`. Partial failures
 //! are always on: one event Meteroid refuses never makes Segment retry the batch.
 use crate::AppState;
-use crate::v2::events::{IngestEventsResult, IngestRejection, MAX_EVENTS};
+use crate::events::ingest_chunked;
+use crate::v2::events::{IngestEventsResult, IngestRejection, stopped_part_way};
 use crate::v2::extract::{Body, Query};
 use crate::v2::problem::Problem;
 use axum::extract::State;
@@ -77,6 +78,12 @@ pub struct SegmentTrackEvent {
     pub properties: Option<serde_json::Map<String, Value>>,
 }
 
+/// The body of `POST /events/segment`: Segment `track` events, a batch of 1 to 4,000 (one event
+/// alone is read too). An event refused is named in the answer's `rejected`, at its pointer.
+#[derive(ToSchema)]
+pub struct IngestSegmentEvents(pub Vec<SegmentTrackEvent>);
+
+/// The context of a Segment event: what Meteroid reads of it.
 #[derive(Deserialize, ToSchema, Debug, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SegmentContext {
@@ -191,17 +198,24 @@ fn segment_event(
 /// rules are `/events/ingest`'s.
 ///
 /// The events accepted are ingested, and the `200` names the ones refused in `rejected`, at
-/// their pointer in the body (`/3/userId`). Sending a batch again is safe: events are
-/// deduplicated by `messageId` and customer.
+/// their pointer in the body (`/3/userId`). The whole batch is counted against the events per
+/// second before any of it is ingested: a `429` ingests nothing. Metering takes a batch 500
+/// events at a time: if it stops part way (`503`), the problem's `detail` names the first event
+/// not ingested. Either way, send the batch again.
+///
+/// Sending a batch again is safe for 35 days: an event is deduplicated by its `messageId` and its
+/// customer. Changing `customer` (`group` to `user`) names other customers, so the same
+/// `messageId`s are billed again, to them: pick the mode once per source.
 #[utoipa::path(
     post,
     tag = "Events",
     path = "/api/v2/events/segment",
     params(SegmentQuery),
-    request_body(content = Vec<SegmentTrackEvent>, example = json!(crate::v2::examples::request("ingest_segment_events"))),
+    request_body(content = IngestSegmentEvents, example = json!(crate::v2::examples::request("ingest_segment_events"))),
     responses(
         (status = 200, description = "The events accepted, and those rejected", body = IngestEventsResult, example = json!(crate::v2::examples::response("ingest_segment_events"))),
         (status = 422, description = "The batch is empty or too large, or not JSON events", body = Problem, content_type = "application/problem+json"),
+        (status = 413, description = "More events than the events-per-second limit lets one request count: split the batch", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many requests or events, retry later", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "Metering is unavailable, retry later", body = Problem, content_type = "application/problem+json"),
     ),
@@ -241,32 +255,40 @@ pub async fn ingest_segment_events(
             Err(rejection) => rejected.push(rejection),
         }
     }
-    for chunk in forwarded.chunks(MAX_EVENTS) {
-        let mut positions: HashMap<&str, VecDeque<usize>> = HashMap::new();
-        for (index, event) in chunk {
-            positions.entry(&event.id).or_default().push_back(*index);
-        }
-        let result = crate::events::router::ingest(
-            &state,
-            &auth,
-            chunk.iter().map(|(_, event)| event.clone()).collect(),
-            query.allow_backfilling,
-            false,
-        )
-        .await
-        .map_err(Problem::from)?;
-        rejected.extend(result.failures.into_iter().map(|failure| {
-            let index = positions
-                .get_mut(failure.event_id.as_str())
-                .and_then(VecDeque::pop_front);
-            IngestRejection {
-                index: index.unwrap_or(total),
-                path: index.map(|index| format!("/{index}")).unwrap_or_default(),
-                event_id: failure.event_id,
-                message: failure.reason,
-            }
-        }));
+    let mut positions: HashMap<&str, VecDeque<usize>> = HashMap::new();
+    for (index, event) in &forwarded {
+        positions.entry(&event.id).or_default().push_back(*index);
     }
+    let ingested = ingest_chunked(
+        &state.store,
+        &state.services,
+        &state.rest_rate_limiters,
+        state.feature_resolver.as_ref(),
+        &auth,
+        forwarded.iter().map(|(_, event)| event.clone()).collect(),
+        query.allow_backfilling,
+    )
+    .await
+    .map_err(Problem::from)?;
+    if let Some(stopped) = ingested.stopped {
+        let Some((first_unsent, _)) = forwarded.get(stopped.sent).filter(|_| stopped.sent > 0)
+        else {
+            return Err(Problem::from(stopped.error));
+        };
+        let ingested = format!("The events before /{first_unsent} were ingested");
+        return Err(stopped_part_way(stopped, &ingested));
+    }
+    rejected.extend(ingested.failures.into_iter().map(|failure| {
+        let index = positions
+            .get_mut(failure.event_id.as_str())
+            .and_then(VecDeque::pop_front);
+        IngestRejection {
+            index: index.unwrap_or(total),
+            path: index.map(|index| format!("/{index}")).unwrap_or_default(),
+            event_id: failure.event_id,
+            message: failure.reason,
+        }
+    }));
     rejected.sort_by_key(|rejection| rejection.index);
     Ok(Json(IngestEventsResult {
         accepted: total - rejected.len(),

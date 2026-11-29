@@ -22,6 +22,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new().routes(routes!(get_me))
 }
 
+/// The tenant's environment: `production` bills for real; the others are for tests.
 #[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum TenantEnvironment {
@@ -53,10 +54,14 @@ pub struct MeTenant {
     pub id: TenantId,
     pub name: String,
     pub environment: TenantEnvironment,
+    /// Whether it is live: a `production` environment, whose invoices and payments are real.
+    /// Every other environment is a test one.
+    pub livemode: bool,
     /// Its reporting currency (ISO 4217).
     pub currency: String,
 }
 
+/// The organization the tenant belongs to.
 #[derive(Serialize, ToSchema, Debug, Clone)]
 pub struct MeOrganization {
     #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
@@ -143,7 +148,7 @@ pub struct Me {
     tag = "Credentials",
     path = "/api/v2/me",
     responses(
-        (status = 200, description = "The calling credentials", body = Me),
+        (status = 200, description = "The calling credentials", body = Me, example = json!(crate::v2::examples::response("get_me"))),
     ),
     security(("bearer_auth" = []))
 )]
@@ -209,6 +214,7 @@ pub async fn get_me(
         tenant: MeTenant {
             id: tenant.id,
             name: tenant.name,
+            livemode: tenant.environment == TenantEnvironmentEnum::Production,
             environment: tenant.environment.into(),
             currency: tenant.reporting_currency,
         },

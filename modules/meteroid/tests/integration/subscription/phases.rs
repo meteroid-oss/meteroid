@@ -1718,6 +1718,56 @@ async fn a_phase_leaving_a_fee_out_bills_it_as_before_the_phases(#[future] test_
     );
 }
 
+/// A mid-March phase whose day marker an amendment of that day wrote first (conversion era) keeps
+/// it when the amendment leaves the day: the phase is still settled on March 15.
+/// Rules: R-151
+#[rstest]
+#[tokio::test]
+async fn a_phase_keeps_the_day_marker_an_amendment_leaves(#[future] test_env: TestEnv) {
+    use diesel_async::RunQueryDsl;
+    let env = test_env.await;
+    env.set_now(at(1, 15, 12));
+    let starter = starter_from_jan_1(&env).await;
+    set_phases(
+        &env,
+        starter.sub_id,
+        vec![phase(
+            day(3, 15),
+            "mid",
+            PhaseTerms {
+                components: vec![platform_at(&starter, dec!(31.90))],
+                prorated: true,
+                ..PhaseTerms::default()
+            },
+        )],
+    )
+    .await
+    .expect("a phase inside March");
+    let mut conn = env.conn().await;
+    diesel::sql_query(
+        "UPDATE subscription_settlement_due SET kind = 'AMENDMENT' WHERE subscription_id = $1",
+    )
+    .bind::<diesel::sql_types::Uuid, _>(starter.sub_id)
+    .execute(&mut conn)
+    .await
+    .expect("the marker written by an amendment");
+    SubscriptionChangeRow::drop_amendment_settlement_due(&mut conn, starter.sub_id, day(3, 15))
+        .await
+        .expect("the amendment leaves the day");
+    assert_eq!(
+        SubscriptionChangeRow::settlements_due(&mut conn, starter.sub_id)
+            .await
+            .expect("settlements due"),
+        vec![day(3, 15)]
+    );
+    drop(conn);
+
+    env.run_until(day(4, 2)).await;
+    assert!(documents(&env, starter.sub_id).await.contains(
+        &"Adjustment 2024-03-15: Platform Fee (adjustment) 2024-03-15..2024-04-01 159".to_string()
+    ));
+}
+
 /// A phase from March 15, inside March: settled on its day as an immediate amendment, the rest
 /// of March at 31.90 and the 29.00 billed for it given back; withdrawing a second one before its
 /// day leaves nothing to settle.
@@ -1942,6 +1992,51 @@ async fn an_uplift_renewal_rolls_the_term_on(#[future] test_env: TestEnv) {
         .expect("a term");
     assert_eq!(term.term_end, day(7, 1));
     assert_eq!(pending_phase_changes(&env, starter.sub_id).await.len(), 1);
+}
+
+/// A term anchored on the 31st and ending February 29 renews on each month's last day (April 30,
+/// then June 30), never drifting to the 29th, and its renewals keep billing.
+/// Rules: R-152
+#[rstest]
+#[tokio::test]
+async fn a_month_end_term_renews_on_its_anchor(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(2, 1, 12));
+    let sub_id = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(day(1, 31))
+        .billing_day_anchor(31)
+        .on_start()
+        .no_trial()
+        .create(env.services())
+        .await;
+    set_term(&env, sub_id, day(2, 29), true, Some(dec!(10)), 0)
+        .await
+        .expect("renewing from February 29");
+
+    env.run_until(day(3, 2)).await;
+    assert_eq!(term_end_of(&env, sub_id).await, day(4, 30));
+    assert_eq!(pending_phase_changes(&env, sub_id).await.len(), 1);
+
+    env.run_until(day(5, 2)).await;
+    assert_eq!(term_end_of(&env, sub_id).await, day(6, 30));
+    assert_eq!(pending_phase_changes(&env, sub_id).await.len(), 1);
+    let periods: Vec<NaiveDate> = env
+        .get_invoices(sub_id)
+        .await
+        .iter()
+        .map(|invoice| invoice.billing_period_start)
+        .collect();
+    assert!(periods.contains(&day(4, 30)), "{periods:?}");
+}
+
+async fn term_end_of(env: &TestEnv, sub_id: SubscriptionId) -> NaiveDate {
+    env.services()
+        .get_subscription_term(TENANT_ID, sub_id)
+        .await
+        .expect("term")
+        .expect("a term")
+        .term_end
 }
 
 /// An opt-out is taken until the notice cutoff, ten days before the renewal; without uplift the

@@ -288,15 +288,24 @@ pub async fn customer_in(
     tenant_id: TenantId,
     raw: &str,
 ) -> Result<meteroid_store::domain::Customer, Problem> {
-    let id = match parse::<CustomerId>(raw) {
-        AliasOr::Id(id) => id,
-        AliasOr::Alias(external_id) => {
-            store
-                .find_customer_id_by_alias(external_id, tenant_id)
-                .await?
-                .id
-        }
+    let raw = raw.trim();
+    let external_id = match parse::<CustomerId>(raw) {
+        AliasOr::Id(id) => return Ok(store.find_customer_by_id(id, tenant_id).await?),
+        AliasOr::Alias(external_id) => external_id,
     };
+    if external_id.is_empty() {
+        return Err(Problem::not_found(format!("customer {raw}")));
+    }
+    let id = store
+        .find_customer_id_by_alias(external_id, tenant_id)
+        .await
+        .map_err(|error| match Problem::from(error) {
+            problem if problem.status == 404 => Problem::not_found(format!(
+                "customer {raw}: no customer has this id or external id"
+            )),
+            problem => problem,
+        })?
+        .id;
     Ok(store.find_customer_by_id(id, tenant_id).await?)
 }
 

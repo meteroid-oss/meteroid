@@ -6,7 +6,7 @@ use crate::AppState;
 use crate::v2::extract::{Body, Path, Query};
 use crate::v2::idempotency::committed_write;
 use crate::v2::ids;
-use crate::v2::pagination::{Cursor, PageQuery, keyset};
+use crate::v2::pagination::{Cursor, ListQuery, Order, PageQuery, keyset};
 use crate::v2::problem::Problem;
 use crate::v2::refs::{CreditUnitRef, MetricRef, ReferenceIds, Refs};
 use axum::Extension;
@@ -51,10 +51,10 @@ pub enum Denomination {
 pub struct Rate {
     /// A pattern per dimension: a value, a prefix ending in `*`, or `*`.
     pub key: Vec<String>,
-    /// None on a credit unit card.
+    /// Absent on a credit unit card.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub currency: Option<String>,
-    /// None on a scheduled removal of the key.
+    /// Absent on a scheduled removal of the key.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>, format = "decimal")]
     pub rate: Option<Decimal>,
@@ -113,6 +113,8 @@ pub struct RateCardListQuery {
     pub include_archived: bool,
     pub limit: Option<u32>,
     pub after: Option<String>,
+    /// `desc`, newest first (the default), or `asc`, oldest first.
+    pub order: Option<Order>,
 }
 
 #[derive(Deserialize, IntoParams, Debug, Clone, Default)]
@@ -320,10 +322,8 @@ pub async fn list_cards(
         Some(metric) => Some(ids::metric(store, tenant_id, metric).await?.id),
         None => None,
     };
-    let page_query = PageQuery {
-        limit: query.limit,
-        after: query.after,
-    };
+    const LIST: &str = "rate_cards";
+    let page_query = ListQuery::new(query.limit, query.after, query.order);
     let limit = page_query.limit()?;
     let rows = store
         .list_rate_cards_after(
@@ -332,12 +332,13 @@ pub async fn list_cards(
             Some(purpose),
             query.include_archived,
             page_query
-                .cursor()?
+                .cursor(LIST)?
                 .map(|Cursor(after)| RateCardId::from(after)),
+            page_query.newest_first(),
             limit + 1,
         )
         .await?;
-    let paged = keyset(rows, limit, |card| card.id.as_uuid());
+    let paged = keyset(rows, limit, LIST, |card| card.id.as_uuid());
     let refs = card_refs(store, tenant_id, &paged.data).await?;
     Ok(paged.map(|card| to_api(card, &refs, None)).into())
 }
@@ -393,8 +394,8 @@ pub fn rates_batch(body: SetRates) -> Result<domain::RateCardRatesSet, Problem> 
 
 /// List rate cards
 ///
-/// The tenant's cards in creation order, paged by cursor, without their rates (read a card for
-/// them); archived ones only with `include_archived`.
+/// The tenant's cards newest first unless `order=asc`, paged by cursor, without their rates (read a
+/// card for them); archived ones only with `include_archived`.
 #[utoipa::path(
     get,
     tag = "Rate cards",
@@ -459,7 +460,7 @@ pub async fn get_rate_card(
     path = "/api/v2/rate-cards/{id_or_code}/rates",
     operation_id = "update_rate_card_rates",
     params(("id_or_code" = String, Path, description = "Rate card id or code")),
-    request_body(content = SetRates, content_type = "application/json"),
+    request_body(content = SetRates, content_type = "application/json", example = json!(crate::v2::examples::request("update_rate_card_rates"))),
     responses(
         (status = 200, description = "What the batch did, and the card as of its day", body = RatesSet),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
@@ -570,7 +571,7 @@ fn unmatched(on: crate::v2::charges::Unmatched) -> domain::RateCardUnmatched {
     post,
     tag = "Rate cards",
     path = "/api/v2/rate-cards",
-    request_body = CreateRateCard,
+    request_body(content = CreateRateCard, example = json!(crate::v2::examples::request("create_rate_card"))),
     responses(
         (status = 201, description = "Created, without rates", body = RateCard),
         (status = 409, description = "The code is taken", body = Problem, content_type = "application/problem+json"),
@@ -636,7 +637,7 @@ pub async fn new_card(
         .iter()
         .map(|dimension| dimension.trim().to_owned())
         .collect();
-    if dimensions.is_empty() || dimensions.len() > 4 {
+    if dimensions.is_empty() || dimensions.len() > crate::v2::bounds::MAX_DIMENSIONS {
         return Err(Problem::field(
             "/dimensions",
             "invalid",
@@ -726,7 +727,7 @@ pub fn create_refused(
     tag = "Rate cards",
     path = "/api/v2/rate-cards/{id_or_code}",
     params(("id_or_code" = String, Path, description = "Rate card id or code")),
-    request_body(content = UpdateRateCard, content_type = "application/merge-patch+json"),
+    request_body(content = UpdateRateCard, content_type = "application/merge-patch+json", example = json!(crate::v2::examples::request("update_rate_card"))),
     responses(
         (status = 200, description = "Updated, with today's rates", body = RateCard),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
@@ -783,7 +784,7 @@ pub enum RateCardChangeKind {
     Unarchived,
 }
 
-/// Who made a change: `system` (Meteroid itself), a dashboard `user`, an `api_token`, a
+/// Who made a change: `system` (Meteroid itself), a dashboard `user`, an `api_key`, a
 /// `customer` in its portal, a `quote_recipient`, or an `oauth_app` acting for a connected
 /// account.
 #[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
@@ -791,7 +792,7 @@ pub enum RateCardChangeKind {
 pub enum ActorKind {
     System,
     User,
-    ApiToken,
+    ApiKey,
     Customer,
     QuoteRecipient,
     OauthApp,
@@ -801,6 +802,7 @@ pub enum ActorKind {
 /// Who made a change.
 #[derive(Serialize, ToSchema, Debug, Clone)]
 pub struct ChangeActor {
+    /// What made the change.
     #[serde(rename = "type")]
     pub kind: ActorKind,
     /// The user's, API key's or customer's id.
@@ -813,14 +815,14 @@ pub struct ChangeActor {
 pub struct RateChange {
     /// A pattern per dimension, in the card's order.
     pub key: Vec<String>,
-    /// None on a credit unit card.
+    /// Absent on a credit unit card.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub currency: Option<String>,
     /// The rate the day before; none when the key had none.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>, format = "decimal")]
     pub from: Option<Decimal>,
-    /// None: the key is removed from the day.
+    /// Absent: the key is removed from the day.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>, format = "decimal")]
     pub to: Option<Decimal>,
@@ -959,7 +961,7 @@ pub async fn card_changes(
                     kind: match entry.actor_type {
                         ActorType::System => ActorKind::System,
                         ActorType::User => ActorKind::User,
-                        ActorType::ApiToken => ActorKind::ApiToken,
+                        ActorType::ApiToken => ActorKind::ApiKey,
                         ActorType::Customer => ActorKind::Customer,
                         ActorType::QuoteRecipient => ActorKind::QuoteRecipient,
                         ActorType::OAuthApp => ActorKind::OauthApp,

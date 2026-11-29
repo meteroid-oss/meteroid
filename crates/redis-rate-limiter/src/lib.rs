@@ -60,19 +60,23 @@ impl RedisRateLimitBackend {
             last_refill = now
         end
 
-        -- Try to consume tokens
-        if tokens >= requested then
+        -- A request larger than the bucket waits for a full one, then leaves it in debt: it is
+        -- granted eventually, and the average rate still holds. RateLimiter::check_batch refuses
+        -- one above MAX_GRANT_BUCKETS buckets before it gets here.
+        local needed = math.min(requested, capacity)
+        if requested <= 0 or tokens >= needed then
             tokens = tokens - requested
+            local idle = ttl
+            if tokens < 0 then
+                idle = ttl + math.ceil(-tokens / refill_rate)
+            end
             redis.call('HMSET', key, 'tokens', tostring(tokens), 'last_refill', tostring(now))
-            redis.call('EXPIRE', key, ttl)
-            return {1, tokens}
+            redis.call('EXPIRE', key, idle)
+            return {1, math.max(tokens, 0)}
         else
-            -- Not enough tokens, calculate retry time
-            local tokens_needed = requested - tokens
-            local retry_after = math.ceil(tokens_needed / refill_rate)
-            -- Update state even on failure to track last access time
+            local retry_after = math.ceil((needed - tokens) / refill_rate)
             redis.call('HMSET', key, 'tokens', tostring(tokens), 'last_refill', tostring(now))
-            redis.call('EXPIRE', key, ttl)
+            redis.call('EXPIRE', key, ttl + retry_after)
             return {0, tokens, retry_after}
         end
         "#

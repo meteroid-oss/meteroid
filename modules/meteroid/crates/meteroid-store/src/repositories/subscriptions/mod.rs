@@ -242,6 +242,7 @@ impl SubscriptionInterface for Store {
             entitlements: vec![],
             minimum: None,
             plan_option: None,
+            unpriced_rows: vec![],
         })
     }
 
@@ -822,6 +823,29 @@ impl Store {
 }
 
 impl Store {
+    /// The subscription as its rows in force just before `at` read, held inside the stored period
+    /// like `get_subscription_details_with_conn`: what usage up to `at` is priced on, so a past
+    /// month is priced on the subscription as it was then.
+    pub(crate) async fn subscription_details_before(
+        &self,
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+        at: chrono::DateTime<chrono::Utc>,
+    ) -> StoreResult<SubscriptionDetails> {
+        let end = SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?
+            .subscription
+            .current_period_end;
+        let day = in_force_before(at);
+        let day = end
+            .and_then(|end| end.pred_opt())
+            .map_or(day, |last| day.min(last));
+        self.subscription_details_priced_on(conn, tenant_id, subscription_id, day, day)
+            .await
+    }
+
     /// The subscription as its rows in force on `as_of` read: today's, or a renewal's ahead.
     pub(crate) async fn subscription_details_as_of(
         &self,
@@ -829,6 +853,20 @@ impl Store {
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
         as_of: chrono::NaiveDate,
+    ) -> StoreResult<SubscriptionDetails> {
+        let today = common_clock::now().date_naive();
+        self.subscription_details_priced_on(conn, tenant_id, subscription_id, as_of, today)
+            .await
+    }
+
+    /// The subscription as its rows in force on `as_of` read, priced as on `prices_on`.
+    async fn subscription_details_priced_on(
+        &self,
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+        as_of: chrono::NaiveDate,
+        prices_on: chrono::NaiveDate,
     ) -> StoreResult<SubscriptionDetails> {
         let db_subscription =
             SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id)
@@ -868,14 +906,9 @@ impl Store {
             .into_iter()
             .partition(|row| row.price_id.is_some());
         let add_on_rows = unpriced.into_iter().chain(priced).collect();
-        let (mut subscription_components, mut subscription_add_ons) = resolve_rows_on(
-            conn,
-            tenant_id,
-            component_rows,
-            add_on_rows,
-            common_clock::now().date_naive(),
-        )
-        .await?;
+        let (mut subscription_components, mut subscription_add_ons, unpriced_rows) =
+            resolve_rows_readable_on(conn, tenant_id, component_rows, add_on_rows, prices_on)
+                .await?;
 
         // Seats are counted by quantity: a fee recorded before quantities were named gets its own.
         slots::name_seat_quantities(
@@ -1154,6 +1187,7 @@ impl Store {
             entitlements,
             minimum,
             plan_option,
+            unpriced_rows,
         })
     }
 }
@@ -1450,7 +1484,8 @@ pub(crate) fn resolve_fee_from_maps(
 }
 
 /// Rows as their fees read on `on`: a priced row's from its price in force and its charge's
-/// structure, a row with no price (or a price that no longer resolves) as its stored fee.
+/// structure, a row with no price as its stored fee. A priced row whose price no longer resolves
+/// is an error, as billing it is (`UnpricedFee`): never its stale stored fee.
 pub(crate) async fn resolve_rows_on(
     conn: &mut PgConn,
     tenant_id: TenantId,
@@ -1463,6 +1498,115 @@ pub(crate) async fn resolve_rows_on(
         components.into_iter().collect::<StoreResult<_>>()?,
         add_ons.into_iter().collect::<StoreResult<_>>()?,
     ))
+}
+
+/// [`resolve_rows_on`] for reading a subscription: a priced row whose price no longer resolves
+/// is kept at its stored fee and named among the unpriced rows returned, which billing refuses.
+pub(crate) async fn resolve_rows_readable_on(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    components: Vec<SubscriptionComponentRow>,
+    add_ons: Vec<SubscriptionAddOnRow>,
+    on: NaiveDate,
+) -> StoreResult<(
+    Vec<SubscriptionComponent>,
+    Vec<SubscriptionAddOn>,
+    Vec<uuid::Uuid>,
+)> {
+    let (component_rows, add_on_rows) = (components.clone(), add_ons.clone());
+    let (components, add_ons) = each_row_on(conn, tenant_id, components, add_ons, on).await?;
+    let mut unpriced = Vec::new();
+    let mut read_components = Vec::with_capacity(components.len());
+    for (read, row) in components.into_iter().zip(component_rows) {
+        read_components.push(match read {
+            Ok(component) => component,
+            Err(error) if row.price_id.is_some() => {
+                log::warn!(
+                    "Subscription {} shows row {} at its stored fee: {error:?}",
+                    row.subscription_id,
+                    row.id.as_uuid()
+                );
+                unpriced.push(row.id.as_uuid());
+                shown_unpriced_component(row)?
+            }
+            Err(error) => return Err(error),
+        });
+    }
+    let mut read_add_ons = Vec::with_capacity(add_ons.len());
+    for (read, row) in add_ons.into_iter().zip(add_on_rows) {
+        read_add_ons.push(match read {
+            Ok(add_on) => add_on,
+            Err(error) if row.price_id.is_some() => {
+                log::warn!(
+                    "Subscription {} shows add-on row {} at its stored fee: {error:?}",
+                    row.subscription_id,
+                    row.id.as_uuid()
+                );
+                unpriced.push(row.id.as_uuid());
+                shown_unpriced_add_on(row)?
+            }
+            Err(error) => return Err(error),
+        });
+    }
+    Ok((read_components, read_add_ons, unpriced))
+}
+
+/// A priced row whose price no longer resolves, as a read shows it: at its stored fee, or a zero
+/// rate when it stores none (a row its charge and price read).
+fn shown_unpriced_component(row: SubscriptionComponentRow) -> StoreResult<SubscriptionComponent> {
+    if row.legacy_fee.is_some() {
+        return row.try_into();
+    }
+    Ok(SubscriptionComponent {
+        id: row.id,
+        price_component_id: row.price_component_id,
+        product_id: row.product_id,
+        subscription_id: row.subscription_id,
+        name: row.name,
+        period: row.period.into(),
+        fee: crate::domain::SubscriptionFee::Rate {
+            rate: rust_decimal::Decimal::ZERO,
+        },
+        price_id: row.price_id,
+        effective_from: row.effective_from,
+        effective_to: row.effective_to,
+        lineage_id: row.lineage_id,
+        added_by_amendment: row.added_by_amendment,
+    })
+}
+
+/// [`shown_unpriced_component`] of an add-on row.
+fn shown_unpriced_add_on(row: SubscriptionAddOnRow) -> StoreResult<SubscriptionAddOn> {
+    if row.legacy_fee.is_some() {
+        return row.try_into();
+    }
+    Ok(SubscriptionAddOn {
+        id: row.id,
+        subscription_id: row.subscription_id,
+        add_on_id: row.add_on_id,
+        name: row.name,
+        period: row.period.into(),
+        fee: crate::domain::SubscriptionFee::Rate {
+            rate: rust_decimal::Decimal::ZERO,
+        },
+        created_at: row.created_at,
+        product_id: row.product_id,
+        price_id: row.price_id,
+        quantity: row.quantity,
+        effective_from: row.effective_from,
+        effective_to: row.effective_to,
+        lineage_id: row.lineage_id,
+        added_by_amendment: row.added_by_amendment,
+    })
+}
+
+/// The error of a priced row of `subscription` whose price does not resolve: billing's own.
+pub(crate) fn unpriced_row(
+    subscription: common_domain::ids::SubscriptionId,
+    row: uuid::Uuid,
+) -> Report<StoreError> {
+    Report::new(crate::services::evaluate::load::FactsError::UnpricedFee { subscription, row })
+        .change_context(StoreError::InvoiceComputationError)
 }
 
 /// [`resolve_rows_on`], each row on its own: a row with no fee to read is an error of its own.
@@ -1507,6 +1651,9 @@ pub(crate) async fn each_row_on(
                     lineage_id: row.lineage_id,
                     added_by_amendment: row.added_by_amendment,
                 }),
+                None if row.price_id.is_some() => {
+                    Err(unpriced_row(row.subscription_id, row.id.as_uuid()))
+                }
                 None => row.try_into(),
             }
         })
@@ -1536,6 +1683,9 @@ pub(crate) async fn each_row_on(
                     lineage_id: row.lineage_id,
                     added_by_amendment: row.added_by_amendment,
                 }),
+                None if row.price_id.is_some() => {
+                    Err(unpriced_row(row.subscription_id, row.id.as_uuid()))
+                }
                 None => row.try_into(),
             }
         })
@@ -1602,4 +1752,29 @@ pub(crate) async fn load_subscription_minimum(
     Ok(Some(
         crate::domain::subscription_minimums::SubscriptionMinimum::from_rows(row, components),
     ))
+}
+
+/// The day whose rows price what happened before `at`: the day before when `at` is midnight.
+fn in_force_before(at: chrono::DateTime<chrono::Utc>) -> NaiveDate {
+    let day = at.date_naive();
+    if at.time() == chrono::NaiveTime::MIN {
+        day.pred_opt().unwrap_or(day)
+    } else {
+        day
+    }
+}
+
+#[cfg(test)]
+mod in_force_tests {
+    use super::in_force_before;
+    use chrono::{NaiveDate, TimeZone, Utc};
+
+    #[test]
+    fn a_month_closed_at_midnight_is_priced_on_its_last_day() {
+        let day = |m, d| NaiveDate::from_ymd_opt(2026, m, d).unwrap();
+        let midnight = Utc.with_ymd_and_hms(2026, 12, 1, 0, 0, 0).unwrap();
+        assert_eq!(in_force_before(midnight), day(11, 30));
+        let later = Utc.with_ymd_and_hms(2026, 12, 1, 9, 30, 0).unwrap();
+        assert_eq!(in_force_before(later), day(12, 1), "live: today");
+    }
 }

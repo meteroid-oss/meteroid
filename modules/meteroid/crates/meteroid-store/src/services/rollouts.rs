@@ -19,12 +19,11 @@ use crate::domain::enums::{BillingPeriodEnum, ScheduledEventTypeEnum, Subscripti
 use crate::domain::rollouts::{
     Adjustment, ChangeState, ContractCap, LineChange, Outcome, Prepared, PriceBasis, PriceLine,
     Proposal, ProposedPhase, RolloutChange, RolloutSettings, SaleFacts, Segment, Track, any_rise,
-    capped, midpoint, negotiated_price, segment_of, self_serve_track,
+    capped, indexed, midpoint, negotiated_price, segment_of, self_serve_track, uplifted,
 };
 use crate::domain::subscription_components::{SubscriptionComponent, SubscriptionFee};
 use crate::domain::subscription_phases::{
     PhaseComponent, PhasePlan, PhaseTerms, SubscriptionPhaseInput, precision_of, price_of,
-    scaled_price,
 };
 use crate::errors::StoreError;
 use crate::repositories::SubscriptionInterface;
@@ -980,7 +979,6 @@ async fn plan(
             });
         }
         RolloutChange::Index { percent } => {
-            let factor = (Decimal::ONE_HUNDRED + percent) / Decimal::ONE_HUNDRED;
             for component in &components {
                 if matches!(
                     component.fee,
@@ -1000,11 +998,13 @@ async fn plan(
                     change: LineChange::Kept,
                 };
                 if let Some(current) = current {
-                    let indexed = scaled_price(current, factor, precision);
-                    let (new, basis) = match capped(current, indexed, cap, precision, as_renewal) {
-                        Some(ceiling) => (ceiling, PriceBasis::Capped),
-                        None => (indexed, PriceBasis::Indexed),
-                    };
+                    let (new, basis) = indexed(
+                        &component.fee,
+                        current,
+                        *percent,
+                        (cap, as_renewal),
+                        precision,
+                    );
                     let (new, basis) = match adjusted(&line) {
                         Some(price) => (price, PriceBasis::Adjusted),
                         None => (new, basis),
@@ -1279,18 +1279,14 @@ fn move_line(
     } else {
         (list, PriceBasis::List)
     };
-    let (new, basis) = match capped(held, new, cap, precision, as_renewal) {
+    let (new, basis) = match capped(&current.fee, held, new, cap, precision, as_renewal) {
         Some(ceiling) => (ceiling, PriceBasis::Capped),
         None => (new, basis),
     };
     // A contract renews by the uplift it signed: the move raises no fee it keeps by less.
-    let renewed = uplift.filter(|_| new >= held).map(|u| {
-        scaled_price(
-            held,
-            (Decimal::ONE_HUNDRED + u) / Decimal::ONE_HUNDRED,
-            precision,
-        )
-    });
+    let renewed = uplift
+        .filter(|_| new >= held)
+        .map(|u| uplifted(&current.fee, held, u, precision));
     let (new, basis) = match renewed {
         Some(renewed) if renewed > new => (renewed, PriceBasis::Uplifted),
         _ => (new, basis),
@@ -1438,10 +1434,14 @@ fn usage_rebilled(
                         ))
                         .ok()?
                     }
-                    _ if !current.is_zero() => {
-                        i64::try_from((Decimal::from(line.amount_subtotal) * new / current).round())
-                            .ok()?
-                    }
+                    _ if !current.is_zero() => i64::try_from(
+                        (Decimal::from(line.amount_subtotal) * new / current)
+                            .round_dp_with_strategy(
+                                0,
+                                rust_decimal::RoundingStrategy::MidpointAwayFromZero,
+                            ),
+                    )
+                    .ok()?,
                     _ => return None,
                 }
             }
@@ -1494,7 +1494,10 @@ fn period_amount(projection: &Projection, from: NaiveDate, months: u32) -> Optio
         };
         total += net;
     }
-    i64::try_from(total.round()).ok()
+    i64::try_from(
+        total.round_dp_with_strategy(0, rust_decimal::RoundingStrategy::MidpointAwayFromZero),
+    )
+    .ok()
 }
 
 #[cfg(test)]

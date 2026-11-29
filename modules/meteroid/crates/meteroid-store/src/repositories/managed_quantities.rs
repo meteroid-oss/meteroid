@@ -35,6 +35,7 @@ pub trait ManagedQuantitiesInterface {
         tenant_id: TenantId,
         include_archived: bool,
         after: Option<ManagedQuantityId>,
+        newest_first: bool,
         limit: usize,
     ) -> StoreResult<Vec<ManagedQuantity>>;
 
@@ -98,6 +99,7 @@ impl ManagedQuantitiesInterface for Store {
         tenant_id: TenantId,
         include_archived: bool,
         after: Option<ManagedQuantityId>,
+        newest_first: bool,
         limit: usize,
     ) -> StoreResult<Vec<ManagedQuantity>> {
         let mut conn = self.get_conn().await?;
@@ -106,6 +108,7 @@ impl ManagedQuantitiesInterface for Store {
             tenant_id,
             include_archived,
             after,
+            newest_first,
             i64::try_from(limit).unwrap_or(i64::MAX),
         )
         .await?

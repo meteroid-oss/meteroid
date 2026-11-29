@@ -2,7 +2,7 @@ pub mod mapping;
 pub mod model;
 pub mod router;
 
-pub use router::ingest_checked;
+pub use router::{ChunkedIngest, Stopped, ingest_checked, ingest_chunked};
 
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;

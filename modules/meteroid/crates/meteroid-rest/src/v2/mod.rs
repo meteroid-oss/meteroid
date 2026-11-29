@@ -35,6 +35,7 @@ pub mod features;
 pub mod idempotency;
 pub mod ids;
 pub mod invoices;
+pub mod invoicing_entities;
 pub mod managed_quantities;
 pub mod me;
 pub mod metrics;
@@ -101,6 +102,7 @@ fn resource_routes() -> Vec<(&'static str, OpenApiRouter<AppState>)> {
         ("custom_properties", custom_properties::routes()),
         ("invoices", invoices::routes()),
         ("credit_notes", credit_notes::routes()),
+        ("invoicing_entities", invoicing_entities::routes()),
         ("events", events::routes()),
         ("usage", usage::routes()),
         ("checkout_sessions", checkout_sessions::routes()),
@@ -123,7 +125,8 @@ pub fn api_v2_routes() -> OpenApiRouter<AppState> {
         title = "Meteroid API v2",
         version = "2026-12-01",
         description = "The public REST API v2. A request may send `Meteroid-Version: YYYY-MM-DD` \
-            to pin a version (2026-12-01, the first, by default) and `X-Request-Id`; every \
+            to pin a version (the latest, 2026-12-01, by default; pin it so a later version \
+            never changes what you read) and `X-Request-Id`; every \
             response echoes the version it was served at and its `Request-Id`. These headers are \
             documented once (`components.parameters`, `components.headers`), on no operation: \
             an SDK sends them itself. A POST other than a preview takes an `Idempotency-Key`, and \
@@ -131,7 +134,8 @@ pub fn api_v2_routes() -> OpenApiRouter<AppState> {
             retry with the same key and request replays the first response \
             (`Idempotent-Replayed: true`), or an `IdempotentReplayMarker` naming the \
             resource's `id` when the first response was not kept (larger than 512 KB, or \
-            holding a secret). Its `x-idempotency` says whether the key is `required` (the \
+            holding a secret). The operation declares the header, and its `x-idempotency` \
+            says whether the key is `required` (the \
             writes that can invoice, credit or record money refuse a request without one, \
             `400 idempotency_key_required`) or `optional`. A PATCH takes `application/json` and \
             `application/merge-patch+json` alike: one whose body is a JSON merge patch (RFC \
@@ -147,8 +151,12 @@ pub fn api_v2_routes() -> OpenApiRouter<AppState> {
             new values (problem and field error codes, event types, statuses) may appear \
             without a new `Meteroid-Version`, and a client must accept a value it does not \
             know (a problem by its HTTP status, a field error as `invalid`); their values are \
-            `x-extensible-enum`. Lists are paged \
-            by cursor, `?limit=&after=`, as their `x-pagination` describes; a filter taking \
+            listed as `enum` and again as `x-extensible-enum`. A field a response leaves out is \
+            absent, never `null`, unless the schema requires it. Lists are paged \
+            by cursor, `?limit=&after=`, as their `x-pagination` describes, newest first; a \
+            list of resources takes `order=asc` for oldest first, a history (ledgers, \
+            deliveries, changes) reads newest first only. A cursor reads only on the list that \
+            answered it. Dates (`format: date`) are UTC calendar days. A filter taking \
             several values (`status`) is the parameter repeated, \
             `?status=active&status=trial_active` (`style: form`, `explode: true`), and \
             `created_after`, `created_before` and `updated_after` are RFC 3339 moments, \
@@ -172,10 +180,12 @@ pub fn api_v2_routes() -> OpenApiRouter<AppState> {
         problem::ProblemCode,
         idempotency::IdempotentReplayMarker,
         idempotency::IdempotentReplay,
+        idempotency::WriteAccepted,
         coupons::CouponStatus,
         checkout_sessions::CheckoutStatus,
         subscriptions::model::TrialListParam,
         webhooks::DeliveryStatus,
+        pagination::Order,
         usage::Granularity,
         crate::webhooks::out_model::WebhookOutEventTypeEnum
     )),
@@ -199,6 +209,7 @@ pub fn api_v2_routes() -> OpenApiRouter<AppState> {
         (name = "Custom properties", description = "The properties a tenant defines on its customers, subscriptions, invoices, credit notes and quotes, which their `custom_properties` are checked against."),
         (name = "Invoices", description = "What a customer is billed: drafts priced as usage comes in, then issued, paid, voided or written off."),
         (name = "Credit notes", description = "What an invoice gives back: to the customer's balance, in money, or as debt cancelled."),
+        (name = "Invoicing entities", description = "The legal entities a tenant invoices from, each with its numbering, currency of account and payment providers; a customer's `invoicing.entity` names one. Read only."),
         (name = "Events", description = "Usage events, ingested for metering and billing: 1 to 500 a request, each naming its `customer` by id or external id, its properties strings, numbers or booleans."),
         (name = "Usage", description = "The tenant's usage by metric. A customer's and a subscription's are under their own paths."),
         (name = "Checkout sessions", description = "A hosted checkout of a plan: the customer pays on its page, which creates the subscription."),
@@ -210,6 +221,19 @@ pub struct ApiV2Doc;
 
 struct SecurityAddon;
 
+/// What `bearer_auth` takes, by kind of credentials.
+const BEARER_AUTH: &str = "`Authorization: Bearer <credentials>`, one of:\n\
+    - a **secret key** (`pv_{env}_…`, `env` the tenant's environment: `prod`, `sand`, `dev`…), \
+    created in Settings → API keys and shown once. It acts for its tenant only. An unrestricted \
+    key reaches every operation; a restricted one only the resources it is given, read or write \
+    each (customers, subscriptions, invoices, payments, catalog, usage, entitlements, webhooks), \
+    and is refused elsewhere with `403 forbidden`; the webhook events (`/webhooks/events`), \
+    which carry whole resources, need an unrestricted key. Keep it on a server.\n\
+    - an **OAuth access token** of a Connect platform, acting for the connected account it was \
+    issued for within its scopes; the money operations refuse it.\n\n\
+    A publishable key (`pk_{env}_…`) is refused (`401`): it is the client API's. `GET \
+    /api/v2/me` says what the credentials are.";
+
 impl Modify for SecurityAddon {
     fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
         openapi
@@ -217,7 +241,12 @@ impl Modify for SecurityAddon {
             .get_or_insert_with(Default::default)
             .add_security_scheme(
                 "bearer_auth",
-                SecurityScheme::Http(HttpBuilder::new().scheme(HttpAuthScheme::Bearer).build()),
+                SecurityScheme::Http(
+                    HttpBuilder::new()
+                        .scheme(HttpAuthScheme::Bearer)
+                        .description(Some(BEARER_AUTH))
+                        .build(),
+                ),
             );
     }
 }
@@ -354,10 +383,20 @@ pub fn resource_documents() -> Vec<(&'static str, utoipa::openapi::OpenApi)> {
 }
 
 /// Refuses to publish an edition's v2 document where two types share a component name: the
-/// generators (`openapi-generate`, `openapi-generate-enterprise`) fail instead.
+/// generators (`openapi-generate`, `openapi-generate-enterprise`) fail instead. Each module's
+/// document is compared apart, as their merge keeps one schema of a name silently.
 pub fn assert_one_type_per_component(edition: &EditionSpec) {
     let mut documents = resource_documents();
-    documents.push(("the edition's modules", edition.api_v2.clone()));
+    if edition.api_v2_modules.is_empty() {
+        documents.push(("the edition's modules", edition.api_v2.clone()));
+    } else {
+        documents.extend(
+            edition
+                .api_v2_modules
+                .iter()
+                .map(|(module, openapi)| (*module, openapi.clone())),
+        );
+    }
     let documents: Vec<(&str, &utoipa::openapi::OpenApi)> = documents
         .iter()
         .map(|(name, openapi)| (*name, openapi))

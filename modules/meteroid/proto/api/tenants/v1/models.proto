@@ -22,6 +22,9 @@ message Tenant {
   bool keep_last_events = 11;
   // Origins (scheme://host[:port]) the customer portal may be embedded in.
   repeated string portal_embed_origins = 12;
+  // A tenant kept at the upgrade on the previous behaviour: its documents and pages carry no
+  // test mark, and it may use live payment credentials outside production.
+  bool documents_as_production = 13;
 }
 
 message EmailTestRecipients {
@@ -50,6 +53,8 @@ message TenantUpdate {
   optional bool keep_last_events = 10;
   // Replaces the whole list when set. Adding an origin requires the portal_embedding feature.
   optional PortalEmbedOrigins portal_embed_origins = 11;
+  // Admin only, and only `false`: it can be turned off, never on.
+  optional bool documents_as_production = 12;
 }
 
 enum TenantEnvironmentEnum {

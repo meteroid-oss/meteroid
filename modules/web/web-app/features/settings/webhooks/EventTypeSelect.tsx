@@ -10,17 +10,23 @@ import { listWebhookEventTypes } from '@/rpc/api/webhooksout/v1/webhooksout-Webh
 interface Props {
   allEvents: boolean
   onAllEventsChange: (allEvents: boolean) => void
+  v1Payloads?: boolean
   value: string[]
   onChange: (eventTypes: string[]) => void
 }
 
 /**
  * Event type picker for an endpoint. "All events" maps to an empty `event_types`
- * list on the wire, which also subscribes the endpoint to event types added later,
- * except Beta ones: those are sent only to endpoints that select them.
+ * list on the wire: every event type of the endpoint's API version, except Beta ones.
  * Grouped checkboxes, like the role editor's permission picker.
  */
-export const EventTypeSelect = ({ allEvents, onAllEventsChange, value, onChange }: Props) => {
+export const EventTypeSelect = ({
+  allEvents,
+  onAllEventsChange,
+  v1Payloads,
+  value,
+  onChange,
+}: Props) => {
   const eventTypesQuery = useQuery(listWebhookEventTypes, {})
 
   const groups = useMemo(() => {
@@ -70,8 +76,10 @@ export const EventTypeSelect = ({ allEvents, onAllEventsChange, value, onChange 
         <div className="min-w-0">
           <div className="text-[13px] font-medium">All event types</div>
           <div className="text-xs leading-snug text-muted-foreground">
-            Every event type except Beta ones, including types added later. To receive a Beta event
-            type, turn this off and pick it.
+            {v1Payloads
+              ? "API v1's event types, except Beta ones. Upgrading the endpoint's payload version adds the newer types."
+              : 'Every event type except Beta ones, including types added later.'}{' '}
+            To receive a Beta event type, turn this off and pick it.
           </div>
         </div>
         <Switch checked={allEvents} onCheckedChange={onAllEventsChange} />

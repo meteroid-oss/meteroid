@@ -92,12 +92,14 @@ pub trait CouponInterface {
     ) -> StoreResult<Vec<CouponId>>;
 
     /// A page of the tenant's coupons by keyset (API v2), with their scope: those of `filter`
-    /// after `after`, in id order, at most `limit`. No filter: those not archived.
+    /// past `after`, by id newest first or oldest first, at most `limit`. No filter: those not
+    /// archived.
     async fn list_coupons_after(
         &self,
         tenant_id: TenantId,
         filter: Option<Vec<CouponFilter>>,
         after: Option<CouponId>,
+        newest_first: bool,
         limit: usize,
     ) -> StoreResult<Vec<Coupon>>;
 
@@ -784,6 +786,7 @@ impl CouponInterface for Store {
         tenant_id: TenantId,
         filter: Option<Vec<CouponFilter>>,
         after: Option<CouponId>,
+        newest_first: bool,
         limit: usize,
     ) -> StoreResult<Vec<Coupon>> {
         let mut conn = self.get_conn().await?;
@@ -792,6 +795,7 @@ impl CouponInterface for Store {
             tenant_id,
             filter.map(|filters| filters.into_iter().map(Into::into).collect()),
             after,
+            newest_first,
             i64::try_from(limit).unwrap_or(i64::MAX),
             true,
         )

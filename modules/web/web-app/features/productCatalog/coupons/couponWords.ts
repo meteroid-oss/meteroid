@@ -2,6 +2,7 @@ import { format } from 'date-fns'
 
 import { eligibilitySummary } from '@/features/eligibility/eligibility'
 
+import { parseCouponDate } from './couponTerms'
 import { couponDiscountLabel, couponDurationLabel } from './discountLabel'
 
 import type { Coupon } from '@/rpc/api/coupons/v1/models_pb'
@@ -45,7 +46,7 @@ export const couponWhoLine = (
   country: (code: string) => string = code => code
 ) => {
   const who = eligibilitySummary(coupon.eligibility, country).replace(/^Only customers/, 'Customers')
-  const day = (value: string) => format(new Date(value), 'd MMM yyyy')
+  const day = (value: string) => format(parseCouponDate(value) ?? new Date(value), 'd MMM yyyy')
   return [
     who,
     coupon.validFrom && `from ${day(coupon.validFrom)}`,

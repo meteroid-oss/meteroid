@@ -570,6 +570,31 @@ async fn test_rest_v2_ingests_segment_track_events() {
     assert_eq!(chunked.body["accepted"], 1200);
     assert_eq!(usage.ingested.lock().unwrap().len(), 1202);
 
+    // Metering failing on the second chunk: the first stays ingested, and the 503 says so.
+    let stopped: Vec<serde_json::Value> = (0..600)
+        .map(|i| {
+            let id = if i == 550 {
+                "late-seg".to_owned()
+            } else {
+                format!("seg-part-{i}")
+            };
+            json!({"messageId": id, "event": "api_calls", "context": {"groupId": "uber"}})
+        })
+        .collect();
+    let part_way = f.post(path, json!(stopped)).await;
+    assert_eq!(
+        part_way.status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "{:#}",
+        part_way.body
+    );
+    let detail = part_way.body["detail"].as_str().unwrap_or_default();
+    assert!(
+        detail.contains("The events before /500 were ingested; the others were not"),
+        "{detail}"
+    );
+    assert_eq!(usage.ingested.lock().unwrap().len(), 1702);
+
     let empty = f.post(path, json!([])).await;
     assert_eq!(empty.status, StatusCode::UNPROCESSABLE_ENTITY);
     let scalar = f.post(path, json!("track")).await;

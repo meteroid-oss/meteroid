@@ -15,6 +15,7 @@ import { format, formatISO } from 'date-fns'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
+import { formatCurrency, toMajor } from '@/lib/utils/numbers'
 import {
   getInvoice,
   listInvoices,
@@ -27,7 +28,7 @@ interface MarkAsPaidDialogProps {
   invoiceId: string
   invoiceNumber: string
   currency: string
-  totalAmount: string
+  amountDue: bigint
 }
 
 export const MarkAsPaidDialog: React.FC<MarkAsPaidDialogProps> = ({
@@ -36,8 +37,9 @@ export const MarkAsPaidDialog: React.FC<MarkAsPaidDialogProps> = ({
   invoiceId,
   invoiceNumber,
   currency,
-  totalAmount,
+  amountDue,
 }) => {
+  const totalAmount = toMajor(amountDue, currency)
   const queryClient = useQueryClient()
   const [paymentDate, setPaymentDate] = useState('')
   const [reference, setReference] = useState('')
@@ -97,8 +99,6 @@ export const MarkAsPaidDialog: React.FC<MarkAsPaidDialogProps> = ({
     onOpenChange(false)
   }
 
-  const displayAmount = totalAmount
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
@@ -115,7 +115,7 @@ export const MarkAsPaidDialog: React.FC<MarkAsPaidDialogProps> = ({
           <div className="text-sm text-muted-foreground">
             <div className="font-medium mb-1">Amount:</div>
             <div className="text-lg font-semibold text-foreground">
-              {displayAmount} {currency}
+              {formatCurrency(amountDue, currency)}
             </div>
             <div className="mt-2 text-xs">
               For partial payments, please use the &quot;Add Manual Payment&quot; option instead.

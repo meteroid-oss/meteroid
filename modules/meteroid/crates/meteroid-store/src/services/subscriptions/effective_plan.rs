@@ -46,6 +46,7 @@ pub(crate) async fn effective_plan(
         conn,
         subscription.tenant_id,
         std::slice::from_ref(subscription),
+        false,
     )
     .await?;
     let version = tiers
@@ -67,11 +68,13 @@ pub(crate) async fn effective_plan(
     })
 }
 
-/// `effective_plan`'s version for each of `subscriptions`, in one query.
+/// `effective_plan`'s version for each of `subscriptions`, in one query; `for_entitlements`, the
+/// plan tier entitlements read, which a trial running at the upgrade keeps as its own plan.
 pub(crate) async fn effective_plan_versions(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscriptions: &[SubscriptionRow],
+    for_entitlements: bool,
 ) -> StoreResult<
     std::collections::HashMap<
         common_domain::ids::SubscriptionId,
@@ -85,8 +88,13 @@ pub(crate) async fn effective_plan_versions(
         })
         .map(|s| s.id)
         .collect();
-    let tiers =
-        diesel_models::query::trial_plans::trial_plan_versions(conn, tenant_id, &trialing).await?;
+    let tiers = diesel_models::query::trial_plans::trial_plan_versions(
+        conn,
+        tenant_id,
+        &trialing,
+        for_entitlements,
+    )
+    .await?;
     Ok(subscriptions
         .iter()
         .map(|s| (s.id, tiers.get(&s.id).copied().unwrap_or(s.plan_version_id)))

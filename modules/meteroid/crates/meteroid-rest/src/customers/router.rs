@@ -1,5 +1,5 @@
 use crate::AppState;
-use crate::auth::DelegatedCredentials;
+use crate::auth::{DelegatedCredentials, RestrictedKeyPermissions};
 use crate::customers::mapping::{
     create_req_to_domain, domain_to_rest, patch_req_to_domain, update_req_to_domain,
 };
@@ -19,6 +19,7 @@ use meteroid_app::errors::RestApiError;
 use meteroid_rest_common::error::RestErrorResponse;
 use meteroid_rest_common::extract::{ApiJson, ApiPath, ApiQuery, ApiValid};
 use meteroid_rest_common::model::{PaginationExt, validate_order_by};
+use meteroid_store::domain::api_key_permissions::ApiResource;
 use meteroid_store::domain::resources::ResourceInput;
 use meteroid_store::jwt_claims::default_customer_portal_token_ttl;
 use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
@@ -149,6 +150,7 @@ pub async fn get_customer(
 #[axum::debug_handler]
 pub async fn create_customer(
     Extension(authorized_state): Extension<AuthorizedAsTenant>,
+    restricted: Option<Extension<RestrictedKeyPermissions>>,
     State(app_state): State<AppState>,
     ApiValid(ApiJson(payload)): ApiValid<ApiJson<CustomerCreateRequest>>,
 ) -> Result<impl IntoResponse, RestApiError> {
@@ -156,6 +158,16 @@ pub async fn create_customer(
         payload.subscribe_to_signup_plan,
         payload.signup_product_family_id,
     );
+    // The sign-up plan starts a subscription, which may invoice: as `POST /subscriptions` does.
+    if signup
+        && !RestrictedKeyPermissions::allow(
+            restricted.as_ref().map(|Extension(key)| key),
+            ApiResource::Subscriptions,
+            true,
+        )
+    {
+        return Err(RestApiError::Forbidden);
+    }
     let customer_new = create_req_to_domain(payload)?;
     let signup_offer = if signup {
         if !app_state

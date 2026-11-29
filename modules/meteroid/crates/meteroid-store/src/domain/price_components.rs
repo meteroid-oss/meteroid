@@ -508,19 +508,35 @@ pub enum UsagePricingModel {
     Dynamic,
 }
 
-/// `rate` times `factor`, to the catalog's 8 decimals.
+/// The decimals a rate a quantity multiplies keeps once scaled or discounted: never fewer than 8,
+/// never fewer than its own plus 2, since its line rounds once.
+pub fn unit_rate_decimals(rate: rust_decimal::Decimal) -> u32 {
+    rate.normalize().scale().max(6) + 2
+}
+
+/// A rate a quantity multiplies times `factor`, half away from zero (R-001), at
+/// [`unit_rate_decimals`]. An amount billed once scales by `subscription_phases::scaled_price`.
 pub fn scaled_amount(
     rate: rust_decimal::Decimal,
     factor: rust_decimal::Decimal,
 ) -> rust_decimal::Decimal {
-    (rate * factor).round_dp(8)
+    (rate * factor).round_dp_with_strategy(
+        unit_rate_decimals(rate),
+        rust_decimal::RoundingStrategy::MidpointAwayFromZero,
+    )
 }
 
 impl TierRow {
-    pub(crate) fn scale(&mut self, factor: rust_decimal::Decimal) {
+    /// Its rate as a unit rate; its flat fee and cap, billed once, in a currency of `precision`.
+    pub(crate) fn scale(&mut self, factor: rust_decimal::Decimal, precision: u32) {
+        use crate::domain::subscription_phases::scaled_price;
         self.rate = scaled_amount(self.rate, factor);
-        self.flat_fee = self.flat_fee.map(|fee| scaled_amount(fee, factor));
-        self.flat_cap = self.flat_cap.map(|cap| scaled_amount(cap, factor));
+        self.flat_fee = self
+            .flat_fee
+            .map(|fee| scaled_price(fee, factor, precision));
+        self.flat_cap = self
+            .flat_cap
+            .map(|cap| scaled_price(cap, factor, precision));
     }
 }
 
@@ -597,17 +613,20 @@ pub fn validate_overrides(
 }
 
 impl UsagePricingModel {
-    /// Every amount times `factor`, to 8 decimals, its tiers, blocks and dimensions kept: a share
-    /// of a list price (R-191). A rate card's rates live on the card: its multiplier scales, and
-    /// its overrides, which the multiplier does not reach. A price from events has no amount: kept.
-    pub fn scaled(&self, factor: rust_decimal::Decimal) -> UsagePricingModel {
+    /// Every amount times `factor`, its tiers, blocks and dimensions kept: a share of a list price
+    /// (R-191), tier flat fees and caps in a currency of `precision`. A rate card's rates live on
+    /// the card: its multiplier scales, and its overrides, which the multiplier does not reach.
+    /// A price from events has no amount: kept.
+    pub fn scaled(&self, factor: rust_decimal::Decimal, precision: u32) -> UsagePricingModel {
         let mut model = self.clone();
         match &mut model {
             UsagePricingModel::PerUnit { rate } | UsagePricingModel::Package { rate, .. } => {
                 *rate = scaled_amount(*rate, factor);
             }
             UsagePricingModel::Tiered { tiers, .. } | UsagePricingModel::Volume { tiers, .. } => {
-                tiers.iter_mut().for_each(|tier| tier.scale(factor));
+                tiers
+                    .iter_mut()
+                    .for_each(|tier| tier.scale(factor, precision));
             }
             UsagePricingModel::DimensionRates(rates) => {
                 for rate in &mut rates.rates {
@@ -1170,14 +1189,23 @@ impl RatingModel {
         model
     }
 
-    /// The rate a price list shows: the unit rate, or the first tier's or package's.
+    /// The rate a price list shows: the unit rate, the package's, or the lowest paid tier's as
+    /// `price_headline` reads it (a free first tier is an allowance); the first tier's when none
+    /// is paid.
     pub fn headline_rate(&self) -> rust_decimal::Decimal {
         match self {
             RatingModel::PerUnit { rate } | RatingModel::Package { rate, .. } => *rate,
             RatingModel::Tiered { tiers } | RatingModel::Volume { tiers } => tiers
                 .iter()
-                .min_by_key(|tier| tier.first_unit)
                 .map(|tier| tier.rate)
+                .filter(|rate| *rate > rust_decimal::Decimal::ZERO)
+                .min()
+                .or_else(|| {
+                    tiers
+                        .iter()
+                        .min_by_key(|tier| tier.first_unit)
+                        .map(|tier| tier.rate)
+                })
                 .unwrap_or_default(),
         }
     }
@@ -1608,6 +1636,30 @@ mod rating_model_tests {
     use crate::domain::prices::Pricing;
     use rust_decimal_macros::dec;
 
+    /// A free first 1000 then 0.02: the headline is 0.02, as the price list reads it; volume
+    /// tiers 10.00 then 8.00 head at 8.00; tiers all free at 0.
+    #[test]
+    fn a_tiered_headline_is_its_lowest_paid_rate() {
+        let tier = |first_unit, rate| TierRow {
+            first_unit,
+            rate,
+            flat_fee: None,
+            flat_cap: None,
+        };
+        let allowance = RatingModel::Tiered {
+            tiers: vec![tier(0, dec!(0)), tier(1000, dec!(0.02))],
+        };
+        assert_eq!(allowance.headline_rate(), dec!(0.02));
+        let volume = RatingModel::Volume {
+            tiers: vec![tier(0, dec!(10)), tier(100, dec!(8))],
+        };
+        assert_eq!(volume.headline_rate(), dec!(8));
+        let free = RatingModel::Tiered {
+            tiers: vec![tier(0, dec!(0))],
+        };
+        assert_eq!(free.headline_rate(), dec!(0));
+    }
+
     #[test]
     fn a_seat_price_stored_with_a_rate_reads_as_per_unit() {
         let price: Pricing =
@@ -1940,11 +1992,11 @@ mod rating_model_tests {
     fn a_percentage_scales_its_percent_and_a_price_from_events_takes_no_share() {
         let percentage = UsagePricingModel::Percentage { percent: dec!(2.9) };
         assert!(matches!(
-            percentage.scaled(dec!(0.5)),
+            percentage.scaled(dec!(0.5), 2),
             UsagePricingModel::Percentage { percent } if percent == dec!(1.45)
         ));
         assert!(matches!(
-            UsagePricingModel::Dynamic.scaled(dec!(1.1)),
+            UsagePricingModel::Dynamic.scaled(dec!(1.1), 2),
             UsagePricingModel::Dynamic
         ));
         let dynamic = crate::domain::SubscriptionFee::Usage {
@@ -1952,8 +2004,8 @@ mod rating_model_tests {
             model: UsagePricingModel::Dynamic,
             credit_unit: None,
         };
-        assert!(dynamic.share_of(dec!(0.5)).is_none());
-        assert!(dynamic.share_of(dec!(1)).is_some());
+        assert!(dynamic.share_of(dec!(0.5), 2).is_none());
+        assert!(dynamic.share_of(dec!(1), 2).is_some());
     }
 
     #[test]
@@ -2590,7 +2642,7 @@ mod override_tests {
             multiplier,
             overrides,
             ..
-        } = model.scaled(dec!(1.05))
+        } = model.scaled(dec!(1.05), 2)
         else {
             panic!("a rate card stays a rate card");
         };

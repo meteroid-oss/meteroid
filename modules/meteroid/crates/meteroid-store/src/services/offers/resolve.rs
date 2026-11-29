@@ -234,9 +234,22 @@ pub(crate) async fn given_tx(
     offer: &Offer,
     plan: &PlanRef,
 ) -> StoreResult<bool> {
-    let scope = match offer.eligibility {
+    given_once_tx(conn, tenant_id, customer, offer.id, offer.eligibility, plan).await
+}
+
+/// [`given_tx`] for the offer `offer_id` given once as `eligibility` says: the one check of what a
+/// customer had, whichever path gives the offer or its trial.
+pub(crate) async fn given_once_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    customer: CustomerId,
+    offer_id: OfferId,
+    eligibility: TrialEligibility,
+    plan: &PlanRef,
+) -> StoreResult<bool> {
+    let scope = match eligibility {
         TrialEligibility::None => return Ok(false),
-        TrialEligibility::Offer => RedemptionScope::Offer(offer.id),
+        TrialEligibility::Offer => RedemptionScope::Offer(offer_id),
         TrialEligibility::Plan => RedemptionScope::Plan(plan.plan_id),
         TrialEligibility::ProductFamily => RedemptionScope::ProductFamily(plan.product_family_id),
     };
@@ -248,7 +261,7 @@ pub(crate) async fn given_tx(
             db(OfferApplicationRow::count_given(conn, &tenant_id, customer, id).await)?
         }
         scope => db(OfferApplicationRow::count_given_in_scope(
-            conn, &tenant_id, customer, offer.id, scope,
+            conn, &tenant_id, customer, offer_id, scope,
         )
         .await)?,
     };

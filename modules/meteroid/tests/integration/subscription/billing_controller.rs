@@ -1034,3 +1034,47 @@ async fn a_failing_origin_does_not_stop_the_sweep(#[future] test_env: TestEnv) {
         "rewoken"
     );
 }
+
+/// A subscription whose customer has no controller row (an import or a SQL write that skipped
+/// the enrolment) is billed by nothing: the sweep enrols it, says so, and it is billed.
+#[rstest]
+#[tokio::test]
+async fn the_sweep_enrols_a_customer_never_enrolled(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(Utc.with_ymd_and_hms(2024, 1, 15, 12, 0, 0).unwrap());
+    let sub = subscription()
+        .plan_version(PLAN_VERSION_1_LEETCODE_ID)
+        .start_date(day(2024, 1, 1))
+        .on_start()
+        .no_trial()
+        .create(env.services())
+        .await;
+    env.services()
+        .run_billing_controller(100)
+        .await
+        .expect("a run");
+    {
+        let mut conn = env.conn().await;
+        diesel::delete(bc::table.filter(bc::customer_id.eq(CUST_UBER_ID)))
+            .execute(&mut conn)
+            .await
+            .expect("an enrolment skipped");
+    }
+    env.set_now(Utc.with_ymd_and_hms(2024, 2, 1, 6, 0, 0).unwrap());
+
+    let sweep = env
+        .services()
+        .sweep_billing_controller()
+        .await
+        .expect("the sweep");
+    assert_eq!(sweep.enrolled, 1);
+    assert_eq!(sweep.lost, 0);
+    env.services()
+        .run_billing_controller(100)
+        .await
+        .expect("a run");
+    assert_eq!(
+        env.get_subscription(sub).await.current_period_start,
+        day(2024, 2, 1)
+    );
+}

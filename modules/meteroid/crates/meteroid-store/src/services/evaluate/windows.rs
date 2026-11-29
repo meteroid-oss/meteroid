@@ -3,7 +3,7 @@
 
 use billing_core::evaluate::{DocumentSlot, usage_windows};
 use billing_core::facts::{EndingKind, Facts};
-use billing_core::pricer::UsageWindow;
+use billing_core::pricer::{UsageRead, UsageWindow};
 use billing_core::proration::DayFraction;
 use chrono::NaiveDate;
 use common_domain::ids::{SubscriptionId, TenantId};
@@ -18,13 +18,15 @@ use crate::StoreResult;
 use crate::domain::BillableMetric;
 use crate::domain::enums::InvoiceType;
 use crate::errors::StoreError;
+use crate::services::clients::usage::UsageClient;
 use crate::services::invoice_lines::fees::pricing_error;
 use crate::services::invoice_lines::invoice_lines::BilledSpan;
+use crate::services::volume_agreements::{PeerFacts, ReadPool, read_pool};
 use crate::store::PgConn;
 
 /// A usage window an invoice carries: the fee row pricing it, the metric it reads, its days (an
-/// ending's day alone when both are that day), the instants it reads and the share of a
-/// capacity's allowance it holds.
+/// ending's day alone when both are that day), the instants it reads, the share of a
+/// capacity's allowance it holds and, for a volume agreement member, the pool it prices in.
 #[derive(Clone, Debug)]
 pub(crate) struct InvoiceWindow {
     pub fee: StoreFee,
@@ -32,6 +34,7 @@ pub(crate) struct InvoiceWindow {
     pub days: (NaiveDate, NaiveDate),
     pub read: UsageWindow,
     pub allowance: DayFraction,
+    pub pool: Option<ReadPool>,
 }
 
 /// The usage windows the invoice of `invoice_date` carries, its period's own or its final one
@@ -39,12 +42,15 @@ pub(crate) struct InvoiceWindow {
 /// before the facts: its periods read whole.
 pub(crate) async fn invoice_windows(
     conn: &mut PgConn,
+    client: &dyn UsageClient,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     invoice_date: NaiveDate,
     span: BilledSpan,
 ) -> StoreResult<Vec<InvoiceWindow>> {
     let mut loaded = load_facts(conn, tenant_id, subscription_id, invoice_date, None).await?;
+    let pooled = loaded.pool.is_some().then(|| loaded.clone());
+    let mut peer_facts = PeerFacts::default();
     if loaded
         .facts
         .reconcile_from
@@ -92,12 +98,23 @@ pub(crate) async fn invoice_windows(
                     "metric with id {metric_id}"
                 )))
             })?;
+        let pool = match &pooled {
+            Some(member) => {
+                let read = UsageRead {
+                    metric: metric_id,
+                    window: window.read,
+                };
+                read_pool(conn, client, member, &mut peer_facts, &read).await?
+            }
+            None => None,
+        };
         carried.push(InvoiceWindow {
             fee: window.row.fee.clone(),
             metric: metric.clone(),
             days: window.days,
             read: window.read,
             allowance: window.allowance,
+            pool,
         });
     }
     Ok(carried)

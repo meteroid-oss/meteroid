@@ -718,6 +718,11 @@ const CHECKS: &[(&str, &str)] = &[
          WHERE t.tenant_id = $1
            AND ((NOT t.auto_renew AND (e.at IS NULL OR e.at::date <> t.term_end))
                 OR (t.auto_renew AND e.at IS NOT NULL))
+           -- A cancelling trial ending first keeps its ending under a term (R-153).
+           AND NOT EXISTS (SELECT 1 FROM subscription_trial tr
+                           WHERE tr.subscription_id = t.subscription_id
+                             AND tr.end_action = 'CANCEL' AND tr.until_date = e.at::date
+                             AND tr.until_date <= t.term_end)
          UNION ALL
          SELECT format('subscription %s: renewal phase %s not live on the term end %s',
                        t.subscription_id, t.renewal_phase_id, t.term_end)

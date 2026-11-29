@@ -10,6 +10,7 @@ use meteroid_store::domain::outbox_event::OutboxEvent;
 use meteroid_store::domain::pgmq::{
     CreditNotePdfRequestEvent, InvoicePdfRequestEvent, PgmqMessage, PgmqMessageNew, PgmqQueue,
 };
+use meteroid_store::domain::workflow_origin::spawn_in_origin;
 use meteroid_store::repositories::pgmq::PgmqInterface;
 use meteroid_store::{Services, Store, StoreResult};
 use std::sync::Arc;
@@ -38,7 +39,7 @@ impl PgmqHandler for InvoiceOrchestration {
             .map(|(msg_id, event)| {
                 let store_clone = self.store.clone();
                 let services_clone = self.services.clone();
-                let task = tokio::spawn(async move {
+                let task = spawn_in_origin(async move {
                     orchestrate_invoice_event(&store_clone, &services_clone, msg_id, event).await
                 });
                 (msg_id, task)

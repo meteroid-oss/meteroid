@@ -1,6 +1,7 @@
 use common_domain::ids::{FeatureId, ManagedQuantityId};
 use common_grpc::middleware::server::auth::RequestExt;
 use error_stack::Report;
+use meteroid_app::errors;
 use meteroid_grpc::meteroid::api::quantities::v1::{
     CreateManagedQuantityRequest, CreateManagedQuantityResponse, ListManagedQuantitiesRequest,
     ListManagedQuantitiesResponse, QuantityDecrease, QuantityIncrease,
@@ -133,11 +134,9 @@ impl ManagedQuantitiesService for ManagedQuantitiesServiceComponents {
 
 fn store_status(report: Report<StoreError>) -> Status {
     match report.current_context() {
-        StoreError::InvalidArgument(message) => Status::invalid_argument(message.clone()),
-        StoreError::ValueNotFound(message) => Status::not_found(message.clone()),
         StoreError::DuplicateValue { .. } => {
             Status::already_exists("A quantity of this code exists already")
         }
-        _ => Status::internal("Error in managed quantities service"),
+        _ => errors::store_status("Error in managed quantities service", &report),
     }
 }

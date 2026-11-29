@@ -549,6 +549,56 @@ async fn a_backfill_starts_no_trial() {
     assert_eq!(trials, 0, "no trial");
 }
 
+/// A free plan whose start offer grants credit starts existing customers without it: the
+/// backfill gives no offer, so nothing is funded nor marked as given.
+#[tokio::test]
+async fn a_backfill_gives_no_start_offer() {
+    use meteroid_store::domain::offers::{
+        GrantAnchor, GrantCredit, GrantDefinition, GrantDuration, GrantWindow, Keep, OfferGrantNew,
+        StartOfferChange,
+    };
+    let env = test_env().await;
+    let plan = signup_plan(&env, Decimal::ZERO, None).await;
+    env.services()
+        .set_plan_start_offer(
+            Actor::User { id: USER_ID },
+            TENANT_ID,
+            plan,
+            StartOfferChange::Inline {
+                trial: Keep::Set(None),
+                grants: Keep::Set(vec![OfferGrantNew {
+                    window: GrantWindow {
+                        anchor: GrantAnchor::Start,
+                        duration: GrantDuration::Days(30),
+                    },
+                    definition: GrantDefinition::Credit(GrantCredit {
+                        currency: "EUR".to_string(),
+                        amount: dec!(25),
+                        scope: Default::default(),
+                    }),
+                }]),
+                eligibility: None,
+            },
+        )
+        .await
+        .expect("a start offer granting credit");
+    let version = signup_version(&env).await;
+    let BackfillOutcome::Subscribed(id) = backfill(&env, version, CUST_SPOTIFY_ID)
+        .await
+        .expect("started")
+    else {
+        panic!("Spotify has no plan");
+    };
+    use diesel_models::schema::offer_application::dsl as a;
+    let given: i64 = a::offer_application
+        .filter(a::subscription_id.eq(id))
+        .count()
+        .get_result(&mut env.conn().await)
+        .await
+        .expect("its offers");
+    assert_eq!(given, 0, "no start offer");
+}
+
 /// Once the sign-up plan changed, the customers previewed for the earlier one are not started.
 #[tokio::test]
 async fn a_changed_signup_plan_starts_no_one_previewed_for_another() {

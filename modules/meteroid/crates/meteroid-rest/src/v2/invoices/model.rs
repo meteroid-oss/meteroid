@@ -289,9 +289,10 @@ pub struct Invoice {
     /// The invoice's id, `inv_…`.
     #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
     pub id: InvoiceId,
-    /// Its number as printed, from the invoicing entity's sequence when it is finalized; `draft`
+    /// Its number as printed, from the invoicing entity's sequence when it is finalized; absent
     /// until then.
-    pub number: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub number: Option<String>,
     /// Where it is in its life.
     pub status: InvoiceStatus,
     /// Why it was issued.
@@ -310,6 +311,10 @@ pub struct Invoice {
     pub invoice_date: NaiveDate,
     /// The start of the period it bills, or its own date for an invoice of no period.
     pub period_start: NaiveDate,
+    /// The end of the period it bills, exclusive (`[period_start, period_end)`): where its lines
+    /// starting on `period_start` end; absent on an invoice of no period. Dates are UTC days.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub period_end: Option<NaiveDate>,
     /// When it is due: `invoice_date` plus `net_terms`, unless set by hand; absent on a draft
     /// whose due date is computed when it is issued.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -402,7 +407,7 @@ crate::v2_list!(InvoiceList, Invoice);
 #[derive(Deserialize, IntoParams, Debug, Clone, Default)]
 #[into_params(parameter_in = Query)]
 pub struct InvoiceListQuery {
-    /// Only this customer's: its id or its external id.
+    /// Only this customer's: its id or external id.
     pub customer: Option<String>,
     /// Only this subscription's, by id or external id; with the consolidated invoices its drafts
     /// were merged into.
@@ -420,7 +425,9 @@ pub struct InvoiceListQuery {
     #[param(format = DateTime)]
     pub issued_after: Option<String>,
     /// Only those whose `updated_at` is after this moment (RFC 3339): created or changed since,
-    /// a draft's every edit included.
+    /// a draft's every edit included. A change can commit under a time earlier than one already
+    /// read: ask from the latest `updated_at` read minus 5 minutes, and skip what reads again
+    /// unchanged.
     #[param(format = DateTime)]
     pub updated_after: Option<String>,
     /// Only those created after this moment (RFC 3339).
@@ -433,6 +440,8 @@ pub struct InvoiceListQuery {
     pub limit: Option<u32>,
     /// The `next_cursor` of the previous page.
     pub after: Option<String>,
+    /// `desc`, newest first (the default), or `asc`, oldest first.
+    pub order: Option<crate::v2::pagination::Order>,
 }
 
 // ── Acting ──────────────────────────────────────────────────────────
@@ -501,9 +510,9 @@ pub struct InvoiceLineInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>, format = "decimal", example = "49.50")]
     pub unit_price: Option<Decimal>,
-    /// A fraction, `0.2` for 20%; 0 on a new line when left out.
+    /// A percentage, `20` for 20%, from 0 to below 100; 0 on a new line when left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = Option<String>, format = "decimal", example = "0.2")]
+    #[schema(value_type = Option<String>, format = "decimal", example = "20")]
     pub tax_rate: Option<Decimal>,
     /// The days it bills, `end_date` exclusive; the invoice's date on a new line when left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -9,6 +9,7 @@ use meteroid_store::Store;
 use meteroid_store::domain::dead_letter::DeadLetterMessageNew;
 use meteroid_store::domain::pgmq::extract_tenant_id_from_headers;
 use meteroid_store::domain::pgmq::{PgmqMessage, PgmqQueue};
+use meteroid_store::domain::workflow_origin::{self, OriginLink};
 use meteroid_store::repositories::dead_letter::DeadLetterInterface;
 use meteroid_store::repositories::pgmq::PgmqInterface;
 use opentelemetry::KeyValue;
@@ -207,6 +208,56 @@ async fn handle_isolating_failures(
     result
 }
 
+/// A message a workflow run caused is handled within that run's origin, so the events its
+/// handling publishes carry it on and the workflow matcher still sees a loop through a worker
+/// (ADR-0016 §6). Each such message is its own future, run alongside the others' batch.
+async fn handle_within_origins(
+    queue: PgmqQueue,
+    handler: &dyn PgmqHandler,
+    msgs: &[PgmqMessage],
+) -> HandleResult {
+    let origins: Vec<Vec<OriginLink>> = msgs
+        .iter()
+        .map(|msg| workflow_origin::of_headers(msg.headers.as_ref()))
+        .collect();
+    if origins.iter().all(Vec::is_empty) {
+        return handle_isolating_failures(queue, handler, msgs).await;
+    }
+    let plain: Vec<PgmqMessage> = msgs
+        .iter()
+        .zip(&origins)
+        .filter(|(_, origin)| origin.is_empty())
+        .map(|(msg, _)| msg.clone())
+        .collect();
+    let plain_batch = async {
+        if plain.is_empty() {
+            HandleResult {
+                succeeded: vec![],
+                failed: vec![],
+            }
+        } else {
+            handle_isolating_failures(queue, handler, &plain).await
+        }
+    };
+    let caused = futures::future::join_all(
+        msgs.iter()
+            .zip(origins)
+            .filter(|(_, origin)| !origin.is_empty())
+            .map(|(msg, origin)| {
+                workflow_origin::scope(
+                    origin,
+                    handle_isolating_failures(queue, handler, std::slice::from_ref(msg)),
+                )
+            }),
+    );
+    let (mut result, caused) = futures::join!(plain_batch, caused);
+    for single in caused {
+        result.succeeded.extend(single.succeeded);
+        result.failed.extend(single.failed);
+    }
+    result
+}
+
 pub async fn run_once(
     queue: PgmqQueue,
     handler: Arc<dyn PgmqHandler>,
@@ -236,7 +287,7 @@ pub async fn run_once(
     let read_len = messages.len();
 
     // Exhausted messages still go through the handler so the final attempt's error is captured.
-    let handle_result = handle_isolating_failures(queue, handler.as_ref(), &messages).await;
+    let handle_result = handle_within_origins(queue, handler.as_ref(), &messages).await;
 
     let succeeded_ids: HashSet<i64> = handle_result.succeeded.iter().map(|id| id.0).collect();
     let failed_errors: HashMap<i64, &str> = handle_result
@@ -399,6 +450,62 @@ mod tests {
 
         assert!(result.succeeded.is_empty());
         assert_eq!(result.failed[0].0, MessageId(7));
+    }
+
+    /// Records the origin each message was handled within.
+    struct OriginRecorder(std::sync::Mutex<Vec<(MessageId, usize, Vec<OriginLink>)>>);
+
+    #[async_trait::async_trait]
+    impl PgmqHandler for OriginRecorder {
+        async fn handle(&self, msgs: &[PgmqMessage]) -> PgmqResult<HandleResult> {
+            let origin = workflow_origin::current();
+            let mut seen = self.0.lock().unwrap();
+            for m in msgs {
+                seen.push((m.msg_id, msgs.len(), origin.clone()));
+            }
+            Ok(HandleResult::from_succeeded(
+                msgs.iter().map(|m| m.msg_id).collect(),
+            ))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_message_caused_by_a_workflow_is_handled_within_its_origin() {
+        use common_domain::ids::{BaseId, WorkflowId, WorkflowRunId};
+        use meteroid_store::domain::outbox_event::{EventType, OutboxPgmqHeaders};
+
+        let link = || OriginLink {
+            workflow_id: WorkflowId::new(),
+            run_id: WorkflowRunId::new(),
+        };
+        let (event_link, request_link) = (link(), link());
+        let headers = serde_json::to_value(OutboxPgmqHeaders {
+            event_type: EventType::CustomerCreated,
+            workflow_origin: vec![event_link],
+        })
+        .unwrap();
+        let mut caused = msg(2, false);
+        caused.headers = Some(common_domain::pgmq::Headers(headers));
+        let mut requested = msg(4, false);
+        requested.headers =
+            workflow_origin::scope(vec![request_link], async { workflow_origin::headers() }).await;
+        let msgs = [msg(1, false), caused, msg(3, false), requested];
+        let recorder = OriginRecorder(Default::default());
+
+        let result = handle_within_origins(PgmqQueue::OutboxEvent, &recorder, &msgs).await;
+
+        assert_eq!(result.succeeded.len(), 4);
+        let seen = recorder.0.into_inner().unwrap();
+        let of = |id: i64| seen.iter().find(|(m, _, _)| m.0 == id).unwrap();
+        assert_eq!(of(1).1, 2, "the others keep their batch");
+        assert!(of(1).2.is_empty());
+        assert_eq!(of(2).1, 1);
+        assert_eq!(of(2).2, vec![event_link]);
+        assert_eq!(
+            of(4).2,
+            vec![request_link],
+            "a message of no outbox event carries it too"
+        );
     }
 
     #[test]

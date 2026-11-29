@@ -210,7 +210,10 @@ async fn test_rest_v2_quote_written_with_its_schedule_read_and_sent() {
     let first = f.get("/api/v2/quotes?limit=1").await;
     assert_eq!(first.status, StatusCode::OK, "{:#}", first.body);
     assert_eq!(first.body["data"].as_array().unwrap().len(), 1);
-    assert_eq!(first.body["data"][0]["id"], id.as_str());
+    assert_eq!(
+        first.body["data"][0]["id"], other.body["id"],
+        "newest first"
+    );
     assert!(first.body["data"][0].get("phases").is_none());
     assert!(first.body["data"][0].get("charges").is_none());
     assert_eq!(first.body["has_more"], true);
@@ -220,8 +223,18 @@ async fn test_rest_v2_quote_written_with_its_schedule_read_and_sent() {
             first.body["next_cursor"].as_str().unwrap()
         ))
         .await;
-    assert_eq!(next.body["data"][0]["id"], other.body["id"]);
+    assert_eq!(next.body["data"][0]["id"], id.as_str());
     assert_eq!(next.body["has_more"], false);
+    let oldest = f.get("/api/v2/quotes?limit=1&order=asc").await;
+    assert_eq!(oldest.body["data"][0]["id"], id.as_str());
+    let reversed = f
+        .get(&format!(
+            "/api/v2/quotes?limit=1&order=asc&after={}",
+            first.body["next_cursor"].as_str().unwrap()
+        ))
+        .await;
+    assert_eq!(reversed.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(reversed.body["errors"][0]["path"], "after");
     let drafts = f
         .get("/api/v2/quotes?customer=spotify&status=draft&status=pending")
         .await;

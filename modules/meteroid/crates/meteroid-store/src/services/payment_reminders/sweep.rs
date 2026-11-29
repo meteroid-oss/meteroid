@@ -123,6 +123,19 @@ pub(crate) enum ReopenedReminders {
     Restart,
     /// The payer contested the charge: stopped as `PAYMENT_DISPUTED` for an operator to restart.
     HoldForOperator,
+    /// A debt carried before the upgrade, reopened at start: stopped for the operator to collect
+    /// or write off, never chased on its own (R2-B12).
+    StopStranded,
+}
+
+/// The reason a stop records in its activity, as the API names it.
+fn stop_reason_code(reason: ReminderStopReasonEnum) -> &'static str {
+    match reason {
+        ReminderStopReasonEnum::Operator => "OPERATOR",
+        ReminderStopReasonEnum::CustomerOptOut => "CUSTOMER_OPT_OUT",
+        ReminderStopReasonEnum::SequenceArchived => "SEQUENCE_ARCHIVED",
+        ReminderStopReasonEnum::PaymentDisputed => "PAYMENT_DISPUTED",
+    }
 }
 
 impl ReopenedReminders {
@@ -429,8 +442,24 @@ impl StoreInternal {
                             .await
                         }
                         ReopenedReminders::HoldForOperator => {
-                            self.hold_reopened_reminders_tx(conn, lock, invoice, now)
-                                .await
+                            self.hold_reopened_reminders_tx(
+                                conn,
+                                lock,
+                                invoice,
+                                ReminderStopReasonEnum::PaymentDisputed,
+                                now,
+                            )
+                            .await
+                        }
+                        ReopenedReminders::StopStranded => {
+                            self.hold_reopened_reminders_tx(
+                                conn,
+                                lock,
+                                invoice,
+                                ReminderStopReasonEnum::Operator,
+                                now,
+                            )
+                            .await
                         }
                     }
                 }
@@ -513,6 +542,7 @@ impl StoreInternal {
         conn: &mut PgConn,
         lock: &CustomerLock,
         invoice: &InvoiceRow,
+        reason: ReminderStopReasonEnum,
         now: NaiveDateTime,
     ) -> StoreResult<()> {
         let tenant_id = lock.tenant_id();
@@ -531,15 +561,9 @@ impl StoreInternal {
                 .map_err(Into::<Report<StoreError>>::into)?;
             return Ok(());
         }
-        let held = InvoiceReminderUpdates::hold(
-            conn,
-            invoice.id,
-            tenant_id,
-            ReminderStopReasonEnum::PaymentDisputed,
-            now,
-        )
-        .await
-        .map_err(Into::<Report<StoreError>>::into)?;
+        let held = InvoiceReminderUpdates::hold(conn, invoice.id, tenant_id, reason, now)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
         if held == 0 {
             return Ok(());
         }
@@ -550,7 +574,7 @@ impl StoreInternal {
             AuditInput::Activity(invoice_activity(
                 ActivityType::PaymentReminderStopped,
                 invoice,
-                serde_json::json!({ "reason": "PAYMENT_DISPUTED" }),
+                serde_json::json!({ "reason": stop_reason_code(reason) }),
             )),
         )
         .await

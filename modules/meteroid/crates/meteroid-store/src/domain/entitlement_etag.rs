@@ -155,6 +155,7 @@ mod tests {
             valid_from,
             valid_until,
             revoked_at: None,
+            v1_resolution: false,
         };
         let rows = [
             row(Some(at(1)), Some(at(40))),

@@ -14,7 +14,7 @@ use super::db;
 use crate::StoreResult;
 use crate::domain::outbox_event::OutboxEvent;
 use crate::domain::subscription_phases::{PhasePlan, PhaseTerms, SubscriptionPhaseInput};
-use crate::domain::trials::{TrialEnd, TrialOutcome, TrialWithoutCard};
+use crate::domain::trials::{TrialEnd, TrialEndPreview, TrialOutcome, TrialWithoutCard};
 use crate::domain::usage_alert_events::TrialEndedEvent;
 use crate::services::Services;
 
@@ -161,9 +161,106 @@ pub(in crate::services) async fn record_tx(
     .await
 }
 
-/// What the trial's recorded end makes of its end. A converting free trial on a plan billing
-/// something, charged automatically with no payment method, takes its `without_card`; a write it
-/// cannot make (the switch, the end date) leaves it awaiting payment.
+/// The plan version a switch phase written on `on` moves the subscription to.
+async fn switch_on_tx(
+    conn: &mut PgConn,
+    row: &SubscriptionRow,
+    on: NaiveDate,
+) -> StoreResult<Option<PlanVersionId>> {
+    Ok(
+        crate::services::subscriptions::phases::list_phases_tx(conn, row.tenant_id, row.id)
+            .await?
+            .iter()
+            .filter(|phase| phase.start_date == on)
+            .find_map(|phase| phase.terms.plan.as_ref().map(|plan| plan.plan_version_id)),
+    )
+}
+
+/// What a converting trial ending on `until` takes instead: its `without_card`, for a free trial
+/// on a plan billing something, charged automatically with no payment method, and no plan change
+/// that day. None: it converts.
+async fn without_card_on_tx(
+    services: &Services,
+    conn: &mut PgConn,
+    row: &SubscriptionRow,
+    trial: &SubscriptionTrialRow,
+    until: NaiveDate,
+) -> StoreResult<Option<TrialWithoutCard>> {
+    if !trial.free {
+        return Ok(None);
+    }
+    let mut windows = db(SubscriptionPlanWindowRow::list_by_subscription(conn, row.id).await)?;
+    windows.sort_by_key(|window| window.from_date);
+    // A plan change ended the trial: the customer chose the plan it bills.
+    if windows
+        .iter()
+        .skip(1)
+        .any(|window| window.from_date == until)
+    {
+        return Ok(None);
+    }
+    let Some(version) = windows
+        .iter()
+        .rev()
+        .find(|window| window.from_date <= until)
+        .or(windows.first())
+        .map(|window| window.plan_version_id)
+    else {
+        return Ok(None);
+    };
+    if crate::services::lifecycle::derived::plan_is_free_tx(conn, version, row.tenant_id).await?
+        || !services
+            .store
+            .lacks_payment_method_tx(conn, row.tenant_id, row.id, row.charge_automatically)
+            .await?
+    {
+        return Ok(None);
+    }
+    // A trial running at the upgrade converts as it did then (B1).
+    Ok(Some(
+        TrialWithoutCard::parse(&trial.without_card, trial.without_card_plan_version_id)
+            .unwrap_or_default(),
+    )
+    .filter(|without_card| *without_card != TrialWithoutCard::Convert))
+}
+
+/// What ending the running trial today does (R-153), nothing written: the outcome `move_trial`
+/// to today then the end decided on it record, and the plan a switch moves to.
+pub(in crate::services) async fn preview_end_now_tx(
+    services: &Services,
+    conn: &mut PgConn,
+    row: &SubscriptionRow,
+    trial: &SubscriptionTrialRow,
+) -> StoreResult<TrialEndPreview> {
+    let effective_date = common_clock::now().date_naive().max(trial.from_date);
+    let (outcome, switch_to) = match TrialEnd::parse(&trial.end_action) {
+        TrialEnd::Manual => (TrialOutcome::Converted, None),
+        TrialEnd::Cancel => (TrialOutcome::Cancelled, None),
+        TrialEnd::Fallback => match switch_on_tx(conn, row, trial.until_date).await? {
+            Some(plan) => (TrialOutcome::Switched, Some(plan)),
+            None => (TrialOutcome::Converted, None),
+        },
+        TrialEnd::Convert => {
+            match without_card_on_tx(services, conn, row, trial, effective_date).await? {
+                None | Some(TrialWithoutCard::Convert) => (TrialOutcome::Converted, None),
+                Some(TrialWithoutCard::AwaitPayment) => (TrialOutcome::AwaitingPayment, None),
+                Some(TrialWithoutCard::Cancel) => (TrialOutcome::Cancelled, None),
+                Some(TrialWithoutCard::Switch { plan_version_id }) => {
+                    (TrialOutcome::Switched, Some(plan_version_id))
+                }
+            }
+        }
+    };
+    Ok(TrialEndPreview {
+        effective_date,
+        outcome,
+        switch_to,
+    })
+}
+
+/// What the trial's recorded end makes of its end: a converting one takes [`without_card_on_tx`].
+/// A write it cannot make (the switch, the end date) leaves it awaiting payment, recorded on the
+/// subscription's activity for the team to act on.
 async fn at_end_tx(
     services: &Services,
     conn: &mut PgConn,
@@ -177,12 +274,7 @@ async fn at_end_tx(
         // Its end date moved off the trial's end: it went on.
         TrialEnd::Cancel => return Ok(TrialOutcome::Converted),
         TrialEnd::Fallback => {
-            let switches =
-                crate::services::subscriptions::phases::list_phases_tx(conn, row.tenant_id, row.id)
-                    .await?
-                    .iter()
-                    .any(|phase| phase.start_date == until && phase.terms.plan.is_some());
-            return Ok(if switches {
+            return Ok(if switch_on_tx(conn, row, until).await?.is_some() {
                 TrialOutcome::Switched
             } else {
                 TrialOutcome::Converted
@@ -190,42 +282,13 @@ async fn at_end_tx(
         }
         TrialEnd::Convert => {}
     }
-    if !trial.free {
-        return Ok(TrialOutcome::Converted);
-    }
-    let mut windows = db(SubscriptionPlanWindowRow::list_by_subscription(conn, row.id).await)?;
-    windows.sort_by_key(|window| window.from_date);
-    // A plan change ended the trial: the customer chose the plan it bills.
-    if windows
-        .iter()
-        .skip(1)
-        .any(|window| window.from_date == until)
-    {
-        return Ok(TrialOutcome::Converted);
-    }
-    let Some(version) = windows
-        .iter()
-        .rev()
-        .find(|window| window.from_date <= until)
-        .or(windows.first())
-        .map(|window| window.plan_version_id)
-    else {
+    let Some(without_card) = without_card_on_tx(services, conn, row, trial, until).await? else {
         return Ok(TrialOutcome::Converted);
     };
-    if crate::services::lifecycle::derived::plan_is_free_tx(conn, version, row.tenant_id).await?
-        || !services
-            .store
-            .lacks_payment_method_tx(conn, row.tenant_id, row.id, row.charge_automatically)
-            .await?
-    {
-        return Ok(TrialOutcome::Converted);
-    }
-    let without_card =
-        TrialWithoutCard::parse(&trial.without_card, trial.without_card_plan_version_id)
-            .unwrap_or_default();
     let (tenant_id, subscription_id) = (row.tenant_id, row.id);
     let written = match without_card {
         TrialWithoutCard::AwaitPayment => return Ok(TrialOutcome::AwaitingPayment),
+        TrialWithoutCard::Convert => return Ok(TrialOutcome::Converted),
         TrialWithoutCard::Cancel => services
             .store
             .transaction_with(conn, |conn| {
@@ -263,11 +326,49 @@ async fn at_end_tx(
             .await
             .map(|()| TrialOutcome::Switched),
     };
-    Ok(written.unwrap_or_else(|error| {
-        log::warn!(
-            "Trial end of subscription {subscription_id} without a payment method left awaiting \
-             payment: {error:?}"
-        );
-        TrialOutcome::AwaitingPayment
-    }))
+    match written {
+        Ok(outcome) => Ok(outcome),
+        Err(error) => {
+            log::error!(
+                "Trial end of subscription {subscription_id} without a payment method could not \
+                 {} and was left awaiting payment: {error:?}",
+                without_card.as_str()
+            );
+            record_failed_end_tx(services, conn, row, without_card).await?;
+            Ok(TrialOutcome::AwaitingPayment)
+        }
+    }
+}
+
+/// A trial end action that could not be written, on the subscription's activity: the tenant
+/// reads a generic reason, the error itself is logged.
+async fn record_failed_end_tx(
+    services: &Services,
+    conn: &mut PgConn,
+    row: &SubscriptionRow,
+    without_card: TrialWithoutCard,
+) -> StoreResult<()> {
+    use crate::domain::entity_activity::{Activity, ActivityType, AuditInput, EntityType};
+    use crate::repositories::entity_activity::EntityActivityInterface;
+    let activity = Activity::new(
+        ActivityType::SubscriptionTrialEndActionFailed,
+        EntityType::Subscription,
+        row.id.as_uuid(),
+    )
+    .agg_customer(row.customer_id)
+    .with_metadata(serde_json::json!({
+        "action": without_card.as_str(),
+        "plan_version_id": without_card.plan_version_id().map(|id| id.to_string()),
+        "outcome": TrialOutcome::AwaitingPayment.as_str(),
+        "error": "The change could not be written. Act on the subscription by hand, or contact support if it happens again.",
+    }));
+    services
+        .store
+        .record_tx(
+            conn,
+            row.tenant_id,
+            &Actor::System,
+            AuditInput::Activity(activity),
+        )
+        .await
 }

@@ -14,7 +14,7 @@ use crate::v2::documents::{document_not_found, filter_not_found};
 use crate::v2::extract::{Body, Path, Query};
 use crate::v2::idempotency::committed_write;
 use crate::v2::ids;
-use crate::v2::pagination::{Cursor, PageQuery};
+use crate::v2::pagination::{Cursor, ListQuery, Order};
 use crate::v2::problem::{Problem, ProblemCode};
 use crate::v2::refs::{
     AddOnRef, CouponRef, CustomerRef, PlanRef, ReferenceIds, Refs, ResourceRef, SubscriptionRef,
@@ -123,7 +123,7 @@ fn kind(checkout_type: CheckoutType) -> Option<CheckoutKind> {
 pub struct CheckoutAddOn {
     /// The add-on bought.
     pub add_on: AddOnRef,
-    /// Instances bought.
+    /// Instances bought, a whole number.
     pub quantity: i32,
 }
 
@@ -218,7 +218,7 @@ pub struct CheckoutSession {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<HashMap<String, Value>>)]
     pub metadata: Option<serde_json::Value>,
-    /// None: it never expires.
+    /// Absent: it never expires.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<ApiDateTime>,
     /// When it was paid.
@@ -235,7 +235,7 @@ crate::v2_list!(CheckoutSessionList, CheckoutSession);
 #[schema(as = CreateCheckoutSession)]
 #[serde(deny_unknown_fields)]
 pub struct CreateCheckoutSessionBody {
-    /// The customer's id or external id.
+    /// The customer's id, or its external id.
     pub customer: String,
     /// The plan, by code or id.
     pub plan: String,
@@ -312,8 +312,13 @@ pub struct CheckoutSessionListQuery {
     pub limit: Option<u32>,
     /// The `next_cursor` of the previous page.
     pub after: Option<String>,
-    /// The customer's id or external id.
+    /// `desc`, newest first (the default), or `asc`, oldest first.
+    pub order: Option<Order>,
+    /// The customer's id, or its external id.
     pub customer: Option<String>,
+    /// Only the sessions of this subscription, by id or external id: the one an `on_checkout`
+    /// subscription was created with, or one that created it.
+    pub subscription: Option<String>,
     /// Only the sessions in one of these statuses: repeat the parameter for several
     /// (`?status=created&status=awaiting_payment`).
     #[param(style = Form, explode)]
@@ -485,6 +490,7 @@ impl<'a, R: Reader> Names<'a, R> {
                     let written = match without_card {
                         TrialWithoutCard::AwaitPayment => json!({"type": "await_payment"}),
                         TrialWithoutCard::Cancel => json!({"type": "cancel"}),
+                        TrialWithoutCard::Convert => json!({"type": "convert"}),
                         TrialWithoutCard::Switch { plan_version_id } => {
                             self.switch(plan_version_id).await?
                         }
@@ -593,6 +599,35 @@ async fn find_session(
     Ok(session)
 }
 
+/// The latest plan checkout of the subscription, with its page while the customer can pay; none
+/// when it has none.
+pub(crate) async fn subscription_checkout(
+    state: &AppState,
+    tenant_id: TenantId,
+    subscription_id: common_domain::ids::SubscriptionId,
+) -> Result<Option<crate::v2::subscriptions::model::SubscriptionCheckout>, Problem> {
+    let Some(session) = state
+        .store
+        .list_checkout_sessions_after(tenant_id, None, Some(subscription_id), None, None, true, 1)
+        .await?
+        .into_iter()
+        .next()
+    else {
+        return Ok(None);
+    };
+    let url = if session.can_complete() {
+        Some(generate_checkout_url(state, tenant_id, session.id).await?)
+    } else {
+        None
+    };
+    Ok(Some(
+        crate::v2::subscriptions::model::SubscriptionCheckout {
+            id: session.id,
+            url,
+        },
+    ))
+}
+
 /// The session read whole, with its page while the customer can pay.
 async fn render(
     state: &AppState,
@@ -653,7 +688,7 @@ fn redirect(field: &'static str, url: Option<&str>) -> Result<(), Problem> {
 
 /// Create a checkout session
 ///
-/// A hosted checkout of a plan for a customer (its id or its external id): the plan by code, its
+/// A hosted checkout of a plan for a customer (its id or external id): the plan by code, its
 /// option by alias, seat counts by managed quantity code, usage levels by product code, price
 /// overrides, charges of its own, add-ons and coupons by code, resolved and checked as
 /// `POST /subscriptions` checks them. The customer pays on `url`; the subscription is created
@@ -662,7 +697,7 @@ fn redirect(field: &'static str, url: Option<&str>) -> Result<(), Problem> {
     post,
     tag = "Checkout sessions",
     path = "/api/v2/checkout-sessions",
-    request_body = CreateCheckoutSessionBody,
+    request_body(content = CreateCheckoutSessionBody, example = json!(crate::v2::examples::request("create_checkout_session"))),
     responses(
         (status = 201, description = "Created, with its hosted page", body = CheckoutSession),
         (status = 403, description = "A catalog offer, or a trial switching to a paid plan, is not included in your plan (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
@@ -834,8 +869,8 @@ pub async fn get_checkout_session(
 
 /// List checkout sessions
 ///
-/// The tenant's plan checkouts in creation order, paged by cursor, without their page (`url`,
-/// read on a single one). Top-up checkouts are not listed.
+/// The tenant's plan checkouts, newest first unless `order=asc`, paged by cursor, without their
+/// page (`url`, read on a single one). Top-up checkouts are not listed.
 #[utoipa::path(
     get,
     tag = "Checkout sessions",
@@ -852,13 +887,11 @@ pub async fn list_checkout_sessions(
     State(state): State<AppState>,
     Query(query): Query<CheckoutSessionListQuery>,
 ) -> Result<Json<CheckoutSessionList>, Problem> {
+    const LIST: &str = "checkout_sessions";
     let tenant_id = auth.tenant_id;
-    let paging = PageQuery {
-        limit: query.limit,
-        after: query.after.clone(),
-    };
+    let paging = ListQuery::new(query.limit, query.after.clone(), query.order);
     let limit = paging.limit()?;
-    let cursor = paging.cursor()?;
+    let cursor = paging.cursor(LIST)?;
     let customer_id = match query.customer.as_deref() {
         Some(raw) => Some(
             ids::customer(&state, tenant_id, raw)
@@ -868,22 +901,33 @@ pub async fn list_checkout_sessions(
         ),
         None => None,
     };
+    let subscription_id = match query.subscription.as_deref() {
+        Some(raw) => Some(
+            ids::subscription_id(&state, tenant_id, raw)
+                .await
+                .map_err(filter_not_found("subscription", raw))?,
+        ),
+        None => None,
+    };
     let mut rows = state
         .store
         .list_checkout_sessions_after(
             tenant_id,
             customer_id,
+            subscription_id,
             query
                 .status
                 .map(|statuses| statuses.into_iter().map(Into::into).collect()),
             cursor.map(|Cursor(after)| CheckoutSessionId::from(after)),
+            paging.newest_first(),
             limit + 1,
         )
         .await?;
     let has_more = rows.len() > limit;
     rows.truncate(limit);
     let next_cursor = if has_more {
-        rows.last().map(|row| Cursor(row.id.as_uuid()).encode())
+        rows.last()
+            .map(|row| paging.next_cursor(row.id.as_uuid(), LIST))
     } else {
         None
     };

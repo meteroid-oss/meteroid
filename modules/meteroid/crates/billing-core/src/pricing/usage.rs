@@ -430,6 +430,89 @@ mod tests {
         }
     }
 
+    /// A v2.3.3 matrix as the pricing-model migration rates it: dimensions in the order its
+    /// cells name them, `*` where a cell leaves one out, unmatched usage left unbilled.
+    fn migrated_matrix(dimensions: &[&str], cells: &[(Vec<&str>, Decimal)]) -> UsageModel {
+        use crate::rate_card::{Entry, Pattern};
+        UsageModel::RateCard(super::super::CardRates {
+            dimensions: dimensions.iter().map(|d| d.to_string()).collect(),
+            entries: cells
+                .iter()
+                .map(|(key, rate)| Entry {
+                    key: key.iter().map(|value| Pattern::parse(value)).collect(),
+                    effective_from: chrono::NaiveDate::MIN,
+                    rate: Some(*rate),
+                })
+                .collect(),
+            unit_size: Decimal::ONE,
+            multiplier: Decimal::ONE,
+            ignore_unrated: true,
+            on: chrono::NaiveDate::MIN,
+        })
+    }
+
+    fn used(value: Decimal, dimensions: &[(&str, &str)]) -> GroupedUsage {
+        GroupedUsage {
+            value,
+            dimensions: dimensions
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+        }
+    }
+
+    fn billed(model: &UsageModel, usage: &[GroupedUsage]) -> i64 {
+        usage_lines(model, usage, 2, |_| None)
+            .unwrap()
+            .iter()
+            .map(|line| line.total)
+            .sum()
+    }
+
+    /// The matrix rating change of this release (B9) on the documented examples. v2.3.3 rounded
+    /// each cell, billed every cell a row matched, and only the first row matching a cell.
+    /// Rules: R-130
+    #[test]
+    fn a_migrated_matrix_rates_as_documented_against_v2_3_3() {
+        // Two cells at 0.015, a unit each: v2.3.3 billed 0.02 + 0.02 = 4; now 0.03, rounded once.
+        let two = migrated_matrix(
+            &["region"],
+            &[(vec!["eu"], dec!(0.015)), (vec!["us"], dec!(0.015))],
+        );
+        let usage = [
+            used(dec!(1), &[("region", "eu")]),
+            used(dec!(1), &[("region", "us")]),
+        ];
+        assert_eq!(billed(&two, &usage), 3);
+
+        // [eu] at 0.10 and [eu, gold] at 0.20, 100 units of (eu, gold): v2.3.3 billed both cells,
+        // 30.00; now the most specific cell alone, 20.00.
+        let nested = migrated_matrix(
+            &["region", "tier"],
+            &[
+                (vec!["eu", "*"], dec!(0.10)),
+                (vec!["eu", "gold"], dec!(0.20)),
+            ],
+        );
+        let usage = [used(dec!(100), &[("region", "eu"), ("tier", "gold")])];
+        assert_eq!(billed(&nested, &usage), 2_000);
+
+        // [eu] at 0.10 beside [us, gold]: (eu, gold) 100 and (eu, silver) 50 in one group. v2.3.3
+        // billed the first row it found, 10.00 or 5.00; now every row, 15.00.
+        let partial = migrated_matrix(
+            &["region", "tier"],
+            &[
+                (vec!["eu", "*"], dec!(0.10)),
+                (vec!["us", "gold"], dec!(0.20)),
+            ],
+        );
+        let usage = [
+            used(dec!(100), &[("region", "eu"), ("tier", "gold")]),
+            used(dec!(50), &[("region", "eu"), ("tier", "silver")]),
+        ];
+        assert_eq!(billed(&partial, &usage), 1_500);
+    }
+
     /// Rates whose keys come to less than a minor unit bill no line.
     /// Rules: R-130
     #[test]

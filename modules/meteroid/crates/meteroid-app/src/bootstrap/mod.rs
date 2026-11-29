@@ -25,6 +25,7 @@ pub async fn bootstrap_once(
     }
 
     instance::bootstrap_instance(&store, instance_bootstrap).await?;
+    meteroid_store::repositories::connectors::log_gateway_environment_mismatches(&store).await;
 
     Ok(())
 }

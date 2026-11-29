@@ -2130,8 +2130,10 @@ async fn test_a_leftover_usage_filter_converts_with_billing_unchanged() {
         .await
         .expect("B");
 
-    let migration =
-        include_str!("../../migrations/diesel/2026-11-26-011852_entitlements_v2_billing/up.sql");
+    let migration = meteroid_testkit::release::migration_part(
+        include_str!("../../migrations/diesel/2026-11-29-191723_entitlements_v2/up.sql"),
+        "entitlements_v2_billing",
+    );
     let conversion = &migration[migration
         .find("-- Leftover usage filters become resources:")
         .expect("the conversion")
@@ -4087,8 +4089,10 @@ async fn convert_usage_filters(env: &TestEnv) {
 
 async fn try_convert_usage_filters(env: &TestEnv) -> Result<(), diesel::result::Error> {
     use diesel_async::SimpleAsyncConnection;
-    let migration =
-        include_str!("../../migrations/diesel/2026-11-26-011852_entitlements_v2_billing/up.sql");
+    let migration = meteroid_testkit::release::migration_part(
+        include_str!("../../migrations/diesel/2026-11-29-191723_entitlements_v2/up.sql"),
+        "entitlements_v2_billing",
+    );
     let conversion = &migration[migration
         .find("-- Leftover usage filters become resources:")
         .expect("the conversion")
@@ -4285,14 +4289,19 @@ async fn test_the_conversion_refuses_a_metric_filtered_on_two_properties(
     );
 }
 
-/// A filter on a property a type of that code already keys otherwise finds no resource: left
-/// customer-wide, its usage would be billed by the customer, so the conversion fails, naming it.
+/// A filter on a property whose slug a type keyed otherwise already takes as its code gets a type
+/// of its own, at the first free `<slug>_<n>`, and its subscription a resource of it.
 #[rstest]
 #[tokio::test]
-async fn test_the_conversion_refuses_a_filter_it_leaves_without_a_resource(
+async fn test_the_conversion_gives_a_filter_whose_code_is_taken_a_type_of_its_own(
     #[future] test_env: TestEnv,
 ) {
-    use diesel_async::SimpleAsyncConnection;
+    use diesel_async::{RunQueryDsl, SimpleAsyncConnection};
+    #[derive(diesel::QueryableByName)]
+    struct Coded {
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        code: String,
+    }
     let env = test_env.await;
     let filtered = insert_bandwidth(&env).await;
     filter_on(&env, filtered, "site", "s1").await;
@@ -4307,16 +4316,25 @@ async fn test_the_conversion_refuses_a_filter_it_leaves_without_a_resource(
         ))
         .await
         .unwrap();
-    let failed = try_convert_usage_filters(&env)
+    try_convert_usage_filters(&env)
         .await
-        .expect_err("a filter left without a resource");
-    assert!(
-        failed.to_string().contains(&format!(
-            "subscription {} keeps its filter",
-            filtered.as_uuid()
-        )),
-        "{failed}"
-    );
+        .expect("the filter converted under a free code");
+    let resource_id = env
+        .get_subscription(filtered)
+        .await
+        .resource_id
+        .expect("a resource for the filter");
+    let coded = diesel::sql_query(
+        "SELECT t.code FROM resource r
+         JOIN resource_type t ON t.id = r.resource_type_id
+         JOIN resource_type_key k ON k.resource_type_id = t.id
+         WHERE r.id = $1 AND k.key = 'site' AND r.key_value = 's1'",
+    )
+    .bind::<diesel::sql_types::Uuid, _>(resource_id.as_uuid())
+    .get_result::<Coded>(&mut env.conn().await)
+    .await
+    .expect("its type keyed by the property");
+    assert_eq!(coded.code, "site_2");
 }
 
 /// A metric a converted subscription prices through an add-on only is attributed to its type.
@@ -4483,6 +4501,41 @@ async fn test_the_conversion_refuses_a_billed_metric_its_charges_do_not_name(
     );
 }
 
+/// A priced row whose price does not fit its charge's structure fails billing (`UnpricedFee`):
+/// the preflight lists it for review, naming the row and both types.
+#[rstest]
+#[tokio::test]
+async fn test_the_preflight_lists_a_priced_row_its_price_does_not_fit(#[future] test_env: TestEnv) {
+    use crate::data::ids::{COMP_USAGE_BETA_DB_STORAGE_ID, PRICE_LEETCODE_RATE_ID};
+    let env = test_env.await;
+    let subscription = insert_bandwidth(&env).await;
+    sql(
+        &env,
+        &format!(
+            "UPDATE subscription_component SET price_component_id = '{}', price_id = '{}'
+             WHERE subscription_id = $1 AND name = 'Bandwidth'",
+            COMP_USAGE_BETA_DB_STORAGE_ID.as_uuid(),
+            PRICE_LEETCODE_RATE_ID.as_uuid()
+        ),
+        subscription,
+    )
+    .await;
+
+    let listed = preflight_checks(&env)
+        .await
+        .into_iter()
+        .filter(|row| row.check_no == 18)
+        .collect::<Vec<_>>();
+    assert_eq!(listed.len(), 1, "one tenant");
+    assert_eq!(listed[0].sample_ids, Some(vec![subscription.as_uuid()]));
+    let detail = &listed[0].sample_details[0];
+    assert!(
+        detail.starts_with("component Bandwidth (")
+            && detail.ends_with("a Rate price for a Usage charge"),
+        "{detail}"
+    );
+}
+
 /// A metric attributed to another type before the conversion keeps it: the converted
 /// subscription pricing it would bill none of its usage, so the conversion fails, naming both.
 #[rstest]
@@ -4583,14 +4636,77 @@ async fn test_the_conversion_gives_a_dotted_property_a_slug_code(#[future] test_
     assert!(env.get_subscription(filtered).await.resource_id.is_some());
 }
 
-/// v1 let a plan version's row hide an add-on and an add-on's replace the plan's; from deploy a
-/// multi-instance add-on adds to the plan version's limit (times its instances), and an override
-/// add-on's lower config number no longer wins. The preflight lists both, values side by side.
+/// Properties whose slugs collide get distinct codes, as the preflight predicts: a property
+/// spelled as its slug keeps it, the others take the first free `<slug>_<n>`.
 #[rstest]
 #[tokio::test]
-async fn test_the_preflight_lists_entitlement_values_an_add_on_changes(
-    #[future] test_env: TestEnv,
-) {
+async fn test_colliding_properties_get_distinct_type_codes(#[future] test_env: TestEnv) {
+    use diesel_async::{RunQueryDsl, SimpleAsyncConnection};
+    #[derive(diesel::QueryableByName)]
+    struct Coded {
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        key: String,
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        code: String,
+    }
+    let env = test_env.await;
+    for (property, value) in [("region", "eu"), ("Region", "us"), ("region_2", "ap")] {
+        let filtered = insert_bandwidth(&env).await;
+        filter_on(&env, filtered, property, value).await;
+    }
+
+    let predicted = preflight_checks(&env)
+        .await
+        .into_iter()
+        .filter(|row| row.check_no == 7)
+        .flat_map(|row| row.sample_details)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        predicted,
+        vec!["property 'Region': type code region_3, key 'Region'"]
+    );
+
+    let migration = meteroid_testkit::release::migration_part(
+        include_str!("../../migrations/diesel/2026-11-29-191723_entitlements_v2/up.sql"),
+        "entitlements_v2_billing",
+    );
+    let types = &migration[migration
+        .find("-- Leftover usage filters become resources:")
+        .expect("the types")
+        ..migration
+            .find("CREATE TEMP TABLE usage_filter_conversion")
+            .expect("the conversion")];
+    env.conn().await.batch_execute(types).await.unwrap();
+    let mut coded: Vec<(String, String)> = diesel::sql_query(
+        "SELECT k.key, t.code FROM resource_type t
+         JOIN resource_type_key k ON k.resource_type_id = t.id
+         WHERE t.tenant_id = $1",
+    )
+    .bind::<diesel::sql_types::Uuid, _>(TENANT_ID.as_uuid())
+    .load::<Coded>(&mut env.conn().await)
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|row| (row.key, row.code))
+    .collect();
+    coded.sort();
+    assert_eq!(
+        coded,
+        [
+            ("Region", "region_3"),
+            ("region", "region"),
+            ("region_2", "region_2")
+        ]
+        .map(|(key, code)| (key.to_owned(), code.to_owned()))
+        .to_vec()
+    );
+}
+
+/// v1 let a plan version's row hide an add-on and an add-on's replace the plan's. Converted rows
+/// keep resolving so (`v1_resolution`, DECISIONS B2/B3), so the preflight lists neither value.
+#[rstest]
+#[tokio::test]
+async fn test_the_preflight_lists_no_add_on_value_converted_rows_keep(#[future] test_env: TestEnv) {
     use crate::data::ids::PLAN_LEETCODE_ID;
     use diesel_async::{RunQueryDsl, SimpleAsyncConnection};
     use meteroid_store::domain::prices::{FeeStructure, UsageModel};
@@ -4689,21 +4805,14 @@ async fn test_the_preflight_lists_entitlement_values_an_add_on_changes(
         .await
         .expect("a limit and a config number, with their plan's and the add-on's rows");
 
-    let mut listed = preflight_checks(&env)
+    let listed = preflight_checks(&env)
         .await
         .into_iter()
         .filter(|row| row.check_no == 16)
         .flat_map(|row| row.sample_details)
         .filter(|detail| detail.starts_with("feature preflight_"))
         .collect::<Vec<_>>();
-    listed.sort();
-    assert_eq!(
-        listed,
-        vec![
-            "feature preflight_calls: 100 before, 2100 after",
-            "feature preflight_workers: 5 before, 10 after",
-        ]
-    );
+    assert_eq!(listed, Vec::<String>::new());
 }
 
 /// A subscription for a resource that priced the metric fixes its attribution once it has an
@@ -5686,8 +5795,10 @@ async fn test_a_rollback_is_refused_while_a_live_row_has_a_usage_floor(
         floored,
     )
     .await;
-    let down =
-        include_str!("../../migrations/diesel/2026-11-26-011852_entitlements_v2_billing/down.sql");
+    let down = meteroid_testkit::release::migration_part(
+        include_str!("../../migrations/diesel/2026-11-29-191723_entitlements_v2/down.sql"),
+        "entitlements_v2_billing",
+    );
     let mut conn = env.conn().await;
     conn.batch_execute("BEGIN").await.unwrap();
     let refused = conn.batch_execute(down).await;

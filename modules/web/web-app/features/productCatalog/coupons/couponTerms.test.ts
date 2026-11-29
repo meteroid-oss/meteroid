@@ -3,11 +3,29 @@ import { describe, expect, it } from 'vitest'
 import { CouponDiscount_CreditScope } from '@/rpc/api/coupons/v1/models_pb'
 
 import {
+  couponDate,
   couponDiscountOf,
   couponTermsSummary,
   fixedDiscountOf,
   otherAmountsOf,
+  parseCouponDate,
 } from './couponTerms'
+
+describe('coupon dates', () => {
+  it('sends the picked day as that day in UTC, whatever the viewer zone', () => {
+    expect(couponDate(new Date(2026, 11, 1))).toBe('2026-12-01T00:00:00Z')
+    expect(couponDate(undefined)).toBeUndefined()
+  })
+
+  it('reads a saved UTC date back as the same calendar day', () => {
+    const day = parseCouponDate('2026-12-01T00:00:00+00:00')
+    expect([day?.getFullYear(), day?.getMonth(), day?.getDate(), day?.getHours()]).toEqual([
+      2026, 11, 1, 0,
+    ])
+    expect(couponDate(parseCouponDate('2026-12-01T15:30:00Z'))).toBe('2026-12-01T15:30:00Z')
+    expect(parseCouponDate('')).toBeUndefined()
+  })
+})
 
 describe('fixed amounts per currency', () => {
   it('sends the main amount, the other currencies beside it', () => {

@@ -310,8 +310,8 @@ pub struct Product {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// How the product's charges bill it, when they all bill it one way; absent otherwise. A
-    /// product has no structure of its own: each plan charge and add-on owns one.
+    /// How the product's charges bill it, when they all bill it one way; else the structure it
+    /// was created with (or had before charges owned theirs); absent otherwise.
     #[schema(nullable = false)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fee_type: Option<ProductFeeTypeEnum>,
@@ -341,7 +341,8 @@ pub struct CreateProductRequest {
     pub description: Option<String>,
     #[serde(with = "string_serde")]
     pub product_family_id: ProductFamilyId,
-    /// Ignored: the charges using the product own how it is billed.
+    /// Kept and shown back while the product's charges don't bill it one way; billing reads the
+    /// charges' own structure.
     #[schema(nullable = false)]
     #[serde(default)]
     pub fee_structure: Option<ProductFeeStructure>,

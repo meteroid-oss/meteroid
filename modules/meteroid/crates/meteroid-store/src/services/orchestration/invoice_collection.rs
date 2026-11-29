@@ -15,6 +15,7 @@ use diesel_models::customer_payment_methods::CustomerPaymentMethodRow;
 use diesel_models::enums::{PaymentMethodTypeEnum, PaymentStatusEnum, PaymentTypeEnum};
 use diesel_models::invoices::InvoiceRow;
 use diesel_models::payments::{PaymentTransactionRow, PaymentTransactionWithMethodRow};
+use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
 
 impl Services {
@@ -42,8 +43,10 @@ impl Services {
         };
 
         // Only a subscription's issued invoice still due is retried.
-        if invoice.subscription_id.is_none()
-            || !is_issued(&invoice)
+        let Some(subscription_id) = invoice.subscription_id else {
+            return Ok(collection);
+        };
+        if !is_issued(&invoice)
             || !matches!(
                 invoice_account::charge_tx(&mut conn, &invoice).await?,
                 Charge::Due(_)
@@ -86,7 +89,25 @@ impl Services {
                 None => (CollectionEnd::StaysDue, None),
             });
         } else {
-            collection.end = Some((end, Some(last.transaction.created_at)));
+            // Spent: a cancellation still ahead, or one already done, is all that ends the
+            // subscription; one spent before the tenant chose to cancel stays due.
+            let cancel_at = InvoiceRow::dunning_cancel_at(&mut conn, tenant_id, invoice_id)
+                .await
+                .map_err(db)?;
+            let ended = SubscriptionRow::get_status(&mut conn, &tenant_id, subscription_id)
+                .await
+                .map_err(db)?
+                .is_terminal();
+            collection.end = Some(match (end, cancel_at) {
+                (CollectionEnd::CancelsSubscription, Some(at)) if !ended => {
+                    (CollectionEnd::CancelsSubscription, Some(at.and_utc()))
+                }
+                (CollectionEnd::CancelsSubscription, _) if ended => (
+                    CollectionEnd::CancelsSubscription,
+                    Some(last.transaction.created_at),
+                ),
+                _ => (CollectionEnd::StaysDue, Some(last.transaction.created_at)),
+            });
         }
         Ok(collection)
     }

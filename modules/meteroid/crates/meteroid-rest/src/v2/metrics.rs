@@ -9,7 +9,7 @@ use crate::v2::Reader;
 use crate::v2::extract::{Body, Path, Query};
 use crate::v2::idempotency::committed_write;
 use crate::v2::ids;
-use crate::v2::pagination::{Cursor, PageQuery, keyset};
+use crate::v2::pagination::{Cursor, ListQuery, Order, keyset};
 use crate::v2::problem::Problem;
 use crate::v2::refs::{ProductFamilyRef, ProductRef, ReferenceIds, Refs};
 use axum::Extension;
@@ -168,10 +168,13 @@ pub enum AttributedTo {
     ResourceType(ResourceTypeAttribution),
 }
 
+/// The customer's subscriptions bill the usage, whatever resource an event names.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CustomerAttribution {}
 
+/// The subscriptions for a resource of `resource_type` bill the usage of the events naming it;
+/// the customer's bill the rest.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ResourceTypeAttribution {
@@ -180,6 +183,21 @@ pub struct ResourceTypeAttribution {
     /// The event property holding the resource's key; none: the type's keys.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub property: Option<String>,
+}
+
+/// Refuses a metric's filters, and each filter's values, past their bounds (`v2::bounds`).
+fn filter_bounds(filters: &[Filter]) -> Result<(), Problem> {
+    use crate::v2::bounds::{MAX_FILTERS, MAX_VALUES, count};
+    count(filters.len(), MAX_FILTERS, "/filters", "filters")?;
+    for (index, filter) in filters.iter().enumerate() {
+        count(
+            filter.values.len(),
+            MAX_VALUES,
+            &format!("/filters/{index}/values"),
+            "values",
+        )?;
+    }
+    Ok(())
 }
 
 /// What usage is measured by: the usage events carrying `event_code`, filtered, then aggregated
@@ -239,6 +257,8 @@ pub struct MetricListQuery {
     pub include_archived: bool,
     pub limit: Option<u32>,
     pub after: Option<String>,
+    /// `desc`, newest first (the default), or `asc`, oldest first.
+    pub order: Option<Order>,
 }
 
 /// A metric to create.
@@ -326,6 +346,7 @@ pub struct UpdateMetric {
     pub attributed_to: Option<AttributedTo>,
 }
 
+/// An attribution to preview, as an update would set it.
 #[derive(Deserialize, ToSchema, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct PreviewAttribution {
@@ -599,7 +620,7 @@ where
 
 /// List metrics
 ///
-/// The tenant's metrics in creation order, paged by cursor; archived ones only with
+/// The tenant's metrics newest first unless `order=asc`, paged by cursor; archived ones only with
 /// `include_archived`.
 #[utoipa::path(
     get,
@@ -621,10 +642,8 @@ pub async fn list_metrics(
         Some(family) => Some(ids::product_family_id(&state, auth.tenant_id, family).await?),
         None => None,
     };
-    let page_query = PageQuery {
-        limit: query.limit,
-        after: query.after,
-    };
+    const LIST: &str = "metrics";
+    let page_query = ListQuery::new(query.limit, query.after, query.order);
     let limit = page_query.limit()?;
     let rows = state
         .store
@@ -633,12 +652,13 @@ pub async fn list_metrics(
             family,
             query.include_archived,
             page_query
-                .cursor()?
+                .cursor(LIST)?
                 .map(|Cursor(after)| BillableMetricId::from(after)),
+            page_query.newest_first(),
             limit + 1,
         )
         .await?;
-    let paged = keyset(rows, limit, |metric| metric.id.as_uuid());
+    let paged = keyset(rows, limit, LIST, |metric| metric.id.as_uuid());
     let refs = refs(&state, auth.tenant_id, &paged.data).await?;
     let types = type_codes(&state, auth.tenant_id, &paged.data).await?;
     Ok(Json(paged.map(|m| to_api(m, &refs, &types)).into()))
@@ -676,7 +696,7 @@ pub async fn get_metric(
     post,
     tag = "Metrics",
     path = "/api/v2/metrics",
-    request_body = CreateMetric,
+    request_body(content = CreateMetric, example = json!(crate::v2::examples::request("create_metric"))),
     responses(
         (status = 201, description = "Created", body = Metric),
         (status = 403, description = "Usage breakdowns are not in your plan", body = Problem, content_type = "application/problem+json"),
@@ -692,6 +712,7 @@ pub async fn create_metric(
 ) -> Result<Response, Problem> {
     let tenant_id = auth.tenant_id;
     ids::check_code(body.code.as_deref(), BillableMetricId::PREFIX)?;
+    filter_bounds(&body.filters)?;
     let event_code = match (body.event_code, body.code.as_deref()) {
         (Some(event_code), _) => event_code,
         (None, Some(code)) => code.to_owned(),
@@ -825,7 +846,7 @@ pub async fn create_metric(
     tag = "Metrics",
     path = "/api/v2/metrics/{id_or_code}",
     params(("id_or_code" = String, Path, description = "Metric id or code")),
-    request_body(content = UpdateMetric, content_type = "application/merge-patch+json"),
+    request_body(content = UpdateMetric, content_type = "application/merge-patch+json", example = json!(crate::v2::examples::request("update_metric"))),
     responses(
         (status = 200, description = "Updated", body = Metric),
         (status = 403, description = "Usage breakdowns are not in your plan", body = Problem, content_type = "application/problem+json"),
@@ -840,6 +861,9 @@ pub async fn update_metric(
     Path(id_or_code): Path<String>,
     Body(body): Body<UpdateMetric>,
 ) -> Result<Response, Problem> {
+    if let Some(filters) = &body.filters {
+        filter_bounds(filters)?;
+    }
     let stored = ids::metric(&state.store, auth.tenant_id, &id_or_code).await?;
     if body
         .name
@@ -999,7 +1023,7 @@ pub async fn unarchive_metric(
     path = "/api/v2/metrics/{id_or_code}/attribution/preview",
     operation_id = "preview_metric_attribution",
     params(("id_or_code" = String, Path, description = "Metric id or code")),
-    request_body = PreviewAttribution,
+    request_body(content = PreviewAttribution, example = json!(crate::v2::examples::request("preview_metric_attribution"))),
     responses(
         (status = 200, description = "Where its usage would go", body = AttributionPreview),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),

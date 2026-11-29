@@ -426,21 +426,15 @@ fn config_decimal(value: &serde_json::Value) -> Option<Decimal> {
     }
 }
 
-/// `resolve(..).is_enabled(code)` for a request that names a tenant, not an organization (the
-/// customer portal). A failed tenant lookup is an error, never an open gate.
+/// A gate for a request that names a tenant, not an organization (the customer portal), checked
+/// per tenant like every other gate. A failed tenant lookup is an error, never an open gate.
 pub async fn portal_gate_open(
     resolver: &dyn Entitlements,
     store: &Store,
     tenant_id: TenantId,
     code: FeatureCode,
 ) -> meteroid_store::StoreResult<bool> {
-    use meteroid_store::repositories::tenants::TenantInterface;
-
-    let tenant = store.find_tenant_by_id(tenant_id).await?;
-    Ok(resolver
-        .resolve(tenant.organization.id)
-        .await
-        .is_enabled(code))
+    gate_open_for_tenant(resolver, store, tenant_id, code).await
 }
 
 /// What a plan or license unlocks inside the code an edition ships. The edition picks the
@@ -556,6 +550,20 @@ pub async fn tenant_gate_open(
         .is_enabled(code)
 }
 
+/// `tenant_gate_open` when only the tenant is known: its organization is looked up, and a failed
+/// lookup is an error, never an open gate.
+pub async fn gate_open_for_tenant(
+    resolver: &dyn Entitlements,
+    store: &Store,
+    tenant_id: TenantId,
+    code: FeatureCode,
+) -> meteroid_store::StoreResult<bool> {
+    use meteroid_store::repositories::tenants::TenantInterface;
+
+    let tenant = store.find_tenant_by_id(tenant_id).await?;
+    Ok(tenant_gate_open(resolver, tenant.organization.id, tenant_id, code).await)
+}
+
 /// Refuses one more of a limit gate when `current_count`, counted by the caller, reaches the
 /// cap; `Err` carries the cap.
 pub async fn check_count(
@@ -569,6 +577,17 @@ pub async fn check_count(
         Some(limit) if current_count >= limit as usize => Err(limit),
         _ => Ok(()),
     }
+}
+
+/// The org's `production_tenants` limit, which the store counts again in the transaction that
+/// adds a Production tenant; `None` when unlimited.
+pub async fn production_tenant_limit(
+    resolver: &dyn Entitlements,
+    org_id: OrganizationId,
+) -> Option<u32> {
+    resolver
+        .limit(org_id, None, &quotas::PRODUCTION_TENANTS)
+        .await
 }
 
 /// Refuses a Production tenant past the org's `production_tenants` limit.

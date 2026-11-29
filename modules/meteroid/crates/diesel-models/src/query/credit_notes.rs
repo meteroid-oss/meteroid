@@ -645,6 +645,7 @@ impl CreditNoteRow {
         param_created_after: Option<chrono::DateTime<chrono::Utc>>,
         param_created_before: Option<chrono::DateTime<chrono::Utc>>,
         after: Option<CreditNoteId>,
+        newest_first: bool,
         limit: i64,
     ) -> DbResult<Vec<CreditNoteRow>> {
         use crate::schema::credit_note::dsl as cn_dsl;
@@ -672,10 +673,17 @@ impl CreditNoteRow {
         if let Some(at) = param_created_before {
             query = query.filter(cn_dsl::created_at.lt(at));
         }
-        if let Some(after) = after {
-            query = query.filter(cn_dsl::id.gt(after));
+        query = match (after, newest_first) {
+            (Some(after), true) => query.filter(cn_dsl::id.lt(after)),
+            (Some(after), false) => query.filter(cn_dsl::id.gt(after)),
+            (None, _) => query,
+        };
+        let query = if newest_first {
+            query.order(cn_dsl::id.desc())
+        } else {
+            query.order(cn_dsl::id.asc())
         }
-        let query = query.order(cn_dsl::id.asc()).limit(limit);
+        .limit(limit);
 
         crate::debug_sql(&query);
 

@@ -142,21 +142,24 @@ impl BillingControllerRow {
         .into_db_result()
     }
 
-    /// The sweep's recomputed wake of a customer not leased; returns the wake it replaced and
-    /// whether it was dirty, None when the customer is leased (its run sets the wake itself).
+    /// The sweep's recomputed wake of a customer not leased; returns the wake it replaced, whether
+    /// it was dirty and whether the customer had no row yet (never enrolled), None when the
+    /// customer is leased (its run sets the wake itself).
     pub async fn rewake(
         conn: &mut PgConn,
         tenant_id: TenantId,
         customer_id: CustomerId,
         next_wake_at: Option<DateTime<Utc>>,
         now: DateTime<Utc>,
-    ) -> DbResult<Option<(Option<DateTime<Utc>>, bool)>> {
+    ) -> DbResult<Option<Rewoken>> {
         #[derive(QueryableByName)]
         struct Previous {
             #[diesel(sql_type = sql_types::Nullable<sql_types::Timestamptz>)]
             previous: Option<DateTime<Utc>>,
             #[diesel(sql_type = sql_types::Bool)]
             dirty: bool,
+            #[diesel(sql_type = sql_types::Bool)]
+            enrolled: bool,
         }
         diesel::sql_query(
             "INSERT INTO billing_controller (tenant_id, customer_id, next_wake_at, updated_at)
@@ -166,7 +169,8 @@ impl BillingControllerRow {
              WHERE billing_controller.lease_until IS NULL OR billing_controller.lease_until < $4
              RETURNING (SELECT b.next_wake_at FROM billing_controller b
                         WHERE b.tenant_id = $1 AND b.customer_id = $2) AS previous,
-                       billing_controller.dirty_since IS NOT NULL AS dirty",
+                       billing_controller.dirty_since IS NOT NULL AS dirty,
+                       billing_controller.xmax = 0 AS enrolled",
         )
         .bind::<sql_types::Uuid, _>(tenant_id)
         .bind::<sql_types::Uuid, _>(customer_id)
@@ -175,7 +179,13 @@ impl BillingControllerRow {
         .get_result::<Previous>(conn)
         .await
         .optional()
-        .map(|row| row.map(|row| (row.previous, row.dirty)))
+        .map(|row| {
+            row.map(|row| Rewoken {
+                previous: row.previous,
+                dirty: row.dirty,
+                enrolled: row.enrolled,
+            })
+        })
         .attach("Error while recomputing a billing controller's wake")
         .into_db_result()
     }
@@ -249,6 +259,15 @@ impl BillingControllerRow {
         .attach("Error while listing customers for the billing controller sweep")
         .into_db_result()
     }
+}
+
+/// What the sweep's rewake replaced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rewoken {
+    pub previous: Option<DateTime<Utc>>,
+    pub dirty: bool,
+    /// The customer had no row: nothing ran its billing until this sweep.
+    pub enrolled: bool,
 }
 
 /// The live statuses: a subscription the controller steps.

@@ -112,6 +112,7 @@ pub trait PlansInterface {
         product_family_id: Option<ProductFamilyId>,
         status: Option<Vec<PlanStatusEnum>>,
         after: Option<PlanId>,
+        newest_first: bool,
         limit: usize,
     ) -> StoreResult<Vec<PlanOverview>>;
 
@@ -1014,6 +1015,7 @@ impl PlansInterface for Store {
         product_family_id: Option<ProductFamilyId>,
         status: Option<Vec<PlanStatusEnum>>,
         after: Option<PlanId>,
+        newest_first: bool,
         limit: usize,
     ) -> StoreResult<Vec<PlanOverview>> {
         let mut conn = self.get_conn().await?;
@@ -1023,6 +1025,7 @@ impl PlansInterface for Store {
             product_family_id,
             status.map(|statuses| statuses.into_iter().map(Into::into).collect()),
             after,
+            newest_first,
             i64::try_from(limit).unwrap_or(i64::MAX),
         )
         .await

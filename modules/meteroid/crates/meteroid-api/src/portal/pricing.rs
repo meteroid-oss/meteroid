@@ -102,8 +102,9 @@ struct Builder {
     currency: String,
     precision: u8,
     cadence: SubscriptionFeeBillingPeriod,
-    amount: Decimal,
-    others: Vec<(SubscriptionFeeBillingPeriod, Decimal)>,
+    /// In minor units, each line rounded as an invoice bills it.
+    amount: i64,
+    others: Vec<(SubscriptionFeeBillingPeriod, i64)>,
     credits: Vec<IncludedCredit>,
     usage_based: bool,
     usage: UsageCollector,
@@ -136,9 +137,11 @@ impl UsageCollector {
             .unwrap_or(1);
         let (rates, block) = match model {
             UsagePricingModel::PerUnit { rate } => (vec![*rate], 1),
-            UsagePricingModel::Tiered { tiers, .. } | UsagePricingModel::Volume { tiers, .. } => {
-                (tiers.iter().map(|tier| tier.rate).collect(), 1)
-            }
+            UsagePricingModel::Tiered { tiers, block_size }
+            | UsagePricingModel::Volume { tiers, block_size } => (
+                tiers.iter().map(|tier| tier.rate).collect(),
+                (*block_size).unwrap_or(1).max(1),
+            ),
             UsagePricingModel::Package { block_size, rate } => (vec![*rate], (*block_size).max(1)),
             UsagePricingModel::DimensionRates(rates) => (
                 rates.rates.iter().map(|rate| rate.rate).collect(),
@@ -208,7 +211,7 @@ impl Builder {
             currency: currency.to_owned(),
             precision,
             cadence,
-            amount: Decimal::ZERO,
+            amount: 0,
             others: Vec::new(),
             credits: Vec::new(),
             usage_based: false,
@@ -216,17 +219,23 @@ impl Builder {
         })
     }
 
-    fn add(&mut self, cadence: SubscriptionFeeBillingPeriod, amount: Decimal) {
+    fn add(
+        &mut self,
+        cadence: SubscriptionFeeBillingPeriod,
+        amount: Decimal,
+    ) -> Result<(), Status> {
         if cadence == SubscriptionFeeBillingPeriod::OneTime {
-            return;
+            return Ok(());
         }
+        let amount = to_minor(amount, self.precision)?;
         if cadence == self.cadence {
-            self.amount += amount;
+            self.amount = self.amount.saturating_add(amount);
         } else if let Some((_, total)) = self.others.iter_mut().find(|(c, _)| *c == cadence) {
-            *total += amount;
+            *total = total.saturating_add(amount);
         } else {
             self.others.push((cadence, amount));
         }
+        Ok(())
     }
 
     fn add_pack(
@@ -237,7 +246,7 @@ impl Builder {
         if cadence == SubscriptionFeeBillingPeriod::OneTime {
             return Ok(());
         }
-        self.add(cadence, pack.price);
+        self.add(cadence, pack.price)?;
         let credit_precision = pack.unit.map_or(self.precision, |unit| unit.precision);
         let rollover = pack
             .rollover
@@ -273,9 +282,8 @@ impl Builder {
         coupons: &[AppliedCouponDetailed],
         units: &CreditUnitsById,
     ) -> Result<PlanPrice, Status> {
-        let list_amount = to_minor(self.amount, self.precision)?;
-        let (amount, discounts) =
-            apply_discounts(list_amount, &self.currency, self.precision, coupons);
+        let list_amount = self.amount;
+        let (amount, discounts) = apply_discounts(list_amount, &self.currency, coupons);
         Ok(PlanPrice {
             amount,
             list_amount: (!discounts.is_empty()).then_some(list_amount),
@@ -290,13 +298,11 @@ impl Builder {
             other_cadences: self
                 .others
                 .into_iter()
-                .map(|(cadence, amount)| {
-                    Ok::<_, Status>(RecurringAmount {
-                        amount: to_minor(amount, self.precision)?,
-                        cadence: cadence_to_proto(cadence),
-                    })
+                .map(|(cadence, amount)| RecurringAmount {
+                    amount,
+                    cadence: cadence_to_proto(cadence),
                 })
-                .collect::<Result<_, _>>()?,
+                .collect(),
             usage_rates: self.usage.build(&self.currency, units),
             currency: self.currency,
             cadence: cadence_to_proto(self.cadence),
@@ -335,7 +341,7 @@ pub fn subscription_plan_price(
     for component in &inputs.components {
         let cadence = component.period;
         match &component.fee {
-            SubscriptionFee::Rate { rate } => builder.add(cadence, *rate),
+            SubscriptionFee::Rate { rate } => builder.add(cadence, *rate)?,
             SubscriptionFee::Recurring {
                 rate,
                 quantity,
@@ -344,7 +350,7 @@ pub fn subscription_plan_price(
             } => builder.add(
                 cadence,
                 fixed_quantity_amount(*rate, Decimal::from(*quantity), model.as_ref()),
-            ),
+            )?,
             SubscriptionFee::Slot {
                 quantity_id,
                 model,
@@ -355,11 +361,11 @@ pub fn subscription_plan_price(
                 let seats = quantity_id
                     .and_then(|quantity| inputs.slots.get(&quantity).copied())
                     .unwrap_or(*initial_slots);
-                builder.add(cadence, model.exact_amount(Decimal::from(seats)));
+                builder.add(cadence, model.exact_amount(Decimal::from(seats)))?;
             }
             SubscriptionFee::Capacity { rate, .. } => {
                 builder.usage_based = true;
-                builder.add(cadence, *rate);
+                builder.add(cadence, *rate)?;
             }
             // A pack granted once at start is not part of the recurring price, like a one-time fee.
             SubscriptionFee::Credit { once: true, .. } => {}
@@ -417,16 +423,16 @@ fn add_plan_pricing(
     named: &HashMap<ProductId, String>,
 ) -> Result<(), Status> {
     match pricing {
-        Pricing::Rate { rate } => builder.add(cadence, *rate),
+        Pricing::Rate { rate } => builder.add(cadence, *rate)?,
         Pricing::Slot {
             model, min_slots, ..
         } => builder.add(
             cadence,
             model.exact_amount(Decimal::from(min_slots.unwrap_or(1).max(1))),
-        ),
+        )?,
         Pricing::Capacity { rate, .. } => {
             builder.usage_based = true;
-            builder.add(cadence, *rate);
+            builder.add(cadence, *rate)?;
         }
         Pricing::ExtraRecurring {
             unit_price,
@@ -435,7 +441,7 @@ fn add_plan_pricing(
         } => builder.add(
             cadence,
             fixed_quantity_amount(*unit_price, Decimal::from(*quantity), model.as_ref()),
-        ),
+        )?,
         Pricing::Credit { once: true, .. } => {}
         Pricing::Credit {
             unit_price,
@@ -592,5 +598,47 @@ mod tests {
             vec!["Bandwidth".to_owned(), "Storage".to_owned()]
         );
         assert!(charge_names(&[], &named).is_empty());
+    }
+
+    /// Two 10.005 fees show 20.02, each rounded as its invoice line is, not 20.01 of their sum.
+    #[test]
+    fn a_plan_price_rounds_each_line_as_the_invoice_does() {
+        let mut builder = Builder::new("USD", SubscriptionFeeBillingPeriod::Monthly).unwrap();
+        builder
+            .add(
+                SubscriptionFeeBillingPeriod::Monthly,
+                Decimal::new(10_005, 3),
+            )
+            .unwrap();
+        builder
+            .add(
+                SubscriptionFeeBillingPeriod::Monthly,
+                Decimal::new(10_005, 3),
+            )
+            .unwrap();
+        let price = builder.build(None, &[], &CreditUnitsById::new()).unwrap();
+        assert_eq!(price.amount, 2_002);
+    }
+
+    /// Tiers at 5.00 per block of 1000 read per 1000 units, not 5.00 a unit.
+    #[test]
+    fn tiered_usage_rates_read_per_block() {
+        use meteroid_store::domain::price_components::TierRow;
+        let mut usage = UsageCollector::default();
+        usage.add(
+            BillableMetricId::new(),
+            None,
+            &UsagePricingModel::Tiered {
+                tiers: vec![TierRow {
+                    first_unit: 0,
+                    rate: Decimal::from(5),
+                    flat_fee: None,
+                    flat_cap: None,
+                }],
+                block_size: Some(1_000),
+            },
+            None,
+        );
+        assert_eq!(usage.unit_sizes, HashSet::from([1_000]));
     }
 }

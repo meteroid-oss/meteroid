@@ -589,6 +589,9 @@ pub struct SubscriptionDetails {
     pub minimum: Option<crate::domain::subscription_minimums::SubscriptionMinimum>,
     /// The plan option the subscription bought, when it still exists.
     pub plan_option: Option<crate::domain::plan_options::PlanOption>,
+    /// The priced rows whose price no longer resolves, shown at their stored fee: billing them
+    /// refuses (`UnpricedFee`).
+    pub unpriced_rows: Vec<uuid::Uuid>,
 }
 
 #[derive(Clone, Debug)]
@@ -608,7 +611,8 @@ pub struct SubscriptionPatch {
 }
 
 /// What API v2's PATCH changes of a subscription, written together or not at all: its end date
-/// (R-140), its patch, its external id. `None` leaves a part unchanged; `Some(None)` clears it.
+/// (R-140), its patch, its external id, its entitlement overrides. `None` leaves a part
+/// unchanged; `Some(None)` clears it.
 #[derive(Clone, Debug)]
 pub struct SubscriptionUpdate {
     pub end_date: Option<Option<chrono::NaiveDate>>,
@@ -616,6 +620,8 @@ pub struct SubscriptionUpdate {
     pub patch: Option<SubscriptionPatch>,
     /// Checked free under the transaction: one another subscription holds is a duplicate.
     pub external_id: Option<Option<String>>,
+    /// The subscription's own entitlement rows, written whole.
+    pub entitlement_overrides: Option<Vec<EntitlementSpec>>,
 }
 
 /// Attached to the refusal of a `SubscriptionUpdate`: the part it refuses.
@@ -623,6 +629,7 @@ pub struct SubscriptionUpdate {
 pub enum SubscriptionUpdatePart {
     EndDate,
     ExternalId,
+    EntitlementOverrides,
 }
 
 golden::golden!(PaymentMethodsConfig, {

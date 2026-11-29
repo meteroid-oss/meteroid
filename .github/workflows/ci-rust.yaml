@@ -139,6 +139,10 @@ jobs:
       # or a shared schema. The Enterprise documents are checked when ee/ is there.
       - name: Lint OpenAPI specs
         run: .github/scripts/check-openapi-refs.sh
+      # What SDK generators read off the v2 documents: key headers, open enums, nullability,
+      # tags, response headers, bounds and examples (`v2::document`).
+      - name: Lint the v2 documents for SDK generation
+        run: .github/scripts/check-openapi-v2-sdk.sh
       - name: Wait for the test container images
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |

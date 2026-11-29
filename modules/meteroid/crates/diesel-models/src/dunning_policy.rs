@@ -12,4 +12,6 @@ pub struct DunningPolicyRow {
     pub retry_days: Vec<Option<i32>>,
     pub exhausted_action: DunningExhaustedActionEnum,
     pub updated_at: DateTime<Utc>,
+    /// The tenant still has the dunning module; set by its gate sync.
+    pub gate_open: bool,
 }

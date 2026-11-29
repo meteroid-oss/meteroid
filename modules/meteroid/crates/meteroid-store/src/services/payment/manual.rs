@@ -255,7 +255,10 @@ impl Services {
                 invoice.tenant_id,
                 actor,
                 vec![OutboxEvent::payment_transaction_saved(
-                    transaction.clone().into(),
+                    PaymentTransactionEvent {
+                        settled_now: true,
+                        ..transaction.clone().into()
+                    },
                 )],
             )
             .await?;
@@ -420,7 +423,10 @@ impl Services {
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?
                     .into();
-                    let event: PaymentTransactionEvent = transaction.into();
+                    let event = PaymentTransactionEvent {
+                        settled_now: true,
+                        ..transaction.into()
+                    };
                     // Still announced, for webhooks and the consumer, whose replay is a no-op.
                     self.store
                         .internal

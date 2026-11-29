@@ -1,6 +1,6 @@
 use common_grpc::middleware::server::auth::{AuthorizedAsTenant, TenantEnv};
 use rate_limiter::middleware::axum::RateLimitState;
-use rate_limiter::{RateLimitConfig, RateLimitResult, RateLimiter};
+use rate_limiter::{BatchTooLarge, RateLimitConfig, RateLimitResult, RateLimiter};
 
 use crate::AppState;
 use crate::client::{AuthorizedAsCustomer, AuthorizedAsPublishable, CLIENT_API_PREFIX};
@@ -19,6 +19,8 @@ pub struct TenantEnvRateLimiters {
     /// Per publishable key, on the client API's public routes.
     pub publishable: RateLimiter,
     pub usage_costs: RateLimiter,
+    /// API v2's entitlement and wallet checks.
+    pub checks: RateLimiter,
 }
 
 /// Holds separate rate limiters for production and non-production environments.
@@ -32,6 +34,21 @@ const USAGE_COSTS_BUCKET: &str = "rest:usage_costs";
 const NON_PROD_USAGE_COSTS_BUCKET: &str = "rest:non_prod:usage_costs";
 const METERING_EPS_BUCKET: &str = "rest:metering:eps";
 const NON_PROD_METERING_EPS_BUCKET: &str = "rest:non_prod:metering:eps";
+const CHECKS_BUCKET: &str = "rest:checks";
+const NON_PROD_CHECKS_BUCKET: &str = "rest:non_prod:checks";
+
+/// An entitlement or wallet check of API v2: `…/entitlements/check`,
+/// `…/entitlements/{feature}/check`, `…/wallets/check`.
+pub fn is_check(path: &str) -> bool {
+    let Some(rest) = path.strip_prefix("/api/v2/customers/") else {
+        return false;
+    };
+    let segments: Vec<&str> = rest.trim_end_matches('/').split('/').collect();
+    matches!(
+        segments.as_slice(),
+        [_, "entitlements", "check"] | [_, "entitlements", _, "check"] | [_, "wallets", "check"]
+    )
+}
 
 /// Build the per-environment, pre-configured limiters used by both the
 /// request-rate middleware and the in-handler EPS check.
@@ -58,6 +75,9 @@ pub fn build_rest_rate_limiters(base: &RateLimiter, config: &RestRateLimitConfig
                 RateLimitConfig::per_minute(config.prod_usage_costs_rpm)
                     .with_bucket(USAGE_COSTS_BUCKET),
             ),
+            checks: base.with_config(
+                RateLimitConfig::per_second(config.prod_check_rps).with_bucket(CHECKS_BUCKET),
+            ),
         },
         non_prod: TenantEnvRateLimiters {
             api: base.with_config(
@@ -83,6 +103,10 @@ pub fn build_rest_rate_limiters(base: &RateLimiter, config: &RestRateLimitConfig
                 RateLimitConfig::per_minute(config.non_prod_usage_costs_rpm)
                     .with_bucket(NON_PROD_USAGE_COSTS_BUCKET),
             ),
+            checks: base.with_config(
+                RateLimitConfig::per_second(config.non_prod_check_rps)
+                    .with_bucket(NON_PROD_CHECKS_BUCKET),
+            ),
         },
     }
 }
@@ -97,21 +121,16 @@ pub fn build_rate_limit_state(limiters: &RateLimiters) -> RateLimitState<String>
             let is_metering =
                 path.starts_with("/api/v1/events/") || path.starts_with("/api/v2/events/");
 
-            let limiter = match auth.tenant_env {
-                TenantEnv::Production => {
-                    if is_metering {
-                        &limiters.prod.metering_api
-                    } else {
-                        &limiters.prod.api
-                    }
-                }
-                TenantEnv::NonProduction => {
-                    if is_metering {
-                        &limiters.non_prod.metering_api
-                    } else {
-                        &limiters.non_prod.api
-                    }
-                }
+            let env = match auth.tenant_env {
+                TenantEnv::Production => &limiters.prod,
+                TenantEnv::NonProduction => &limiters.non_prod,
+            };
+            let limiter = if is_metering {
+                &env.metering_api
+            } else if is_check(path) {
+                &env.checks
+            } else {
+                &env.api
             };
 
             (auth.tenant_id.to_string(), limiter.clone())
@@ -153,8 +172,9 @@ pub fn build_client_rate_limit_state(limiters: &RateLimiters) -> RateLimitState<
 /// Check the per-event rate limit for the events ingestion endpoint: the environment's default,
 /// unless the organization's `metering_eps_rate_limit` entitlement sets its own.
 ///
-/// Consumes `event_count` tokens from the EPS bucket for the tenant's
-/// environment, independently of the per-request RPS bucket.
+/// Consumes `event_count` tokens from the EPS bucket for the tenant's environment, independently
+/// of the per-request RPS bucket. A batch above [`rate_limiter::MAX_GRANT_BUCKETS`] buckets is
+/// refused whole (`413`), to be split: no reasonable wait would let it through.
 pub async fn rate_limit_eps(
     limiters: &RateLimiters,
     entitlements: &dyn Entitlements,
@@ -174,11 +194,18 @@ pub async fn rate_limit_eps(
         .metering_eps_rate_limit();
     let limiter = org_limiter(limiter, bucket, per_second.map(RateLimitConfig::per_second));
 
-    match limiter.check_n(&auth.tenant_id, event_count as f64).await {
-        RateLimitResult::Allowed { .. } => Ok(()),
-        RateLimitResult::RateLimited { retry_after, .. } => {
+    match limiter
+        .check_batch(&auth.tenant_id, event_count as f64)
+        .await
+    {
+        Ok(RateLimitResult::Allowed { .. }) => Ok(()),
+        Ok(RateLimitResult::RateLimited { retry_after, .. }) => {
             Err(RestApiError::RetryAfter(retry_after))
         }
+        Err(BatchTooLarge { max }) => Err(RestApiError::PayloadTooLarge(format!(
+            "A batch of {event_count} events is more than the events-per-second limit lets one \
+             request count ({max}): split it into batches of at most {max} events"
+        ))),
     }
 }
 
@@ -264,6 +291,29 @@ mod tests {
         assert_eq!(
             overridden.config().bucket.as_deref(),
             default.config().bucket.as_deref()
+        );
+    }
+
+    #[test]
+    fn checks_take_a_bucket_of_their_own() {
+        assert!(is_check("/api/v2/customers/cus_1/entitlements/check"));
+        assert!(is_check("/api/v2/customers/acme/entitlements/sso/check"));
+        assert!(is_check("/api/v2/customers/acme/wallets/check"));
+        assert!(!is_check("/api/v2/customers/acme/entitlements"));
+        assert!(!is_check("/api/v1/customers/acme/entitlements/check"));
+        assert!(!is_check("/api/v2/coupons/SPRING/check"));
+        assert!(!is_check(
+            "/api/v2/customers/acme/entitlements/resources/site/check"
+        ));
+        assert!(!is_check(
+            "/api/v2/customers/acme/resources/entitlements/check"
+        ));
+        let limiters =
+            build_rest_rate_limiters(&RateLimiter::default(), &RestRateLimitConfig::default());
+        assert_eq!(limiters.prod.checks.config().capacity, 1_000.0);
+        assert_eq!(
+            limiters.prod.checks.config().bucket.as_deref(),
+            Some(CHECKS_BUCKET)
         );
     }
 }

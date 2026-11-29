@@ -33,12 +33,14 @@ import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
 import { generalSettingsSchema, type GeneralSettingsSchema } from '@/lib/schemas/settings'
 import { getCurrencies } from '@/rpc/api/instance/v1/instance-InstanceService_connectquery'
+import { getCurrentOrganizations } from '@/rpc/api/organizations/v1/organizations-OrganizationsService_connectquery'
 import {
   activeTenant,
   listTenantCurrencies,
   updateTenant,
   updateTenantAvailableCurrencies,
 } from '@/rpc/api/tenants/v1/tenants-TenantsService_connectquery'
+import { OrganizationUserRole } from '@/rpc/api/users/v1/models_pb'
 
 const currencySchema = z.object({
   selectedCurrencies: z.array(z.string()).min(1, 'At least one currency is required'),
@@ -53,6 +55,8 @@ export const GeneralTab = () => {
 
   const activeCurrenciesQuery = useQuery(listTenantCurrencies)
   const activeCurrencies = activeCurrenciesQuery.data?.currencies ?? []
+
+  const isAdmin = useQuery(getCurrentOrganizations).data?.role === OrganizationUserRole.ADMIN
 
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -109,6 +113,7 @@ export const GeneralTab = () => {
       reportingCurrency: '',
       alertEvaluationInterval: '0',
       keepLastEvents: false,
+      documentsAsProduction: false,
     },
     mode: 'onSubmit',
   })
@@ -116,6 +121,10 @@ export const GeneralTab = () => {
   const keepLastEvents = useWatch({
     control: methods.control,
     name: 'keepLastEvents',
+  })
+  const documentsAsProduction = useWatch({
+    control: methods.control,
+    name: 'documentsAsProduction',
   })
 
   useEffect(() => {
@@ -127,6 +136,7 @@ export const GeneralTab = () => {
         reportingCurrency: activeTenantData.tenant.reportingCurrency,
         alertEvaluationInterval: String(activeTenantData.tenant.alertEvaluationIntervalSecs ?? 0),
         keepLastEvents: activeTenantData.tenant.keepLastEvents,
+        documentsAsProduction: activeTenantData.tenant.documentsAsProduction,
       })
     }
   }, [activeTenantData, currencies])
@@ -158,6 +168,10 @@ export const GeneralTab = () => {
         keepLastEvents:
           values.keepLastEvents !== activeTenantData?.tenant?.keepLastEvents
             ? values.keepLastEvents
+            : undefined,
+        documentsAsProduction:
+          values.documentsAsProduction !== activeTenantData?.tenant?.documentsAsProduction
+            ? values.documentsAsProduction
             : undefined,
       },
     })
@@ -255,6 +269,21 @@ export const GeneralTab = () => {
                       disabled={!keepLastEvents}
                       onCheckedChange={v =>
                         methods.setValue('keepLastEvents', v, { shouldDirty: true })
+                      }
+                    />
+                  </SettingsRow>
+                )}
+                {/* Set at the upgrade on tenants that existed then; it can only be turned off. */}
+                {activeTenantData?.tenant?.documentsAsProduction && (
+                  <SettingsRow
+                    title="Documents without the test mark"
+                    description="This tenant existed before the upgrade, so its invoices, emails and pages carry no test mark and it may use live payment credentials. Turn it off for a test-only tenant; only a promotion to production removes the mark again. Admins only."
+                  >
+                    <Switch
+                      checked={documentsAsProduction}
+                      disabled={!documentsAsProduction || !isAdmin}
+                      onCheckedChange={v =>
+                        methods.setValue('documentsAsProduction', v, { shouldDirty: true })
                       }
                     />
                   </SettingsRow>

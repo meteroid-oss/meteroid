@@ -123,6 +123,11 @@ impl UsageReads {
     pub fn basis(&self, read: &UsageRead) -> Option<Decimal> {
         self.bases.get(read).copied()
     }
+
+    /// Every pooled read with the basis it is priced at.
+    pub fn bases(&self) -> impl Iterator<Item = (&UsageRead, &Decimal)> {
+        self.bases.iter()
+    }
 }
 
 impl FromIterator<(UsageRead, Usage)> for UsageReads {

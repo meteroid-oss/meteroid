@@ -386,7 +386,12 @@ fn card_price(
         &hidden_of(&plan.plan),
     );
     let amount = money(on_period.fixed, precision);
-    let shown = |amount: Decimal| amount.round_dp(u32::from(precision.unwrap_or(2)));
+    let shown = |amount: Decimal| {
+        amount.round_dp_with_strategy(
+            u32::from(precision.unwrap_or(2)),
+            rust_decimal::RoundingStrategy::MidpointAwayFromZero,
+        )
+    };
     let monthly = period
         .filter(|p| p.as_months() > 1)
         .and(monthly)
@@ -771,17 +776,6 @@ impl PricingPagesInterface for Store {
                             tenant_id,
                             plan_id,
                             terms,
-                        )
-                        .await?;
-                    }
-                    Some(crate::domain::trials::PlanTrialChange::Offer(offer)) => {
-                        crate::services::trials::catalog::set_plan_trial_offer_tx(
-                            &self.internal,
-                            conn,
-                            actor,
-                            tenant_id,
-                            plan_id,
-                            Some(offer),
                         )
                         .await?;
                     }

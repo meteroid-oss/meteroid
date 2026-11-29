@@ -4,8 +4,9 @@
 //! (answered in v1's `{code, message}`), the unknown routes and the panics read as problems too.
 //! A protocol endpoint forwarded as it is (OAuth's) marks its responses [`Verbatim`]: its errors
 //! keep their protocol's shape. The client API (`/api/client/`) follows v2's conventions, and is
-//! enveloped alike.
-use crate::client::CLIENT_API_PREFIX;
+//! enveloped alike, but for the three routes v2.3.3 served: their `{code, message}` errors are
+//! served as answered.
+use crate::client::{CLIENT_API_PREFIX, is_v2_3_3_route};
 use crate::v2::problem::{PROBLEM_CONTENT_TYPE, Problem, ProblemCode};
 use crate::v2::version::{ApiVersion, VERSION_HEADER, default_version, resolve};
 use axum::body::Body;
@@ -40,9 +41,9 @@ pub fn is_v2(path: &str) -> bool {
     path == PREFIX || path.starts_with("/api/v2/")
 }
 
-/// The paths answered in v2's conventions: v2's and the client API's.
-pub fn is_enveloped(path: &str) -> bool {
-    is_v2(path) || path.starts_with(CLIENT_API_PREFIX)
+/// The requests answered in v2's conventions: v2's and the client API's, but for v2.3.3's routes.
+pub fn is_enveloped(method: &http::Method, path: &str) -> bool {
+    is_v2(path) || (path.starts_with(CLIENT_API_PREFIX) && !is_v2_3_3_route(method, path))
 }
 
 fn request_id_of(req: &Request<Body>) -> String {
@@ -56,7 +57,7 @@ fn request_id_of(req: &Request<Body>) -> String {
 }
 
 pub async fn v2_envelope(mut req: Request<Body>, next: Next) -> Response {
-    if !is_enveloped(req.uri().path()) {
+    if !is_enveloped(req.method(), req.uri().path()) {
         return next.run(req).await;
     }
     let request_id = request_id_of(&req);

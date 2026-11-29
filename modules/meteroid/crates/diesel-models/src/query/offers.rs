@@ -52,6 +52,7 @@ impl TrialOfferRow {
         conn: &mut PgConn,
         tenant_id_param: &TenantId,
         after: Option<OfferId>,
+        newest_first: bool,
         include_archived: bool,
         limit: i64,
     ) -> DbResult<Vec<TrialOfferRow>> {
@@ -61,12 +62,18 @@ impl TrialOfferRow {
             .filter(o::tenant_id.eq(tenant_id_param))
             .filter(o::standalone.eq(true))
             .select(TrialOfferRow::as_select())
-            .order(o::id.asc())
             .limit(limit)
             .into_boxed();
-        if let Some(after) = after {
-            query = query.filter(o::id.gt(after));
-        }
+        query = match (after, newest_first) {
+            (Some(after), true) => query.filter(o::id.lt(after)),
+            (Some(after), false) => query.filter(o::id.gt(after)),
+            (None, _) => query,
+        };
+        query = if newest_first {
+            query.order(o::id.desc())
+        } else {
+            query.order(o::id.asc())
+        };
         if !include_archived {
             query = query.filter(o::archived_at.is_null());
         }

@@ -537,7 +537,7 @@ fn optional<T: serde::de::DeserializeOwned + Default>(body: &[u8]) -> Result<T, 
     post,
     tag = "Quotes",
     path = "/api/v2/quotes",
-    request_body = CreateQuote,
+    request_body(content = CreateQuote, example = json!(crate::v2::examples::request("create_quote"))),
     responses(
         (status = 201, description = "Created, as a draft", body = Quote),
         (status = 403, description = "A schedule (phases or a term), advanced quoting (countersigners, verified signatures, several recipients, restricted actions, a CRM deal) or minimum commitments not in the plan (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
@@ -592,7 +592,7 @@ pub async fn create_quote(
     tag = "Quotes",
     path = "/api/v2/quotes/{id}",
     params(("id" = String, Path, description = "Quote id")),
-    request_body = CreateQuote,
+    request_body(content = CreateQuote, example = json!(crate::v2::examples::request("update_quote"))),
     responses(
         (status = 200, description = "Replaced", body = Quote),
         (status = 403, description = "A gated value introduced (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
@@ -679,7 +679,7 @@ pub async fn update_quote(
     tag = "Quotes",
     path = "/api/v2/quotes/{id}/send",
     params(("id" = String, Path, description = "Quote id")),
-    request_body(content = SendQuote, content_type = "application/json"),
+    request_body(content = SendQuote, content_type = "application/json", example = json!(crate::v2::examples::request("send_quote"))),
     responses(
         (status = 200, description = "Sent", body = SentQuote),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
@@ -801,7 +801,7 @@ pub async fn send_quote(
     tag = "Quotes",
     path = "/api/v2/quotes/{id}/cancel",
     params(("id" = String, Path, description = "Quote id")),
-    request_body(content = CancelQuote, content_type = "application/json"),
+    request_body(content = CancelQuote, content_type = "application/json", example = json!(crate::v2::examples::request("cancel_quote"))),
     responses(
         (status = 200, description = "Cancelled", body = Quote),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
@@ -845,7 +845,7 @@ pub async fn cancel_quote(
     tag = "Quotes",
     path = "/api/v2/quotes/{id}/duplicate",
     params(("id" = String, Path, description = "Quote id")),
-    request_body(content = DuplicateQuote, content_type = "application/json"),
+    request_body(content = DuplicateQuote, content_type = "application/json", example = json!(crate::v2::examples::request("duplicate_quote"))),
     responses(
         (status = 201, description = "The new draft", body = Quote),
         (status = 403, description = "The quote has a schedule (phases or a term), not in the plan (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),

@@ -64,6 +64,16 @@ impl WebhooksServiceComponents {
     }
 }
 
+/// Whether a dashboard endpoint created without a choice receives v1's payloads: while every
+/// endpoint the tenant ever had (archived included) does, so a recreated endpoint keeps its
+/// consumer's shapes. A tenant's first endpoint gets the latest.
+fn defaults_to_v1_payloads(api_versions: &[Option<String>]) -> bool {
+    !api_versions.is_empty()
+        && api_versions
+            .iter()
+            .all(|version| !receives_v2_payloads(version.as_deref()))
+}
+
 /// Same envelope shape as a real event, so a consumer's `type` switch and signature
 /// verification exercise the exact production path.
 fn test_payload(id: EventId, endpoint_id: WebhookEndpointId) -> serde_json::Value {
@@ -147,6 +157,16 @@ impl WebhooksService for WebhooksServiceComponents {
         let max_in_flight = tenant_max_in_flight(&self.store, tenant_id)
             .await
             .map_err(Into::<WebhookApiError>::into)?;
+        let v1_payloads = match req.v1_payloads {
+            Some(v1_payloads) => v1_payloads,
+            None => defaults_to_v1_payloads(
+                &self
+                    .store
+                    .webhook_endpoint_api_versions(tenant_id)
+                    .await
+                    .map_err(Into::<WebhookApiError>::into)?,
+            ),
+        };
 
         let (endpoint, secret) = self
             .store
@@ -159,8 +179,8 @@ impl WebhooksService for WebhooksServiceComponents {
                     max_in_flight,
                     headers,
                     rate_limit_per_sec: req.rate_limit_per_sec,
-                    // A new integration gets the current shapes (ADR-0013 §15).
-                    api_version: Some(api_versions::latest().to_owned()),
+                    // Else the current shapes (ADR-0013 §15).
+                    api_version: (!v1_payloads).then(|| api_versions::latest().to_owned()),
                 },
             )
             .await
@@ -621,5 +641,22 @@ impl WebhooksService for WebhooksServiceComponents {
                 })
                 .collect(),
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::defaults_to_v1_payloads;
+
+    #[test]
+    fn a_dashboard_endpoint_follows_the_tenants_payload_version() {
+        let latest = Some(meteroid_rest_common::api_versions::latest().to_owned());
+        assert!(
+            !defaults_to_v1_payloads(&[]),
+            "a first endpoint: the latest"
+        );
+        assert!(defaults_to_v1_payloads(&[None, None]), "all on v1");
+        assert!(!defaults_to_v1_payloads(&[None, latest.clone()]));
+        assert!(!defaults_to_v1_payloads(&[latest]));
     }
 }

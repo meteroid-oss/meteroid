@@ -9,7 +9,7 @@ use super::resources::resource_input;
 use crate::AppState;
 use crate::auth::DelegatedCredentials;
 use crate::v2::extract::{Body, Path};
-use crate::v2::idempotency::committed_write;
+use crate::v2::idempotency::{committed_write, holds_secret};
 use crate::v2::ids;
 use crate::v2::problem::{FieldError, Problem, ProblemCode};
 use axum::Extension;
@@ -54,7 +54,7 @@ fn text(value: &Option<String>) -> Option<String> {
 
 /// What the store is handed, read off a customer as written, every field checked first.
 struct Written {
-    alias: Option<String>,
+    external_id: Option<String>,
     name: String,
     currency: String,
     invoicing_entity_id: Option<InvoicingEntityId>,
@@ -132,7 +132,10 @@ fn checked(input: &CustomerInput) -> Result<Written, Problem> {
         ));
     }
     Ok(Written {
-        alias: input.external_id.as_deref().map(|id| id.trim().to_owned()),
+        external_id: input
+            .external_id
+            .as_deref()
+            .map(|external_id| external_id.trim().to_owned()),
         name,
         currency,
         invoicing_entity_id,
@@ -172,7 +175,7 @@ fn external_id_taken(external_id: Option<String>) -> impl FnOnce(Report<StoreErr
         match (problem.code, external_id) {
             (ProblemCode::AlreadyExists, Some(external_id)) => {
                 let message = format!("The external id '{external_id}' names another customer");
-                let mut taken = Problem::conflict(ProblemCode::AlreadyExists, message.clone());
+                let mut taken = Problem::conflict(ProblemCode::CodeTaken, message.clone());
                 taken.errors.push(FieldError {
                     path: "/external_id".to_owned(),
                     code: "duplicate".to_owned(),
@@ -190,8 +193,7 @@ fn external_id_taken(external_id: Option<String>) -> impl FnOnce(Report<StoreErr
 /// Answers the customer created. A company needs a `name`; an individual a `first_name`, a
 /// `last_name` and a billing country, its `name` made of them. `currency` is one of the
 /// tenant's; the invoicing entity is the tenant's default unless `invoicing.entity` names
-/// another. An `external_id` another customer has is refused (`409 already_exists` at
-/// `/external_id`).
+/// another. An `external_id` another customer has is refused (`409 code_taken` at `/external_id`).
 #[utoipa::path(
     post,
     tag = "Customers",
@@ -199,7 +201,7 @@ fn external_id_taken(external_id: Option<String>) -> impl FnOnce(Report<StoreErr
     request_body(content = CustomerInput, example = json!(crate::v2::examples::request("create_customer"))),
     responses(
         (status = 201, description = "Created", body = Customer, example = json!(crate::v2::examples::response("create_customer"))),
-        (status = 409, description = "The external id names another customer", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The external id names another customer (`code_taken`)", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
@@ -216,7 +218,7 @@ pub async fn create_customer(
             auth.as_actor(),
             CustomerNew {
                 name: written.name,
-                alias: written.alias.clone(),
+                alias: written.external_id.clone(),
                 billing_email: text(&body.email),
                 invoicing_emails: emails(&body),
                 phone: text(&body.phone),
@@ -241,7 +243,7 @@ pub async fn create_customer(
             auth.tenant_id,
         )
         .await
-        .map_err(external_id_taken(written.alias))?;
+        .map_err(external_id_taken(written.external_id))?;
     Ok(self::written(&state, auth.tenant_id, StatusCode::CREATED, created).await)
 }
 
@@ -282,7 +284,7 @@ fn merge_patch(target: &mut serde_json::Value, patch: &serde_json::Value) {
     responses(
         (status = 200, description = "Updated", body = Customer, example = json!(crate::v2::examples::response("update_customer"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "The external id names another customer", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The external id names another customer (`code_taken`)", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
@@ -320,7 +322,7 @@ pub async fn update_customer(
             CustomerUpdate {
                 id_or_alias: AliasOr::Id(existing.id),
                 name: written.name,
-                alias: written.alias.clone(),
+                alias: written.external_id.clone(),
                 billing_email: text(&body.email),
                 invoicing_emails: emails(&body),
                 phone: text(&body.phone),
@@ -347,7 +349,7 @@ pub async fn update_customer(
             },
         )
         .await
-        .map_err(external_id_taken(written.alias))?;
+        .map_err(external_id_taken(written.external_id))?;
     Ok(self::written(&state, auth.tenant_id, StatusCode::OK, updated).await)
 }
 
@@ -373,7 +375,7 @@ fn state_refusal(error: Report<StoreError>) -> Problem {
     responses(
         (status = 200, description = "Archived", body = Customer, example = json!(crate::v2::examples::response("archive_customer"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "The customer has live subscriptions", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The customer has live subscriptions (`customer_has_live_subscriptions`)", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -435,12 +437,13 @@ pub async fn unarchive_customer(
     tag = "Customers",
     path = "/api/v2/customers/{id_or_external_id}/portal-token",
     params(("id_or_external_id" = String, Path, description = "Customer id, or its external id")),
-    request_body(content = PortalTokenInput, content_type = "application/json"),
+    request_body(content = PortalTokenInput, content_type = "application/json", example = json!(crate::v2::examples::request("create_portal_token"))),
     responses(
         (status = 201, description = "Issued", body = PortalToken),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
     ),
+    extensions(("x-holds-secret" = json!(true))),
     security(("bearer_auth" = []))
 )]
 pub async fn create_portal_token(
@@ -449,7 +452,7 @@ pub async fn create_portal_token(
     State(state): State<AppState>,
     Path(id_or_external_id): Path<String>,
     body: axum::body::Bytes,
-) -> Result<(StatusCode, Json<PortalToken>), Problem> {
+) -> Result<Response, Problem> {
     let input: PortalTokenInput = if body.iter().all(u8::is_ascii_whitespace) {
         PortalTokenInput::default()
     } else {
@@ -503,18 +506,20 @@ pub async fn create_portal_token(
         .await?;
     let expires_at = issued.expires_at.ok_or_else(Problem::internal)?;
     let token = issued.token;
-    Ok((
+    let issued = Json(PortalToken {
+        url: format!(
+            "{}/portal/customer?token={token}",
+            state.portal_url.trim_end_matches('/')
+        ),
+        token,
+        expires_at: expires_at.into(),
+        api_url: state.api_url.clone(),
+    });
+    // A bearer token, valid up to 30 days: its key keeps a marker, never the token.
+    Ok(holds_secret(axum::response::IntoResponse::into_response((
         StatusCode::CREATED,
-        Json(PortalToken {
-            url: format!(
-                "{}/portal/customer?token={token}",
-                state.portal_url.trim_end_matches('/')
-            ),
-            token,
-            expires_at: expires_at.into(),
-            api_url: state.api_url.clone(),
-        }),
-    ))
+        issued,
+    ))))
 }
 
 #[cfg(test)]

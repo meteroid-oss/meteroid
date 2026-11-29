@@ -308,7 +308,10 @@ pub fn money(amount: Decimal, precision: Option<u8>) -> Decimal {
     let Some(precision) = precision.map(u32::from) else {
         return amount.normalize();
     };
-    let mut rounded = amount.round_dp(precision);
+    let mut rounded = amount.round_dp_with_strategy(
+        precision,
+        rust_decimal::RoundingStrategy::MidpointAwayFromZero,
+    );
     if rounded != amount {
         return amount.normalize();
     }
@@ -342,7 +345,8 @@ pub fn format_quantity(value: Decimal) -> String {
     }
 }
 
-/// Per month, for a period longer than a month, at the currency's precision (2 when unknown).
+/// Per month, for a period longer than a month, at the currency's precision (2 when unknown),
+/// half away from zero (R-001).
 pub fn monthly_equivalent(
     amount: Decimal,
     period: BillingPeriodEnum,
@@ -351,7 +355,10 @@ pub fn monthly_equivalent(
     let months = period.as_months();
     let precision = u32::from(precision.unwrap_or(2));
     (months > 1).then(|| {
-        let mut monthly = (amount / Decimal::from(months)).round_dp(precision);
+        let mut monthly = (amount / Decimal::from(months)).round_dp_with_strategy(
+            precision,
+            rust_decimal::RoundingStrategy::MidpointAwayFromZero,
+        );
         monthly.rescale(precision);
         monthly
     })
@@ -399,6 +406,11 @@ mod tests {
         assert_eq!(
             monthly_equivalent(dec!(20), BillingPeriodEnum::Monthly, Some(2)),
             None
+        );
+        assert_eq!(
+            monthly_equivalent(dec!(1206.06), BillingPeriodEnum::Annual, Some(2)),
+            Some(dec!(100.51)),
+            "a half cent rounds away from zero (R-001)"
         );
         assert_eq!(
             saving_percent(dec!(200), BillingPeriodEnum::Annual, dec!(20)),

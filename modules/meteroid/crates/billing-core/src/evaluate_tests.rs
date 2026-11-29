@@ -2955,6 +2955,47 @@ fn usage_windows_end_at_the_cancellation_on_its_document() {
     );
 }
 
+/// A window cut short keeps the period of its grid it is keyed on: January cut on the 20th is
+/// still January's, the morning of February 1 is February's (ADR-0021 §3 compares these).
+#[test]
+fn usage_windows_name_the_period_they_are_keyed_on() {
+    let periods = |facts: &Facts<TestFee>, now| {
+        usage_windows(facts, now, &TestPricer)
+            .unwrap()
+            .iter()
+            .map(|window| (window.days, window.period))
+            .collect::<Vec<_>>()
+    };
+    let mid = with_usage(Some(Ending {
+        at: at(2024, 1, 20, 14),
+        kind: EndingKind::Cancel,
+    }));
+    assert_eq!(
+        periods(&mid, at(2024, 1, 25, 0)),
+        vec![(
+            (d(2024, 1, 1), d(2024, 1, 20)),
+            (d(2024, 1, 1), d(2024, 2, 1))
+        )]
+    );
+    let renewal = with_usage(Some(Ending {
+        at: at(2024, 2, 1, 10),
+        kind: EndingKind::Cancel,
+    }));
+    assert_eq!(
+        periods(&renewal, at(2024, 2, 2, 0)),
+        vec![
+            (
+                (d(2024, 1, 1), d(2024, 2, 1)),
+                (d(2024, 1, 1), d(2024, 2, 1))
+            ),
+            (
+                (d(2024, 2, 1), d(2024, 2, 1)),
+                (d(2024, 2, 1), d(2024, 3, 1))
+            ),
+        ]
+    );
+}
+
 /// Switched to yearly on March 15, its origin April 1: the monthly fee's last window, March 1
 /// to 15, rides the April 1 renewal; the yearly fee's stub, March 15 to April 1, ends on it; its
 /// year from April 1 is open on the next year's invoice.

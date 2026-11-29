@@ -308,12 +308,29 @@ impl SubscriptionChangeRow {
     }
 
     /// Drops the settlement left to the controller for a scheduled amendment dated `on`, which no
-    /// longer takes effect that day; an immediate amendment's of that day stays.
+    /// longer takes effect that day; an immediate amendment's of that day stays, and a live phase
+    /// of that day, sharing the day's one marker, takes it over.
     pub async fn drop_amendment_settlement_due(
         conn: &mut PgConn,
         subscription_id: SubscriptionId,
         on: chrono::NaiveDate,
     ) -> DbResult<()> {
+        diesel::sql_query(
+            "UPDATE subscription_settlement_due d SET kind = 'PHASE'
+             WHERE d.subscription_id = $1 AND d.effective_on = $2 AND d.kind = 'AMENDMENT'
+               AND NOT EXISTS (SELECT 1 FROM subscription_event ev
+                               WHERE ev.subscription_id = $1 AND ev.event_type = 'SWITCH'
+                                 AND ev.applies_to = $2 AND ev.details ->> 'mode' = 'immediate')
+               AND EXISTS (SELECT 1 FROM subscription_change c
+                           WHERE c.subscription_id = $1 AND c.kind = 'PHASE'
+                             AND c.withdrawn_at IS NULL AND c.effective_at::date = $2)",
+        )
+        .bind::<diesel::sql_types::Uuid, _>(subscription_id)
+        .bind::<diesel::sql_types::Date, _>(on)
+        .execute(conn)
+        .await
+        .attach("Error while handing an amendment's settlement due to its day's phase")
+        .into_db_result()?;
         diesel::sql_query(
             "DELETE FROM subscription_settlement_due d
              WHERE d.subscription_id = $1 AND d.effective_on = $2 AND d.kind = 'AMENDMENT'
@@ -331,12 +348,32 @@ impl SubscriptionChangeRow {
     }
 
     /// Drops the settlement left to the controller for a timeline change inside a period on `on`,
-    /// once no other timeline change of that day is live.
+    /// once no other timeline change of that day is live; an amendment of that day, sharing the
+    /// day's one marker, takes it over.
     pub async fn drop_phase_settlement_due(
         conn: &mut PgConn,
         subscription_id: SubscriptionId,
         on: chrono::NaiveDate,
     ) -> DbResult<()> {
+        diesel::sql_query(
+            "UPDATE subscription_settlement_due d SET kind = 'AMENDMENT'
+             WHERE d.subscription_id = $1 AND d.effective_on = $2 AND d.kind = 'PHASE'
+               AND NOT EXISTS (SELECT 1 FROM subscription_change c
+                               WHERE c.subscription_id = $1 AND c.kind = 'PHASE'
+                                 AND c.withdrawn_at IS NULL AND c.effective_at::date = $2)
+               AND (EXISTS (SELECT 1 FROM subscription_change c
+                            WHERE c.subscription_id = $1 AND c.kind = 'AMENDMENT'
+                              AND c.withdrawn_at IS NULL AND c.effective_at::date = $2)
+                    OR EXISTS (SELECT 1 FROM subscription_event ev
+                               WHERE ev.subscription_id = $1 AND ev.event_type = 'SWITCH'
+                                 AND ev.applies_to = $2 AND ev.details ->> 'mode' = 'immediate'))",
+        )
+        .bind::<diesel::sql_types::Uuid, _>(subscription_id)
+        .bind::<diesel::sql_types::Date, _>(on)
+        .execute(conn)
+        .await
+        .attach("Error while handing a phase's settlement due to its day's amendment")
+        .into_db_result()?;
         diesel::sql_query(
             "DELETE FROM subscription_settlement_due
              WHERE subscription_id = $1 AND effective_on = $2 AND kind = 'PHASE'

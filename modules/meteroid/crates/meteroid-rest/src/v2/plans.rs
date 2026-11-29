@@ -4,13 +4,14 @@ use crate::AppState;
 use crate::v2::Reader;
 use crate::v2::bounds;
 use crate::v2::charges::{
-    Cadence, Charge, EVERY_OPTION, StoredCharge, StoredPrice, option_set, render, to_domain,
+    Cadence, Charge, EVERY_OPTION, Names, StoredCharge, StoredPrice, legacy_charge, option_set,
+    render_or_legacy, to_domain,
 };
 use crate::v2::entitlements::{Entitlement, EntitlementInput};
 use crate::v2::extract::{Body, Path, Query};
 use crate::v2::idempotency::committed_write;
 use crate::v2::ids;
-use crate::v2::pagination::{Cursor, PageQuery, keyset, page};
+use crate::v2::pagination::{Cursor, ListQuery, Order, keyset, page};
 use crate::v2::problem::{Problem, ProblemCode};
 use crate::v2::product_families::{WHOLE, family_codes, family_ref};
 use crate::v2::references::{CatalogNames, resolve_refs};
@@ -175,6 +176,7 @@ pub struct PlanOffer {
     /// A catalog offer the plan names (Enterprise); false for the plan's own.
     pub catalog: bool,
     /// Its trial; null when it gives none.
+    #[schema(required)]
     pub trial: Option<crate::v2::trials::OfferTrial>,
     /// What it gives beside its trial.
     pub grants: Vec<crate::v2::offers::OfferGrant>,
@@ -326,8 +328,8 @@ pub struct VersionInput {
             "policy": {
                 "resets": {"type": "billing_cycle"},
                 "at_limit": "allow_and_bill",
-                "grace_pct": 0,
-                "thresholds": [80]
+                "grace_percent": "0",
+                "threshold_percents": ["80"]
             }
         }
     ])))]
@@ -408,6 +410,8 @@ pub struct Plan {
     pub plan_type: PlanType,
     /// Draft, active, inactive or archived.
     pub status: PlanStatus,
+    /// `status` is `archived`, as every archivable resource says it.
+    pub archived: bool,
     /// The product family it is sold in.
     pub family: ProductFamilyRef,
     /// How it reads on its family's pricing page and self-serve ladder.
@@ -510,10 +514,15 @@ pub struct PlanListQuery {
     /// every plan but the archived ones.
     #[param(style = Form, explode)]
     pub status: Option<Vec<PlanStatus>>,
+    /// The archived plans too; refused with `status`, which lists `archived` itself.
+    #[serde(default)]
+    pub include_archived: bool,
     /// How many items, 1 to 100; 20 by default.
     pub limit: Option<u32>,
     /// The `next_cursor` of the previous page.
     pub after: Option<String>,
+    /// `desc`, newest first (the default), or `asc`, oldest first.
+    pub order: Option<Order>,
 }
 
 #[derive(Deserialize, IntoParams, Debug, Clone, Default)]
@@ -559,9 +568,16 @@ fn version_status(fp: &FullPlan) -> VersionStatus {
     }
 }
 
+/// A charge of the version as stored, and why v2 reads it as a `legacy` one when it does.
+struct VersionCharge {
+    stored: StoredCharge,
+    has_product: bool,
+    legacy: Option<&'static str>,
+}
+
 /// The version's charges as stored, in the order they were written (their ids are UUIDv7), each
 /// price in the options it is linked in.
-fn stored_charges(fp: &FullPlan) -> Result<Vec<StoredCharge>, Problem> {
+fn stored_charges(fp: &FullPlan) -> Vec<VersionCharge> {
     let positions: HashMap<_, usize> = fp
         .version
         .options
@@ -573,18 +589,14 @@ fn stored_charges(fp: &FullPlan) -> Result<Vec<StoredCharge>, Problem> {
     components.sort_by_key(|component| component.id.as_uuid());
     components
         .into_iter()
-        .enumerate()
-        .map(|(index, component)| {
-            let path = format!("/version/charges/{index}");
-            let product_id = component.product_id.ok_or_else(|| {
-                Problem::not_expressible(&path, "a charge without a product: read it with API v1")
-            })?;
-            if component.legacy_pricing.is_some() {
-                return Err(Problem::not_expressible(
-                    &path,
-                    "a charge priced before plan versions held prices: read it with API v1",
-                ));
-            }
+        .map(|component| {
+            let legacy = if component.product_id.is_none() {
+                Some("a charge without a product")
+            } else if component.legacy_pricing.is_some() {
+                Some("a charge priced before plan versions held prices")
+            } else {
+                None
+            };
             let prices = component
                 .prices
                 .iter()
@@ -604,12 +616,18 @@ fn stored_charges(fp: &FullPlan) -> Result<Vec<StoredCharge>, Problem> {
                     }
                 })
                 .collect();
-            Ok(StoredCharge {
-                name: component.name.clone(),
-                product_id,
-                structure: component.fee_structure.clone(),
-                prices,
-            })
+            VersionCharge {
+                stored: StoredCharge {
+                    name: component.name.clone(),
+                    product_id: component
+                        .product_id
+                        .unwrap_or_else(|| ProductId::from(uuid::Uuid::nil())),
+                    structure: component.fee_structure.clone(),
+                    prices,
+                },
+                has_product: component.product_id.is_some(),
+                legacy,
+            }
         })
         .collect()
 }
@@ -619,19 +637,36 @@ async fn render_version(
     tenant_id: TenantId,
     fp: &FullPlan,
 ) -> Result<PlanVersion, Problem> {
-    let stored = stored_charges(fp)?;
-    let names = CatalogNames::load(state, tenant_id, &stored).await?;
+    let charges_stored = stored_charges(fp);
+    let names = CatalogNames::load(
+        state,
+        tenant_id,
+        charges_stored.iter().map(|charge| &charge.stored),
+    )
+    .await?;
     let aliases: Vec<String> = fp.version.options.iter().map(|o| o.alias.clone()).collect();
-    let charges = stored
+    let currency = fp.version.currency.as_str();
+    let charges = charges_stored
         .iter()
         .enumerate()
-        .map(|(index, charge)| {
-            render(
-                charge,
+        .map(|(index, charge)| match charge.legacy {
+            Some(reason) => Ok(legacy_charge(
+                charge
+                    .has_product
+                    .then(|| names.product(charge.stored.product_id)),
+                &charge.stored,
                 &aliases,
                 &names,
+                currency,
+                reason,
+            )),
+            None => render_or_legacy(
+                &charge.stored,
+                &aliases,
+                &names,
+                currency,
                 &format!("/version/charges/{index}"),
-            )
+            ),
         })
         .collect::<Result<Vec<_>, Problem>>()?;
 
@@ -915,6 +950,7 @@ pub(crate) async fn render_plan(
         name: fp.plan.name.clone(),
         description: fp.plan.description.clone(),
         plan_type: fp.plan.plan_type.clone().into(),
+        archived: matches!(fp.plan.status, PlanStatusEnum::Archived),
         status: fp.plan.status.clone().into(),
         family: family_ref(&families, fp.plan.product_family_id),
         listing: listing(state, tenant_id, fp.plan.id, fp.plan.self_service_rank).await?,
@@ -1077,6 +1113,14 @@ fn same_sheet(a: &PlanVersion, b: &PlanVersion) -> bool {
         value
     };
     sheet(a) == sheet(b)
+}
+
+/// What a version bills that v2 does not render, alike in both: a draft changing only these (from
+/// the dashboard) still publishes. A draft's unset credit rule takes its default at publish.
+fn same_unrendered(draft: &FullPlan, active: &FullPlan) -> bool {
+    draft.version.period_start_day == active.version.period_start_day
+        && (draft.version.credit_exhausted_rule.is_none()
+            || draft.version.credit_exhausted_rule == active.version.credit_exhausted_rule)
 }
 
 // ── Writing ─────────────────────────────────────────────────────────
@@ -1470,8 +1514,8 @@ async fn draft_of(
 
 /// List plans
 ///
-/// The tenant's plans in creation order, paged by cursor, each without its versions (read one
-/// with `GET /plans/{id_or_code}`). Archived plans are left out unless `status=archived`.
+/// The tenant's plans newest first unless `order=asc`, paged by cursor, each without its versions
+/// (read one with `GET /plans/{id_or_code}`). Archived plans are left out unless `status=archived`.
 #[utoipa::path(
     get,
     tag = "Plans",
@@ -1492,21 +1536,28 @@ pub async fn list_plans(
         Some(family) => Some(ids::product_family_id(&state, auth.tenant_id, family).await?),
         None => None,
     };
-    let status = query.status.map(|statuses| {
-        statuses
-            .into_iter()
-            .map(|status| match status {
-                PlanStatus::Draft => PlanStatusEnum::Draft,
-                PlanStatus::Active => PlanStatusEnum::Active,
-                PlanStatus::Inactive => PlanStatusEnum::Inactive,
-                PlanStatus::Archived => PlanStatusEnum::Archived,
-            })
-            .collect()
-    });
-    let page_query = PageQuery {
-        limit: query.limit,
-        after: query.after,
+    crate::v2::pagination::archived_or_status(&query.status, query.include_archived)?;
+    let status = match query.status {
+        None if query.include_archived => Some(vec![
+            PlanStatusEnum::Draft,
+            PlanStatusEnum::Active,
+            PlanStatusEnum::Inactive,
+            PlanStatusEnum::Archived,
+        ]),
+        status => status.map(|statuses| {
+            statuses
+                .into_iter()
+                .map(|status| match status {
+                    PlanStatus::Draft => PlanStatusEnum::Draft,
+                    PlanStatus::Active => PlanStatusEnum::Active,
+                    PlanStatus::Inactive => PlanStatusEnum::Inactive,
+                    PlanStatus::Archived => PlanStatusEnum::Archived,
+                })
+                .collect()
+        }),
     };
+    const LIST: &str = "plans";
+    let page_query = ListQuery::new(query.limit, query.after, query.order);
     let limit = page_query.limit()?;
     let rows = state
         .store
@@ -1515,12 +1566,13 @@ pub async fn list_plans(
             family,
             status,
             page_query
-                .cursor()?
+                .cursor(LIST)?
                 .map(|Cursor(after)| PlanId::from(after)),
+            page_query.newest_first(),
             limit + 1,
         )
         .await?;
-    let paged = keyset(rows, limit, |plan| plan.id.as_uuid());
+    let paged = keyset(rows, limit, LIST, |plan| plan.id.as_uuid());
     let ids_of: Vec<PlanId> = paged.data.iter().map(|plan| plan.id).collect();
     let codes = state.store.plan_codes(auth.tenant_id, &ids_of).await?;
     let mut pages = state
@@ -1549,6 +1601,7 @@ pub async fn list_plans(
             name: plan.name,
             description: plan.description,
             plan_type: plan.plan_type.into(),
+            archived: matches!(plan.status, PlanStatusEnum::Archived),
             status: plan.status.into(),
             family: family_ref(&families, plan.product_family_id),
             listing: match pages.remove(&plan.id) {
@@ -1587,7 +1640,6 @@ pub async fn list_plans(
     responses(
         (status = 200, description = "The plan and the version asked", body = Plan, example = json!(crate::v2::examples::response("get_plan"))),
         (status = 404, description = "No such plan, or no such version", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "The version uses what v2 cannot express: read it with v1", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -1908,7 +1960,9 @@ pub async fn publish_draft(
             let draft_sheet = render_version(&state, auth.tenant_id, &draft).await;
             let active_sheet = render_version(&state, auth.tenant_id, &active).await;
             match (draft_sheet, active_sheet) {
-                (Ok(draft_sheet), Ok(active_sheet)) => same_sheet(&draft_sheet, &active_sheet),
+                (Ok(draft_sheet), Ok(active_sheet)) => {
+                    same_sheet(&draft_sheet, &active_sheet) && same_unrendered(&draft, &active)
+                }
                 (Err(problem), _) | (_, Err(problem))
                     if problem.code != ProblemCode::NotExpressible =>
                 {
@@ -1981,8 +2035,8 @@ pub async fn delete_draft(
 
 /// List a plan's versions
 ///
-/// Every version of the plan, oldest first, paged by cursor: the published ones and the draft,
-/// each without its charges.
+/// Every version of the plan, newest first unless `order=asc`, paged by cursor: the published
+/// ones and the draft, each without its charges.
 #[utoipa::path(
     get,
     tag = "Plans",
@@ -1990,10 +2044,10 @@ pub async fn delete_draft(
     operation_id = "list_plan_versions",
     params(
         ("id_or_code" = String, Path, description = "Plan id or code"),
-        PageQuery,
+        ListQuery,
     ),
     responses(
-        (status = 200, description = "A page of the plan's versions, oldest first", body = PlanVersionList, example = json!(crate::v2::examples::response("list_plan_versions"))),
+        (status = 200, description = "A page of the plan's versions", body = PlanVersionList, example = json!(crate::v2::examples::response("list_plan_versions"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
@@ -2002,7 +2056,7 @@ pub async fn list_versions(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
     Path(id_or_code): Path<String>,
-    Query(query): Query<PageQuery>,
+    Query(query): Query<ListQuery>,
 ) -> Result<Json<PlanVersionList>, Problem> {
     let plan_id = ids::plan_id(&state, auth.tenant_id, &id_or_code).await?;
     let active = state
@@ -2016,7 +2070,12 @@ pub async fn list_versions(
         .list_plan_versions(plan_id, auth.tenant_id, WHOLE)
         .await?
         .items;
-    let paged = page(versions, |version| version.id.as_uuid(), &query)?;
+    let paged = page(
+        versions,
+        |version| version.id.as_uuid(),
+        &query,
+        "plan_versions",
+    )?;
     Ok(Json(
         paged
             .map(|version| PlanVersionSummary {

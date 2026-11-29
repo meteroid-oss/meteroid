@@ -4,9 +4,10 @@ use meteroid_store::domain::prices::FeeStructure;
 use super::model::*;
 
 /// A product as REST v1 shows it: its fee type and structure are those of the charges using it
-/// when they all bill it one way, absent otherwise.
+/// when they all bill it one way, else the structure it kept, absent otherwise.
 pub fn product_to_rest(product: domain::Product, charge_structures: &[FeeStructure]) -> Product {
-    let single = domain::products::single_structure(charge_structures);
+    let single = domain::products::single_structure(charge_structures)
+        .or(product.legacy_fee_structure.as_ref());
     Product {
         id: product.id,
         name: product.name,

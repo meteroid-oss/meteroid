@@ -38,7 +38,7 @@ fn field_error(answer: &Answer) -> (&str, &str) {
 }
 
 fn percentage(code: &str, percentage: &str) -> Value {
-    json!({"code": code, "discount": {"type": "percentage", "percentage": percentage}})
+    json!({"code": code, "discount": {"type": "percentage", "percent": percentage}})
 }
 
 /// Every refusal a code can get without a running subscription, by its code and reason, the
@@ -147,7 +147,7 @@ async fn coupon_check_answers_each_refusal_code() {
     );
     coupon(
         &f,
-        json!({"code": "FIVE", "discount": {"type": "fixed", "currency": "EUR", "amount": "5"}}),
+        json!({"code": "FIVE", "discount": {"type": "fixed", "currency": "EUR", "amount_decimal": "5"}}),
     )
     .await;
     assert_eq!(
@@ -156,7 +156,7 @@ async fn coupon_check_answers_each_refusal_code() {
     );
     coupon(
         &f,
-        json!({"code": "DOLLARS", "discount": {"type": "credit", "currency": "USD", "amount": "25"}}),
+        json!({"code": "DOLLARS", "discount": {"type": "credit", "currency": "USD", "amount_decimal": "25"}}),
     )
     .await;
     assert_eq!(
@@ -220,7 +220,7 @@ async fn a_coupon_reads_what_it_gives() {
     let both = f
         .post(
             "/api/v2/coupons",
-            json!({"code": "BOTH", "discount": {"type": "percentage", "percentage": "5"},
+            json!({"code": "BOTH", "discount": {"type": "percentage", "percent": "5"},
                    "offer": "ofr_7n42DGM5Tflk9n8mt7Fhc7"}),
         )
         .await;
@@ -234,7 +234,7 @@ async fn a_coupon_reads_what_it_gives() {
     let days = f
         .post(
             "/api/v2/coupons",
-            json!({"code": "DAYS", "discount": {"type": "percentage", "percentage": "5"},
+            json!({"code": "DAYS", "discount": {"type": "percentage", "percent": "5"},
                    "duration": {"type": "days", "days": 30}}),
         )
         .await;
@@ -248,7 +248,7 @@ async fn a_coupon_reads_what_it_gives() {
 
     let discount = coupon(
         &f,
-        json!({"code": "WINTER20", "discount": {"type": "percentage", "percentage": "20"},
+        json!({"code": "WINTER20", "discount": {"type": "percentage", "percent": "20"},
                "duration": {"type": "months", "months": 3}}),
     )
     .await;
@@ -256,7 +256,7 @@ async fn a_coupon_reads_what_it_gives() {
     assert_eq!(discount["duration"], json!({"type": "months", "months": 3}));
     let credit = coupon(
         &f,
-        json!({"code": "BONUS", "discount": {"type": "credit", "currency": "EUR", "amount": "25"}}),
+        json!({"code": "BONUS", "discount": {"type": "credit", "currency": "EUR", "amount_decimal": "25"}}),
     )
     .await;
     assert_eq!(credit["duration"], Value::Null, "{credit:#}");

@@ -4,6 +4,7 @@ import {
   listNames,
   unitSizeLabel,
 } from '@/features/productCatalog/ratecards/rateTable'
+import { currencyPrecision } from '@/lib/data/currency-precision'
 
 import { normalizeShape } from './compile'
 
@@ -39,7 +40,7 @@ export function formatMoney(amount: unknown, currency: string): string {
     return value.toLocaleString(undefined, {
       style: 'currency',
       currency,
-      minimumFractionDigits: 2,
+      minimumFractionDigits: currencyPrecision(currency),
       maximumFractionDigits: 8,
     })
   } catch {

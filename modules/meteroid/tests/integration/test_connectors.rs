@@ -224,4 +224,91 @@ async fn test_live_gateway_is_confined_to_production_tenants() {
         .await
         .expect_err("a tenant with a live connection must stay in production");
     assert_eq!(demoted.code(), tonic::Code::FailedPrecondition);
+
+    use diesel_async::RunQueryDsl;
+    use meteroid_store::repositories::connectors::refuse_test_credentials_on_production;
+    let _ =
+        refuse_test_credentials_on_production(&setup.store, production_id, &account(false), None)
+            .await
+            .expect_err("a new connection of a production tenant takes live credentials");
+    let _ = refuse_test_credentials_on_production(
+        &setup.store,
+        production_id,
+        &account(false),
+        Some(&account(true)),
+    )
+    .await
+    .expect_err("a live connection is not moved onto test credentials");
+    refuse_test_credentials_on_production(
+        &setup.store,
+        production_id,
+        &account(false),
+        Some(&account(false)),
+    )
+    .await
+    .expect("a connection already on test credentials keeps working");
+    refuse_test_credentials_on_production(&setup.store, development, &account(false), None)
+        .await
+        .expect("test credentials are fine outside production");
+
+    // A connection whose account was never read counts as live.
+    let mut conn = setup.store.pool.get().await.unwrap();
+    diesel::sql_query("UPDATE connector SET account = NULL WHERE tenant_id = $1")
+        .bind::<diesel::sql_types::Uuid, _>(production_id.as_uuid())
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    drop(conn);
+    let demoted = production_clients
+        .tenants
+        .clone()
+        .update_tenant(api::tenants::v1::UpdateTenantRequest {
+            data: Some(api::tenants::v1::TenantUpdate {
+                environment: Some(api::tenants::v1::TenantEnvironmentEnum::Staging as i32),
+                ..Default::default()
+            }),
+        })
+        .await
+        .expect_err("an unchecked connection may be live");
+    assert_eq!(demoted.code(), tonic::Code::FailedPrecondition);
+
+    // A tenant that charged live outside production at the upgrade keeps its live keys.
+    let mut conn = setup.store.pool.get().await.unwrap();
+    diesel::sql_query("UPDATE tenant SET documents_as_production = TRUE WHERE id = $1")
+        .bind::<diesel::sql_types::Uuid, _>(development.as_uuid())
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    drop(conn);
+    refuse_live_gateway_outside_production(&setup.store, development, &account(true))
+        .await
+        .expect("a tenant kept on live credentials at the upgrade can rotate them");
+
+    // A test-only tenant opts back into the test mark; it can't opt out again.
+    let update = |documents_as_production: bool| api::tenants::v1::UpdateTenantRequest {
+        data: Some(api::tenants::v1::TenantUpdate {
+            documents_as_production: Some(documents_as_production),
+            ..Default::default()
+        }),
+    };
+    let opted_in = clients
+        .tenants
+        .clone()
+        .update_tenant(update(false))
+        .await
+        .expect("an admin turns it off")
+        .into_inner()
+        .tenant
+        .unwrap();
+    assert!(!opted_in.documents_as_production);
+    let _ = refuse_live_gateway_outside_production(&setup.store, development, &account(true))
+        .await
+        .expect_err("live credentials are refused again");
+    let refused = clients
+        .tenants
+        .clone()
+        .update_tenant(update(true))
+        .await
+        .expect_err("it is never turned back on");
+    assert_eq!(refused.code(), tonic::Code::InvalidArgument);
 }

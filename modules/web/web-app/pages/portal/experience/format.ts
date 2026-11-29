@@ -1,5 +1,6 @@
 import { formatPackLineCredit } from '@/features/subscriptions/planChangePackLines'
 import { currencyPrecision } from '@/lib/data/currency-precision'
+import { parseMinor, toMinor } from '@/lib/utils/numbers'
 import {
   CustomerPaymentMethod,
   CustomerPaymentMethod_PaymentMethodTypeEnum as PmType,
@@ -41,9 +42,8 @@ export const money = (cents: bigint | number, currency: string, opts?: { compact
 
 /** Format a decimal-string amount (e.g. a component rate) in its currency. */
 export const moneyStr = (amount: string, currency: string) => {
-  const n = Number(amount)
-  if (Number.isNaN(n)) return amount
-  return money(Math.round(n * Math.pow(10, currencyPrecision(currency))), currency)
+  if (!Number.isFinite(Number(amount))) return amount
+  return money(toMinor(amount.trim() || '0', currencyPrecision(currency)), currency)
 }
 
 const decimalPlaces = (value: string): number => {
@@ -59,12 +59,13 @@ const decimalPlaces = (value: string): number => {
 export const rateStr = (amount: string, currency: string): string => {
   const n = Number(amount)
   if (Number.isNaN(n)) return amount
-  const digits = Math.max(2, decimalPlaces(amount))
+  const precision = currencyPrecision(currency)
+  const digits = Math.max(precision, decimalPlaces(amount))
   try {
     return new Intl.NumberFormat('en-US', {
       style: 'currency',
       currency: currency || 'USD',
-      minimumFractionDigits: 2,
+      minimumFractionDigits: precision,
       maximumFractionDigits: digits,
     }).format(n)
   } catch {
@@ -211,21 +212,10 @@ export const feeLabel = (fee: ComponentFee | undefined, currency: string): strin
   }
 }
 
-/** Best-effort monthly headline number (in cents) for a component fee. */
-export const feeMonthlyCents = (fee: ComponentFee | undefined): number => {
-  if (!fee) return 0
-  const n = Number(fee.amount)
-  if (Number.isNaN(n)) return 0
-  switch (fee.cadence) {
-    case SubscriptionFeeBillingPeriod.YEARLY:
-      return Math.round((n / 12) * 100)
-    case SubscriptionFeeBillingPeriod.QUARTERLY:
-      return Math.round((n / 3) * 100)
-    case SubscriptionFeeBillingPeriod.SEMIANNUAL:
-      return Math.round((n / 6) * 100)
-    default:
-      return Math.round(n * 100)
-  }
+/** A fee's unit amount in minor units of the currency; null unless a positive amount. */
+export const unitMinor = (fee: ComponentFee | undefined, currency: string): number | null => {
+  const minor = fee ? parseMinor(fee.amount, currency) : undefined
+  return minor !== undefined && minor > 0n ? Number(minor) : null
 }
 
 export interface StatusBadge {

@@ -736,12 +736,12 @@ pub(in crate::services) async fn write_discount_tx(
     )
     .await?
     .fee_of(current)?;
-    let price = price_of(&fee).ok_or_else(|| {
-        invalid(format!(
-            "a discount prices rates, seats and capacities, not {}",
+    if price_of(&fee).is_none() {
+        return Err(invalid(format!(
+            "a discount takes every price off a charge priced by one amount (a rate, a seat, a quantity, a capacity with its overage), not {}",
             current.name
-        ))
-    })?;
+        )));
+    }
     let facts =
         crate::services::evaluate::load::load_facts(conn, tenant_id, subscription_id, today, None)
             .await?
@@ -761,11 +761,16 @@ pub(in crate::services) async fn write_discount_tx(
             current.period.clone().into(),
         )?;
     }
-    let discounted = repriced(
+    let currency =
+        db(SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await)?
+            .subscription
+            .currency;
+    // The whole charge, as a quote line's discount or a coupon on its line: a capacity's overage too.
+    let discounted = crate::domain::quote_document::discount_fee(
         &fee,
-        (price * (hundred - input.percent) / hundred).round_dp(8),
-    )
-    .ok_or_else(|| invalid(format!("{} has no price to discount", current.name)))?;
+        input.percent,
+        crate::domain::subscription_phases::precision_of(&currency),
+    );
 
     let item_id = uuid::Uuid::now_v7();
     let row_of = |fee: SubscriptionFee, price_id, which| ResolvedComponentInsert {

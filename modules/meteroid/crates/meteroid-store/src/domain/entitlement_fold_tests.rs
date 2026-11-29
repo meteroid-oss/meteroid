@@ -43,7 +43,13 @@ fn row(tier: Tier, effect: Effect, value: GrantValue) -> FoldRow {
         valid_from: None,
         valid_until: None,
         revoked_at: None,
+        v1_resolution: false,
     }
+}
+
+fn v1(mut r: FoldRow) -> FoldRow {
+    r.v1_resolution = true;
+    r
 }
 
 fn aged(mut r: FoldRow, minutes: i64) -> FoldRow {
@@ -998,4 +1004,148 @@ fn a_v1_metered_value_reads_with_its_v1_fields_ignored() {
         value,
         GrantValue::Limit(LimitValue::Amount(Decimal::from(10)))
     );
+}
+
+/// Converted v1 rows fold as v1 did (ADR 0011 §7): a plan version's row of 1000 hides a
+/// multi-instance "+500" add-on held 3 times, which v2 would add to 2500.
+#[test]
+fn a_v1_plan_version_row_hides_the_v1_add_ons() {
+    let plan_version = v1(row(Tier::PlanVersion, Effect::Set, n(1000)));
+    let add_on = times(v1(row(Tier::AddOn, Effect::Add, n(500))), 3);
+    assert_eq!(
+        limit_of(&[plan_version.clone(), add_on.clone()]),
+        Some(n(1000))
+    );
+    let f = folded(&ValueOrder::Limit, true, &[plan_version, add_on.clone()]);
+    assert_eq!(cause_of(&f, &add_on), Some(Discarded::ReplacedByHigherTier));
+
+    let v2_add_on = times(row(Tier::AddOn, Effect::Add, n(500)), 3);
+    let plan_version = row(Tier::PlanVersion, Effect::Set, n(1000));
+    assert_eq!(limit_of(&[plan_version, v2_add_on]), Some(n(2500)));
+}
+
+/// Below the plan version, v1's add-on bucket replaces the plan's value, oldest row first, then
+/// adds a multi-instance add-on's limit once whatever its instances, and keeps the larger of a
+/// single-instance one's.
+#[test]
+fn v1_add_ons_replace_the_plan_then_add_or_raise_once() {
+    let plan = v1(row(Tier::Plan, Effect::Set, n(1000)));
+    let single = aged(v1(row(Tier::AddOn, Effect::RaiseTo, n(200))), 1);
+    assert_eq!(limit_of(&[plan.clone(), single.clone()]), Some(n(200)));
+
+    let multi = times(aged(v1(row(Tier::AddOn, Effect::Add, n(50))), 2), 4);
+    assert_eq!(
+        limit_of(&[plan.clone(), single.clone(), multi.clone()]),
+        Some(n(250))
+    );
+    let bigger = aged(v1(row(Tier::AddOn, Effect::RaiseTo, n(400))), 3);
+    assert_eq!(
+        limit_of(&[plan.clone(), single.clone(), multi.clone(), bigger.clone()]),
+        Some(n(400))
+    );
+    let unlimited_pack = aged(v1(row(Tier::AddOn, Effect::Add, unlimited())), 4);
+    assert_eq!(
+        limit_of(&[plan, single, multi, bigger, unlimited_pack]),
+        Some(unlimited())
+    );
+}
+
+/// A subscription or customer row of v1 replaces the add-ons, a v2 customer raise still applies.
+#[test]
+fn v1_add_ons_give_way_to_the_subscription_and_customer() {
+    let add_on = v1(row(Tier::AddOn, Effect::Add, n(500)));
+    let subscription = v1(row(Tier::Subscription, Effect::Set, n(100)));
+    assert_eq!(
+        limit_of(&[add_on.clone(), subscription.clone()]),
+        Some(n(100))
+    );
+    let customer = v1(row(Tier::Customer, Effect::Set, n(10)));
+    assert_eq!(
+        limit_of(&[add_on.clone(), subscription.clone(), customer]),
+        Some(n(10))
+    );
+    let raise = row(Tier::Customer, Effect::RaiseTo, n(300));
+    assert_eq!(limit_of(&[add_on, subscription, raise]), Some(n(300)));
+}
+
+/// A config value of v1's add-ons is the newest row's, whatever the order of the values.
+#[test]
+fn v1_add_on_config_values_take_the_newest_row() {
+    let order = ValueOrder::Number {
+        higher_is_better: true,
+    };
+    let rows = [
+        v1(row(Tier::PlanVersion, Effect::Set, number(5))),
+        aged(v1(row(Tier::AddOn, Effect::RaiseTo, number(30))), 1),
+        aged(v1(row(Tier::AddOn, Effect::RaiseTo, number(20))), 2),
+    ];
+    assert_eq!(value_of(&order, &rows), Some(number(5)));
+    assert_eq!(value_of(&order, &rows[1..]), Some(number(20)));
+    let texts = [
+        aged(v1(row(Tier::AddOn, Effect::Set, text("a"))), 1),
+        aged(v1(row(Tier::AddOn, Effect::Set, text("b"))), 2),
+    ];
+    assert_eq!(value_of(&ValueOrder::Unordered, &texts), Some(text("b")));
+}
+
+/// A v1 row's terms are the policy, as v1 took the terms of the row that merged last; a row
+/// without its own takes the feature's back from an earlier row's.
+#[test]
+fn v1_rows_bring_their_own_terms() {
+    let feature_policy = FeaturePolicy::default();
+    let allow = FeaturePolicy {
+        at_limit: AtLimit::AllowAndBill,
+        ..FeaturePolicy::default()
+    };
+    let plan = with_policy(v1(row(Tier::Plan, Effect::Set, n(100))), allow.clone());
+    let add_on = aged(v1(row(Tier::AddOn, Effect::RaiseTo, n(50))), 1);
+    let f = fold(
+        &ValueOrder::Limit,
+        true,
+        &feature_policy,
+        &[plan.clone(), add_on.clone()],
+        t0_now(),
+    )
+    .unwrap();
+    assert_eq!(f.value, Some(n(50)));
+    assert_eq!(f.policy, feature_policy);
+    assert_eq!(f.policy_from, None);
+
+    let add_on = with_policy(add_on, allow.clone());
+    let plan_version = v1(row(Tier::PlanVersion, Effect::Set, n(70)));
+    let f = fold(
+        &ValueOrder::Limit,
+        true,
+        &feature_policy,
+        &[plan.clone(), add_on.clone()],
+        t0_now(),
+    )
+    .unwrap();
+    assert_eq!(
+        (f.policy.clone(), f.policy_from),
+        (allow, Some(add_on.lineage_id))
+    );
+    let f = fold(
+        &ValueOrder::Limit,
+        true,
+        &feature_policy,
+        &[plan, add_on, plan_version],
+        t0_now(),
+    )
+    .unwrap();
+    assert_eq!(
+        (f.value, f.policy, f.policy_from),
+        (Some(n(70)), feature_policy, None)
+    );
+}
+
+/// An expired v1 add-on row neither replaces the plan's value nor brings its terms.
+#[test]
+fn v1_add_ons_out_of_effect_are_skipped() {
+    let plan = v1(row(Tier::Plan, Effect::Set, n(1000)));
+    let mut ended = v1(row(Tier::AddOn, Effect::RaiseTo, n(10)));
+    ended.valid_until = Some(t0() + Duration::days(1));
+    let f = folded(&ValueOrder::Limit, true, &[plan, ended.clone()]);
+    assert_eq!(f.value, Some(n(1000)));
+    assert_eq!(cause_of(&f, &ended), Some(Discarded::NotInEffect));
 }

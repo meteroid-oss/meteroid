@@ -2200,7 +2200,18 @@ async fn fee_and_usage_env() -> (
     meteroid_store::clients::usage::MutableMockUsageClient,
     common_domain::ids::PlanVersionId,
 ) {
-    use common_domain::ids::{BaseId, PlanId, PlanVersionId, PriceComponentId, PriceId};
+    fee_and_usage_env_of(PlanId::new()).await
+}
+
+/// [`fee_and_usage_env`], its plan `plan_id`.
+async fn fee_and_usage_env_of(
+    plan_id: common_domain::ids::PlanId,
+) -> (
+    TestEnv,
+    meteroid_store::clients::usage::MutableMockUsageClient,
+    common_domain::ids::PlanVersionId,
+) {
+    use common_domain::ids::{BaseId, PlanVersionId, PriceComponentId, PriceId};
     use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
     use meteroid_store::domain::UsagePricingModel;
 
@@ -2212,7 +2223,7 @@ async fn fee_and_usage_env() -> (
     .await;
     env.set_consolidate_and_grace(false, 0).await;
     let plan = PlanVersionId::new();
-    crate::data::plans::PlanSeed::new(PlanId::new(), "Fee and usage", plan)
+    crate::data::plans::PlanSeed::new(plan_id, "Fee and usage", plan)
         .components(vec![
             crate::data::plans::SeedComp::rate(
                 PriceComponentId::new(),
@@ -2486,6 +2497,25 @@ async fn test_plan_restricted_coupon_ends_on_immediate_plan_change(#[future] tes
     env.set_now(Utc.with_ymd_and_hms(2024, 2, 1, 1, 0, 0).unwrap());
     env.process_cycles().await;
     assert_pro_february_keeps_only_the_allowed_coupon(&env, sub_id).await;
+    let details = env
+        .store()
+        .get_subscription_details(TENANT_ID, sub_id)
+        .await
+        .expect("details");
+    let starter_only = details
+        .applied_coupons
+        .iter()
+        .find(|applied| applied.coupon.code == "STARTERONLY")
+        .expect("still redeemed");
+    assert!(
+        starter_only.applied_coupon.is_active,
+        "kept for Starter's lines"
+    );
+    assert_eq!(
+        starter_only.discount_ends_on(),
+        NaiveDate::from_ymd_opt(2024, 1, 16),
+        "shown as ended on the switch day"
+    );
 }
 
 /// A coupon restricted to Starter stops discounting from the renewal a scheduled change to Pro
@@ -2515,6 +2545,53 @@ async fn test_plan_restricted_coupon_ends_on_scheduled_plan_change(#[future] tes
         PLAN_VERSION_PRO_ID
     );
     assert_pro_february_keeps_only_the_allowed_coupon(&env, sub_id).await;
+}
+
+/// "20% off" the fee-and-usage plan, moved to Pro on Feb 1 by a scheduled change: the Feb 1
+/// invoice bills January's 400 units of the old plan, 4000, which keep 800 off; Pro's February,
+/// 9900 + 2500, takes none of it.
+/// Rules: B13
+#[tokio::test]
+async fn a_plan_restricted_coupon_keeps_discounting_the_old_plans_arrears() {
+    let plan_id = PlanId::new();
+    let (env, usage, plan) = fee_and_usage_env_of(plan_id).await;
+    january_usage(&usage);
+    env.set_now(Utc.with_ymd_and_hms(2024, 1, 1, 12, 0, 0).unwrap());
+    let coupon = env
+        .create_plan_restricted_coupon("OLDPLANONLY", 20, vec![plan_id])
+        .await;
+    let sub_id = subscription()
+        .plan_version(plan)
+        .start_date(NaiveDate::from_ymd_opt(2024, 1, 1).unwrap())
+        .on_start()
+        .no_trial()
+        .coupon(coupon)
+        .create(env.services())
+        .await;
+
+    env.set_now(Utc.with_ymd_and_hms(2024, 1, 15, 12, 0, 0).unwrap());
+    env.services()
+        .schedule_plan_change(
+            Actor::System,
+            sub_id,
+            TENANT_ID,
+            PLAN_VERSION_PRO_ID,
+            vec![],
+        )
+        .await
+        .expect("Pro at the period end");
+    env.set_now(Utc.with_ymd_and_hms(2024, 2, 1, 1, 0, 0).unwrap());
+    env.process_cycles().await;
+
+    february(&env, sub_id)
+        .await
+        .assert()
+        .has_count(1)
+        .invoice_at(0)
+        .with_context("Feb 1: January's arrears and Pro's February")
+        .has_subtotal(16_400)
+        .has_discount(800)
+        .has_coupons_count(1);
 }
 
 /// "20% off Starter, or Priority on any plan", redeemed on Starter with Priority (€20/mo in

@@ -387,6 +387,57 @@ async fn test_delete_production_tenant_blocked() {
     assert_eq!(err.code(), tonic::Code::FailedPrecondition);
 }
 
+/// A restore brings back the status the tenant had, and the organization its last tenant took.
+#[tokio::test]
+async fn test_restoring_the_last_tenant_brings_back_its_status_and_organization() {
+    use crate::data::ids;
+    use diesel_models::organizations::OrganizationRow;
+    use meteroid_store::domain::enums::TenantStatusEnum;
+    use meteroid_store::domain::org_security_audit_log::SecurityRequestContext;
+    use meteroid_store::repositories::tenants::TenantInterface;
+
+    helpers::init::logging();
+    let postgres_connection_string =
+        meteroid_it::container::create_seeded_test_database(SeedLevel::MINIMAL).await;
+    let setup =
+        meteroid_it::container::start_meteroid(postgres_connection_string, SeedLevel::MINIMAL)
+            .await;
+    let store = &setup.store;
+
+    store.pause_tenant(ids::TENANT_ID).await.unwrap();
+    let organization_archived = store
+        .schedule_tenant_deletion(
+            ids::USER_ID,
+            ids::ORGANIZATION_ID,
+            ids::TENANT_ID,
+            SecurityRequestContext::default(),
+        )
+        .await
+        .unwrap();
+    assert!(
+        organization_archived,
+        "the last tenant takes its organization"
+    );
+
+    let restored = store
+        .cancel_tenant_deletion(
+            ids::USER_ID,
+            ids::ORGANIZATION_ID,
+            ids::TENANT_ID,
+            SecurityRequestContext::default(),
+        )
+        .await
+        .expect("the last tenant of an organization can be restored");
+    assert_eq!(restored.status, TenantStatusEnum::Paused);
+    assert_eq!(restored.archived_at, None);
+
+    let organization =
+        OrganizationRow::get_by_id(&mut store.get_conn().await.unwrap(), ids::ORGANIZATION_ID)
+            .await
+            .unwrap();
+    assert_eq!(organization.archived_at, None);
+}
+
 mod signup_production_tenant {
     use std::sync::Arc;
 

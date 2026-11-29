@@ -184,8 +184,9 @@ message ListTimelineItemsResponse {
   repeated DatedDiscount discounts = 2;
 }
 
-// A fee billed `percent` off from its start to its end, both on renewals; its price in force
-// before comes back at the end. Nothing else changes the fee meanwhile.
+// A fee billed `percent` off from its start to its end, both on renewals: every price of it, a
+// capacity's overage too. Its price in force before comes back at the end. Nothing else changes
+// the fee meanwhile.
 message DatedDiscount {
   string id = 1;
   // The lineage of the subscription component it discounts.
@@ -537,9 +538,12 @@ message SetQuoteTermResponse {
 
 // Phases for a common shape, to review and set: nothing is stored.
 message GeneratePhasesRequest {
+  // A fee named by `plan_component_id` (a template's, a quote's) or by `lineage_id` (the lineage
+  // of a fee of `subscription_id`), and its price.
   message Price {
     string plan_component_id = 1;
     string price = 2;
+    string lineage_id = 3;
   }
   message Escalator {
     // Decimal percent, compounded.
@@ -558,6 +562,11 @@ message GeneratePhasesRequest {
   // Phases priced as shares of each fee's list price (`list_rate`), whatever `prices` say: for a
   // plan sold in several currencies.
   bool list_rates = 4;
+  // The currency of the prices: escalated prices round to its decimals. Required for an
+  // escalator priced in amounts (not `list_rates`).
+  string currency = 5;
+  // The subscription whose fees the prices' `lineage_id`s name.
+  string subscription_id = 6;
 }
 message GeneratePhasesResponse {
   repeated PlanPhaseTemplate phases = 1;

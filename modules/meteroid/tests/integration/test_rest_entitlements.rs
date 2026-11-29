@@ -2608,7 +2608,7 @@ async fn test_rest_v1_limit_terms_are_translated_or_refused() {
     assert_eq!(accepted["data"].as_array().unwrap().len(), 1);
     assert!(accepted["data"][0].get("policy_override").is_none());
 
-    // ── Customer overrides raise by default; as a Set to, they take the terms ──
+    // ── Customer overrides replace by default, as in v1 (R2-ENT): the terms are their override ──
     let uber = CUST_UBER_ID.as_base62();
     let customer_path = format!("/api/v1/customers/{uber}/entitlements");
     let check = async || {
@@ -2623,19 +2623,36 @@ async fn test_rest_v1_limit_terms_are_translated_or_refused() {
         .await
     };
     assert_eq!(
-        status_of(f.post(&customer_path).json(
-            &json!({ "entitlements": [{ "feature_id": api_calls_id, "value": allow_monthly }] })
-        ))
+        status_of(f.post(&customer_path).json(&json!({ "entitlements": [{
+            "feature_id": api_calls_id,
+            "effect": "RAISE_TO",
+            "value": allow_monthly,
+        }] })))
         .await,
-        reqwest::StatusCode::BAD_REQUEST
+        reqwest::StatusCode::BAD_REQUEST,
+        "a Raise to row can't hold the terms"
+    );
+    let grouped = f
+        .post(&customer_path)
+        .json(&json!({ "entitlements": [{
+            "feature_id": api_calls_id,
+            "value": limit_with(json!({ "group_by": "user_id" })),
+        }] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(grouped.status(), reqwest::StatusCode::BAD_REQUEST);
+    let error: Value = grouped.json().await.unwrap();
+    assert!(
+        error["message"].as_str().unwrap().contains("`group_by`"),
+        "{error}"
     );
     assert_eq!(check().await["allowed"], false, "nothing was written");
     let set_row = json_or_panic(
         f.post(&customer_path)
             .json(&json!({ "entitlements": [{
                 "feature_id": api_calls_id,
-                "effect": "SET",
-                "value": limit_with(json!({ "overage_behavior": "ALLOW" })),
+                "value": limit_with(json!({ "overage_behavior": "ALLOW", "group_by": null })),
             }] }))
             .send()
             .await
@@ -2643,6 +2660,7 @@ async fn test_rest_v1_limit_terms_are_translated_or_refused() {
         reqwest::StatusCode::CREATED,
     )
     .await;
+    assert_eq!(set_row["data"][0]["effect"], "SET", "{set_row}");
     assert_eq!(
         set_row["data"][0]["policy_override"]["at_limit"], "ALLOW_AND_BILL",
         "{set_row}"

@@ -52,8 +52,14 @@ message DatevSettings {
   repeated DatevPositionAccount positions = 8;
   // Unset: the chart's default (Geldtransit).
   optional uint64 clearing_account = 9;
-  // Prepaid credit sold, a customer advance. Unset: the chart's default.
+  // Prepaid credit sold, a customer advance. Unset: the chart's default. The revenue recognition
+  // journals book the credit liability here too.
   optional uint64 advance_account = 10;
+  // The tax key of journal rows touching an automatic account. Unset: 40.
+  optional string journal_tax_key = 11;
+  // A revenue correction account without VAT function for the journals' revenue lines. Unset:
+  // they book where the invoices booked the revenue.
+  optional uint64 deferral_account = 12;
 }
 
 message GetDatevSettingsRequest {

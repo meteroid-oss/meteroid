@@ -198,6 +198,7 @@ pub struct UsageCosts {
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 pub struct EventCost {
     /// In the major unit of `currency` or `credit_unit`.
+    #[serde(rename = "amount_decimal")]
     #[schema(value_type = String, format = "decimal")]
     pub amount: Decimal,
     /// ISO 4217, for a cost in money; absent beside `credit_unit`.
@@ -239,7 +240,8 @@ pub struct MetricFeeEstimate {
     #[schema(value_type = Option<String>, format = "decimal")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quantity: Option<Decimal>,
-    /// What it adds to the next invoice, by currency or credit unit; absent with `quantity`.
+    /// What it adds to the next invoice, by currency or credit unit, before discounts and credits;
+    /// absent with `quantity`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fees: Option<Vec<EventCost>>,
 }
@@ -1103,7 +1105,7 @@ pub async fn get_subscription_usage(
     tag = "Subscriptions",
     path = "/api/v2/subscriptions/{id_or_external_id}/usage/estimate",
     params(("id_or_external_id" = String, Path, description = "Subscription id or external id")),
-    request_body = EstimateUsage,
+    request_body(content = EstimateUsage, example = json!(crate::v2::examples::request("estimate_subscription_usage"))),
     responses(
         (status = 200, description = "What the event would bill", body = UsageEstimate),
         (status = 403, description = "Usage costs are not enabled for the organization", body = Problem, content_type = "application/problem+json"),

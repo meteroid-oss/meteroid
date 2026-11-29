@@ -115,6 +115,9 @@ pub struct SeededSandbox<'a> {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SandboxTemplate(pub &'static str);
 
+/// The AI operator template's code: the sandboxes module seeds it, Intelligence adds its costs.
+pub const AI_OPERATOR_TEMPLATE: &str = "ai_operator";
+
 /// Told when a tenant's billing history is written after the fact, so derived analytics catch up,
 /// and of the sandbox and tenant lifecycle steps the edition's analytics take part in.
 #[async_trait::async_trait]

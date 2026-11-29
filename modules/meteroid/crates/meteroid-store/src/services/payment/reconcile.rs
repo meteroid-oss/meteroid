@@ -29,7 +29,7 @@ use crate::adapters::payment::error::ConnectorError;
 use crate::adapters::payment::model::{RemoteRefundStatus, RemoteTransactionStatus};
 use crate::domain::PaymentStatusEnum;
 use crate::domain::entity_activity::Actor;
-use crate::domain::payment_transactions::{PaymentIntent, PaymentTransaction};
+use crate::domain::payment_transactions::{PaymentIntent, PaymentTransaction, SettlementMismatch};
 use crate::errors::StoreError;
 use crate::repositories::payment_transactions::{
     PaymentTransactionInterface, RefundSettlement, RefundSettlementStatus,
@@ -130,6 +130,14 @@ impl Services {
                     let existing = store
                         .get_payment_tx_by_id_for_update(conn, transaction_id, tenant_id)
                         .await?;
+                    if let Some(mismatch) = settlement_refused(&existing, &intent) {
+                        log::error!(
+                            "Reconciliation: not settling transaction {transaction_id} from provider \
+                             payment {}: {mismatch:?}. Left Pending.",
+                            intent.external_id
+                        );
+                        return Ok(());
+                    }
                     store
                         .consolidate_intent_and_transaction_tx(
                             conn,
@@ -189,7 +197,11 @@ impl Services {
         drop(conn);
 
         let snapshot = match connector_impl
-            .fetch_refund(&external_refund_id, parent_external_id.as_deref())
+            .fetch_refund(
+                &external_refund_id,
+                parent_external_id.as_deref(),
+                Some(row.currency.as_str()),
+            )
             .await
         {
             Ok(snapshot) => snapshot,
@@ -278,6 +290,18 @@ impl Services {
     }
 }
 
+/// The webhook path's guard: a provider payment whose amount or currency differs from the row
+/// never settles it.
+fn settlement_refused(
+    existing: &PaymentTransaction,
+    intent: &PaymentIntent,
+) -> Option<SettlementMismatch> {
+    if intent.status != PaymentStatusEnum::Settled {
+        return None;
+    }
+    existing.settlement_mismatch(intent)
+}
+
 /// Translate the reconciliation result into the internal [`PaymentIntent`] shape
 /// the settlement function consumes. Returns `None` if the provider says the
 /// transaction is still in-flight (we don't change local state in that case).
@@ -298,15 +322,15 @@ fn payment_intent_from_remote_status(
         RemoteTransactionStatus::Unknown => None,
         RemoteTransactionStatus::Succeeded {
             amount_received_minor,
+            currency,
             processed_at,
-            ..
         } => Some(PaymentIntent {
             external_id: row.provider_transaction_id.clone().unwrap_or_default(),
             transaction_id,
             tenant_id,
             amount_requested: row.amount,
             amount_received: Some(amount_received_minor),
-            currency: row.currency.clone(),
+            currency,
             next_action: None,
             status: PaymentStatusEnum::Settled,
             last_payment_error: None,
@@ -445,6 +469,38 @@ mod tests {
         assert_eq!(intent.amount_received, Some(3500));
         assert_eq!(intent.processed_at, Some(processed_at));
         assert_eq!(intent.external_id, "pi_stored_123");
+    }
+
+    #[test]
+    fn a_received_amount_that_differs_never_settles() {
+        let mut row = pending_row_with_provider_id();
+        row.amount = 4900;
+        row.currency = "ISK".to_string();
+        let existing: PaymentTransaction = row.clone().into();
+        let settle = |amount_received_minor: i64, currency: &str| {
+            payment_intent_from_remote_status(
+                RemoteTransactionStatus::Succeeded {
+                    amount_received_minor,
+                    currency: currency.into(),
+                    processed_at: common_clock::now().naive_utc(),
+                },
+                row.id,
+                row.tenant_id,
+                &row,
+            )
+            .expect("succeeded yields an intent")
+        };
+
+        assert!(matches!(
+            settlement_refused(&existing, &settle(49, "ISK")),
+            Some(SettlementMismatch::Amount {
+                expected_minor: 4900,
+                received_minor: 49,
+                ..
+            })
+        ));
+        assert!(settlement_refused(&existing, &settle(4900, "EUR")).is_some());
+        assert_eq!(settlement_refused(&existing, &settle(4900, "isk")), None);
     }
 
     #[test]

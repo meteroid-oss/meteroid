@@ -1,6 +1,8 @@
 import { InputProps, cn, useFormField } from '@md/ui'
 import { forwardRef, useMemo } from 'react'
 
+import { currencyPrecision } from '@/lib/data/currency-precision'
+
 type BaseProps = {
   currency: string
   onBlur?: (e: React.FocusEvent) => void
@@ -25,10 +27,10 @@ export const UncontrolledPriceInput = forwardRef<HTMLInputElement, UncontrolledP
       currency,
       showCurrency = true,
       className,
-      placeholder = '0.00',
+      placeholder,
       value,
       onChange,
-      precision = 2,
+      precision = currencyPrecision(currency),
       disabled,
       inputClassName,
       unitLabel,
@@ -99,7 +101,7 @@ export const UncontrolledPriceInput = forwardRef<HTMLInputElement, UncontrolledP
           )}
           onChange={handleChange}
           onBlur={handleBlur}
-          placeholder={placeholder}
+          placeholder={placeholder ?? (0).toFixed(Math.min(2, precision))}
           aria-describedby="price-currency"
           disabled={disabled}
         />

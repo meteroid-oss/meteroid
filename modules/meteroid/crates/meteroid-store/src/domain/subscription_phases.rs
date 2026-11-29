@@ -666,19 +666,53 @@ pub struct TimelineEffect {
     pub after: crate::services::timeline::Projection,
 }
 
-/// `price` scaled by `factor`, in minor units of a currency of `precision` decimals; one priced
-/// finer than that (a sub-cent rate) keeps the catalog's 8 decimals.
+/// The one amount a share of a list price or a renewal uplift of `fee` scales, as [`price_of`]:
+/// none for a capacity, whose overage scales with its commitment (R-191).
+pub fn shared_price_of(fee: &SubscriptionFee) -> Option<rust_decimal::Decimal> {
+    price_of(fee).filter(|_| !matches!(fee, SubscriptionFee::Capacity { .. }))
+}
+
+/// `price` scaled by `factor`, in minor units of a currency of `precision` decimals, half away
+/// from zero (R-001); one priced finer than that (a sub-cent rate) keeps `unit_rate_decimals`.
 pub fn scaled_price(
     price: rust_decimal::Decimal,
     factor: rust_decimal::Decimal,
     precision: u32,
 ) -> rust_decimal::Decimal {
     let decimals = if price.normalize().scale() > precision {
-        8
+        crate::domain::price_components::unit_rate_decimals(price)
     } else {
         precision
     };
-    (price * factor).round_dp(decimals)
+    (price * factor).round_dp_with_strategy(
+        decimals,
+        rust_decimal::RoundingStrategy::MidpointAwayFromZero,
+    )
+}
+
+/// [`price_of`] `fee` scaled by `factor` as [`SubscriptionFee::scaled`] scales it: a unit rate
+/// (seats, quantity fees), whose line rounds once, by `scaled_amount`, else by [`scaled_price`].
+pub fn scaled_price_of(
+    fee: &SubscriptionFee,
+    price: rust_decimal::Decimal,
+    factor: rust_decimal::Decimal,
+    precision: u32,
+) -> rust_decimal::Decimal {
+    if is_unit_rate(fee) {
+        crate::domain::price_components::scaled_amount(price, factor)
+    } else {
+        scaled_price(price, factor, precision)
+    }
+}
+
+/// Whether [`price_of`] `fee` is a rate a quantity multiplies: a seat's, a quantity fee's.
+pub fn is_unit_rate(fee: &SubscriptionFee) -> bool {
+    matches!(
+        fee,
+        SubscriptionFee::Slot { .. }
+            | SubscriptionFee::Recurring { .. }
+            | SubscriptionFee::OneTime { .. }
+    )
 }
 
 /// The decimals of `currency`'s minor unit; 2 for one not known.
@@ -688,14 +722,82 @@ pub fn precision_of(currency: &str) -> u32 {
 
 #[cfg(test)]
 mod scaled_price_tests {
-    use super::scaled_price;
+    use super::{price_of, scaled_price, scaled_price_of};
+    use crate::domain::SubscriptionFee;
+    use crate::domain::price_components::{RatingModel, TierRow};
     use rust_decimal_macros::dec;
+
+    /// A third of a flat 10.70 capacity is 3.56 whether the share prices its amount or its fee;
+    /// its overage, a unit rate, is not rounded to the cent.
+    #[test]
+    fn a_share_of_a_fee_rounds_its_flat_amounts_as_a_share_of_its_price() {
+        let capacity = SubscriptionFee::Capacity {
+            rate: dec!(10.70),
+            included: 1000,
+            overage_rate: dec!(0.0125),
+            metric_id: common_domain::ids::BillableMetricId::default(),
+            credit_unit: None,
+        };
+        let SubscriptionFee::Capacity {
+            rate, overage_rate, ..
+        } = capacity.scaled(dec!(0.333), 2)
+        else {
+            panic!("still a capacity");
+        };
+        assert_eq!(rate, scaled_price(dec!(10.70), dec!(0.333), 2));
+        assert_eq!(rate, dec!(3.56));
+        assert_eq!(overage_rate, dec!(0.0041625));
+
+        let flat = SubscriptionFee::Rate { rate: dec!(10.70) };
+        let shared = |fee: &SubscriptionFee| price_of(&fee.scaled(dec!(0.333), 2));
+        assert_eq!(
+            shared(&flat),
+            Some(scaled_price_of(&flat, dec!(10.70), dec!(0.333), 2))
+        );
+        let seat = SubscriptionFee::Slot {
+            unit: "seat".into(),
+            quantity_id: None,
+            model: RatingModel::PerUnit { rate: dec!(10.70) },
+            min_slots: None,
+            max_slots: None,
+            initial_slots: 1,
+        };
+        assert_eq!(
+            shared(&seat),
+            Some(scaled_price_of(&seat, dec!(10.70), dec!(0.333), 2))
+        );
+        assert_eq!(shared(&seat), Some(dec!(3.5631)));
+    }
+
+    #[test]
+    fn a_share_of_a_tier_rounds_its_flat_fee_to_the_currency_and_its_rate_finer() {
+        let mut tier = TierRow {
+            first_unit: 0,
+            rate: dec!(0.000000075),
+            flat_fee: Some(dec!(10.70)),
+            flat_cap: Some(dec!(10.05)),
+        };
+        tier.scale(dec!(0.5), 2);
+        assert_eq!(tier.rate, dec!(0.0000000375));
+        assert_eq!(tier.flat_fee, Some(dec!(5.35)));
+        assert_eq!(tier.flat_cap, Some(dec!(5.03)));
+    }
 
     #[test]
     fn a_scaled_price_is_in_the_currency_s_minor_units_unless_priced_finer() {
         assert_eq!(scaled_price(dec!(10.70), dec!(1.07), 2), dec!(11.45));
         assert_eq!(scaled_price(dec!(1000), dec!(1.07), 0), dec!(1070));
         assert_eq!(scaled_price(dec!(0.0004), dec!(1.05), 2), dec!(0.00042));
+    }
+
+    #[test]
+    fn a_scaled_price_rounds_half_away_from_zero() {
+        assert_eq!(scaled_price(dec!(10.50), dec!(1.05), 2), dec!(11.03));
+        assert_eq!(scaled_price(dec!(10.10), dec!(1.05), 2), dec!(10.61));
+        assert_eq!(scaled_price(dec!(10.00), dec!(1.0125), 2), dec!(10.13));
+        assert_eq!(scaled_price(dec!(-10.50), dec!(1.05), 2), dec!(-11.03));
+        assert_eq!(scaled_price(dec!(1010), dec!(1.05), 0), dec!(1061));
+        assert_eq!(scaled_price(dec!(1.005), dec!(1.1), 3), dec!(1.106));
     }
 }
 

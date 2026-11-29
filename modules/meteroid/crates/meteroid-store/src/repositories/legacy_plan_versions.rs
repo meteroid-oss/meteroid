@@ -1,13 +1,19 @@
 use crate::StoreResult;
+use crate::domain::Price;
+use crate::domain::enums::BillingPeriodEnum;
 use crate::domain::enums::FeeTypeEnum;
+use crate::domain::plan_options::{PlanOption, cadence_option_name, in_cadence_option};
 use crate::domain::price_components::{FeeType, structure_json};
 use crate::domain::prices::{FeeStructure, extract_fee_structure, extract_pricing};
 use crate::errors::StoreError;
-use crate::repositories::plan_options::version_options;
+use crate::repositories::plan_options::{insert_options_and_links, version_options};
 use crate::repositories::price_components::charge_structure_tx;
 use crate::store::{PgConn, Store};
-use common_domain::ids::{BaseId, PlanVersionId, PriceId, ProductFamilyId, ProductId, TenantId};
+use common_domain::ids::{
+    BaseId, PlanVersionId, PriceComponentId, PriceId, ProductFamilyId, ProductId, TenantId,
+};
 use diesel_models::plan_component_prices::{PlanComponentPriceRow, PlanComponentPriceRowNew};
+use diesel_models::plan_version_options::PlanVersionOptionRow;
 use diesel_models::plan_versions::PlanVersionRow;
 use diesel_models::plans::PlanRow;
 use diesel_models::price_components::PriceComponentRow;
@@ -132,21 +138,11 @@ async fn upgrade_version(
         .await
         .map_err(Into::<Report<StoreError>>::into)?
         .plan;
-    let products =
+    let products = sold_as(
         diesel_models::query::price_components::products_by_charge_name(conn, tenant_id, plan.id)
             .await
-            .map_err(Into::<Report<StoreError>>::into)?
-            .into_iter()
-            .filter_map(|(name, product_id, structure)| {
-                serde_json::from_value::<FeeStructure>(structure)
-                    .ok()
-                    .map(|structure| SoldAs {
-                        name,
-                        product_id,
-                        structure,
-                    })
-            })
-            .collect::<Vec<_>>();
+            .map_err(Into::<Report<StoreError>>::into)?,
+    );
     upgrade_legacy_components(
         conn,
         tenant_id,
@@ -161,6 +157,21 @@ async fn upgrade_version(
         .await
         .map_err(Into::<Report<StoreError>>::into)?;
     Ok(Outcome::Upgraded)
+}
+
+/// The charges of `rows` as products they are sold as; a structure no longer read is left out.
+fn sold_as(rows: Vec<(String, ProductId, serde_json::Value)>) -> Vec<SoldAs> {
+    rows.into_iter()
+        .filter_map(|(name, product_id, structure)| {
+            serde_json::from_value::<FeeStructure>(structure)
+                .ok()
+                .map(|structure| SoldAs {
+                    name,
+                    product_id,
+                    structure,
+                })
+        })
+        .collect()
 }
 
 /// Only rates and seats are priced per cadence; a usage or one-time price has none.
@@ -209,8 +220,10 @@ pub(crate) async fn legacy_components(
 }
 
 /// Each v1 component gets its fee's structure, a product (its own, else the one the same charge
-/// is sold as in `products`, else a new one) and a price per pricing entry in `currency`, linked
-/// in every option.
+/// is sold as in `products`, else in the product family's catalog (B14), else a new one) and a
+/// price per pricing entry in `currency`. A fee priced on several cadences splits a version of one
+/// default option into an option per cadence, as the options migration does (B1); otherwise each
+/// price is linked in every option, a cadence's own price in that cadence's option only.
 pub(crate) async fn upgrade_legacy_components(
     conn: &mut PgConn,
     tenant_id: TenantId,
@@ -223,18 +236,27 @@ pub(crate) async fn upgrade_legacy_components(
     if legacy.is_empty() {
         return Ok(());
     }
-    let options: Vec<_> = version_options(conn, tenant_id, version_id)
-        .await?
-        .into_iter()
-        .map(|option| option.id)
-        .collect();
+    let options = version_options(conn, tenant_id, version_id).await?;
+    let in_family = sold_as(
+        diesel_models::query::price_components::family_products_by_charge_name(
+            conn,
+            tenant_id,
+            product_family_id,
+        )
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?,
+    );
+    let switching = legacy.iter().any(|(_, fee)| several_cadences(fee));
+    let mut created: Vec<SoldAs> = Vec::new();
 
-    let mut links = Vec::new();
+    let mut priced: Vec<(PriceComponentId, Vec<Price>)> = Vec::new();
     for (component, fee) in legacy {
         let (_, fee_structure) = extract_fee_structure(&fee);
         let fee_structure = charge_structure_tx(conn, tenant_id, fee_structure).await?;
         let reused = products
             .iter()
+            .chain(&in_family)
+            .chain(&created)
             .find(|sold| sold.sells(&component.name, &fee_structure))
             .map(|sold| sold.product_id);
         if component.product_id.is_none()
@@ -249,7 +271,7 @@ pub(crate) async fn upgrade_legacy_components(
         let product_id = match component.product_id.or(reused) {
             Some(product_id) => product_id,
             None => {
-                ProductRowNew {
+                let product_id = ProductRowNew {
                     id: ProductId::new(),
                     name: component.name.clone(),
                     description: None,
@@ -263,7 +285,13 @@ pub(crate) async fn upgrade_legacy_components(
                 .insert(conn)
                 .await
                 .map_err(Into::<Report<StoreError>>::into)?
-                .id
+                .id;
+                created.push(SoldAs {
+                    name: component.name.clone(),
+                    product_id,
+                    structure: fee_structure.clone(),
+                });
+                product_id
             }
         };
         let mut upgraded = component.clone();
@@ -274,8 +302,9 @@ pub(crate) async fn upgrade_legacy_components(
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
 
+        let mut prices = Vec::new();
         for (cadence, pricing) in extract_pricing(&fee) {
-            let price = PriceRowNew {
+            let row = PriceRowNew {
                 id: PriceId::new(),
                 product_id,
                 cadence: cadence.into(),
@@ -294,18 +323,91 @@ pub(crate) async fn upgrade_legacy_components(
             .insert(conn)
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
-            links.extend(options.iter().map(|&option_id| PlanComponentPriceRowNew {
-                plan_component_id: component.id,
-                price_id: price.id,
-                option_id,
-            }));
+            prices.push(Price::try_from(row)?);
         }
+        priced.push((component.id, prices));
     }
 
+    if switching
+        && options
+            .iter()
+            .all(|option| cadence_of_option(option).is_none())
+    {
+        return split_into_cadence_options(conn, tenant_id, version_id, &options, priced).await;
+    }
+    let mut links = Vec::new();
+    for (component_id, prices) in &priced {
+        let prices: Vec<&Price> = prices.iter().collect();
+        for option in &options {
+            let cadence = cadence_of_option(option);
+            for price in &prices {
+                if cadence.is_none_or(|cadence| in_cadence_option(&prices, price, cadence)) {
+                    links.push(PlanComponentPriceRowNew {
+                        plan_component_id: *component_id,
+                        price_id: price.id,
+                        option_id: option.id,
+                    });
+                }
+            }
+        }
+    }
     if !links.is_empty() {
         PlanComponentPriceRowNew::insert_batch(conn, &links)
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
     }
+    Ok(())
+}
+
+/// The cadence an option is named after, as the options migration names them.
+fn cadence_of_option(option: &PlanOption) -> Option<BillingPeriodEnum> {
+    [
+        BillingPeriodEnum::Monthly,
+        BillingPeriodEnum::Quarterly,
+        BillingPeriodEnum::Semiannual,
+        BillingPeriodEnum::Annual,
+    ]
+    .into_iter()
+    .find(|cadence| cadence_option_name(*cadence).1 == option.alias)
+}
+
+/// The version's options replaced by one per cadence of its fees priced on several, every
+/// charge's prices (those linked already and `priced`) linked as a version written whole is.
+async fn split_into_cadence_options(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    version_id: PlanVersionId,
+    options: &[PlanOption],
+    priced: Vec<(PriceComponentId, Vec<Price>)>,
+) -> StoreResult<()> {
+    let components = PriceComponentRow::list_by_plan_version_id(conn, tenant_id, version_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+    let ids: Vec<PriceComponentId> = components.iter().map(|c| c.id).collect();
+    let mut charges: Vec<(PriceComponentId, Vec<PriceId>)> = Vec::new();
+    for link in PlanComponentPriceRow::list_by_component_ids(conn, &ids)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?
+    {
+        match charges
+            .iter_mut()
+            .find(|(id, _)| *id == link.plan_component_id)
+        {
+            Some((_, prices)) if !prices.contains(&link.price_id) => prices.push(link.price_id),
+            Some(_) => {}
+            None => charges.push((link.plan_component_id, vec![link.price_id])),
+        }
+    }
+    charges.extend(
+        priced
+            .into_iter()
+            .map(|(id, prices)| (id, prices.into_iter().map(|price| price.id).collect())),
+    );
+    for option in options {
+        PlanVersionOptionRow::delete(conn, tenant_id, option.id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+    }
+    insert_options_and_links(conn, tenant_id, version_id, &charges).await?;
     Ok(())
 }

@@ -226,6 +226,42 @@ async fn a_projection_flags_the_commitments_shortfalls(#[future] test_env: TestE
     );
 }
 
+/// I35 reads the price a written row bills, not only its name and stored fee: the ramp's Year 2
+/// row re-pointed at Starter's catalog price is drift (it compared equal before, priced rows
+/// storing no fee).
+#[rstest]
+#[tokio::test]
+async fn a_written_row_billing_another_price_is_drift(#[future] test_env: TestEnv) {
+    use common_domain::ids::BaseId;
+    use diesel_async::RunQueryDsl;
+
+    let env = test_env.await;
+    env.set_now(at(1, 15, 12));
+    let starter = starter(&env).await;
+    set_phases(&env, starter.sub_id, ramp(&starter))
+        .await
+        .expect("phases set");
+    assert_timeline_replays(&env, starter.sub_id).await;
+
+    let changed = diesel::sql_query(
+        "UPDATE subscription_component SET price_id = $2 \
+         WHERE subscription_id = $1 AND effective_from = $3 AND name = 'Platform Fee'",
+    )
+    .bind::<diesel::sql_types::Uuid, _>(starter.sub_id.as_uuid())
+    .bind::<diesel::sql_types::Uuid, _>(PRICE_STARTER_PLATFORM_FEE_ID.as_uuid())
+    .bind::<diesel::sql_types::Date, _>(day(3, 1))
+    .execute(&mut env.conn().await)
+    .await
+    .expect("Year 2's row re-priced");
+    assert_eq!(changed, 1, "Year 2 writes one Platform Fee row");
+    let drift = env
+        .services()
+        .timeline_drift(TENANT_ID, starter.sub_id)
+        .await
+        .expect("a drift check");
+    assert!(!drift.is_empty(), "a row billing another price drifts");
+}
+
 /// A ramp on Starter moved to Pro (99.00 + 25.00 a seat) at its Feb 1 renewal: the plan change
 /// is taken, the ramp written again over it. Its platform prices are Starter's, inactive on Pro;
 /// its floor of 3 seats holds: 12400 a month, then 9900 + 3 × 2500 = 17400 from May. Cancelled,

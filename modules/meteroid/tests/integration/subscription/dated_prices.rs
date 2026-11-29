@@ -345,6 +345,73 @@ async fn an_immediate_plan_change_after_a_matrix_edit_bills_each_part_once() {
     );
 }
 
+/// A change at the period's end previews the subscription it leaves with the prices in force on
+/// its date, not today's: us at 0.20 from Jan 25 on the Metered plan the Feb 1 change moves to.
+/// Rules: R-097
+#[tokio::test]
+async fn a_period_end_change_previews_the_prices_in_force_on_its_date() {
+    use meteroid_store::domain::SubscriptionFee;
+    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+
+    let usage = MutableMockUsageClient::new();
+    let env = test_env_with_seed_and_usage(SeedLevel::PLANS, Arc::new(usage.clone())).await;
+    let (product, metered) = matrix_plan(&env, "Metered").await;
+    let flat = PlanVersionId::new();
+    PlanSeed::new(PlanId::new(), "Flat", flat)
+        .components(vec![SeedComp::rate(
+            PriceComponentId::new(),
+            "Flat Fee",
+            PRODUCT_PLATFORM_FEE_ID,
+            PriceId::new(),
+            DieselBillingPeriodEnum::Monthly,
+            dec!(31),
+        )])
+        .seed(&mut env.conn().await)
+        .await
+        .expect("plan");
+    env.set_now(at(1, 1));
+    let sub_id = subscription()
+        .plan_version(flat)
+        .start_date(day(1, 1))
+        .on_start()
+        .no_trial()
+        .create(env.services())
+        .await;
+    env.set_now(at(1, 10));
+    edit(&env, product, add_us(dec!(0.20), day(1, 25)))
+        .await
+        .expect("us from Jan 25");
+
+    let previewed = env
+        .services()
+        .preview_plan_change_in_full(
+            sub_id,
+            TENANT_ID,
+            metered,
+            vec![],
+            Some(PlanChangeMode::EndOfPeriod),
+        )
+        .await
+        .expect("the change previewed");
+    let after = previewed
+        .outcome
+        .subscription_after
+        .expect("the subscription after");
+    let bandwidth = after
+        .price_components
+        .iter()
+        .find(|c| c.name == "Bandwidth by region")
+        .expect("its bandwidth");
+    let keys: Vec<Vec<String>> = match &bandwidth.fee {
+        SubscriptionFee::Usage {
+            model: UsagePricingModel::DimensionRates(rates),
+            ..
+        } => rates.rates.iter().map(|rate| rate.key.clone()).collect(),
+        other => panic!("rates by dimension, got {other:?}"),
+    };
+    assert!(keys.contains(&vec!["us".to_string()]), "{keys:?}");
+}
+
 /// Reverting the price lineage while a dated successor exists refuses: dropping it would lose the
 /// rates a subscription bills from that date.
 #[tokio::test]

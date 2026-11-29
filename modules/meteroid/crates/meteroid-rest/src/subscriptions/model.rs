@@ -210,11 +210,12 @@ pub struct Subscription {
         default
     )]
     pub resource_id: Option<ResourceId>,
-    /// Deprecated, always empty: usage filters are replaced by `resource_id`.
+    /// Deprecated, use `resource_id`: the resource as a filter, when its type has a single key
+    /// (the key as `property`, its key value as `value`).
     #[serde(skip_serializing_if = "Option::is_none", default)]
     #[schema(deprecated)]
     pub usage_filter: Option<UsageFilter>,
-    /// Deprecated, always empty: usage filters are replaced by `resource_id`.
+    /// Deprecated: with `usage_filter`, the start date.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     #[schema(deprecated)]
     pub usage_filter_effective_from: Option<ApiDateTime>,
@@ -341,11 +342,12 @@ pub struct SubscriptionDetails {
         default
     )]
     pub resource_id: Option<ResourceId>,
-    /// Deprecated, always empty: usage filters are replaced by `resource_id`.
+    /// Deprecated, use `resource_id`: the resource as a filter, when its type has a single key
+    /// (the key as `property`, its key value as `value`).
     #[serde(skip_serializing_if = "Option::is_none", default)]
     #[schema(deprecated)]
     pub usage_filter: Option<UsageFilter>,
-    /// Deprecated, always empty: usage filters are replaced by `resource_id`.
+    /// Deprecated: with `usage_filter`, the start date.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     #[schema(deprecated)]
     pub usage_filter_effective_from: Option<ApiDateTime>,
@@ -455,7 +457,9 @@ pub struct SubscriptionCreateRequest {
     #[schema(nullable = false)]
     #[serde(default, with = "string_serde_opt")]
     pub resource_id: Option<ResourceId>,
-    /// Deprecated: usage filters are replaced by `resource_id`. Any value is refused with 400.
+    /// Deprecated, use `resource_id`: the customer's resource of the type keyed by `property`
+    /// alone, with `value` as its key value, created when missing. Refused (400) when a usage
+    /// metric the plan prices is not attributed to that type.
     #[schema(nullable = false, deprecated)]
     pub usage_filter: Option<UsageFilter>,
     /// The plan option bought, by its alias (e.g. `annual`, as the plan names it) or id; one sold
@@ -1410,8 +1414,8 @@ pub struct SubscriptionUpdateRequest {
     )]
     #[schema(value_type = Option<String>)]
     pub resource_id: Option<Option<ResourceId>>,
-    /// Deprecated: usage filters are replaced by `resource_id`. An object is refused with 400;
-    /// `null` is accepted when the subscription is for the whole customer.
+    /// Deprecated, use `resource_id`: the resource as a filter, as on create; `null` for the
+    /// whole customer. Only changed before the subscription is active.
     #[serde(
         default,
         with = "::serde_with::rust::double_option",

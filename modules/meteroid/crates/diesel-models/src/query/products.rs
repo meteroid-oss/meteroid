@@ -156,6 +156,7 @@ impl ProductRow {
         family_id: Option<ProductFamilyId>,
         include_archived: bool,
         after: Option<ProductId>,
+        newest_first: bool,
         limit: i64,
     ) -> DbResult<Vec<ProductRow>> {
         use crate::schema::product::dsl as p_dsl;
@@ -170,13 +171,18 @@ impl ProductRow {
         if let Some(family_id) = family_id {
             query = query.filter(p_dsl::product_family_id.eq(family_id));
         }
-        if let Some(after) = after {
-            query = query.filter(p_dsl::id.gt(after));
+        query = match (after, newest_first) {
+            (Some(after), true) => query.filter(p_dsl::id.lt(after)),
+            (Some(after), false) => query.filter(p_dsl::id.gt(after)),
+            (None, _) => query,
+        };
+        let query = if newest_first {
+            query.order(p_dsl::id.desc())
+        } else {
+            query.order(p_dsl::id.asc())
         }
-        let query = query
-            .order(p_dsl::id.asc())
-            .limit(limit)
-            .select(ProductRow::as_select());
+        .limit(limit)
+        .select(ProductRow::as_select());
 
         crate::debug_sql(&query);
 
@@ -313,6 +319,35 @@ impl ProductRow {
             .await
             .attach("Error while archiving product")
             .into_db_result()
+    }
+
+    /// The structure a REST v1 create sent, kept for v1 to show back; billing never reads it.
+    pub async fn set_legacy_structure(
+        conn: &mut PgConn,
+        param_tenant_id: TenantId,
+        product_id: ProductId,
+        fee_type: crate::enums::FeeTypeEnum,
+        fee_structure: serde_json::Value,
+    ) -> DbResult<()> {
+        use crate::schema::product::dsl as p_dsl;
+        use diesel_async::RunQueryDsl;
+
+        let query = diesel::update(p_dsl::product)
+            .filter(p_dsl::id.eq(product_id))
+            .filter(p_dsl::tenant_id.eq(param_tenant_id))
+            .set((
+                p_dsl::fee_type.eq(Some(fee_type)),
+                p_dsl::fee_structure.eq(Some(fee_structure)),
+            ));
+
+        crate::debug_sql(&query);
+
+        query
+            .execute(conn)
+            .await
+            .attach("Error while setting the product's legacy structure")
+            .into_db_result()
+            .map(|_| ())
     }
 
     pub async fn unarchive(

@@ -78,7 +78,19 @@ impl Fixture {
     async fn assert_unauthorized(&self, path: &str, key: &str) {
         let (status, _, body) = self.send(reqwest::Method::GET, path, Some(key), None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}: {body}");
-        if path.starts_with("/api/v2/") || path.starts_with("/api/client/") {
+        let v2_3_3_route = [
+            "/api/client/v1/customer",
+            "/api/client/v1/entitlements",
+            "/api/client/v1/subscriptions",
+        ]
+        .contains(&path)
+            || (path.starts_with("/api/client/v1/entitlements/") && path.ends_with("/check"));
+        if v2_3_3_route {
+            assert_eq!(
+                body["code"], "UNAUTHORIZED",
+                "v2.3.3's error: {path}: {body}"
+            );
+        } else if path.starts_with("/api/v2/") || path.starts_with("/api/client/") {
             assert_eq!(body["code"], "unauthorized", "{path}: {body}");
         }
     }

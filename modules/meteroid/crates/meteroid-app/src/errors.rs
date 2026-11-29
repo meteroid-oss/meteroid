@@ -149,6 +149,9 @@ pub enum RestApiError {
     /// A limit counted within the request; its 429 carries `Retry-After`.
     #[error("Rate limit exceeded. Retry after {0} seconds")]
     RetryAfter(u64),
+    /// A batch larger than one request may count against its limit (`413`): split, not retried.
+    #[error("{0}")]
+    PayloadTooLarge(String),
     /// An entitlement refusal answered with its own `code`.
     #[error("{1}")]
     Refused(meteroid_store::errors::EntitlementRefusal, String),
@@ -200,6 +203,9 @@ impl IntoResponse for RestApiError {
             }
             RestApiError::RateLimitExceeded(_) | RestApiError::RetryAfter(_) => {
                 (StatusCode::TOO_MANY_REQUESTS, ErrorCode::TooManyRequests)
+            }
+            RestApiError::PayloadTooLarge(_) => {
+                (StatusCode::PAYLOAD_TOO_LARGE, ErrorCode::BadRequest)
             }
             RestApiError::Refused(refusal, _) => {
                 use meteroid_store::errors::EntitlementRefusal as R;
@@ -290,6 +296,33 @@ impl From<Report<StoreError>> for RestApiError {
     }
 }
 
+/// A store error as the gRPC status every service answers: the caller's mistakes and refusals
+/// keep their message, anything else is logged and answered `INTERNAL` with `context`.
+pub fn store_status(context: &str, report: &Report<StoreError>) -> tonic::Status {
+    use tonic::Status;
+    match report.current_context() {
+        StoreError::InvalidArgument(message) => Status::invalid_argument(message.clone()),
+        StoreError::ValueNotFound(message) => Status::not_found(message.clone()),
+        StoreError::FailedPrecondition(message) | StoreError::Conflict(message) => {
+            Status::failed_precondition(message.clone())
+        }
+        StoreError::Forbidden(message) => Status::permission_denied(message.clone()),
+        StoreError::DuplicateValue { entity, key } => Status::already_exists(match key {
+            Some(key) => format!("{entity} '{key}' already exists"),
+            None => format!("{entity} already exists"),
+        }),
+        StoreError::UsageUnavailable
+        | StoreError::MeteringNotReady
+        | StoreError::DatabaseConnectionError => {
+            Status::unavailable(format!("{context}: {}", report.current_context()))
+        }
+        _ => {
+            log::error!("{context}: {report:?}");
+            Status::internal(context.to_string())
+        }
+    }
+}
+
 impl From<tonic::Status> for RestApiError {
     fn from(status: tonic::Status) -> Self {
         match status.code() {
@@ -357,5 +390,41 @@ mod tests {
             error.into_response().status(),
             StatusCode::SERVICE_UNAVAILABLE
         );
+    }
+
+    #[test]
+    fn store_errors_map_to_one_grpc_status() {
+        let code = |error: StoreError| store_status("ctx", &Report::new(error)).code();
+        assert_eq!(
+            code(StoreError::InvalidArgument("x".into())),
+            tonic::Code::InvalidArgument
+        );
+        assert_eq!(
+            code(StoreError::ValueNotFound("x".into())),
+            tonic::Code::NotFound
+        );
+        assert_eq!(
+            code(StoreError::FailedPrecondition("x".into())),
+            tonic::Code::FailedPrecondition
+        );
+        assert_eq!(
+            code(StoreError::Conflict("x".into())),
+            tonic::Code::FailedPrecondition
+        );
+        assert_eq!(
+            code(StoreError::Forbidden("x".into())),
+            tonic::Code::PermissionDenied
+        );
+        assert_eq!(
+            code(StoreError::DuplicateValue {
+                entity: "rate card",
+                key: Some("api".into()),
+            }),
+            tonic::Code::AlreadyExists
+        );
+        assert_eq!(code(StoreError::UsageUnavailable), tonic::Code::Unavailable);
+        assert_eq!(code(StoreError::BillingError), tonic::Code::Internal);
+        let message = store_status("ctx", &Report::new(StoreError::CryptError("key".into())));
+        assert_eq!(message.message(), "ctx");
     }
 }

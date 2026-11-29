@@ -93,6 +93,8 @@ pub struct CheckoutSession {
     pub warnings: Vec<String>,
     /// With `metric_not_attributed`: the codes of the metrics its resource would never bill.
     pub metrics_not_attributed: Vec<crate::domain::usage_attribution::MetricCodes>,
+    /// It stores a trial it cannot read: it creates no subscription, rather than another trial.
+    pub(crate) trial_unreadable: bool,
 }
 
 impl CheckoutSession {
@@ -160,10 +162,24 @@ impl CheckoutSession {
         self.offer.clone()
     }
 
+    /// Refused when it stores a trial it cannot read: checked before anything is charged.
+    pub(crate) fn ensure_trial_readable(&self) -> crate::StoreResult<()> {
+        if self.trial_unreadable {
+            return Err(error_stack::Report::new(
+                crate::errors::StoreError::InvalidArgument(format!(
+                    "Checkout session {} stores a trial it cannot read: create a new session",
+                    self.id
+                )),
+            ));
+        }
+        Ok(())
+    }
+
     pub fn to_subscription_new(
         &self,
         start_date: NaiveDate,
     ) -> crate::StoreResult<SubscriptionNew> {
+        self.ensure_trial_readable()?;
         Ok(SubscriptionNew {
             customer_id: self.customer_id,
             plan_version_id: self.subscription_plan_version_id()?,
@@ -259,13 +275,16 @@ impl From<CheckoutSessionRow> for CheckoutSession {
                     .ok()
             });
 
-        let (trial, trial_offer) = stored_trial(
+        let read = stored_trial(
             session_id,
             row.trial_request,
             row.trial_duration_days,
             row.trial_free,
             row.trial_offer_id,
         );
+        let trial_unreadable = read.is_none();
+        let (trial, trial_offer) =
+            read.unwrap_or((crate::domain::trials::TrialRequest::None, None));
         // A trial naming an offer, as sessions stored it before: that offer asked (R-170).
         let offer = match (
             crate::domain::offers::OfferRequest::from_stored(session_id, row.offer_request),
@@ -312,6 +331,7 @@ impl From<CheckoutSessionRow> for CheckoutSession {
             resource_id: row.resource_id,
             warnings: Vec::new(),
             metrics_not_attributed: Vec::new(),
+            trial_unreadable,
         }
     }
 }
@@ -398,7 +418,7 @@ impl CreateCheckoutSession {
                 crate::errors::StoreError::SerdeError("payment_methods_config".to_string(), e)
             })?;
 
-        let (trial_duration_days, trial_free, trial_offer_id) = trial_columns(
+        let trial_duration_days = trial_days(
             &self.trial,
             self.billing_start_date
                 .unwrap_or_else(|| common_clock::now().date_naive()),
@@ -436,34 +456,30 @@ impl CreateCheckoutSession {
             success_url: self.success_url,
             cancel_url: self.cancel_url,
             resource_id: self.resource_id,
-            trial_free,
-            trial_offer_id,
+            trial_free: None,
+            trial_offer_id: None,
             trial_request,
             offer_request: self.offer.stored(),
         })
     }
 }
 
-/// A trial request as a session stores it: its days, freeness and offer (none any more: the
-/// offer is the session's `offer_request`).
-fn trial_columns(
+/// The trial in days as v1 reads it: none the plan's, 0 none. The request itself is the stored
+/// `trial_request`; freeness and offer are no longer written beside it.
+fn trial_days(
     trial: &crate::domain::trials::TrialRequest,
     billing_start: NaiveDate,
-) -> (
-    Option<i32>,
-    Option<bool>,
-    Option<common_domain::ids::OfferId>,
-) {
+) -> Option<i32> {
     use crate::domain::trials::{TrialLength, TrialRequest};
     match trial {
-        TrialRequest::Default | TrialRequest::Plan => (None, None, None),
-        TrialRequest::None => (Some(0), None, None),
-        TrialRequest::Custom { length, free, .. } => {
+        TrialRequest::Default | TrialRequest::Plan => None,
+        TrialRequest::None => Some(0),
+        TrialRequest::Custom { length, .. } => {
             let days = match length {
                 TrialLength::Days(days) => i64::from(*days),
                 TrialLength::Until(until) => (*until - billing_start).num_days().max(0),
             };
-            (Some(i32::try_from(days).unwrap_or(i32::MAX)), *free, None)
+            Some(i32::try_from(days).unwrap_or(i32::MAX))
         }
     }
 }
@@ -553,6 +569,7 @@ enum StoredWithoutCard {
     AwaitPayment,
     Cancel,
     Switch { plan_version: PlanVersionId },
+    Convert,
 }
 
 impl From<crate::domain::trials::TrialWithoutCard> for StoredWithoutCard {
@@ -564,6 +581,7 @@ impl From<crate::domain::trials::TrialWithoutCard> for StoredWithoutCard {
             TrialWithoutCard::Switch { plan_version_id } => StoredWithoutCard::Switch {
                 plan_version: plan_version_id,
             },
+            TrialWithoutCard::Convert => StoredWithoutCard::Convert,
         }
     }
 }
@@ -577,6 +595,7 @@ impl From<StoredWithoutCard> for crate::domain::trials::TrialWithoutCard {
             StoredWithoutCard::Switch { plan_version } => TrialWithoutCard::Switch {
                 plan_version_id: plan_version,
             },
+            StoredWithoutCard::Convert => TrialWithoutCard::Convert,
         }
     }
 }
@@ -661,36 +680,36 @@ impl StoredTrial {
 }
 
 /// The trial a session asks, and the offer a trial stored naming one names: as stored, else (a
-/// session created before) from its days, freeness and offer.
+/// session created before) from its days, freeness and offer. None: it stores one it cannot read.
 fn stored_trial(
     session_id: CheckoutSessionId,
     stored: Option<serde_json::Value>,
     days: Option<i32>,
     free: Option<bool>,
     offer: Option<common_domain::ids::OfferId>,
-) -> (
+) -> Option<(
     crate::domain::trials::TrialRequest,
     Option<common_domain::ids::OfferId>,
-) {
+)> {
     use crate::domain::trials::TrialRequest;
     if let Some(value) = stored {
-        match serde_json::from_value::<StoredTrial>(value)
+        let read = serde_json::from_value::<StoredTrial>(value)
             .ok()
-            .and_then(StoredTrial::request)
-        {
-            Some(request) => return request,
-            None => log::error!(
-                "Checkout session {session_id} stores a trial request it cannot read; read from its days"
-            ),
+            .and_then(StoredTrial::request);
+        if read.is_none() {
+            log::error!(
+                "Checkout session {session_id} stores a trial request it cannot read: it completes no subscription"
+            );
         }
+        return read;
     }
-    match offer {
+    Some(match offer {
         Some(offer) => (TrialRequest::Default, Some(offer)),
         None => (
             TrialRequest::from_days(days.map(|days| u32::try_from(days).unwrap_or(0)), free),
             None,
         ),
-    }
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -720,7 +739,7 @@ mod tests {
 
     fn read_back(trial: &TrialRequest) -> (TrialRequest, Option<OfferId>) {
         let stored = StoredTrial::of(trial).map(|stored| serde_json::to_value(stored).unwrap());
-        stored_trial(CheckoutSessionId::new(), stored, None, None, None)
+        stored_trial(CheckoutSessionId::new(), stored, None, None, None).expect("readable")
     }
 
     #[test]
@@ -760,11 +779,11 @@ mod tests {
         let stored = serde_json::json!({"type": "offer", "offer": offer});
         assert_eq!(
             stored_trial(CheckoutSessionId::new(), Some(stored), None, None, None),
-            (TrialRequest::Default, Some(offer))
+            Some((TrialRequest::Default, Some(offer)))
         );
         assert_eq!(
             stored_trial(CheckoutSessionId::new(), None, None, None, Some(offer)),
-            (TrialRequest::Default, Some(offer))
+            Some((TrialRequest::Default, Some(offer)))
         );
     }
 
@@ -773,7 +792,7 @@ mod tests {
         let stored = serde_json::json!({"type": "custom", "days": 7, "manual": true});
         assert_eq!(
             stored_trial(CheckoutSessionId::new(), Some(stored), None, None, None),
-            (
+            Some((
                 TrialRequest::Custom {
                     length: TrialLength::Days(7),
                     free: None,
@@ -782,7 +801,32 @@ mod tests {
                     without_card: None,
                 },
                 None
-            )
+            ))
+        );
+    }
+
+    #[test]
+    fn a_trial_stored_unreadable_is_not_rebuilt_from_its_days() {
+        let stored = serde_json::json!({"type": "custom"});
+        assert_eq!(
+            stored_trial(
+                CheckoutSessionId::new(),
+                Some(stored),
+                Some(14),
+                Some(true),
+                None
+            ),
+            None
+        );
+        assert_eq!(
+            stored_trial(
+                CheckoutSessionId::new(),
+                Some(serde_json::json!({"type": "a later kind"})),
+                Some(14),
+                None,
+                None
+            ),
+            None
         );
     }
 }

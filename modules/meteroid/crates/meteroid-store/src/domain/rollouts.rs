@@ -6,7 +6,8 @@ use common_domain::ids::{PlanVersionId, PriceComponentId, SubscriptionPriceCompo
 use rust_decimal::{Decimal, RoundingStrategy};
 use serde::{Deserialize, Serialize};
 
-use crate::domain::subscription_phases::PhaseTerms;
+use crate::domain::subscription_components::SubscriptionFee;
+use crate::domain::subscription_phases::{PhaseTerms, scaled_price_of};
 
 /// What moves.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -564,9 +565,11 @@ pub fn negotiated_price(
     }
 }
 
-/// `new` held to at most `cap` percent over `current`; `as_renewal`: the cap is a contract's own
-/// uplift, so its ceiling is the price its renewal bills, rounded as the renewal rounds it.
+/// `new` held to at most `cap` percent over `current`, `fee`'s price; `as_renewal`: the cap is a
+/// contract's own uplift, so its ceiling is the price its renewal bills, rounded as the renewal
+/// rounds it.
 pub fn capped(
+    fee: &SubscriptionFee,
     current: Decimal,
     new: Decimal,
     cap: Option<Decimal>,
@@ -579,12 +582,38 @@ pub fn capped(
     }
     let factor = (Decimal::ONE_HUNDRED + cap) / Decimal::ONE_HUNDRED;
     let ceiling = if as_renewal {
-        crate::domain::subscription_phases::scaled_price(current, factor, precision)
+        scaled_price_of(fee, current, factor, precision)
     } else {
         round_price(current * factor, precision, &[current])
     }
     .max(current);
     (new > ceiling).then_some(ceiling)
+}
+
+/// `current`, `fee`'s price, indexed by `percent` as a renewal scales it, then held to `cap`.
+pub fn indexed(
+    fee: &SubscriptionFee,
+    current: Decimal,
+    percent: Decimal,
+    (cap, as_renewal): (Option<Decimal>, bool),
+    precision: u32,
+) -> (Decimal, PriceBasis) {
+    let factor = (Decimal::ONE_HUNDRED + percent) / Decimal::ONE_HUNDRED;
+    let indexed = scaled_price_of(fee, current, factor, precision);
+    match capped(fee, current, indexed, cap, precision, as_renewal) {
+        Some(ceiling) => (ceiling, PriceBasis::Capped),
+        None => (indexed, PriceBasis::Indexed),
+    }
+}
+
+/// What `held`, `fee`'s price, renews at under a contract's `uplift` percent.
+pub fn uplifted(fee: &SubscriptionFee, held: Decimal, uplift: Decimal, precision: u32) -> Decimal {
+    scaled_price_of(
+        fee,
+        held,
+        (Decimal::ONE_HUNDRED + uplift) / Decimal::ONE_HUNDRED,
+        precision,
+    )
 }
 
 /// The price of a ramp's first step: half way, in the currency's precision.
@@ -712,26 +741,67 @@ mod tests {
 
     #[test]
     fn a_cap_holds_an_increase_and_never_a_decrease() {
+        let flat = SubscriptionFee::Rate { rate: dec!(10.70) };
         assert_eq!(
-            capped(dec!(10.70), dec!(12), Some(dec!(7)), 2, false),
+            capped(&flat, dec!(10.70), dec!(12), Some(dec!(7)), 2, false),
             Some(dec!(11.44))
         );
-        assert_eq!(capped(dec!(10.70), dec!(11), Some(dec!(7)), 2, false), None);
         assert_eq!(
-            capped(dec!(10.70), dec!(12), Some(dec!(7)), 2, true),
+            capped(&flat, dec!(10.70), dec!(11), Some(dec!(7)), 2, false),
+            None
+        );
+        assert_eq!(
+            capped(&flat, dec!(10.70), dec!(12), Some(dec!(7)), 2, true),
             Some(dec!(11.45)),
             "a contract's uplift caps at what its own renewal bills"
         );
-        assert_eq!(capped(dec!(10.70), dec!(9), Some(dec!(7)), 2, false), None);
         assert_eq!(
-            capped(dec!(60), dec!(70), Some(dec!(0)), 2, false),
+            capped(&flat, dec!(10.70), dec!(9), Some(dec!(7)), 2, false),
+            None
+        );
+        assert_eq!(
+            capped(&flat, dec!(60), dec!(70), Some(dec!(0)), 2, false),
             Some(dec!(60))
         );
-        assert_eq!(capped(dec!(60), dec!(70), None, 2, false), None);
+        assert_eq!(capped(&flat, dec!(60), dec!(70), None, 2, false), None);
         assert_eq!(
-            capped(dec!(0.0004), dec!(0.001), Some(dec!(5)), 2, false),
+            capped(&flat, dec!(0.0004), dec!(0.001), Some(dec!(5)), 2, false),
             Some(dec!(0.00042))
         );
+    }
+
+    /// A 2.50 seat +5% is 2.625 through the cap, the index and the uplift, as its renewal bills
+    /// it; a flat 2.50 fee is 2.63.
+    #[test]
+    fn a_rollout_scales_a_unit_rate_as_its_renewal_does() {
+        use crate::domain::price_components::RatingModel;
+        let seat = SubscriptionFee::Slot {
+            unit: "seat".into(),
+            quantity_id: None,
+            model: RatingModel::PerUnit { rate: dec!(2.50) },
+            min_slots: None,
+            max_slots: None,
+            initial_slots: 1,
+        };
+        let flat = SubscriptionFee::Rate { rate: dec!(2.50) };
+        let renewal = |fee| scaled_price_of(fee, dec!(2.50), dec!(1.05), 2);
+        assert_eq!(renewal(&seat), dec!(2.625));
+        assert_eq!(renewal(&flat), dec!(2.63));
+        for (fee, expected) in [(&seat, dec!(2.625)), (&flat, dec!(2.63))] {
+            assert_eq!(
+                capped(fee, dec!(2.50), dec!(3), Some(dec!(5)), 2, true),
+                Some(expected)
+            );
+            assert_eq!(
+                indexed(fee, dec!(2.50), dec!(5), (None, false), 2),
+                (expected, PriceBasis::Indexed)
+            );
+            assert_eq!(
+                indexed(fee, dec!(2.50), dec!(10), (Some(dec!(5)), true), 2),
+                (expected, PriceBasis::Capped)
+            );
+            assert_eq!(uplifted(fee, dec!(2.50), dec!(5), 2), renewal(fee));
+        }
     }
 
     #[test]

@@ -22,6 +22,7 @@ use diesel_async::RunQueryDsl;
 use meteroid::workers::pgmq::processors;
 use meteroid::workers::webhook_delivery::WebhookDeliveryWorker;
 use meteroid_grpc::meteroid::api::webhooks::out::v1 as grpc;
+use meteroid_rest::webhooks::out_model::API_V1_EVENT_TYPES;
 use meteroid_store::domain::outbox_event::{
     CheckoutPaymentKeptAsCreditEvent, OutboxEvent, TopUpCapPeriod, WalletAutoTopUpCapReachedEvent,
 };
@@ -113,6 +114,15 @@ fn on(log: &Log, path: &str) -> Vec<Received> {
 }
 
 async fn endpoint(f: &Fixture, url: String, api_version: Option<&str>) -> WebhookEndpoint {
+    listing(f, url, api_version, &[]).await
+}
+
+async fn listing(
+    f: &Fixture,
+    url: String,
+    api_version: Option<&str>,
+    event_types: &[&str],
+) -> WebhookEndpoint {
     f.setup
         .store
         .create_webhook_endpoint(
@@ -120,7 +130,7 @@ async fn endpoint(f: &Fixture, url: String, api_version: Option<&str>) -> Webhoo
             WebhookEndpointNew {
                 url,
                 description: None,
-                event_types: vec![],
+                event_types: event_types.iter().map(|t| (*t).to_owned()).collect(),
                 max_in_flight: 10,
                 headers: vec![],
                 rate_limit_per_sec: None,
@@ -272,7 +282,8 @@ async fn test_rest_v2_webhook_payloads_follow_the_endpoint_version() {
     fan_out(&f).await;
     deliver(&f).await;
 
-    // Every endpoint got every event; the v2 one twice its first (a 500, then the retry).
+    // Every endpoint got every event of its version; the v2 one twice its first (a 500, then the
+    // retry). The v1 ones got API v1's event types alone.
     let to_v2 = on(&log, "/v2");
     let to_v1 = on(&log, "/v1");
     let to_pinned = on(&log, "/pinned");
@@ -281,10 +292,20 @@ async fn test_rest_v2_webhook_payloads_follow_the_endpoint_version() {
         received.iter().map(|r| r.id.clone()).collect()
     };
     assert!(!to_v1.is_empty());
-    assert_eq!(ids(&to_v2), ids(&to_v1), "no event is missing at v2");
-    assert_eq!(ids(&to_pinned), ids(&to_v1));
+    assert!(
+        ids(&to_v1).is_subset(&ids(&to_v2)),
+        "no event is missing at v2"
+    );
+    for received in &to_v2 {
+        let event_type = received.json()["type"].as_str().unwrap().to_owned();
+        let in_v1 = API_V1_EVENT_TYPES
+            .iter()
+            .any(|known| known.to_string() == event_type);
+        assert_eq!(ids(&to_v1).contains(&received.id), in_v1, "{event_type}");
+    }
+    assert_eq!(ids(&to_pinned), ids(&to_v2));
     assert_eq!(ids(&to_kept), ids(&to_v1));
-    assert_eq!(to_v2.len(), to_v1.len() + 1);
+    assert_eq!(to_v2.len(), ids(&to_v2).len() + 1);
 
     // A retry sends the very bytes sent first.
     let first = &to_v2[0];
@@ -497,6 +518,7 @@ async fn test_dashboard_endpoints_take_the_latest_payload_version() {
             event_types: vec![],
             headers: vec![],
             rate_limit_per_sec: None,
+            v1_payloads: None,
         })
         .await
         .unwrap()
@@ -568,6 +590,63 @@ async fn test_dashboard_endpoints_take_the_latest_payload_version() {
         details.message.payload["data"]["endpoint"],
         legacy.id.as_proto()
     );
+}
+
+async fn dashboard_endpoint(
+    clients: &AllClients,
+    url: &str,
+    v1_payloads: Option<bool>,
+) -> grpc::WebhookEndpoint {
+    clients
+        .webhooks_out
+        .clone()
+        .create_webhook_endpoint(grpc::CreateWebhookEndpointRequest {
+            url: url.to_owned(),
+            description: None,
+            event_types: vec![],
+            headers: vec![],
+            rate_limit_per_sec: None,
+            v1_payloads,
+        })
+        .await
+        .unwrap()
+        .into_inner()
+        .endpoint
+        .unwrap()
+}
+
+/// Rules: ADR-0013 §15 (a dashboard endpoint keeps the payloads its tenant's endpoints receive)
+#[tokio::test]
+async fn test_dashboard_endpoints_default_to_the_tenants_payload_version() {
+    let f = fixture().await;
+    let auth = meteroid_it::svc_auth::login(f.setup.channel.clone()).await;
+    let clients = AllClients::from_channel(
+        f.setup.channel.clone(),
+        auth.token.as_str(),
+        "TESTORG",
+        "testslug",
+    );
+
+    // A tenant whose only endpoint, archived since, received v1's payloads: recreated on v1.
+    let legacy = endpoint(&f, "https://hooks.example/old".to_owned(), None).await;
+    f.setup
+        .store
+        .archive_webhook_endpoint(TENANT_ID, legacy.id)
+        .await
+        .unwrap();
+    let recreated = dashboard_endpoint(&clients, "https://hooks.example/recreated", None).await;
+    assert!(recreated.v1_payloads, "{recreated:?}");
+    assert!(recreated.api_version.is_none());
+
+    // Chosen: the latest; from then on the default is the latest, and v1 is still a choice.
+    let chosen = dashboard_endpoint(&clients, "https://hooks.example/chosen", Some(false)).await;
+    assert!(!chosen.v1_payloads);
+    assert_eq!(chosen.api_version.as_deref(), Some(V2));
+    let defaulted = dashboard_endpoint(&clients, "https://hooks.example/defaulted", None).await;
+    assert!(!defaulted.v1_payloads);
+    let v1 = dashboard_endpoint(&clients, "https://hooks.example/v1", Some(true)).await;
+    assert!(v1.v1_payloads);
+    assert!(v1.api_version.is_none());
 }
 
 /// What `ListWebhookEventTypes` lists for one payload shape, by event type.
@@ -913,7 +992,7 @@ async fn test_rest_v2_webhook_credit_payloads_carry_their_resources() {
             "wallet.funded" | "wallet.debited" => &["wallet", "ledger_entry", "credit_grant"],
             "credit_grant.expired" => &["ledger_entry", "credit_grant"],
             "wallet.auto_top_up_cap_reached" => &["wallet"],
-            "checkout.payment_kept_as_credit" => {
+            "checkout_session.payment_kept_as_credit" => {
                 let read = f
                     .get(&format!("/api/v2/checkout-sessions/{session_id}"))
                     .await;
@@ -958,7 +1037,7 @@ async fn test_rest_v2_webhook_credit_payloads_carry_their_resources() {
         "wallet.debited",
         "credit_grant.expired",
         "wallet.auto_top_up_cap_reached",
-        "checkout.payment_kept_as_credit",
+        "checkout_session.payment_kept_as_credit",
     ] {
         assert_eq!(seen.get(event_type), Some(&1), "{event_type} in {seen:?}");
     }
@@ -971,7 +1050,17 @@ async fn test_rest_v2_webhook_retention_payloads_carry_their_subscription() {
     seed(&f).await;
     let (base, log) = receiver(&[]).await;
     endpoint(&f, format!("{base}/v2"), Some(V2)).await;
-    endpoint(&f, format!("{base}/v1"), None).await;
+    // Newer than API v1's event types: an endpoint on v1's payloads receives them when it lists them.
+    listing(
+        &f,
+        format!("{base}/v1"),
+        None,
+        &[
+            "retention.session_completed",
+            "subscription.renewal_upcoming",
+        ],
+    )
+    .await;
 
     let customer = f
         .post_once(
@@ -1219,7 +1308,7 @@ async fn v1_endpoints_receive_no_coupon_event_for_a_coupon_giving_an_offer() {
     let discount = f
         .post(
             "/api/v2/coupons",
-            json!({"code": "WINTER", "discount": {"type": "percentage", "percentage": "20"}}),
+            json!({"code": "WINTER", "discount": {"type": "percentage", "percent": "20"}}),
         )
         .await;
     assert_eq!(discount.status, StatusCode::CREATED, "{:#}", discount.body);
@@ -1265,5 +1354,141 @@ async fn v1_endpoints_receive_no_coupon_event_for_a_coupon_giving_an_offer() {
         v1.iter()
             .all(|payload| payload["coupon_id"] != coupon.id.to_string()),
         "{v1:#?}"
+    );
+}
+
+/// Rules: ADR-0013 §15 (a plan version v2 cannot express is sent as its plan, never retried
+/// until dead-lettered)
+#[tokio::test]
+async fn test_rest_v2_plan_payload_of_a_version_v2_cannot_express_is_its_plan() {
+    use common_domain::ids::{PlanId, PlanVersionId};
+    use meteroid_rest::v2::webhook_payloads::{Renderer, data};
+    use meteroid_store::domain::enums::{PlanStatusEnum, PlanTypeEnum};
+    use meteroid_store::domain::outbox_event::PlanEvent;
+
+    let f = fixture().await;
+    seed(&f).await;
+    let read = f.get("/api/v2/plans/studio").await;
+    assert_eq!(read.status, StatusCode::OK, "{:#}", read.body);
+    let plan_id = PlanId::from_str(read.body["id"].as_str().unwrap()).unwrap();
+    let version = i32::try_from(read.body["version"]["number"].as_i64().unwrap()).unwrap();
+    // A charge without its product, as data older than products reads.
+    let nulled = diesel::sql_query(
+        "UPDATE price_component SET product_id = NULL WHERE plan_version_id IN \
+         (SELECT id FROM plan_version WHERE plan_id = $1) \
+         AND product_id IN (SELECT id FROM product WHERE code = 'platform')",
+    )
+    .bind::<diesel::sql_types::Uuid, _>(plan_id.as_uuid())
+    .execute(&mut f.setup.store.get_conn().await.unwrap())
+    .await
+    .unwrap();
+    assert!(nulled > 0);
+
+    let renderer = Renderer {
+        store: f.setup.store.clone(),
+        services: f.setup.services.clone(),
+    };
+    let event = OutboxEvent::PlanPublished(Box::new(PlanEvent {
+        id: EventId::new(),
+        plan_id,
+        plan_version_id: PlanVersionId::new(),
+        tenant_id: TENANT_ID,
+        name: "Studio".to_owned(),
+        description: None,
+        plan_type: PlanTypeEnum::Standard,
+        status: PlanStatusEnum::Active,
+        currency: "EUR".to_owned(),
+        version,
+        created_at: Utc::now().naive_utc(),
+    }));
+    let payload = data(&renderer, &event)
+        .await
+        .expect("the plan, never a refusal");
+    assert_eq!(payload["id"], plan_id.to_string());
+    assert_eq!(payload["code"], "studio");
+    assert!(
+        payload
+            .get("version")
+            .is_none_or(|read| read["number"] == version),
+        "the plan, with its version only when v2 expresses it: {payload:#}"
+    );
+}
+
+/// The event types of an endpoint's deliveries, sorted.
+async fn delivered_types(f: &Fixture, endpoint: WebhookEndpointId) -> Vec<String> {
+    let mut types: Vec<String> = f
+        .setup
+        .store
+        .list_webhook_deliveries_before(TENANT_ID, endpoint, None, None, 100)
+        .await
+        .unwrap()
+        .unwrap()
+        .into_iter()
+        .map(|item| item.event_type)
+        .collect();
+    types.sort();
+    types
+}
+
+async fn rename_customer(f: &Fixture, name: &str) {
+    let renamed = f
+        .patch("/api/v2/customers/types-co", json!({"name": name}))
+        .await;
+    assert_eq!(renamed.status, StatusCode::OK, "{:#}", renamed.body);
+}
+
+/// Rules: ADR-0013 §15 (an endpoint listing no event types receives those of its version)
+#[tokio::test]
+async fn test_all_events_endpoints_receive_the_event_types_of_their_version() {
+    let f = fixture().await;
+    let auth = meteroid_it::svc_auth::login(f.setup.channel.clone()).await;
+    let clients = AllClients::from_channel(
+        f.setup.channel.clone(),
+        auth.token.as_str(),
+        "TESTORG",
+        "testslug",
+    );
+    let all = endpoint(&f, "https://hooks.example/all".to_owned(), None).await;
+    let listed = listing(
+        &f,
+        "https://hooks.example/listed".to_owned(),
+        None,
+        &["customer.updated"],
+    )
+    .await;
+
+    let customer = f
+        .post_once(
+            "/api/v2/customers",
+            "types-customer",
+            json!({"name": "Types Co", "external_id": "types-co", "currency": "EUR"}),
+        )
+        .await;
+    assert_eq!(customer.status, StatusCode::CREATED, "{:#}", customer.body);
+    rename_customer(&f, "Types Co renamed").await;
+    fan_out(&f).await;
+
+    // `customer.updated` is newer than v2.3.3: not one of API v1's event types.
+    assert_eq!(delivered_types(&f, all.id).await, ["customer.created"]);
+    assert_eq!(delivered_types(&f, listed.id).await, ["customer.updated"]);
+
+    clients
+        .webhooks_out
+        .clone()
+        .upgrade_webhook_endpoint_api_version(grpc::UpgradeWebhookEndpointApiVersionRequest {
+            id: all.id.as_proto(),
+        })
+        .await
+        .unwrap();
+    rename_customer(&f, "Types Co upgraded").await;
+    fan_out(&f).await;
+
+    assert_eq!(
+        delivered_types(&f, all.id).await,
+        ["customer.created", "customer.updated"]
+    );
+    assert_eq!(
+        delivered_types(&f, listed.id).await,
+        ["customer.updated", "customer.updated"]
     );
 }

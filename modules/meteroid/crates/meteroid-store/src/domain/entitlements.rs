@@ -469,6 +469,8 @@ pub struct Entitlement {
     pub lineage_anchor: DateTime<Utc>,
     pub created_at: DateTime<Utc>,
     pub revoked_at: Option<DateTime<Utc>>,
+    /// Converted from v1 and never edited since: resolved as v1 did (ADR 0011 §7).
+    pub v1_resolution: bool,
 }
 
 impl From<Effect> for EntitlementEffectEnum {
@@ -545,6 +547,7 @@ impl TryFrom<EntitlementRow> for Entitlement {
             lineage_anchor: row.lineage_anchor,
             created_at: row.created_at,
             revoked_at: row.revoked_at,
+            v1_resolution: row.v1_resolution,
         })
     }
 }
@@ -578,7 +581,16 @@ impl Entitlement {
             valid_from: self.valid_from,
             valid_until: self.valid_until,
             revoked_at: self.revoked_at,
+            v1_resolution: self.v1_resolution,
         }
+    }
+
+    /// The override a successor row keeps: a v1 add-on row's terms only hold under v1's
+    /// resolution, which the successor, a v2 row, leaves.
+    pub fn successor_policy_override(&self) -> Option<FeaturePolicy> {
+        self.policy_override
+            .clone()
+            .filter(|_| !self.v1_resolution || self.effect == Effect::Set)
     }
 }
 

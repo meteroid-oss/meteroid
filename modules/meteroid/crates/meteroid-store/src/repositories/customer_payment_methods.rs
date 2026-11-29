@@ -257,9 +257,22 @@ impl CustomerPaymentMethodsInterface for Store {
         id: SubscriptionId,
     ) -> StoreResult<ResolvedPaymentMethod> {
         let mut conn = self.get_conn().await?;
+        self.resolve_payment_method_for_subscription_tx(&mut conn, tenant_id, id)
+            .await
+    }
+}
 
+impl Store {
+    /// `resolve_payment_method_for_subscription` on the caller's connection, so a caller inside a
+    /// transaction holds one pooled connection, not two.
+    pub(crate) async fn resolve_payment_method_for_subscription_tx(
+        &self,
+        conn: &mut crate::store::PgConn,
+        tenant_id: TenantId,
+        id: SubscriptionId,
+    ) -> StoreResult<ResolvedPaymentMethod> {
         let context =
-            CustomerPaymentMethodRow::get_subscription_payment_context(&mut conn, tenant_id, id)
+            CustomerPaymentMethodRow::get_subscription_payment_context(conn, tenant_id, id)
                 .await
                 .map_err(|err| StoreError::DatabaseError(err.error))?;
 
@@ -289,7 +302,7 @@ impl CustomerPaymentMethodsInterface for Store {
                 config: online_config,
             } => {
                 self.resolve_online_payment_method(
-                    &mut conn,
+                    conn,
                     &tenant_id,
                     &context.customer_id,
                     context.current_payment_method_id,

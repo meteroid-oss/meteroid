@@ -6,8 +6,8 @@
 use crate::data::ids::TENANT_ID;
 use crate::test_rest_v2::{Answer, Fixture, fixture, second_tenant_key};
 use common_domain::ids::{BaseId, EventId, WebhookDeliveryId, WebhookEndpointId};
-use meteroid_store::domain::webhooks_out::WebhookOutMessageNew;
 use meteroid_store::domain::webhooks_out::WebhookOutTarget;
+use meteroid_store::domain::webhooks_out::{WebhookOutMessageNew, WebhookOutMessageVersion};
 use meteroid_store::repositories::WebhookOutInterface;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
@@ -138,7 +138,7 @@ async fn test_rest_v2_webhook_endpoints() {
     assert_eq!(nowhere.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(nowhere.body["errors"][0]["path"], "/url");
 
-    // Read by its id; listed by cursor in creation order.
+    // Read by its id; listed by cursor, newest first.
     let read = f.get(&format!("/api/v2/webhooks/endpoints/{id}")).await;
     assert_eq!(read.status, StatusCode::OK, "{:#}", read.body);
     assert_eq!(read.body["url"], "https://hooks.example/meteroid");
@@ -154,7 +154,7 @@ async fn test_rest_v2_webhook_endpoints() {
     assert_eq!(other.body["event_types"], json!([]));
     let first = f.get("/api/v2/webhooks/endpoints?limit=1").await;
     assert_eq!(first.status, StatusCode::OK, "{:#}", first.body);
-    assert_eq!(ids(&first.body), vec![id.clone()]);
+    assert_eq!(ids(&first.body), vec![other_id.clone()]);
     assert_eq!(first.body["has_more"], true);
     let cursor = first.body["next_cursor"].as_str().unwrap().to_owned();
     let second = f
@@ -162,7 +162,7 @@ async fn test_rest_v2_webhook_endpoints() {
             "/api/v2/webhooks/endpoints?limit=1&after={cursor}"
         ))
         .await;
-    assert_eq!(ids(&second.body), vec![other_id.clone()]);
+    assert_eq!(ids(&second.body), vec![id.clone()]);
     assert_eq!(second.body["has_more"], false);
     assert!(second.body["next_cursor"].is_null());
 
@@ -283,6 +283,10 @@ async fn test_rest_v2_webhook_endpoints() {
         archived.body["archived_at"].is_string(),
         "{:#}",
         archived.body
+    );
+    assert_eq!(
+        archived.body["archived"], true,
+        "as every archivable resource reads"
     );
     let again = f
         .post(
@@ -422,7 +426,8 @@ async fn test_rest_v2_webhook_deliveries() {
     assert_eq!(ids(&every_state.body).len(), 3);
     // A cursor that is none of the endpoint's deliveries (purged since, or forged) is refused:
     // without its `created_at` no page from it would be exact.
-    let unknown = meteroid_rest::v2::pagination::Cursor(uuid::Uuid::now_v7()).encode();
+    let unknown =
+        meteroid_rest::v2::pagination::Cursor(uuid::Uuid::now_v7()).encode("webhook_deliveries");
     let refused_cursor = f
         .get(&format!(
             "/api/v2/webhooks/endpoints/{id}/deliveries?limit=2&after={unknown}"
@@ -504,4 +509,116 @@ async fn test_rest_v2_webhook_deliveries() {
         )
         .await;
     assert_eq!(missing.status, StatusCode::NOT_FOUND);
+}
+
+/// Rules: ADR-0013 §15 (events, test events)
+#[tokio::test]
+async fn test_rest_v2_webhook_events_and_test_event() {
+    let f = fixture().await;
+    let created = f
+        .post(
+            "/api/v2/webhooks/endpoints",
+            json!({"url": "https://events.example/hook"}),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
+    let id = created.body["id"].as_str().unwrap().to_owned();
+    let version = created.body["api_version"].as_str().unwrap().to_owned();
+    let endpoint_id = WebhookEndpointId::from_str(&id).unwrap();
+
+    let mut sent = Vec::new();
+    for (index, event_type) in ["customer.created", "invoice.paid", "customer.created"]
+        .into_iter()
+        .enumerate()
+    {
+        let event = EventId::new();
+        let envelope = json!({
+            "id": event.to_string(),
+            "type": event_type,
+            "created_at": "2026-12-01T00:00:00.000Z",
+            "api_version": version,
+            "data": {"index": index},
+        });
+        f.setup
+            .store
+            .insert_webhook_message_with_deliveries(
+                WebhookOutMessageNew {
+                    id: event,
+                    tenant_id: TENANT_ID,
+                    event_type: event_type.to_owned(),
+                    payload: json!({"v1": index}),
+                },
+                vec![WebhookOutMessageVersion {
+                    api_version: version.clone(),
+                    payload: envelope.clone(),
+                }],
+                &[WebhookOutTarget {
+                    endpoint_id,
+                    api_version: Some(version.clone()),
+                }],
+            )
+            .await
+            .unwrap();
+        sent.push(envelope);
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+
+    // A test event is queued as a manual delivery, in v2's envelope, and never listed.
+    let test = f
+        .post(&format!("/api/v2/webhooks/endpoints/{id}/test"), json!({}))
+        .await;
+    assert_eq!(test.status, StatusCode::ACCEPTED, "{:#}", test.body);
+    assert_eq!(test.body["event_type"], "webhook.test");
+    assert_eq!(test.body["manual"], true);
+    assert_eq!(test.body["endpoint"], id.as_str());
+
+    // Every event sent in v2's payloads, newest first, each as its endpoints received it.
+    let first = f.get("/api/v2/webhooks/events?limit=2").await;
+    assert_eq!(first.status, StatusCode::OK, "{:#}", first.body);
+    assert_eq!(first.body["data"], json!([sent[2], sent[1]]));
+    assert_eq!(first.body["has_more"], true);
+    let cursor = first.body["next_cursor"].as_str().unwrap().to_owned();
+    let rest = f
+        .get(&format!("/api/v2/webhooks/events?limit=2&after={cursor}"))
+        .await;
+    assert_eq!(rest.status, StatusCode::OK, "{:#}", rest.body);
+    assert_eq!(rest.body["data"], json!([sent[0]]));
+    assert_eq!(rest.body["has_more"], false);
+    let paid = f.get("/api/v2/webhooks/events?type=invoice.paid").await;
+    assert_eq!(paid.body["data"], json!([sent[1]]));
+    let unknown = f.get("/api/v2/webhooks/events?type=invoice.lost").await;
+    assert_eq!(unknown.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(unknown.body["errors"][0]["path"], "type");
+    let foreign = f
+        .get(&format!(
+            "/api/v2/webhooks/endpoints/{id}/deliveries?after={cursor}"
+        ))
+        .await;
+    assert_eq!(foreign.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(foreign.body["errors"][0]["path"], "after");
+
+    let one = f
+        .get(&format!(
+            "/api/v2/webhooks/events/{}",
+            sent[1]["id"].as_str().unwrap()
+        ))
+        .await;
+    assert_eq!(one.status, StatusCode::OK, "{:#}", one.body);
+    assert_eq!(one.body, sent[1]);
+    let test_event = test.body["event"].as_str().unwrap();
+    let hidden = f
+        .get(&format!("/api/v2/webhooks/events/{test_event}"))
+        .await;
+    assert_eq!(hidden.status, StatusCode::NOT_FOUND);
+    let stranger = f
+        .send(
+            f.client
+                .get(f.url(&format!(
+                    "/api/v2/webhooks/events/{}",
+                    sent[1]["id"].as_str().unwrap()
+                )))
+                .bearer_auth(second_tenant_key(&f).await),
+        )
+        .await;
+    assert_eq!(stranger.status, StatusCode::NOT_FOUND);
 }

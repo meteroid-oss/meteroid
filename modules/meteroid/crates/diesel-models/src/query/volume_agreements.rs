@@ -1,5 +1,5 @@
 use chrono::NaiveDate;
-use common_domain::ids::{SubscriptionId, TenantId, VolumeAgreementId};
+use common_domain::ids::{CustomerId, InvoiceId, SubscriptionId, TenantId, VolumeAgreementId};
 use diesel::prelude::*;
 use diesel_async::RunQueryDsl;
 
@@ -8,7 +8,8 @@ use crate::schema::{
     volume_agreement_metric as vamt,
 };
 use crate::volume_agreements::{
-    VolumeAgreementBasisRow, VolumeAgreementMemberRow, VolumeAgreementMetricRow, VolumeAgreementRow,
+    VolumeAgreementBasisRow, VolumeAgreementInvoiceBasisRow, VolumeAgreementMemberRow,
+    VolumeAgreementMetricRow, VolumeAgreementRow,
 };
 use crate::{DbResult, PgConn};
 
@@ -86,6 +87,116 @@ impl VolumeAgreementMemberRow {
 }
 
 impl VolumeAgreementMemberRow {
+    /// Serializes a tenant's membership changes, and the window closes and rechecks reading
+    /// them, until the transaction ends. Taken before any window lock.
+    pub async fn lock_tenant_memberships(conn: &mut PgConn, tenant_id: TenantId) -> DbResult<()> {
+        diesel::sql_query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind::<diesel::sql_types::Text, _>(format!("volume-agreement-members:{tenant_id}"))
+            .execute(conn)
+            .await
+            .map(drop)
+            .map_err(Into::into)
+    }
+
+    /// The customers of the agreement's members, theirs in force on `on`.
+    pub async fn member_customers(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        agreement_id: VolumeAgreementId,
+        on: NaiveDate,
+    ) -> DbResult<Vec<CustomerId>> {
+        use crate::schema::subscription as s;
+        vam::table
+            .inner_join(s::table.on(s::id.eq(vam::subscription_id)))
+            .filter(vam::tenant_id.eq(tenant_id))
+            .filter(s::tenant_id.eq(tenant_id))
+            .filter(vam::agreement_id.eq(agreement_id))
+            .filter(vam::until_date.is_null().or(vam::until_date.gt(on)))
+            .select(s::customer_id)
+            .distinct()
+            .load(conn)
+            .await
+            .map_err(Into::into)
+    }
+
+    /// The other customers in force on `on` in an agreement one of `customer_ids` is a member of.
+    pub async fn peer_customers(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        customer_ids: &[CustomerId],
+        on: NaiveDate,
+    ) -> DbResult<Vec<CustomerId>> {
+        use crate::schema::subscription as s;
+        let agreements: Vec<VolumeAgreementId> = vam::table
+            .inner_join(s::table.on(s::id.eq(vam::subscription_id)))
+            .filter(vam::tenant_id.eq(tenant_id))
+            .filter(s::customer_id.eq_any(customer_ids))
+            .select(vam::agreement_id)
+            .distinct()
+            .load(conn)
+            .await?;
+        if agreements.is_empty() {
+            return Ok(Vec::new());
+        }
+        vam::table
+            .inner_join(s::table.on(s::id.eq(vam::subscription_id)))
+            .filter(vam::tenant_id.eq(tenant_id))
+            .filter(s::tenant_id.eq(tenant_id))
+            .filter(vam::agreement_id.eq_any(&agreements))
+            .filter(vam::until_date.is_null().or(vam::until_date.gt(on)))
+            .filter(s::customer_id.ne_all(customer_ids))
+            .select(s::customer_id)
+            .distinct()
+            .load(conn)
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Whether a recurring invoice of the subscription dated on or after `since` was issued and
+    /// stands: a draft, an empty closed period or a voided invoice bills nothing, but a draft
+    /// merged into a consolidated invoice was issued with it, unless that invoice is void.
+    pub async fn has_issued_recurring_since(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+        since: NaiveDate,
+    ) -> DbResult<bool> {
+        use diesel::sql_types;
+
+        #[derive(diesel::QueryableByName)]
+        struct Issued {
+            #[diesel(sql_type = sql_types::Bool)]
+            issued: bool,
+        }
+
+        diesel::sql_query(
+            r#"
+            SELECT EXISTS (
+                SELECT 1
+                FROM invoice i
+                LEFT JOIN invoice parent
+                  ON parent.id = i.consolidated_into_invoice_id
+                 AND parent.tenant_id = i.tenant_id
+                WHERE i.tenant_id = $1
+                  AND i.subscription_id = $2
+                  AND i.invoice_type = 'RECURRING'
+                  AND i.invoice_date >= $3
+                  AND (i.status NOT IN ('DRAFT', 'CLOSED', 'VOID')
+                       OR (i.status <> 'VOID'
+                           AND i.consolidated_into_invoice_id IS NOT NULL
+                           AND parent.status <> 'VOID'))
+            ) AS issued
+            "#,
+        )
+        .bind::<sql_types::Uuid, _>(tenant_id)
+        .bind::<sql_types::Uuid, _>(subscription_id)
+        .bind::<sql_types::Date, _>(since)
+        .get_result::<Issued>(conn)
+        .await
+        .map(|row| row.issued)
+        .map_err(Into::into)
+    }
+
     /// The longest grace of the invoicing entities of the members covering `[from, until)`.
     pub async fn longest_grace_hours(
         conn: &mut PgConn,
@@ -105,6 +216,37 @@ impl VolumeAgreementMemberRow {
             .filter(vam::until_date.is_null().or(vam::until_date.ge(until)))
             .select(diesel::dsl::max(ie::grace_period_hours))
             .first(conn)
+            .await
+            .map_err(Into::into)
+    }
+}
+
+impl VolumeAgreementInvoiceBasisRow {
+    /// Writes an invoice's bases; one already written stays as it is.
+    pub async fn insert_new(
+        conn: &mut PgConn,
+        rows: &[VolumeAgreementInvoiceBasisRow],
+    ) -> DbResult<usize> {
+        diesel::insert_into(crate::schema::volume_agreement_invoice_basis::table)
+            .values(rows)
+            .on_conflict_do_nothing()
+            .execute(conn)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn of_invoice(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        invoice_id: InvoiceId,
+    ) -> DbResult<Vec<VolumeAgreementInvoiceBasisRow>> {
+        use crate::schema::volume_agreement_invoice_basis as vaib;
+        vaib::table
+            .filter(vaib::tenant_id.eq(tenant_id))
+            .filter(vaib::invoice_id.eq(invoice_id))
+            .order((vaib::period_start.asc(), vaib::billable_metric_id.asc()))
+            .select(VolumeAgreementInvoiceBasisRow::as_select())
+            .load(conn)
             .await
             .map_err(Into::into)
     }

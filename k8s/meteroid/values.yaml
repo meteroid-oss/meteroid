@@ -185,6 +185,12 @@ api:
   config:
     # Connections per pod; keep replicas x pool under Postgres' max_connections
     pgPoolMaxSize: 5
+  # Recreate stops every pod before the new ones start (downtime): a release's migrations may
+  # drop what the previous release's pods read, see the README's Upgrading. RollingUpdate keeps
+  # old pods serving, for a release whose notes say it is safe:
+  #   strategy: {type: RollingUpdate, rollingUpdate: {maxSurge: 1, maxUnavailable: 0}}
+  strategy:
+    type: Recreate
 
 # Web Configuration
 web:
@@ -228,6 +234,10 @@ worker:
     tag: ""
   config:
     pgPoolMaxSize: 15
+  # As api.strategy. A rolling update of the worker:
+  #   strategy: {type: RollingUpdate, rollingUpdate: {maxSurge: 0, maxUnavailable: 1}}
+  strategy:
+    type: Recreate
 
 # PrometheusRule of the billing alerts (needs the Prometheus operator's CRDs).
 alerts:

@@ -1540,6 +1540,98 @@ async fn a_v1_rate_on_several_terms_stays_v1() {
     assert!(charge.prices.is_empty() && charge.legacy_pricing.is_some());
 }
 
+/// A v1 rate on two terms copied to a draft: an option per term, as the options migration builds
+/// them, each holding its term's price alone (B1).
+#[tokio::test]
+async fn a_v1_rate_on_several_terms_copied_to_a_draft_gets_an_option_per_term() {
+    use meteroid_store::repositories::PlansInterface;
+    let env = test_env().await;
+    let (version, component) = plan(&env, vec![rate("EUR", Monthly, dec!(49))]).await;
+    to_v1(
+        &env,
+        version,
+        component,
+        v1_rate(&[(Monthly, dec!(49)), (Annual, dec!(490))]),
+    )
+    .await;
+
+    let draft = env
+        .store()
+        .copy_plan_version_to_draft(version, TENANT_ID)
+        .await
+        .expect("a draft")
+        .id;
+    let options = env
+        .store()
+        .list_plan_options(TENANT_ID, draft)
+        .await
+        .expect("the options");
+    assert_eq!(
+        options.iter().map(|o| o.alias.as_str()).collect::<Vec<_>>(),
+        vec!["monthly", "annual"]
+    );
+    let charge = env
+        .store()
+        .list_price_components(draft, TENANT_ID)
+        .await
+        .expect("the charges")
+        .remove(0);
+    assert_eq!(charge.prices.len(), 2);
+    for option in &options {
+        let linked: Vec<PriceId> = charge
+            .option_prices
+            .iter()
+            .filter(|link| link.option_id == option.id)
+            .map(|link| link.price_id)
+            .collect();
+        let [price_id] = linked.as_slice() else {
+            panic!("one price in {}, got {linked:?}", option.alias);
+        };
+        let price = charge
+            .prices
+            .iter()
+            .find(|price| price.id == *price_id)
+            .expect("its price");
+        let term = if option.alias == "monthly" {
+            Monthly
+        } else {
+            Annual
+        };
+        assert_eq!(price.cadence, term, "the {} option", option.alias);
+    }
+}
+
+/// Two plans' v1 "Platform" rates upgraded at start-up: the second is sold as the catalog product
+/// the first was given, not as a new one (B14).
+#[tokio::test]
+async fn a_v1_charge_is_sold_as_the_family_s_product_of_the_same_charge() {
+    let env = test_env().await;
+    let (first, a) = plan(&env, vec![rate("EUR", Monthly, dec!(49))]).await;
+    to_v1(&env, first, a, v1_rate(&[(Monthly, dec!(49))])).await;
+    let (second, b) = plan(&env, vec![rate("EUR", Monthly, dec!(59))]).await;
+    to_v1(&env, second, b, v1_rate(&[(Monthly, dec!(59))])).await;
+
+    let report = env
+        .store()
+        .upgrade_legacy_plan_versions()
+        .await
+        .expect("the upgrade");
+    assert_eq!(report.failed, 0, "{report:?}");
+    let mut products = Vec::new();
+    for version in [first, second] {
+        products.push(
+            env.store()
+                .list_price_components(version, TENANT_ID)
+                .await
+                .expect("the charges")
+                .remove(0)
+                .product_id,
+        );
+    }
+    assert!(products[0].is_some());
+    assert_eq!(products[0], products[1], "one product for the same charge");
+}
+
 fn parameterized(
     component: PriceComponentId,
     parameters: Option<ComponentParameters>,

@@ -253,7 +253,7 @@ export const LineItemModal = ({
                         {...field}
                         currency={currency}
                         showCurrency={false}
-                        precision={2}
+                        precision={8}
                         value={field.value}
                         onChange={e => field.onChange(Number(e.target.value) || 0.0)}
                         autoComplete="off"
@@ -336,7 +336,7 @@ export const LineItemModal = ({
                                 {...f}
                                 currency={currency}
                                 showCurrency={false}
-                                precision={2}
+                                precision={8}
                                 value={f.value}
                                 onChange={e => f.onChange(Number(e.target.value) || 0)}
                                 className="h-8 text-xs text-right"

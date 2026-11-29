@@ -262,7 +262,9 @@ const Overview = ({
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-[13px] sm:grid-cols-4">
         <Fact label="Events">
           {endpoint.eventTypes.length === 0
-            ? 'All events'
+            ? endpoint.v1Payloads
+              ? "All API v1's events"
+              : 'All events'
             : `${endpoint.eventTypes.length} event type${endpoint.eventTypes.length === 1 ? '' : 's'}`}
         </Fact>
         <Fact label="Last success">

@@ -50,7 +50,9 @@ pub trait RateCardsInterface {
         purpose: Option<RateCardPurpose>,
     ) -> StoreResult<Vec<RateCard>>;
 
-    /// The tenant's cards after `after` in id order, at most `limit`: a keyset page of API v2.
+    /// The tenant's cards past `after` by id, newest first or oldest first, at most `limit`: a
+    /// keyset page of API v2.
+    #[allow(clippy::too_many_arguments)]
     async fn list_rate_cards_after(
         &self,
         tenant_id: TenantId,
@@ -58,6 +60,7 @@ pub trait RateCardsInterface {
         purpose: Option<RateCardPurpose>,
         include_archived: bool,
         after: Option<RateCardId>,
+        newest_first: bool,
         limit: usize,
     ) -> StoreResult<Vec<RateCard>>;
 
@@ -308,6 +311,7 @@ impl RateCardsInterface for Store {
         purpose: Option<RateCardPurpose>,
         include_archived: bool,
         after: Option<RateCardId>,
+        newest_first: bool,
         limit: usize,
     ) -> StoreResult<Vec<RateCard>> {
         let mut conn = self.get_conn().await?;
@@ -318,6 +322,7 @@ impl RateCardsInterface for Store {
             purpose.map(Into::into),
             include_archived,
             after,
+            newest_first,
             i64::try_from(limit).unwrap_or(i64::MAX),
         )
         .await?

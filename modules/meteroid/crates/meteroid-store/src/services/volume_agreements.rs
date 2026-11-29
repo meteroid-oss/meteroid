@@ -2,15 +2,19 @@
 //! Billing reads the agreements whatever the gate; the module manages them.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex};
 
 use billing_core::evaluate::usage_windows;
-use billing_core::pricer::{UsageRead, UsageReads};
+use billing_core::pricer::{UsageRead, UsageReads, UsageWindow};
 use billing_core::timeline::Grid;
 use chrono::NaiveDate;
-use common_domain::ids::{BillableMetricId, SubscriptionId, TenantId, VolumeAgreementId};
+use common_domain::ids::{
+    BillableMetricId, CustomerId, InvoiceId, SubscriptionId, TenantId, VolumeAgreementId,
+};
 use diesel_models::PgConn;
 use diesel_models::volume_agreements::{
-    VolumeAgreementBasisRow, VolumeAgreementMemberRow, VolumeAgreementMetricRow, VolumeAgreementRow,
+    VolumeAgreementBasisRow, VolumeAgreementInvoiceBasisRow, VolumeAgreementMemberRow,
+    VolumeAgreementMetricRow, VolumeAgreementRow,
 };
 use error_stack::Report;
 use rust_decimal::Decimal;
@@ -53,14 +57,14 @@ pub fn agreement_grid(agreement: &VolumeAgreementRow) -> Option<Grid> {
     Grid::from_origin(agreement.start_date, anchor, months)
 }
 
-/// Another member of one of the subscription's agreements, with its facts.
+/// Another member of one of the subscription's agreements; its facts are loaded by [`PeerFacts`]
+/// only when a window it covers has no closed basis.
 #[derive(Clone, Debug)]
 pub struct Peer {
     pub agreement_id: VolumeAgreementId,
     pub subscription_id: SubscriptionId,
     pub from: NaiveDate,
     pub until: Option<NaiveDate>,
-    pub loaded: LoadedFacts,
 }
 
 /// What pricing a member reads of its agreements: none for a subscription in none.
@@ -69,14 +73,76 @@ pub struct PoolContext {
     pub memberships: Vec<Membership>,
     pub peers: Vec<Peer>,
     pub closed: Vec<VolumeAgreementBasisRow>,
+    pub tenant_id: TenantId,
+    /// The day the member's facts were read on, and its peers' when needed.
+    pub as_of: NaiveDate,
+}
+
+/// The facts of the peers a live basis read, each loaded once.
+#[derive(Default)]
+pub struct PeerFacts(BTreeMap<SubscriptionId, LoadedFacts>);
+
+impl PeerFacts {
+    async fn of(
+        &mut self,
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+        as_of: NaiveDate,
+    ) -> StoreResult<&LoadedFacts> {
+        if let std::collections::btree_map::Entry::Vacant(entry) = self.0.entry(subscription_id) {
+            let loaded = Box::pin(crate::services::evaluate::load::load_facts_unpooled(
+                conn,
+                tenant_id,
+                subscription_id,
+                as_of,
+            ))
+            .await?;
+            entry.insert(loaded);
+        }
+        self.0
+            .get(&subscription_id)
+            .ok_or_else(|| Report::new(StoreError::ValueNotFound("peer facts".into())))
+    }
+}
+
+type PeerUsageKey = (SubscriptionId, BillableMetricId, Window, NaiveDate);
+
+/// Each peer's usage of a pooled metric over a window, read once per recompute pass and shared by
+/// every member of the pass reading it (ADR-0021 §5).
+#[derive(Clone, Default)]
+pub struct PeerUsageMemo(Arc<Mutex<BTreeMap<PeerUsageKey, Decimal>>>);
+
+tokio::task_local! {
+    static PASS_MEMO: PeerUsageMemo;
+}
+
+impl PeerUsageMemo {
+    /// Runs `fut` with this memo serving the peers' usage it reads.
+    pub async fn scope<F: std::future::Future>(self, fut: F) -> F::Output {
+        PASS_MEMO.scope(self, fut).await
+    }
+
+    fn current() -> Option<Self> {
+        PASS_MEMO.try_with(Clone::clone).ok()
+    }
+
+    fn get(&self, key: &PeerUsageKey) -> Option<Decimal> {
+        self.0.lock().ok()?.get(key).copied()
+    }
+
+    fn insert(&self, key: PeerUsageKey, usage: Decimal) {
+        if let Ok(mut memo) = self.0.lock() {
+            memo.insert(key, usage);
+        }
+    }
 }
 
 fn db<T>(result: diesel_models::DbResult<T>) -> StoreResult<T> {
     result.map_err(Into::<Report<StoreError>>::into)
 }
 
-/// The agreements `subscription_id` is a member of, their other members' facts and their closed
-/// windows.
+/// The agreements `subscription_id` is a member of, their other members and their closed windows.
 pub async fn load_pool(
     conn: &mut PgConn,
     tenant_id: TenantId,
@@ -116,19 +182,11 @@ pub async fn load_pool(
             if member.subscription_id == subscription_id {
                 continue;
             }
-            let loaded = Box::pin(crate::services::evaluate::load::load_facts_unpooled(
-                conn,
-                tenant_id,
-                member.subscription_id,
-                as_of,
-            ))
-            .await?;
             peers.push(Peer {
                 agreement_id: *agreement_id,
                 subscription_id: member.subscription_id,
                 from: member.from_date,
                 until: member.until_date,
-                loaded,
             });
         }
     }
@@ -136,6 +194,8 @@ pub async fn load_pool(
         memberships,
         peers,
         closed,
+        tenant_id,
+        as_of,
     }))
 }
 
@@ -147,6 +207,20 @@ pub async fn member_usage(
     metric: BillableMetricId,
     window: Window,
 ) -> StoreResult<Decimal> {
+    Ok(member_reads_total(client, loaded, metric, window, None)
+        .await?
+        .max(Decimal::ZERO))
+}
+
+/// What the member's reads of `metric` in `window` bill, besides those overlapping `besides`,
+/// summed as read: a negative total is clamped by its caller, once, as the invoice clamps it.
+async fn member_reads_total(
+    client: &dyn UsageClient,
+    loaded: &LoadedFacts,
+    metric: BillableMetricId,
+    window: Window,
+    besides: Option<UsageWindow>,
+) -> StoreResult<Decimal> {
     let mut facts = loaded.facts.clone();
     facts.reconcile_from = None;
     facts.arrears_from = None;
@@ -156,7 +230,9 @@ pub async fn member_usage(
     let mut reads = BTreeMap::new();
     for billed in begun {
         let inside = billed.read.from >= midnight(window.0) && billed.read.until <= until;
-        if inside && billed.row.fee.metric() == Some(metric) {
+        let excluded = besides
+            .is_some_and(|other| billed.read.from < other.until && other.from < billed.read.until);
+        if inside && !excluded && billed.row.fee.metric() == Some(metric) {
             reads
                 .entry(UsageRead {
                     metric,
@@ -169,12 +245,13 @@ pub async fn member_usage(
     for (read, fee) in reads {
         total += billed_total(fee, &read_one(client, loaded, &read).await?);
     }
-    Ok(total.max(Decimal::ZERO))
+    Ok(total)
 }
 
 /// The bases of the pooled reads of `reads`, written into them: a closed window's, else the live
 /// sum of every member's usage over it.
 pub async fn serve_bases(
+    conn: &mut PgConn,
     client: &dyn UsageClient,
     loaded: &LoadedFacts,
     reads: &mut UsageReads,
@@ -183,14 +260,11 @@ pub async fn serve_bases(
     let Some(pool) = loaded.pool.as_deref() else {
         return Ok(());
     };
+    let mut peer_facts = PeerFacts::default();
     let mut served: BTreeMap<(VolumeAgreementId, BillableMetricId, Window), Decimal> =
         BTreeMap::new();
     for read in needed {
-        let Some((membership, window)) = pool.memberships.iter().find_map(|m| {
-            let window = m.window_of(read.window.from.date_naive())?;
-            (m.metrics.contains(&read.metric) && read.window.until <= midnight(window.1))
-                .then_some((m, window))
-        }) else {
+        let Some((membership, window)) = pooled_window(pool, read) else {
             continue;
         };
         let key = (membership.agreement.id, read.metric, window);
@@ -198,13 +272,20 @@ pub async fn serve_bases(
             reads.insert_basis(*read, *basis);
             continue;
         }
-        let basis = match pool.closed.iter().find(|row| {
-            row.agreement_id == key.0
-                && row.billable_metric_id == key.1
-                && row.period_start == window.0
-        }) {
-            Some(row) => row.quantity,
-            None => live_basis(client, loaded, pool, key.0, read.metric, window).await?,
+        let basis = match closed_basis(pool, key.0, read.metric, window) {
+            Some(basis) => basis,
+            None => {
+                live_basis(
+                    conn,
+                    client,
+                    loaded,
+                    &mut peer_facts,
+                    key.0,
+                    read.metric,
+                    window,
+                )
+                .await?
+            }
         };
         served.insert(key, basis);
         reads.insert_basis(*read, basis);
@@ -212,24 +293,206 @@ pub async fn serve_bases(
     Ok(())
 }
 
-/// Every member's usage of `metric` over `window`, summed (ADR-0021 §2).
-pub async fn live_basis(
-    client: &dyn UsageClient,
-    loaded: &LoadedFacts,
+/// The volume a member's pooled lines of one window were priced at: the window's closed basis,
+/// or a leaver's live volume at the instant its final invoice was priced (ADR-0021 §4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PricedBasis {
+    pub agreement_id: VolumeAgreementId,
+    pub metric: BillableMetricId,
+    pub window: Window,
+    pub quantity: Decimal,
+}
+
+/// The bases `reads` priced the member's pooled reads at, one per agreement, metric and window.
+pub fn priced_bases(loaded: &LoadedFacts, reads: &UsageReads) -> Vec<PricedBasis> {
+    let Some(pool) = loaded.pool.as_deref() else {
+        return Vec::new();
+    };
+    let mut bases: BTreeMap<(VolumeAgreementId, BillableMetricId, Window), Decimal> =
+        BTreeMap::new();
+    for (read, basis) in reads.bases() {
+        if let Some((membership, window)) = pooled_window(pool, read) {
+            bases.insert((membership.agreement.id, read.metric, window), *basis);
+        }
+    }
+    bases
+        .into_iter()
+        .map(|((agreement_id, metric, window), quantity)| PricedBasis {
+            agreement_id,
+            metric,
+            window,
+            quantity,
+        })
+        .collect()
+}
+
+/// Records what a member invoice's pooled lines were priced at, once, as it is issued.
+pub async fn record_priced_bases_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    invoice_id: InvoiceId,
+    bases: &[PricedBasis],
+) -> StoreResult<()> {
+    if bases.is_empty() {
+        return Ok(());
+    }
+    let recorded_at = common_clock::now();
+    let rows: Vec<VolumeAgreementInvoiceBasisRow> = bases
+        .iter()
+        .map(|basis| VolumeAgreementInvoiceBasisRow {
+            tenant_id,
+            invoice_id,
+            agreement_id: basis.agreement_id,
+            billable_metric_id: basis.metric,
+            period_start: basis.window.0,
+            period_end: basis.window.1,
+            quantity: basis.quantity,
+            recorded_at,
+        })
+        .collect();
+    db(VolumeAgreementInvoiceBasisRow::insert_new(conn, &rows).await).map(drop)
+}
+
+/// The membership and agreement window pooling `read`: none when its metric is not pooled or the
+/// read falls outside one window.
+fn pooled_window<'p>(pool: &'p PoolContext, read: &UsageRead) -> Option<(&'p Membership, Window)> {
+    pool.memberships.iter().find_map(|m| {
+        let window = m.window_of(read.window.from.date_naive())?;
+        (m.metrics.contains(&read.metric) && read.window.until <= midnight(window.1))
+            .then_some((m, window))
+    })
+}
+
+fn closed_basis(
     pool: &PoolContext,
     agreement_id: VolumeAgreementId,
     metric: BillableMetricId,
     window: Window,
-) -> StoreResult<Decimal> {
-    let mut basis = member_usage(client, loaded, metric, window).await?;
-    for peer in pool.peers.iter().filter(|p| {
+) -> Option<Decimal> {
+    pool.closed
+        .iter()
+        .find(|row| {
+            row.agreement_id == agreement_id
+                && row.billable_metric_id == metric
+                && row.period_start == window.0
+        })
+        .map(|row| row.quantity)
+}
+
+fn peers_covering(
+    pool: &PoolContext,
+    agreement_id: VolumeAgreementId,
+    window: Window,
+) -> impl Iterator<Item = &Peer> {
+    pool.peers.iter().filter(move |p| {
         p.agreement_id == agreement_id
             && p.from <= window.0
             && p.until.is_none_or(|until| window.1 <= until)
-    }) {
-        basis += member_usage(client, &peer.loaded, metric, window).await?;
+    })
+}
+
+/// What a member's usage read priced outside its invoice (estimates, projections, credit
+/// settlement) picks its tiers at (ADR-0021 §5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadPool {
+    /// The window's closed basis.
+    Closed(Decimal),
+    /// An open window, as metering stood when the read was planned: the member's own other reads
+    /// in it, summed unclamped, and the other members' usage of it.
+    Live { own: Decimal, peers: Decimal },
+}
+
+impl ReadPool {
+    /// The basis a read whose usage is `read` is priced at, as the invoice prices it: the member's
+    /// reads in the window clamped at zero once, together, plus its peers'.
+    pub fn basis(&self, read: Decimal) -> Decimal {
+        match self {
+            Self::Closed(basis) => *basis,
+            Self::Live { own, peers } => *peers + (*own + read).max(Decimal::ZERO),
+        }
     }
-    Ok(basis)
+}
+
+/// The pool of one of a member's usage reads: none outside an agreement.
+pub async fn read_pool(
+    conn: &mut PgConn,
+    client: &dyn UsageClient,
+    loaded: &LoadedFacts,
+    peer_facts: &mut PeerFacts,
+    read: &UsageRead,
+) -> StoreResult<Option<ReadPool>> {
+    let Some(pool) = loaded.pool.as_deref() else {
+        return Ok(None);
+    };
+    let Some((membership, window)) = pooled_window(pool, read) else {
+        return Ok(None);
+    };
+    let agreement_id = membership.agreement.id;
+    if let Some(basis) = closed_basis(pool, agreement_id, read.metric, window) {
+        return Ok(Some(ReadPool::Closed(basis)));
+    }
+    let own = member_reads_total(client, loaded, read.metric, window, Some(read.window)).await?;
+    let peers = peers_usage(
+        conn,
+        client,
+        pool,
+        peer_facts,
+        agreement_id,
+        read.metric,
+        window,
+    )
+    .await?;
+    Ok(Some(ReadPool::Live { own, peers }))
+}
+
+/// Every member's usage of `metric` over `window`, summed (ADR-0021 §2): `loaded`'s own and
+/// its peers', their facts loaded into `peer_facts`.
+pub async fn live_basis(
+    conn: &mut PgConn,
+    client: &dyn UsageClient,
+    loaded: &LoadedFacts,
+    peer_facts: &mut PeerFacts,
+    agreement_id: VolumeAgreementId,
+    metric: BillableMetricId,
+    window: Window,
+) -> StoreResult<Decimal> {
+    let Some(pool) = loaded.pool.as_deref() else {
+        return member_usage(client, loaded, metric, window).await;
+    };
+    let own = member_usage(client, loaded, metric, window).await?;
+    let peers = peers_usage(conn, client, pool, peer_facts, agreement_id, metric, window).await?;
+    Ok(own + peers)
+}
+
+/// The usage of `metric` over `window` of the peers whose membership covers it, each read once
+/// per recompute pass when one is running.
+async fn peers_usage(
+    conn: &mut PgConn,
+    client: &dyn UsageClient,
+    pool: &PoolContext,
+    peer_facts: &mut PeerFacts,
+    agreement_id: VolumeAgreementId,
+    metric: BillableMetricId,
+    window: Window,
+) -> StoreResult<Decimal> {
+    let memo = PeerUsageMemo::current();
+    let mut total = Decimal::ZERO;
+    for peer in peers_covering(pool, agreement_id, window) {
+        let key = (peer.subscription_id, metric, window, pool.as_of);
+        if let Some(usage) = memo.as_ref().and_then(|memo| memo.get(&key)) {
+            total += usage;
+            continue;
+        }
+        let facts = peer_facts
+            .of(conn, pool.tenant_id, peer.subscription_id, pool.as_of)
+            .await?;
+        let usage = member_usage(client, facts, metric, window).await?;
+        if let Some(memo) = &memo {
+            memo.insert(key, usage);
+        }
+        total += usage;
+    }
+    Ok(total)
 }
 
 /// The windows of the subscription's agreements its recurring invoice dated `invoice_date` bills
@@ -313,58 +576,77 @@ async fn load_memberships(
             .collect(),
         peers: Vec::new(),
         closed: Vec::new(),
+        tenant_id,
+        as_of: common_clock::now().date_naive(),
     }))
 }
 
-/// Closes the windows a member's recurring invoice dated `invoice_date` bills, under each window's
-/// lock: every pooled metric's basis written once, from every member's usage. A basis another
-/// member's finalization wrote first that differs from this pass's is an error, retried with it.
+/// Closes the windows the members' recurring invoices (subscription, invoice date) bill, before
+/// they are priced, under the tenant's membership lock then the windows' in one order: a basis is
+/// written once and read as written by every later member (ADR-0021 §4).
 pub async fn close_windows_tx(
     conn: &mut PgConn,
     client: &dyn UsageClient,
     tenant_id: TenantId,
-    subscription_id: SubscriptionId,
-    invoice_date: NaiveDate,
+    invoices: &[(SubscriptionId, NaiveDate)],
 ) -> StoreResult<()> {
-    let Some(pool) = load_memberships(conn, tenant_id, subscription_id).await? else {
-        return Ok(());
-    };
-    let now = common_clock::now();
-    for (membership, window) in windows_ending(&pool, invoice_date) {
-        let agreement = &membership.agreement;
-        db(VolumeAgreementBasisRow::lock_window(conn, agreement.id, window.0).await)?;
-        let closed = db(VolumeAgreementBasisRow::of_window(conn, agreement.id, window.0).await)?;
-        let mut rows = Vec::new();
-        for (metric, basis) in window_bases(
-            conn,
-            client,
-            tenant_id,
-            agreement.id,
-            &membership.metrics,
-            window,
-        )
-        .await?
+    let mut windows: BTreeMap<(VolumeAgreementId, NaiveDate), (Membership, Window)> =
+        BTreeMap::new();
+    for (subscription_id, invoice_date) in invoices {
+        let Some(pool) = load_memberships(conn, tenant_id, *subscription_id).await? else {
+            continue;
+        };
+        for (membership, window) in windows_ending(&pool, *invoice_date) {
+            windows
+                .entry((membership.agreement.id, window.0))
+                .or_insert_with(|| (membership.clone(), window));
+        }
+    }
+    let mut to_close = Vec::new();
+    for ((agreement_id, start), (membership, window)) in windows {
+        let closed = db(VolumeAgreementBasisRow::of_window(conn, agreement_id, start).await)?;
+        if membership
+            .metrics
+            .iter()
+            .any(|metric| !closed.iter().any(|row| row.billable_metric_id == *metric))
         {
-            let metric = &metric;
-            match closed.iter().find(|row| row.billable_metric_id == *metric) {
-                Some(row) if row.quantity != basis => {
-                    return Err(Report::new(StoreError::InvoiceComputationError).attach(format!(
-                        "volume agreement {} closed its window from {} at {}, not {basis}: priced again",
-                        agreement.id, window.0, row.quantity
-                    )));
-                }
-                Some(_) => {}
-                None => rows.push(VolumeAgreementBasisRow {
+            to_close.push((membership, window));
+        }
+    }
+    if to_close.is_empty() {
+        return Ok(());
+    }
+    db(VolumeAgreementMemberRow::lock_tenant_memberships(conn, tenant_id).await)?;
+    for (membership, window) in &to_close {
+        db(VolumeAgreementBasisRow::lock_window(conn, membership.agreement.id, window.0).await)?;
+    }
+    let now = common_clock::now();
+    for (membership, window) in to_close {
+        let agreement = &membership.agreement;
+        let closed = db(VolumeAgreementBasisRow::of_window(conn, agreement.id, window.0).await)?;
+        let open: Vec<BillableMetricId> = membership
+            .metrics
+            .iter()
+            .filter(|metric| !closed.iter().any(|row| row.billable_metric_id == **metric))
+            .copied()
+            .collect();
+        if open.is_empty() {
+            continue;
+        }
+        let rows: Vec<VolumeAgreementBasisRow> =
+            window_bases(conn, client, tenant_id, agreement.id, &open, window)
+                .await?
+                .into_iter()
+                .map(|(metric, basis)| VolumeAgreementBasisRow {
                     tenant_id,
                     agreement_id: agreement.id,
-                    billable_metric_id: *metric,
+                    billable_metric_id: metric,
                     period_start: window.0,
                     period_end: window.1,
                     quantity: basis,
                     closed_at: now,
-                }),
-            }
-        }
+                })
+                .collect();
         db(VolumeAgreementBasisRow::insert_new(conn, &rows).await)?;
     }
     Ok(())
@@ -372,7 +654,7 @@ pub async fn close_windows_tx(
 
 /// Refuses `subscription_id` as a member of `agreement` over `[from, until)` when its pooled fees
 /// would not bill the agreement's windows, its currency is another, it is in another agreement
-/// then, or another member reads the same customer-level usage (ADR-0021 §1–§3).
+/// then, its invoice of a window it joins is issued, or it would count a customer twice (§1–§3).
 pub async fn check_member(
     conn: &mut PgConn,
     tenant_id: TenantId,
@@ -431,46 +713,94 @@ pub async fn check_member(
         }
     }
 
-    check_windows(&loaded, &grid, metrics, from, until)?;
+    let first_close = grid.period_containing(from).map_or(from, |(_, end)| end);
+    if db(VolumeAgreementMemberRow::has_issued_recurring_since(
+        conn,
+        tenant_id,
+        subscription_id,
+        first_close,
+    )
+    .await)?
+    {
+        return refuse(
+            "The subscription's invoice of a period it would join is already issued: join from \
+             the next period"
+                .into(),
+        );
+    }
 
+    if let Some(reason) = misaligned(&loaded, &grid, metrics, from, until)? {
+        return refuse(format!("{reason}: align its billing day and cadence first"));
+    }
+    let twice = counted_twice(
+        conn,
+        tenant_id,
+        agreement.id,
+        metrics,
+        &loaded,
+        subscription_id,
+        from,
+        until,
+    )
+    .await?;
+    if twice {
+        return refuse("Another member reads the same customer's usage of a pooled metric".into());
+    }
+    Ok(())
+}
+
+/// Whether the member reads the customer-level usage of a pooled metric another member of the
+/// same customer reads too over `[from, until)`: that customer would count twice (ADR-0021 §2).
+#[allow(clippy::too_many_arguments)]
+async fn counted_twice(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    agreement_id: VolumeAgreementId,
+    metrics: &[BillableMetricId],
+    loaded: &LoadedFacts,
+    subscription_id: SubscriptionId,
+    from: NaiveDate,
+    until: Option<NaiveDate>,
+) -> StoreResult<bool> {
     let customer_wide = |loaded: &LoadedFacts| {
         loaded
             .metrics
             .iter()
             .any(|m| metrics.contains(&m.id) && m.usage_scope.is_customer_wide())
     };
-    if customer_wide(&loaded) {
-        for peer in db(VolumeAgreementMemberRow::list_of(conn, tenant_id, agreement.id).await)? {
-            let overlaps = peer.from_date < until.unwrap_or(NaiveDate::MAX)
-                && peer.until_date.is_none_or(|end| from < end);
-            if !overlaps || peer.subscription_id == subscription_id {
-                continue;
-            }
-            let other = Box::pin(crate::services::evaluate::load::load_facts_unpooled(
-                conn,
-                tenant_id,
-                peer.subscription_id,
-                from,
-            ))
-            .await?;
-            if other.customer_id == loaded.customer_id && customer_wide(&other) {
-                return refuse(
-                    "Another member reads the same customer's usage of a pooled metric".into(),
-                );
-            }
+    if !customer_wide(loaded) {
+        return Ok(false);
+    }
+    for peer in db(VolumeAgreementMemberRow::list_of(conn, tenant_id, agreement_id).await)? {
+        let overlaps = peer.from_date < until.unwrap_or(NaiveDate::MAX)
+            && peer.until_date.is_none_or(|end| from < end);
+        if !overlaps || peer.subscription_id == subscription_id {
+            continue;
+        }
+        let other = Box::pin(crate::services::evaluate::load::load_facts_unpooled(
+            conn,
+            tenant_id,
+            peer.subscription_id,
+            from,
+        ))
+        .await?;
+        if other.customer_id == loaded.customer_id && customer_wide(&other) {
+            return Ok(true);
         }
     }
-    Ok(())
+    Ok(false)
 }
 
-/// Every usage window of a pooled fee within `[from, until)` lies inside one agreement window.
-fn check_windows(
+/// Why a usage window of a pooled fee within `[from, until)` is not keyed on a period of its grid
+/// ending with the agreement window around it and starting in it (a subscription starting late),
+/// as the fee's grid must be the agreement's (ADR-0021 §3); none when every one is.
+fn misaligned(
     loaded: &LoadedFacts,
     grid: &Grid,
     metrics: &[BillableMetricId],
     from: NaiveDate,
     until: Option<NaiveDate>,
-) -> StoreResult<()> {
+) -> StoreResult<Option<String>> {
     let mut facts = loaded.facts.clone();
     facts.reconcile_from = None;
     facts.arrears_from = None;
@@ -488,20 +818,20 @@ fn check_windows(
         if !metrics.contains(&metric) || day < from || until.is_some_and(|until| day >= until) {
             continue;
         }
-        let inside = grid
-            .period_containing(day)
-            .is_some_and(|(_, end)| billed.read.until <= midnight(end));
-        if !inside {
-            return Err(Report::new(StoreError::InvalidArgument(format!(
-                "The subscription bills {} from {} to {}, across the agreement's periods: align \
-                 its billing day and cadence first",
-                billed.row.fee.name,
-                day,
-                billed.read.until.date_naive()
-            ))));
+        let aligned = grid.period_containing(day).is_some_and(|window| {
+            billed.period.1 == window.1
+                && window.0 <= billed.period.0
+                && billed.read.until <= midnight(window.1)
+        });
+        if !aligned {
+            return Ok(Some(format!(
+                "The subscription bills {} over periods from {} to {}, not the agreement's \
+                 periods",
+                billed.row.fee.name, billed.period.0, billed.period.1
+            )));
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 /// The live volume of each of `metrics` over `window`: every member covering it, its own usage.
@@ -572,13 +902,46 @@ impl crate::services::ServicesEdge {
     }
 }
 
+/// The customers sharing a volume agreement with one of `customers`: a member's usage moves
+/// their pending costs, so their projections are recomputed with it (ADR-0021 §5).
+pub async fn peer_customers(
+    conn: &mut PgConn,
+    customers: &[(TenantId, CustomerId)],
+) -> StoreResult<Vec<(TenantId, CustomerId)>> {
+    let today = common_clock::now().date_naive();
+    let mut by_tenant: std::collections::HashMap<TenantId, Vec<CustomerId>> =
+        std::collections::HashMap::new();
+    for (tenant_id, customer_id) in customers {
+        by_tenant.entry(*tenant_id).or_default().push(*customer_id);
+    }
+    let mut peers = Vec::new();
+    for (tenant_id, customer_ids) in by_tenant {
+        peers.extend(
+            db(
+                VolumeAgreementMemberRow::peer_customers(conn, tenant_id, &customer_ids, today)
+                    .await,
+            )?
+            .into_iter()
+            .map(|customer_id| (tenant_id, customer_id)),
+        );
+    }
+    Ok(peers)
+}
+
 /// After a change on a member: refused when a pooled fee no longer bills the agreement's windows
-/// from the open period on (ADR-0021 §3).
+/// from the open period on, or reads a customer's usage another member reads (ADR-0021 §2, §3).
 pub async fn recheck_memberships_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
 ) -> StoreResult<()> {
+    if load_memberships(conn, tenant_id, subscription_id)
+        .await?
+        .is_none()
+    {
+        return Ok(());
+    }
+    db(VolumeAgreementMemberRow::lock_tenant_memberships(conn, tenant_id).await)?;
     let Some(pool) = load_memberships(conn, tenant_id, subscription_id).await? else {
         return Ok(());
     };
@@ -606,15 +969,84 @@ pub async fn recheck_memberships_tx(
             );
         }
         if let Some(facts) = &loaded {
-            check_windows(facts, &grid, &membership.metrics, open, membership.until).map_err(
-                |err| {
-                    err.attach(format!(
-                        "the subscription is in the volume agreement {}",
-                        membership.agreement.name
-                    ))
-                },
-            )?;
+            let name = &membership.agreement.name;
+            let refuse = |reason: String| {
+                Err(Report::new(StoreError::InvalidArgument(format!(
+                    "{reason}: the subscription is in the volume agreement {name}, leave the \
+                     agreement first"
+                ))))
+            };
+            if let Some(reason) =
+                misaligned(facts, &grid, &membership.metrics, open, membership.until)?
+            {
+                return refuse(reason);
+            }
+            let twice = counted_twice(
+                conn,
+                tenant_id,
+                membership.agreement.id,
+                &membership.metrics,
+                facts,
+                subscription_id,
+                open,
+                membership.until,
+            )
+            .await?;
+            if twice {
+                return refuse(
+                    "Another member reads the same customer's usage of a pooled metric".into(),
+                );
+            }
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PeerUsageMemo, ReadPool};
+    use common_domain::ids::{BaseId, BillableMetricId, SubscriptionId};
+    use rust_decimal_macros::dec;
+
+    #[tokio::test]
+    async fn a_pass_shares_what_its_members_read_of_a_peer_and_nothing_outlives_it() {
+        let day = chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
+        let key = (
+            SubscriptionId::new(),
+            BillableMetricId::new(),
+            (day, day + chrono::Months::new(1)),
+            day,
+        );
+        let memo = PeerUsageMemo::default();
+        memo.clone()
+            .scope(async {
+                let pass = PeerUsageMemo::current().expect("in the pass");
+                pass.insert(key, dec!(400000));
+            })
+            .await;
+        let read = memo
+            .clone()
+            .scope(async { PeerUsageMemo::current().and_then(|pass| pass.get(&key)) })
+            .await;
+        assert_eq!(
+            read,
+            Some(dec!(400000)),
+            "another batch of the pass reads it"
+        );
+        assert!(
+            PeerUsageMemo::current().is_none(),
+            "outside a pass, read live"
+        );
+    }
+
+    #[test]
+    fn an_estimate_clamps_the_members_reads_together_as_its_invoice() {
+        let pool = ReadPool::Live {
+            own: dec!(-50),
+            peers: dec!(100),
+        };
+        assert_eq!(pool.basis(dec!(80)), dec!(130), "max(0, -50 + 80) + 100");
+        assert_eq!(pool.basis(dec!(20)), dec!(100), "max(0, -50 + 20) + 100");
+        assert_eq!(ReadPool::Closed(dec!(800)).basis(dec!(80)), dec!(800));
+    }
 }

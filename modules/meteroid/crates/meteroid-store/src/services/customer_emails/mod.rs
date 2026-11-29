@@ -298,7 +298,23 @@ pub async fn tenant_test_mode(store: &Store, tenant_id: TenantId) -> StoreResult
     let tenant = diesel_models::tenants::TenantRow::find_by_id(&mut conn, tenant_id)
         .await
         .map_err(Into::<Report<StoreError>>::into)?;
-    Ok(TenantEnvironmentEnum::from(tenant.environment) != TenantEnvironmentEnum::Production)
+    Ok(
+        TenantEnvironmentEnum::from(tenant.environment) != TenantEnvironmentEnum::Production
+            && !tenant.documents_as_production,
+    )
+}
+
+/// The test mark of a rendered document: a finalized invoice (and a credit note, through its
+/// invoice) keeps the environment it was finalized in; drafts and previews follow the tenant.
+pub async fn document_test_mode(
+    store: &Store,
+    tenant_id: TenantId,
+    invoice_id: Option<InvoiceId>,
+) -> StoreResult<bool> {
+    let mut conn = store.get_conn().await?;
+    diesel_models::tenants::TenantRow::document_test_mode(&mut conn, tenant_id, invoice_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)
 }
 
 pub fn layout_for_entity(
@@ -1344,7 +1360,8 @@ impl Services {
                 cta: Cta::new(if build == Build::Preview {
                     self.preview_card_update_link()
                 } else {
-                    self.card_update_link(tenant_id, customer_id).await?
+                    self.card_update_link(tenant_id, customer_id, Some(expires_on))
+                        .await?
                 }),
             },
             body @ (Body::TrialEnding { .. }
@@ -1822,11 +1839,12 @@ fn context_name(context: &EmailContext) -> &'static str {
 
 impl Services {
     /// The portal's payment methods for `customer_id`, on a token that may only read the portal
-    /// and update payment methods, for a week.
+    /// and update payment methods, for a week, or a week past `needed_until`.
     async fn card_update_link(
         &self,
         tenant_id: TenantId,
         customer_id: CustomerId,
+        needed_until: Option<NaiveDate>,
     ) -> StoreResult<String> {
         use crate::repositories::portal_tokens::PortalTokensInterface;
         let issued = self
@@ -1834,7 +1852,7 @@ impl Services {
             .customer_portal_token(
                 tenant_id,
                 customer_id,
-                chrono::Duration::days(CARD_UPDATE_LINK_TTL_DAYS),
+                card_update_link_ttl(common_clock::now().date_naive(), needed_until),
                 Some(vec![common_domain::auth::PortalScope::PaymentMethods]),
                 false,
                 crate::jwt_claims::ClientClaims::default(),
@@ -1870,8 +1888,17 @@ pub(crate) fn card_expires_on(exp_month: u32, exp_year: i32) -> Option<NaiveDate
     first.checked_add_months(chrono::Months::new(1))?.pred_opt()
 }
 
-/// How long the link of an expiring-card email stays valid.
+/// How long a card-update link stays valid past the day it is needed by.
 const CARD_UPDATE_LINK_TTL_DAYS: i64 = 7;
+
+/// A week, or a week past `needed_until`: an expiring-card email goes out a month before the card
+/// expires, and its link must still work when the customer acts on it.
+fn card_update_link_ttl(today: NaiveDate, needed_until: Option<NaiveDate>) -> chrono::Duration {
+    let week = chrono::Duration::days(CARD_UPDATE_LINK_TTL_DAYS);
+    needed_until.map_or(week, |until| {
+        (until - today).max(chrono::Duration::zero()) + week
+    })
+}
 
 /// An ending at midnight leaves the day before as the last one served; an instant, its own day.
 fn last_day_of_service(ends_at: NaiveDateTime) -> NaiveDate {
@@ -2175,6 +2202,27 @@ impl ServicesEdge {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn an_expiring_card_link_outlives_the_notice() {
+        let day = |m, d| NaiveDate::from_ymd_opt(2026, m, d).unwrap();
+        let expires_on = card_expires_on(11, 2026).unwrap();
+        assert_eq!(expires_on, day(11, 30));
+        // Sent 30 days ahead: valid through the card's last day and a week after it.
+        assert_eq!(
+            card_update_link_ttl(day(10, 31), Some(expires_on)),
+            chrono::Duration::days(37)
+        );
+        assert_eq!(
+            card_update_link_ttl(day(12, 3), Some(expires_on)),
+            chrono::Duration::days(7),
+            "sent late: a week still"
+        );
+        assert_eq!(
+            card_update_link_ttl(day(10, 31), None),
+            chrono::Duration::days(7)
+        );
+    }
 
     #[test]
     fn an_ending_at_midnight_was_served_the_day_before() {

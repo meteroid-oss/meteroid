@@ -444,6 +444,7 @@ pub mod plans {
             TrialWithoutCard::Switch { plan_version_id } => {
                 (Kind::Switch, Some(plan_version_id.as_proto()))
             }
+            TrialWithoutCard::Convert => (Kind::Convert, None),
         };
         meteroid_grpc::meteroid::api::plans::v1::TrialWithoutCard {
             kind: kind as i32,
@@ -468,6 +469,7 @@ pub mod plans {
                 Kind::Switch => TrialWithoutCard::Switch {
                     plan_version_id: switched_to(without_card.plan_version_id)?,
                 },
+                Kind::Convert => TrialWithoutCard::Convert,
             },
         )
     }

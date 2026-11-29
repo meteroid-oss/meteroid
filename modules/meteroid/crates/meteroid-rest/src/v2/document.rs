@@ -5,13 +5,16 @@
 //! never changes from one generation to the next.
 //!
 //! - The headers every request may send (`Meteroid-Version`, `Idempotency-Key`,
-//!   `X-Request-Id`) are documented once, in `components.parameters`, and on no operation: a
-//!   generator would make each a per-method option, where the SDK sends them itself.
-//! - The headers every response carries (`Meteroid-Version`, `Request-Id`, and
-//!   `Idempotent-Replayed` where a key is taken) are `components.headers`, referenced by each
-//!   response.
-//! - Every operation answers `400`, `401` and `429` as problems (`components.responses`), the
-//!   `401` with its `WWW-Authenticate`, the `429` with the rate limit's headers and limits.
+//!   `X-Request-Id`) are documented once, in `components.parameters`. The SDK sends the version
+//!   and the request id itself, so no operation declares them; an operation taking a key declares
+//!   `Idempotency-Key` by reference, required where its `x-idempotency` is `required`.
+//! - The headers responses carry (`Meteroid-Version`, `Request-Id`, `Idempotent-Replayed` where
+//!   a key is taken, the request rate's `RateLimit-*`, `Retry-After` on a `429`, `ETag` on a
+//!   conditional read) are `components.headers`, referenced by each response.
+//! - Every operation answers `400`, `401`, `429`, `500` and `503` as problems
+//!   (`components.responses`, each with examples), the `401` with its `WWW-Authenticate`, the
+//!   `429` with the rate limit's headers and limits. One taking a key also answers `409
+//!   idempotency_request_in_progress` and `422 idempotency_key_reused`.
 //! - Every list's `after` says what a cursor is, how long it reads and what refuses one.
 //! - Every POST but a preview and the entitlement check carries `x-idempotency: required |
 //!   optional`, and so does a PATCH taking a key (`idempotency::KEYED_PATCHES`); every list
@@ -19,10 +22,17 @@
 //! - Every object a JSON body holds is closed (`additionalProperties: false`): the body extractor
 //!   refuses a field it does not have (`v2::extract`). One a response flattens (`allOf`) is left
 //!   open, as closing it would refuse the response's own fields.
-//! - Every enum a response holds is open: its values are `x-extensible-enum`, not `enum`, so a
-//!   generated client accepts a value it does not know. A tag (a single value) stays an `enum`.
+//! - Every enum a response holds is open: it lists its values as `enum` and again as
+//!   `x-extensible-enum`, which tells a generated client to accept a value it does not know. An
+//!   enum only requests hold is closed (`enum` alone), as is a tag (a single value).
+//! - A property a response schema does not require is left out when it has no value, never sent
+//!   as `null`: it is not nullable. One sent as `null` is required (`#[schema(required)]`).
+//! - The bounds the handlers check (`v2::bounds`, the codes' own checks) are the schemas'
+//!   (`maxLength`, `pattern`, `maxItems`, `minimum`…), and a currency is `^[A-Z]{3}$`.
 use crate::v2::envelope::{CALLER_REQUEST_ID_HEADER, REQUEST_ID_HEADER};
-use crate::v2::idempotency::{IDEMPOTENCY_KEY_HEADER, KEYED_PATCHES, REPLAYED_HEADER};
+use crate::v2::idempotency::{
+    HOLDS_SECRET_EXTENSION, IDEMPOTENCY_KEY_HEADER, KEYED_PATCHES, REPLAYED_HEADER, keyless_post,
+};
 use crate::v2::pagination::{DEFAULT_LIMIT, MAX_LIMIT};
 use crate::v2::problem::PROBLEM_CONTENT_TYPE;
 use crate::v2::version::{VERSION_HEADER, VERSIONS};
@@ -39,6 +49,9 @@ pub const IDEMPOTENCY_EXTENSION: &str = "x-idempotency";
 /// the compatibility check reads: a value added to a response is not a break).
 pub const EXTENSIBLE_ENUM: &str = "x-extensible-enum";
 
+/// What each value of an enum means, in `enum`'s order (openapi-generator's convention).
+pub const ENUM_DESCRIPTIONS: &str = "x-enum-descriptions";
+
 /// How a list is paged: the query parameter taking the cursor, the response fields giving the
 /// next one and telling whether more follow, the items and the page size.
 pub const PAGINATION_EXTENSION: &str = "x-pagination";
@@ -48,6 +61,7 @@ pub const PAGINATION_EXTENSION: &str = "x-pagination";
 /// counted by the app, which a retry must never apply twice.
 pub const KEY_REQUIRED: &[&str] = &[
     "create_subscription",
+    "activate_subscription",
     "change_plan",
     "change_quantity",
     "change_level",
@@ -63,6 +77,7 @@ pub const KEY_REQUIRED: &[&str] = &[
     "report_entitlement_usage",
     "apply_subscription_offer",
     "redeem_subscription_coupon",
+    "edit_timeline",
 ];
 
 /// Bodies v1 defines (and an edition's module shares with its v1 routes), published in v2 under
@@ -72,14 +87,37 @@ pub const RENAMED_SCHEMAS: &[(&str, &str)] = &[("EventChangeResponse", "EventCha
 
 /// The schema a retry's replay reads as when the first response was not kept.
 const REPLAY_MARKER: &str = "IdempotentReplayMarker";
+/// What a write made but not read back answers (`idempotency::committed_write`).
+const WRITE_ACCEPTED: &str = "WriteAccepted";
+
+/// The `components.parameters` entry an operation whose `x-idempotency` is `required` declares:
+/// `Idempotency-Key`, required. An `optional` one declares [`IDEMPOTENCY_KEY_HEADER`]'s.
+const REQUIRED_KEY_PARAMETER: &str = "Idempotency-Key-Required";
+
+/// The headers the request rate's limiter adds to every response it counted
+/// (`rate_limiter::middleware::axum`).
+const RATE_LIMIT_HEADERS: [&str; 5] = [
+    "RateLimit-Limit",
+    "RateLimit-Remaining",
+    "RateLimit-Reset",
+    "RateLimit-Policy",
+    "RateLimit",
+];
+const RETRY_AFTER_HEADER: &str = "Retry-After";
+const ETAG_HEADER: &str = "ETag";
+
+/// The request id the examples of problems carry.
+const EXAMPLE_REQUEST_ID: &str = "req_0194f3c2a7b84e6f9d1c5a2b3e4f6a7b";
 
 /// The problem responses every operation documents, by status, as `components.responses`.
 const COMMON_PROBLEMS: &[(&str, &str, &str)] = &[
     (
         "400",
         "BadRequest",
-        "The request could not be read: a malformed body or parameter, or an unsupported \
-         `Meteroid-Version`.",
+        "The request could not be read: a malformed body or parameter (`invalid_request`), or an \
+         unsupported `Meteroid-Version` (`unsupported_version`). An operation whose \
+         `x-idempotency` is `required` refuses a request without an `Idempotency-Key` \
+         (`idempotency_key_required`, the header named in `errors`).",
     ),
     (
         "401",
@@ -91,12 +129,50 @@ const COMMON_PROBLEMS: &[(&str, &str, &str)] = &[
         "TooManyRequests",
         "Too many requests: retry later, with the same `Idempotency-Key` for a POST.",
     ),
+    (
+        "500",
+        "InternalError",
+        "Something failed on Meteroid's side (`internal_error`). Retry with the same \
+         `Idempotency-Key`; quote the `request_id` to support if it persists.",
+    ),
+    (
+        "503",
+        "Unavailable",
+        "A service the request needs is unavailable for now, the database or metering \
+         (`unavailable`): retry later, with the same `Idempotency-Key` for a POST.",
+    ),
+];
+
+/// The problem responses an operation taking an `Idempotency-Key` documents beside its own, by
+/// status, as `components.responses`: their codes, and what an operation's own response of that
+/// status adds.
+const KEYED_PROBLEMS: &[(&str, &str, &[&str], &str)] = &[
+    (
+        "409",
+        "IdempotencyConflict",
+        &[
+            "idempotency_request_in_progress",
+            "idempotency_response_lost",
+        ],
+        "The first request with this `Idempotency-Key` is still running \
+         (`idempotency_request_in_progress`): retry later with the same key. Or it was applied \
+         but its response was lost (`idempotency_response_lost`): read the resource for its \
+         result, never send it again with a new key.",
+    ),
+    (
+        "422",
+        "IdempotencyKeyReused",
+        &["idempotency_key_reused"],
+        "This `Idempotency-Key` was sent with another request (`idempotency_key_reused`): a \
+         new request takes a new key.",
+    ),
 ];
 
 /// What a list's `after` says, on every list paged by cursor: what a list's own text adds follows
 /// it.
 pub const CURSOR_DESCRIPTION: &str = "The `next_cursor` of the previous page; the first page when \
-     left out. A cursor is opaque: send it back as it was answered, with the same filters. It \
+     left out. A cursor is opaque: send it back as it was answered, with the same filters and \
+     `order`. It \
      names the last item read, never a position, so a later page neither repeats nor skips an \
      item however the list changes, and it stays valid unless this list says otherwise. A \
      cursor that is not one of this list's is refused, `422 validation_failed` with \
@@ -126,8 +202,11 @@ fn rate_limits() -> String {
          token bucket refilled continuously over its window. At their defaults (a self-hosted \
          instance sets its own, `RATE_LIMIT_REST_*`), production first, then any other \
          environment:\n\n\
-         - Requests: {} and {} a second, every route but the event routes; `RateLimit-Policy` \
-         names the bucket `rest:api` (`rest:non_prod:api`).\n\
+         - Requests: {} and {} a second, every route but the event routes and the checks; \
+         `RateLimit-Policy` names the bucket `rest:api` (`rest:non_prod:api`).\n\
+         - Entitlement and wallet checks (`…/entitlements/check`, \
+         `…/entitlements/{{feature}}/check`, `…/wallets/check`): {} and {} a second, bucket \
+         `rest:checks` (`rest:non_prod:checks`).\n\
          - Requests to the event routes (`/api/v2/events/…`): {} and {} a second, bucket \
          `rest:metering` (`rest:non_prod:metering`).\n\
          - Events ingested: {} and {} a second, each `POST /events/ingest` counting the events \
@@ -136,13 +215,15 @@ fn rate_limits() -> String {
          {} and {} a minute, unless the organization's plan sets its own.\n\
          - Event corrections (`/events/{{event_id}}/void` and `…/amend`, Enterprise edition): \
          600 and 120 changes a minute.\n\n\
-         The first two count requests: their `429` carries `Retry-After` and the `RateLimit` \
-         headers, which every response they counted carries too. The others are counted within \
-         the request, after it passed the first: their `429 rate_limited` carries `Retry-After` \
-         and says the same wait in `detail` (`Retry after <n> seconds`), without the \
-         `RateLimit` headers.",
+         The first three count requests: every response they counted carries the `RateLimit` \
+         headers, and their `429` adds `Retry-After`. The others are counted within the \
+         request, after it passed the first: their `429 rate_limited` carries `Retry-After` and \
+         says the same wait in `detail` (`Retry after <n> seconds`); its `RateLimit` headers \
+         are the request rate's, not those of the limit that refused it.",
         grouped(limits.prod_rps),
         grouped(limits.non_prod_rps),
+        grouped(limits.prod_check_rps),
+        grouped(limits.non_prod_check_rps),
         grouped(limits.prod_metering_rps),
         grouped(limits.non_prod_metering_rps),
         grouped(limits.prod_metering_eps),
@@ -160,7 +241,6 @@ const KEY_ORDER: [&str; 6] = ["openapi", "info", "servers", "paths", "components
 pub fn finish(root: &mut Map<String, Value>) {
     rename_schemas(root);
     close_bodies(root);
-    describe_properties(root);
     drop_retired_event_types(root);
     root.insert("servers".to_owned(), servers());
     let paged = paged_lists(root);
@@ -184,7 +264,8 @@ pub fn finish(root: &mut Map<String, Value>) {
         components.insert("parameters".to_owned(), request_headers());
         components.insert("headers".to_owned(), response_headers());
     }
-    open_enums(root);
+    finish_schemas(root);
+    describe_problem_codes(root);
     let mut rest = std::mem::take(root);
     for key in KEY_ORDER {
         if let Some(value) = rest.remove(key) {
@@ -192,6 +273,58 @@ pub fn finish(root: &mut Map<String, Value>) {
         }
     }
     root.extend(rest);
+}
+
+/// What each problem code means: `x-enum-descriptions` in `enum`'s order, for a generator's
+/// docstrings, and a list in the description, for a reader.
+fn describe_problem_codes(root: &mut Map<String, Value>) {
+    use crate::v2::problem::ProblemCode;
+    let Some(schema) = root
+        .get_mut("components")
+        .and_then(|components| components.get_mut("schemas"))
+        .and_then(|schemas| schemas.get_mut("ProblemCode"))
+        .and_then(Value::as_object_mut)
+    else {
+        return;
+    };
+    let described: Vec<(String, &str)> = schema
+        .get("enum")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|value| {
+            let description = ProblemCode::ALL
+                .iter()
+                .find(|code| code.as_str() == value)
+                .map(|code| code.description())
+                .unwrap_or_default();
+            (value.to_owned(), description)
+        })
+        .collect();
+    let listed: Vec<String> = described
+        .iter()
+        .map(|(value, description)| format!("- `{value}`: {description}"))
+        .collect();
+    let intro = schema
+        .get("description")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let description = format!("{intro}\n\n{}", listed.join("\n"));
+    schema.insert("description".to_owned(), json!(description));
+    schema.insert(
+        ENUM_DESCRIPTIONS.to_owned(),
+        Value::Array(described.iter().map(|(_, text)| json!(text)).collect()),
+    );
+}
+
+/// What the schemas say once every operation and webhook holding them is in the document: run
+/// by [`finish`], and again by [`attach_webhooks`] for the schemas only a webhook holds.
+fn finish_schemas(root: &mut Map<String, Value>) {
+    describe_properties(root);
+    open_enums(root);
+    never_null(root);
+    constrain(root);
 }
 
 /// Gives a description its property, where a generator reads it for the field's docstring: an
@@ -347,8 +480,8 @@ fn body_schemas(root: &Map<String, Value>) -> BTreeSet<String> {
     held_through(root, found)
 }
 
-/// The schemas a response holds, an operation's or a shared one's, by name, followed through
-/// their references.
+/// The schemas a response holds, an operation's, a shared one's or a webhook's payload, by name,
+/// followed through their references.
 fn response_schemas(root: &Map<String, Value>) -> BTreeSet<String> {
     let mut found = Vec::new();
     for operation in operations(root) {
@@ -358,6 +491,9 @@ fn response_schemas(root: &Map<String, Value>) -> BTreeSet<String> {
     }
     if let Some(shared) = root.get("components").and_then(|c| c.get("responses")) {
         references(shared, &mut found);
+    }
+    if let Some(webhooks) = root.get("webhooks") {
+        references(webhooks, &mut found);
     }
     held_through(root, found)
 }
@@ -421,21 +557,549 @@ fn open_enums(root: &mut Map<String, Value>) {
     }
 }
 
+/// Marks the enums of `value` open, listing their values in `x-extensible-enum` beside `enum`:
+/// a generator types the known values and a client built for openness keeps any other.
 fn open_enum(value: &mut Value) {
     match value {
         Value::Object(object) => {
-            if object
+            if let Some(values) = object
                 .get("enum")
                 .and_then(Value::as_array)
-                .is_some_and(|values| values.len() > 1)
-                && let Some(values) = object.remove("enum")
+                .filter(|values| values.len() > 1)
+                .cloned()
             {
-                object.insert(EXTENSIBLE_ENUM.to_owned(), values);
+                object.insert(EXTENSIBLE_ENUM.to_owned(), Value::Array(values));
             }
             object.values_mut().for_each(open_enum);
         }
         Value::Array(items) => items.iter_mut().for_each(open_enum),
         _ => {}
+    }
+}
+
+/// Makes every property a response schema does not require not nullable: serialized with
+/// `skip_serializing_if`, it is left out, never `null`. A schema a merge patch holds keeps its
+/// `null`, which removes what it names (`billing_address.line2`).
+fn never_null(root: &mut Map<String, Value>) {
+    let held = response_schemas(root);
+    let patched = merge_patch_schemas(root);
+    let Some(schemas) = root
+        .get_mut("components")
+        .and_then(|components| components.get_mut("schemas"))
+        .and_then(Value::as_object_mut)
+    else {
+        return;
+    };
+    for (name, schema) in schemas.iter_mut() {
+        if held.contains(name) && !patched.contains(name) {
+            optional_never_null(schema);
+        }
+    }
+}
+
+/// The schemas a merge patch body holds, by name, followed through their references.
+fn merge_patch_schemas(root: &Map<String, Value>) -> BTreeSet<String> {
+    let mut found = Vec::new();
+    for operation in operations(root) {
+        let content = operation
+            .pointer("/requestBody/content")
+            .and_then(Value::as_object);
+        for (content_type, media) in content.into_iter().flatten() {
+            if content_type.contains("merge-patch") {
+                references(media, &mut found);
+            }
+        }
+    }
+    held_through(root, found)
+}
+
+/// [`never_null`] in `schema` and the schemas it holds inline.
+fn optional_never_null(schema: &mut Value) {
+    let Some(object) = schema.as_object_mut() else {
+        return;
+    };
+    let required: BTreeSet<String> = object
+        .get("required")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect();
+    if let Some(properties) = object.get_mut("properties").and_then(Value::as_object_mut) {
+        for (name, property) in properties.iter_mut() {
+            if !required.contains(name) {
+                not_null(property);
+            }
+            optional_never_null(property);
+        }
+    }
+    for key in ["items", "additionalProperties"] {
+        if let Some(inner) = object.get_mut(key) {
+            optional_never_null(inner);
+        }
+    }
+    for key in ["oneOf", "anyOf", "allOf"] {
+        for member in object
+            .get_mut(key)
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            optional_never_null(member);
+        }
+    }
+}
+
+/// `schema` without `null`: dropped from its types and values, and a `oneOf`/`anyOf` of it and
+/// one other schema becomes that schema.
+fn not_null(schema: &mut Value) {
+    let Some(object) = schema.as_object_mut() else {
+        return;
+    };
+    if let Some(Value::Array(types)) = object.get_mut("type") {
+        types.retain(|kind| kind.as_str() != Some("null"));
+        if types.len() == 1 {
+            let only = types.remove(0);
+            object.insert("type".to_owned(), only);
+        }
+    }
+    for key in ["enum", EXTENSIBLE_ENUM] {
+        if let Some(Value::Array(values)) = object.get_mut(key) {
+            values.retain(|value| !value.is_null());
+        }
+    }
+    if object.get("default").is_some_and(Value::is_null) {
+        object.remove("default");
+    }
+    for key in ["oneOf", "anyOf"] {
+        let Some(members) = object.get_mut(key).and_then(Value::as_array_mut) else {
+            continue;
+        };
+        let before = members.len();
+        members.retain(|member| member["type"] != "null");
+        if members.len() == before || members.len() != 1 {
+            continue;
+        }
+        let only = members.remove(0);
+        object.remove(key);
+        if let Value::Object(only) = only {
+            for (field, value) in only {
+                object.entry(field).or_insert(value);
+            }
+        }
+    }
+}
+
+/// What a property's schema says beside its type: a bound a handler checks, or what a map's
+/// values are. Merged into the property, `{schema: {property: what}}`.
+fn constraints() -> Vec<(&'static str, &'static str, Value)> {
+    use crate::v2::bounds::{
+        BILLING_DAY_ANCHORS, MAX_ADD_ONS, MAX_CHARGES, MAX_CHECKOUT_EXPIRY_HOURS, MAX_COUNTRIES,
+        MAX_COUPONS, MAX_DESCRIPTION_CHARS, MAX_DIMENSIONS, MAX_ENTITLEMENTS, MAX_EVENT_TYPES,
+        MAX_FILTERS, MAX_KEYS, MAX_LINES, MAX_LOW_BALANCE_THRESHOLDS, MAX_NAME_CHARS,
+        MAX_NET_TERMS_DAYS, MAX_OPTIONS, MAX_PLANS, MAX_RATES_PER_WRITE, MAX_VALUES,
+    };
+    use crate::v2::charges::{MAX_DIMENSION_RATES, MAX_LEVELS, MAX_PRICES, MAX_TIERS};
+    use meteroid_store::domain::catalog_codes::MAX_CODE_LEN;
+
+    let name = json!({"minLength": 1, "maxLength": MAX_NAME_CHARS});
+    let short = json!({"maxLength": MAX_NAME_CHARS});
+    let description = json!({"maxLength": MAX_DESCRIPTION_CHARS});
+    let most = |count: usize| json!({"maxItems": count});
+    let catalog_code = json!({
+        "minLength": 1,
+        "maxLength": MAX_CODE_LEN,
+        "pattern": "^[a-z0-9][a-z0-9_-]*$"
+    });
+    let net_terms = json!({"minimum": 0, "maximum": MAX_NET_TERMS_DAYS});
+    let day = json!({
+        "minimum": BILLING_DAY_ANCHORS.start(),
+        "maximum": BILLING_DAY_ANCHORS.end()
+    });
+    let decimals = json!({"additionalProperties": {"type": "string", "format": "decimal"}});
+    let mut found = Vec::new();
+    let mut add = |schemas: &[&'static str], property: &'static str, what: &Value| {
+        found.extend(
+            schemas
+                .iter()
+                .map(|schema| (*schema, property, what.clone())),
+        );
+    };
+    add(
+        &[
+            "CreateAddOn",
+            "CreateFeature",
+            "CreateManagedQuantity",
+            "CreateMetric",
+            "CreatePlan",
+            "CreateProduct",
+            "CreateProductFamily",
+            "CreateRateCard",
+            "CreateResourceType",
+            "OptionInput",
+            "UpdateAddOn",
+            "UpdateFeature",
+            "UpdateManagedQuantity",
+            "UpdateMetric",
+            "UpdatePlan",
+            "UpdateProduct",
+            "UpdateProductFamily",
+            "UpdateRateCard",
+            "UpdateResourceType",
+        ],
+        "name",
+        &name,
+    );
+    add(&["Charge", "CreateCustomer", "PutResource"], "name", &short);
+    add(&["CreateFeature", "UpdateFeature"], "unit", &short);
+    add(
+        &[
+            "CreateAddOn",
+            "CreateCoupon",
+            "CreateFeature",
+            "CreateMetric",
+            "CreatePlan",
+            "CreateProduct",
+            "UpdateAddOn",
+            "UpdateCoupon",
+            "UpdateFeature",
+            "UpdateMetric",
+            "UpdatePlan",
+            "UpdateProduct",
+        ],
+        "description",
+        &description,
+    );
+    add(
+        &["EntitlementInput", "UpdateEntitlementOverride"],
+        "reason",
+        &description,
+    );
+    add(
+        &[
+            "CreateAddOn",
+            "CreatePlan",
+            "CreateProduct",
+            "CreateProductFamily",
+            "CreateMetric",
+            "CreateRateCard",
+        ],
+        "code",
+        &catalog_code,
+    );
+    add(
+        &["CreateFeature"],
+        "code",
+        &json!({
+            "minLength": 1,
+            "maxLength": crate::v2::features::MAX_CODE_LENGTH,
+            "pattern": "^[a-z0-9][a-z0-9_-]*$"
+        }),
+    );
+    add(
+        &["CreateCoupon"],
+        "code",
+        &json!({
+            "minLength": 1,
+            "maxLength": crate::v2::coupons::MAX_CODE_CHARS,
+            "pattern": "^[A-Za-z0-9_-]+$"
+        }),
+    );
+    add(&["PlanDraft"], "options", &most(MAX_OPTIONS));
+    add(&["PlanDraft"], "charges", &most(MAX_CHARGES));
+    add(&["CreateCharges"], "add", &most(MAX_CHARGES));
+    add(&["CreateCharges"], "override", &most(MAX_CHARGES));
+    add(&["CreateCharges"], "remove", &most(MAX_CHARGES));
+    add(&["ChargeChanges"], "add", &most(MAX_CHARGES));
+    add(&["ChargeChanges"], "edit", &most(MAX_CHARGES));
+    add(&["ChargeChanges"], "remove", &most(MAX_CHARGES));
+    add(&["AddOnChanges"], "add", &most(MAX_ADD_ONS));
+    add(&["AddOnChanges"], "edit", &most(MAX_ADD_ONS));
+    add(&["AddOnChanges"], "remove", &most(MAX_ADD_ONS));
+    add(
+        &[
+            "CheckCoupon",
+            "CreateCheckoutSession",
+            "CreateSubscription",
+            "OfferDiscountGrantInput",
+            "PlanDraft",
+        ],
+        "add_ons",
+        &most(MAX_ADD_ONS),
+    );
+    add(
+        &["CreateCheckoutSession", "CreateSubscription"],
+        "coupons",
+        &most(MAX_COUPONS),
+    );
+    add(
+        &["CreateAddOn", "PlanDraft", "UpdateAddOn", "UpdateProduct"],
+        "entitlements",
+        &most(MAX_ENTITLEMENTS),
+    );
+    add(
+        &["CreateFeature", "UpdateFeature"],
+        "defaults",
+        &most(MAX_ENTITLEMENTS),
+    );
+    add(
+        &["CreateSubscription"],
+        "entitlement_overrides",
+        &most(MAX_ENTITLEMENTS),
+    );
+    add(&["SetRates"], "rates", &most(MAX_RATES_PER_WRITE));
+    add(&["SetRates"], "remove", &most(MAX_RATES_PER_WRITE));
+    add(&["Charge"], "prices", &most(MAX_PRICES));
+    add(
+        &["GraduatedModel", "VolumeModel"],
+        "tiers",
+        &most(MAX_TIERS),
+    );
+    add(&["LevelsModel"], "levels", &most(MAX_LEVELS));
+    add(
+        &["DimensionRatesModel"],
+        "rates",
+        &most(MAX_DIMENSION_RATES),
+    );
+    add(
+        &["InvoicingInput", "InvoicingPatch", "PlanDraft"],
+        "net_terms",
+        &net_terms,
+    );
+    add(
+        &[
+            "CheckoutSession",
+            "CreateCheckoutSession",
+            "CreateQuote",
+            "CreateSubscription",
+            "Quote",
+            "Subscription",
+        ],
+        "billing_day_anchor",
+        &day,
+    );
+    add(
+        &["CreateCheckoutSession"],
+        "expires_in_hours",
+        &json!({"minimum": 0, "maximum": MAX_CHECKOUT_EXPIRY_HOURS}),
+    );
+    add(
+        &[
+            "ChangePlan",
+            "CreateCheckoutSession",
+            "CreateQuote",
+            "CreateSubscription",
+        ],
+        "quantities",
+        &decimals,
+    );
+    add(
+        &[
+            "ChangePlan",
+            "CreateCheckoutSession",
+            "CreateQuote",
+            "CreateSubscription",
+            "Subscription",
+        ],
+        "levels",
+        &decimals,
+    );
+    add(&["ChangePlan"], "prices", &decimals);
+    add(
+        &["CreateInvoice", "IssueCreditNote", "UpdateInvoice"],
+        "lines",
+        &most(MAX_LINES),
+    );
+    add(&["CreditedLine"], "sub_lines", &most(MAX_LINES));
+    add(
+        &["CreateMetric", "UpdateMetric"],
+        "filters",
+        &most(MAX_FILTERS),
+    );
+    add(
+        &["Filter", "CouponPropertyMatch"],
+        "values",
+        &most(MAX_VALUES),
+    );
+    add(&["CouponEligibility"], "properties", &most(MAX_VALUES));
+    add(&["CouponEligibility"], "countries", &most(MAX_COUNTRIES));
+    add(
+        &["CouponAppliesTo", "CouponAppliesToPatch"],
+        "plans",
+        &most(MAX_PLANS),
+    );
+    add(
+        &["CouponAppliesTo", "CouponAppliesToPatch"],
+        "add_ons",
+        &most(MAX_ADD_ONS),
+    );
+    add(&["CreateCreditGrant"], "products", &most(MAX_PLANS));
+    add(
+        &["CreateResourceType", "UpdateResourceType"],
+        "keys",
+        &most(MAX_KEYS),
+    );
+    add(
+        &["CreateWebhookEndpoint", "UpdateWebhookEndpoint"],
+        "event_types",
+        &most(MAX_EVENT_TYPES),
+    );
+    add(
+        &["CreateWebhookEndpoint", "UpdateWebhookEndpoint"],
+        "headers",
+        &most(meteroid_app::services::webhooks_out::MAX_HEADERS),
+    );
+    add(
+        &["CreateWebhookEndpoint", "UpdateWebhookEndpoint"],
+        "rate_limit_per_sec",
+        &json!({
+            "minimum": 1,
+            "maximum": meteroid_app::services::webhooks_out::MAX_RATE_LIMIT_PER_SEC
+        }),
+    );
+    let positive = json!({"minimum": 1});
+    add(
+        &["CreateCreditGrant", "CreateTopUp", "CreditedLine"],
+        "amount",
+        &positive,
+    );
+    add(&["Minimum"], "amount", &json!({"minimum": 0}));
+    add(&["CreateAddOn", "UpdateAddOn"], "max_instances", &positive);
+    add(&["PlanDraft"], "billing_cycles", &positive);
+    add(
+        &[
+            "ChangePlan",
+            "CheckCoupon",
+            "CreateCheckoutSession",
+            "CreateSubscription",
+            "SwitchWithoutPaymentMethodInput",
+            "TrialSwitchesInput",
+        ],
+        "version",
+        &positive,
+    );
+    add(
+        &["IngestEvents"],
+        "events",
+        &json!({"minItems": 1, "maxItems": crate::v2::events::MAX_EVENTS}),
+    );
+    add(
+        &["UpdateWallet"],
+        "low_balance_thresholds",
+        &most(MAX_LOW_BALANCE_THRESHOLDS),
+    );
+    add(
+        &["CreateRateCard"],
+        "dimensions",
+        &json!({"minItems": 1, "maxItems": MAX_DIMENSIONS}),
+    );
+    add(
+        &["UpdateSubscription"],
+        "entitlement_overrides",
+        &most(MAX_ENTITLEMENTS),
+    );
+    add(
+        &["PlanOwnOffer"],
+        "grants",
+        &most(crate::v2::offers::MAX_GRANTS),
+    );
+    found
+}
+
+/// What a currency is everywhere: an ISO 4217 code, upper-case. These name a credit unit's code
+/// in place of a currency's.
+const NOT_A_CURRENCY: &[(&str, &str)] = &[
+    ("AutoTopUpConsentChangedEventData", "currency"),
+    ("AutoTopUpFailedEventData", "currency"),
+];
+const CURRENCY_PATTERN: &str = "^[A-Z]{3}$";
+
+/// Merges [`constraints`] into their properties, present in this edition's document, and
+/// gives every currency its pattern.
+fn constrain(root: &mut Map<String, Value>) {
+    let Some(schemas) = root
+        .get_mut("components")
+        .and_then(|components| components.get_mut("schemas"))
+        .and_then(Value::as_object_mut)
+    else {
+        return;
+    };
+    for (schema, property, what) in constraints() {
+        if let Some(target) = schemas
+            .get_mut(schema)
+            .and_then(|schema| schema.get_mut("properties"))
+            .and_then(|properties| properties.get_mut(property))
+        {
+            merge(target, what);
+        }
+    }
+    for (name, schema) in schemas.iter_mut() {
+        currencies(name, schema);
+    }
+}
+
+fn merge(target: &mut Value, what: Value) {
+    match (target, what) {
+        (Value::Object(target), Value::Object(what)) => {
+            for (key, value) in what {
+                let nested = value.is_object() && target.get(&key).is_some_and(Value::is_object);
+                if let Some(existing) = target.get_mut(&key).filter(|_| nested) {
+                    merge(existing, value);
+                } else {
+                    target.insert(key, value);
+                }
+            }
+        }
+        (target, what) => *target = what,
+    }
+}
+
+/// Gives the currencies `schema` (named `name`) holds, inline included, their pattern.
+fn currencies(name: &str, schema: &mut Value) {
+    let Some(object) = schema.as_object_mut() else {
+        return;
+    };
+    if let Some(properties) = object.get_mut("properties").and_then(Value::as_object_mut) {
+        for (property, value) in properties.iter_mut() {
+            let currency = property == "currency" || property.ends_with("_currency");
+            let target = match property.as_str() {
+                _ if currency && !NOT_A_CURRENCY.contains(&(name, property.as_str())) => {
+                    Some(&mut *value)
+                }
+                "currencies" => value.get_mut("items"),
+                _ => None,
+            };
+            if let Some(target) = target.and_then(Value::as_object_mut)
+                && is_string(target)
+            {
+                target.insert("pattern".to_owned(), json!(CURRENCY_PATTERN));
+            }
+            currencies(name, value);
+        }
+    }
+    for key in ["items", "additionalProperties"] {
+        if let Some(inner) = object.get_mut(key) {
+            currencies(name, inner);
+        }
+    }
+    for key in ["oneOf", "anyOf", "allOf"] {
+        for member in object
+            .get_mut(key)
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            currencies(name, member);
+        }
+    }
+}
+
+fn is_string(schema: &Map<String, Value>) -> bool {
+    match schema.get("type") {
+        Some(Value::String(kind)) => kind == "string",
+        Some(Value::Array(kinds)) => kinds.iter().any(|kind| kind.as_str() == Some("string")),
+        _ => false,
     }
 }
 
@@ -561,7 +1225,7 @@ fn finish_operation(
     // OAuth's endpoints authenticate the client in the request: no key claims a key there.
     let keyed = (method == "post"
         && !path.ends_with("/preview")
-        && !crate::v2::idempotency::reads_only(path)
+        && !keyless_post(path)
         && !path.starts_with(crate::v2::OAUTH_PREFIX))
         || (method == "patch" && KEYED_PATCHES.contains(&path));
     let idempotency = keyed.then(|| {
@@ -576,6 +1240,12 @@ fn finish_operation(
         }
     });
     let pages = method == "get" && page_parameters(operation) && answers_a_page(operation, paged);
+    // Its retry with the same key always replays an `IdempotentReplayMarker`: the response holds
+    // a secret never kept (`idempotency::holds_secret`), so its success is either.
+    let replayed_as_marker = operation
+        .remove(HOLDS_SECRET_EXTENSION)
+        .is_some_and(|holds| holds == Value::Bool(true))
+        && idempotency.is_some();
     if let Some(responses) = operation
         .get_mut("responses")
         .and_then(Value::as_object_mut)
@@ -589,11 +1259,38 @@ fn finish_operation(
                 responses.entry(*status).or_insert(reference);
             }
         }
-        for (_, response) in responses.iter_mut() {
+        if idempotency.is_some() {
+            for (status, name, codes, note) in KEYED_PROBLEMS {
+                keyed_problem(responses, status, name, codes, note);
+            }
+        }
+        if replayed_as_marker {
+            answer_or_marker(responses);
+        }
+        let writes = method != "get"
+            && !path.ends_with("/preview")
+            && !keyless_post(path)
+            && !path.starts_with(crate::v2::OAUTH_PREFIX);
+        if writes && !replayed_as_marker {
+            accepted_when_not_read_back(responses);
+        }
+        let conditional = responses.contains_key("304");
+        for (status, response) in responses.iter_mut() {
             if let Some(response) = response.as_object_mut()
                 && !response.contains_key("$ref")
             {
-                response.insert("headers".to_owned(), header_refs(idempotency.is_some()));
+                let mut names = vec![VERSION_HEADER, REQUEST_ID_HEADER];
+                if idempotency.is_some() {
+                    names.push(REPLAYED_HEADER);
+                }
+                names.extend(RATE_LIMIT_HEADERS);
+                if status == "429" {
+                    names.push(RETRY_AFTER_HEADER);
+                }
+                if conditional && matches!(status.as_str(), "200" | "304") {
+                    names.push(ETAG_HEADER);
+                }
+                response.insert("headers".to_owned(), Value::Object(header_refs(&names)));
             }
         }
         let mut sorted: Vec<(String, Value)> = std::mem::take(responses).into_iter().collect();
@@ -601,6 +1298,17 @@ fn finish_operation(
         responses.extend(sorted);
     }
     if let Some(idempotency) = idempotency {
+        let parameter = if idempotency == "required" {
+            REQUIRED_KEY_PARAMETER
+        } else {
+            IDEMPOTENCY_KEY_HEADER
+        };
+        let parameters = operation
+            .entry("parameters")
+            .or_insert_with(|| Value::Array(Vec::new()));
+        if let Some(parameters) = parameters.as_array_mut() {
+            parameters.push(json!({"$ref": format!("#/components/parameters/{parameter}")}));
+        }
         operation.insert(IDEMPOTENCY_EXTENSION.to_owned(), json!(idempotency));
     }
     if pages {
@@ -687,33 +1395,104 @@ fn answers_a_page(operation: &Map<String, Value>, paged: &BTreeSet<String>) -> b
         .is_some_and(|name| paged.contains(name))
 }
 
-fn header_refs(replayable: bool) -> Value {
-    let mut headers = Map::new();
-    let mut names = vec![VERSION_HEADER, REQUEST_ID_HEADER];
-    if replayable {
-        names.push(REPLAYED_HEADER);
+/// Documents the problems of the key at `status`: the shared response `name`, or what an
+/// operation's own response of that status adds to its description, unless it names the `codes`.
+fn keyed_problem(
+    responses: &mut Map<String, Value>,
+    status: &str,
+    name: &str,
+    codes: &[&str],
+    note: &str,
+) {
+    if !responses.contains_key(status) {
+        responses.insert(
+            status.to_owned(),
+            json!({"$ref": format!("#/components/responses/{name}")}),
+        );
+        return;
     }
-    for name in names {
-        headers.insert(
-            name.to_owned(),
-            json!({"$ref": format!("#/components/headers/{name}")}),
+    let Some(own) = responses
+        .get_mut(status)
+        .and_then(Value::as_object_mut)
+        .filter(|own| !own.contains_key("$ref"))
+    else {
+        return;
+    };
+    let described = match own.get("description").and_then(Value::as_str) {
+        Some(text) if codes.iter().all(|code| text.contains(code)) => return,
+        Some(text) if !text.trim().is_empty() => {
+            format!("{}. Or: {note}", text.trim().trim_end_matches('.'))
+        }
+        _ => note.to_owned(),
+    };
+    own.insert("description".to_owned(), Value::String(described));
+}
+
+/// Declares a write's `202 WriteAccepted` beside its JSON success, unless it declares a `202` of
+/// its own.
+fn accepted_when_not_read_back(responses: &mut Map<String, Value>) {
+    let answers_json = ["200", "201"].iter().any(|status| {
+        responses
+            .get(*status)
+            .and_then(|response| response.pointer("/content/application~1json"))
+            .is_some()
+    });
+    if answers_json && !responses.contains_key("202") {
+        responses.insert(
+            "202".to_owned(),
+            json!({
+                "description": "Made, but not read back at once: read the resource by `id`",
+                "content": {"application/json": {"schema": {"$ref": schema_ref(WRITE_ACCEPTED)}}}
+            }),
         );
     }
-    Value::Object(headers)
+}
+
+/// Gives each JSON success the replay marker as the other answer it may be.
+fn answer_or_marker(responses: &mut Map<String, Value>) {
+    for (status, response) in responses.iter_mut() {
+        if !status.starts_with('2') {
+            continue;
+        }
+        if let Some(schema) = response.pointer_mut("/content/application~1json/schema") {
+            let answer = schema.take();
+            *schema = json!({"oneOf": [answer, {"$ref": schema_ref(REPLAY_MARKER)}]});
+        }
+    }
+}
+
+fn header_refs(names: &[&str]) -> Map<String, Value> {
+    names
+        .iter()
+        .map(|name| {
+            (
+                (*name).to_owned(),
+                json!({"$ref": format!("#/components/headers/{name}")}),
+            )
+        })
+        .collect()
 }
 
 fn problem_responses() -> Value {
     let mut responses = Map::new();
-    for (status, name, description) in COMMON_PROBLEMS {
+    let keyed = KEYED_PROBLEMS
+        .iter()
+        .map(|(status, name, _, description)| (status, name, description));
+    for (status, name, description) in COMMON_PROBLEMS
+        .iter()
+        .map(|(status, name, description)| (status, name, description))
+        .chain(keyed)
+    {
         let mut content = Map::new();
         content.insert(
             PROBLEM_CONTENT_TYPE.to_owned(),
-            json!({"schema": {"$ref": schema_ref("Problem")}}),
+            json!({
+                "schema": {"$ref": schema_ref("Problem")},
+                "examples": problem_examples(name)
+            }),
         );
-        let mut headers = header_refs(false);
-        if let Some(headers) = headers.as_object_mut() {
-            headers.extend(problem_headers(status));
-        }
+        let mut headers = header_refs(&[VERSION_HEADER, REQUEST_ID_HEADER]);
+        headers.extend(problem_headers(status));
         let description = if *status == "429" {
             rate_limits()
         } else {
@@ -734,61 +1513,20 @@ fn problem_responses() -> Value {
 /// The headers a common problem carries beside every response's: a `401` its challenge, a `429`
 /// the rate limit's state (`rate_limiter::middleware::axum`).
 fn problem_headers(status: &str) -> Map<String, Value> {
-    let header =
-        |description: &str, schema: Value| json!({"description": description, "schema": schema});
-    let integer = || json!({"type": "integer", "format": "int64", "minimum": 0});
     let mut headers = Map::new();
     match status {
         "401" => {
             headers.insert(
                 "WWW-Authenticate".to_owned(),
-                header(
-                    "`Bearer`: the API key is sent as `Authorization: Bearer <key>`.",
-                    json!({"type": "string"}),
-                ),
+                json!({
+                    "description": "`Bearer`: the API key is sent as `Authorization: Bearer <key>`.",
+                    "schema": {"type": "string"}
+                }),
             );
         }
         "429" => {
-            headers.insert(
-                "Retry-After".to_owned(),
-                header(
-                    "Seconds to wait before retrying. Sent when the request rate refused the \
-                     request; a limit counted within a request (events per second, usage cost \
-                     reads, event corrections) says its wait in `detail`.",
-                    integer(),
-                ),
-            );
-            headers.insert(
-                "RateLimit-Limit".to_owned(),
-                header("Requests the bucket holds when full.", integer()),
-            );
-            headers.insert(
-                "RateLimit-Remaining".to_owned(),
-                header("Requests left in the bucket: `0` on a refusal.", integer()),
-            );
-            headers.insert(
-                "RateLimit-Reset".to_owned(),
-                header(
-                    "The Unix time, in seconds, the bucket is full again.",
-                    integer(),
-                ),
-            );
-            headers.insert(
-                "RateLimit-Policy".to_owned(),
-                header(
-                    "The bucket as the IETF httpapi draft's structured field: \
-                     `\"<policy>\";q=<requests>;w=<window seconds>`.",
-                    json!({"type": "string"}),
-                ),
-            );
-            headers.insert(
-                "RateLimit".to_owned(),
-                header(
-                    "What is left of it as the draft's structured field: \
-                     `\"<policy>\";r=<requests left>;t=<seconds until full>`.",
-                    json!({"type": "string"}),
-                ),
-            );
+            headers.extend(header_refs(&[RETRY_AFTER_HEADER]));
+            headers.extend(header_refs(&RATE_LIMIT_HEADERS));
         }
         _ => {}
     }
@@ -813,12 +1551,15 @@ fn request_headers() -> Value {
             VERSION_HEADER,
             format!(
                 "The API version to serve, as a date: the latest version published on or before \
-                 it. The first, {}, when left out; a date before it, or not a date, is refused \
-                 (`400 unsupported_version`). Published: {}.",
+                 it. Left out, the latest published, which moves when a new version is: send it \
+                 to keep a version. A date before the first, {}, after the latest, {}, or not a \
+                 date, is refused (`400 unsupported_version`): pin a published version, never \
+                 today's date. Published: {}.",
                 VERSIONS[0],
+                VERSIONS[VERSIONS.len() - 1],
                 VERSIONS.join(", ")
             ),
-            json!({"type": "string", "format": "date", "default": VERSIONS[0]}),
+            json!({"type": "string", "format": "date"}),
         ),
     );
     let mut key = header(
@@ -831,8 +1572,11 @@ fn request_headers() -> Value {
              with the same key and request replays the first response (`{REPLAYED_HEADER}: \
              true`), or an `{REPLAY_MARKER}` (its `x-replay-marker`) when the first response was \
              not kept; the same key with another request is refused (`422 \
-             idempotency_key_reused`), and while the first still runs (`409 \
-             idempotency_request_in_progress`)."
+             idempotency_key_reused`), while the first still runs (`409 \
+             idempotency_request_in_progress`), and once a first that was applied lost its \
+             response (`409 idempotency_response_lost`): read the resource for its result. A first \
+             response holding a secret is never kept: those operations document the marker as the \
+             other answer of their success."
         ),
         json!({"type": "string", "minLength": 1, "maxLength": 255}),
     );
@@ -842,7 +1586,10 @@ fn request_headers() -> Value {
             json!({"$ref": schema_ref(REPLAY_MARKER)}),
         );
     }
+    let mut required_key = key.clone();
+    required_key["required"] = Value::Bool(true);
     parameters.insert(IDEMPOTENCY_KEY_HEADER.to_owned(), key);
+    parameters.insert(REQUIRED_KEY_PARAMETER.to_owned(), required_key);
     parameters.insert(
         CALLER_REQUEST_ID_HEADER.to_owned(),
         header(
@@ -889,7 +1636,144 @@ fn response_headers() -> Value {
             "schema": {"type": "boolean"}
         }),
     );
+    let counted = "Sent on every response the request rate counted, when the instance limits it \
+                   (Meteroid Cloud does; a self-hosted instance may not).";
+    let integer = json!({"type": "integer", "format": "int64", "minimum": 0});
+    for (name, description, schema) in [
+        (
+            "RateLimit-Limit",
+            "Requests the bucket holds when full.",
+            integer.clone(),
+        ),
+        (
+            "RateLimit-Remaining",
+            "Requests left in the bucket: `0` on a refusal.",
+            integer.clone(),
+        ),
+        (
+            "RateLimit-Reset",
+            "The Unix time, in seconds, the bucket is full again.",
+            integer.clone(),
+        ),
+        (
+            "RateLimit-Policy",
+            "The bucket as the IETF httpapi draft's structured field: \
+             `\"<policy>\";q=<requests>;w=<window seconds>`.",
+            json!({"type": "string"}),
+        ),
+        (
+            "RateLimit",
+            "What is left of it as the draft's structured field: \
+             `\"<policy>\";r=<requests left>;t=<seconds until full>`.",
+            json!({"type": "string"}),
+        ),
+    ] {
+        headers.insert(
+            name.to_owned(),
+            json!({"description": format!("{description} {counted}"), "schema": schema}),
+        );
+    }
+    headers.insert(
+        RETRY_AFTER_HEADER.to_owned(),
+        json!({
+            "description": "Seconds to wait before retrying, on a `429` from the request rate or \
+                a limit counted within the request (events per second, usage reads, event \
+                corrections). A daily limit (top-ups) says when in `detail` instead.",
+            "schema": integer
+        }),
+    );
+    headers.insert(
+        ETAG_HEADER.to_owned(),
+        json!({
+            "description": "The version of what was read, quoted: send it back as \
+                `If-None-Match` to be answered `304` while it has not changed.",
+            "schema": {"type": "string"}
+        }),
+    );
     Value::Object(headers)
+}
+
+/// The examples of a shared problem response, by the code each shows.
+fn problem_examples(response: &str) -> Value {
+    use crate::v2::problem::{Problem, ProblemCode};
+    use http::StatusCode;
+
+    let mut shown: Vec<(&str, Problem)> = Vec::new();
+    match response {
+        "BadRequest" => {
+            shown.push((
+                "A body that is not JSON",
+                Problem::invalid_request(
+                    "Failed to parse the request body as JSON: expected `,` or `}` at line 1 \
+                     column 24",
+                ),
+            ));
+            if let Err(problem) = crate::v2::version::resolve(Some("12/01/2026")) {
+                shown.push(("A `Meteroid-Version` that is not a date", problem));
+            }
+            shown.push((
+                "A money write without an `Idempotency-Key`",
+                Problem::key_required(
+                    "An invoice is created with an Idempotency-Key: a retry must never bill twice",
+                ),
+            ));
+        }
+        "Unauthorized" => shown.push((
+            "An unknown API key",
+            Problem::new(StatusCode::UNAUTHORIZED, ProblemCode::Unauthorized, ""),
+        )),
+        "TooManyRequests" => shown.push((
+            "The request rate refused the request",
+            Problem::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                ProblemCode::RateLimited,
+                "Rate limit exceeded. Retry after 1 seconds",
+            ),
+        )),
+        "InternalError" => shown.push(("An internal error", Problem::internal())),
+        "Unavailable" => shown.push((
+            "The database cannot be reached",
+            Problem::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                ProblemCode::Unavailable,
+                meteroid_store::errors::StoreError::DatabaseConnectionError.to_string(),
+            ),
+        )),
+        "IdempotencyConflict" => {
+            shown.push((
+                "A retry while the first request runs",
+                Problem::conflict(
+                    ProblemCode::IdempotencyRequestInProgress,
+                    crate::v2::idempotency::IN_PROGRESS_DETAIL,
+                ),
+            ));
+            shown.push((
+                "A retry of a request applied whose response was lost",
+                Problem::conflict(
+                    ProblemCode::IdempotencyResponseLost,
+                    crate::v2::idempotency::RESPONSE_LOST_DETAIL,
+                ),
+            ));
+        }
+        "IdempotencyKeyReused" => shown.push((
+            "A key sent again with another body",
+            Problem::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                ProblemCode::IdempotencyKeyReused,
+                crate::v2::idempotency::KEY_REUSED_DETAIL,
+            ),
+        )),
+        _ => {}
+    }
+    let mut examples = Map::new();
+    for (summary, mut problem) in shown {
+        problem.request_id = Some(EXAMPLE_REQUEST_ID.to_owned());
+        examples.insert(
+            problem.code.as_str().to_owned(),
+            json!({"summary": summary, "value": problem}),
+        );
+    }
+    Value::Object(examples)
 }
 
 /// The edition's webhooks (those its v1 document publishes) in v2's payloads (ADR-0013 §15):
@@ -900,7 +1784,7 @@ fn response_headers() -> Value {
 /// (`webhook_payloads::VERSIONS_NOTE`), a paragraph of its own.
 pub fn attach_webhooks(v2: &mut Map<String, Value>, v1: &Map<String, Value>) {
     use crate::v2::webhook_payloads::{
-        VERSIONS_NOTE, WebhookPayloadsDoc, data_schema, envelope_schema, read_as,
+        DELIVERY_NOTE, VERSIONS_NOTE, WebhookPayloadsDoc, data_schema, envelope_schema, read_as,
     };
     use crate::webhooks::out_model::WebhookOutEventTypeEnum;
     use std::str::FromStr;
@@ -926,12 +1810,16 @@ pub fn attach_webhooks(v2: &mut Map<String, Value>, v1: &Map<String, Value>) {
         .expect("schemas is an object");
 
     let mut webhooks = Map::new();
+    let mut union = Map::new();
     for name in published.keys() {
         let Ok(event) = WebhookOutEventTypeEnum::from_str(name) else {
             continue;
         };
+        if RETIRED_EVENT_TYPES.contains(&name.as_str()) {
+            continue;
+        }
         let data = data_schema(event);
-        let mut stack = schema_refs(&envelope_of(data));
+        let mut stack = schema_refs(&envelope_of(name, data));
         while let Some(needed) = stack.pop() {
             if schemas.contains_key(&needed) {
                 continue;
@@ -944,7 +1832,8 @@ pub fn attach_webhooks(v2: &mut Map<String, Value>, v1: &Map<String, Value>) {
         let envelope = envelope_schema(event);
         schemas
             .entry(envelope.clone())
-            .or_insert_with(|| envelope_of(data));
+            .or_insert_with(|| envelope_of(name, data));
+        union.insert(name.clone(), json!(schema_ref(&envelope)));
         let reads = match read_as(event) {
             Some(get) => {
                 format!("`data` is the resource as `{get}` reads it, when the event is processed.")
@@ -958,7 +1847,7 @@ pub fn attach_webhooks(v2: &mut Map<String, Value>, v1: &Map<String, Value>) {
                     "summary": format!("{name} webhook"),
                     "description": format!("{}\n\n{reads}", event.description()),
                     "operationId": format!("webhook_{}", name.replace('.', "_")),
-                    "tags": ["Webhooks"],
+                    "tags": [WEBHOOK_EVENTS_TAG],
                     "requestBody": {
                         "required": true,
                         "content": {
@@ -974,6 +1863,31 @@ pub fn attach_webhooks(v2: &mut Map<String, Value>, v1: &Map<String, Value>) {
             }),
         );
     }
+    let members: Vec<Value> = union
+        .values()
+        .map(|reference| json!({ "$ref": reference }))
+        .collect();
+    schemas.insert(
+        "WebhookEvent".to_owned(),
+        json!({
+            "description": "Any event's payload, told apart by its `type`: what an endpoint \
+                receives, whichever event types it subscribes to.",
+            "oneOf": members,
+            "discriminator": {"propertyName": "type", "mapping": union}
+        }),
+    );
+    // An event type no webhook here documents cannot be received from this edition.
+    if let Some(event_type) = schemas.get_mut("EventType").and_then(Value::as_object_mut) {
+        for key in ["enum", EXTENSIBLE_ENUM] {
+            if let Some(values) = event_type.get_mut(key).and_then(Value::as_array_mut) {
+                values.retain(|value| {
+                    value
+                        .as_str()
+                        .is_some_and(|name| webhooks.contains_key(name))
+                });
+            }
+        }
+    }
     // The schemas added beside the routes' keep the document's order: by name.
     let mut sorted: Vec<(String, Value)> = std::mem::take(schemas).into_iter().collect();
     sorted.sort_by(|a, b| a.0.cmp(&b.0));
@@ -987,20 +1901,44 @@ pub fn attach_webhooks(v2: &mut Map<String, Value>, v1: &Map<String, Value>) {
         .and_then(Value::as_object_mut)
     {
         let described = match tag.get("description").and_then(Value::as_str) {
-            Some(description) => format!("{description}\n\n{VERSIONS_NOTE}"),
-            None => VERSIONS_NOTE.to_owned(),
+            Some(description) => format!("{description}\n\n{DELIVERY_NOTE}\n\n{VERSIONS_NOTE}"),
+            None => format!("{DELIVERY_NOTE}\n\n{VERSIONS_NOTE}"),
         };
         tag.insert("description".to_owned(), Value::String(described));
     }
+    if let Some(tags) = v2.get_mut("tags").and_then(Value::as_array_mut)
+        && !tags.iter().any(|tag| tag["name"] == WEBHOOK_EVENTS_TAG)
+    {
+        let at = tags
+            .iter()
+            .position(|tag| {
+                tag["name"]
+                    .as_str()
+                    .is_some_and(|name| name > WEBHOOK_EVENTS_TAG)
+            })
+            .unwrap_or(tags.len());
+        tags.insert(
+            at,
+            json!({"name": WEBHOOK_EVENTS_TAG, "description": WEBHOOK_EVENTS_DESCRIPTION}),
+        );
+    }
+    finish_schemas(v2);
 }
 
-/// An event's payload in v2's shape, `data` of the schema `data`.
-fn envelope_of(data: &str) -> Value {
+/// The tag of the webhooks, apart from the `Webhooks` tag of the endpoints' operations: a
+/// generator making a class per tag would make one of both, the operations lost.
+pub const WEBHOOK_EVENTS_TAG: &str = "Webhook events";
+const WEBHOOK_EVENTS_DESCRIPTION: &str = "The events Meteroid POSTs to a webhook endpoint, one \
+     payload schema per event type. How a delivery is signed and which payload version an \
+     endpoint receives are told under `Webhooks`.";
+
+/// The payload of the event type `name` in v2's shape, `data` of the schema `data`.
+fn envelope_of(name: &str, data: &str) -> Value {
     let mut envelope = json!({
         "type": "object",
         "description": format!(
-            "An event's payload in API v2's shape, sent to an endpoint whose `api_version` is \
-             `{}` or later; `data` is a `{data}`.",
+            "The payload of `{name}` in API v2's shape, sent to an endpoint whose \
+             `api_version` is `{}` or later; `data` is a `{data}`.",
             crate::v2::version::V2_WEBHOOK_PAYLOADS
         ),
         "required": ["id", "type", "created_at", "api_version", "data"],
@@ -1010,7 +1948,11 @@ fn envelope_of(data: &str) -> Value {
                 "description": "The event's id, also its `webhook-id` header: the same on every \
                     retry and to every endpoint."
             },
-            "type": {"$ref": schema_ref("EventType")},
+            "type": {
+                "type": "string",
+                "enum": [name],
+                "description": "The event type, which tells the payloads of `WebhookEvent` apart."
+            },
             "created_at": {
                 "type": "string",
                 "format": "date-time",
@@ -1025,11 +1967,11 @@ fn envelope_of(data: &str) -> Value {
             "data": {"$ref": schema_ref(data)}
         }
     });
-    if matches!(data, "Customer" | "Subscription") {
+    if crate::v2::webhook_payloads::PREVIOUS_ATTRIBUTES_EVENTS.contains(&name) {
         envelope["properties"]["previous_attributes"] = json!({
             "$ref": schema_ref("PreviousAttributes"),
-            "description": "On `customer.updated` and `subscription.updated`: what the change \
-                replaced. Absent when it replaced none of the attributes listed there."
+            "description": "What the change replaced. Absent when it replaced none of the \
+                attributes listed there."
         });
     }
     envelope
@@ -1121,6 +2063,18 @@ pub mod example_check {
                     found.push((
                         format!("{method} {id} {at} {name}"),
                         schema,
+                        &example["value"],
+                    ));
+                }
+            }
+        }
+        let shared = spec["components"]["responses"].as_object();
+        for (name, response) in shared.into_iter().flatten() {
+            for (kind, media) in response["content"].as_object().into_iter().flatten() {
+                for (shown, example) in media["examples"].as_object().into_iter().flatten() {
+                    found.push((
+                        format!("{name} {kind} {shown}"),
+                        &media["schema"],
                         &example["value"],
                     ));
                 }
@@ -1403,7 +2357,11 @@ mod tests {
         let spec = published();
         let operations = operations(&spec);
         // Served by the `phases` module, in the Enterprise document only.
-        const ENTERPRISE: &[&str] = &["apply_subscription_offer", "redeem_subscription_coupon"];
+        const ENTERPRISE: &[&str] = &[
+            "apply_subscription_offer",
+            "redeem_subscription_coupon",
+            "edit_timeline",
+        ];
         for id in KEY_REQUIRED {
             let Some((method, path, operation)) = operations
                 .iter()
@@ -1419,11 +2377,13 @@ mod tests {
                 "{id}"
             );
         }
+        const ENTERPRISE_PATCHES: &[&str] = &["/api/v2/cost-cards/{id_or_code}/rates"];
         for keyed in KEYED_PATCHES {
             assert!(
-                operations
-                    .iter()
-                    .any(|(method, path, _)| *method == "patch" && path == keyed),
+                ENTERPRISE_PATCHES.contains(keyed)
+                    || operations
+                        .iter()
+                        .any(|(method, path, _)| *method == "patch" && path == keyed),
                 "{keyed} is no PATCH"
             );
         }
@@ -1433,7 +2393,7 @@ mod tests {
                 assert_eq!(taken, Some("optional"), "{method} {path}");
             } else if *method != "post"
                 || path.ends_with("/preview")
-                || crate::v2::idempotency::reads_only(path)
+                || keyless_post(path)
                 || path.starts_with(crate::v2::OAUTH_PREFIX)
             {
                 assert_eq!(taken, None, "{method} {path}");
@@ -1617,22 +2577,37 @@ mod tests {
         let spec = published();
         let root = spec.as_object().expect("a document");
         let event_types = &spec["components"]["schemas"]["EventType"];
-        assert!(event_types.get("enum").is_none(), "{event_types}");
         assert!(
             event_types[EXTENSIBLE_ENUM]
                 .as_array()
                 .is_some_and(|values| values.contains(&json!("invoice.paid")))
         );
-        let mut tags = 0;
-        for name in response_schemas(root) {
+        assert_eq!(event_types["enum"], event_types[EXTENSIBLE_ENUM]);
+        let held = response_schemas(root);
+        let (mut open, mut tags) = (0, 0);
+        for name in &held {
             let mut enums = Vec::new();
-            enums_of(&spec["components"]["schemas"][&name], &mut enums);
-            for values in enums {
-                assert_eq!(values.len(), 1, "{name}: {values:?}");
-                tags += 1;
+            enums_of(&spec["components"]["schemas"][name], &mut enums);
+            for schema in enums {
+                if schema["enum"]
+                    .as_array()
+                    .is_some_and(|values| values.len() > 1)
+                {
+                    assert_eq!(schema[EXTENSIBLE_ENUM], schema["enum"], "{name}");
+                    open += 1;
+                } else {
+                    tags += 1;
+                }
             }
         }
-        assert!(tags > 0, "the tags of tagged unions stay closed");
+        assert!(open > 50 && tags > 0, "{open} open enums, {tags} tags");
+        for name in body_schemas(root).difference(&held) {
+            let mut enums = Vec::new();
+            enums_of(&spec["components"]["schemas"][name], &mut enums);
+            for schema in enums {
+                assert!(schema.get(EXTENSIBLE_ENUM).is_none(), "{name} is only sent");
+            }
+        }
         let mut parameters = Vec::new();
         for (_, _, operation) in operations(&spec) {
             if let Some(listed) = operation.get("parameters") {
@@ -1640,22 +2615,264 @@ mod tests {
             }
         }
         assert!(
-            parameters.iter().any(|values| values.len() > 1),
+            parameters.iter().any(|schema| schema["enum"]
+                .as_array()
+                .is_some_and(|values| values.len() > 1)
+                && schema.get(EXTENSIBLE_ENUM).is_none()),
             "what a request sends stays closed"
         );
     }
 
-    fn enums_of<'a>(value: &'a Value, out: &mut Vec<&'a Vec<Value>>) {
+    /// The schemas of `value` listing an `enum`.
+    fn enums_of<'a>(value: &'a Value, out: &mut Vec<&'a Value>) {
         match value {
             Value::Object(object) => {
-                if let Some(values) = object.get("enum").and_then(Value::as_array) {
-                    out.push(values);
+                if object.get("enum").is_some_and(Value::is_array) {
+                    out.push(value);
                 }
                 object.values().for_each(|value| enums_of(value, out));
             }
             Value::Array(items) => items.iter().for_each(|value| enums_of(value, out)),
             _ => {}
         }
+    }
+
+    #[test]
+    fn a_response_never_sends_null_for_what_it_leaves_out() {
+        let spec = published();
+        let root = spec.as_object().expect("a document");
+        let schemas = &spec["components"]["schemas"];
+        let patched = merge_patch_schemas(root);
+        assert!(
+            patched.contains("Address"),
+            "a merge patch removes a field by null"
+        );
+        for name in response_schemas(root).difference(&patched) {
+            let schema = &schemas[name];
+            let required: Vec<&Value> = schema["required"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .collect();
+            for (property, value) in schema["properties"].as_object().into_iter().flatten() {
+                if required.contains(&&json!(property)) {
+                    continue;
+                }
+                let mut nulls = value.clone();
+                not_null(&mut nulls);
+                assert_eq!(&nulls, value, "{name}.{property} is optional and nullable");
+            }
+        }
+        let coupon = &schemas["Coupon"];
+        assert!(
+            coupon["required"]
+                .as_array()
+                .is_some_and(|required| required.contains(&json!("offer"))),
+            "a field sent as null is required: {coupon}"
+        );
+        assert!(
+            coupon["properties"]["offer"]["oneOf"]
+                .as_array()
+                .is_some_and(|members| members.iter().any(|member| member["type"] == "null"))
+        );
+        let page = &schemas["CustomerList"];
+        assert!(
+            page["required"]
+                .as_array()
+                .is_some_and(|required| required.contains(&json!("next_cursor")))
+        );
+    }
+
+    #[test]
+    fn every_operation_taking_a_key_declares_it_and_its_problems() {
+        let spec = published();
+        for (method, path, operation) in operations(&spec) {
+            let Some(taken) = operation.get(IDEMPOTENCY_EXTENSION).and_then(Value::as_str) else {
+                continue;
+            };
+            let declared: Vec<&str> = operation["parameters"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|parameter| parameter["$ref"].as_str())
+                .filter_map(|reference| resolves(&spec, reference))
+                .filter(|parameter| parameter["name"] == IDEMPOTENCY_KEY_HEADER)
+                .map(|parameter| {
+                    if parameter["required"] == true {
+                        "required"
+                    } else {
+                        "optional"
+                    }
+                })
+                .collect();
+            assert_eq!(declared, vec![taken], "{method} {path}");
+            for (status, _, codes, _) in KEYED_PROBLEMS {
+                let response = &operation["responses"][*status];
+                for code in *codes {
+                    let documented = response["$ref"].as_str().is_some()
+                        || response["description"]
+                            .as_str()
+                            .is_some_and(|text| text.contains(code));
+                    assert!(documented, "{method} {path}: {status} {code}");
+                }
+            }
+            let conflict = &spec["components"]["responses"]["IdempotencyConflict"]["content"]
+                [PROBLEM_CONTENT_TYPE]["examples"];
+            assert!(conflict["idempotency_response_lost"]["value"].is_object());
+            let missing_key = operation["responses"]
+                .as_object()
+                .expect("responses")
+                .values()
+                .filter_map(|response| response["description"].as_str())
+                .any(|text| text.contains("no Idempotency-Key"));
+            assert!(!missing_key, "{method} {path}: a missing key is a 400");
+        }
+        let bad_request = &spec["components"]["responses"]["BadRequest"];
+        let shown = &bad_request["content"][PROBLEM_CONTENT_TYPE]["examples"];
+        assert_eq!(
+            shown["idempotency_key_required"]["value"]["errors"][0]["path"],
+            IDEMPOTENCY_KEY_HEADER
+        );
+        for (_, name, _) in COMMON_PROBLEMS {
+            let examples = &spec["components"]["responses"][*name]["content"][PROBLEM_CONTENT_TYPE]
+                ["examples"];
+            assert!(
+                examples
+                    .as_object()
+                    .is_some_and(|examples| !examples.is_empty()),
+                "{name}"
+            );
+        }
+    }
+
+    /// The operations of `spec` whose every 2xx may be a replay marker, and those of which only
+    /// some 2xx may.
+    fn replayed_as_marker(spec: &Value) -> (BTreeSet<String>, BTreeSet<String>) {
+        let (mut all, mut some) = (BTreeSet::new(), BTreeSet::new());
+        for (_, _, operation) in operations(spec) {
+            let id = operation["operationId"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            let marked: Vec<bool> = operation["responses"]
+                .as_object()
+                .expect("responses")
+                .iter()
+                .filter(|(status, response)| {
+                    status.starts_with('2')
+                        && !response["content"]["application/json"]["schema"].is_null()
+                })
+                .map(|(_, response)| {
+                    response["content"]["application/json"]["schema"]["oneOf"]
+                        .as_array()
+                        .is_some_and(|members| {
+                            members
+                                .iter()
+                                .any(|member| member["$ref"] == schema_ref(REPLAY_MARKER))
+                        })
+                })
+                .collect();
+            if !marked.is_empty() && marked.iter().all(|marked| *marked) {
+                all.insert(id);
+            } else if marked.iter().any(|marked| *marked) {
+                some.insert(id);
+            }
+        }
+        (all, some)
+    }
+
+    /// The routes marking their response `HoldsSecret` say so (`x-holds-secret`), and the
+    /// document answers each of their successes as the response or a marker; the extension
+    /// itself is not published.
+    #[test]
+    fn a_reply_holding_a_secret_may_be_a_marker() {
+        let spec = published();
+        let (all, some) = replayed_as_marker(&spec);
+        assert_eq!(
+            all,
+            BTreeSet::from(
+                [
+                    "create_portal_token",
+                    "create_webhook_endpoint",
+                    "rotate_webhook_endpoint_secret",
+                ]
+                .map(str::to_owned)
+            )
+        );
+        assert!(some.is_empty(), "{some:?}");
+        assert!(
+            !spec.to_string().contains(HOLDS_SECRET_EXTENSION),
+            "an input of the document only"
+        );
+    }
+
+    #[test]
+    fn responses_document_the_headers_they_carry() {
+        let spec = published();
+        for (method, path, operation) in operations(&spec) {
+            let conditional = operation["responses"].get("304").is_some();
+            for (status, response) in operation["responses"].as_object().expect("responses") {
+                if response.get("$ref").is_some() {
+                    continue;
+                }
+                let headers = &response["headers"];
+                for name in RATE_LIMIT_HEADERS {
+                    assert!(
+                        headers[name]["$ref"].is_string(),
+                        "{method} {path} {status}"
+                    );
+                }
+                assert_eq!(
+                    headers.get(RETRY_AFTER_HEADER).is_some(),
+                    status == "429",
+                    "{method} {path} {status}"
+                );
+                if conditional && status == "200" {
+                    assert!(headers[ETAG_HEADER].is_object(), "{method} {path}");
+                }
+            }
+        }
+        for name in RATE_LIMIT_HEADERS
+            .into_iter()
+            .chain([RETRY_AFTER_HEADER, ETAG_HEADER])
+        {
+            assert!(
+                spec["components"]["headers"][name]["schema"].is_object(),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn schemas_say_the_bounds_the_handlers_check() {
+        let spec = published();
+        let schemas = &spec["components"]["schemas"];
+        for (schema, property, what) in constraints() {
+            let declared = &schemas[schema]["properties"][property];
+            assert!(declared.is_object(), "{schema}.{property} is no property");
+            for (key, value) in what.as_object().expect("an object") {
+                if value.is_object() {
+                    continue;
+                }
+                assert_eq!(&declared[key], value, "{schema}.{property}.{key}");
+            }
+        }
+        assert_eq!(
+            schemas["CreateSubscription"]["properties"]["billing_day_anchor"]["minimum"],
+            1
+        );
+        assert_eq!(
+            schemas["CreateSubscription"]["properties"]["quantities"]["additionalProperties"]["format"],
+            "decimal"
+        );
+        assert_eq!(
+            schemas["Invoice"]["properties"]["currency"]["pattern"],
+            CURRENCY_PATTERN
+        );
+        assert_eq!(
+            schemas["CreateCustomer"]["properties"]["currency"]["pattern"],
+            CURRENCY_PATTERN
+        );
     }
 
     #[test]
@@ -1877,7 +3094,7 @@ mod tests {
 
     /// The first integration (customers, plans, subscriptions, invoices, events, webhook
     /// endpoints) shows a request and a response for each operation: a JSON body sent has its
-    /// example, and so has its JSON success.
+    /// example, and so has its JSON success (a `202` read-back fallback is not the story's).
     #[test]
     fn the_first_integration_is_shown_by_example() {
         let spec = published();
@@ -1898,7 +3115,7 @@ mod tests {
                 }
             }
             for (status, response) in operation["responses"].as_object().expect("responses") {
-                if !status.starts_with('2') {
+                if !status.starts_with('2') || status == "202" {
                     continue;
                 }
                 for (kind, media) in response["content"].as_object().into_iter().flatten() {
@@ -1918,6 +3135,26 @@ mod tests {
         }
     }
 
+    /// Every JSON body core's operations take is shown by a request example.
+    #[test]
+    fn every_request_body_is_shown_by_example() {
+        let spec = published();
+        let missing: Vec<String> = operations(&spec)
+            .into_iter()
+            .filter_map(|(method, path, operation)| {
+                let content = operation.get("requestBody")?.get("content")?.as_object()?;
+                let shown = content
+                    .iter()
+                    .filter(|(kind, _)| kind.ends_with("json"))
+                    .all(|(_, media)| {
+                        media.get("example").is_some() || media.get("examples").is_some()
+                    });
+                (!shown).then(|| format!("{method} {path}"))
+            })
+            .collect();
+        assert!(missing.is_empty(), "{missing:#?}");
+    }
+
     /// A generator reads a field's docstring off its property: an optional reference's is
     /// there, and a variant's tag says what it names.
     #[test]
@@ -1926,19 +3163,40 @@ mod tests {
         let schemas = &spec["components"]["schemas"];
         let address = &schemas["Customer"]["properties"]["billing_address"];
         assert!(address["description"].is_string(), "{address}");
-        assert!(
-            address["oneOf"]
-                .as_array()
-                .expect("oneOf")
-                .iter()
-                .all(|member| member.get("description").is_none())
-        );
+        let mut buried = Vec::new();
+        for (name, schema) in schemas.as_object().expect("schemas") {
+            for (field, property) in schema["properties"].as_object().into_iter().flatten() {
+                let mut members = property["oneOf"].as_array().into_iter().flatten();
+                if members.any(|member| member.get("description").is_some()) {
+                    buried.push(format!("{name}.{field}"));
+                }
+            }
+        }
+        assert!(buried.is_empty(), "{buried:?}");
         assert_eq!(
             schemas["PerUnitModel"]["properties"]["type"]["description"],
             "`per_unit`: names this variant of `PriceModel`."
         );
         assert!(schemas["CustomerList"]["description"].is_string());
         assert!(schemas["ProductRef"]["description"].is_string());
+    }
+
+    #[test]
+    fn every_problem_code_is_described() {
+        let spec = published();
+        let codes = &spec["components"]["schemas"]["ProblemCode"];
+        let values = codes["enum"].as_array().expect("enum");
+        let described = codes[ENUM_DESCRIPTIONS].as_array().expect("descriptions");
+        assert_eq!(values.len(), described.len());
+        assert!(
+            described
+                .iter()
+                .all(|text| text.as_str().is_some_and(|text| !text.is_empty())),
+            "{described:?}"
+        );
+        for value in ["invoice_not_draft", "subscription_ended", "conflict"] {
+            assert!(values.contains(&json!(value)), "{value}");
+        }
     }
 
     #[test]
@@ -1980,8 +3238,35 @@ mod tests {
         sorted.sort();
         assert_eq!(names, sorted, "schemas stay sorted");
         assert_eq!(
-            schemas["InvoiceEvent"]["properties"]["data"]["$ref"], "#/components/schemas/Invoice",
+            schemas["InvoicePaidEvent"]["properties"]["data"]["$ref"],
+            "#/components/schemas/Invoice",
             "an invoice's events carry the invoice as its GET reads it"
+        );
+        assert_eq!(
+            schemas["InvoicePaidEvent"]["properties"]["type"]["enum"],
+            json!(["invoice.paid"])
+        );
+        let union = &schemas["WebhookEvent"];
+        assert_eq!(union["discriminator"]["propertyName"], "type");
+        assert_eq!(
+            union["oneOf"].as_array().map(Vec::len),
+            Some(webhooks.len()),
+            "one member per event type"
+        );
+        assert_eq!(
+            union["discriminator"]["mapping"]["invoice.paid"],
+            "#/components/schemas/InvoicePaidEvent"
+        );
+        let listed: BTreeSet<&str> = schemas["EventType"][EXTENSIBLE_ENUM]
+            .as_array()
+            .expect("event types")
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        let documented: BTreeSet<&str> = webhooks.keys().map(String::as_str).collect();
+        assert_eq!(
+            listed, documented,
+            "every event type listed has its payload"
         );
         let tag = spec["tags"]
             .as_array()
@@ -1994,6 +3279,25 @@ mod tests {
                 .as_str()
                 .unwrap()
                 .ends_with(crate::v2::webhook_payloads::VERSIONS_NOTE)
+        );
+        for (name, item) in webhooks {
+            assert_eq!(item["post"]["tags"], json!([WEBHOOK_EVENTS_TAG]), "{name}");
+        }
+        let tags: Vec<&str> = spec["tags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|tag| tag["name"].as_str())
+            .collect();
+        let mut sorted = tags.clone();
+        sorted.sort();
+        assert_eq!(tags, sorted, "tags stay sorted");
+        assert!(tags.contains(&WEBHOOK_EVENTS_TAG));
+        let mut enums = Vec::new();
+        enums_of(&schemas["EventActorType"], &mut enums);
+        assert_eq!(
+            enums[0]["enum"], enums[0][EXTENSIBLE_ENUM],
+            "a webhook's enums are open"
         );
     }
 }

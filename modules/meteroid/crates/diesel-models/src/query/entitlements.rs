@@ -521,8 +521,9 @@ impl FeatureRow {
 }
 
 impl FeatureRow {
-    /// The tenant's features after `after`, at most `limit`, each with its product: a keyset
-    /// page. `order` `None` pages by id; a named order pages by its keys, the id last.
+    /// The tenant's features past `after`, at most `limit`, each with its product: a keyset
+    /// page. `order` `None` pages by id; a named order pages by its keys, the id last; each key
+    /// descending with `newest_first`.
     #[allow(clippy::too_many_arguments)]
     pub async fn list_after(
         conn: &mut PgConn,
@@ -532,6 +533,7 @@ impl FeatureRow {
         level: Option<Option<ResourceTypeId>>,
         order: Option<FeatureListOrder>,
         after: Option<FeatureId>,
+        newest_first: bool,
         limit: i64,
     ) -> DbResult<Vec<FeatureWithProductRow>> {
         use crate::schema::feature::dsl as f_dsl;
@@ -583,10 +585,15 @@ impl FeatureRow {
             Some(FeatureListOrder::Product) => BY_PRODUCT,
         };
         let row = keys.join(", ");
+        let (past, direction) = if newest_first {
+            ("<", "DESC")
+        } else {
+            (">", "ASC")
+        };
         if let Some(after) = after {
             // The cursor's keys, read in a subquery whose tables shadow the outer ones.
             query = query.filter(
-                diesel::dsl::sql::<Bool>(&format!("({row}) > (SELECT {row} {CURSOR_FROM}"))
+                diesel::dsl::sql::<Bool>(&format!("({row}) {past} (SELECT {row} {CURSOR_FROM}"))
                     .bind::<SqlUuid, _>(after)
                     .sql(" AND feature.tenant_id = ")
                     .bind::<SqlUuid, _>(param_tenant_id)
@@ -595,7 +602,7 @@ impl FeatureRow {
         }
         let ordered = keys
             .iter()
-            .map(|key| format!("{key} ASC"))
+            .map(|key| format!("{key} {direction}"))
             .collect::<Vec<_>>()
             .join(", ");
         let query = query.order(diesel::dsl::sql::<Bool>(&ordered)).limit(limit);

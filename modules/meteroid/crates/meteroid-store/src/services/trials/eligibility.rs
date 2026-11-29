@@ -3,7 +3,6 @@
 use common_domain::actor::Actor;
 use common_domain::ids::{CustomerId, TenantId};
 use diesel_models::PgConn;
-use diesel_models::query::trial_offers::RedemptionScope;
 use diesel_models::subscriptions::SubscriptionRowNew;
 use diesel_models::trial_offers::{TrialOfferRow, TrialRedemptionRow};
 
@@ -13,21 +12,6 @@ use crate::StoreResult;
 use crate::domain::trials::{ResolvedTrial, TrialEligibility, TrialEndAction, TrialOffer};
 use crate::services::Services;
 
-fn scope_of(
-    eligibility: TrialEligibility,
-    offer: &TrialOffer,
-    plan: &PlanRef,
-) -> Option<RedemptionScope> {
-    match eligibility {
-        TrialEligibility::None => None,
-        TrialEligibility::Offer => Some(RedemptionScope::Offer(offer.id)),
-        TrialEligibility::Plan => Some(RedemptionScope::Plan(plan.plan_id)),
-        TrialEligibility::ProductFamily => {
-            Some(RedemptionScope::ProductFamily(plan.product_family_id))
-        }
-    }
-}
-
 /// Whether `customer` was already given what `offer` gives once on `plan`.
 pub(super) async fn given_tx(
     conn: &mut PgConn,
@@ -36,10 +20,15 @@ pub(super) async fn given_tx(
     offer: &TrialOffer,
     plan: &PlanRef,
 ) -> StoreResult<bool> {
-    let Some(scope) = scope_of(offer.eligibility, offer, plan) else {
-        return Ok(false);
-    };
-    Ok(db(TrialRedemptionRow::count_given(conn, &tenant_id, customer, scope).await)? > 0)
+    crate::services::offers::resolve::given_once_tx(
+        conn,
+        tenant_id,
+        customer,
+        offer.id,
+        offer.eligibility,
+        plan,
+    )
+    .await
 }
 
 /// The trials of subscriptions just inserted recorded, under their customers' locks, and what

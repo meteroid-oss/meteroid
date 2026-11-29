@@ -303,8 +303,9 @@ pub async fn convert_currency(
 }
 
 /// `rate` is major-unit while `amount_cents` is source minor units, so the product is rescaled
-/// by the exponent delta; checked arithmetic, since an overflow must surface as an error.
-fn convert_amount_with_rate(
+/// by the exponent delta; checked arithmetic, since an overflow must surface as an error. The
+/// one conversion rule of money in the store.
+pub fn convert_amount_with_rate(
     amount_cents: i64,
     rate: Decimal,
     from_currency: &str,

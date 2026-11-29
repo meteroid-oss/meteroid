@@ -966,9 +966,10 @@ async fn fund_wallet(
         )
         .await?;
         if subscription.ended {
-            return Err(invalid(
-                "the subscription has ended; credit can no longer be added to it",
-            ));
+            return Err(
+                invalid("the subscription has ended; credit can no longer be added to it")
+                    .attach_opaque(crate::errors::StateRefusal::SubscriptionEnded),
+            );
         }
     }
     drop(conn);

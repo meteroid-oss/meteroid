@@ -29,16 +29,16 @@ fn blank(text: Option<String>) -> Option<String> {
         .filter(|text| !text.is_empty())
 }
 
-/// A tax rate is a fraction from 0, below 1.
+/// A tax rate is a percentage from 0, below 100; the store keeps its fraction.
 fn tax_rate(rate: Decimal, path: String) -> Result<Decimal, Problem> {
-    if rate < Decimal::ZERO || rate >= Decimal::ONE {
+    if rate < Decimal::ZERO || rate >= Decimal::ONE_HUNDRED {
         return Err(Problem::field(
             path,
             "invalid",
-            "A tax rate is a fraction from 0 to below 1: 0.2 for 20%",
+            "A tax rate is a percentage from 0 to below 100: 20 for 20%",
         ));
     }
-    Ok(rate)
+    Ok(crate::v2::documents::fraction(rate))
 }
 
 /// A line's days, `end_date` on or after `start_date`.
@@ -231,7 +231,7 @@ pub(super) async fn written(
     responses(
         (status = 201, description = "Created", body = Invoice, example = json!(crate::v2::examples::response("create_invoice"))),
         (status = 409, description = "Created as a draft, but not issued: see `detail`", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "A field is refused, or no Idempotency-Key", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -246,6 +246,12 @@ pub async fn create_invoice(
             "An invoice is created with an Idempotency-Key: a retry must never bill twice",
         ));
     }
+    crate::v2::bounds::count(
+        body.lines.len(),
+        crate::v2::bounds::MAX_LINES,
+        "/lines",
+        "lines",
+    )?;
     let tenant_id = auth.tenant_id;
     let invoice_date = body
         .invoice_date
@@ -382,7 +388,7 @@ pub async fn create_invoice(
     responses(
         (status = 200, description = "Updated", body = Invoice, example = json!(crate::v2::examples::response("update_invoice"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "Not a draft, for what only a draft changes", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Not a draft, for what only a draft changes (`invoice_not_draft`)", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
@@ -393,6 +399,9 @@ pub async fn update_invoice(
     Path(id): Path<String>,
     Body(body): Body<UpdateInvoice>,
 ) -> Result<Response, Problem> {
+    if let Some(lines) = &body.lines {
+        crate::v2::bounds::count(lines.len(), crate::v2::bounds::MAX_LINES, "/lines", "lines")?;
+    }
     let tenant_id = auth.tenant_id;
     let invoice = invoice_of(&state, tenant_id, &id).await?;
     if !body.edits_draft() {
@@ -407,7 +416,7 @@ pub async fn update_invoice(
     }
     if invoice.status != InvoiceStatusEnum::Draft {
         return Err(Problem::conflict(
-            ProblemCode::Conflict,
+            ProblemCode::InvoiceNotDraft,
             "Only a draft's lines, memo, purchase order and due date change: an issued invoice \
              is corrected by a credit note (POST /api/v2/credit-notes)",
         ));

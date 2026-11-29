@@ -312,6 +312,7 @@ pub struct OfferCreditGrant {
     pub id: OfferGrantId,
     pub window: OfferGrantWindow,
     /// In the major unit of `currency`.
+    #[serde(rename = "amount_decimal")]
     #[schema(value_type = String, format = "decimal", example = "25")]
     pub amount: Decimal,
     /// ISO 4217. A subscription in another currency is not given it when the offer is its plan's
@@ -384,6 +385,7 @@ pub struct OfferDiscountGrantInput {
 pub struct OfferCreditGrantInput {
     pub window: OfferGrantWindowInput,
     /// Positive, in the major unit of `currency`.
+    #[serde(rename = "amount_decimal")]
     #[schema(value_type = String, format = "decimal", example = "25")]
     pub amount: Decimal,
     /// ISO 4217.
@@ -486,7 +488,7 @@ pub fn discount_value_in(
         DiscountValue::Percentage(discount) => {
             if discount.percentage <= Decimal::ZERO || discount.percentage > Decimal::ONE_HUNDRED {
                 return Err(Problem::field(
-                    format!("{at}/percentage"),
+                    format!("{at}/percent"),
                     "invalid",
                     "A percentage is above 0 and at most 100",
                 ));
@@ -500,20 +502,20 @@ pub fn discount_value_in(
             let own = currency_in(&discount.currency, &format!("{at}/currency"))?;
             if discount.amount <= Decimal::ZERO {
                 return Err(Problem::field(
-                    format!("{at}/amount"),
+                    format!("{at}/amount_decimal"),
                     "invalid",
                     "The amount is positive",
                 ));
             }
             let mut amounts = BTreeMap::new();
             for (code, amount) in &discount.amounts {
-                let pointer = format!("{at}/amounts/{code}");
+                let pointer = format!("{at}/amounts_decimal/{code}");
                 let code = currency_in(code, &pointer)?;
                 if code == own {
                     return Err(Problem::field(
                         pointer,
                         "invalid",
-                        format!("The discount is already in {own}: `amount`"),
+                        format!("The discount is already in {own}: `amount_decimal`"),
                     ));
                 }
                 if *amount <= Decimal::ZERO {
@@ -594,7 +596,7 @@ pub fn credit_in(
 ) -> Result<domain::GrantCredit, Problem> {
     if amount <= Decimal::ZERO {
         return Err(Problem::field(
-            format!("{at}/amount"),
+            format!("{at}/amount_decimal"),
             "invalid",
             "The amount is positive",
         ));
@@ -813,6 +815,7 @@ pub struct GrantSource {
     pub kind: GrantSourceType,
     pub offer: OfferRef,
     /// The coupon redeemed; null when no code gave it.
+    #[schema(required)]
     pub coupon: Option<CouponRef>,
 }
 
@@ -822,6 +825,7 @@ pub struct GrantDates {
     /// Its first day.
     pub start_date: NaiveDate,
     /// Exclusive; null when it lasts as long as the subscription or counts invoices.
+    #[schema(required)]
     pub end_date: Option<NaiveDate>,
 }
 
@@ -852,6 +856,7 @@ pub struct SubscriptionCreditGrant {
     pub id: OfferGrantId,
     pub window: OfferGrantWindow,
     /// In the major unit of `currency`.
+    #[serde(rename = "amount_decimal")]
     #[schema(value_type = String, format = "decimal", example = "25")]
     pub amount: Decimal,
     /// ISO 4217.
@@ -863,6 +868,7 @@ pub struct SubscriptionCreditGrant {
     pub applied_at: ApiDateTime,
     /// The credit grant funded; null until the subscription starts.
     #[serde(serialize_with = "common_domain::ids::string_serde_opt::serialize")]
+    #[schema(required)]
     pub credit_grant: Option<CreditGrantId>,
 }
 
@@ -883,6 +889,7 @@ pub struct SubscriptionEntitlementGrant {
     pub applied_at: ApiDateTime,
     /// The entitlement row; null until the subscription starts.
     #[serde(serialize_with = "common_domain::ids::string_serde_opt::serialize")]
+    #[schema(required)]
     pub entitlement: Option<EntitlementId>,
 }
 
@@ -902,6 +909,7 @@ pub struct SubscriptionAddOnGrant {
     pub applied_at: ApiDateTime,
     /// The add-on given; null once withdrawn before it started.
     #[serde(serialize_with = "common_domain::ids::string_serde_opt::serialize")]
+    #[schema(required)]
     pub subscription_add_on: Option<SubscriptionAddOnId>,
 }
 
@@ -1308,7 +1316,7 @@ mod tests {
         let grant: OfferGrantInput = serde_json::from_value(json!({
             "type": "discount",
             "window": {"from": "billing_start", "duration": {"type": "months", "months": 3}},
-            "discount": {"type": "percentage", "percentage": "20"}
+            "discount": {"type": "percentage", "percent": "20"}
         }))
         .unwrap();
         assert!(matches!(grant, OfferGrantInput::Discount(_)));
@@ -1326,11 +1334,11 @@ mod tests {
             other => panic!("{other:?}"),
         }
         for refused in [
-            json!({"type": "credit", "id": "ofg_1", "amount": "10", "currency": "EUR",
+            json!({"type": "credit", "id": "ofg_1", "amount_decimal": "10", "currency": "EUR",
                    "window": {"from": "start", "duration": {"type": "forever"}}}),
-            json!({"kind": "credit", "amount": "10", "currency": "EUR",
+            json!({"kind": "credit", "amount_decimal": "10", "currency": "EUR",
                    "window": {"from": "start", "duration": {"type": "forever"}}}),
-            json!({"type": "credit", "amount": "10", "currency": "EUR",
+            json!({"type": "credit", "amount_decimal": "10", "currency": "EUR",
                    "window": {"from": "start", "duration": {"type": "invoices", "invoices": 2}}}),
         ] {
             assert!(
@@ -1365,7 +1373,7 @@ mod tests {
                 "type": "discount",
                 "id": grant.id.to_string(),
                 "window": {"from": "billing_start", "duration": {"type": "months", "months": 3}},
-                "discount": {"type": "percentage", "percentage": "20"},
+                "discount": {"type": "percentage", "percent": "20"},
                 "add_ons": []
             })
         );

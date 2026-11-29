@@ -614,7 +614,7 @@ mod tests {
     use common_domain::ids::BaseId;
 
     /// The `disabled_kinds` column default, as migration
-    /// `2026-11-27-018493_payment_method_expiry_notice` sets it.
+    /// `2026-11-29-191852_subscription_lifecycle` (`payment_method_expiry_notice`) sets it.
     const COLUMN_DEFAULT: &[&str] = &["payment_reminder", "payment_method_expiring"];
 
     #[test]

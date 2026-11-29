@@ -143,16 +143,33 @@ fn pointer_token(key: &str) -> String {
     key.replace('~', "~0").replace('/', "~1")
 }
 
-/// An event's customer as metering is handed it: a Meteroid id when it reads as one, else its
-/// external id.
-fn event_customer(raw: &str) -> Result<grpc::event::CustomerId, &'static str> {
+/// The customer an event names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EventCustomer {
+    Id(CustomerId),
+    ExternalId(String),
+}
+
+/// An event's customer as v2 names it wherever an event is (ingest, its void and amend): a
+/// Meteroid id when it reads as one, else its external id.
+pub fn event_customer_of(raw: &str) -> Result<EventCustomer, &'static str> {
     let raw = raw.trim();
     if raw.is_empty() {
         return Err("Name the customer by its id or its external id");
     }
     Ok(match parse_id::<CustomerId>(raw) {
-        Some(id) => grpc::event::CustomerId::MeteroidCustomerId(id.to_string()),
-        None => grpc::event::CustomerId::ExternalCustomerAlias(raw.to_owned()),
+        Some(id) => EventCustomer::Id(id),
+        None => EventCustomer::ExternalId(raw.to_owned()),
+    })
+}
+
+/// An event's customer as metering is handed it ([`event_customer_of`]).
+fn event_customer(raw: &str) -> Result<grpc::event::CustomerId, &'static str> {
+    Ok(match event_customer_of(raw)? {
+        EventCustomer::Id(id) => grpc::event::CustomerId::MeteroidCustomerId(id.to_string()),
+        EventCustomer::ExternalId(external_id) => {
+            grpc::event::CustomerId::ExternalCustomerAlias(external_id)
+        }
     })
 }
 
@@ -196,13 +213,15 @@ pub fn metering_event(event: IngestEvent, index: usize) -> Result<grpc::Event, I
 /// Ingest events
 ///
 /// Ingests usage events for metering and billing, 1 to 500 a request (the body 1 MB at most).
-/// An event names its `customer` by Meteroid id or external id; its `properties` are
+/// An event names its `customer` by Meteroid id or its external id; its `properties` are
 /// strings, numbers or booleans, which metering keeps as text (`1048576`, `true`). Its
 /// `timestamp` (RFC 3339, the time it is received when left out) is between 24 hours ago and
 /// 1 hour from now, or up to 13 months ago with `allow_backfilling`.
 ///
-/// Events are deduplicated by `(event_id, customer)`: re-sending the same pair is not counted
-/// twice. The first copy received is kept and later copies are ignored, whatever they change.
+/// Events are deduplicated by `(event_id, customer)` for 35 days after the first copy is
+/// received: re-sending the same pair is not counted twice. The first copy received is kept and
+/// later copies are ignored, whatever they change. An event dated in a period already invoiced
+/// (finalized) is stored but billed by no invoice.
 ///
 /// By default one rejected event refuses the whole batch: the answer is `422
 /// validation_failed`, each rejected event in `errors` at its pointer (`/events/3`,
@@ -218,6 +237,7 @@ pub fn metering_event(event: IngestEvent, index: usize) -> Result<grpc::Event, I
     responses(
         (status = 200, description = "The events accepted, and those rejected with `allow_partial_failures`", body = IngestEventsResult, example = json!(crate::v2::examples::response("ingest_events"))),
         (status = 422, description = "An event is rejected (without `allow_partial_failures`, the batch is), or the batch is empty or too large", body = Problem, content_type = "application/problem+json"),
+        (status = 413, description = "More events than the events-per-second limit lets one request count: split the batch", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many requests or events, retry later", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "Metering is unavailable, retry later", body = Problem, content_type = "application/problem+json"),
     ),
@@ -288,6 +308,21 @@ pub async fn ingest_events(
     }))
 }
 
+/// The answer to a batch metering stopped taking part way, its error's status kept so the
+/// sender retries: `ingested` says which events were, and that sending the batch again is safe.
+pub fn stopped_part_way(stopped: crate::events::Stopped, ingested: &str) -> Problem {
+    let mut problem = Problem::from(stopped.error);
+    let done = format!(
+        "{ingested}; the others were not. Send the batch again: events are deduplicated, so those \
+         ingested count once"
+    );
+    problem.detail = Some(match problem.detail.take() {
+        Some(reason) => format!("{reason}. {done}"),
+        None => done,
+    });
+    problem
+}
+
 /// A batch refused whole (`allow_partial_failures` false, some event rejected) is `422
 /// validation_failed`, each rejection at its pointer. Sending the batch again is safe whatever
 /// reached metering: events are deduplicated by `(event_id, customer)`.
@@ -316,6 +351,7 @@ fn refused_whole(rejected: &[IngestRejection]) -> Problem {
 mod tests {
     use super::*;
     use common_domain::ids::BaseId;
+    use meteroid_app::errors::RestApiError;
     use serde_json::json;
 
     fn event(body: serde_json::Value) -> IngestEvent {
@@ -346,6 +382,29 @@ mod tests {
             .unwrap_err();
             assert_eq!(refused.path, "/events/2/properties/a~1b");
         }
+    }
+
+    #[test]
+    fn a_batch_stopped_part_way_says_what_was_ingested_and_keeps_its_status() {
+        let stopped = |error| crate::events::Stopped { sent: 500, error };
+        let problem = stopped_part_way(
+            stopped(RestApiError::Unavailable("metering".to_owned())),
+            "The events before /500 were ingested",
+        );
+        assert_eq!(problem.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let detail = problem.detail.unwrap();
+        assert!(
+            detail.contains("The events before /500 were ingested; the others were not"),
+            "{detail}"
+        );
+        assert!(detail.contains("Send the batch again"), "{detail}");
+
+        let limited = stopped_part_way(
+            stopped(RestApiError::RetryAfter(2)),
+            "The events before /500 were ingested",
+        );
+        assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(limited.retry_after, Some(2));
     }
 
     #[test]

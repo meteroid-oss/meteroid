@@ -145,6 +145,8 @@ pub struct EntitlementRow {
     pub revoked_at: Option<DateTime<Utc>>,
     pub revoked_by: Option<Uuid>,
     pub policy_override: Option<serde_json::Value>,
+    /// A row converted from v1, resolved as v1 did (ADR 0011 §7); an edit writes a v2 row.
+    pub v1_resolution: bool,
 }
 
 #[derive(Debug, Clone, Insertable)]

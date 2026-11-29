@@ -1,4 +1,5 @@
 pub mod abandoned_purchase_cleanup;
+pub mod card_expiry_sweeper;
 pub mod checkout_session_cleanup;
 pub mod contract_milestones;
 pub mod credit_input_feed;

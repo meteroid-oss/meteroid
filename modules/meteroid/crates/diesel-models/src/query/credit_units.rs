@@ -96,6 +96,7 @@ impl CreditUnitRow {
         tenant_id: TenantId,
         include_archived: bool,
         after: Option<CreditUnitId>,
+        newest_first: bool,
         limit: i64,
     ) -> DbResult<Vec<CreditUnitRow>> {
         use crate::schema::credit_unit::dsl as u;
@@ -107,10 +108,17 @@ impl CreditUnitRow {
         if !include_archived {
             query = query.filter(u::archived_at.is_null());
         }
-        if let Some(after) = after {
-            query = query.filter(u::id.gt(after));
+        query = match (after, newest_first) {
+            (Some(after), true) => query.filter(u::id.lt(after)),
+            (Some(after), false) => query.filter(u::id.gt(after)),
+            (None, _) => query,
+        };
+        let query = if newest_first {
+            query.order(u::id.desc())
+        } else {
+            query.order(u::id.asc())
         }
-        let query = query.order(u::id.asc()).limit(limit);
+        .limit(limit);
         crate::debug_sql(&query);
         query
             .load(conn)

@@ -30,7 +30,9 @@ use crate::repositories::price_components::PriceComponentInterface;
 use crate::services::Services;
 use crate::services::evaluate::change::{Change, GiveBack, change_documents};
 use crate::services::subscriptions::currency::{plan_options_of, record_plan_option};
-use crate::services::subscriptions::proration::{DayFraction, OwnGrid, detect_change_direction};
+use crate::services::subscriptions::proration::{
+    DayFraction, OwnGrid, detect_plan_change_direction,
+};
 use crate::services::subscriptions::timeline_rewrite;
 use crate::store::PgConn;
 use crate::utils::periods::calculate_advance_period_range;
@@ -802,18 +804,28 @@ impl Services {
                 &HashMap::new(),
             )?;
 
-            resolve_preview_slot_counts(&mut conn, tenant_id, subscription_id, &mut preview).await?;
+            resolve_preview_slot_counts(
+                &mut conn,
+                tenant_id,
+                subscription_id,
+                &component_params,
+                &mut preview,
+            )
+            .await?;
 
             let precision = crate::constants::Currencies::resolve_currency_precision(
                 &ctx.subscription_details.subscription.currency,
             )
             .unwrap_or(2);
 
-            let change_direction = detect_change_direction(
+            let same_plan =
+                on_its_own_plan(&mut conn, &ctx.subscription_details, new_plan_version_id).await?;
+            let change_direction = detect_plan_change_direction(
                 &preview.matched,
                 &preview.added,
                 &preview.removed,
                 precision,
+                same_plan,
             );
 
             // At the period's end the change issues nothing of its own: its renewal bills it.
@@ -905,8 +917,13 @@ impl Services {
                     outcome.missing.push(PreviewPart::NextInvoice);
                 }
             }
+            let seats_after = seats_after_change(
+                prepared.component_mappings(),
+                &held_seat_quantities(before),
+                on,
+            );
             outcome.mrr_after_cents = Some(
-                self.mrr_after_change(conn, before, &after, on, HashMap::new())
+                self.mrr_after_change(conn, before, &after, on, seats_after)
                     .await?,
             );
             outcome.subscription_after = Some(after);
@@ -1504,6 +1521,7 @@ impl Services {
         change_date: NaiveDate,
         drafts: DraftTarget,
     ) -> StoreResult<PreparedPlanChange> {
+        let target_version = target.version;
         let ctx = load_validated_plan_change_context(
             conn,
             &self.store,
@@ -1532,7 +1550,14 @@ impl Services {
             &new_component_ids,
         )?;
 
-        resolve_preview_slot_counts(conn, tenant_id, subscription_id, &mut preview).await?;
+        resolve_preview_slot_counts(
+            conn,
+            tenant_id,
+            subscription_id,
+            component_params,
+            &mut preview,
+        )
+        .await?;
 
         // A component the target bills exactly as before is carried over: nothing is credited
         // or charged for it, and its new row continues the lineage of the lines that billed it.
@@ -1557,11 +1582,13 @@ impl Services {
         )
         .unwrap_or(2);
 
-        let direction = detect_change_direction(
+        let same_plan = on_its_own_plan(conn, &ctx.subscription_details, target_version).await?;
+        let direction = detect_plan_change_direction(
             &preview.matched,
             &preview.added,
             &preview.removed,
             precision,
+            same_plan,
         );
 
         let period_start = ctx.subscription_details.subscription.current_period_start;
@@ -1826,8 +1853,9 @@ impl Services {
                 ComponentMapping::Added { fee, seats, .. } => {
                     plan_change_seat_seed(fee, *seats, false, &held, change_date)
                 }
-                ComponentMapping::Matched { fee, .. } => {
-                    plan_change_seat_seed(fee, None, true, &held, change_date)
+                // A count the change sets is written as the scheduled change writes it.
+                ComponentMapping::Matched { fee, seats, .. } => {
+                    plan_change_seat_seed(fee, *seats, true, &held, change_date)
                 }
                 ComponentMapping::Removed { .. } => None,
             })
@@ -1848,8 +1876,14 @@ impl Services {
         .await
         .map_err(Into::<Report<StoreError>>::into)?;
 
-        super::utils::rescope_coupons_to_plan_tx(conn, subscription_id, new_plan_version_id)
-            .await?;
+        super::utils::rescope_coupons_to_plan_tx(
+            conn,
+            tenant_id,
+            subscription_id,
+            new_plan_version_id,
+            change_date,
+        )
+        .await?;
 
         if !ended_addons.is_empty() {
             log::info!(
@@ -2357,9 +2391,11 @@ pub(crate) async fn refuse_while_a_paid_change_is_pending(
         .await
         .map_err(Into::<Report<StoreError>>::into)?
     {
-        return Err(Report::new(StoreError::FailedPrecondition(format!(
-            "A plan change for this subscription is awaiting its payment (checkout session {pending}). Wait for the payment to complete or fail, or cancel that checkout session, before changing the subscription again."
-        ))));
+        return Err(crate::errors::StateRefusal::SubscriptionChangePending.report(
+            StoreError::FailedPrecondition(format!(
+                "A plan change for this subscription is awaiting its payment (checkout session {pending}). Wait for the payment to complete or fail, or cancel that checkout session, before changing the subscription again."
+            )),
+        ));
     }
     Ok(())
 }
@@ -2957,6 +2993,43 @@ pub(crate) fn plan_change_seat_seed(
     }
 }
 
+/// Whether `version` is one of the subscription's own plan: a change of its option or cadence.
+async fn on_its_own_plan(
+    conn: &mut PgConn,
+    details: &crate::domain::SubscriptionDetails,
+    version: PlanVersionId,
+) -> StoreResult<bool> {
+    Ok(
+        diesel_models::plan_versions::PlanVersionRow::get_plan_ids_by_version_ids(conn, &[version])
+            .await?
+            .remove(&version)
+            == Some(details.subscription.plan_id),
+    )
+}
+
+/// The counts the quantities of a change's target hold once it applies, as its facts lay them:
+/// the count the change sets, else the initial one of a quantity not held yet. A quantity held
+/// and not set keeps its live count, so it is absent.
+pub(crate) fn seats_after_change(
+    mappings: &[ComponentMapping],
+    held: &std::collections::HashSet<common_domain::ids::ManagedQuantityId>,
+    on: NaiveDate,
+) -> HashMap<common_domain::ids::ManagedQuantityId, i64> {
+    mappings
+        .iter()
+        .filter_map(|mapping| match mapping {
+            ComponentMapping::Added { fee, seats, .. } => {
+                plan_change_seat_seed(fee, *seats, false, held, on)
+            }
+            ComponentMapping::Matched { fee, seats, .. } => {
+                plan_change_seat_seed(fee, *seats, true, held, on)
+            }
+            ComponentMapping::Removed { .. } => None,
+        })
+        .filter_map(|seed| Some((seed.quantity_id?, i64::from(seed.prev_active_slots))))
+        .collect()
+}
+
 /// Resolves actual slot counts from `slot_transaction` into the preview's fees.
 ///
 /// `initial_slots` in a `SubscriptionFee::Slot` is only a seed value from subscription creation.
@@ -2969,6 +3042,7 @@ async fn resolve_preview_slot_counts(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
+    component_params: &[ComponentParameterization],
     preview: &mut PlanChangePreview,
 ) -> StoreResult<()> {
     // The quantities held, each counted once
@@ -3017,12 +3091,22 @@ async fn resolve_preview_slot_counts(
         }
     }
 
+    // A target fee whose count the change sets keeps it.
+    let sets = |component: Option<PriceComponentId>| {
+        component_params.iter().any(|param| {
+            Some(param.component_id) == component && param.parameters.initial_slot_count.is_some()
+        })
+    };
     for m in &mut preview.matched {
         patch(&mut m.current_fee, &counts);
-        patch(&mut m.new_fee, &counts);
+        if !sets(m.price_component_id) {
+            patch(&mut m.new_fee, &counts);
+        }
     }
     for a in &mut preview.added {
-        patch(&mut a.fee, &counts);
+        if !sets(a.price_component_id) {
+            patch(&mut a.fee, &counts);
+        }
     }
     for r in &mut preview.removed {
         patch(&mut r.current_fee, &counts);
@@ -3407,6 +3491,49 @@ mod tests {
             .is_none(),
             "no seats, no seed"
         );
+    }
+
+    /// The MRR after a change counts the seats it asks for: 7 on the quantity held, 1 (the
+    /// initial count) on a new one; a held quantity it sets nothing on keeps its live count.
+    /// Rules: R-108, R-137
+    #[test]
+    fn a_change_previews_the_seats_it_sets() {
+        use common_domain::ids::{
+            ManagedQuantityId, PriceComponentId, SubscriptionPriceComponentId,
+        };
+        let on = chrono::NaiveDate::from_ymd_opt(2024, 3, 1).unwrap();
+        let (held, kept, other) = (
+            ManagedQuantityId::new(),
+            ManagedQuantityId::new(),
+            ManagedQuantityId::new(),
+        );
+        let holding = std::collections::HashSet::from([held, kept]);
+        let matched = |quantity, count: Option<u32>| ComponentMapping::Matched {
+            current_component_id: SubscriptionPriceComponentId::new(),
+            target_component_id: PriceComponentId::new(),
+            product_id: ProductId::new(),
+            price_id: PriceId::new(),
+            name: "Seats".to_owned(),
+            fee: seats(Some(quantity)),
+            period: SubscriptionFeeBillingPeriod::Monthly,
+            seats: count,
+            priced: false,
+        };
+        let added = ComponentMapping::Added {
+            target_component_id: PriceComponentId::new(),
+            product_id: None,
+            price_id: None,
+            name: "Agents".to_owned(),
+            fee: seats(Some(other)),
+            period: SubscriptionFeeBillingPeriod::Monthly,
+            seats: None,
+        };
+        let after = seats_after_change(
+            &[matched(held, Some(7)), matched(kept, None), added],
+            &holding,
+            on,
+        );
+        assert_eq!(after, HashMap::from([(held, 7), (other, 1)]));
     }
 }
 

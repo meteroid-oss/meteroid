@@ -172,7 +172,38 @@ impl ApiIdempotencyKeyRow {
     }
 }
 
+/// Whether the transaction open on `conn` has written: it holds a transaction id.
+pub async fn transaction_wrote(conn: &mut PgConn) -> DbResult<bool> {
+    diesel::select(diesel::dsl::sql::<sql_types::Bool>(
+        "txid_current_if_assigned() IS NOT NULL",
+    ))
+    .get_result(conn)
+    .await
+    .attach("Error while reading whether the transaction wrote")
+    .into_db_result()
+}
+
 impl ApiIdempotencyKeyRow {
+    /// Whether the key is held under `operation`, committed.
+    pub async fn exists(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        operation: &str,
+        idempotency_key: &str,
+    ) -> DbResult<bool> {
+        use crate::schema::api_idempotency_key::dsl as k;
+        diesel::select(diesel::dsl::exists(
+            k::api_idempotency_key
+                .filter(k::tenant_id.eq(tenant_id))
+                .filter(k::operation.eq(operation))
+                .filter(k::idempotency_key.eq(idempotency_key)),
+        ))
+        .get_result(conn)
+        .await
+        .attach("Error while looking for an idempotency key")
+        .into_db_result()
+    }
+
     /// Takes over a claim made before `claimed_before` that the call holding it left without a
     /// response (its process died): true when this call now holds it, restarted at `now`; false
     /// when another took it first or the first call answered meanwhile.

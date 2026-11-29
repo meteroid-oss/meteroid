@@ -52,9 +52,10 @@ impl Store {
         let subscription =
             owning_subscription_tx(&mut conn, tenant_id, customer_id, subscription_id).await?;
         if subscription.ended {
-            return Err(invalid(
-                "the subscription has ended; credit can no longer be added to it",
-            ));
+            return Err(
+                invalid("the subscription has ended; credit can no longer be added to it")
+                    .attach_opaque(crate::errors::StateRefusal::SubscriptionEnded),
+            );
         }
         if let Some(currency) = currency
             && normalized_currency(&subscription.currency) != normalized_currency(currency)

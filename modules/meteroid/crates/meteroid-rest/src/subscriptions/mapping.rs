@@ -229,11 +229,9 @@ pub fn rest_to_domain_create_request(
     resolved_plan_version_id: PlanVersionId,
     resolved_customer_id: CustomerId,
     resolved_coupon_ids: Option<Vec<CouponId>>,
+    resolved_resource_id: Option<ResourceId>,
     sub: SubscriptionCreateRequest,
 ) -> Result<CreateSubscription, RestApiError> {
-    if sub.usage_filter.is_some() {
-        return Err(usage_filter_replaced());
-    }
     let converted = CreateSubscription {
         subscription: SubscriptionNew {
             plan_version_id: resolved_plan_version_id,
@@ -254,7 +252,7 @@ pub fn rest_to_domain_create_request(
             backdate_invoices: sub.backdate_invoices.unwrap_or(false),
             skip_checkout_session: false,
             skip_past_invoices: sub.skip_past_invoices.unwrap_or(false),
-            resource_id: sub.resource_id,
+            resource_id: resolved_resource_id,
             custom_properties: sub.custom_properties.unwrap_or(serde_json::Value::Null),
 
             payment_methods_config: sub.payment_methods_config.map(Into::into),
@@ -334,33 +332,6 @@ impl From<CreateSubscriptionAddOn> for domain::CreateSubscriptionAddOn {
 pub fn map_add_ons(add_ons: Vec<CreateSubscriptionAddOn>) -> domain::CreateSubscriptionAddOns {
     domain::CreateSubscriptionAddOns {
         add_ons: add_ons.into_iter().map(Into::into).collect(),
-    }
-}
-
-pub fn usage_filter_replaced() -> RestApiError {
-    RestApiError::InvalidInput(
-        "`usage_filter` is replaced by `resource_id`: subscribe for a resource of the customer \
-         instead"
-            .to_string(),
-    )
-}
-
-/// `usage_filter: null` asked v1 to bill the whole customer: accepted when that holds already
-/// (or `resource_id: null` asks for it), refused when the subscription stays for a resource.
-pub fn check_usage_filter_update(
-    req: &SubscriptionUpdateRequest,
-    current_resource_id: Option<ResourceId>,
-) -> Result<(), RestApiError> {
-    match (&req.usage_filter, &req.resource_id) {
-        (None, _) | (Some(None), Some(None)) => Ok(()),
-        (Some(Some(_)), _) | (Some(None), Some(Some(_))) => Err(usage_filter_replaced()),
-        (Some(None), None) => match current_resource_id {
-            None => Ok(()),
-            Some(resource_id) => Err(RestApiError::InvalidInput(format!(
-                "`usage_filter` is replaced by `resource_id`: this subscription is for resource \
-                 {resource_id}; send `resource_id: null` to subscribe it for the whole customer"
-            ))),
-        },
     }
 }
 

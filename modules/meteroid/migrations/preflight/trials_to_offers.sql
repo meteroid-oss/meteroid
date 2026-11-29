@@ -1,4 +1,4 @@
--- Before the release with migration 2026-11-27-163847 (ADR 0015 §3): what moving plan versions'
+-- Before the release with migration 2026-11-29-191852_subscription_lifecycle (ADR 0015 §3): what moving plan versions'
 -- trials into each plan's trial offer drops or changes. Read-only; run against production.
 
 -- 1. A draft whose trial differs from its plan's active version: the draft's trial is dropped.
@@ -45,3 +45,12 @@ SELECT 'quote trial freeness unsigned' AS finding, q.tenant_id, q.id AS quote_id
 FROM quote q
 WHERE coalesce(q.trial_duration_days, 0) > 0
   AND q.converted_at IS NULL AND q.status::text IN ('DRAFT', 'PENDING', 'ACCEPTED');
+
+-- 6. Plan ramps: the migration drops the `schedule` table with its rows (ramps were never billed
+--    nor shown). Recreate one as subscription phases (Enterprise) after the deploy if needed.
+SELECT 'plan ramp dropped' AS finding, pv.tenant_id, p.id AS plan_id, p.name, pv.version,
+       s.plan_version_id, s.billing_period, s.ramps
+FROM schedule s
+JOIN plan_version pv ON pv.id = s.plan_version_id
+JOIN plan p ON p.id = pv.plan_id
+ORDER BY pv.tenant_id, p.name, pv.version;

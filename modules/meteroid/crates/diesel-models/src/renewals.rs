@@ -58,9 +58,10 @@ pub struct RenewalCandidateRow {
     pub term_notice_days: Option<i32>,
     #[diesel(sql_type = Nullable<SqlUuid>)]
     pub term_renewal_phase_id: Option<SubscriptionPhaseId>,
-    /// The term is the one a trial ending in a cancellation wrote at its end (R-158 notices it).
+    /// Its running trial cancels it, the trial's end its end date (R-153): its trial notices tell
+    /// it (R-158), not a renewal. An end date an operator moved off the trial's end goes on.
     #[diesel(sql_type = Bool)]
-    pub term_written_by_trial: bool,
+    pub ends_with_trial: bool,
 }
 
 #[derive(Debug, Clone, Queryable, Selectable, Insertable)]

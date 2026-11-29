@@ -869,6 +869,7 @@ async fn a_new_endpoint_takes_its_tenant_environment_cap(#[future] test_env_mini
             event_types: vec![],
             headers: vec![],
             rate_limit_per_sec: None,
+            v1_payloads: None,
         })
         .await
         .expect("create endpoint over grpc")

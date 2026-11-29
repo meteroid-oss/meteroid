@@ -206,6 +206,7 @@ async fn find_or_create_tenant(
                 alert_evaluation_interval_secs: None,
                 keep_last_events: None,
                 portal_embed_origins: None,
+                documents_as_production: None,
             },
             organization.id,
             tenant.id,
@@ -303,6 +304,17 @@ async fn supplied_key_already_installed(
     })?;
 
     Ok(validator.validate_hash(&stored.hash).is_ok())
+}
+
+/// The token `INSTANCE_BOOTSTRAP_API_KEY` pins: every boot installs it again, so rolling or
+/// revoking it from the API would be undone by the next restart.
+pub fn pinned_api_token_id(config: &crate::config::InstanceBootstrapConfig) -> Option<ApiTokenId> {
+    if !config.enabled {
+        return None;
+    }
+    let key = config.api_key.as_ref()?;
+    let validator = ApiTokenValidator::parse_api_key(key.expose_secret()).ok()?;
+    validator.extract_identifier().ok().map(ApiTokenId::from)
 }
 
 /// A key is `pv_<env>_<random>/<base62 token id>`, `<env>` being the tenant's; auth decodes
@@ -495,5 +507,29 @@ mod tests {
             Some(Some(gateway)),
             "a rail pointing at a deleted connector is reclaimed"
         );
+    }
+
+    #[test]
+    fn the_pinned_key_is_the_one_an_enabled_bootstrap_supplies() {
+        use super::pinned_api_token_id;
+        use common_domain::ids::ApiTokenId;
+        use secrecy::SecretString;
+
+        let mut config = crate::config::InstanceBootstrapConfig {
+            enabled: true,
+            api_key: Some(SecretString::from("pv_dev_p1nnedBootstrapKey/1")),
+            ..Default::default()
+        };
+        assert_eq!(
+            pinned_api_token_id(&config),
+            Some(ApiTokenId::from(uuid::Uuid::from_u128(1)))
+        );
+        config.api_key = Some(SecretString::from("not-a-key"));
+        assert_eq!(pinned_api_token_id(&config), None);
+        config.api_key = None;
+        assert_eq!(pinned_api_token_id(&config), None, "a key minted each boot");
+        config.api_key = Some(SecretString::from("pv_dev_p1nnedBootstrapKey/1"));
+        config.enabled = false;
+        assert_eq!(pinned_api_token_id(&config), None, "nothing installs it");
     }
 }

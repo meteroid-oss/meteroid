@@ -152,6 +152,8 @@ pub struct ComputedInvoiceContent {
     pub total: i64,
     pub tax_amount: i64,
     pub amount_due: i64,
+    /// The volume agreement bases its pooled lines were priced at (ADR-0021 §4).
+    pub pool_bases: Vec<crate::services::volume_agreements::PricedBasis>,
 }
 
 /// Assembles priced `lines` in place (`billing_core::assembly::assemble`): what an earlier estimate
@@ -207,6 +209,7 @@ impl ComputedInvoiceContent {
             total: totals.total,
             amount_due: totals.amount_due(already_paid, applied_credits),
             tax_amount: totals.tax,
+            pool_bases: Vec::new(),
         }
     }
 
@@ -223,6 +226,7 @@ impl ComputedInvoiceContent {
             total: 0,
             tax_amount: 0,
             amount_due: 0,
+            pool_bases: Vec::new(),
         }
     }
 }
@@ -248,6 +252,7 @@ pub(in crate::services) struct PricedLines {
     /// The true-ups of earlier periods an ending gave spend back in, billed on its document.
     pub reopened: Box<[super::minimum::PeriodTrueUp]>,
     pub span: BilledSpan,
+    pub pool_bases: Vec<crate::services::volume_agreements::PricedBasis>,
 }
 
 impl PricedLines {
@@ -466,6 +471,7 @@ impl Services {
             invoice_id,
             true_up,
             reopened,
+            pool_bases,
             ..
         } = priced;
         let mut invoice_lines = invoice_lines;
@@ -567,14 +573,17 @@ impl Services {
             .await?;
         let totals = totals_of(&invoice_lines, discount_total);
 
-        Ok(ComputedInvoiceContent::of(
-            invoice_lines,
-            totals,
-            applied_coupons,
-            breakdown,
-            already_paid,
-            applied_credits,
-        ))
+        Ok(ComputedInvoiceContent {
+            pool_bases,
+            ..ComputedInvoiceContent::of(
+                invoice_lines,
+                totals,
+                applied_coupons,
+                breakdown,
+                already_paid,
+                applied_credits,
+            )
+        })
     }
 
     #[allow(clippy::too_many_arguments)]

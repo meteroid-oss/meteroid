@@ -79,6 +79,7 @@ import {
   formatCurrencyNoRounding,
   formatUsage,
   rateToPercent,
+  toMajor,
 } from '@/lib/utils/numbers'
 import { resizeSvgContent } from '@/pages/tenants/invoice/utils'
 import { getLatestConnMeta } from '@/pages/tenants/utils'
@@ -1229,7 +1230,7 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
             onOpenChange={setIsAddPaymentDialogOpen}
             invoiceId={invoiceId}
             currency={invoice.currency}
-            maxAmount={(Number(invoice.amountDue) / 100).toFixed(2)}
+            maxAmount={toMajor(invoice.amountDue, invoice.currency)}
           />
 
           <MarkAsPaidDialog
@@ -1238,7 +1239,7 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
             invoiceId={invoiceId}
             invoiceNumber={invoice.invoiceNumber}
             currency={invoice.currency}
-            totalAmount={(Number(invoice.amountDue) / 100).toFixed(2)}
+            amountDue={invoice.amountDue}
           />
 
           <SharePaymentLinkDialog url={paymentLinkUrl} onClose={() => setPaymentLinkUrl(null)} />

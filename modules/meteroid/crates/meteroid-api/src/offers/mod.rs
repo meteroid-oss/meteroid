@@ -85,21 +85,7 @@ pub(crate) fn store_status(report: Report<StoreError>) -> Status {
         };
         return refusal_status(refusal, message);
     }
-    match report.current_context() {
-        StoreError::InvalidArgument(message) => Status::invalid_argument(message.clone()),
-        StoreError::ValueNotFound(message) => Status::not_found(message.clone()),
-        StoreError::Conflict(message) | StoreError::FailedPrecondition(message) => {
-            Status::failed_precondition(message.clone())
-        }
-        StoreError::Forbidden(message) => Status::permission_denied(message.clone()),
-        StoreError::DuplicateValue { entity, .. } => {
-            Status::already_exists(format!("{entity} already exists"))
-        }
-        _ => {
-            log::error!("offers: {report:?}");
-            Status::internal("The offer request failed")
-        }
-    }
+    meteroid_app::errors::store_status("The offer request failed", &report)
 }
 
 /// The codes and names of the offers `ids` name, in one read.

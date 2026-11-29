@@ -281,18 +281,33 @@ pub(crate) fn rated_weight(
 }
 
 /// The lines a usage fee bills for the usage of one window; shared by the invoice and the live
-/// credit projection so both price identically. `unit_price_override` is the per-group unit price
-/// an operator pinned on a draft line.
+/// credit projection so both price identically. A volume agreement member's tiered and volume
+/// prices pick their tiers at `basis`; `unit_price_override` is the per-group unit price pinned on a
+/// draft line.
+pub(crate) fn pooled_usage_lines(
+    model: &UsagePricingModel,
+    usage: &[GroupedUsageData],
+    precision: u8,
+    unit_price_override: impl Fn(&HashMap<String, String>) -> Option<Decimal>,
+    basis: Option<Decimal>,
+) -> StoreResult<Vec<pricing::PricedLine>> {
+    pricing::pooled_usage_lines(&model.into(), usage, precision, unit_price_override, basis)
+        .map_err(pricing_error)
+        .attach("Failed to convert price_total to subunit")
+}
+
+/// [`pooled_usage_lines`] outside any volume agreement.
+#[cfg(test)]
 pub(crate) fn usage_lines(
     model: &UsagePricingModel,
     usage: &[GroupedUsageData],
     precision: u8,
     unit_price_override: impl Fn(&HashMap<String, String>) -> Option<Decimal>,
 ) -> StoreResult<Vec<pricing::PricedLine>> {
-    rated_usage_lines(&model.into(), usage, precision, unit_price_override)
+    pooled_usage_lines(model, usage, precision, unit_price_override, None)
 }
 
-/// [`usage_lines`] for a pricing model already resolved, e.g. a rate card's entries.
+/// [`pooled_usage_lines`] for a pricing model already resolved, e.g. a rate card's entries.
 pub(crate) fn rated_usage_lines(
     model: &pricing::UsageModel,
     usage: &[GroupedUsageData],
@@ -639,6 +654,7 @@ mod unit_conversion_tests {
                 precision: 2,
                 overage: None,
                 card: None,
+                pool: None,
             };
             let projected_minor = price_window_groups(
                 &window,

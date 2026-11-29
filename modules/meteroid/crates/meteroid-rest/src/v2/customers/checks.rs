@@ -9,7 +9,7 @@ use crate::v2::entitlements::model::{
     Codes, EntitlementEffect, EntitlementOwner, EntitlementValue, LevelKind, LevelResource,
     level_kind, level_resource, owner_of,
 };
-use crate::v2::extract::{Body, Path, Query};
+use crate::v2::extract::{Body, Path, QueryBesideResource};
 use crate::v2::ids;
 use crate::v2::problem::Problem;
 use crate::v2::refs::{FeatureRef, ResourceTypeRef, SubscriptionRef};
@@ -91,6 +91,7 @@ pub enum CheckReasonType {
     Unavailable,
 }
 
+/// Why an answer may not be the one meant, for a person to act on.
 #[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum CheckHint {
@@ -758,7 +759,7 @@ pub async fn check_entitlement_by_query(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
     Path((id_or_external_id, feature)): Path<(String, String)>,
-    Query(query): Query<CheckQuery>,
+    QueryBesideResource(query): QueryBesideResource<CheckQuery>,
     RawQuery(raw): RawQuery,
 ) -> Result<Json<EntitlementCheck>, Problem> {
     let request = request_of_query(feature, query, raw.as_deref())?;

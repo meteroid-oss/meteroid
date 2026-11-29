@@ -428,7 +428,8 @@ pub struct WebhookOutProductEventData {
     pub product_id: ProductId,
     pub name: String,
     pub description: Option<String>,
-    /// Unset: a product's charges own how it is billed.
+    /// As REST v1 shows the product: its charges' fee type when they bill it one way, else the
+    /// one it kept; unset otherwise.
     #[from(~.map(Into::into))]
     pub fee_type: Option<ProductFeeTypeEnum>,
     #[serde(serialize_with = "string_serde::serialize")]
@@ -2044,6 +2045,8 @@ pub enum WebhookOutOfferGrantEndReason {
     WindowEnded,
     /// Ended early on request.
     Revoked,
+    /// Its subscription moved off the plans its coupon is restricted to.
+    PlanChanged,
 }
 
 impl From<GrantEndReason> for WebhookOutOfferGrantEndReason {
@@ -2053,6 +2056,7 @@ impl From<GrantEndReason> for WebhookOutOfferGrantEndReason {
             GrantEndReason::SubscriptionEnded => Self::SubscriptionEnded,
             GrantEndReason::WindowEnded => Self::WindowEnded,
             GrantEndReason::Revoked => Self::Revoked,
+            GrantEndReason::PlanChanged => Self::PlanChanged,
         }
     }
 }
@@ -2616,6 +2620,9 @@ pub enum WebhookOutEventTypeEnum {
     #[strum(serialize = "payment.failed")]
     #[serde(rename = "payment.failed")]
     PaymentFailed,
+    #[strum(serialize = "payment.succeeded")]
+    #[serde(rename = "payment.succeeded")]
+    PaymentSucceeded,
     #[strum(serialize = "wallet.funded")]
     #[serde(rename = "wallet.funded")]
     WalletFunded,
@@ -2670,8 +2677,8 @@ pub enum WebhookOutEventTypeEnum {
     #[strum(serialize = "entitlement.too_many_groups")]
     #[serde(rename = "entitlement.too_many_groups")]
     EntitlementTooManyGroups,
-    #[strum(serialize = "checkout.payment_kept_as_credit")]
-    #[serde(rename = "checkout.payment_kept_as_credit")]
+    #[strum(serialize = "checkout_session.payment_kept_as_credit")]
+    #[serde(rename = "checkout_session.payment_kept_as_credit")]
     CheckoutPaymentKeptAsCredit,
     #[strum(serialize = "retention.session_completed")]
     #[serde(rename = "retention.session_completed")]
@@ -2731,6 +2738,67 @@ pub enum WebhookOutEventTypeEnum {
     #[serde(rename = "subscription.price_change.withdrawn")]
     SubscriptionPriceChangeWithdrawn,
 }
+
+/// What an endpoint listing no event types receives while its payloads are API v1's: v2.3.3's
+/// event types. One on an API v2 version receives every type.
+pub const API_V1_EVENT_TYPES: [WebhookOutEventTypeEnum; 56] = [
+    WebhookOutEventTypeEnum::BillableMetricCreated,
+    WebhookOutEventTypeEnum::CustomerCreated,
+    WebhookOutEventTypeEnum::SubscriptionCreated,
+    WebhookOutEventTypeEnum::SubscriptionUpdated,
+    WebhookOutEventTypeEnum::SubscriptionCancelled,
+    WebhookOutEventTypeEnum::SubscriptionEnded,
+    WebhookOutEventTypeEnum::InvoiceCreated,
+    WebhookOutEventTypeEnum::InvoiceFinalized,
+    WebhookOutEventTypeEnum::InvoicePaid,
+    WebhookOutEventTypeEnum::InvoiceVoided,
+    WebhookOutEventTypeEnum::InvoiceClosed,
+    WebhookOutEventTypeEnum::InvoiceConsolidated,
+    WebhookOutEventTypeEnum::InvoiceDeleted,
+    WebhookOutEventTypeEnum::InvoiceAccountingPdfGenerated,
+    WebhookOutEventTypeEnum::QuoteAccepted,
+    WebhookOutEventTypeEnum::QuoteConverted,
+    WebhookOutEventTypeEnum::CreditNoteCreated,
+    WebhookOutEventTypeEnum::CreditNoteFinalized,
+    WebhookOutEventTypeEnum::CreditNoteVoided,
+    WebhookOutEventTypeEnum::PlanCreated,
+    WebhookOutEventTypeEnum::PlanPublished,
+    WebhookOutEventTypeEnum::PlanArchived,
+    WebhookOutEventTypeEnum::ProductCreated,
+    WebhookOutEventTypeEnum::ProductUpdated,
+    WebhookOutEventTypeEnum::ProductArchived,
+    WebhookOutEventTypeEnum::BillableMetricUpdated,
+    WebhookOutEventTypeEnum::BillableMetricArchived,
+    WebhookOutEventTypeEnum::CouponCreated,
+    WebhookOutEventTypeEnum::CouponUpdated,
+    WebhookOutEventTypeEnum::CouponArchived,
+    WebhookOutEventTypeEnum::AddOnCreated,
+    WebhookOutEventTypeEnum::AddOnUpdated,
+    WebhookOutEventTypeEnum::AddOnArchived,
+    WebhookOutEventTypeEnum::RefundIssued,
+    WebhookOutEventTypeEnum::RefundSettled,
+    WebhookOutEventTypeEnum::RefundFailed,
+    WebhookOutEventTypeEnum::PaymentReversed,
+    WebhookOutEventTypeEnum::PaymentReinstated,
+    WebhookOutEventTypeEnum::PaymentFailed,
+    WebhookOutEventTypeEnum::WalletFunded,
+    WebhookOutEventTypeEnum::WalletDebited,
+    WebhookOutEventTypeEnum::WalletBalanceLow,
+    WebhookOutEventTypeEnum::WalletCreditUnrecovered,
+    WebhookOutEventTypeEnum::WalletCreditRecovered,
+    WebhookOutEventTypeEnum::AutoTopUpFailed,
+    WebhookOutEventTypeEnum::AutoTopUpSuspended,
+    WebhookOutEventTypeEnum::AutoTopUpConsentChanged,
+    WebhookOutEventTypeEnum::WalletDepleted,
+    WebhookOutEventTypeEnum::WalletRecovered,
+    WebhookOutEventTypeEnum::AutoTopUpCapReached,
+    WebhookOutEventTypeEnum::CreditGrantExpired,
+    WebhookOutEventTypeEnum::EntitlementUsageThresholdReached,
+    WebhookOutEventTypeEnum::EntitlementLimitReached,
+    WebhookOutEventTypeEnum::BudgetThresholdReached,
+    WebhookOutEventTypeEnum::BudgetExceeded,
+    WebhookOutEventTypeEnum::EntitlementTooManyGroups,
+];
 
 #[derive(Debug, Display, EnumIter, EnumString, Copy, Clone)]
 pub enum WebhookOutEventGroupEnum {
@@ -2930,6 +2998,7 @@ impl WebhookOutEventTypeEnum {
             WebhookOutEventTypeEnum::PaymentReversed => WebhookOutEventGroupEnum::Payment,
             WebhookOutEventTypeEnum::PaymentReinstated => WebhookOutEventGroupEnum::Payment,
             WebhookOutEventTypeEnum::PaymentFailed => WebhookOutEventGroupEnum::Payment,
+            WebhookOutEventTypeEnum::PaymentSucceeded => WebhookOutEventGroupEnum::Payment,
             WebhookOutEventTypeEnum::WalletFunded
             | WebhookOutEventTypeEnum::WalletDebited
             | WebhookOutEventTypeEnum::WalletBalanceLow
@@ -3112,6 +3181,10 @@ impl WebhookOutEventTypeEnum {
             }
             WebhookOutEventTypeEnum::PaymentFailed => {
                 "A payment attempt was declined or failed; no money moved".to_string()
+            }
+            WebhookOutEventTypeEnum::PaymentSucceeded => {
+                "A payment of an invoice or a top-up settled: the money was received, by the provider or recorded by hand"
+                    .to_string()
             }
             WebhookOutEventTypeEnum::WalletFunded => {
                 "Credit was added to a wallet (purchase, top-up, plan credit, coupon, credit note, manual grant, or credit a voided invoice gave back)"
@@ -3398,23 +3471,41 @@ pub fn is_failed_collection(
         && event.refunded_at.is_none()
 }
 
+/// The save that settled a collection: `payment.succeeded`. A partial refund or reversal saves
+/// the payment again, still `Settled`; that save is not a second success.
+pub fn is_settled_collection(
+    event: &meteroid_store::domain::outbox_event::PaymentTransactionEvent,
+) -> bool {
+    event.payment_type.is_collection()
+        && event.status == meteroid_store::domain::PaymentStatusEnum::Settled
+        && event.settled_now
+}
+
 /// The webhook an outbox event is announced as, `None` when it is announced as none. Its name
-/// can differ from the outbox routing key (`add_on.*` is `addon.*`).
+/// can differ from the outbox routing key (`add_on.*` is `addon.*`, `checkout.*` is
+/// `checkout_session.*`, as the resource it is about).
 pub fn webhook_event_type(
     event: &meteroid_store::domain::outbox_event::OutboxEvent,
 ) -> Option<WebhookOutEventTypeEnum> {
     use meteroid_store::domain::outbox_event::OutboxEvent;
     use std::str::FromStr;
     match event {
+        OutboxEvent::PaymentTransactionSaved(e) if is_failed_collection(e) => {
+            Some(WebhookOutEventTypeEnum::PaymentFailed)
+        }
         OutboxEvent::PaymentTransactionSaved(e) => {
-            is_failed_collection(e).then_some(WebhookOutEventTypeEnum::PaymentFailed)
+            is_settled_collection(e).then_some(WebhookOutEventTypeEnum::PaymentSucceeded)
         }
         _ => WebhookOutEventTypeEnum::from_str(&webhook_name(event.routing_key())).ok(),
     }
 }
 
 fn webhook_name(routing_key: &str) -> String {
-    for (outbox, webhook) in [("add_on.", "addon."), ("billable_metric.", "metric.")] {
+    for (outbox, webhook) in [
+        ("add_on.", "addon."),
+        ("billable_metric.", "metric."),
+        ("checkout.", "checkout_session."),
+    ] {
         if let Some(rest) = routing_key.strip_prefix(outbox) {
             return format!("{webhook}{rest}");
         }

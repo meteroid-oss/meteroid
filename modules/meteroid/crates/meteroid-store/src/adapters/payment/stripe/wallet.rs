@@ -1,8 +1,9 @@
 //! Wallet top-ups on Stripe: the PaymentIntent is created unconfirmed and its id persisted before
 //! it is confirmed, so no client secret exists for an intent the ledger does not know.
+use super::amounts::to_stripe;
 use super::{
     StripeConnector, decline_kind_from_error, flatten_payment_error, intent_to_outcome,
-    map_stripe_error, stripe_error_code, to_stripe_setup_pm_type,
+    map_stripe_error, stripe_error_code, to_stripe_setup_pm_type, unsendable,
 };
 use crate::adapters::payment::connector::WalletOps;
 use crate::adapters::payment::error::ConnectorError;
@@ -37,7 +38,7 @@ impl StripeConnector {
         transaction: &PaymentTransaction,
     ) -> Result<(), Report<ConnectorError>> {
         if transaction.provider_transaction_id.as_deref() != Some(intent.id.as_str())
-            || intent.amount != transaction.amount
+            || to_stripe(transaction.amount, &transaction.currency) != Some(intent.amount)
             || !intent.currency.eq_ignore_ascii_case(&transaction.currency)
             || intent.metadata.get("meteroid.tenant_id") != Some(&transaction.tenant_id.as_base62())
             || intent.metadata.get("meteroid.transaction_id") != Some(&transaction.id.as_base62())
@@ -56,10 +57,16 @@ impl WalletOps for StripeConnector {
         &self,
         request: PrepareWalletChargeRequest<'_>,
     ) -> Result<String, Report<ConnectorError>> {
+        let amount = to_stripe(request.amount_minor, request.currency).ok_or_else(|| {
+            Report::new(ConnectorError::WalletPreparationRejected(unsendable(
+                request.amount_minor,
+                request.currency,
+            )))
+        })?;
         let prepared = Self::client()
             .create_payment_intent(
                 PaymentIntentRequest {
-                    amount: request.amount_minor,
+                    amount,
                     currency: request.currency.to_ascii_lowercase(),
                     customer: Some(request.customer_external_id.to_owned()),
                     payment_method: request.payment_method_external_id.to_owned(),
@@ -110,7 +117,7 @@ impl WalletOps for StripeConnector {
             != Some(&request.transaction_id.as_base62())
             || prepared.metadata.get("meteroid.tenant_id")
                 != Some(&self.connector.tenant_id.as_base62())
-            || prepared.amount != request.amount_minor
+            || prepared.amount != amount
             || !prepared.currency.eq_ignore_ascii_case(request.currency)
         {
             return Err(mismatch(

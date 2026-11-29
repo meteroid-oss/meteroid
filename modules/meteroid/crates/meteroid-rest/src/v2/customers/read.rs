@@ -6,7 +6,7 @@ use crate::v2::Reader;
 use crate::v2::documents::moment;
 use crate::v2::extract::{Path, Query};
 use crate::v2::ids;
-use crate::v2::pagination::{Cursor, PageQuery};
+use crate::v2::pagination::{Cursor, ListQuery, keyset};
 use crate::v2::problem::Problem;
 use axum::Extension;
 use axum::Json;
@@ -15,6 +15,8 @@ use common_domain::ids::{BaseId, CustomerId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use meteroid_store::repositories::CustomerPagesInterface;
 use meteroid_store::repositories::customer_pages::CustomerPageFilter;
+
+const LIST: &str = "customers";
 
 /// The customer as v2 reads it, by id, archived or not.
 pub(crate) async fn render(
@@ -28,8 +30,8 @@ pub(crate) async fn render(
 
 /// List customers
 ///
-/// The tenant's live customers in creation order, paged by cursor; the archived ones with
-/// `archived=true`.
+/// The tenant's live customers, newest first unless `order=asc`, paged by cursor; the archived
+/// ones too with `include_archived=true`.
 #[utoipa::path(
     get,
     tag = "Customers",
@@ -47,25 +49,23 @@ pub async fn list_customers(
     State(state): State<AppState>,
     Query(query): Query<CustomerListQuery>,
 ) -> Result<Json<CustomerList>, Problem> {
-    let page = PageQuery {
-        limit: query.limit,
-        after: query.after.clone(),
-    };
+    let page = ListQuery::new(query.limit, query.after.clone(), query.order);
     let limit = page.limit()?;
-    let cursor = page.cursor()?;
+    let cursor = page.cursor(LIST)?;
     let at = |raw: &Option<String>, parameter: &str| {
         raw.as_deref().map(|raw| moment(raw, parameter)).transpose()
     };
     let updated_after = at(&query.updated_after, "updated_after")?;
     let created_after = at(&query.created_after, "created_after")?;
     let created_before = at(&query.created_before, "created_before")?;
-    let mut items = state
+    let items = state
         .store
         .list_customers_after(
             auth.tenant_id,
             CustomerPageFilter {
                 search: query.search.clone(),
-                archived: query.archived.unwrap_or(false),
+                include_archived: query.include_archived.unwrap_or(false),
+                newest_first: page.newest_first(),
                 updated_after,
                 created_after,
                 created_before,
@@ -74,23 +74,11 @@ pub async fn list_customers(
             limit + 1,
         )
         .await?;
-    let has_more = items.len() > limit;
-    items.truncate(limit);
-    let next_cursor = if has_more {
-        items
-            .last()
-            .map(|item| Cursor(item.customer.id.as_uuid()).encode())
-    } else {
-        None
-    };
-    Ok(Json(CustomerList {
-        data: items
-            .into_iter()
+    Ok(Json(
+        keyset(items, limit, LIST, |item| item.customer.id.as_uuid())
             .map(|item| Customer::new(item.customer, item.updated_at))
-            .collect(),
-        next_cursor,
-        has_more,
-    }))
+            .into(),
+    ))
 }
 
 /// Get a customer

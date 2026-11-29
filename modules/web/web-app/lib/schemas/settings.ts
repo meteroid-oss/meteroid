@@ -8,6 +8,7 @@ export const generalSettingsSchema = z.object({
   // Alert evaluation cadence, in seconds, as a select value. '0' = grain-derived default.
   alertEvaluationInterval: z.string(),
   keepLastEvents: z.boolean(),
+  documentsAsProduction: z.boolean(),
 })
 
 export type GeneralSettingsSchema = z.infer<typeof generalSettingsSchema>

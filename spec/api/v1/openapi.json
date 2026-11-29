@@ -2250,7 +2250,7 @@
                 "schema": {
                   "type": "string",
                   "format": "binary",
-                  "description": "Unused dummy struct only used for an OpenAPI definition."
+                  "description": "The file's bytes, of the response's content type."
                 }
               }
             }
@@ -2342,7 +2342,7 @@
                 "schema": {
                   "type": "string",
                   "format": "binary",
-                  "description": "Unused dummy struct only used for an OpenAPI definition."
+                  "description": "The file's bytes, of the response's content type."
                 }
               }
             }
@@ -4337,7 +4337,7 @@
           "Entitlements"
         ],
         "summary": "List customer entitlements",
-        "description": "Every feature with its levels: the customer, and the resource named by `resources`, each with\nits value, usage and policy. The `ETag` header changes with the values, not the usage: send it\nback as `If-None-Match` to get a 304 while nothing changed. A level whose usage cannot be read\nhas no `used`, and the warning `usage_unavailable`.",
+        "description": "Every feature with a row in force, with its levels: the customer, and the resource named by\n`resources`, each with its value, usage and policy. The `ETag` header changes with the values, not the usage: send it\nback as `If-None-Match` to get a 304 while nothing changed. A level whose usage cannot be read\nhas no `used`, and the warning `usage_unavailable`.",
         "operationId": "get_entitlement_snapshot",
         "parameters": [
           {
@@ -4447,7 +4447,7 @@
           "Entitlements"
         ],
         "summary": "Create customer overrides",
-        "description": "Rows on the customer, or with `resource_id` on one of its stored resources. `effect` defaults\nto Raise to. All the rows are written, or none.",
+        "description": "Rows on the customer, or with `resource_id` on one of its stored resources. `effect` defaults\nto Set to, as v1 overrides replaced the value, so the deprecated limit terms are its policy\noverride. All the rows are written, or none.",
         "operationId": "create_customer_entitlements",
         "parameters": [
           {
@@ -4709,7 +4709,7 @@
           {
             "name": "subscription_id",
             "in": "query",
-            "description": "Deprecated, ignored: the subscription deciding the feature answers.",
+            "description": "Deprecated: also applies that subscription's hard budgets and credit at zero, as before.\nThe subscription deciding the feature still answers for its value.",
             "required": false,
             "schema": {
               "type": "string"
@@ -7235,7 +7235,7 @@
                 "schema": {
                   "type": "string",
                   "format": "binary",
-                  "description": "Unused dummy struct only used for an OpenAPI definition."
+                  "description": "The file's bytes, of the response's content type."
                 }
               }
             }
@@ -7971,7 +7971,7 @@
                 "schema": {
                   "type": "string",
                   "format": "binary",
-                  "description": "Unused dummy struct only used for an OpenAPI definition."
+                  "description": "The file's bytes, of the response's content type."
                 }
               }
             }
@@ -9296,7 +9296,7 @@
             }
           },
           "422": {
-            "description": "A trial with `is_free: false`: a trial is free",
+            "description": "A trial with `is_free: false` other than the plan's own, unchanged: a trial is free",
             "content": {
               "application/json": {
                 "schema": {
@@ -16617,7 +16617,7 @@
           },
           "fee_structure": {
             "$ref": "#/components/schemas/ProductFeeStructure",
-            "description": "Ignored: the charges using the product own how it is billed."
+            "description": "Kept and shown back while the product's charges don't bill it one way; billing reads the\ncharges' own structure."
           },
           "name": {
             "type": "string"
@@ -16770,7 +16770,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Event types to subscribe to. Omit or leave empty to receive every event type except Beta\nones, which are sent only to endpoints that list them."
+            "description": "Event types to subscribe to. Omit or leave empty to receive every event type of the endpoint's API version (API v1's on v1 payloads, every type on\nAPI v2's) except Beta ones, which are sent only to endpoints that list them."
           },
           "headers": {
             "type": "array",
@@ -19787,7 +19787,7 @@
           "as_of": {
             "type": "string",
             "format": "date-time",
-            "description": "When the answer was given; while usage cannot be read, when the live engine last counted the\nusage that answered."
+            "description": "When the answer was given; while usage cannot be read, when the usage that answered was last\ncounted."
           },
           "attributes_ignored": {
             "type": "array",
@@ -20086,7 +20086,7 @@
               "string",
               "null"
             ],
-            "description": "Deprecated, ignored: the subscription deciding the feature answers."
+            "description": "Deprecated: also applies that subscription's hard budgets and credit at zero, as before.\nThe subscription deciding the feature still answers for its value."
           }
         }
       },
@@ -20395,7 +20395,7 @@
       },
       "EntitlementSpecRequest": {
         "type": "object",
-        "description": "One row to create. `effect` defaults to the source's: Set to for defaults, plans and\nsubscriptions, Add (several instances) or Raise to for add-ons, Raise to for overrides.",
+        "description": "One row to create. `effect` defaults to the source's: Set to for defaults, plans,\nsubscriptions and customer overrides, Add (several instances) or Raise to for add-ons.",
         "required": [
           "feature_id",
           "value"
@@ -20626,13 +20626,14 @@
           "payment.reversed",
           "payment.reinstated",
           "payment.failed",
+          "payment.succeeded",
           "wallet.funded",
           "wallet.debited",
           "wallet.credit_unrecovered",
           "wallet.credit_recovered",
           "credit_grant.expired",
           "credit_grant.updated",
-          "checkout.payment_kept_as_credit",
+          "checkout_session.payment_kept_as_credit",
           "subscription.trial_ending_soon",
           "subscription.trial_ended",
           "offer.applied",
@@ -23139,7 +23140,7 @@
             "items": {
               "$ref": "#/components/schemas/UsageCost"
             },
-            "description": "Beta: what the metric's usage adds so far to the subscription's next invoice, per currency\nor credit unit; empty while it bills nothing, as during a free trial or once cancelled."
+            "description": "Beta: what the metric's usage adds so far to the subscription's next invoice, before\ndiscounts and credits, per currency or credit unit; empty while it bills nothing, as during\na free trial or once cancelled."
           },
           "grouped_usage": {
             "type": "array",
@@ -23404,7 +23405,8 @@
           "WITHDRAWN",
           "SUBSCRIPTION_ENDED",
           "WINDOW_ENDED",
-          "REVOKED"
+          "REVOKED",
+          "PLAN_CHANGED"
         ]
       },
       "OfferGrantEndedEventData": {
@@ -24541,6 +24543,7 @@
       },
       "PolicyAtLimit": {
         "type": "string",
+        "description": "`DENY`: a check past the limit plus `grace_pct` answers refused, advice your app enforces: usage\nit still sends is ingested and billed. `ALLOW_AND_BILL`: never refused, and bills nothing itself:\nonly a price on the metric does, from its own included units. `DENY_NEW`: limits your app counts.",
         "enum": [
           "DENY",
           "ALLOW_AND_BILL",
@@ -24769,7 +24772,7 @@
           },
           "fee_type": {
             "$ref": "#/components/schemas/ProductFeeTypeEnum",
-            "description": "How the product's charges bill it, when they all bill it one way; absent otherwise. A\nproduct has no structure of its own: each plan charge and add-on owns one."
+            "description": "How the product's charges bill it, when they all bill it one way; else the structure it\nwas created with (or had before charges owned theirs); absent otherwise."
           },
           "icon": {
             "type": [
@@ -24839,7 +24842,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ProductFeeTypeEnum",
-                "description": "Unset: a product's charges own how it is billed."
+                "description": "As REST v1 shows the product: its charges' fee type when they bill it one way, else the\none it kept; unset otherwise."
               },
               {
                 "type": "null"
@@ -27038,7 +27041,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/UsageFilter",
-                "description": "Deprecated, always empty: usage filters are replaced by `resource_id`."
+                "description": "Deprecated, use `resource_id`: the resource as a filter, when its type has a single key\n(the key as `property`, its key value as `value`)."
               },
               {
                 "type": "null"
@@ -27051,7 +27054,7 @@
               "null"
             ],
             "format": "date-time",
-            "description": "Deprecated, always empty: usage filters are replaced by `resource_id`.",
+            "description": "Deprecated: with `usage_filter`, the start date.",
             "deprecated": true
           }
         }
@@ -27392,7 +27395,7 @@
           },
           "usage_filter": {
             "$ref": "#/components/schemas/UsageFilter",
-            "description": "Deprecated: usage filters are replaced by `resource_id`. Any value is refused with 400."
+            "description": "Deprecated, use `resource_id`: the customer's resource of the type keyed by `property`\nalone, with `value` as its key value, created when missing. Refused (400) when a usage\nmetric the plan prices is not attributed to that type."
           },
           "version": {
             "type": "integer",
@@ -27682,7 +27685,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/UsageFilter",
-                "description": "Deprecated, always empty: usage filters are replaced by `resource_id`."
+                "description": "Deprecated, use `resource_id`: the resource as a filter, when its type has a single key\n(the key as `property`, its key value as `value`)."
               },
               {
                 "type": "null"
@@ -27695,7 +27698,7 @@
               "null"
             ],
             "format": "date-time",
-            "description": "Deprecated, always empty: usage filters are replaced by `resource_id`.",
+            "description": "Deprecated: with `usage_filter`, the start date.",
             "deprecated": true
           },
           "warnings": {
@@ -28097,7 +28100,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/UsageFilter",
-                "description": "Deprecated: usage filters are replaced by `resource_id`. An object is refused with 400;\n`null` is accepted when the subscription is for the whole customer."
+                "description": "Deprecated, use `resource_id`: the resource as a filter, as on create; `null` for the\nwhole customer. Only changed before the subscription is active."
               },
               {
                 "type": "null"
@@ -28547,7 +28550,7 @@
           },
           "is_free": {
             "type": "boolean",
-            "description": "Nothing is billed during it: `true` for every trial written now, `false` refused (`422`).\nA trial recorded billed before reads `false`."
+            "description": "Nothing is billed during it: `true` for every trial written now. A trial recorded billed\nbefore reads `false`, accepted back unchanged on a replace; any other `false` is refused\n(`422`)."
           },
           "trialing_plan_id": {
             "oneOf": [
@@ -29150,7 +29153,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Replaces the subscription list. An empty array subscribes to every event type except Beta\nones, which are sent only to endpoints that list them."
+            "description": "Replaces the subscription list. An empty array subscribes to every event type of the endpoint's API version (API v1's on v1 payloads, every type on\nAPI v2's) except Beta ones, which are sent only to endpoints that list them."
           },
           "headers": {
             "type": [
@@ -29595,7 +29598,7 @@
       },
       "UsageSource": {
         "type": "string",
-        "description": "Where the usage came from: `read` when checking, else `live`, kept up to date by the live\nengine.",
+        "description": "Where the usage came from: `read` when checking, else `live`, kept up to date as usage arrives.",
         "enum": [
           "read",
           "live"
@@ -30465,7 +30468,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Subscribed event types. Empty means every event type except Beta ones, which are sent\nonly to endpoints that list them."
+            "description": "Subscribed event types. Empty means every event type of the endpoint's API version (API v1's on v1 payloads, every type on\nAPI v2's) except Beta ones, which are sent only to endpoints that list them."
           },
           "headers": {
             "type": "array",
@@ -30825,11 +30828,11 @@
         }
       }
     },
-    "checkout.payment_kept_as_credit": {
+    "checkout_session.payment_kept_as_credit": {
       "post": {
-        "summary": "checkout.payment_kept_as_credit webhook",
+        "summary": "checkout_session.payment_kept_as_credit webhook",
         "description": "A self-serve checkout was paid but its subscription could not be created; the payment was kept as the customer's credit and the checkout cancelled",
-        "operationId": "webhook_checkout_payment_kept_as_credit",
+        "operationId": "webhook_checkout_session_payment_kept_as_credit",
         "tags": [
           "webhooks"
         ],
@@ -30842,7 +30845,7 @@
               },
               "example": {
                 "id": "evt_7n42DGM5Tflk9n8mt7Fhc7",
-                "type": "checkout.payment_kept_as_credit",
+                "type": "checkout_session.payment_kept_as_credit",
                 "customer_id": "cus_7n42DGM5Tflk9n8mt7Fhc7",
                 "checkout_session_id": "che_7n42DGM5Tflk9n8mt7Fhc7",
                 "payment_id": "pay_7n42DGM5Tflk9n8mt7Fhc7",
@@ -31922,6 +31925,48 @@
                 "parent_transaction_id": "pay_7n42DGM5Tflk9n8mt7Fhc7",
                 "credit_note_id": "crn_7n42DGM5Tflk9n8mt7Fhc7",
                 "refund_mode": "ONLINE",
+                "timestamp": "1970-01-01T00:00:00.000Z"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Webhook received successfully"
+          }
+        }
+      }
+    },
+    "payment.succeeded": {
+      "post": {
+        "summary": "payment.succeeded webhook",
+        "description": "A payment of an invoice or a top-up settled: the money was received, by the provider or recorded by hand",
+        "operationId": "webhook_payment_succeeded",
+        "tags": [
+          "webhooks"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentEvent"
+              },
+              "example": {
+                "id": "evt_7n42DGM5Tflk9n8mt7Fhc7",
+                "type": "payment.succeeded",
+                "transaction_id": "pay_7n42DGM5Tflk9n8mt7Fhc7",
+                "invoice_id": "inv_7n42DGM5Tflk9n8mt7Fhc7",
+                "provider_transaction_id": "pi_3Q1abcDEF",
+                "amount": 2500,
+                "currency": "EUR",
+                "status": "SETTLED",
+                "payment_type": "PAYMENT",
+                "processed_at": "1970-01-01T00:00:00.000Z",
+                "amount_refunded": 0,
+                "amount_reversed": 0,
+                "amount_disputed": 0,
+                "amount_reversed_excess": 0,
                 "timestamp": "1970-01-01T00:00:00.000Z"
               }
             }

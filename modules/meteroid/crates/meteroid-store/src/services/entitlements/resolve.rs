@@ -45,6 +45,7 @@ use diesel_models::query::subscription_facts::read_day;
 use diesel_models::resources::{ResourceRow, ResourceTypeKeyRow, ResourceTypeRow};
 use diesel_models::subscription_add_ons::SubscriptionAddOnRow;
 use diesel_models::subscription_components::SubscriptionComponentRow;
+use diesel_models::subscription_facts::SubscriptionEndingRow;
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
 use itertools::Itertools;
@@ -66,6 +67,8 @@ pub(crate) struct SubscriptionRows {
     /// The units held of each managed quantity a limit counts per unit of (R-133).
     pub units: HashMap<ManagedQuantityId, u32>,
     pub rows: Vec<Entitlement>,
+    /// The day it ends: its earliest ending, end date or termination.
+    pub ends_on: Option<NaiveDate>,
 }
 
 impl SubscriptionRows {
@@ -188,7 +191,7 @@ impl CustomerRows {
         let subs = SubscriptionRow::find_active_by_customer(conn, customer_id, tenant_id).await?;
         let sub_ids: Vec<SubscriptionId> = subs.iter().map(|s| s.id).collect();
         // The plan tier reads the plan in effect: a trial's trialing plan (ADR 0011 §3.9).
-        let version_of = effective_plan_versions(conn, tenant_id, &subs).await?;
+        let version_of = effective_plan_versions(conn, tenant_id, &subs, true).await?;
         let version_ids: Vec<PlanVersionId> = version_of.values().copied().unique().collect();
         let (plan_of, add_ons, components, included) = if subs.is_empty() {
             Default::default()
@@ -318,6 +321,17 @@ impl CustomerRows {
         let pairs: Vec<_> = pairs.into_iter().unique().collect();
         let held = held_units(conn, tenant_id, &pairs, now).await?;
 
+        let endings: HashMap<SubscriptionId, NaiveDate> =
+            SubscriptionEndingRow::earliest_of(conn, tenant_id, &sub_ids)
+                .await?
+                .into_iter()
+                .map(|(id, at)| (id, at.date()))
+                .collect();
+        // v1 left out a subscription's rows on a feature of a product it holds none of.
+        let product_of_feature: HashMap<FeatureId, ProductId> = features
+            .iter()
+            .filter_map(|f| Some((f.id, product_of(f)?)))
+            .collect();
         let subscriptions = subs
             .into_iter()
             .map(|row| {
@@ -333,7 +347,7 @@ impl CustomerRows {
                     .filter(|((subscription_id, _), _)| *subscription_id == row.id)
                     .map(|((_, quantity), units)| (*quantity, *units))
                     .collect();
-                let products = components
+                let products: HashSet<ProductId> = components
                     .remove(&row.id)
                     .unwrap_or_default()
                     .into_iter()
@@ -350,8 +364,22 @@ impl CustomerRows {
                         EntitlementEntityId::AddOn(id) => quantities.contains_key(&id),
                         _ => false,
                     })
+                    .filter(|e| {
+                        !e.v1_resolution
+                            || product_of_feature
+                                .get(&e.feature_id)
+                                .is_none_or(|p| products.contains(p))
+                    })
                     .cloned()
                     .collect();
+                let ends_on = [
+                    endings.get(&row.id).copied(),
+                    row.end_date,
+                    row.terminated_at.map(|at| at.date()),
+                ]
+                .into_iter()
+                .flatten()
+                .min();
                 SubscriptionRows {
                     resource: row
                         .resource_id
@@ -361,6 +389,7 @@ impl CustomerRows {
                     quantities,
                     units,
                     rows,
+                    ends_on,
                 }
             })
             .collect();
@@ -599,6 +628,7 @@ fn resolve_level(
             resource: s.resource.as_ref().map(|(t, id, _)| (*t, *id)),
             start_date: s.row.start_date,
             value: f.value.clone(),
+            from_usage_filter: s.row.usage_filter_value.is_some(),
         })
         .collect();
     let walk = folds
@@ -661,8 +691,17 @@ fn resolve_level(
         ),
         None => (LevelValue::Empty, policy, None, vec![]),
     };
-    let window = matches!(feature.kind, FeatureKind::Limit(LimitCountedBy::Events(_)))
-        .then(|| window_of(&policy, subscription.map(|s| &s.row), anchor, data, now));
+    let window = matches!(feature.kind, FeatureKind::Limit(LimitCountedBy::Events(_))).then(|| {
+        let ends_on = subscription.and_then(|s| s.ends_on);
+        window_of(
+            &policy,
+            subscription.map(|s| &s.row),
+            ends_on,
+            anchor,
+            data,
+            now,
+        )
+    });
     ResolvedLevel {
         level,
         own,
@@ -686,14 +725,24 @@ fn resolve_level(
 fn window_of(
     policy: &crate::domain::entitlement_policy::FeaturePolicy,
     subscription: Option<&SubscriptionRow>,
+    ends_on: Option<NaiveDate>,
     row_anchor: Option<DateTime<Utc>>,
     data: &CustomerRows,
     now: DateTime<Utc>,
 ) -> LevelWindow {
     let reset_period = policy.reset_period(subscription.is_some());
-    let cycle = subscription.map(|s| BillingCyclePeriod {
-        period_start: s.current_period_start,
-        period_end: s.current_period_end,
+    let cycle = subscription.map(|s| {
+        BillingCyclePeriod {
+            period_start: s.current_period_start,
+            period_end: s.current_period_end,
+        }
+        .current_at(
+            now.date_naive(),
+            ends_on,
+            s.billing_start_date.unwrap_or(s.start_date),
+            &s.period.clone().into(),
+            u32::try_from(s.billing_day_anchor).unwrap_or(1),
+        )
     });
     let activation = match subscription {
         Some(s) => s.activated_at.or_else(|| s.start_date.and_hms_opt(0, 0, 0)),

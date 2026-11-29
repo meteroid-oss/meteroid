@@ -433,6 +433,7 @@ async fn charges_after(
     let mut sources = Vec::new();
     for matched in &preview.matched {
         sources.push(ChargeSource {
+            without_product: false,
             origin: super::model::ChargeOrigin::Plan,
             add_on: None,
             stored: render::fee_charge(
@@ -452,6 +453,7 @@ async fn charges_after(
             .and_then(|component| component.product_id);
         if let Some(product_id) = product_id {
             sources.push(ChargeSource {
+                without_product: false,
                 origin: super::model::ChargeOrigin::Plan,
                 add_on: None,
                 stored: render::fee_charge(
@@ -570,8 +572,8 @@ pub async fn preview_plan_change(
     responses(
         (status = 200, description = "Applied or scheduled", body = ChangeResult, example = json!(crate::v2::examples::response("change_plan"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "The subscription's state refuses the change (another change is pending…)", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "A field is refused, the change cannot take effect when asked (`when_refused`), or no Idempotency-Key was sent", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The subscription's state refuses the change: another change is pending (`subscription_change_pending`), the plan version is not published (`plan_not_published`)…", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "A field is refused, the change cannot take effect when asked (`when_refused`)", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -818,7 +820,7 @@ pub async fn preview_quantity_change(
         (status = 200, description = "Applied, waiting for the period's end, or for the payment of its invoice", body = ChangeResult, example = json!(crate::v2::examples::response("change_quantity"))),
         (status = 404, description = "Not found, or the subscription holds no such quantity", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The subscription's state refuses the change", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "A field is refused, the count is out of the charge's bounds, or no Idempotency-Key was sent", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "A field is refused, the count is out of the charge's bounds", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -1082,8 +1084,8 @@ pub async fn preview_level_change(
     responses(
         (status = 200, description = "Applied or scheduled", body = ChangeResult, example = json!(crate::v2::examples::response("change_level"))),
         (status = 404, description = "Not found, or no charge of the product is sold in levels", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "Another change is scheduled", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "Not a level of the charge, the move cannot take effect when asked, or no Idempotency-Key was sent", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Another change is scheduled (`subscription_change_pending`)", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "Not a level of the charge, the move cannot take effect when asked", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -1188,6 +1190,25 @@ async fn amendment_of(
     body: &AmendmentInput,
     apply_mode: PlanChangeMode,
 ) -> Result<SubscriptionAmendment, Problem> {
+    use crate::v2::bounds::{MAX_ADD_ONS, MAX_CHARGES, count};
+    let charges = &body.charges;
+    count(charges.add.len(), MAX_CHARGES, "/charges/add", "charges")?;
+    count(charges.edit.len(), MAX_CHARGES, "/charges/edit", "charges")?;
+    count(
+        charges.remove.len(),
+        MAX_CHARGES,
+        "/charges/remove",
+        "charges",
+    )?;
+    let add_ons = &body.add_ons;
+    count(add_ons.add.len(), MAX_ADD_ONS, "/add_ons/add", "add-ons")?;
+    count(add_ons.edit.len(), MAX_ADD_ONS, "/add_ons/edit", "add-ons")?;
+    count(
+        add_ons.remove.len(),
+        MAX_ADD_ONS,
+        "/add_ons/remove",
+        "add-ons",
+    )?;
     let sub = &details.subscription;
     let codes = product_codes(state, tenant_id, details).await?;
     let mut component_changes = ComponentChanges::default();
@@ -1428,7 +1449,7 @@ pub async fn preview_amendment(
         (status = 200, description = "Applied or scheduled", body = ChangeResult, example = json!(crate::v2::examples::response("amend_subscription"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The subscription's state refuses the change", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "A field is refused, the model cannot express a charge, or no Idempotency-Key was sent", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "A field is refused, the model cannot express a charge", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -1509,7 +1530,7 @@ fn cancellation_at(timing: Timing) -> CancellationEffectiveAt {
     responses(
         (status = 200, description = "When the cancellation would take effect and what it would issue", body = ChangePreview, example = json!(crate::v2::examples::response("preview_cancellation"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "The subscription has ended", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The subscription has ended (`subscription_ended`)", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused: a date before today or after the subscription's end (`when_refused`)", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
@@ -1590,8 +1611,8 @@ pub async fn preview_cancel(
     responses(
         (status = 200, description = "Cancelled, or scheduled to be", body = ChangeResult, example = json!(crate::v2::examples::response("cancel_subscription"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "The subscription has ended, or a customer's request would move the cancellation the account manager scheduled", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "A field is refused, the subscription cannot be cancelled then, or no Idempotency-Key was sent", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The subscription has ended (`subscription_ended`), or a customer's request would move the cancellation the account manager scheduled", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "A field is refused, the subscription cannot be cancelled then", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]
@@ -1671,6 +1692,7 @@ pub async fn cancel(
     params(("id_or_external_id" = String, Path, description = "Subscription id or external id")),
     responses(
         (status = 200, description = "Revoked", body = Subscription, example = json!(crate::v2::examples::response("revoke_cancellation"))),
+        (status = 202, description = "Revoked, but not read back at once: read it by `id`", body = super::create::SubscriptionAccepted),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "No cancellation is scheduled", body = Problem, content_type = "application/problem+json"),
     ),
@@ -1692,30 +1714,130 @@ pub async fn revoke_cancel(
         .services
         .cancel_scheduled_event(auth.as_actor(), event.id, id, tenant_id)
         .await?;
-    // Written: read back whole, else as lists read it.
-    let subscription = match read_back(&state, tenant_id, id).await {
-        Some(subscription) => subscription,
-        None => match render::summary(&state, tenant_id, id).await {
-            Ok(subscription) => subscription,
-            Err(problem) => {
-                log::warn!("Subscription {id} is not read back in v2: {problem:?}");
-                return Ok(committed(
-                    (
-                        http::StatusCode::OK,
-                        Json(serde_json::json!({"id": id.to_string()})),
-                    )
-                        .into_response(),
-                ));
-            }
-        },
+    Ok(written_subscription(&state, tenant_id, id).await)
+}
+
+/// Activate a subscription
+///
+/// Starts a subscription created with `activation: manual`, as its start date would have: it
+/// opens its first period and bills it, unless a free trial defers billing to the trial's end.
+/// An `Idempotency-Key` is required.
+#[utoipa::path(
+    post,
+    tag = "Subscriptions",
+    path = "/api/v2/subscriptions/{id_or_external_id}/activate",
+    operation_id = "activate_subscription",
+    params(("id_or_external_id" = String, Path, description = "Subscription id or external id")),
+    responses(
+        (status = 200, description = "Activated", body = Subscription),
+        (status = 202, description = "Activated, but not read back at once: read it by `id`", body = super::create::SubscriptionAccepted),
+        (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The subscription is not activated manually, or is already active", body = Problem, content_type = "application/problem+json"),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn activate_subscription(
+    Extension(auth): Extension<AuthorizedAsTenant>,
+    State(state): State<AppState>,
+    Path(id_or_external_id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, Problem> {
+    require_key(&headers, "An activation")?;
+    let tenant_id = auth.tenant_id;
+    let (id, details) = target(&state, tenant_id, &id_or_external_id).await?;
+    let subscription = &details.subscription;
+    if subscription.activation_condition
+        != meteroid_store::domain::enums::SubscriptionActivationCondition::Manual
+    {
+        return Err(conflict(
+            "Only a subscription created with `activation: manual` is activated through the API",
+        ));
+    }
+    if subscription.activated_at.is_some() {
+        return Err(conflict("The subscription is already activated"));
+    }
+    state
+        .services
+        .activate_subscription_manual(tenant_id, id)
+        .await?;
+    Ok(written_subscription(&state, tenant_id, id).await)
+}
+
+/// A subscription a write changed: read back whole, else as lists read it, else `202
+/// SubscriptionAccepted` naming it.
+async fn written_subscription(
+    state: &AppState,
+    tenant_id: TenantId,
+    id: SubscriptionId,
+) -> Response {
+    let read = match read_back(state, tenant_id, id).await {
+        Some(subscription) => Ok(subscription),
+        None => render::summary(state, tenant_id, id).await,
     };
-    Ok(committed(Json(subscription).into_response()))
+    committed(match read {
+        Ok(subscription) => Json(subscription).into_response(),
+        Err(problem) => {
+            log::warn!("Subscription {id} is not read back in v2: {problem:?}");
+            (
+                http::StatusCode::ACCEPTED,
+                Json(super::create::SubscriptionAccepted {
+                    id,
+                    detail: "The change was made but the subscription could not be read back: \
+                             read it with `GET /subscriptions/{id}`"
+                        .to_owned(),
+                }),
+            )
+                .into_response()
+        }
+    })
+}
+
+/// Revoke a scheduled change
+///
+/// Withdraws a change waiting for its date, by its id in `GET …/schedule` (or the
+/// `scheduled_change` its change answered): a plan change, an amendment or a cancellation. The
+/// subscription stays as it is.
+#[utoipa::path(
+    delete,
+    tag = "Subscriptions",
+    path = "/api/v2/subscriptions/{id_or_external_id}/schedule/{id}",
+    operation_id = "revoke_scheduled_change",
+    params(
+        ("id_or_external_id" = String, Path, description = "Subscription id or external id"),
+        ("id" = String, Path, description = "The scheduled change's id, as the schedule lists it"),
+    ),
+    responses(
+        (status = 200, description = "Revoked: the subscription as it stands", body = Subscription),
+        (status = 202, description = "Revoked, but not read back at once: read it by `id`", body = super::create::SubscriptionAccepted),
+        (status = 404, description = "Not found, or no such change is waiting", body = Problem, content_type = "application/problem+json"),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn revoke_scheduled_change(
+    Extension(auth): Extension<AuthorizedAsTenant>,
+    State(state): State<AppState>,
+    Path((id_or_external_id, change_id)): Path<(String, String)>,
+) -> Result<Response, Problem> {
+    let tenant_id = auth.tenant_id;
+    let (id, details) = target(&state, tenant_id, &id_or_external_id).await?;
+    let change_id: ScheduledEventId = ids::plain_id(&change_id, "scheduled change")?;
+    let shown = render::schedule(&state, tenant_id, &details.pending_events).await?;
+    if !shown.iter().any(|change| change.id == change_id) {
+        return Err(Problem::not_found(format!(
+            "scheduled change {change_id} of subscription {id}"
+        )));
+    }
+    state
+        .services
+        .cancel_scheduled_event(auth.as_actor(), change_id, id, tenant_id)
+        .await?;
+    Ok(written_subscription(&state, tenant_id, id).await)
 }
 
 /// Get a subscription's schedule
 ///
 /// The changes waiting for their date, soonest first: plan changes, cancellations and amendments
-/// scheduled for the period's end or a date. A cancellation is revoked with `POST …/cancel/revoke`.
+/// scheduled for the period's end or a date. `DELETE …/schedule/{id}` revokes one.
 #[utoipa::path(
     get,
     tag = "Subscriptions",
@@ -1753,5 +1875,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(cancel))
         .routes(routes!(preview_cancel))
         .routes(routes!(revoke_cancel))
+        .routes(routes!(activate_subscription))
         .routes(routes!(get_schedule))
+        .routes(routes!(revoke_scheduled_change))
 }

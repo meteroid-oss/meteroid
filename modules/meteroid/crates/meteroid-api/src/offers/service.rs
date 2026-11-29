@@ -243,6 +243,7 @@ impl OffersService for OfferServiceComponents {
             .list_offers(
                 tenant_id,
                 OfferId::from_proto_opt(req.after)?,
+                false,
                 req.include_archived,
                 limit,
             )

@@ -35,6 +35,8 @@ pub struct Tenant {
     pub keep_last_events: bool,
     /// Where the customer portal may be framed even without the `portal_embedding` gate.
     pub portal_embed_origins: Vec<String>,
+    /// Kept at the upgrade on the previous document behaviour: no test mark, live keys allowed.
+    pub documents_as_production: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -63,6 +65,8 @@ pub struct TenantUpdate {
     pub keep_last_events: Option<bool>,
     /// Replaces the whole list when set.
     pub portal_embed_origins: Option<Vec<String>>,
+    /// Can only be turned off.
+    pub documents_as_production: Option<bool>,
 }
 
 impl From<TenantUpdate> for TenantRowPatch {
@@ -79,6 +83,7 @@ impl From<TenantUpdate> for TenantRowPatch {
             email_test_recipients: u.email_test_recipients,
             keep_last_events: u.keep_last_events,
             portal_embed_origins: u.portal_embed_origins,
+            documents_as_production: u.documents_as_production,
         }
     }
 }

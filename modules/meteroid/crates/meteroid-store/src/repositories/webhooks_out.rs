@@ -7,7 +7,7 @@ use diesel_models::webhooks_out::{
     WebhookOutAttemptRow, WebhookOutAttemptRowNew, WebhookOutDeliveryRow, WebhookOutDeliveryRowNew,
     WebhookOutEndpointRow, WebhookOutEndpointRowNew, WebhookOutEndpointRowPatch,
     WebhookOutMessageRow, WebhookOutMessageRowNew, WebhookOutMessageVersionRow,
-    WebhookOutRetiredSecretRow, WebhookOutRetiredSecretRowNew,
+    WebhookOutRenderedMessageRow, WebhookOutRetiredSecretRow, WebhookOutRetiredSecretRowNew,
 };
 use error_stack::{Report, ResultExt};
 use scoped_futures::ScopedFutureExt;
@@ -42,6 +42,16 @@ pub const MAX_RETIRED_SECRETS: usize = 10;
 /// Non-archived endpoints a tenant may create.
 pub const MAX_ENDPOINTS_PER_TENANT: i64 = 50;
 
+fn rendered_message(row: WebhookOutRenderedMessageRow) -> WebhookOutMessage {
+    WebhookOutMessage {
+        id: row.id,
+        tenant_id: row.tenant_id,
+        event_type: row.event_type,
+        payload: row.payload,
+        created_at: row.created_at,
+    }
+}
+
 #[async_trait::async_trait]
 pub trait WebhookOutInterface {
     async fn list_webhook_endpoints(
@@ -54,6 +64,12 @@ pub trait WebhookOutInterface {
         tenant_id: TenantId,
         id: WebhookEndpointId,
     ) -> StoreResult<WebhookEndpoint>;
+
+    /// The `api_version` of every endpoint the tenant ever had, archived ones included.
+    async fn webhook_endpoint_api_versions(
+        &self,
+        tenant_id: TenantId,
+    ) -> StoreResult<Vec<Option<String>>>;
 
     /// Returns the endpoint and the plaintext signing secret, which is never readable
     /// again except through the reveal and delivery paths.
@@ -134,6 +150,25 @@ pub trait WebhookOutInterface {
         message_id: EventId,
         api_version: Option<&str>,
     ) -> StoreResult<WebhookOutMessage>;
+
+    /// A page of the tenant's messages rendered in v2's payloads (API v2's events), newest first
+    /// by `(created_at, id)`, those before `before`, of `event_types` only when given; each
+    /// message's payload is the one at the latest version it was rendered at.
+    async fn list_webhook_events(
+        &self,
+        tenant_id: TenantId,
+        event_types: Option<Vec<String>>,
+        before: Option<(NaiveDateTime, EventId)>,
+        limit: i64,
+    ) -> StoreResult<Vec<WebhookOutMessage>>;
+
+    /// The tenant's message of this id, read as [`Self::list_webhook_events`] reads it; None
+    /// when it was never rendered in v2's payloads, or was purged.
+    async fn get_webhook_event(
+        &self,
+        tenant_id: TenantId,
+        id: EventId,
+    ) -> StoreResult<Option<WebhookOutMessage>>;
 
     async fn record_webhook_attempt(&self, outcome: WebhookAttemptOutcome) -> StoreResult<()>;
 
@@ -314,6 +349,16 @@ impl WebhookOutInterface for Store {
             .map_err(Into::<Report<StoreError>>::into)?;
 
         Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    async fn webhook_endpoint_api_versions(
+        &self,
+        tenant_id: TenantId,
+    ) -> StoreResult<Vec<Option<String>>> {
+        let mut conn = self.get_conn().await?;
+        WebhookOutEndpointRow::api_versions_by_tenant(&mut conn, tenant_id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)
     }
 
     async fn get_webhook_endpoint(
@@ -808,6 +853,38 @@ impl WebhookOutInterface for Store {
             .await
             .map(Into::into)
             .map_err(Into::into)
+    }
+
+    async fn list_webhook_events(
+        &self,
+        tenant_id: TenantId,
+        event_types: Option<Vec<String>>,
+        before: Option<(NaiveDateTime, EventId)>,
+        limit: i64,
+    ) -> StoreResult<Vec<WebhookOutMessage>> {
+        let mut conn = self.get_conn().await?;
+        let rows = WebhookOutRenderedMessageRow::list_page(
+            &mut conn,
+            tenant_id,
+            event_types,
+            before,
+            limit,
+        )
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+        Ok(rows.into_iter().map(rendered_message).collect())
+    }
+
+    async fn get_webhook_event(
+        &self,
+        tenant_id: TenantId,
+        id: EventId,
+    ) -> StoreResult<Option<WebhookOutMessage>> {
+        let mut conn = self.get_conn().await?;
+        let row = WebhookOutRenderedMessageRow::find(&mut conn, tenant_id, id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+        Ok(row.map(rendered_message))
     }
 
     async fn record_webhook_attempt(&self, outcome: WebhookAttemptOutcome) -> StoreResult<()> {

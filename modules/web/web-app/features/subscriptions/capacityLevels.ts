@@ -1,3 +1,4 @@
+import { currencyPrecision } from '@/lib/data/currency-precision'
 import { SubscriptionFeeBillingPeriod } from '@/rpc/api/subscriptions/v1/models_pb'
 
 /** A level of a usage-levels charge: `included` units for `rate` a period. */
@@ -27,6 +28,7 @@ const compactCount = new Intl.NumberFormat('en-US', {
 
 const amount = (value: string, currency: string, compact = false) => {
   const n = Number(value)
+  const precision = currencyPrecision(currency)
   try {
     return n.toLocaleString('en-US', {
       style: 'currency',
@@ -34,7 +36,10 @@ const amount = (value: string, currency: string, compact = false) => {
       currencyDisplay: 'narrowSymbol',
       ...(compact
         ? { notation: 'compact', minimumFractionDigits: 0, maximumFractionDigits: 1 }
-        : { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 }),
+        : {
+            minimumFractionDigits: Number.isInteger(n) ? 0 : precision,
+            maximumFractionDigits: precision,
+          }),
     })
   } catch {
     return `${compact ? compactCount.format(n) : value} ${currency}`

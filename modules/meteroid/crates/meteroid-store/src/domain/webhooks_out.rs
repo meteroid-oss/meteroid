@@ -36,7 +36,7 @@ pub struct WebhookEndpoint {
     pub tenant_id: TenantId,
     pub url: String,
     pub description: Option<String>,
-    /// Empty means every event type.
+    /// Empty means every event type of its API version: API v1's on v1 payloads.
     pub event_types: Vec<String>,
     pub disabled: bool,
     pub disabled_reason: Option<WebhookEndpointDisabledReason>,
@@ -69,10 +69,6 @@ pub struct WebhookEndpoint {
 }
 
 impl WebhookEndpoint {
-    pub fn matches_event_type(&self, event_type: &str) -> bool {
-        self.event_types.is_empty() || self.event_types.iter().any(|t| t == event_type)
-    }
-
     pub fn is_deliverable(&self) -> bool {
         !self.disabled && self.archived_at.is_none()
     }

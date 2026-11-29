@@ -1283,19 +1283,21 @@ pub async fn connected_account_platform_org(
 }
 
 impl CustomerRow {
-    /// A page of the tenant's customers in id order (API v2, ADR-0013 §3): those after `after`,
-    /// live or archived ones only, matching `search` on the name, alias or billing email, written
-    /// after `updated_after` (`store_committed_at`, which every write of the row bumps).
+    /// A page of the tenant's customers by id (API v2, ADR-0013 §3), newest first or oldest
+    /// first: those past `after`, the archived ones too with `include_archived`, matching `search`
+    /// on the name, alias or billing email, written after `updated_after` (`store_committed_at`,
+    /// which every write of the row bumps).
     #[allow(clippy::too_many_arguments)]
     pub async fn list_page(
         conn: &mut PgConn,
         tenant_id: TenantId,
         search: Option<String>,
-        archived: bool,
+        include_archived: bool,
         updated_after: Option<chrono::DateTime<chrono::Utc>>,
         created_after: Option<chrono::NaiveDateTime>,
         created_before: Option<chrono::NaiveDateTime>,
         after: Option<CustomerId>,
+        newest_first: bool,
         limit: i64,
     ) -> DbResult<Vec<CustomerRow>> {
         use crate::schema::customer::dsl as c_dsl;
@@ -1305,11 +1307,9 @@ impl CustomerRow {
             .filter(c_dsl::tenant_id.eq(tenant_id))
             .select(CustomerRow::as_select())
             .into_boxed();
-        query = if archived {
-            query.filter(c_dsl::archived_at.is_not_null())
-        } else {
-            query.filter(c_dsl::archived_at.is_null())
-        };
+        if !include_archived {
+            query = query.filter(c_dsl::archived_at.is_null());
+        }
         if let Some(search) = search {
             let pattern = crate::extend::like::contains(&search);
             query = query.filter(
@@ -1328,10 +1328,17 @@ impl CustomerRow {
         if let Some(created_before) = created_before {
             query = query.filter(c_dsl::created_at.lt(created_before));
         }
-        if let Some(after) = after {
-            query = query.filter(c_dsl::id.gt(after));
+        query = match (after, newest_first) {
+            (Some(after), true) => query.filter(c_dsl::id.lt(after)),
+            (Some(after), false) => query.filter(c_dsl::id.gt(after)),
+            (None, _) => query,
+        };
+        let query = if newest_first {
+            query.order(c_dsl::id.desc())
+        } else {
+            query.order(c_dsl::id.asc())
         }
-        let query = query.order(c_dsl::id.asc()).limit(limit);
+        .limit(limit);
 
         crate::debug_sql(&query);
 

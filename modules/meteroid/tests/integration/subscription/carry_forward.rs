@@ -630,6 +630,205 @@ async fn a_debt_a_free_plan_will_not_take_reopens(#[future] test_env: TestEnv) {
     assert_eq!(carry(&env, january).await.carried_forward, 0);
 }
 
+/// A debt carried in January before the upgrade, its only subscription since on a plan priced at
+/// nothing (no invoice will take it): the start-up pass reopens it where it was carried, once.
+#[rstest]
+#[tokio::test]
+async fn a_debt_stranded_before_the_upgrade_reopens_at_start(#[future] test_env: TestEnv) {
+    use chrono::TimeZone;
+    use diesel::sql_types::Uuid;
+    use diesel_async::RunQueryDsl;
+
+    let env = test_env.await;
+    set_min_charge(&env, Some(5_000)).await;
+    let free = free_plan(&env).await;
+    env.set_now(chrono::Utc.with_ymd_and_hms(2024, 1, 10, 10, 0, 0).unwrap());
+    let sub_id = subscription()
+        .plan_version(PLAN_VERSION_1_LEETCODE_ID)
+        .start_date(NaiveDate::from_ymd_opt(2024, 1, 1).unwrap())
+        .on_start()
+        .no_trial()
+        .create(env.services())
+        .await;
+    let january = env.get_invoices(sub_id).await.remove(0);
+    assert_eq!(
+        carry(&env, &january).await.carried_forward,
+        3_500,
+        "carried"
+    );
+    for statement in [
+        "UPDATE subscription SET plan_version_id = $1 WHERE id = $2",
+        "UPDATE subscription_plan_window SET plan_version_id = $1 WHERE subscription_id = $2",
+    ] {
+        diesel::sql_query(statement)
+            .bind::<Uuid, _>(free)
+            .bind::<Uuid, _>(sub_id)
+            .execute(&mut env.conn().await)
+            .await
+            .expect("on a plan priced at nothing, as before the upgrade");
+    }
+    diesel::sql_query("DELETE FROM subscription_component WHERE subscription_id = $1")
+        .bind::<Uuid, _>(sub_id)
+        .execute(&mut env.conn().await)
+        .await
+        .expect("no fee of LeetCode left");
+
+    let queued_before = queued(&env).await;
+    let reopened = env
+        .services()
+        .reopen_stranded_debts()
+        .await
+        .expect("the start-up pass");
+    assert_eq!(reopened, 1);
+    assert_eq!(
+        queued(&env).await,
+        queued_before,
+        "no customer email and no invoice webhook"
+    );
+    let january = env
+        .get_invoices(sub_id)
+        .await
+        .into_iter()
+        .find(|invoice| invoice.id == january.id)
+        .expect("January");
+    assert_eq!(january.payment_status, InvoicePaymentStatus::Unpaid);
+    assert_eq!(january.amount_due, 3_500);
+    assert!(
+        january.auto_charge_requested_at.is_none(),
+        "no auto-charge requested"
+    );
+    assert_eq!(carry(&env, &january).await.carried_forward, 0);
+    let stopped: Vec<StopReason> = diesel::sql_query(
+        "SELECT stop_reason::text AS reason FROM invoice_payment_reminder WHERE invoice_id = $1",
+    )
+    .bind::<Uuid, _>(january.id)
+    .load(&mut env.conn().await)
+    .await
+    .expect("its reminders");
+    assert_eq!(
+        stopped
+            .iter()
+            .map(|row| row.reason.as_deref())
+            .collect::<Vec<_>>(),
+        vec![Some("OPERATOR")],
+        "left to the operator, not chased (R2-B12)"
+    );
+    assert_eq!(
+        env.services()
+            .reopen_stranded_debts()
+            .await
+            .expect("run again"),
+        0
+    );
+}
+
+/// The start-up pass runs once: a later start does not reopen a debt stranded after it completed
+/// (one stranded by a plan change reopens at the change itself).
+#[rstest]
+#[tokio::test]
+async fn the_stranded_debts_pass_runs_once(#[future] test_env: TestEnv) {
+    use chrono::TimeZone;
+    use diesel::sql_types::Uuid;
+    use diesel_async::RunQueryDsl;
+
+    let env = test_env.await;
+    assert_eq!(
+        env.services()
+            .reopen_stranded_debts()
+            .await
+            .expect("the first start"),
+        0
+    );
+    let recorded: Vec<PassName> =
+        diesel::sql_query("SELECT name FROM one_off_pass WHERE name = 'stranded_debts_reopen'")
+            .load(&mut env.conn().await)
+            .await
+            .expect("the passes");
+    assert_eq!(recorded.len(), 1, "the completed pass is recorded");
+    assert_eq!(recorded[0].name, "stranded_debts_reopen");
+
+    set_min_charge(&env, Some(5_000)).await;
+    let free = free_plan(&env).await;
+    env.set_now(chrono::Utc.with_ymd_and_hms(2024, 1, 10, 10, 0, 0).unwrap());
+    let sub_id = subscription()
+        .plan_version(PLAN_VERSION_1_LEETCODE_ID)
+        .start_date(NaiveDate::from_ymd_opt(2024, 1, 1).unwrap())
+        .on_start()
+        .no_trial()
+        .create(env.services())
+        .await;
+    let january = env.get_invoices(sub_id).await.remove(0);
+    assert_eq!(carry(&env, &january).await.carried_forward, 3_500);
+    for statement in [
+        "UPDATE subscription SET plan_version_id = $1 WHERE id = $2",
+        "UPDATE subscription_plan_window SET plan_version_id = $1 WHERE subscription_id = $2",
+    ] {
+        diesel::sql_query(statement)
+            .bind::<Uuid, _>(free)
+            .bind::<Uuid, _>(sub_id)
+            .execute(&mut env.conn().await)
+            .await
+            .expect("on a plan priced at nothing");
+    }
+    diesel::sql_query("DELETE FROM subscription_component WHERE subscription_id = $1")
+        .bind::<Uuid, _>(sub_id)
+        .execute(&mut env.conn().await)
+        .await
+        .expect("no fee of LeetCode left");
+
+    for start in ["a second start", "a third start"] {
+        assert_eq!(
+            env.services().reopen_stranded_debts().await.expect(start),
+            0,
+            "{start}"
+        );
+    }
+    let january = env
+        .get_invoices(sub_id)
+        .await
+        .into_iter()
+        .find(|invoice| invoice.id == january.id)
+        .expect("January");
+    assert_eq!(
+        carry(&env, &january).await.carried_forward,
+        3_500,
+        "still carried"
+    );
+}
+
+#[derive(diesel::QueryableByName)]
+struct PassName {
+    #[diesel(sql_type = diesel::sql_types::Text)]
+    name: String,
+}
+
+#[derive(diesel::QueryableByName)]
+struct Count {
+    #[diesel(sql_type = diesel::sql_types::BigInt)]
+    count: i64,
+}
+
+/// The customer emails and the webhook events queued so far.
+async fn queued(env: &TestEnv) -> (i64, i64) {
+    use diesel_async::RunQueryDsl;
+    let mut conn = env.conn().await;
+    let mut counts = Vec::new();
+    for queue in ["send_email_request", "webhook_out"] {
+        let row = diesel::sql_query(format!("SELECT count(*) AS count FROM pgmq.q_{queue}"))
+            .get_result::<Count>(&mut conn)
+            .await
+            .expect("queue");
+        counts.push(row.count);
+    }
+    (counts[0], counts[1])
+}
+
+#[derive(diesel::QueryableByName)]
+struct StopReason {
+    #[diesel(sql_type = diesel::sql_types::Nullable<diesel::sql_types::Text>)]
+    reason: Option<String>,
+}
+
 /// A debt carried in January to the next invoice reopens where it was carried once a downgrade
 /// to a free plan applies on Feb 1: the free plan writes no invoice to take it.
 #[rstest]

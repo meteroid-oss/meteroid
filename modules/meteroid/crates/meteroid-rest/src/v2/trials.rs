@@ -141,15 +141,22 @@ pub struct SwitchWithoutPaymentMethodInput {
 }
 
 /// What a converting trial's end does if the subscription is charged automatically and has no
-/// payment method then: `await_payment`, `cancel` or `switch`. A subscription paid by invoice
-/// converts and is invoiced on its terms.
+/// payment method then: `await_payment`, `cancel`, `switch` or `convert`. A subscription paid by
+/// invoice converts and is invoiced on its terms.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TrialMissingPaymentMethod {
     AwaitPayment(AwaitPayment),
     Cancel(CancelWithoutPaymentMethod),
     Switch(SwitchWithoutPaymentMethod),
+    Convert(ConvertWithoutPaymentMethod),
 }
+
+/// It converts as with a payment method, active with its opening invoice unpaid, as trials did
+/// before `await_payment` existed: the trials running then and the plan trials moved to offers.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct ConvertWithoutPaymentMethod {}
 
 /// What a converting trial's end does without a payment method, as written: `switch` names its
 /// plan.
@@ -159,6 +166,7 @@ pub enum TrialMissingPaymentMethodInput {
     AwaitPayment(AwaitPayment),
     Cancel(CancelWithoutPaymentMethod),
     Switch(SwitchWithoutPaymentMethodInput),
+    Convert(ConvertWithoutPaymentMethod),
 }
 
 // ── A subscription's trial ──────────────────────────────────────────
@@ -224,8 +232,8 @@ pub struct FirstChargeEstimate {
     "currency": "EUR",
     "start_date": "2026-12-15",
     "recurring": [
-        {"amount": 49000, "interval": "annual"},
-        {"amount": 4000, "interval": "monthly"}
+        {"amount": 49000, "cadence": "annual"},
+        {"amount": 4000, "cadence": "monthly"}
     ]
 }))]
 pub struct AfterTrial {
@@ -243,6 +251,7 @@ pub struct RecurringAmount {
     /// In minor units of the currency.
     pub amount: i64,
     /// How often it is billed.
+    #[serde(rename = "cadence")]
     pub interval: Cadence,
 }
 
@@ -276,6 +285,7 @@ pub struct OfferTrial {
     pub missing_payment_method: TrialMissingPaymentMethod,
     /// The plan whose entitlements it gives over the subscription's own (a reverse trial); null:
     /// the subscription's plan's.
+    #[schema(required)]
     pub entitlements_from: Option<PlanRef>,
 }
 
@@ -567,6 +577,7 @@ pub async fn missing_payment_method_in(
     Ok(match input {
         TrialMissingPaymentMethodInput::AwaitPayment(_) => domain::TrialWithoutCard::AwaitPayment,
         TrialMissingPaymentMethodInput::Cancel(_) => domain::TrialWithoutCard::Cancel,
+        TrialMissingPaymentMethodInput::Convert(_) => domain::TrialWithoutCard::Convert,
         TrialMissingPaymentMethodInput::Switch(switch) => domain::TrialWithoutCard::Switch {
             plan_version_id: switch_version_in(
                 reader,
@@ -596,6 +607,9 @@ pub async fn missing_payment_method_out(
             TrialMissingPaymentMethod::Switch(SwitchWithoutPaymentMethod {
                 plan: version_ref(reader, tenant_id, *plan_version_id).await?,
             })
+        }
+        domain::TrialWithoutCard::Convert => {
+            TrialMissingPaymentMethod::Convert(ConvertWithoutPaymentMethod {})
         }
     })
 }
@@ -856,6 +870,11 @@ mod tests {
                 json!({"type": "switch", "plan": "free"})
             )
             .is_ok()
+        );
+        assert_eq!(
+            serde_json::from_value::<TrialMissingPaymentMethodInput>(json!({"type": "convert"}))
+                .unwrap(),
+            TrialMissingPaymentMethodInput::Convert(ConvertWithoutPaymentMethod {})
         );
         assert_eq!(
             serde_json::to_value(TrialMissingPaymentMethod::Cancel(

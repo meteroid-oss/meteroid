@@ -1,6 +1,7 @@
 use common_domain::ids::SubscriptionId;
 use common_grpc::middleware::server::auth::RequestExt;
 use error_stack::Report;
+use meteroid_app::errors;
 use meteroid_grpc::meteroid::api::renewals::v1::{
     GetRenewalSettingsRequest, GetRenewalSettingsResponse, GetSubscriptionRenewalRequest,
     GetSubscriptionRenewalResponse, UpdateRenewalSettingsRequest, UpdateRenewalSettingsResponse,
@@ -14,14 +15,7 @@ use tonic::{Request, Response, Status};
 use super::RenewalsServiceComponents;
 
 fn store_status(report: Report<StoreError>) -> Status {
-    match report.current_context() {
-        StoreError::InvalidArgument(message) => Status::invalid_argument(message.clone()),
-        StoreError::ValueNotFound(message) => Status::not_found(message.clone()),
-        _ => {
-            log::error!("renewals: {report:?}");
-            Status::internal("Error in renewals service")
-        }
-    }
+    errors::store_status("Error in renewals service", &report)
 }
 
 #[tonic::async_trait]

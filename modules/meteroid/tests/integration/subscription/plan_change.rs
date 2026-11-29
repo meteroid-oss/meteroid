@@ -720,6 +720,64 @@ async fn test_immediate_plan_change_upgrade(#[future] test_env: TestEnv) {
     assert_eq!(balance, 0, "customer balance should remain 0 after upgrade");
 }
 
+/// Immediate upgrade from Starter (1 seat) to Pro asking for 5 seats on Jan 16: the 5 are held
+/// from then and billed, Pro's seats 5 × 2500 × 16/31 = 6452 beside its fee's 5110 (11562); the
+/// Starter days given back on notes, 2013, as without a count.
+/// Rules: R-108, R-137
+#[rstest]
+#[tokio::test]
+async fn an_immediate_upgrade_bills_the_seats_it_asks_for(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    let start_date = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
+    let change_date = NaiveDate::from_ymd_opt(2024, 1, 16).unwrap();
+    let sub_id = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(start_date)
+        .on_start()
+        .no_trial()
+        .create(env.services())
+        .await;
+
+    env.services()
+        .apply_plan_change_immediate_at(
+            common_domain::actor::Actor::System,
+            sub_id,
+            TENANT_ID,
+            PLAN_VERSION_PRO_ID,
+            vec![ComponentParameterization {
+                component_id: COMP_PRO_SEATS_ID,
+                parameters: ComponentParameters {
+                    initial_slot_count: Some(5),
+                    billing_period: None,
+                    committed_capacity: None,
+                },
+            }],
+            change_date,
+        )
+        .await
+        .expect("an immediate upgrade to 5 seats");
+
+    let seats = env
+        .store()
+        .get_active_slots_value(
+            TENANT_ID,
+            sub_id,
+            QUANTITY_SEATS_ID,
+            Some(change_date.and_time(NaiveTime::MIN)),
+        )
+        .await
+        .expect("seats on Jan 16");
+    assert_eq!(seats, 5);
+    assert_eq!(credited_by_notes(&env, sub_id).await, 2013);
+    env.get_invoices(sub_id)
+        .await
+        .assert()
+        .has_count(2)
+        .invoice_at(1)
+        .with_context("the upgrade's adjustment")
+        .has_total(5_110 + 6_452);
+}
+
 /// Immediate downgrade: Pro→Starter produces a negative adjustment (credit).
 ///
 /// Fixed dates: start Jan 1, period [Jan 1, Feb 1] = 31 days, change on Jan 16 → 16 days remaining.
@@ -1409,6 +1467,50 @@ async fn a_change_setting_its_seats_adds_those_changed_since_it_was_scheduled(
         "{:?}",
         march.line_items
     );
+}
+
+/// Starter previewing Pro at 5 seats, then at 2: the MRR after counts the seats asked for, Pro's
+/// seat at 25.00, so the two previews differ by 3 × 2500, not by nothing (the seats held).
+/// Rules: R-108, R-137
+#[rstest]
+#[tokio::test]
+async fn a_plan_change_preview_books_the_seats_it_sets(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    let sub_id = subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(NaiveDate::from_ymd_opt(2024, 1, 1).unwrap())
+        .on_start()
+        .no_trial()
+        .create(env.services())
+        .await;
+    let mrr_after = |seats: u32| {
+        let env = &env;
+        async move {
+            env.services()
+                .preview_plan_change_in_full(
+                    sub_id,
+                    TENANT_ID,
+                    PLAN_VERSION_PRO_ID,
+                    vec![ComponentParameterization {
+                        component_id: COMP_PRO_SEATS_ID,
+                        parameters: ComponentParameters {
+                            initial_slot_count: Some(seats),
+                            billing_period: None,
+                            committed_capacity: None,
+                        },
+                    }],
+                    None,
+                )
+                .await
+                .expect("the preview")
+                .outcome
+                .mrr_after_cents
+                .expect("its MRR after")
+        }
+    };
+    let five = mrr_after(5).await;
+    let two = mrr_after(2).await;
+    assert_eq!(five - two, 3 * 2_500);
 }
 
 /// A plan change to Team, selling its seats under a product of its own counting `quantity`,

@@ -28,6 +28,7 @@ import {
   SwitchFormField,
   Textarea,
 } from '@ui/components'
+import Decimal from 'decimal.js'
 import { Edit, XIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useFieldArray } from 'react-hook-form'
@@ -49,7 +50,7 @@ import { useQuery } from '@/lib/connectrpc'
 import { mapDatev2 } from '@/lib/mapping'
 import { schemas } from '@/lib/schemas'
 import { InvoiceLineSchema } from '@/lib/schemas/invoices'
-import { percentToRate } from '@/lib/utils/numbers'
+import { formatCurrencyNoRounding, formatMajor, percentToRate } from '@/lib/utils/numbers'
 import { resizeSvgContent } from '@/pages/tenants/invoice/utils'
 import { getCustomerById } from '@/rpc/api/customers/v1/customers-CustomersService_connectquery'
 import { CustomPropertyEntityType } from '@/rpc/api/customproperties/v1/models_pb'
@@ -61,14 +62,8 @@ import {
 import { getInvoicingEntity } from '@/rpc/api/invoicingentities/v1/invoicingentities-InvoicingEntitiesService_connectquery'
 import { listTenantCurrencies } from '@/rpc/api/tenants/v1/tenants-TenantsService_connectquery'
 
-const formatCurrency = (amount: number, currency: string) => {
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: currency || 'USD',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(amount)
-}
+const lineTotal = (quantity: number, unitPrice: number, currency: string) =>
+  formatMajor(new Decimal(quantity || 0).mul(unitPrice || 0), currency || 'USD')
 
 const AddLineItemModal = ({
   isOpen,
@@ -173,7 +168,7 @@ const AddLineItemModal = ({
             <UncontrolledPriceInput
               currency={currency}
               showCurrency={false}
-              precision={2}
+              precision={8}
               value={formData.unitPrice}
               onChange={e =>
                 setFormData(prev => ({ ...prev, unitPrice: Number(e.target.value) || 0.0 }))
@@ -200,7 +195,7 @@ const AddLineItemModal = ({
               Total ({taxInclusive ? 'incl. tax' : 'excl. tax'})
             </div>
             <div className="text-right font-medium">
-              {formatCurrency(Number(formData.quantity) * Number(formData.unitPrice), currency)}
+              {lineTotal(formData.quantity, formData.unitPrice, currency)}
             </div>
           </div>
         </div>
@@ -302,7 +297,7 @@ const EditLineItemModal = ({
             <UncontrolledPriceInput
               currency={currency}
               showCurrency={false}
-              precision={2}
+              precision={8}
               value={formData.unitPrice}
               onChange={e =>
                 setFormData(prev => ({ ...prev, unitPrice: Number(e.target.value) || 0.0 }))
@@ -329,7 +324,7 @@ const EditLineItemModal = ({
               Total ({taxInclusive ? 'incl. tax' : 'excl. tax'})
             </div>
             <div className="text-right font-medium">
-              {formatCurrency(Number(formData.quantity) * Number(formData.unitPrice), currency)}
+              {lineTotal(formData.quantity, formData.unitPrice, currency)}
             </div>
           </div>
         </div>
@@ -375,10 +370,10 @@ const InvoiceLineItemDisplay = ({
         <div className="text-right flex items-center gap-2">
           <div>
             <div className="text-[11px] text-muted-foreground">
-              {item.quantity} × {formatCurrency(item.unitPrice, currency)}
+              {item.quantity} × {formatCurrencyNoRounding(item.unitPrice, currency || 'USD')}
             </div>
             <div className="text-[13px] font-medium">
-              {formatCurrency(Number(item.quantity) * Number(item.unitPrice), currency)}
+              {lineTotal(item.quantity, item.unitPrice, currency)}
             </div>
           </div>
           <div className="flex items-center gap-1">
@@ -912,7 +907,6 @@ export const InvoiceCreate = () => {
                             showCurrency={false}
                             className="min-w-[13em]"
                             step="0.1"
-                            precision={2}
                             onChange={e => field.onChange(Number(e.target.value) || 0)}
                             autoComplete="off"
                           />

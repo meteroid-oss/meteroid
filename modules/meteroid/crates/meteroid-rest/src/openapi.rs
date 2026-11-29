@@ -300,15 +300,18 @@ pub struct ApiDoc;
         title = "Meteroid Client API",
         description = "Browser-facing API. The customer's own routes are authenticated with a \
             customer portal token; the public routes (pricing pages) with a publishable key \
-            (`pk_…`). It follows API v2's conventions: snake_case, prefixed ids, lists paged by \
-            cursor (`?limit=&after=`), errors as RFC 9457 problems (`application/problem+json`), \
-            and `Meteroid-Version: YYYY-MM-DD` to pin a version."
+            (`pk_…`). It follows API v2's conventions: snake_case, prefixed ids, errors as RFC \
+            9457 problems (`application/problem+json`), and `Meteroid-Version: YYYY-MM-DD` to \
+            pin a version. The routes of v2.3.3 (`GET /customer`, `/entitlements`, \
+            `/subscriptions`) answer as v2.3.3 did, their errors `{code, message}` included."
     ),
     modifiers(&ClientSecurityAddon),
     components(schemas(
         crate::v2::problem::Problem,
         crate::v2::problem::FieldError,
-        crate::v2::problem::ProblemCode
+        crate::v2::problem::ProblemCode,
+        meteroid_rest_common::error::RestErrorResponse,
+        meteroid_rest_common::error::ErrorCode
     ))
 )]
 pub struct ClientApiDoc;
@@ -1171,8 +1174,13 @@ impl Modify for WebhooksAddon {
                     serde_json::to_value(&event).expect("Failed to serialize webhook example")
                 }
                 WebhookOutEventGroupEnum::Payment
-                    if matches!(event, WebhookOutEventTypeEnum::PaymentFailed) =>
+                    if matches!(
+                        event,
+                        WebhookOutEventTypeEnum::PaymentFailed
+                            | WebhookOutEventTypeEnum::PaymentSucceeded
+                    ) =>
                 {
+                    let failed = event == WebhookOutEventTypeEnum::PaymentFailed;
                     let event = WebhookOutPaymentEvent {
                         id: EventId::default(),
                         event_type: event,
@@ -1182,11 +1190,16 @@ impl Modify for WebhooksAddon {
                             provider_transaction_id: Some("pi_3Q1abcDEF".to_string()),
                             amount: 2500,
                             currency: "EUR".to_string(),
-                            status: crate::invoices::model::PaymentStatusEnum::Failed,
+                            status: if failed {
+                                crate::invoices::model::PaymentStatusEnum::Failed
+                            } else {
+                                crate::invoices::model::PaymentStatusEnum::Settled
+                            },
                             payment_type: crate::invoices::model::PaymentTypeEnum::Payment,
-                            error: Some("Your card has expired.".to_string()),
-                            decline_kind: Some(crate::invoices::model::DeclineKind::CardExpired),
-                            processed_at: None,
+                            error: failed.then(|| "Your card has expired.".to_string()),
+                            decline_kind: failed
+                                .then_some(crate::invoices::model::DeclineKind::CardExpired),
+                            processed_at: (!failed).then(Default::default),
                             amount_refunded: 0,
                             amount_reversed: 0,
                             amount_disputed: 0,
@@ -1861,6 +1874,12 @@ mod tests {
                 "UsagePricingModel",
                 "type",
                 Some(untagged::<subscriptions::model::UsagePricingModel>),
+            ),
+            // v1's `EntitlementValue`, as the client API's v2.3.3 list types it.
+            (
+                "V1EntitlementValue",
+                "type",
+                Some(untagged::<entitlements::model::EntitlementValue>),
             ),
         ]
     }

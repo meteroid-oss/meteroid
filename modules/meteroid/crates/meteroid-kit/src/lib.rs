@@ -572,6 +572,11 @@ impl Modules {
                 doc
             })
         };
+        let v2_modules: Vec<(&'static str, utoipa::openapi::OpenApi)> = self
+            .api
+            .iter()
+            .filter_map(|m| marked(m, m.openapi_v2()).map(|doc| (m.id(), doc)))
+            .collect();
         EditionSpec {
             api: merged(
                 self.api
@@ -585,12 +590,8 @@ impl Modules {
                     .filter_map(|m| marked(m, m.client_openapi()))
                     .collect(),
             ),
-            api_v2: merged(
-                self.api
-                    .iter()
-                    .filter_map(|m| marked(m, m.openapi_v2()))
-                    .collect(),
-            ),
+            api_v2: merged(v2_modules.iter().map(|(_, doc)| doc.clone()).collect()),
+            api_v2_modules: v2_modules,
             webhook_events: self.webhook_events(),
         }
     }

@@ -13,7 +13,6 @@ use meteroid_store::domain::customer_payment_methods::ResolvedPaymentMethod;
 use meteroid_store::domain::subscription_changes::PlanChangeMode;
 use meteroid_store::domain::trials::{
     SubscriptionTrial, TrialEnd, TrialEndAction, TrialMove, TrialOffer, TrialOutcome, TrialStatus,
-    TrialWithoutCard,
 };
 use meteroid_store::repositories::customer_payment_methods::CustomerPaymentMethodsInterface;
 use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
@@ -21,10 +20,9 @@ use meteroid_store::{Services, Store};
 use tonic::{Request, Response, Status};
 
 use crate::plans::mapping::plans::{at_end_to_proto, without_card_to_proto};
-use crate::subscriptions::error::SubscriptionApiError;
 
 fn store_status(report: error_stack::Report<meteroid_store::errors::StoreError>) -> Status {
-    SubscriptionApiError::from(report).into()
+    meteroid_app::errors::store_status("Error in subscription trials service", &report)
 }
 
 pub(crate) fn status_to_proto(status: TrialStatus) -> proto2::trial_config::Status {
@@ -241,7 +239,7 @@ impl SubscriptionTrialsService for TrialsComponents {
             .get_subscription_details(tenant_id, subscription_id)
             .await
             .map_err(store_status)?;
-        let (trial, offer) = self
+        let (trial, _) = self
             .services
             .subscription_trial(tenant_id, subscription_id)
             .await
@@ -256,58 +254,36 @@ impl SubscriptionTrialsService for TrialsComponents {
                 trial.until
             )));
         }
-        let today = common_clock::now().date_naive().max(trial.from);
-        let without_method = details.subscription.charge_automatically
-            && !has_payment_method(&self.store, tenant_id, subscription_id).await?;
-        let action = match end_action_of(&trial, offer.as_ref(), &details) {
-            TrialEndAction::Convert | TrialEndAction::Manual if without_method => {
-                match trial.without_card {
-                    TrialWithoutCard::AwaitPayment => TrialEndAction::Convert,
-                    TrialWithoutCard::Cancel => TrialEndAction::Cancel,
-                    TrialWithoutCard::Switch { plan_version_id } => {
-                        TrialEndAction::Fallback { plan_version_id }
-                    }
-                }
-            }
-            TrialEndAction::Manual => TrialEndAction::Convert,
-            other => other,
-        };
+        let preview = self
+            .services
+            .preview_trial_end(tenant_id, subscription_id)
+            .await
+            .map_err(store_status)?;
+        let today = preview.effective_date;
         let currency = details.subscription.currency.clone();
-        let (outcome, invoice) = match action {
-            TrialEndAction::Convert | TrialEndAction::Manual => (
-                if without_method {
-                    TrialOutcome::AwaitingPayment
-                } else {
-                    TrialOutcome::Converted
-                },
-                Some(estimate(
-                    opening_total(&self.services, &details, today).await?,
-                    &currency,
-                    today,
-                )),
-            ),
-            TrialEndAction::Cancel => (TrialOutcome::Cancelled, None),
-            TrialEndAction::Fallback { plan_version_id } => {
-                let full = self
-                    .services
-                    .preview_plan_change_in_full(
-                        subscription_id,
-                        tenant_id,
-                        plan_version_id,
-                        Vec::new(),
-                        Some(PlanChangeMode::Immediate),
-                    )
-                    .await
-                    .map_err(store_status)?;
-                (
-                    TrialOutcome::Switched,
-                    full.outcome
-                        .invoice
-                        .map(|invoice| estimate(invoice.total, &currency, today)),
+        let invoice = match (preview.outcome, preview.switch_to) {
+            (_, Some(plan_version_id)) => self
+                .services
+                .preview_plan_change_in_full(
+                    subscription_id,
+                    tenant_id,
+                    plan_version_id,
+                    Vec::new(),
+                    Some(PlanChangeMode::Immediate),
                 )
-            }
+                .await
+                .map_err(store_status)?
+                .outcome
+                .invoice
+                .map(|invoice| estimate(invoice.total, &currency, today)),
+            (TrialOutcome::Converted | TrialOutcome::AwaitingPayment, None) => Some(estimate(
+                opening_total(&self.services, &details, today).await?,
+                &currency,
+                today,
+            )),
+            _ => None,
         };
-        let outcome = match outcome {
+        let outcome = match preview.outcome {
             TrialOutcome::Converted => proto2::trial_config::Status::Converted,
             TrialOutcome::Cancelled => proto2::trial_config::Status::Cancelled,
             TrialOutcome::Switched => proto2::trial_config::Status::Switched,

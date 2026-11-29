@@ -12,8 +12,10 @@ use uuid::Uuid;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-const CATALOG_CODES: &str = "20261125142357";
-const METRIC_CATALOG_CODE: &str = "20261125221749";
+// The migrations holding `catalog_codes` (pricing_and_catalog) and `billable_metric_catalog_code`
+// (api_v2_and_platform).
+const CATALOG_CODES: &str = "20261129191537";
+const METRIC_CATALOG_CODE: &str = "20261129191648";
 
 async fn tenant(db: &Client, organization: Uuid) -> Uuid {
     let tenant = Uuid::now_v7();

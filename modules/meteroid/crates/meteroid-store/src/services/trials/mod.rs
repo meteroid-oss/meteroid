@@ -283,6 +283,37 @@ impl ServicesEdge {
             .move_trial(actor, tenant_id, subscription_id, to)
             .await
     }
+
+    /// What ending the running trial today does, as the end decides it (R-153): refused once the
+    /// trial ended, a trial awaiting a decision aside.
+    pub async fn preview_trial_end(
+        &self,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+    ) -> StoreResult<crate::domain::trials::TrialEndPreview> {
+        use crate::domain::trials::TrialOutcome;
+        use diesel_models::subscription_facts::SubscriptionTrialRow;
+        let mut conn = self.store.get_conn().await?;
+        let row = db(
+            diesel_models::subscriptions::SubscriptionRow::get_subscription_by_id(
+                &mut conn,
+                &tenant_id,
+                subscription_id,
+            )
+            .await,
+        )?
+        .subscription;
+        let trial = db(SubscriptionTrialRow::find(&mut conn, subscription_id).await)?
+            .ok_or_else(|| invalid("the subscription has no trial"))?;
+        let outcome = trial.outcome.as_deref().and_then(TrialOutcome::parse);
+        let today = common_clock::now().date_naive();
+        if outcome != Some(TrialOutcome::AwaitingDecision)
+            && (outcome.is_some() || trial.until_date <= today)
+        {
+            return Err(invalid(format!("the trial ended on {}", trial.until_date)));
+        }
+        ending::preview_end_now_tx(&self.services, &mut conn, &row, &trial).await
+    }
 }
 
 /// The cadence a line bills on: its component's or add-on's, else the subscription's.

@@ -150,6 +150,29 @@ async fn test_rest_v2_invoice_read_listed_and_paid() {
     assert_eq!(invoice["payments"], json!([]));
     assert_eq!(invoice["credit_notes"], json!([]));
 
+    // Its payment link takes no key: a retry with one answers a working link, never a marker.
+    let link = f
+        .post_once(
+            &format!("/api/v2/invoices/{id}/payment-link"),
+            "link-1",
+            json!({}),
+        )
+        .await;
+    assert_eq!(link.status, StatusCode::OK, "{:#}", link.body);
+    let url = link.body["url"].as_str().expect("a url").to_owned();
+    assert!(url.contains("/portal/invoice-payment?token="), "{url}");
+    let again = f
+        .post_once(
+            &format!("/api/v2/invoices/{id}/payment-link"),
+            "link-1",
+            json!({}),
+        )
+        .await;
+    assert_eq!(again.status, StatusCode::OK, "{:#}", again.body);
+    assert!(again.header("Idempotent-Replayed").is_none());
+    assert!(again.body.get("idempotent_replay").is_none());
+    assert_eq!(again.body["url"], url.as_str(), "the live token reused");
+
     // An id is its prefixed form only: its UUID names nothing.
     let uuid = InvoiceId::from_str(&id).unwrap().as_uuid().to_string();
     let by_uuid = f.get(&format!("/api/v2/invoices/{uuid}")).await;
@@ -593,7 +616,29 @@ async fn test_rest_v2_invoice_updated_at_moves_on_every_edit() {
     assert_eq!(since.status, StatusCode::OK, "{:#}", since.body);
     assert!(ids_of(&since).contains(&id), "{:#}", since.body);
 
-    // The engine's bookkeeping does not, nor a refresh of the lines that moved none.
+    // The engine's bookkeeping does not, nor a refresh of the lines that moved none; nor does it
+    // send the invoice back to the analytics projector.
+    #[derive(diesel::QueryableByName)]
+    struct Stamps {
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        stamps: String,
+    }
+    let stamps = || {
+        let uuid = uuid.clone();
+        async move {
+            use diesel_async::RunQueryDsl;
+            diesel::sql_query(
+                "SELECT store_committed_at::text || ' ' || COALESCE(store_xid::text, '') AS stamps \
+                 FROM invoice WHERE id = $1::uuid",
+            )
+            .bind::<diesel::sql_types::Text, _>(uuid)
+            .get_result::<Stamps>(&mut fixture.setup.store.get_conn().await.unwrap())
+            .await
+            .unwrap()
+            .stamps
+        }
+    };
+    let stamped = stamps().await;
     tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     write("UPDATE invoice SET next_payment_attempt_at = now() WHERE id = $1::uuid").await;
     assert_eq!(read().await, edited);
@@ -603,6 +648,7 @@ async fn test_rest_v2_invoice_updated_at_moves_on_every_edit() {
     )
     .await;
     assert_eq!(read().await, edited);
+    assert_eq!(stamps().await, stamped);
     // A millisecond on: times read at the millisecond, stored at the microsecond.
     let after_edit = (chrono::DateTime::parse_from_rfc3339(&edited).unwrap()
         + chrono::Duration::milliseconds(1))
@@ -625,7 +671,7 @@ fn one_off(status: &str) -> Value {
         "memo": "Onboarding",
         "status": status,
         "lines": [
-            {"name": "Onboarding", "quantity": "2", "unit_price": "150", "tax_rate": "0.2"},
+            {"name": "Onboarding", "quantity": "2", "unit_price": "150", "tax_rate": "20"},
             {"name": "Training", "quantity": "1", "unit_price": "99.99"}
         ]
     })
@@ -662,7 +708,7 @@ async fn test_rest_v2_one_off_invoice_created_and_edited() {
             "/lines/0/id",
         ),
         (
-            json!({"customer": "spotify", "lines": [{"name": "A", "quantity": "1", "unit_price": "1", "tax_rate": "20"}]}),
+            json!({"customer": "spotify", "lines": [{"name": "A", "quantity": "1", "unit_price": "1", "tax_rate": "100"}]}),
             "/lines/0/tax_rate",
         ),
         (json!({"customer": "spotify", "lines": []}), "/lines"),
@@ -697,7 +743,7 @@ async fn test_rest_v2_one_off_invoice_created_and_edited() {
         (30_000, 6_000)
     );
     assert_eq!(lines[0]["unit_price"], "150");
-    assert_eq!(lines[0]["tax_rate"], "0.2");
+    assert_eq!(lines[0]["tax_rate"], "20");
     assert_eq!(
         (amount(&lines[1]["amount"]), amount(&lines[1]["tax"])),
         (9_999, 0)
@@ -733,7 +779,7 @@ async fn test_rest_v2_one_off_invoice_created_and_edited() {
         json!({
             "lines": [
                 {"id": training, "quantity": "3"},
-                {"name": "Support", "quantity": "1", "unit_price": "50", "tax_rate": "0.2"}
+                {"name": "Support", "quantity": "1", "unit_price": "50", "tax_rate": "20"}
             ],
             "memo": null,
             "due_date": due_date
@@ -779,7 +825,7 @@ async fn test_rest_v2_one_off_invoice_created_and_edited() {
     )
     .await;
     assert_eq!(too_late.status, StatusCode::CONFLICT, "{:#}", too_late.body);
-    assert_eq!(too_late.body["code"], "conflict");
+    assert_eq!(too_late.body["code"], "invoice_not_draft");
     let memo_too_late = patch(&f, &base, json!({"memo": "late"})).await;
     assert_eq!(memo_too_late.status, StatusCode::CONFLICT);
     let properties = patch(&f, &base, json!({"custom_properties": {}})).await;
@@ -937,5 +983,84 @@ async fn test_rest_v2_credit_note_issued() {
         "{:#}",
         on_a_draft.body
     );
-    assert_eq!(on_a_draft.body["code"], "conflict");
+    assert_eq!(on_a_draft.body["code"], "invoice_not_finalized");
+}
+
+/// The columns the touch triggers keep for the engine, pinned: changing either list means
+/// classifying the column here too, and each one listed still exists.
+#[tokio::test]
+async fn test_touch_triggers_bookkeeping_is_pinned() {
+    use diesel_async::RunQueryDsl;
+
+    #[derive(diesel::QueryableByName)]
+    struct Text {
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        value: String,
+    }
+    const INVOICE: &[&str] = &[
+        "updated_at",
+        "data_updated_at",
+        "store_committed_at",
+        "store_xid",
+        "conn_meta",
+        "next_payment_attempt_at",
+        "auto_charge_requested_at",
+        "finalize_after",
+        "delivery_held_at",
+    ];
+    const SUBSCRIPTION: &[&str] = &[
+        "updated_at",
+        "conn_meta",
+        "lifecycle_suspended",
+        "reconcile_from",
+        "next_wake_at",
+        "reconcile_arrears_from",
+        "billing_failures",
+        "billing_first_failed_at",
+        "billing_last_failed_at",
+        "billing_last_error",
+        "billing_retry_at",
+    ];
+
+    let f = fixture().await;
+    let mut conn = f.setup.store.get_conn().await.unwrap();
+    for (table, function, pinned) in [
+        ("invoice", "invoice_touch", INVOICE),
+        ("subscription", "subscription_touch", SUBSCRIPTION),
+    ] {
+        let source = diesel::sql_query("SELECT pg_get_functiondef($1::regproc) AS value")
+            .bind::<diesel::sql_types::Text, _>(function)
+            .get_result::<Text>(&mut conn)
+            .await
+            .unwrap()
+            .value;
+        let array = source
+            .split_once(":= ARRAY")
+            .and_then(|(_, rest)| rest.split_once(']'))
+            .map(|(array, _)| array)
+            .unwrap_or_else(|| panic!("no bookkeeping array in {function}"));
+        let mut listed: Vec<&str> = array.split('\'').skip(1).step_by(2).collect();
+        let mut expected = pinned.to_vec();
+        listed.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(listed, expected, "{function}");
+
+        let columns: Vec<String> = diesel::sql_query(
+            "SELECT column_name::text AS value FROM information_schema.columns \
+             WHERE table_schema = current_schema() AND table_name = $1",
+        )
+        .bind::<diesel::sql_types::Text, _>(table)
+        .load::<Text>(&mut conn)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|c| c.value)
+        .collect();
+        for column in pinned {
+            assert!(
+                columns.iter().any(|c| c == column),
+                "{table}.{column} is gone"
+            );
+        }
+    }
 }

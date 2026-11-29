@@ -383,11 +383,17 @@ async fn open_periods_of(
             draft.anchor,
         )
         .await?;
-        let mut draft_windows = windows_at(conn, subscription, anchor, span)
-            .await?
-            .into_iter()
-            .filter(|window| !planned.contains(&(window.subscription_id, window.period.start)))
-            .collect::<Vec<_>>();
+        let mut draft_windows = windows_at(
+            conn,
+            store.usage_client.as_ref(),
+            subscription,
+            anchor,
+            span,
+        )
+        .await?
+        .into_iter()
+        .filter(|window| !planned.contains(&(window.subscription_id, window.period.start)))
+        .collect::<Vec<_>>();
         resolve_window_taxes(store, conn, subscription, &mut draft_windows, now).await?;
         billable.extend(
             draft_windows

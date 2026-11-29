@@ -823,6 +823,7 @@ impl PlanRowOverview {
         product_family_id: Option<ProductFamilyId>,
         status: Option<Vec<PlanStatusEnum>>,
         after: Option<PlanId>,
+        newest_first: bool,
         limit: i64,
     ) -> DbResult<Vec<PlanRowOverview>> {
         use crate::schema::plan::dsl as p_dsl;
@@ -881,10 +882,17 @@ impl PlanRowOverview {
             Some(statuses) => query.filter(p_dsl::status.eq_any(statuses)),
             None => query.filter(p_dsl::status.ne(PlanStatusEnum::Archived)),
         };
-        if let Some(after) = after {
-            query = query.filter(p_dsl::id.gt(after));
+        query = match (after, newest_first) {
+            (Some(after), true) => query.filter(p_dsl::id.lt(after)),
+            (Some(after), false) => query.filter(p_dsl::id.gt(after)),
+            (None, _) => query,
+        };
+        let query = if newest_first {
+            query.order(p_dsl::id.desc())
+        } else {
+            query.order(p_dsl::id.asc())
         }
-        let query = query.order(p_dsl::id.asc()).limit(limit);
+        .limit(limit);
 
         crate::debug_sql(&query);
 

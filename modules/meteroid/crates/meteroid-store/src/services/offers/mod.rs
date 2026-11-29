@@ -41,6 +41,7 @@ impl ServicesEdge {
         &self,
         tenant_id: TenantId,
         after: Option<OfferId>,
+        newest_first: bool,
         include_archived: bool,
         limit: i64,
     ) -> StoreResult<Vec<Offer>> {
@@ -50,6 +51,7 @@ impl ServicesEdge {
                 &mut conn,
                 &tenant_id,
                 after,
+                newest_first,
                 include_archived,
                 limit,
             )

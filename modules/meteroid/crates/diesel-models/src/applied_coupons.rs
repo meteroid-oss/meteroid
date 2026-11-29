@@ -27,6 +27,12 @@ pub struct AppliedCouponRow {
     pub duration_months: Option<i32>,
     /// The first service period it discounts when added to a running subscription; NULL: all.
     pub discounts_from: Option<chrono::NaiveDate>,
+    /// The windows spent off the coupon's plans (plan switches), oldest first: a JSON array of
+    /// `{from, until, add_on_ids}`, read by the store's `OffPlanWindow`.
+    pub off_plan_windows: serde_json::Value,
+    /// The add-ons it discounts off its coupon's plans, as the coupon read when redeemed; NULL:
+    /// redeemed before they were recorded, read from the coupon.
+    pub off_plan_add_on_ids: Option<Vec<Option<AddOnId>>>,
     /// Trigger-maintained analytics ingestion marker; never written by app code.
     pub store_committed_at: chrono::NaiveDateTime,
     /// The day it discounts no service period from, besides its months; NULL: none (R-192).

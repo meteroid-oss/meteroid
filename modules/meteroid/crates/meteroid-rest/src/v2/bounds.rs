@@ -27,6 +27,24 @@ pub const MAX_ENTITLEMENTS: usize = 500;
 pub const MAX_COUPONS: usize = 20;
 /// The most rates (set or removed) one rate card write holds.
 pub const MAX_RATES_PER_WRITE: usize = 5000;
+/// The most lines an invoice written by hand, or a credit note, holds; and sub-lines per line.
+pub const MAX_LINES: usize = 1000;
+/// The most filters a metric holds.
+pub const MAX_FILTERS: usize = 50;
+/// The most values a filter or a property condition lists.
+pub const MAX_VALUES: usize = 1000;
+/// The most identifying keys a resource type holds.
+pub const MAX_KEYS: usize = 20;
+/// The most event types a webhook endpoint subscribes to, by name.
+pub const MAX_EVENT_TYPES: usize = 500;
+/// The most countries a coupon's eligibility lists.
+pub const MAX_COUNTRIES: usize = 250;
+/// The most plans a coupon applies to, and products a credit grant pays for.
+pub const MAX_PLANS: usize = 100;
+/// The most low-balance thresholds a wallet holds.
+pub const MAX_LOW_BALANCE_THRESHOLDS: usize = 5;
+/// The most dimensions a rate card rates by.
+pub const MAX_DIMENSIONS: usize = 4;
 
 /// Refuses at `path` a list of `len` items longer than `max`.
 pub fn count(len: usize, max: usize, path: &str, what: &str) -> Result<(), Problem> {
@@ -121,5 +139,6 @@ mod tests {
         assert!(billing_day_anchor(0, "/billing_day_anchor").is_err());
         assert!(billing_day_anchor(31, "/billing_day_anchor").is_ok());
         assert!(billing_day_anchor(32, "/billing_day_anchor").is_err());
+        assert!(count(MAX_LINES + 1, MAX_LINES, "/lines", "lines").is_err());
     }
 }

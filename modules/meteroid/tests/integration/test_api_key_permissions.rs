@@ -194,3 +194,58 @@ async fn restricted_keys_expiry_and_rolling() {
         "a key rolled with no grace stops at once, cached or not"
     );
 }
+
+/// A customer created onto its sign-up plan starts a subscription, which may invoice: a key
+/// writing customers only creates customers.
+#[tokio::test]
+async fn a_sign_up_plan_takes_subscriptions_write() {
+    helpers::init::logging();
+    let postgres = meteroid_it::container::create_seeded_test_database(SeedLevel::MINIMAL).await;
+    let setup = meteroid_it::container::start_meteroid(postgres, SeedLevel::MINIMAL).await;
+
+    let (customers_only, _) = key(
+        &setup,
+        SecretKeyPolicy {
+            permissions: Some(ApiKeyPermissions::new([(
+                ApiResource::Customers,
+                AccessLevel::Write,
+            )])),
+            lifetime_days: None,
+        },
+    )
+    .await;
+    let create = |alias: &str, signup: bool| {
+        http_client_tracing::client()
+            .post(format!(
+                "{}/api/v1/customers",
+                setup.config.rest_api_external_url
+            ))
+            .bearer_auth(&customers_only)
+            .json(&json!({
+                "name": alias,
+                "alias": alias,
+                "currency": "EUR",
+                "subscribe_to_signup_plan": signup,
+            }))
+            .send()
+    };
+
+    let refused = create("signup-refused", true).await.unwrap();
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    let created = create("signup-plain", false).await.unwrap();
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let listed = http_client_tracing::client()
+        .get(format!(
+            "{}/api/v1/customers/signup-refused",
+            setup.config.rest_api_external_url
+        ))
+        .bearer_auth(&customers_only)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        listed.status(),
+        StatusCode::NOT_FOUND,
+        "the refused request created nothing"
+    );
+}

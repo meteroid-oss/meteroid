@@ -640,3 +640,125 @@ async fn a_live_tenants_paused_subscription_fails_the_release() -> TestResult {
     assert_eq!(status.get::<_, String>("status"), "ACTIVE");
     Ok(())
 }
+
+/// A plan change pending on a subscription in its trial with a coupon applied, on a database before
+/// 2.3.0: written as facts, the trial ended on its day and the coupon still applied.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pending_plan_change_of_a_couponed_trial_is_written_as_facts() -> TestResult {
+    use common_domain::ids::{
+        PlanVersionId, PriceComponentId, PriceId, ProductId, SubscriptionPriceComponentId,
+    };
+    use meteroid_store::domain::enums::SubscriptionFeeBillingPeriod;
+    use meteroid_store::domain::scheduled_events::ComponentMapping;
+    use meteroid_store::domain::subscription_components::SubscriptionFee;
+
+    let (_container, base_url) = server("pending-changes").await;
+    let at = at_main(&base_url).await?;
+    let active = &at.active;
+    let [coupon, applied, version, price, price_component, change] =
+        [(); 6].map(|()| Uuid::now_v7());
+    let product = Uuid::parse_str(
+        &at.db
+            .query_one(
+                &format!(
+                    "SELECT product_id::text AS product FROM subscription_component
+                     WHERE id = '{}'",
+                    active.component
+                ),
+                &[],
+            )
+            .await?
+            .get::<_, String>("product"),
+    )?;
+    let data = serde_json::json!({
+        "ApplyPlanChange": {
+            "new_plan_version_id": PlanVersionId::from(version),
+            "component_mappings": [
+                ComponentMapping::Removed {
+                    current_component_id: SubscriptionPriceComponentId::from(active.component),
+                },
+                ComponentMapping::Added {
+                    target_component_id: PriceComponentId::from(price_component),
+                    product_id: Some(ProductId::from(product)),
+                    price_id: Some(PriceId::from(price)),
+                    name: "Platform".to_owned(),
+                    fee: SubscriptionFee::Rate {
+                        rate: rust_decimal::Decimal::new(2000, 2),
+                    },
+                    period: SubscriptionFeeBillingPeriod::Monthly,
+                    seats: None,
+                },
+            ],
+        }
+    });
+    at.db
+        .batch_execute(&format!(
+            "DELETE FROM scheduled_event WHERE subscription_id = '{sub}';
+             UPDATE subscription SET status = 'TRIAL_ACTIVE', trial_duration = 90
+             WHERE id = '{sub}';
+             INSERT INTO coupon (id, code, description, tenant_id, discount, recurring_value,
+                 reusable)
+             VALUES ('{coupon}', 'WELCOME20', '20% off', '{tenant}', '{{\"Percentage\": \"20\"}}',
+                     3, true);
+             INSERT INTO applied_coupon (id, coupon_id, customer_id, subscription_id, is_active,
+                 created_at)
+             VALUES ('{applied}', '{coupon}', '{customer}', '{sub}', true, now());
+             INSERT INTO plan_version (id, is_draft_version, plan_id, version, tenant_id,
+                 net_terms, currency, created_at, trial_is_free, uses_product_pricing,
+                 tax_inclusive, credit_exhausted_caps)
+             SELECT '{version}', false, v.plan_id, 2, v.tenant_id, 30, 'EUR', now(), true, true,
+                    false, '{{}}'
+             FROM subscription s JOIN plan_version v ON v.id = s.plan_version_id
+             WHERE s.id = '{sub}';
+             INSERT INTO price (id, product_id, cadence, currency, pricing, tenant_id)
+             VALUES ('{price}', '{product}', 'MONTHLY', 'EUR',
+                     '{{\"rate\": \"20.00\", \"type\": \"Rate\"}}', '{tenant}');
+             INSERT INTO price_component (id, name, plan_version_id, product_id)
+             VALUES ('{price_component}', 'Platform', '{version}', '{product}');
+             INSERT INTO plan_component_price (plan_component_id, price_id)
+             VALUES ('{price_component}', '{price}');
+             INSERT INTO scheduled_event (id, subscription_id, tenant_id, event_type,
+                 scheduled_time, priority, event_data, created_at, status, source)
+             VALUES ('{change}', '{sub}', '{tenant}', 'APPLY_PLAN_CHANGE', '{next} 00:00:00', 0,
+                     '{data}', now(), 'PENDING', 'api');",
+            sub = active.subscription,
+            tenant = active.tenant,
+            customer = active.customer,
+            next = at.next,
+        ))
+        .await?;
+
+    migrations::run(&diesel_make_pg_pool(PgConfig::new(at.url.clone()))?).await?;
+
+    let written = at
+        .db
+        .query_one(
+            &format!(
+                "SELECT
+                     EXISTS (SELECT 1 FROM subscription_change WHERE id = '{change}'
+                             AND written_facts IS NOT NULL AND withdrawn_at IS NULL) AS moved,
+                     EXISTS (SELECT 1 FROM subscription_plan_window
+                             WHERE subscription_id = '{sub}' AND plan_version_id = '{version}')
+                         AS plan_window,
+                     (SELECT until_date::text FROM subscription_trial
+                      WHERE subscription_id = '{sub}') AS trial_until,
+                     EXISTS (SELECT 1 FROM applied_coupon WHERE id = '{applied}'
+                             AND coupon_id = '{coupon}' AND subscription_id = '{sub}') AS coupon",
+                sub = active.subscription,
+            ),
+            &[],
+        )
+        .await?;
+    assert!(written.get::<_, bool>("moved"), "written as facts");
+    assert!(
+        written.get::<_, bool>("plan_window"),
+        "the new plan's window"
+    );
+    assert_eq!(
+        written.get::<_, Option<String>>("trial_until"),
+        Some(at.next.to_string()),
+        "the trial ends on the change"
+    );
+    assert!(written.get::<_, bool>("coupon"), "the coupon still applied");
+    Ok(())
+}

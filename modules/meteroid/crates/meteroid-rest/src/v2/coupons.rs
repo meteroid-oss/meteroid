@@ -10,7 +10,7 @@ use crate::v2::offers::{
     OFFER_COUPONS_NOT_IN_PLAN, OfferRef, RUNNING_OFFERS_NOT_IN_PLAN, discount_value_in,
     discount_value_out, offer_ref, offer_refs, offers_included, unread_offer_ref,
 };
-use crate::v2::pagination::{PageQuery, keyset};
+use crate::v2::pagination::{ListQuery, Order, keyset};
 use crate::v2::problem::{Problem, ProblemCode};
 use crate::v2::refs::CouponRef;
 use crate::v2::subscriptions::resolve::{not_found_at, option_named, published_version, sale};
@@ -56,6 +56,8 @@ use utoipa_axum::routes;
 pub struct CreditDiscount {
     /// The currency of the subscriptions that may redeem it.
     pub currency: String,
+    /// Positive, in the major unit of `currency`.
+    #[serde(rename = "amount_decimal")]
     #[schema(value_type = String, format = "decimal", example = "25")]
     pub amount: Decimal,
     /// Days the credit stays spendable, 1 to 3660; none: it never expires.
@@ -141,21 +143,24 @@ pub struct Coupon {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     /// What it takes off; null for a coupon giving an offer.
+    #[schema(required)]
     pub discount: Option<Discount>,
     /// How long it discounts a subscription it is redeemed on; null for promotional credit and a
     /// coupon giving an offer (its grants have their windows).
+    #[schema(required)]
     pub duration: Option<TermDuration>,
     /// The catalog offer it gives; null for a coupon with a discount of its own.
+    #[schema(required)]
     pub offer: Option<OfferRef>,
     /// The plans and add-ons it may be redeemed with.
     pub applies_to: AppliesTo,
-    /// None: anyone with the code.
+    /// Absent: anyone with the code.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub eligibility: Option<Eligibility>,
     /// Not redeemable before; none: from its creation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub valid_from: Option<ApiDateTime>,
-    /// Not redeemable from then on; its redemptions keep what they were given. None: it never
+    /// Not redeemable from then on; its redemptions keep what they were given. Absent: it never
     /// expires.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<ApiDateTime>,
@@ -166,7 +171,7 @@ pub struct Coupon {
     pub reusable: bool,
     /// How many times it was redeemed.
     pub redemption_count: i32,
-    /// None: never redeemed.
+    /// Absent: never redeemed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_redemption_at: Option<ApiDateTime>,
     /// Not redeemable until enabled again; its redemptions keep what they were given.
@@ -198,8 +203,13 @@ pub struct CouponListQuery {
     /// coupon not archived when left out.
     #[param(style = Form, explode)]
     pub status: Option<Vec<CouponStatus>>,
+    /// The archived coupons too; refused with `status`, which lists `archived` itself.
+    #[serde(default)]
+    pub include_archived: bool,
     pub limit: Option<u32>,
     pub after: Option<String>,
+    /// `desc`, newest first (the default), or `asc`, oldest first.
+    pub order: Option<Order>,
 }
 
 /// A coupon to create: exactly one of `discount` and `offer`. Its code, what it gives, its
@@ -348,6 +358,7 @@ pub enum CouponRefusalReason {
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq, Eq)]
 pub struct CouponRefusal {
     pub code: CouponRefusalCode,
+    #[schema(required)]
     pub reason: Option<CouponRefusalReason>,
     /// What is wrong, in English, for a person to read; it may change at any time.
     pub message: String,
@@ -358,10 +369,13 @@ pub struct CouponRefusal {
 pub struct CouponCheck {
     pub valid: bool,
     /// The coupon the code names; null when it names none.
+    #[schema(required)]
     pub coupon: Option<CouponRef>,
     /// The catalog offer the coupon gives; null for a coupon with a discount of its own.
+    #[schema(required)]
     pub offer: Option<OfferRef>,
     /// Null when `valid`.
+    #[schema(required)]
     pub refusal: Option<CouponRefusal>,
 }
 
@@ -581,8 +595,50 @@ pub async fn coupon(
 
 // ── Writing ─────────────────────────────────────────────────────────
 
+/// A coupon code's most characters.
+pub(crate) const MAX_CODE_CHARS: usize = 64;
+
+/// Refuses the lists of a coupon written (what it applies to, who may redeem it) past their
+/// bounds (`v2::bounds`).
+fn coupon_lists(
+    plans: Option<&Vec<String>>,
+    add_ons: Option<&Vec<String>>,
+    eligibility: Option<&Eligibility>,
+) -> Result<(), Problem> {
+    use crate::v2::bounds::{MAX_ADD_ONS, MAX_COUNTRIES, MAX_PLANS, MAX_VALUES, count};
+    if let Some(plans) = plans {
+        count(plans.len(), MAX_PLANS, "/applies_to/plans", "plans")?;
+    }
+    if let Some(add_ons) = add_ons {
+        count(add_ons.len(), MAX_ADD_ONS, "/applies_to/add_ons", "add-ons")?;
+    }
+    if let Some(eligibility) = eligibility {
+        count(
+            eligibility.countries.len(),
+            MAX_COUNTRIES,
+            "/eligibility/countries",
+            "countries",
+        )?;
+        count(
+            eligibility.properties.len(),
+            MAX_VALUES,
+            "/eligibility/properties",
+            "properties",
+        )?;
+        for (index, property) in eligibility.properties.iter().enumerate() {
+            count(
+                property.values.len(),
+                MAX_VALUES,
+                &format!("/eligibility/properties/{index}/values"),
+                "values",
+            )?;
+        }
+    }
+    Ok(())
+}
+
 fn check_code(code: &str) -> Result<(), Problem> {
-    let valid = (1..=64).contains(&code.chars().count())
+    let valid = (1..=MAX_CODE_CHARS).contains(&code.chars().count())
         && code
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
@@ -997,8 +1053,8 @@ async fn run_check_now(
 
 /// List coupons
 ///
-/// The tenant's coupons in creation order, paged by cursor: every coupon not archived, or those
-/// of `status`.
+/// The tenant's coupons newest first unless `order=asc`, paged by cursor: every coupon not
+/// archived, or those of `status`.
 #[utoipa::path(
     get,
     tag = "Coupons",
@@ -1015,32 +1071,39 @@ pub async fn list_coupons(
     State(state): State<AppState>,
     Query(query): Query<CouponListQuery>,
 ) -> Result<Json<CouponList>, Problem> {
-    let page = PageQuery {
-        limit: query.limit,
-        after: query.after,
-    };
+    const LIST: &str = "coupons";
+    let page = ListQuery::new(query.limit, query.after, query.order);
     let limit = page.limit()?;
-    let cursor = page.cursor()?;
-    let filter = query.status.map(|statuses| {
-        statuses
-            .into_iter()
-            .map(|status| match status {
-                CouponStatus::Active => CouponFilter::ACTIVE,
-                CouponStatus::Inactive => CouponFilter::INACTIVE,
-                CouponStatus::Archived => CouponFilter::ARCHIVED,
-            })
-            .collect()
-    });
+    let cursor = page.cursor(LIST)?;
+    crate::v2::pagination::archived_or_status(&query.status, query.include_archived)?;
+    let filter = match query.status {
+        None if query.include_archived => Some(vec![
+            CouponFilter::ACTIVE,
+            CouponFilter::INACTIVE,
+            CouponFilter::ARCHIVED,
+        ]),
+        status => status.map(|statuses| {
+            statuses
+                .into_iter()
+                .map(|status| match status {
+                    CouponStatus::Active => CouponFilter::ACTIVE,
+                    CouponStatus::Inactive => CouponFilter::INACTIVE,
+                    CouponStatus::Archived => CouponFilter::ARCHIVED,
+                })
+                .collect()
+        }),
+    };
     let rows = state
         .store
         .list_coupons_after(
             auth.tenant_id,
             filter,
             cursor.map(|cursor| CouponId::from(cursor.0)),
+            page.newest_first(),
             limit + 1,
         )
         .await?;
-    let paged = keyset(rows, limit, |coupon| coupon.id.as_uuid());
+    let paged = keyset(rows, limit, LIST, |coupon| coupon.id.as_uuid());
     let names = names(&state, auth.tenant_id, &paged.data).await?;
     Ok(Json(paged.map(|coupon| to_api(coupon, &names)).into()))
 }
@@ -1103,6 +1166,11 @@ pub async fn create_coupon(
     let code = body.code.trim().to_owned();
     check_code(&code)?;
     crate::v2::bounds::description(body.description.as_deref(), "/description")?;
+    coupon_lists(
+        Some(&body.applies_to.plans),
+        Some(&body.applies_to.add_ons),
+        body.eligibility.as_ref(),
+    )?;
     let (terms, fixed_amounts, duration_months) = match (&body.discount, &body.offer) {
         (None, None) => {
             return Err(Problem::field(
@@ -1225,7 +1293,7 @@ pub async fn create_coupon(
     tag = "Coupons",
     path = "/api/v2/coupons/{id_or_code}",
     params(("id_or_code" = String, Path, description = "Coupon id or code")),
-    request_body(content = UpdateCoupon, content_type = "application/merge-patch+json"),
+    request_body(content = UpdateCoupon, content_type = "application/merge-patch+json", example = json!(crate::v2::examples::request("update_coupon"))),
     responses(
         (status = 200, description = "Updated", body = Coupon),
         (status = 403, description = "Coupons giving an offer are not included in the organization's plan", body = Problem, content_type = "application/problem+json"),
@@ -1245,6 +1313,11 @@ pub async fn update_coupon(
     crate::v2::bounds::description(
         body.description.as_ref().and_then(|text| text.as_deref()),
         "/description",
+    )?;
+    coupon_lists(
+        body.applies_to.as_ref().and_then(|to| to.plans.as_ref()),
+        body.applies_to.as_ref().and_then(|to| to.add_ons.as_ref()),
+        body.eligibility.as_ref().and_then(Option::as_ref),
     )?;
     let current = coupon(&state, tenant_id, &id_or_code).await?;
     let gives_offer = current.shape() == CouponShape::Offer;
@@ -1599,7 +1672,7 @@ mod examples {
         json!({
             "code": "WINTER20",
             "description": "Winter promotion",
-            "discount": {"type": "percentage", "percentage": "20"},
+            "discount": {"type": "percentage", "percent": "20"},
             "duration": {"type": "months", "months": 3},
             "applies_to": {"plans": ["growth"]},
             "expires_at": "2027-01-31T23:59:59Z",
@@ -1621,7 +1694,7 @@ mod examples {
             "id": WINTER20,
             "code": "WINTER20",
             "description": "Winter promotion",
-            "discount": {"type": "percentage", "percentage": "20"},
+            "discount": {"type": "percentage", "percent": "20"},
             "duration": {"type": "months", "months": 3},
             "offer": null,
             "applies_to": {"plans": ["growth"], "add_ons": []},

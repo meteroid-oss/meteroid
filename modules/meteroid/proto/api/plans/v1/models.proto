@@ -75,6 +75,9 @@ message TrialWithoutCard {
     AWAIT_PAYMENT = 0;
     CANCEL = 1;
     SWITCH = 2;
+    // It converts as with a payment method, active with its opening invoice unpaid: the end
+    // trials had before AWAIT_PAYMENT, kept by the plan trials moved to offers.
+    CONVERT = 3;
   }
   Kind kind = 1;
   optional string plan_version_id = 2;

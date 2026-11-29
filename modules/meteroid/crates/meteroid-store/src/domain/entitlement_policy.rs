@@ -13,6 +13,9 @@ pub enum Resets {
     Never,
 }
 
+/// What a check answers at the limit. Advice only: nothing in metering or billing reads it, so
+/// usage past a `Deny` limit is still ingested and billed, and `AllowAndBill` bills nothing
+/// itself (a price on the metric does, from its own included units, not tied to the limit).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum AtLimit {

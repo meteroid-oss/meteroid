@@ -59,6 +59,16 @@ pub enum LeaderLock {
     EntitlementValidityScan = 92_000_031,
     /// Subscription migration: source syncs, shadow comparisons and cutovers.
     SubscriptionMigration = 92_000_033,
+    /// Hourly renewal notices sweep.
+    RenewalNotices = 92_000_047,
+    /// Hourly override, trial and grant-window notices sweep.
+    LifecycleNotices = 92_000_048,
+    /// Retention of the v2 idempotency replay records.
+    IdempotencyKeyCleanup = 92_000_049,
+    /// Daily expiring-card notices.
+    CardExpirySweep = 92_000_040,
+    /// One-shot reopening, at startup, of the carried debts no live subscription takes (B12).
+    StrandedDebtsReopen = 92_000_050,
     // Retired keys, never reused: a replica of an earlier version may still hold one.
     // 92_000_007 (stale-draft refresh), 92_000_023 (pending changes start-up migration),
     // 92_000_032 (usage claim reconcile).

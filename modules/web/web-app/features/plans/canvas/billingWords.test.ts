@@ -29,6 +29,12 @@ describe('money', () => {
     expect(money('USD')('12.5')).toBe('$12.50')
     expect(money('USD')('0.0004')).toBe('$0.0004')
   })
+
+  it("shows a fraction in the currency's own decimals", () => {
+    expect(money('JPY')('1500')).toBe('¥1,500')
+    expect(money('JPY')('0.5')).toBe('¥0.5')
+    expect(money('KWD')('1.5')).toBe('KWD 1.500')
+  })
 })
 
 describe('priceWords spells the price', () => {

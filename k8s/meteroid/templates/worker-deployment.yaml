@@ -15,9 +15,7 @@ spec:
   replicas: {{ $worker.replicaCount }}
 {{- end }}
   strategy:
-    rollingUpdate:
-      maxSurge: 0
-      maxUnavailable: 1
+    {{- include "meteroid.strategy" $worker.strategy | nindent 4 }}
   revisionHistoryLimit: {{ .Values.meteroid.revisionHistoryLimit | default 10 }}
   selector:
     matchLabels:

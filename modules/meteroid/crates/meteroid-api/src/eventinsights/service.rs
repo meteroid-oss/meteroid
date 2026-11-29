@@ -6,6 +6,7 @@ use common_domain::ids::{BaseId, BillableMetricId, CustomerId};
 use common_grpc::middleware::server::auth::RequestExt;
 use error_stack::Report;
 use futures::StreamExt;
+use meteroid_app::errors::store_status;
 use meteroid_grpc::meteroid::api::eventinsights::v1 as grpc;
 use meteroid_grpc::meteroid::api::eventinsights::v1::event_insights_service_server::EventInsightsService;
 use meteroid_grpc::meteroid::api::eventinsights::v1::query_metric_usage_request::{
@@ -38,20 +39,6 @@ const OTHER_LABEL: &str = "Other";
 const CUSTOMER_USAGE_METRIC_CAP: usize = 100;
 const CUSTOMER_USAGE_CONCURRENCY: usize = 8;
 const CUSTOMER_USAGE_WINDOW_DAYS: i64 = 30;
-
-fn store_status(context: &str, error: &Report<StoreError>) -> Status {
-    match error.current_context() {
-        StoreError::InvalidArgument(message) => Status::invalid_argument(message.clone()),
-        StoreError::ValueNotFound(_) => Status::not_found(format!("{context}: not found")),
-        StoreError::MeteringNotReady | StoreError::UsageUnavailable => {
-            Status::unavailable(format!("{context}: {}", error.current_context()))
-        }
-        _ => {
-            log::error!("{context}: {error:?}");
-            Status::internal(context.to_string())
-        }
-    }
-}
 
 /// While metering does not serve discovery yet (a rollout), the editor gets no suggestions rather
 /// than an error; the miss is not cached.

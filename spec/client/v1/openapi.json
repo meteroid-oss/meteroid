@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Meteroid Client API",
-    "description": "Browser-facing API. The customer's own routes are authenticated with a customer portal token; the public routes (pricing pages) with a publishable key (`pk_…`). It follows API v2's conventions: snake_case, prefixed ids, lists paged by cursor (`?limit=&after=`), errors as RFC 9457 problems (`application/problem+json`), and `Meteroid-Version: YYYY-MM-DD` to pin a version.",
+    "description": "Browser-facing API. The customer's own routes are authenticated with a customer portal token; the public routes (pricing pages) with a publishable key (`pk_…`). It follows API v2's conventions: snake_case, prefixed ids, errors as RFC 9457 problems (`application/problem+json`), and `Meteroid-Version: YYYY-MM-DD` to pin a version. The routes of v2.3.3 (`GET /customer`, `/entitlements`, `/subscriptions`) answer as v2.3.3 did, their errors `{code, message}` included.",
     "license": {
       "name": "AGPL-3.0-only",
       "identifier": "AGPL-3.0-only"
@@ -30,11 +30,11 @@
             }
           },
           "401": {
-            "description": "Missing, invalid or expired token (`token_expired`)",
+            "description": "Missing, invalid or expired token (`TOKEN_EXPIRED`)",
             "content": {
-              "application/problem+json": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/RestErrorResponse"
                 }
               }
             }
@@ -42,9 +42,9 @@
           "403": {
             "description": "The token does not grant read access",
             "content": {
-              "application/problem+json": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/RestErrorResponse"
                 }
               }
             }
@@ -52,9 +52,9 @@
           "404": {
             "description": "Customer not found",
             "content": {
-              "application/problem+json": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/RestErrorResponse"
                 }
               }
             }
@@ -62,9 +62,9 @@
           "429": {
             "description": "Too many requests",
             "content": {
-              "application/problem+json": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/RestErrorResponse"
                 }
               }
             }
@@ -84,7 +84,7 @@
           "Entitlements"
         ],
         "summary": "Get entitlements",
-        "description": "What the customer may use, for the customer as a whole and for the resource the token\nclaims, as the server API's `GET /api/v2/customers/{id_or_external_id}/entitlements` answers it,\nwith its `ETag`.",
+        "description": "What the customer may use, for the customer as a whole and for the resource the token\nclaims, as the server API's `GET /api/v2/customers/{id_or_external_id}/entitlements` answers\nit, with its `ETag`; `data` keeps v2.3.3's list of the customer's effective entitlements, and\nerrors keep v2.3.3's `{code, message}`.",
         "operationId": "get_entitlements",
         "parameters": [
           {
@@ -146,11 +146,11 @@
         ],
         "responses": {
           "200": {
-            "description": "The snapshot",
+            "description": "The snapshot, with v2.3.3's list",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EntitlementSnapshot"
+                  "$ref": "#/components/schemas/ClientEntitlements"
                 }
               }
             }
@@ -159,11 +159,11 @@
             "description": "Unchanged since the `If-None-Match` etag"
           },
           "401": {
-            "description": "Missing, invalid or expired token (`token_expired`)",
+            "description": "Missing, invalid or expired token (`TOKEN_EXPIRED`)",
             "content": {
-              "application/problem+json": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/RestErrorResponse"
                 }
               }
             }
@@ -171,9 +171,9 @@
           "403": {
             "description": "The token does not grant read access, or does not claim the resource or the attributes",
             "content": {
-              "application/problem+json": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/RestErrorResponse"
                 }
               }
             }
@@ -181,9 +181,9 @@
           "422": {
             "description": "A resource not the customer's or of no type, or an unknown attribute or value",
             "content": {
-              "application/problem+json": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/RestErrorResponse"
                 }
               }
             }
@@ -191,9 +191,9 @@
           "429": {
             "description": "Too many requests",
             "content": {
-              "application/problem+json": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/RestErrorResponse"
                 }
               }
             }
@@ -201,9 +201,9 @@
           "503": {
             "description": "The snapshot could not be answered in time; retry",
             "content": {
-              "application/problem+json": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/RestErrorResponse"
                 }
               }
             }
@@ -321,7 +321,7 @@
           "Entitlements"
         ],
         "summary": "Check an entitlement (GET)",
-        "description": "The `GET` form of `POST /api/client/v1/entitlements/check`: the feature by code or id, its\ninputs as query parameters: `resource` (an id) or `resource[type]` and `resource[key]`, and\n`attributes[<type>.<attribute>]=<value>`.",
+        "description": "v2.3.3's check, kept: whether the customer may use `requested` more of a feature now, answered\nas the server API v1's `GET /api/v1/customers/{id_or_alias}/entitlements/{feature_id_or_code}/check`\nanswers it, with its `{code, message}` errors, `group[<property>]` refused as there: no limit\nis grouped since the upgrade. A resource the token claims is named as `resource` (an id) or\n`resource[type]` and `resource[key]`, with `attributes[<type>.<attribute>]=<value>`;\n`explain` and `current_count` are refused. API v2's answer is the `POST`'s.",
         "operationId": "check_entitlement_by_query",
         "parameters": [
           {
@@ -336,29 +336,39 @@
           {
             "name": "requested",
             "in": "query",
-            "description": "The units about to be used, a decimal string; 1 by default.",
+            "description": "The units about to be used, a decimal string; 1 by default",
             "required": false,
             "schema": {
               "type": "string"
             }
           },
           {
-            "name": "current_count",
+            "name": "subscription_id",
             "in": "query",
-            "description": "Refused: it takes a secret key.",
+            "description": "Also applies that subscription's hard budgets and credit at zero; one of the customer's",
             "required": false,
+            "deprecated": true,
             "schema": {
               "type": "string"
             }
           },
           {
-            "name": "explain",
+            "name": "group",
             "in": "query",
-            "description": "Refused: it takes a secret key.",
+            "description": "No longer supported: limits are not grouped, and a check sending `group[<property>]` is refused with 400",
             "required": false,
+            "deprecated": true,
             "schema": {
-              "type": "boolean"
-            }
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "propertyNames": {
+                "type": "string"
+              }
+            },
+            "style": "deepObject",
+            "explode": true
           },
           {
             "name": "resource",
@@ -407,51 +417,61 @@
         ],
         "responses": {
           "200": {
-            "description": "Whether the customer may use the requested units",
+            "description": "Whether the customer may consume the requested units, as v2.3.3 answered (`V1EntitlementCheck`)",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EntitlementCheck"
+                  "$ref": "#/components/schemas/V1EntitlementCheck"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, a `group`, or a `subscription_id` not one of the customer's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestErrorResponse"
                 }
               }
             }
           },
           "401": {
-            "description": "Missing, invalid or expired token (`token_expired`)",
+            "description": "Missing, invalid or expired token (`TOKEN_EXPIRED`)",
             "content": {
-              "application/problem+json": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/RestErrorResponse"
                 }
               }
             }
           },
           "403": {
-            "description": "The token does not claim the resource or the attributes, or the request asks for `explain` or `current_count`",
+            "description": "The token does not grant read access, or does not claim the resource or the attributes, or the request asks for `explain` or `current_count`",
             "content": {
-              "application/problem+json": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/RestErrorResponse"
                 }
               }
             }
           },
           "404": {
-            "description": "The feature is not found",
+            "description": "Feature not found",
             "content": {
-              "application/problem+json": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/RestErrorResponse"
                 }
               }
             }
           },
           "422": {
-            "description": "A parameter is refused",
+            "description": "A resource not the customer's or of no type, or an unknown attribute or value",
             "content": {
-              "application/problem+json": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/RestErrorResponse"
                 }
               }
             }
@@ -469,9 +489,9 @@
           "503": {
             "description": "The check could not be answered in time; retry",
             "content": {
-              "application/problem+json": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/RestErrorResponse"
                 }
               }
             }
@@ -591,47 +611,25 @@
           "Subscriptions"
         ],
         "summary": "List subscriptions",
-        "description": "The customer's current subscriptions in creation order, paged by cursor; cancelled, completed\nand aborted ones are left out. Each reads as API v2's summary of a subscription.",
+        "description": "The customer's current subscriptions, newest first, at most 100; cancelled, completed and\naborted ones are left out. Each carries API v2's summary of a subscription beside v2.3.3's\nfields.",
         "operationId": "list_subscriptions",
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "How many items, 1 to 100; 20 by default.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 0
-            }
-          },
-          {
-            "name": "after",
-            "in": "query",
-            "description": "The `next_cursor` of the previous page.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
         "responses": {
           "200": {
-            "description": "A page of the customer's subscriptions",
+            "description": "Customer subscriptions",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ClientSubscriptionList"
+                  "$ref": "#/components/schemas/ClientSubscriptionListResponse"
                 }
               }
             }
           },
           "401": {
-            "description": "Missing, invalid or expired token (`token_expired`)",
+            "description": "Missing, invalid or expired token (`TOKEN_EXPIRED`)",
             "content": {
-              "application/problem+json": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/RestErrorResponse"
                 }
               }
             }
@@ -639,19 +637,9 @@
           "403": {
             "description": "The token does not grant read access",
             "content": {
-              "application/problem+json": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The cursor or limit is refused",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/RestErrorResponse"
                 }
               }
             }
@@ -659,9 +647,9 @@
           "429": {
             "description": "Too many requests",
             "content": {
-              "application/problem+json": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/RestErrorResponse"
                 }
               }
             }
@@ -710,11 +698,11 @@
           "recurring": [
             {
               "amount": 49000,
-              "interval": "annual"
+              "cadence": "annual"
             },
             {
               "amount": 4000,
-              "interval": "monthly"
+              "cadence": "monthly"
             }
           ]
         }
@@ -770,9 +758,42 @@
           }
         }
       },
+      "AppCountedEffectiveEntitlementValue": {
+        "type": "object",
+        "description": "A limit counted by your app: its value and the count reported.",
+        "required": [
+          "enabled",
+          "type"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "decimal"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "APP_COUNTED"
+            ]
+          },
+          "used": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "decimal"
+          }
+        }
+      },
       "AtLimit": {
         "type": "string",
-        "description": "What reaching a limit does.",
+        "description": "What reaching a limit does. `deny`: a check past the limit plus `grace_percent` answers refused,\nadvice your app enforces: usage it still sends is ingested and billed. `allow_and_bill`: never\nrefused, and bills nothing itself: only a price on the metric does, from its own included units.",
         "enum": [
           "deny",
           "allow_and_bill",
@@ -795,6 +816,14 @@
         },
         "additionalProperties": false
       },
+      "BillableMetricId": {
+        "type": "string",
+        "format": "MeteroidId",
+        "description": "An id in its prefixed form, `bm_` and base62.",
+        "examples": [
+          "bm_7n42DGM5Tflk9n8mt7Fhc7"
+        ]
+      },
       "BillingCycleReset": {
         "type": "object",
         "description": "At each renewal of the subscription.",
@@ -810,6 +839,85 @@
           }
         },
         "additionalProperties": false
+      },
+      "BillingCycleResetPeriod": {
+        "type": "object",
+        "description": "Resets each time your subscription renews — anchored to your billing cycle.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "BILLING_CYCLE"
+            ]
+          }
+        }
+      },
+      "BillingPeriodEnum": {
+        "type": "string",
+        "enum": [
+          "MONTHLY",
+          "QUARTERLY",
+          "SEMIANNUAL",
+          "ANNUAL"
+        ]
+      },
+      "BooleanConfigValue": {
+        "type": "object",
+        "description": "A boolean config value.",
+        "required": [
+          "value",
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "BOOLEAN"
+            ]
+          },
+          "value": {
+            "type": "boolean"
+          }
+        }
+      },
+      "BooleanEffectiveEntitlementValue": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "type"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "BOOLEAN"
+            ]
+          }
+        }
+      },
+      "BooleanEntitlementValue": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "type"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "BOOLEAN"
+            ]
+          }
+        }
       },
       "Cadence": {
         "type": "string",
@@ -843,10 +951,46 @@
             ]
           },
           "unit": {
-            "$ref": "#/components/schemas/Unit"
+            "$ref": "#/components/schemas/Unit",
+            "description": "The calendar unit counted."
           }
         },
         "additionalProperties": false
+      },
+      "CalendarResetPeriod": {
+        "type": "object",
+        "description": "Resets on calendar boundaries (e.g. the 1st of every month) — not tied to subscription start date.",
+        "required": [
+          "unit",
+          "interval",
+          "type"
+        ],
+        "properties": {
+          "interval": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "CALENDAR"
+            ]
+          },
+          "unit": {
+            "$ref": "#/components/schemas/CalendarUnit"
+          }
+        }
+      },
+      "CalendarUnit": {
+        "type": "string",
+        "enum": [
+          "HOUR",
+          "DAY",
+          "WEEK",
+          "MONTH",
+          "YEAR"
+        ]
       },
       "CancelWithoutPaymentMethod": {
         "type": "object",
@@ -874,35 +1018,37 @@
           "lead"
         ],
         "properties": {
-          "amount": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "decimal",
-            "description": "A decimal string in the page's currency: the base price; per seat or unit; once; a\npack's. None for usage at a rate card's or by-dimension rates, and levels whose overage\nvaries."
-          },
           "block_size": {
             "type": [
               "integer",
               "null"
             ],
             "format": "int64",
-            "description": "`amount` is per this many units.",
+            "description": "`price` is per this many units.",
             "minimum": 0
+          },
+          "cadence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cadence",
+                "description": "How often a recurring item bills."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "from_lowest": {
             "type": "boolean",
-            "description": "`amount` is the lowest rate of its tiers: \"from\"."
+            "description": "`price` is the lowest rate of its tiers: \"from\"."
           },
           "included": {
             "type": [
-              "integer",
+              "string",
               "null"
             ],
-            "format": "int64",
-            "description": "Units free before `amount` applies (\"3 seats included\").",
-            "minimum": 0
+            "format": "decimal",
+            "description": "Units free before `price` applies (\"3 seats included\"), a whole decimal string."
           },
           "kind": {
             "$ref": "#/components/schemas/ExtraKind",
@@ -916,16 +1062,13 @@
             "type": "string",
             "description": "The charge's name; empty for the base price."
           },
-          "period": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Cadence",
-                "description": "How often a recurring item bills."
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "decimal",
+            "description": "A decimal string in the page's currency: the base price; per seat or unit; once; a\npack's. Absent for usage at a rate card's or by-dimension rates, and levels whose overage\nvaries."
           },
           "unit": {
             "type": [
@@ -941,19 +1084,14 @@
         "description": "A usage level a visitor may pick on a card.",
         "required": [
           "included",
-          "amount"
+          "price"
         ],
         "properties": {
-          "amount": {
+          "included": {
             "type": "string",
             "format": "decimal",
-            "description": "The card's amount with this level, a decimal string in the page's currency."
-          },
-          "included": {
-            "type": "integer",
-            "format": "int64",
-            "description": "The usage included each period, in the metric's unit.",
-            "minimum": 0
+            "description": "The usage included each period, in the metric's unit, a whole decimal string.",
+            "example": "10000"
           },
           "monthly_equivalent": {
             "type": [
@@ -961,7 +1099,7 @@
               "null"
             ],
             "format": "decimal",
-            "description": "`amount` per month, for a card billed on a longer period."
+            "description": "`price` per month, for a card billed on a longer period."
           },
           "overage_rate": {
             "type": [
@@ -970,6 +1108,11 @@
             ],
             "format": "decimal",
             "description": "Per unit used above `included`; none when priced in a credit unit or left off the card."
+          },
+          "price": {
+            "type": "string",
+            "format": "decimal",
+            "description": "The card's price with this level, a decimal string in the page's currency."
           }
         }
       },
@@ -1030,16 +1173,22 @@
         "type": "object",
         "description": "What a card reads as its price.",
         "required": [
-          "amount",
+          "lead_price",
           "from_lowest",
           "partial",
           "extras"
         ],
         "properties": {
-          "amount": {
-            "type": "string",
-            "format": "decimal",
-            "description": "A decimal string in the page's currency: the card's lead price."
+          "cadence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cadence",
+                "description": "How often it bills; absent for a plan billing only usage or one-time charges."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "extras": {
             "type": "array",
@@ -1050,7 +1199,12 @@
           },
           "from_lowest": {
             "type": "boolean",
-            "description": "The amount is the lowest of several levels: \"from\"."
+            "description": "The price is the lowest of several levels: \"from\"."
+          },
+          "lead_price": {
+            "type": "string",
+            "format": "decimal",
+            "description": "A decimal string in the page's currency: the card's lead price."
           },
           "levels": {
             "oneOf": [
@@ -1069,36 +1223,25 @@
               "null"
             ],
             "format": "decimal",
-            "description": "`amount` per month, for a price billed on a longer period."
+            "description": "`lead_price` per month, for a price billed on a longer period."
           },
           "partial": {
             "type": "boolean",
             "description": "A charge could not be shown: never read as free."
           },
-          "period": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Cadence",
-                "description": "None for a plan billing only usage or one-time charges."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "saving_percent": {
             "type": [
-              "integer",
+              "string",
               "null"
             ],
-            "format": "int32",
-            "description": "Whole percent saved paying `amount` each `period` rather than the monthly price each\nmonth, rounded down; none unless something is saved.",
-            "minimum": 0
+            "format": "decimal",
+            "description": "The percent saved paying `lead_price` each `cadence` rather than the monthly price each\nmonth, whole, rounded down (`\"16\"`); none unless something is saved."
           }
         }
       },
       "CheckHint": {
         "type": "string",
+        "description": "Why an answer may not be the one meant, for a person to act on.",
         "enum": [
           "resource_omitted"
         ]
@@ -1305,6 +1448,22 @@
           "currency"
         ],
         "properties": {
+          "alias": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Deprecated: read `external_id`. `null` when it has none, as v2.3.3 sent it.",
+            "deprecated": true
+          },
+          "billing_email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Deprecated: read `email`.",
+            "deprecated": true
+          },
           "currency": {
             "type": "string",
             "description": "What the customer is billed in (ISO 4217)."
@@ -1347,6 +1506,30 @@
           }
         }
       },
+      "ClientEntitlements": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/EntitlementSnapshot"
+          },
+          {
+            "type": "object",
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/EffectiveEntitlement"
+                },
+                "description": "Deprecated: read `entitlements`. The customer's effective entitlements in v2.3.3's shape\n(the server API v1's `EffectiveEntitlement`).",
+                "deprecated": true
+              }
+            }
+          }
+        ],
+        "description": "The entitlement snapshot, with v2.3.3's list of the customer's effective entitlements beside\nit."
+      },
       "ClientPlanRef": {
         "type": "object",
         "description": "The plan a subscription is on, by code, with its name to show.",
@@ -1383,32 +1566,95 @@
           "plan",
           "status",
           "currency",
-          "period",
+          "cadence",
           "dates",
-          "current_period"
+          "current_period",
+          "plan_id",
+          "plan_name",
+          "plan_version",
+          "start_date",
+          "current_period_start"
         ],
         "properties": {
+          "billing_period": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BillingPeriodEnum",
+                "description": "Deprecated: read `cadence`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cadence": {
+            "$ref": "#/components/schemas/Cadence",
+            "description": "How often it renews."
+          },
           "currency": {
             "type": "string"
           },
           "current_period": {
             "$ref": "#/components/schemas/CurrentPeriod"
           },
+          "current_period_end": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Deprecated: read `current_period.end`.",
+            "deprecated": true
+          },
+          "current_period_start": {
+            "type": "string",
+            "format": "date",
+            "description": "Deprecated: read `current_period.start`.",
+            "deprecated": true
+          },
           "dates": {
             "$ref": "#/components/schemas/Dates"
+          },
+          "end_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Deprecated: read `dates.end_date`.",
+            "deprecated": true
           },
           "id": {
             "$ref": "#/components/schemas/SubscriptionId"
           },
-          "period": {
-            "$ref": "#/components/schemas/Cadence",
-            "description": "How often it renews."
-          },
           "plan": {
             "$ref": "#/components/schemas/ClientPlanRef"
           },
+          "plan_id": {
+            "$ref": "#/components/schemas/PlanId",
+            "description": "Deprecated: read `plan`."
+          },
+          "plan_name": {
+            "type": "string",
+            "description": "Deprecated: read `plan.name`.",
+            "deprecated": true
+          },
+          "plan_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Deprecated: read `plan.version`.",
+            "deprecated": true,
+            "minimum": 0
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Deprecated: read `dates.start_date`.",
+            "deprecated": true
+          },
           "status": {
-            "$ref": "#/components/schemas/SubscriptionStatus"
+            "$ref": "#/components/schemas/SubscriptionStatusEnum",
+            "description": "As v2.3.3 sent it (`ACTIVE`, `TRIAL_ACTIVE`…)."
           },
           "trial": {
             "oneOf": [
@@ -1422,31 +1668,80 @@
           }
         }
       },
-      "ClientSubscriptionList": {
+      "ClientSubscriptionListResponse": {
         "type": "object",
-        "description": "A page of `ClientSubscription` items, by cursor: pass `next_cursor` as `after` for the next.",
+        "description": "The customer's current subscriptions, newest first, at most 100, as v2.3.3 listed them.",
         "required": [
-          "data",
-          "has_more"
+          "data"
         ],
         "properties": {
           "data": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ClientSubscription"
-            },
-            "description": "The items of the page, in the list's order."
+            }
+          }
+        }
+      },
+      "ConfigEffectiveEntitlementValue": {
+        "type": "object",
+        "required": [
+          "value",
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "CONFIG"
+            ]
           },
-          "has_more": {
-            "type": "boolean",
-            "description": "Whether another page follows: `next_cursor` is set when it does."
+          "value": {
+            "$ref": "#/components/schemas/ConfigValue"
+          }
+        }
+      },
+      "ConfigEntitlementValue": {
+        "type": "object",
+        "required": [
+          "value",
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "CONFIG"
+            ]
           },
-          "next_cursor": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Pass it as `after` for the next page; none on the last."
+          "value": {
+            "$ref": "#/components/schemas/ConfigValue"
+          }
+        }
+      },
+      "ConfigValue": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/NumberConfigValue"
+          },
+          {
+            "$ref": "#/components/schemas/BooleanConfigValue"
+          },
+          {
+            "$ref": "#/components/schemas/TextConfigValue"
+          },
+          {
+            "$ref": "#/components/schemas/JsonConfigValue"
+          }
+        ],
+        "description": "A static, typed configuration value carried by a Config entitlement. Resolved synchronously\nthrough the entitlement hierarchy — no metric, no usage counter.",
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "BOOLEAN": "#/components/schemas/BooleanConfigValue",
+            "JSON": "#/components/schemas/JsonConfigValue",
+            "NUMBER": "#/components/schemas/NumberConfigValue",
+            "TEXT": "#/components/schemas/TextConfigValue"
           }
         }
       },
@@ -1534,6 +1829,22 @@
             "$ref": "#/components/schemas/EntitlementValue"
           }
         }
+      },
+      "ConvertWithoutPaymentMethod": {
+        "type": "object",
+        "description": "It converts as with a payment method, active with its opening invoice unpaid, as trials did\nbefore `await_payment` existed: the trials running then and the plan trials moved to offers.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "convert"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "CurrentPeriod": {
         "type": "object",
@@ -1650,7 +1961,7 @@
         "type": "object",
         "description": "The subscription's dates. Days are ISO 8601 dates, moments RFC 3339.",
         "required": [
-          "start"
+          "start_date"
         ],
         "properties": {
           "activated_at": {
@@ -1661,7 +1972,7 @@
             "format": "date-time",
             "description": "When it was first activated (its start, its checkout or a manual activation); absent\nbefore."
           },
-          "billing_start": {
+          "billing_start_date": {
             "type": [
               "string",
               "null"
@@ -1669,13 +1980,13 @@
             "format": "date",
             "description": "When it is billed from: its start, after a free trial."
           },
-          "end": {
+          "end_date": {
             "type": [
               "string",
               "null"
             ],
             "format": "date",
-            "description": "When it ends; none: until cancelled."
+            "description": "When it ends, the `end_date` it holds; none: until cancelled."
           },
           "ended_at": {
             "type": [
@@ -1685,10 +1996,10 @@
             "format": "date-time",
             "description": "When it ended (cancelled, completed)."
           },
-          "start": {
+          "start_date": {
             "type": "string",
             "format": "date",
-            "description": "When its benefits start, a trial included."
+            "description": "When its benefits start, a trial included: the `start_date` it was created with, a UTC\nday."
           }
         }
       },
@@ -1737,6 +2048,63 @@
           "condition_not_met",
           "not_in_effect"
         ]
+      },
+      "EffectiveEntitlement": {
+        "type": "object",
+        "description": "Merged entitlement value for a feature for a specific customer, enriched with live usage data.",
+        "required": [
+          "feature",
+          "value"
+        ],
+        "properties": {
+          "feature": {
+            "$ref": "#/components/schemas/V1FeatureRef"
+          },
+          "own_grant": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubscriptionGrant",
+                "description": "On a subscription's entitlements, when another subscription decides the value."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "$ref": "#/components/schemas/EffectiveEntitlementValue"
+          }
+        }
+      },
+      "EffectiveEntitlementValue": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/BooleanEffectiveEntitlementValue"
+          },
+          {
+            "$ref": "#/components/schemas/MeteredEffectiveEntitlementValue"
+          },
+          {
+            "$ref": "#/components/schemas/ConfigEffectiveEntitlementValue"
+          },
+          {
+            "$ref": "#/components/schemas/AppCountedEffectiveEntitlementValue"
+          },
+          {
+            "$ref": "#/components/schemas/NotEntitledEffectiveEntitlementValue"
+          }
+        ],
+        "description": "SDKs that predate a variant read it as an unknown value rather than failing the response.",
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "APP_COUNTED": "#/components/schemas/AppCountedEffectiveEntitlementValue",
+            "BOOLEAN": "#/components/schemas/BooleanEffectiveEntitlementValue",
+            "CONFIG": "#/components/schemas/ConfigEffectiveEntitlementValue",
+            "METERED": "#/components/schemas/MeteredEffectiveEntitlementValue",
+            "NOT_ENTITLED": "#/components/schemas/NotEntitledEffectiveEntitlementValue"
+          }
+        }
       },
       "EntitlementCheck": {
         "type": "object",
@@ -1871,6 +2239,219 @@
           }
         }
       },
+      "EntitlementCheckFeature": {
+        "type": "object",
+        "required": [
+          "id",
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/FeatureId"
+          }
+        }
+      },
+      "EntitlementCheckLimit": {
+        "type": "object",
+        "description": "Deprecated: customer usage limits were replaced by entitlement overrides; never returned.",
+        "required": [
+          "usage_limit_id",
+          "behavior",
+          "used",
+          "limit",
+          "remaining",
+          "has_access"
+        ],
+        "properties": {
+          "behavior": {
+            "$ref": "#/components/schemas/EntitlementCheckLimitBehavior"
+          },
+          "group": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The group the limit was evaluated for, when the limit is grouped.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "has_access": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "string",
+            "format": "decimal"
+          },
+          "remaining": {
+            "type": "string",
+            "format": "decimal"
+          },
+          "usage_limit_id": {
+            "$ref": "#/components/schemas/UsageLimitId"
+          },
+          "used": {
+            "type": "string",
+            "format": "decimal"
+          }
+        }
+      },
+      "EntitlementCheckLimitBehavior": {
+        "type": "string",
+        "enum": [
+          "TRACK",
+          "SOFT",
+          "HARD"
+        ]
+      },
+      "EntitlementCheckPeriod": {
+        "type": "object",
+        "required": [
+          "start"
+        ],
+        "properties": {
+          "end": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Absent when the period never ends."
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "EntitlementCheckReason": {
+        "type": "string",
+        "enum": [
+          "WITHIN_LIMIT",
+          "LIMIT_REACHED",
+          "NO_ENTITLEMENT",
+          "DISABLED",
+          "BUDGET_EXCEEDED",
+          "INSUFFICIENT_BALANCE",
+          "TOO_MANY_GROUPS",
+          "RESOURCE_REQUIRED",
+          "NOT_SUBSCRIBED",
+          "METRIC_NOT_FOUND",
+          "USAGE_UNAVAILABLE"
+        ]
+      },
+      "EntitlementCheckReasonType": {
+        "type": "string",
+        "enum": [
+          "denied",
+          "misconfigured",
+          "unavailable"
+        ]
+      },
+      "EntitlementCondition": {
+        "type": "object",
+        "description": "`{\"<type code>.<attribute>\": [\"value\", …]}`: the row applies when every attribute holds one of\nits values.",
+        "additionalProperties": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "propertyNames": {
+          "type": "string"
+        }
+      },
+      "EntitlementContribution": {
+        "type": "object",
+        "description": "One row's part in a level's value.",
+        "required": [
+          "entitlement_id",
+          "source",
+          "tier",
+          "effect",
+          "value",
+          "quantity",
+          "policy_override"
+        ],
+        "properties": {
+          "condition": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EntitlementCondition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "discarded": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/V1DiscardReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "effect": {
+            "$ref": "#/components/schemas/V1EntitlementEffect"
+          },
+          "entitlement_id": {
+            "$ref": "#/components/schemas/EntitlementId"
+          },
+          "policy_override": {
+            "type": "boolean"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "running": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/V1EntitlementValue",
+                "description": "The value after this row; absent when it was discarded."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "type": "string",
+            "description": "The entity holding the row, as `<type>:<id>`."
+          },
+          "source_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tier": {
+            "$ref": "#/components/schemas/V1EntitlementTier"
+          },
+          "units": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "A limit counted per unit of a managed quantity: the units held, which multiply `value`.",
+            "minimum": 0
+          },
+          "value": {
+            "$ref": "#/components/schemas/V1EntitlementValue"
+          }
+        }
+      },
       "EntitlementEffect": {
         "type": "string",
         "description": "How a row combines with the value of the owners before it: the feature's defaults, then the\nplan and its version, the subscription, its add-ons and the customer's overrides, in that\norder.",
@@ -2000,6 +2581,104 @@
           }
         }
       },
+      "EntitlementLevelState": {
+        "type": "object",
+        "description": "A feature at one level of the path: the customer, or the resource the request names.",
+        "required": [
+          "path",
+          "near_limit",
+          "in_overage",
+          "allowed"
+        ],
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "deciding_subscription_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "explain": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/V1LevelExplain"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "in_overage": {
+            "type": "boolean",
+            "description": "Past the limit of a level that allows and bills."
+          },
+          "level": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The level's resource type code, e.g. `site`; absent for the customer level."
+          },
+          "limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "decimal"
+          },
+          "near_limit": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string",
+            "description": "`\"\"` for the customer, else `<type code>=<key value>`."
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EntitlementCheckReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reset_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "used": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "decimal"
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/V1EntitlementValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "EntitlementOverageBehavior": {
+        "type": "string",
+        "description": "What happens once usage reaches the limit.",
+        "enum": [
+          "BLOCK",
+          "ALLOW"
+        ]
+      },
       "EntitlementOwner": {
         "type": "object",
         "description": "What a row belongs to.",
@@ -2009,7 +2688,9 @@
         ],
         "properties": {
           "id": {
-            "type": "string"
+            "type": "string",
+            "format": "MeteroidId",
+            "description": "The owner's id, of its `type`'s prefix (`plan_…`, `cus_…`)."
           },
           "name": {
             "type": [
@@ -2019,7 +2700,24 @@
             "description": "The plan and version's, the add-on's or the customer's name, where known."
           },
           "type": {
-            "$ref": "#/components/schemas/OwnerType"
+            "$ref": "#/components/schemas/OwnerType",
+            "description": "What owns the row."
+          }
+        }
+      },
+      "EntitlementProductRef": {
+        "type": "object",
+        "description": "Minimal reference to the product a feature belongs to.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/ProductId"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -2119,6 +2817,27 @@
           }
         }
       },
+      "ErrorCode": {
+        "type": "string",
+        "enum": [
+          "BAD_REQUEST",
+          "NOT_FOUND",
+          "CONFLICT",
+          "FORBIDDEN",
+          "UNAUTHORIZED",
+          "TOKEN_EXPIRED",
+          "TOO_MANY_REQUESTS",
+          "INTERNAL_SERVER_ERROR",
+          "RESOURCE_REQUIRED",
+          "NOT_SUBSCRIBED",
+          "RESOURCE_TYPE_ARCHIVED",
+          "RESOURCE_LIMIT_REACHED",
+          "RESOURCE_HIERARCHY_UNSUPPORTED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "STALE_SET",
+          "RESOURCE_KEY_CLASH"
+        ]
+      },
       "ExtraKind": {
         "type": "string",
         "description": "What an item of a card prices: `base`, the fixed fees billed on the card's period, summed;\n`per_seat`, per seat of a managed quantity; `usage`, metered usage; `one_time`, a fee billed\nonce; `credit_pack`, a pack of credit; `recurring`, a fixed fee billed on its own period.",
@@ -2141,6 +2860,7 @@
       },
       "FeatureKind": {
         "type": "string",
+        "description": "What a feature grants: `boolean` on or off, a `value`, or a `limit` on usage.",
         "enum": [
           "boolean",
           "value",
@@ -2256,10 +2976,36 @@
             ]
           },
           "unit": {
-            "$ref": "#/components/schemas/Unit"
+            "$ref": "#/components/schemas/Unit",
+            "description": "The unit of the window."
           }
         },
         "additionalProperties": false
+      },
+      "FixedWindowResetPeriod": {
+        "type": "object",
+        "description": "Resets at regular intervals — anchored to your subscription's exact activation time.",
+        "required": [
+          "unit",
+          "interval",
+          "type"
+        ],
+        "properties": {
+          "interval": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "FIXED_WINDOW"
+            ]
+          },
+          "unit": {
+            "$ref": "#/components/schemas/CalendarUnit"
+          }
+        }
       },
       "IncludedBy": {
         "type": "string",
@@ -2269,6 +3015,23 @@
           "resources"
         ]
       },
+      "JsonConfigValue": {
+        "type": "object",
+        "description": "A structured (JSON) config value — the \"metadata\" case, several fields in one entitlement.",
+        "required": [
+          "value",
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "JSON"
+            ]
+          },
+          "value": {}
+        }
+      },
       "JsonValue": {
         "type": "object",
         "description": "Any JSON value.",
@@ -2277,7 +3040,9 @@
           "type"
         ],
         "properties": {
-          "json": {},
+          "json": {
+            "description": "The value, any JSON."
+          },
           "type": {
             "type": "string",
             "enum": [
@@ -2387,6 +3152,7 @@
       },
       "LimitValue": {
         "type": "object",
+        "description": "A limit's value: at most `limit`.",
         "required": [
           "limit",
           "type"
@@ -2407,6 +3173,224 @@
         },
         "additionalProperties": false
       },
+      "MeteredEffectiveEntitlementValue": {
+        "type": "object",
+        "required": [
+          "spec",
+          "usage",
+          "type"
+        ],
+        "properties": {
+          "spec": {
+            "$ref": "#/components/schemas/MeteredEntitlementSpec"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "METERED"
+            ]
+          },
+          "usage": {
+            "$ref": "#/components/schemas/MeteredEntitlementUsage"
+          }
+        }
+      },
+      "MeteredEntitlementSpec": {
+        "type": "object",
+        "required": [
+          "metric_id",
+          "reset_period",
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "False when switched off, or once a `BLOCK` limit (plus its grace) is reached. An `ALLOW`\nlimit never turns it off."
+          },
+          "grace_pct": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "`BLOCK` only: usage allowed beyond the limit before it is refused, in percent of it.",
+            "minimum": 0
+          },
+          "group_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Event property the limit applies to separately; usage is then the largest value's."
+          },
+          "limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "decimal"
+          },
+          "metric_id": {
+            "$ref": "#/components/schemas/BillableMetricId"
+          },
+          "overage_behavior": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EntitlementOverageBehavior",
+                "description": "What happens at the limit."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reset_period": {
+            "$ref": "#/components/schemas/ResetPeriod"
+          },
+          "thresholds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "description": "Percents of the limit at which an alert is sent, ascending."
+          },
+          "warning_threshold_pct": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Deprecated: the lowest of `thresholds`.",
+            "minimum": 0
+          }
+        }
+      },
+      "MeteredEntitlementUsage": {
+        "type": "object",
+        "properties": {
+          "consumed": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "decimal"
+          },
+          "limit_reached": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Switched on, but refused: the `BLOCK` limit (plus its grace) is reached, so `enabled` is\nfalse until the window resets. Never set for a limit grouped by a property."
+          },
+          "remaining": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "decimal"
+          },
+          "reset_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "MeteredEntitlementValue": {
+        "type": "object",
+        "description": "A limit: no `limit` is unlimited, `enabled: false` is off. Resets, behavior at the limit and\nthresholds are the feature's `policy` or a Set to row's `policy_override`. The deprecated terms\nare read on writes: a Set to row takes them as its override, others refuse them unless equal.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "grace_pct": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Deprecated: the policy's `grace_pct`.",
+            "deprecated": true,
+            "minimum": 0
+          },
+          "group_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Deprecated: no longer supported, a limit applies per resource instead (`level`). Only\n`null` is accepted.",
+            "deprecated": true
+          },
+          "limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "decimal"
+          },
+          "overage_behavior": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EntitlementOverageBehavior",
+                "description": "Deprecated: the policy's `at_limit` (`ALLOW` is `ALLOW_AND_BILL`, `BLOCK` is `DENY`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reset_period": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ResetPeriod",
+                "description": "Deprecated: the policy's `resets` and `period`. Write-only, like the terms below: one\nomitted keeps the policy in effect; `null` sets the others to their default."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "thresholds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "description": "Deprecated: the policy's `thresholds`.",
+            "deprecated": true
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "METERED"
+            ]
+          },
+          "warning_threshold_pct": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Deprecated: a single threshold, read only when `thresholds` is omitted or empty.",
+            "deprecated": true,
+            "minimum": 0
+          }
+        }
+      },
       "NeverReset": {
         "type": "object",
         "description": "A lifetime cap: the usage never starts again.",
@@ -2423,8 +3407,59 @@
         },
         "additionalProperties": false
       },
+      "NeverResetPeriod": {
+        "type": "object",
+        "description": "Never resets — counts all usage since the subscription was activated.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "NEVER"
+            ]
+          }
+        }
+      },
+      "NotEntitledEffectiveEntitlementValue": {
+        "type": "object",
+        "description": "A value feature the customer isn't entitled to, or one read without the resource it needs.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "NOT_ENTITLED"
+            ]
+          }
+        }
+      },
+      "NumberConfigValue": {
+        "type": "object",
+        "description": "A number config value (decimal, encoded as a string).",
+        "required": [
+          "value",
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "NUMBER"
+            ]
+          },
+          "value": {
+            "type": "string",
+            "format": "decimal"
+          }
+        }
+      },
       "NumberValue": {
         "type": "object",
+        "description": "A number feature's value.",
         "required": [
           "number",
           "type"
@@ -2529,6 +3564,7 @@
       },
       "OwnerType": {
         "type": "string",
+        "description": "What a row belongs to, which gives the order rows apply in.",
         "enum": [
           "feature",
           "plan",
@@ -2609,24 +3645,22 @@
           "at_limit": {
             "$ref": "#/components/schemas/AtLimit"
           },
-          "grace_pct": {
-            "type": "integer",
-            "format": "int32",
-            "description": "`deny` only: how far past the limit usage is still allowed, in percent of the limit.",
-            "minimum": 0
+          "grace_percent": {
+            "type": "string",
+            "format": "decimal",
+            "description": "`deny` only: how far past the limit usage is still allowed, a whole percent of the limit\n(`\"10\"`); `\"0\"` when left out.",
+            "example": "10"
           },
           "resets": {
             "$ref": "#/components/schemas/Reset",
             "description": "When the usage counted against the limit starts again from zero. A limit your app counts\nnever resets. `billing_cycle` follows the subscription; with none, each calendar month."
           },
-          "thresholds": {
+          "threshold_percents": {
             "type": "array",
             "items": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 0
+              "type": "string"
             },
-            "description": "Percents of the limit at which an alert is sent, at most 10."
+            "description": "Whole percents of the limit at which an alert is sent (`[\"80\", \"100\"]`), at most 10."
           }
         },
         "additionalProperties": false
@@ -2722,7 +3756,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/CardPrice",
-                "description": "None when the plan is not sold in the currency, or its price is hidden."
+                "description": "Absent when the plan is not sold in the currency, or its price is hidden."
               },
               {
                 "type": "null"
@@ -2858,7 +3892,7 @@
       },
       "ProblemCode": {
         "type": "string",
-        "description": "What went wrong, specific enough to act on. New codes may be added without a new\n`Meteroid-Version`: a client reads one it does not know by its HTTP status.",
+        "description": "What went wrong, specific enough to act on. New codes may be added without a new\n`Meteroid-Version`: a client reads one it does not know by its HTTP status. Each code's\nmeaning is its [`ProblemCode::description`], published as the spec's `x-enum-descriptions`.",
         "enum": [
           "invalid_request",
           "validation_failed",
@@ -2867,14 +3901,22 @@
           "code_taken",
           "already_exists",
           "conflict",
+          "invoice_not_draft",
+          "invoice_not_finalized",
+          "customer_has_live_subscriptions",
+          "subscription_ended",
+          "subscription_change_pending",
+          "plan_not_published",
           "no_draft",
           "resource_required",
           "stale_set",
           "key_taken",
           "resource_limit_reached",
           "when_refused",
+          "payment_declined",
           "idempotency_key_reused",
           "idempotency_request_in_progress",
+          "idempotency_response_lost",
           "idempotency_key_required",
           "unsupported_version",
           "unauthorized",
@@ -2947,7 +3989,7 @@
         "description": "The recurring fees billed on one cadence.",
         "required": [
           "amount",
-          "interval"
+          "cadence"
         ],
         "properties": {
           "amount": {
@@ -2955,7 +3997,7 @@
             "format": "int64",
             "description": "In minor units of the currency."
           },
-          "interval": {
+          "cadence": {
             "$ref": "#/components/schemas/Cadence",
             "description": "How often it is billed."
           }
@@ -2991,6 +4033,40 @@
           }
         }
       },
+      "ResetPeriod": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/BillingCycleResetPeriod",
+            "description": "Resets each time your subscription renews — anchored to your billing cycle."
+          },
+          {
+            "$ref": "#/components/schemas/CalendarResetPeriod",
+            "description": "Resets on calendar boundaries (e.g. the 1st of every month) — not tied to subscription start date."
+          },
+          {
+            "$ref": "#/components/schemas/FixedWindowResetPeriod",
+            "description": "Resets at regular intervals — anchored to your subscription's exact activation time."
+          },
+          {
+            "$ref": "#/components/schemas/SlidingWindowResetPeriod",
+            "description": "Always ends at now — e.g. 30 days means the last 30 days, old usage drops off automatically."
+          },
+          {
+            "$ref": "#/components/schemas/NeverResetPeriod",
+            "description": "Never resets — counts all usage since the subscription was activated."
+          }
+        ],
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "BILLING_CYCLE": "#/components/schemas/BillingCycleResetPeriod",
+            "CALENDAR": "#/components/schemas/CalendarResetPeriod",
+            "FIXED_WINDOW": "#/components/schemas/FixedWindowResetPeriod",
+            "NEVER": "#/components/schemas/NeverResetPeriod",
+            "SLIDING_WINDOW": "#/components/schemas/SlidingWindowResetPeriod"
+          }
+        }
+      },
       "ResourceId": {
         "type": "string",
         "format": "MeteroidId",
@@ -3004,11 +4080,15 @@
         "description": "A customer's resource: `{\"id\": \"res_…\"}` for a stored one, or its type and key value,\n`{\"type\": \"site\", \"key\": \"s1\"}`, which a check, a snapshot or a usage report may name without\nthe resource being stored. Send `id`, or `type` and `key`.",
         "properties": {
           "id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "A stored resource's id."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ResourceId",
+                "description": "A stored resource's id."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "key": {
             "type": [
@@ -3053,6 +4133,21 @@
           }
         }
       },
+      "RestErrorResponse": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
       "SlidingWindowReset": {
         "type": "object",
         "description": "The usage of the last `interval` `unit`s, up to now. Sends no alerts.",
@@ -3075,10 +4170,36 @@
             ]
           },
           "unit": {
-            "$ref": "#/components/schemas/Unit"
+            "$ref": "#/components/schemas/Unit",
+            "description": "The unit of the window."
           }
         },
         "additionalProperties": false
+      },
+      "SlidingWindowResetPeriod": {
+        "type": "object",
+        "description": "Always ends at now — e.g. 30 days means the last 30 days, old usage drops off automatically.\nA sliding window has no reset moment (`reset_at` is absent) and sends no threshold or\nlimit-reached webhooks; it is enforced by the entitlement check.",
+        "required": [
+          "unit",
+          "interval",
+          "type"
+        ],
+        "properties": {
+          "interval": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "SLIDING_WINDOW"
+            ]
+          },
+          "unit": {
+            "$ref": "#/components/schemas/CalendarUnit"
+          }
+        }
       },
       "SnapshotResource": {
         "type": "object",
@@ -3106,6 +4227,42 @@
           "type": {
             "type": "string",
             "description": "The type's code."
+          }
+        }
+      },
+      "SubscriptionGrant": {
+        "type": "object",
+        "description": "What a subscription's own rows grant on a level another subscription decides: \"grants 1k;\nPro on the customer decides 10k\".",
+        "required": [
+          "deciding_subscription_id"
+        ],
+        "properties": {
+          "deciding_plan_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deciding_resource_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The deciding subscription's resource (`site=s1`); absent for the customer's own."
+          },
+          "deciding_subscription_id": {
+            "type": "string"
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/V1EntitlementValue",
+                "description": "Absent when the subscription includes the feature through its product alone."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -3137,17 +4294,23 @@
           }
         }
       },
-      "SubscriptionStatus": {
+      "SubscriptionStatusEnum": {
         "type": "string",
-        "description": "Where the subscription is in its life: `pending_activation` before its start, or waiting for\nits checkout or a manual activation; `trial_active` in its trial; `active` billing;\n`trial_expired` a free trial ended without the checkout that starts billing; `cancelled`\nended by a cancellation; `aborted` cancelled before it was ever active; `completed` ended on\nits end date.",
+        "title": "SubscriptionStatus",
+        "description": "`PendingCharge`, `Paused`, `Suspended`, `Superseded` and `Errored` stay in the published\nschema; no subscription holds them any more, and a filter on them lists none.",
         "enum": [
-          "pending_activation",
-          "trial_active",
-          "active",
-          "trial_expired",
-          "cancelled",
-          "aborted",
-          "completed"
+          "PENDING_ACTIVATION",
+          "PENDING_CHARGE",
+          "TRIAL_ACTIVE",
+          "ACTIVE",
+          "TRIAL_EXPIRED",
+          "PAUSED",
+          "SUSPENDED",
+          "CANCELLED",
+          "ABORTED",
+          "COMPLETED",
+          "SUPERSEDED",
+          "ERRORED"
         ]
       },
       "SubscriptionTrial": {
@@ -3278,6 +4441,25 @@
           }
         }
       },
+      "TextConfigValue": {
+        "type": "object",
+        "description": "A text config value.",
+        "required": [
+          "value",
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "TEXT"
+            ]
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
       "TextValue": {
         "type": "object",
         "description": "A text, or one of a select's options.",
@@ -3382,14 +4564,18 @@
           },
           {
             "$ref": "#/components/schemas/SwitchWithoutPaymentMethod"
+          },
+          {
+            "$ref": "#/components/schemas/ConvertWithoutPaymentMethod"
           }
         ],
-        "description": "What a converting trial's end does if the subscription is charged automatically and has no\npayment method then: `await_payment`, `cancel` or `switch`. A subscription paid by invoice\nconverts and is invoiced on its terms.",
+        "description": "What a converting trial's end does if the subscription is charged automatically and has no\npayment method then: `await_payment`, `cancel`, `switch` or `convert`. A subscription paid by\ninvoice converts and is invoiced on its terms.",
         "discriminator": {
           "propertyName": "type",
           "mapping": {
             "await_payment": "#/components/schemas/AwaitPayment",
             "cancel": "#/components/schemas/CancelWithoutPaymentMethod",
+            "convert": "#/components/schemas/ConvertWithoutPaymentMethod",
             "switch": "#/components/schemas/SwitchWithoutPaymentMethod"
           }
         }
@@ -3428,6 +4614,7 @@
       },
       "Unit": {
         "type": "string",
+        "description": "A unit of time.",
         "enum": [
           "hour",
           "day",
@@ -3438,6 +4625,7 @@
       },
       "UnlimitedValue": {
         "type": "object",
+        "description": "A limit without bound.",
         "required": [
           "type"
         ],
@@ -3450,6 +4638,14 @@
           }
         },
         "additionalProperties": false
+      },
+      "UsageLimitId": {
+        "type": "string",
+        "format": "MeteroidId",
+        "description": "An id in its prefixed form, `ulim_` and base62.",
+        "examples": [
+          "ulim_7n42DGM5Tflk9n8mt7Fhc7"
+        ]
       },
       "UsageSource": {
         "type": "string",
@@ -3479,6 +4675,365 @@
             "format": "date-time"
           }
         }
+      },
+      "V1AppCountExplain": {
+        "type": "object",
+        "description": "A limit counted by your app, per path: the exact count, the last set, and the adds since.",
+        "required": [
+          "path",
+          "count",
+          "adds_since",
+          "adds_sum"
+        ],
+        "properties": {
+          "adds_since": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "adds_sum": {
+            "type": "string",
+            "format": "decimal"
+          },
+          "count": {
+            "type": "string",
+            "format": "decimal"
+          },
+          "last_add_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "last_set_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "last_set_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_set_value": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "decimal"
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      },
+      "V1DecidingCandidate": {
+        "type": "object",
+        "description": "A subscription including the feature at the level, with the value its rows give there.",
+        "required": [
+          "subscription_id"
+        ],
+        "properties": {
+          "resource_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absent for the whole customer."
+          },
+          "subscription_id": {
+            "type": "string"
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/V1EntitlementValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "V1DiscardReason": {
+        "type": "string",
+        "enum": [
+          "REPLACED_BY_HIGHER_TIER",
+          "LOST_WITHIN_TIER",
+          "NO_EFFECT",
+          "NO_BASE_ON_LEVEL",
+          "EFFECT_NOT_ALLOWED",
+          "CONDITION_NOT_MET",
+          "NOT_IN_EFFECT"
+        ]
+      },
+      "V1EntitlementCheck": {
+        "type": "object",
+        "description": "Whether a customer may consume more of a feature now. Every level on the path must allow.",
+        "required": [
+          "feature",
+          "allowed",
+          "has_access",
+          "reason",
+          "levels",
+          "attributes_ignored",
+          "warnings",
+          "usage_source",
+          "as_of",
+          "lag_ms",
+          "exact",
+          "near_limit",
+          "limits",
+          "in_overage"
+        ],
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the answer was given; while usage cannot be read, when the usage that answered was last\ncounted."
+          },
+          "attributes_ignored": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "exact": {
+            "type": "boolean",
+            "description": "True when the usage was read when checking."
+          },
+          "feature": {
+            "$ref": "#/components/schemas/EntitlementCheckFeature"
+          },
+          "has_access": {
+            "type": "boolean",
+            "description": "Same as `allowed`."
+          },
+          "hint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`resource_omitted`: customer subscriptions answered while resource ones include the feature."
+          },
+          "in_overage": {
+            "type": "boolean",
+            "description": "A limit that allows overage is exceeded by the request: access is granted, and billed."
+          },
+          "lag_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Deprecated: always 0."
+          },
+          "levels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntitlementLevelState"
+            }
+          },
+          "limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "decimal"
+          },
+          "limits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntitlementCheckLimit"
+            },
+            "description": "Deprecated: always empty. Customer-specific limits are entitlement overrides, reported in\n`used`, `limit` and `remaining`."
+          },
+          "near_limit": {
+            "type": "boolean",
+            "description": "True when a level is within 5% of its hard limit or past it (used against the limit). While\ntrue, check before every request and do not cache an answer that grants access."
+          },
+          "period": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EntitlementCheckPeriod",
+                "description": "The current period of the limit's usage; absent for a limit counted by your app."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "$ref": "#/components/schemas/EntitlementCheckReason"
+          },
+          "reason_type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EntitlementCheckReasonType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "remaining": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "decimal",
+            "description": "Units left before the limit, grace excluded."
+          },
+          "retry_after_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When to check again, in milliseconds."
+          },
+          "usage_source": {
+            "$ref": "#/components/schemas/V1UsageSource"
+          },
+          "used": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "decimal",
+            "description": "`used`, `limit`, `remaining` and `period` report the level that denies, else the feature's\nown. Absent without a limit."
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ConfigValue",
+                "description": "The value of a `VALUE` feature."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "V1EntitlementEffect": {
+        "type": "string",
+        "description": "How a row combines with the value below it.",
+        "enum": [
+          "SET",
+          "ADD",
+          "RAISE_TO",
+          "CAP_AT"
+        ]
+      },
+      "V1EntitlementTier": {
+        "type": "string",
+        "enum": [
+          "DEFAULT",
+          "PLAN",
+          "PLAN_VERSION",
+          "SUBSCRIPTION",
+          "ADD_ON",
+          "CUSTOMER",
+          "RESOURCE_OVERRIDE"
+        ]
+      },
+      "V1EntitlementValue": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/BooleanEntitlementValue"
+          },
+          {
+            "$ref": "#/components/schemas/MeteredEntitlementValue"
+          },
+          {
+            "$ref": "#/components/schemas/ConfigEntitlementValue"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "BOOLEAN": "#/components/schemas/BooleanEntitlementValue",
+            "CONFIG": "#/components/schemas/ConfigEntitlementValue",
+            "METERED": "#/components/schemas/MeteredEntitlementValue"
+          }
+        }
+      },
+      "V1FeatureRef": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Unique key used to reference this feature in your code. Cannot be changed after creation."
+          },
+          "id": {
+            "$ref": "#/components/schemas/FeatureId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "product": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EntitlementProductRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "V1LevelExplain": {
+        "type": "object",
+        "required": [
+          "contributions",
+          "candidates",
+          "app_counts"
+        ],
+        "properties": {
+          "app_counts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V1AppCountExplain"
+            }
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V1DecidingCandidate"
+            }
+          },
+          "contributions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntitlementContribution"
+            }
+          }
+        }
+      },
+      "V1UsageSource": {
+        "type": "string",
+        "description": "Where the usage came from: `read` when checking, else `live`, kept up to date as usage arrives.",
+        "enum": [
+          "read",
+          "live"
+        ]
       }
     },
     "securitySchemes": {

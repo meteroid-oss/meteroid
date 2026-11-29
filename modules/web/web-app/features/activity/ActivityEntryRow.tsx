@@ -1080,6 +1080,19 @@ function renderEntry(entry: ActivityEntry): RenderedEntry {
         subtitle: effectiveAt ? `effective ${effectiveAt}` : undefined,
       }
     }
+    case 'subscription.trial_end_action_failed': {
+      const action = typeof md.action === 'string' ? md.action.toLowerCase() : undefined
+      return {
+        icon: <XCircle className="h-4 w-4 text-warning" />,
+        title: (
+          <>
+            {entityRef(entry, 'Subscription on', 'Subscription')} trial end could not{' '}
+            {action ?? 'apply'}: left awaiting payment
+          </>
+        ),
+        subtitle: typeof md.error === 'string' ? md.error : undefined,
+      }
+    }
     case 'subscription.slots_changed': {
       const from = typeof md.from === 'number' ? md.from : undefined
       const to = typeof md.to === 'number' ? md.to : undefined

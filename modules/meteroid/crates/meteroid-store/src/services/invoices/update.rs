@@ -51,8 +51,8 @@ impl Services {
         let invoice = self.store.get_invoice_by_id(tenant_id, id).await?;
 
         if !invoice.can_edit() {
-            bail!(StoreError::InvalidArgument(
-                "Can only preview edits for draft invoices".into(),
+            return Err(crate::errors::StateRefusal::InvoiceNotDraft.report(
+                StoreError::InvalidArgument("Can only preview edits for draft invoices".into()),
             ));
         }
         invoice.ensure_not_consolidated_child("edit")?;
@@ -92,8 +92,8 @@ impl Services {
         let invoice: Invoice = invoice_lock.invoice.try_into()?;
 
         if !invoice.can_edit() {
-            bail!(StoreError::InvalidArgument(
-                "Can only edit draft invoices".into(),
+            return Err(crate::errors::StateRefusal::InvoiceNotDraft.report(
+                StoreError::InvalidArgument("Can only edit draft invoices".into()),
             ));
         }
         invoice.ensure_not_consolidated_child("edit")?;

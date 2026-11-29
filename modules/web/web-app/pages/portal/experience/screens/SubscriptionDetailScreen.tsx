@@ -30,6 +30,7 @@ import {
   priceChangeText,
   priceChangeTitle,
   subStatusBadge,
+  unitMinor,
 } from '../format'
 import { useInvalidatePortal, usePortalToken, useSubscription } from '../hooks'
 import {
@@ -1211,10 +1212,9 @@ const QuantityChangeModal = ({
   const isIncrease = delta > 0
   const isRemoval = !!change && change.target === 0 && change.current > 0
   const fee = change?.fee
-  const unitCents = fee != null ? Math.round(Number(fee.amount) * 100) : NaN
-  const hasUnitCents = Number.isFinite(unitCents) && unitCents > 0
+  const unit = unitMinor(fee, currency)
   const recurringDelta =
-    fee && hasUnitCents && RECURRING_FEES.has(fee.feeType) ? unitCents * delta : null
+    fee && unit != null && RECURRING_FEES.has(fee.feeType) ? unit * delta : null
   const signed = (cents: number) => `${cents >= 0 ? '+' : '−'}${money(Math.abs(cents), currency)}`
 
   // Authoritative cost preview from the backend (same path that bills the change).

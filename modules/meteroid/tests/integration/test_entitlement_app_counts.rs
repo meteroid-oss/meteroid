@@ -608,8 +608,14 @@ async fn a_rollback_leaves_no_feature_the_previous_release_cannot_read() {
     assert_eq!(before.n, 2, "projects and seats");
     conn.batch_execute("BEGIN").await.unwrap();
     for down in [
-        include_str!("../../migrations/diesel/2026-11-26-011852_entitlements_v2_billing/down.sql"),
-        include_str!("../../migrations/diesel/2026-11-26-011437_entitlements_v2/down.sql"),
+        meteroid_testkit::release::migration_part(
+            include_str!("../../migrations/diesel/2026-11-29-191723_entitlements_v2/down.sql"),
+            "entitlements_v2_billing",
+        ),
+        meteroid_testkit::release::migration_part(
+            include_str!("../../migrations/diesel/2026-11-29-191723_entitlements_v2/down.sql"),
+            "entitlements_v2",
+        ),
     ] {
         conn.batch_execute(down).await.unwrap();
     }
@@ -670,11 +676,18 @@ async fn a_rollback_runs_with_references_to_what_it_drops() {
     .await
     .unwrap();
     for down in [
-        include_str!(
-            "../../migrations/diesel/2026-11-26-012219_entitlement_feature_owner/down.sql"
+        meteroid_testkit::release::migration_part(
+            include_str!("../../migrations/diesel/2026-11-29-191723_entitlements_v2/down.sql"),
+            "entitlement_feature_owner",
         ),
-        include_str!("../../migrations/diesel/2026-11-26-011852_entitlements_v2_billing/down.sql"),
-        include_str!("../../migrations/diesel/2026-11-26-011437_entitlements_v2/down.sql"),
+        meteroid_testkit::release::migration_part(
+            include_str!("../../migrations/diesel/2026-11-29-191723_entitlements_v2/down.sql"),
+            "entitlements_v2_billing",
+        ),
+        meteroid_testkit::release::migration_part(
+            include_str!("../../migrations/diesel/2026-11-29-191723_entitlements_v2/down.sql"),
+            "entitlements_v2",
+        ),
     ] {
         conn.batch_execute(down).await.expect("the rollback");
     }
@@ -686,6 +699,52 @@ async fn a_rollback_runs_with_references_to_what_it_drops() {
     assert_eq!(limits.n, 0, "with the limit it counted per unit of");
 }
 
+/// A v1 limit kept per group stops the conversion on its row, named: v2 would apply it to the
+/// customer as a whole (preflight check 9).
+#[tokio::test]
+async fn a_v1_limit_per_group_stops_the_migration_on_its_row() {
+    use diesel_async::SimpleAsyncConnection;
+    let env = Env::new().await;
+    let mut conn = env.store().get_conn().await.unwrap();
+    conn.batch_execute("BEGIN").await.unwrap();
+    for down in [
+        meteroid_testkit::release::migration_part(
+            include_str!("../../migrations/diesel/2026-11-29-191723_entitlements_v2/down.sql"),
+            "entitlements_v2_billing",
+        ),
+        meteroid_testkit::release::migration_part(
+            include_str!("../../migrations/diesel/2026-11-29-191723_entitlements_v2/down.sql"),
+            "entitlements_v2",
+        ),
+    ] {
+        conn.batch_execute(down).await.unwrap();
+    }
+    let feature = uuid::Uuid::now_v7();
+    let row = uuid::Uuid::now_v7();
+    conn.batch_execute(&format!(
+        "INSERT INTO feature (id, tenant_id, name, code, feature_type)
+         VALUES ('{feature}', '{tenant}', 'calls', 'calls_grouped', 'METERED');
+         INSERT INTO entitlement (id, tenant_id, feature_id, entity_id, entity_type, mode, value)
+         VALUES ('{row}', '{tenant}', '{feature}', '{feature}', 'FEATURE', 'OVERRIDE',
+                 jsonb_build_object('type', 'metered', 'limit', '5', 'group_by', 'project_id'));",
+        tenant = TENANT_ID.as_uuid(),
+    ))
+    .await
+    .unwrap();
+    let migrated = conn
+        .batch_execute(meteroid_testkit::release::migration_part(
+            include_str!("../../migrations/diesel/2026-11-29-191723_entitlements_v2/up.sql"),
+            "entitlements_v2",
+        ))
+        .await;
+    conn.batch_execute("ROLLBACK").await.unwrap();
+    let error = migrated.expect_err("the migration stops").to_string();
+    assert!(
+        error.contains(&row.to_string()) && error.contains("group_by"),
+        "{error}"
+    );
+}
+
 /// A v1 threshold that isn't a whole number stops the conversion on its row, named.
 #[tokio::test]
 async fn a_v1_term_that_is_not_a_whole_number_stops_the_migration_on_its_row() {
@@ -694,8 +753,14 @@ async fn a_v1_term_that_is_not_a_whole_number_stops_the_migration_on_its_row() {
     let mut conn = env.store().get_conn().await.unwrap();
     conn.batch_execute("BEGIN").await.unwrap();
     for down in [
-        include_str!("../../migrations/diesel/2026-11-26-011852_entitlements_v2_billing/down.sql"),
-        include_str!("../../migrations/diesel/2026-11-26-011437_entitlements_v2/down.sql"),
+        meteroid_testkit::release::migration_part(
+            include_str!("../../migrations/diesel/2026-11-29-191723_entitlements_v2/down.sql"),
+            "entitlements_v2_billing",
+        ),
+        meteroid_testkit::release::migration_part(
+            include_str!("../../migrations/diesel/2026-11-29-191723_entitlements_v2/down.sql"),
+            "entitlements_v2",
+        ),
     ] {
         conn.batch_execute(down).await.unwrap();
     }
@@ -712,8 +777,9 @@ async fn a_v1_term_that_is_not_a_whole_number_stops_the_migration_on_its_row() {
     .await
     .unwrap();
     let migrated = conn
-        .batch_execute(include_str!(
-            "../../migrations/diesel/2026-11-26-011437_entitlements_v2/up.sql"
+        .batch_execute(meteroid_testkit::release::migration_part(
+            include_str!("../../migrations/diesel/2026-11-29-191723_entitlements_v2/up.sql"),
+            "entitlements_v2",
         ))
         .await;
     conn.batch_execute("ROLLBACK").await.unwrap();

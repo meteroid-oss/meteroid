@@ -1112,6 +1112,42 @@ async fn test_partial_dispute_withdrawn_then_reinstated_recloses_invoice(
     invoices.assert().invoice_at(0).has_amount_due(0);
 }
 
+/// A payment that settles, is partly charged back and then reinstated succeeded once.
+#[rstest]
+#[tokio::test]
+async fn test_a_partial_dispute_and_its_reinstatement_announce_no_second_success(
+    #[future] test_env: TestEnv,
+) {
+    let env = test_env.await;
+    let (_, _, tx_id, external_id, total) = settled_invoice(&env).await;
+    let disputed = 1000;
+    assert!(disputed < total);
+    let t1 = chrono::Utc::now();
+
+    env.deliver_mock_webhook(&dispute_withdrawn_payload(&external_id, disputed, t1))
+        .await;
+    env.deliver_mock_webhook(&dispute_reinstated_payload(
+        &external_id,
+        disputed,
+        t1 + chrono::Duration::minutes(5),
+    ))
+    .await;
+
+    let succeeded = webhook_out_events(&env)
+        .await
+        .into_iter()
+        .filter(|e| {
+            matches!(
+                e,
+                OutboxEvent::PaymentTransactionSaved(ev)
+                    if ev.payment_transaction_id == tx_id
+                        && meteroid_rest::webhooks::out_model::is_settled_collection(ev)
+            )
+        })
+        .count();
+    assert_eq!(succeeded, 1, "exactly one payment.succeeded");
+}
+
 /// (b) A dispute on a charge that was already partially refunded is tracked apart from it:
 /// the voluntary refund sits on `amount_refunded`, the dispute claws back its own amount on
 /// `amount_reversed`, and neither touches the invoice. Reinstating the dispute restores it,
@@ -1224,19 +1260,9 @@ async fn test_chargeback_cancelled_restores_settlement_and_recloses_invoice(
 /// (vt=0), so calling before/after an action yields exactly what that action
 /// emitted.
 async fn payment_tx_saved_count(env: &TestEnv, tx_id: PaymentTransactionId) -> usize {
-    let msgs = env
-        .store()
-        .pgmq_read(
-            PgmqQueue::WebhookOut,
-            MessageReadQty(200),
-            MessageReadVtSec(0),
-        )
+    webhook_out_events(env)
         .await
-        .expect("read webhook_out queue");
-
-    msgs.into_iter()
-        .filter_map(|m| m.message)
-        .filter_map(|m| serde_json::from_value::<OutboxEvent>(m.0).ok())
+        .into_iter()
         .filter(|e| {
             matches!(
                 e,
@@ -1244,6 +1270,21 @@ async fn payment_tx_saved_count(env: &TestEnv, tx_id: PaymentTransactionId) -> u
             )
         })
         .count()
+}
+
+async fn webhook_out_events(env: &TestEnv) -> Vec<OutboxEvent> {
+    env.store()
+        .pgmq_read(
+            PgmqQueue::WebhookOut,
+            MessageReadQty(200),
+            MessageReadVtSec(0),
+        )
+        .await
+        .expect("read webhook_out queue")
+        .into_iter()
+        .filter_map(|m| m.message)
+        .filter_map(|m| serde_json::from_value::<OutboxEvent>(m.0).ok())
+        .collect()
 }
 
 /// (d) C2: a redelivered ORIGINAL chargeback arriving AFTER a full reinstatement

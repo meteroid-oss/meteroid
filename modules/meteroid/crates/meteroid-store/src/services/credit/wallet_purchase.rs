@@ -509,7 +509,8 @@ impl Services {
             // The provider's reason stays for the operator; the customer reads only its class.
             PurchaseCharge::Declined(reason) => {
                 Err(precondition(format!("the top-up payment failed: {reason}"))
-                    .attach_opaque(CustomerFacingMessage(customer_safe_decline_reason(&reason))))
+                    .attach_opaque(CustomerFacingMessage(customer_safe_decline_reason(&reason)))
+                    .attach_opaque(crate::errors::PaymentDeclined))
             }
             PurchaseCharge::InFlight(armed) => self.in_flight_receipt(armed).await,
         }

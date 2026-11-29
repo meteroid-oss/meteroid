@@ -24,6 +24,9 @@ pub struct Product {
     pub tax_category_id: Option<TaxCategoryId>,
     pub icon: Option<String>,
     pub color: Option<String>,
+    /// The structure it kept from before charges owned theirs, or a REST v1 create sent: what v1
+    /// shows when its charges don't bill it one way. Never read by billing.
+    pub legacy_fee_structure: Option<super::prices::FeeStructure>,
 }
 
 /// The icons a product can wear: lucide names the dashboard ships.
@@ -107,6 +110,9 @@ impl TryFrom<ProductRow> for Product {
             tax_category_id: row.tax_category_id,
             icon: row.icon,
             color: row.color,
+            legacy_fee_structure: row
+                .fee_structure
+                .and_then(|json| serde_json::from_value(json).ok()),
         })
     }
 }

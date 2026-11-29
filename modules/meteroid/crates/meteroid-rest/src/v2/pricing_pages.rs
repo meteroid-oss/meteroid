@@ -68,24 +68,28 @@ pub struct CardExtra {
     /// The charge's name; empty for the base price.
     pub name: String,
     /// A decimal string in the page's currency: the base price; per seat or unit; once; a
-    /// pack's. None for usage at a rate card's or by-dimension rates, and levels whose overage
+    /// pack's. Absent for usage at a rate card's or by-dimension rates, and levels whose overage
     /// varies.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "price", skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>, format = "decimal")]
     pub amount: Option<Decimal>,
-    /// `amount` is the lowest rate of its tiers: "from".
+    /// `price` is the lowest rate of its tiers: "from".
     pub from_lowest: bool,
-    /// Units free before `amount` applies ("3 seats included").
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Units free before `price` applies ("3 seats included"), a whole decimal string.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "crate::v2::charges::count_str::serialize_opt"
+    )]
+    #[schema(value_type = Option<String>, format = "decimal")]
     pub included: Option<u64>,
-    /// `amount` is per this many units.
+    /// `price` is per this many units.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub block_size: Option<u64>,
     /// What a unit is called ("seat", "request").
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unit: Option<String>,
     /// How often a recurring item bills.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "cadence", skip_serializing_if = "Option::is_none")]
     pub period: Option<Cadence>,
     /// The card's price: the others read beside it.
     pub lead: bool,
@@ -94,12 +98,15 @@ pub struct CardExtra {
 /// A usage level a visitor may pick on a card.
 #[derive(Serialize, ToSchema, Debug, Clone)]
 pub struct CardLevel {
-    /// The usage included each period, in the metric's unit.
+    /// The usage included each period, in the metric's unit, a whole decimal string.
+    #[serde(serialize_with = "crate::v2::charges::count_str::serialize")]
+    #[schema(value_type = String, format = "decimal", example = "10000")]
     pub included: u64,
-    /// The card's amount with this level, a decimal string in the page's currency.
+    /// The card's price with this level, a decimal string in the page's currency.
+    #[serde(rename = "price")]
     #[schema(value_type = String, format = "decimal")]
     pub amount: Decimal,
-    /// `amount` per month, for a card billed on a longer period.
+    /// `price` per month, for a card billed on a longer period.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>, format = "decimal")]
     pub monthly_equivalent: Option<Decimal>,
@@ -146,20 +153,25 @@ pub struct CardLevels {
 #[derive(Serialize, ToSchema, Debug, Clone)]
 pub struct CardPrice {
     /// A decimal string in the page's currency: the card's lead price.
+    #[serde(rename = "lead_price")]
     #[schema(value_type = String, format = "decimal")]
     pub amount: Decimal,
-    /// None for a plan billing only usage or one-time charges.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// How often it bills; absent for a plan billing only usage or one-time charges.
+    #[serde(rename = "cadence", skip_serializing_if = "Option::is_none")]
     pub period: Option<Cadence>,
-    /// `amount` per month, for a price billed on a longer period.
+    /// `lead_price` per month, for a price billed on a longer period.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>, format = "decimal")]
     pub monthly_equivalent: Option<Decimal>,
-    /// Whole percent saved paying `amount` each `period` rather than the monthly price each
-    /// month, rounded down; none unless something is saved.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// The percent saved paying `lead_price` each `cadence` rather than the monthly price each
+    /// month, whole, rounded down (`"16"`); none unless something is saved.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "crate::v2::vocab::percent_str::opt::serialize"
+    )]
+    #[schema(value_type = Option<String>, format = "decimal")]
     pub saving_percent: Option<u32>,
-    /// The amount is the lowest of several levels: "from".
+    /// The price is the lowest of several levels: "from".
     pub from_lowest: bool,
     /// A charge could not be shown: never read as free.
     pub partial: bool,
@@ -187,7 +199,7 @@ pub struct PricingCard {
     pub cta_label: Option<String>,
     /// Its price is 0 with no other item: nothing to pay.
     pub free: bool,
-    /// None when the plan is not sold in the currency, or its price is hidden.
+    /// Absent when the plan is not sold in the currency, or its price is hidden.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub price: Option<CardPrice>,
     /// The aliases of the options the plan sells in the currency.

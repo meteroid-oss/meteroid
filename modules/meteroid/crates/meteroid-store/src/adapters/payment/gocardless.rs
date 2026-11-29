@@ -524,19 +524,7 @@ impl MandateOps for GoCardlessConnector {
             .get_mandate(external_payment_method_id, &token)
             .await
             .map_err(|e| map_gc_error(GcOp::PaymentMethod, e))?;
-        // The lookup spans the whole provider account: only the customer's own is accepted.
-        super::error::ensure_owned_by(
-            "GoCardless mandate",
-            &mandate.id,
-            mandate.links.customer.as_deref(),
-            external_customer_id,
-        )?;
-        Ok(snapshot_from_mandate(
-            mandate.id,
-            mandate.scheme,
-            &mandate.metadata,
-            None,
-        ))
+        owned_mandate_snapshot(mandate, external_customer_id)
     }
 
     /// Reads a fulfilled Billing Request and builds a snapshot of the resulting
@@ -758,6 +746,7 @@ impl RefundOps for GoCardlessConnector {
         &self,
         external_refund_id: &str,
         _external_transaction_id: Option<&str>,
+        _currency: Option<&str>,
     ) -> Result<RefundSnapshot, Report<ConnectorError>> {
         let token = self.access_token();
         let client = self.client();
@@ -973,6 +962,26 @@ fn method_to_currency_scheme(method: &PaymentMethodTypeEnum) -> Option<(String, 
 
 /// Surfaces our `meteroid.*` ids from the mandate metadata (propagated from the
 /// BR's `mandate_request.metadata`), since mandate webhook events carry none.
+/// A mandate looked up by id spans the whole provider account: only one whose
+/// `links.customer` is `external_customer_id` is accepted.
+fn owned_mandate_snapshot(
+    mandate: gocardless_client::mandates::Mandate,
+    external_customer_id: &str,
+) -> Result<PaymentMethodSnapshot, Report<ConnectorError>> {
+    super::error::ensure_owned_by(
+        "GoCardless mandate",
+        &mandate.id,
+        mandate.links.customer.as_deref(),
+        external_customer_id,
+    )?;
+    Ok(snapshot_from_mandate(
+        mandate.id,
+        mandate.scheme,
+        &mandate.metadata,
+        None,
+    ))
+}
+
 fn snapshot_from_mandate(
     mandate_id: String,
     scheme: Option<String>,
@@ -1413,6 +1422,35 @@ fn normalize_billing_request_event(
             reason: "unhandled gocardless billing_request action",
         },
     })
+}
+
+#[cfg(test)]
+mod ownership_tests {
+    use super::*;
+
+    /// The `mandates` object of `GET /mandates/{id}`, linked to `customer` or to none.
+    fn mandate(customer: Option<&str>) -> gocardless_client::mandates::Mandate {
+        serde_json::from_value(serde_json::json!({
+            "id": "MD1", "created_at": "2026-11-01T10:00:00.000Z", "status": "active",
+            "reference": "REF-1", "scheme": "sepa_core",
+            "next_possible_charge_date": "2026-11-05", "metadata": {},
+            "links": {"customer": customer, "customer_bank_account": "BA1", "creditor": "CR1"},
+        }))
+        .expect("a GoCardless mandate")
+    }
+
+    #[test]
+    fn only_the_customer_s_own_mandate_is_fetched() {
+        let own = owned_mandate_snapshot(mandate(Some("CU1")), "CU1").expect("its own mandate");
+        assert_eq!(own.external_payment_method_id, "MD1");
+        for owner in [Some("CU2"), None] {
+            let refused = owned_mandate_snapshot(mandate(owner), "CU1").unwrap_err();
+            assert!(matches!(
+                refused.current_context(),
+                ConnectorError::CustomerOp(_)
+            ));
+        }
+    }
 }
 
 #[cfg(test)]

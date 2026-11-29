@@ -56,6 +56,7 @@ pub mod lifecycle_notices;
 pub mod managed_quantities;
 pub mod oauth_verifiers;
 pub mod offers;
+pub mod one_off_passes;
 pub mod org_security_audit_log;
 pub mod organization_invites;
 pub mod organization_members;

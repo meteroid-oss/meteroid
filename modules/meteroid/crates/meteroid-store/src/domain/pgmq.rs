@@ -185,7 +185,7 @@ macro_rules! derive_pgmq_message {
                 let tenant_id = Some(self.tenant_id());
                 Ok(PgmqMessageNew {
                     message: Some(Message(self.try_into()?)),
-                    headers: None,
+                    headers: crate::domain::workflow_origin::headers(),
                     tenant_id,
                 })
             }
@@ -210,7 +210,7 @@ macro_rules! derive_pgmq_message {
                 let tenant_id = self.tenant_id();
                 Ok(PgmqMessageNew {
                     message: Some(Message(self.try_into()?)),
-                    headers: None,
+                    headers: crate::domain::workflow_origin::headers(),
                     tenant_id,
                 })
             }
@@ -234,7 +234,7 @@ macro_rules! derive_pgmq_message {
             fn try_into(self) -> Result<PgmqMessageNew, Self::Error> {
                 Ok(PgmqMessageNew {
                     message: Some(Message(self.try_into()?)),
-                    headers: None,
+                    headers: crate::domain::workflow_origin::headers(),
                     tenant_id: None,
                 })
             }

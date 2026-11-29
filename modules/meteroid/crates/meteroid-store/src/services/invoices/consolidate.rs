@@ -16,7 +16,9 @@ use crate::services::invoice_lines::credit_units::CreditUnitCover;
 use crate::services::invoice_lines::invoice_lines::{ComputedInvoiceContent, PricedInvoice};
 use crate::store::PgConn;
 use chrono::NaiveTime;
-use common_domain::ids::{BaseId, CustomerId, InvoiceId, InvoicingEntityId, TenantId};
+use common_domain::ids::{
+    BaseId, CustomerId, InvoiceId, InvoicingEntityId, SubscriptionId, TenantId,
+};
 use diesel_models::invoices::InvoiceRow;
 use diesel_models::invoices::InvoiceRowLinesPatch;
 use diesel_models::invoicing_entities::InvoicingEntityRow;
@@ -187,7 +189,10 @@ impl Services {
                 .charge_automatically;
 
             let mut members: Vec<Invoice> = Vec::new();
+            let mut finalize_afters = Vec::new();
+            let mut hold: Option<chrono::NaiveDateTime> = None;
             for row in candidates {
+                let finalize_after = row.finalize_after;
                 let inv: Invoice = row.try_into()?;
                 let Some(sub_id) = inv.subscription_id else {
                     continue;
@@ -217,11 +222,39 @@ impl Services {
                 if sub_charge_auto != trigger_charge_auto {
                     continue;
                 }
+                if let Some(at) = self
+                    .volume_agreement_hold(conn, tenant_id, sub_id, inv.invoice_date)
+                    .await?
+                {
+                    hold = hold.max(Some(at));
+                }
+                finalize_afters.push(finalize_after);
                 members.push(inv);
             }
 
-            // A single member: nothing to merge, finalize on its own (existing behavior).
-            if members.len() <= 1 {
+            // A volume agreement member waits for its window to close: the whole merge waits with
+            // it, so the customer still gets one invoice.
+            if let Some(hold) = hold
+                && members.iter().any(|m| m.id == trigger_invoice_id)
+            {
+                for (member, finalize_after) in members.iter().zip(finalize_afters) {
+                    let at = finalize_after.map_or(hold, |at| at.max(hold));
+                    InvoiceRow::set_finalize_after(conn, tenant_id, member.id, Some(at))
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
+                }
+                return diesel_models::billing_controller::BillingControllerRow::wake_by(
+                    conn,
+                    tenant_id,
+                    trigger.customer_id,
+                    hold.and_utc(),
+                )
+                .await
+                .map_err(Into::<Report<StoreError>>::into);
+            }
+
+            // A single member, or a trigger merged with none: finalized on its own.
+            if members.len() <= 1 || !members.iter().any(|m| m.id == trigger_invoice_id) {
                 return self
                     .settle_recurring_invoice_tx(
                         conn,
@@ -251,10 +284,26 @@ impl Services {
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
         Box::pin(async move {
             // Refresh each member to capture usage accrued during the grace window, then re-read it.
+            // Volume agreement members close every window they bill first, locked in one order, so
+            // each prices at their basis as it would finalized alone, and records it (ADR-0021 §4).
+            let pooled: Vec<(SubscriptionId, chrono::NaiveDate)> = members
+                .iter()
+                .filter_map(|m| m.subscription_id.map(|id| (id, m.invoice_date)))
+                .collect();
+            self.close_volume_agreement_windows(conn, tenant_id, &pooled)
+                .await?;
             let mut refreshed: Vec<Invoice> = Vec::with_capacity(members.len());
             for m in &members {
-                self.refresh_invoice_data(conn, m.id, tenant_id, &None, true)
+                let (_, pool_bases) = self
+                    .refresh_invoice_data_priced(conn, m.id, tenant_id, &None, true)
                     .await?;
+                crate::services::volume_agreements::record_priced_bases_tx(
+                    conn,
+                    tenant_id,
+                    m.id,
+                    &pool_bases,
+                )
+                .await?;
                 let fresh: Invoice = InvoiceRow::find_by_id(conn, tenant_id, m.id)
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?
@@ -658,6 +707,13 @@ impl Services {
                         .await?
                 }
             };
+            crate::services::volume_agreements::record_priced_bases_tx(
+                conn,
+                parent.tenant_id,
+                child.id,
+                &content.pool_bases,
+            )
+            .await?;
             members.push(Invoice {
                 line_items: content.invoice_lines,
                 coupons: content.applied_coupons,
@@ -705,6 +761,7 @@ impl Services {
             total: merged.total,
             tax_amount: merged.tax_amount,
             amount_due: billing_core::amount_due(merged.total, 0, applied_credits),
+            pool_bases: Vec::new(),
         })
     }
 }

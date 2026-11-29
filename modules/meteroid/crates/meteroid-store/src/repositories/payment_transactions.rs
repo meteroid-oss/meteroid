@@ -445,6 +445,7 @@ impl PaymentTransactionInterface for Store {
                     if status_changed {
                         let mut event: crate::domain::outbox_event::PaymentTransactionEvent =
                             transaction.clone().into();
+                        event.settled_now = event.status == PaymentStatusEnum::Settled;
                         // A failed top-up discards its purchase document and detaches the payment.
                         if matches!(
                             event.status,

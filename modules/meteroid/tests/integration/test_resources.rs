@@ -771,8 +771,10 @@ async fn test_phase_four_rollback_keeps_resource_subscriptions_scoped() {
     .await
     .unwrap();
 
-    let down =
-        include_str!("../../migrations/diesel/2026-11-26-011852_entitlements_v2_billing/down.sql");
+    let down = meteroid_testkit::release::migration_part(
+        include_str!("../../migrations/diesel/2026-11-29-191723_entitlements_v2/down.sql"),
+        "entitlements_v2_billing",
+    );
     let write_back = &down[..down
         .find("ALTER TABLE subscription_add_on DROP COLUMN usage_from")
         .unwrap()];

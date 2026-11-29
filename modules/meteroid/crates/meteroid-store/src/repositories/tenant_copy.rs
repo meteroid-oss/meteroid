@@ -323,6 +323,7 @@ pub const NOT_COPIED: &[&str] = &[
     "quote_number_sequence",
     "slot_transaction",
     "subscription",
+    "subscription_activity",
     "subscription_add_on",
     "subscription_phase",
     "subscription_renewal_notice",
@@ -343,6 +344,7 @@ pub const NOT_COPIED: &[&str] = &[
     "subscription_usage_filter",
     "volume_agreement",
     "volume_agreement_basis",
+    "volume_agreement_invoice_basis",
     "volume_agreement_member",
     "volume_agreement_metric",
     // Credentials and the integrations that hold them.
@@ -540,7 +542,7 @@ async fn copy_configuration(
 
 #[async_trait::async_trait]
 pub trait TenantCopyInterface {
-    /// A new tenant, set up like `source`: see [`TenantCopyScope`].
+    /// A new tenant, set up like `source`: see [`TenantCopyScope`]. No production quota.
     async fn insert_tenant_copy(
         &self,
         actor: Actor,
@@ -548,6 +550,18 @@ pub trait TenantCopyInterface {
         tenant: TenantNew,
         organization_id: OrganizationId,
         scope: TenantCopyScope,
+    ) -> StoreResult<TenantCopy>;
+
+    /// As [`Self::insert_tenant_copy`], within the organization's `production_limit`, counted in
+    /// the transaction; `None` when unlimited.
+    async fn insert_tenant_copy_within_quota(
+        &self,
+        actor: Actor,
+        source: TenantId,
+        tenant: TenantNew,
+        organization_id: OrganizationId,
+        scope: TenantCopyScope,
+        production_limit: Option<u32>,
     ) -> StoreResult<TenantCopy>;
 }
 
@@ -566,6 +580,19 @@ impl TenantCopyInterface for Store {
         tenant: TenantNew,
         organization_id: OrganizationId,
         scope: TenantCopyScope,
+    ) -> StoreResult<TenantCopy> {
+        self.insert_tenant_copy_within_quota(actor, source, tenant, organization_id, scope, None)
+            .await
+    }
+
+    async fn insert_tenant_copy_within_quota(
+        &self,
+        actor: Actor,
+        source: TenantId,
+        tenant: TenantNew,
+        organization_id: OrganizationId,
+        scope: TenantCopyScope,
+        production_limit: Option<u32>,
     ) -> StoreResult<TenantCopy> {
         if tenant.environment == TenantEnvironmentEnum::Sandbox {
             return Err(StoreError::InvalidArgument(
@@ -587,10 +614,20 @@ impl TenantCopyInterface for Store {
                 .await?;
         }
         let invoicing_entity = tenant.invoicing_entity.clone().unwrap_or_default();
+        let production = tenant.environment == TenantEnvironmentEnum::Production;
 
         self.transaction(|conn| {
             let actor = &actor;
             async move {
+                if production {
+                    crate::repositories::tenants::refuse_production_quota_exceeded(
+                        conn,
+                        organization_id,
+                        None,
+                        production_limit,
+                    )
+                    .await?;
+                }
                 let created = self
                     .internal
                     .insert_tenant_with_default_entities(
@@ -605,6 +642,9 @@ impl TenantCopyInterface for Store {
                 let copied =
                     copy_configuration(conn, source, created.id, scope, &self.hooks.tenant_copy)
                         .await?;
+                if production {
+                    crate::repositories::tenants::refuse_shared_numbering(conn, created.id).await?;
+                }
                 let activity = Activity::new(
                     ActivityType::EntityUpdated,
                     EntityType::Tenant,

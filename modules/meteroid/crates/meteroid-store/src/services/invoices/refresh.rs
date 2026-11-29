@@ -41,6 +41,29 @@ impl Services {
         subscription_details_cache: &Option<SubscriptionDetails>,
         refresh_invoice_lines: bool,
     ) -> StoreResult<Invoice> {
+        self.refresh_invoice_data_priced(
+            conn,
+            id,
+            tenant_id,
+            subscription_details_cache,
+            refresh_invoice_lines,
+        )
+        .await
+        .map(|(invoice, _)| invoice)
+    }
+
+    /// [`Self::refresh_invoice_data`], with the volume agreement bases its lines were priced at.
+    pub(in crate::services) async fn refresh_invoice_data_priced(
+        &self,
+        conn: &mut PgConn,
+        id: InvoiceId,
+        tenant_id: TenantId,
+        subscription_details_cache: &Option<SubscriptionDetails>,
+        refresh_invoice_lines: bool,
+    ) -> StoreResult<(
+        Invoice,
+        Vec<crate::services::volume_agreements::PricedBasis>,
+    )> {
         let invoice_details = self
             .store
             .transaction_with(conn, |conn| {
@@ -52,7 +75,7 @@ impl Services {
                     let invoice: Invoice = invoice_lock.invoice.try_into()?;
                     // A draft merged into a consolidated invoice is its: it rewrites it.
                     if invoice.consolidated_into_invoice_id.is_some() {
-                        return Ok(invoice);
+                        return Ok((invoice, Vec::new()));
                     }
 
                     // An operator who edited the billing content owns these lines: recomputing
@@ -65,8 +88,8 @@ impl Services {
                     let refresh_invoice_lines =
                         refresh_invoice_lines && invoice.manually_edited_at.is_none();
 
-                    let patch = self
-                        .build_invoice_lines_patch(
+                    let (patch, pool_bases) = self
+                        .build_invoice_lines_patch_priced(
                             conn,
                             &invoice,
                             subscription_details_cache,
@@ -106,7 +129,7 @@ impl Services {
                         claims_settled(conn, tenant_id, id).await?;
                     }
 
-                    Ok::<_, StoreErrorReport>(invoice)
+                    Ok::<_, StoreErrorReport>((invoice, pool_bases))
                 }
                 .scope_boxed()
             })
@@ -125,9 +148,35 @@ impl Services {
         refresh_invoice_lines: bool,
         cover: CreditUnitCover,
     ) -> StoreResult<InvoiceLinesPatch> {
+        self.build_invoice_lines_patch_priced(
+            conn,
+            invoice,
+            subscription_details_cache,
+            refresh_invoice_lines,
+            cover,
+        )
+        .await
+        .map(|(patch, _)| patch)
+    }
+
+    /// [`Self::build_invoice_lines_patch`], with the volume agreement bases its lines were priced
+    /// at, which finalizing records.
+    pub(in crate::services) async fn build_invoice_lines_patch_priced(
+        &self,
+        conn: &mut PgConn,
+        invoice: &Invoice,
+        subscription_details_cache: &Option<SubscriptionDetails>,
+        refresh_invoice_lines: bool,
+        cover: CreditUnitCover,
+    ) -> StoreResult<(
+        InvoiceLinesPatch,
+        Vec<crate::services::volume_agreements::PricedBasis>,
+    )> {
         if !invoice.can_edit() {
-            bail!(StoreError::InvalidArgument(
-                "Cannot refresh invoice that is not in draft or pending status".into(),
+            return Err(crate::errors::StateRefusal::InvoiceNotDraft.report(
+                StoreError::InvalidArgument(
+                    "Cannot refresh invoice that is not in draft or pending status".into(),
+                ),
             ));
         }
 
@@ -139,7 +188,7 @@ impl Services {
             }
             CreditUnitCover::Draw { .. } | CreditUnitCover::DrawAsShown { .. } => None,
         };
-        let content = self
+        let mut content = self
             .invoice_content_on(
                 conn,
                 invoice,
@@ -149,6 +198,7 @@ impl Services {
                 earlier.as_ref(),
             )
             .await?;
+        let pool_bases = std::mem::take(&mut content.pool_bases);
 
         // Annexes are a projection of the raw event stream, so they are re-resolved against the
         // (possibly recomputed) lines and frozen when this patch is applied at finalization.
@@ -172,19 +222,22 @@ impl Services {
             .await?
         };
 
-        Ok(InvoiceLinesPatch {
-            line_items: content.invoice_lines,
-            amount_due: content.amount_due,
-            subtotal: content.subtotal,
-            discount: content.discount,
-            total: content.total,
-            tax_amount: content.tax_amount,
-            applied_credits: content.applied_credits,
-            promotional_credits: content.promotional_credits,
-            applied_coupons: content.applied_coupons,
-            tax_breakdown: content.tax_breakdown,
-            annexes,
-        })
+        Ok((
+            InvoiceLinesPatch {
+                line_items: content.invoice_lines,
+                amount_due: content.amount_due,
+                subtotal: content.subtotal,
+                discount: content.discount,
+                total: content.total,
+                tax_amount: content.tax_amount,
+                applied_credits: content.applied_credits,
+                promotional_credits: content.promotional_credits,
+                applied_coupons: content.applied_coupons,
+                tax_breakdown: content.tax_breakdown,
+                annexes,
+            },
+            pool_bases,
+        ))
     }
 
     /// The content `build_invoice_lines_patch` writes, its credit estimated on `book` when given.

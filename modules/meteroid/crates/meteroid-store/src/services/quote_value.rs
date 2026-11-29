@@ -220,8 +220,10 @@ fn with_milestones(
         }
     }
     value.annual = if value.months >= 12 {
-        (value.total * Decimal::from(12) / Decimal::from(value.months))
-            .round_dp(u32::from(precision))
+        (value.total * Decimal::from(12) / Decimal::from(value.months)).round_dp_with_strategy(
+            u32::from(precision),
+            rust_decimal::RoundingStrategy::MidpointAwayFromZero,
+        )
     } else {
         value.total
     };
@@ -292,7 +294,10 @@ pub(crate) fn contract_value(
         .collect();
 
     let annual = if months >= 12 {
-        (major(total) * Decimal::from(12) / Decimal::from(months)).round_dp(u32::from(precision))
+        (major(total) * Decimal::from(12) / Decimal::from(months)).round_dp_with_strategy(
+            u32::from(precision),
+            rust_decimal::RoundingStrategy::MidpointAwayFromZero,
+        )
     } else {
         major(total)
     };
@@ -319,4 +324,33 @@ pub async fn stored_contract_value(
         .await
         .map_err(Into::<Report<StoreError>>::into)?;
     Ok(row.and_then(|row| serde_json::from_value(row.value).ok()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::timeline::ProjectedInvoice;
+    use rust_decimal_macros::dec;
+
+    /// 100.01 over a 24-month term is 50.005 a year: 50.01, half away from zero (R-001).
+    #[test]
+    fn a_quote_s_annual_value_rounds_half_away_from_zero() {
+        let start = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+        let until = NaiveDate::from_ymd_opt(2028, 1, 1).unwrap();
+        let projection = Projection {
+            until,
+            invoices: vec![ProjectedInvoice {
+                on: start,
+                lines: vec![],
+                discount: 0,
+                total: 10_001,
+                committed_total: 10_001,
+            }],
+            total: 10_001,
+            committed_total: 10_001,
+        };
+        let value = contract_value(&projection, start, until, Some(24), 24, &[], 2);
+        assert_eq!(value.total, dec!(100.01));
+        assert_eq!(value.annual, dec!(50.01));
+    }
 }

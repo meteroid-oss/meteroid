@@ -166,7 +166,7 @@ const InvoiceRowActions = ({ invoiceId }: { invoiceId: string }) => {
             invoiceId={invoiceId}
             invoiceNumber={invoice.invoiceNumber}
             currency={invoice.currency}
-            totalAmount={(Number(invoice.amountDue) / 100).toFixed(2)}
+            amountDue={invoice.amountDue}
           />
         </>
       )}

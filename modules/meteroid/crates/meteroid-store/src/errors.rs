@@ -15,6 +15,10 @@ pub struct NotInPlan;
 /// API v2 can answer its documented `422 idempotency_key_reused` (v1 keeps its 409).
 #[derive(Debug, Clone, Copy)]
 pub struct IdempotencyKeyReused;
+/// Attached to the `Conflict` aborting a write whose Idempotency-Key another run of the same
+/// request already wrote under, so API v2 answers `409 idempotency_response_lost`.
+#[derive(Debug, Clone, Copy)]
+pub struct IdempotencyRunCommitted;
 /// An entitlement refusal the APIs answer with its own code (ADR 0011 §5), attached to the
 /// report like `ResourceRefusal`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +70,44 @@ pub enum TrialRefusal {
 impl TrialRefusal {
     pub fn report(self, message: impl Into<String>) -> error_stack::Report<StoreError> {
         error_stack::Report::new(StoreError::InvalidArgument(message.into())).attach_opaque(self)
+    }
+
+    pub fn of(error: &error_stack::Report<StoreError>) -> Option<Self> {
+        error
+            .frames()
+            .find_map(|f| f.downcast_ref::<Self>())
+            .copied()
+    }
+}
+
+/// A payment the provider declined, attached to its error so API v2 answers `402
+/// payment_declined` with the customer-safe reason beside it (`CustomerFacingMessage`), never
+/// the provider's; v1 and gRPC read the error beneath it unchanged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PaymentDeclined;
+
+impl PaymentDeclined {
+    pub fn of(error: &error_stack::Report<StoreError>) -> bool {
+        error
+            .frames()
+            .any(|frame| frame.downcast_ref::<Self>().is_some())
+    }
+}
+
+/// A resource's state refusing a change, attached to its error so API v2 answers a specific
+/// `409` code; v1 and gRPC read the error beneath it unchanged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StateRefusal {
+    InvoiceNotDraft,
+    InvoiceNotFinalized,
+    CustomerHasLiveSubscriptions,
+    SubscriptionEnded,
+    SubscriptionChangePending,
+}
+
+impl StateRefusal {
+    pub fn report(self, error: StoreError) -> error_stack::Report<StoreError> {
+        error_stack::Report::new(error).attach_opaque(self)
     }
 
     pub fn of(error: &error_stack::Report<StoreError>) -> Option<Self> {

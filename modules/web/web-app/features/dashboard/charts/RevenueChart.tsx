@@ -154,7 +154,7 @@ export const RevenueChart = ({
           )}
           <div className="flex flex-col gap-3">
             <span className="font-display text-[21px] leading-none">
-              {formatAmount(currentTotal / 100)}
+              {formatAmount(BigInt(Math.round(currentTotal)))}
             </span>
             <div className="flex items-center gap-1 text-[13px] leading-none tracking-[-0.13px] text-muted-foreground">
               <span
@@ -192,7 +192,7 @@ export const RevenueChart = ({
               return (
                 <div className="flex justify-between text-muted-foreground text-xs mt-1">
                   <span>Daily</span>
-                  <span>{formatAmount(dailyRevenue / 100)}</span>
+                  <span>{formatAmount(BigInt(Math.round(dailyRevenue)))}</span>
                 </div>
               )
             },

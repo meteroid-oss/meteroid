@@ -15,6 +15,7 @@ import { format, formatISO } from 'date-fns'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
+import { minorStep } from '@/lib/utils/numbers'
 import {
   addManualPaymentTransaction,
   getInvoice,
@@ -40,6 +41,7 @@ export const AddManualPaymentDialog: React.FC<AddManualPaymentDialogProps> = ({
   const [paymentDate, setPaymentDate] = useState('')
   const [reference, setReference] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const step = minorStep(currency)
 
   const addPaymentMutation = useMutation(addManualPaymentTransaction, {
     onSuccess: async () => {
@@ -121,10 +123,10 @@ export const AddManualPaymentDialog: React.FC<AddManualPaymentDialogProps> = ({
               <Input
                 id="amount"
                 type="number"
-                step="0.01"
-                min="0.01"
+                step={step}
+                min={step}
                 max={maxAmount}
-                placeholder="0.00"
+                placeholder={step.replace(/\d/g, '0')}
                 value={amount}
                 onChange={e => setAmount(e.target.value)}
                 required

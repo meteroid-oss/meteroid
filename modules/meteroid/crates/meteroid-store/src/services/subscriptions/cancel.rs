@@ -50,9 +50,11 @@ async fn documents_of(
 /// An ended subscription (cancelled, completed or aborted) has nothing left to cancel (R-141).
 fn refuse_ended(details: &SubscriptionDetails) -> StoreResult<()> {
     if details.subscription.status.is_terminal() {
-        return Err(Report::new(StoreError::Conflict(
-            "The subscription has ended: there is nothing to cancel".to_string(),
-        )));
+        return Err(
+            crate::errors::StateRefusal::SubscriptionEnded.report(StoreError::Conflict(
+                "The subscription has ended: there is nothing to cancel".to_string(),
+            )),
+        );
     }
     Ok(())
 }

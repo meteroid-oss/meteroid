@@ -148,7 +148,9 @@ impl Services {
                 .store
                 .get_subscription_details_with_conn(&mut conn, tenant_id, subscription.id)
                 .await?;
-            windows.extend(subscription_windows(&mut conn, &details).await?);
+            windows.extend(
+                subscription_windows(&mut conn, self.usage_client.as_ref(), &details).await?,
+            );
         }
 
         Ok(metered

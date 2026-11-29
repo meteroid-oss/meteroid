@@ -921,7 +921,7 @@ impl ServicesEdge {
                     .get(&coupon.applied_coupon.subscription_id)
                     .copied()
                     .flatten()
-                    .is_none_or(|start| coupon.covers(start))
+                    .is_none_or(|start| coupon.discount_ends_on().is_none_or(|end| start < end))
         });
         coupons.sort_by_key(|coupon| coupon.applied_coupon.created_at);
         let mut by_subscription: HashMap<SubscriptionId, Vec<AppliedCouponDetailed>> =

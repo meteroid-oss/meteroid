@@ -162,7 +162,7 @@ export const EndpointAdvanced = ({
         title="Payload version"
         description={
           endpoint.v1Payloads
-            ? "Events are sent in API v1's shapes. Upgrade to receive API v2's: each event wraps the resource as API v2 reads it."
+            ? `Events are sent in API v1's shapes${endpoint.eventTypes.length === 0 ? ", and only API v1's event types are sent" : ''}. Upgrade to receive API v2's: each event wraps the resource as API v2 reads it${endpoint.eventTypes.length === 0 ? ', and the event types added since API v1 are sent too' : ''}.`
             : "Events are sent in API v2's shapes: each event wraps the resource as API v2 reads it."
         }
       >

@@ -349,6 +349,8 @@ pub struct FoldRow {
     pub valid_from: Option<DateTime<Utc>>,
     pub valid_until: Option<DateTime<Utc>>,
     pub revoked_at: Option<DateTime<Utc>>,
+    /// Converted from v1: an add-on row folds as v1 folded it ([`fold_v1_add_ons`]).
+    pub v1_resolution: bool,
 }
 
 impl FoldRow {
@@ -438,9 +440,9 @@ pub fn fold(
     if rows.is_empty() {
         return None;
     }
-    let mut by_tier: BTreeMap<Tier, Vec<&FoldRow>> = BTreeMap::new();
+    let mut by_tier: BTreeMap<(Tier, bool), Vec<&FoldRow>> = BTreeMap::new();
     for row in rows {
-        by_tier.entry(row.tier).or_default().push(row);
+        by_tier.entry(slot(row)).or_default().push(row);
     }
 
     let mut acc = if own_level {
@@ -452,8 +454,18 @@ pub fn fold(
     let mut policy_from = None;
     let mut explain = Vec::new();
 
-    for (tier, mut tier_rows) in by_tier {
+    for ((tier, v1_add_ons), mut tier_rows) in by_tier {
         tier_rows.sort_by_key(|r| (r.lineage_created_at, *r.lineage_id));
+        if v1_add_ons {
+            let mut state = FoldState {
+                acc: &mut acc,
+                policy: &mut policy,
+                policy_from: &mut policy_from,
+                explain: &mut explain,
+            };
+            fold_v1_add_ons(order, feature_policy, &tier_rows, now, &mut state);
+            continue;
+        }
         let allowed = tier.allowed_effects(order);
         let mut kept = Vec::new();
         for row in tier_rows {
@@ -486,6 +498,11 @@ pub fn fold(
             if let Some(over) = &winner.policy_override {
                 policy = over.clone();
                 policy_from = Some(winner.lineage_id);
+            } else if winner.v1_resolution {
+                // v1 took the replacing row's terms, which a converted row without an override
+                // shares with its feature.
+                policy = feature_policy.clone();
+                policy_from = None;
             }
             for row in &sets {
                 let outcome = if row.lineage_id == winner.lineage_id {
@@ -520,6 +537,97 @@ pub fn fold(
         policy_from,
         explain,
     })
+}
+
+/// v1 folded add-on rows between the plan's and the plan version's, which replace them.
+fn slot(row: &FoldRow) -> (Tier, bool) {
+    match row.tier {
+        Tier::AddOn if row.v1_resolution => (Tier::Plan, true),
+        tier => (tier, false),
+    }
+}
+
+struct FoldState<'a> {
+    acc: &'a mut Acc,
+    policy: &'a mut FeaturePolicy,
+    policy_from: &'a mut Option<EntitlementId>,
+    explain: &'a mut Vec<Contribution>,
+}
+
+/// v1's add-on bucket, oldest row first: it replaces the value below, each next row adds to it
+/// (a multi-instance add-on's, converted to Add) or keeps the better, instances not counted; a
+/// config value takes the newest. Every row brings its own limit terms, as v1's merge did.
+fn fold_v1_add_ons(
+    order: &ValueOrder,
+    feature_policy: &FeaturePolicy,
+    rows: &[&FoldRow],
+    now: DateTime<Utc>,
+    state: &mut FoldState<'_>,
+) {
+    let mut replaced = false;
+    for row in rows {
+        let skipped = if !row.is_live(now) {
+            Some(Discarded::NotInEffect)
+        } else if !row.condition_met {
+            Some(Discarded::ConditionNotMet)
+        } else {
+            None
+        };
+        if let Some(cause) = skipped {
+            state.explain.push(contribution(row, Err(cause)));
+            continue;
+        }
+        let outcome = match &*state.acc {
+            Acc::Value(current) if replaced => {
+                let next = v1_merge(order, current, row);
+                if next == *current {
+                    Err(Discarded::NoEffect)
+                } else {
+                    Ok(next)
+                }
+            }
+            _ => {
+                for c in state.explain.iter_mut().filter(|c| c.running.is_some()) {
+                    c.running = None;
+                    c.discarded = Some(Discarded::ReplacedByHigherTier);
+                }
+                replaced = true;
+                Ok(row.value.clone())
+            }
+        };
+        if let Ok(next) = &outcome {
+            *state.acc = Acc::Value(next.clone());
+        }
+        *state.policy = row
+            .policy_override
+            .clone()
+            .unwrap_or_else(|| feature_policy.clone());
+        *state.policy_from = row.policy_override.as_ref().map(|_| row.lineage_id);
+        state.explain.push(contribution(row, outcome));
+    }
+}
+
+/// v1's merge of an add-on row into its bucket: a multi-instance add-on's limit adds, other
+/// limits and booleans keep the better, a config value is the row's.
+fn v1_merge(order: &ValueOrder, current: &GrantValue, row: &FoldRow) -> GrantValue {
+    match (current, &row.value) {
+        (GrantValue::Limit(a), GrantValue::Limit(b)) if row.effect == Effect::Add => {
+            GrantValue::Limit(match (a, b) {
+                (LimitValue::Unlimited, _) | (_, LimitValue::Unlimited) => LimitValue::Unlimited,
+                (LimitValue::Amount(x), LimitValue::Amount(y)) => x
+                    .checked_add(*y)
+                    .map_or(LimitValue::Unlimited, LimitValue::Amount),
+                (LimitValue::Off, other) | (other, LimitValue::Off) => *other,
+            })
+        }
+        (GrantValue::Limit(_) | GrantValue::Boolean(_), value) => {
+            match order.compare(value, current) {
+                Some(Ordering::Greater) => value.clone(),
+                _ => current.clone(),
+            }
+        }
+        (_, value) => value.clone(),
+    }
 }
 
 fn apply(order: &ValueOrder, acc: &Acc, row: &FoldRow) -> Result<GrantValue, Discarded> {

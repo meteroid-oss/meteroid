@@ -293,7 +293,8 @@ impl ResourceRow {
             .into_db_result()
     }
 
-    /// A page of the customer's resources after `after`, by id.
+    /// A page of the customer's resources past `after`, by id newest first or oldest first.
+    #[allow(clippy::too_many_arguments)]
     pub async fn list_after(
         conn: &mut PgConn,
         tenant_id: TenantId,
@@ -301,6 +302,7 @@ impl ResourceRow {
         resource_type_id: Option<ResourceTypeId>,
         include_archived: bool,
         after: Option<ResourceId>,
+        newest_first: bool,
         limit: i64,
     ) -> DbResult<Vec<ResourceRow>> {
         use crate::schema::resource::dsl;
@@ -315,11 +317,17 @@ impl ResourceRow {
         if !include_archived {
             query = query.filter(dsl::archived_at.is_null());
         }
-        if let Some(after) = after {
-            query = query.filter(dsl::id.gt(after));
-        }
+        query = match (after, newest_first) {
+            (Some(after), true) => query.filter(dsl::id.lt(after)),
+            (Some(after), false) => query.filter(dsl::id.gt(after)),
+            (None, _) => query,
+        };
+        let query = if newest_first {
+            query.order(dsl::id.desc())
+        } else {
+            query.order(dsl::id.asc())
+        };
         query
-            .order(dsl::id.asc())
             .limit(limit)
             .select(Self::as_select())
             .get_results(conn)

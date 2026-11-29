@@ -9,13 +9,15 @@ fn sql_limit(limit: usize) -> i64 {
 }
 
 impl Store {
-    /// The owner's open rows (of `feature` only, when given) after the row `after`, by id.
+    /// The owner's open rows (of `feature` only, when given) past the row `after`, by id newest
+    /// first or oldest first.
     pub async fn list_open_entitlements_after(
         &self,
         tenant_id: TenantId,
         owner: EntitlementEntityId,
         feature: Option<FeatureId>,
         after: Option<EntitlementId>,
+        newest_first: bool,
         limit: usize,
     ) -> StoreResult<Vec<Entitlement>> {
         let mut conn = self.get_conn().await?;
@@ -25,6 +27,7 @@ impl Store {
             owner,
             feature,
             after,
+            newest_first,
             sql_limit(limit),
         )
         .await?

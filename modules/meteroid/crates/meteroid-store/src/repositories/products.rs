@@ -92,7 +92,7 @@ async fn update_product_tx(
         product.tenant_id,
         product.name.clone(),
         product.description.clone(),
-        None,
+        v1_fee_type(conn, tenant_id, &product).await?,
         product.product_family_id,
         product.created_at,
     );
@@ -107,6 +107,117 @@ async fn update_product_tx(
         .await?;
 
     Ok(product)
+}
+
+/// The fee type REST v1 shows and product events carry: its charges' when they bill it one way,
+/// else its retained structure's.
+async fn v1_fee_type(
+    conn: &mut crate::store::PgConn,
+    tenant_id: TenantId,
+    product: &Product,
+) -> StoreResult<Option<FeeTypeEnum>> {
+    let structures = charge_structures_of_products(conn, tenant_id, &[product.id])
+        .await?
+        .remove(&product.id)
+        .unwrap_or_default();
+    Ok(crate::domain::products::single_structure(&structures)
+        .or(product.legacy_fee_structure.as_ref())
+        .map(FeeStructure::fee_type))
+}
+
+async fn insert_product(
+    store: &Store,
+    actor: Actor,
+    product: ProductNew,
+    code: Option<String>,
+    legacy_fee_structure: Option<FeeStructure>,
+) -> StoreResult<Product> {
+    if let Some(code) = code.as_deref() {
+        crate::domain::catalog_codes::validate_code(code, ProductId::PREFIX)
+            .map_err(Report::new)?;
+    }
+    let mut conn = store.get_conn().await?;
+    let tenant_id = product.tenant_id;
+
+    let family = ProductFamilyRow::find_by_id(&mut conn, product.family_id, product.tenant_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+    crate::repositories::product_families::ensure_family_live(&family)?;
+
+    validate_tax_category(&mut conn, product.tax_category_id, product.tenant_id).await?;
+    validate_product_appearance(product.icon.as_deref(), product.color.as_deref())?;
+
+    let insertable: ProductRowNew = ProductRowNew {
+        id: ProductId::new(),
+        name: product.name,
+        description: product.description,
+        tenant_id: product.tenant_id,
+        product_family_id: family.id,
+        tax_category_id: product.tax_category_id,
+        catalog: product.catalog,
+        icon: product.icon,
+        color: product.color,
+    };
+
+    store
+        .transaction_with(&mut conn, |conn| {
+            let actor = &actor;
+            async move {
+                let mut product: Product = insertable
+                    .insert(conn)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)
+                    .and_then(|row| row.try_into())?;
+                if let Some(code) = code {
+                    diesel_models::query::catalog_codes::set_product_code(
+                        conn, tenant_id, product.id, &code,
+                    )
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                    product.code = code;
+                }
+                if let Some(structure) = legacy_fee_structure {
+                    ProductRow::set_legacy_structure(
+                        conn,
+                        tenant_id,
+                        product.id,
+                        structure.fee_type().into(),
+                        serde_json::to_value(&structure).map_err(|e| {
+                            Report::new(StoreError::SerdeError(
+                                "Failed to serialize FeeStructure".to_string(),
+                                e,
+                            ))
+                        })?,
+                    )
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                    product.legacy_fee_structure = Some(structure);
+                }
+
+                let event = ProductEvent::new(
+                    product.id,
+                    product.tenant_id,
+                    product.name.clone(),
+                    product.description.clone(),
+                    v1_fee_type(conn, tenant_id, &product).await?,
+                    product.product_family_id,
+                    product.created_at,
+                );
+                store
+                    .internal
+                    .record_outbox_batch_tx(
+                        conn,
+                        tenant_id,
+                        actor,
+                        vec![OutboxEvent::product_created(event)],
+                    )
+                    .await?;
+
+                Ok(product)
+            }
+            .scope_boxed()
+        })
+        .await
 }
 
 /// A product's edit. How it is billed is its charges', never the product's.
@@ -132,6 +243,13 @@ pub trait ProductInterface {
         actor: Actor,
         product: ProductNew,
         code: Option<String>,
+    ) -> StoreResult<Product>;
+    /// `create_product` keeping the structure a REST v1 caller sent, which v1 shows back.
+    async fn create_product_with_legacy_structure(
+        &self,
+        actor: Actor,
+        product: ProductNew,
+        fee_structure: Option<FeeStructure>,
     ) -> StoreResult<Product>;
     async fn update_product(&self, actor: Actor, update: ProductUpdate) -> StoreResult<Product>;
     /// `update_product` and, when `feature_defaults` is set, `set_product_feature_defaults`, in
@@ -160,6 +278,7 @@ pub trait ProductInterface {
         family_id: Option<ProductFamilyId>,
         include_archived: bool,
         after: Option<ProductId>,
+        newest_first: bool,
         limit: usize,
     ) -> StoreResult<Vec<Product>>;
     async fn list_products(
@@ -229,73 +348,16 @@ impl ProductInterface for Store {
         product: ProductNew,
         code: Option<String>,
     ) -> StoreResult<Product> {
-        if let Some(code) = code.as_deref() {
-            crate::domain::catalog_codes::validate_code(code, ProductId::PREFIX)
-                .map_err(Report::new)?;
-        }
-        let mut conn = self.get_conn().await?;
-        let tenant_id = product.tenant_id;
+        insert_product(self, actor, product, code, None).await
+    }
 
-        let family = ProductFamilyRow::find_by_id(&mut conn, product.family_id, product.tenant_id)
-            .await
-            .map_err(Into::<Report<StoreError>>::into)?;
-        crate::repositories::product_families::ensure_family_live(&family)?;
-
-        validate_tax_category(&mut conn, product.tax_category_id, product.tenant_id).await?;
-        validate_product_appearance(product.icon.as_deref(), product.color.as_deref())?;
-
-        let insertable: ProductRowNew = ProductRowNew {
-            id: ProductId::new(),
-            name: product.name,
-            description: product.description,
-            tenant_id: product.tenant_id,
-            product_family_id: family.id,
-            tax_category_id: product.tax_category_id,
-            catalog: product.catalog,
-            icon: product.icon,
-            color: product.color,
-        };
-
-        self.transaction_with(&mut conn, |conn| {
-            let actor = &actor;
-            async move {
-                let mut product: Product = insertable
-                    .insert(conn)
-                    .await
-                    .map_err(Into::<Report<StoreError>>::into)
-                    .and_then(|row| row.try_into())?;
-                if let Some(code) = code {
-                    diesel_models::query::catalog_codes::set_product_code(
-                        conn, tenant_id, product.id, &code,
-                    )
-                    .await
-                    .map_err(Into::<Report<StoreError>>::into)?;
-                    product.code = code;
-                }
-
-                let event = ProductEvent::new(
-                    product.id,
-                    product.tenant_id,
-                    product.name.clone(),
-                    product.description.clone(),
-                    None,
-                    product.product_family_id,
-                    product.created_at,
-                );
-                self.internal
-                    .record_outbox_batch_tx(
-                        conn,
-                        tenant_id,
-                        actor,
-                        vec![OutboxEvent::product_created(event)],
-                    )
-                    .await?;
-
-                Ok(product)
-            }
-            .scope_boxed()
-        })
-        .await
+    async fn create_product_with_legacy_structure(
+        &self,
+        actor: Actor,
+        product: ProductNew,
+        fee_structure: Option<FeeStructure>,
+    ) -> StoreResult<Product> {
+        insert_product(self, actor, product, None, fee_structure).await
     }
 
     async fn update_product(&self, actor: Actor, update: ProductUpdate) -> StoreResult<Product> {
@@ -365,6 +427,7 @@ impl ProductInterface for Store {
         family_id: Option<ProductFamilyId>,
         include_archived: bool,
         after: Option<ProductId>,
+        newest_first: bool,
         limit: usize,
     ) -> StoreResult<Vec<Product>> {
         let mut conn = self.get_conn().await?;
@@ -374,6 +437,7 @@ impl ProductInterface for Store {
             family_id,
             include_archived,
             after,
+            newest_first,
             i64::try_from(limit).unwrap_or(i64::MAX),
         )
         .await
@@ -436,7 +500,7 @@ impl ProductInterface for Store {
                     product.tenant_id,
                     product.name.clone(),
                     product.description.clone(),
-                    None,
+                    v1_fee_type(conn, tenant_id, &product).await?,
                     product.product_family_id,
                     product.created_at,
                 );

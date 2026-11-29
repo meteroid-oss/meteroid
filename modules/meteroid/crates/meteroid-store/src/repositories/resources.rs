@@ -155,7 +155,8 @@ pub trait ResourcesInterface {
         pagination: PaginationRequest,
     ) -> StoreResult<PaginatedVec<Resource>>;
 
-    /// A page of the customer's resources after `after`, by id.
+    /// A page of the customer's resources past `after`, by id newest first or oldest first.
+    #[allow(clippy::too_many_arguments)]
     async fn list_customer_resources_after(
         &self,
         tenant_id: TenantId,
@@ -163,6 +164,7 @@ pub trait ResourcesInterface {
         resource_type_id: Option<ResourceTypeId>,
         include_archived: bool,
         after: Option<ResourceId>,
+        newest_first: bool,
         limit: usize,
     ) -> StoreResult<Vec<Resource>>;
 
@@ -780,6 +782,7 @@ impl ResourcesInterface for Store {
         resource_type_id: Option<ResourceTypeId>,
         include_archived: bool,
         after: Option<ResourceId>,
+        newest_first: bool,
         limit: usize,
     ) -> StoreResult<Vec<Resource>> {
         let mut conn = self.get_conn().await?;
@@ -790,6 +793,7 @@ impl ResourcesInterface for Store {
             resource_type_id,
             include_archived,
             after,
+            newest_first,
             i64::try_from(limit).unwrap_or(i64::MAX),
         )
         .await?

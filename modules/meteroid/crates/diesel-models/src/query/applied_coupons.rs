@@ -21,6 +21,7 @@ const SNAPSHOT_TERMS: &str = "
     SET fixed_amount = t.amount,
         fixed_currency = CASE WHEN t.amount IS NULL THEN NULL ELSE t.currency END,
         add_on_ids = t.add_on_ids,
+        off_plan_add_on_ids = t.off_plan_add_on_ids,
         duration_months = t.duration_months
     FROM (
         SELECT a.id,
@@ -43,7 +44,11 @@ const SNAPSHOT_TERMS: &str = "
                            SELECT ca.add_on_id FROM coupon_add_on ca
                            WHERE ca.coupon_id = c.id ORDER BY ca.add_on_id
                        )
-               END AS add_on_ids
+               END AS add_on_ids,
+               ARRAY(
+                   SELECT ca.add_on_id FROM coupon_add_on ca
+                   WHERE ca.coupon_id = c.id ORDER BY ca.add_on_id
+               ) AS off_plan_add_on_ids
         FROM applied_coupon a
         JOIN coupon c ON c.id = a.coupon_id
         JOIN subscription s ON s.id = a.subscription_id
@@ -388,6 +393,23 @@ impl AppliedCouponRow {
             .await
             .map(|_| ())
             .attach("Error while scoping an applied coupon to add-ons")
+            .into_db_result()
+    }
+
+    /// The windows `id` spent off its coupon's plans set to `windows` (a JSON array).
+    pub async fn set_off_plan_windows(
+        conn: &mut PgConn,
+        id: AppliedCouponId,
+        windows: serde_json::Value,
+    ) -> DbResult<()> {
+        use crate::schema::applied_coupon::dsl as ac_dsl;
+
+        diesel::update(ac_dsl::applied_coupon.filter(ac_dsl::id.eq(id)))
+            .set(ac_dsl::off_plan_windows.eq(windows))
+            .execute(conn)
+            .await
+            .map(|_| ())
+            .attach("Error while setting the window an applied coupon is off its plans")
             .into_db_result()
     }
 

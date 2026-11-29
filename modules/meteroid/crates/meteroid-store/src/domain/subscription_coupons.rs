@@ -1,7 +1,7 @@
 use crate::domain::coupons::Coupon;
 use crate::errors::{StoreError, StoreErrorReport};
 use chrono::{NaiveDate, NaiveDateTime};
-use common_domain::ids::{AppliedCouponId, CouponId, CustomerId, PlanId, SubscriptionId};
+use common_domain::ids::{AddOnId, AppliedCouponId, CouponId, CustomerId, PlanId, SubscriptionId};
 use diesel_models::applied_coupons::{
     AppliedCouponDetailedRow, AppliedCouponForDisplayRow, AppliedCouponRow,
 };
@@ -27,6 +27,8 @@ pub struct CreateSubscriptionCoupons {
     fixed_currency: {None},
     add_on_ids: {None},
     duration_months: {None},
+    off_plan_windows: {serde_json::json!([])},
+    off_plan_add_on_ids: {None},
     store_committed_at: {common_clock::now().naive_utc()}
 )]
 pub struct AppliedCoupon {
@@ -49,6 +51,22 @@ pub struct AppliedCoupon {
     /// The first service period it no longer discounts, besides its months: a phase's end
     /// (R-192). `None`: its months or invoices alone.
     pub discounts_until: Option<NaiveDate>,
+    /// The windows its subscription spent off its coupon's plans, oldest first (B13); read from
+    /// the row's `off_plan_windows` by the detailed conversion.
+    #[ghost({Vec::new()})]
+    #[serde(default)]
+    pub off_plan: Vec<OffPlanWindow>,
+}
+
+/// A window a redemption's subscription spent off the plans its coupon is restricted to: from
+/// the switch day until the day back on one (`None`: still off). The lines starting in it are
+/// discounted only if they bill one of `add_on_ids`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OffPlanWindow {
+    pub from: NaiveDate,
+    pub until: Option<NaiveDate>,
+    #[serde(default)]
+    pub add_on_ids: Vec<AddOnId>,
 }
 
 #[derive(Debug, Clone, o2o)]
@@ -87,10 +105,14 @@ impl AppliedCouponDetailed {
             && !self.reached_recurring_limit()
     }
 
-    /// Whether it discounts a line of the service period starting on `period_start`: always, but
-    /// for a coupon lasting months, past which none is (R-089).
+    /// Whether it discounts a line of the service period starting on `period_start`: from its first
+    /// discounted period (a phase's promotion), until its months end for one lasting months (R-089).
     pub fn covers(&self, period_start: NaiveDate) -> bool {
         self.lasts_until().is_none_or(|end| period_start < end)
+            && self
+                .applied_coupon
+                .discounts_from
+                .is_none_or(|from| period_start >= from)
     }
 
     /// The day a coupon lasting months ends on this subscription: its first paid period's start
@@ -100,6 +122,21 @@ impl AppliedCouponDetailed {
         match (months, self.applied_coupon.discounts_until) {
             (Some(months), Some(until)) => Some(months.min(until)),
             (months, until) => months.or(until),
+        }
+    }
+
+    /// The day it stops discounting anything: its months' end, or its subscription leaving its
+    /// plans with no add-on of it to discount off them.
+    pub fn discount_ends_on(&self) -> Option<NaiveDate> {
+        let off_plan = self
+            .applied_coupon
+            .off_plan
+            .last()
+            .filter(|window| window.until.is_none() && window.add_on_ids.is_empty())
+            .map(|window| window.from);
+        match (self.lasts_until(), off_plan) {
+            (Some(months), Some(off_plan)) => Some(months.min(off_plan)),
+            (months, off_plan) => months.or(off_plan),
         }
     }
 
@@ -122,6 +159,13 @@ impl TryInto<AppliedCouponDetailed> for AppliedCouponDetailedRow {
             .clone()
             .map(|ids| ids.into_iter().flatten().collect());
         let duration_months = row.duration_months;
+        let off_plan: Vec<OffPlanWindow> = serde_json::from_value(row.off_plan_windows.clone())
+            .map_err(|e| {
+                error_stack::Report::new(StoreError::SerdeError(
+                    "applied coupon off-plan windows".to_string(),
+                    e,
+                ))
+            })?;
         let coupon = TryInto::<Coupon>::try_into(self.coupon)?;
         // I39: a code giving an offer is redeemed through its offer's grants.
         if coupon.discount.is_none() {
@@ -132,7 +176,8 @@ impl TryInto<AppliedCouponDetailed> for AppliedCouponDetailedRow {
         let mut coupon = coupon.as_redeemed(fixed, add_on_ids);
         // The months it was redeemed for: an edit of the coupon reaches only later redemptions.
         coupon.duration_months = duration_months;
-        let applied_coupon: AppliedCoupon = self.applied_coupon.into();
+        let mut applied_coupon: AppliedCoupon = self.applied_coupon.into();
+        applied_coupon.off_plan = off_plan;
 
         Ok(AppliedCouponDetailed {
             coupon,

@@ -47,8 +47,8 @@ pub struct WebhookEndpoint {
     pub url: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// Subscribed event types. Empty means every event type except Beta ones, which are sent
-    /// only to endpoints that list them.
+    /// Subscribed event types. Empty means every event type of the endpoint's API version (API v1's on v1 payloads, every type on
+    /// API v2's) except Beta ones, which are sent only to endpoints that list them.
     pub event_types: Vec<String>,
     pub disabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -149,8 +149,8 @@ pub struct CreateWebhookEndpointRequest {
     pub url: String,
     #[validate(length(max = 512))]
     pub description: Option<String>,
-    /// Event types to subscribe to. Omit or leave empty to receive every event type except Beta
-    /// ones, which are sent only to endpoints that list them.
+    /// Event types to subscribe to. Omit or leave empty to receive every event type of the endpoint's API version (API v1's on v1 payloads, every type on
+    /// API v2's) except Beta ones, which are sent only to endpoints that list them.
     #[serde(default)]
     #[validate(length(max = 100))]
     pub event_types: Vec<String>,
@@ -169,8 +169,8 @@ pub struct UpdateWebhookEndpointRequest {
     #[serde(default, with = "::serde_with::rust::double_option")]
     #[schema(value_type = Option<String>)]
     pub description: Option<Option<String>>,
-    /// Replaces the subscription list. An empty array subscribes to every event type except Beta
-    /// ones, which are sent only to endpoints that list them.
+    /// Replaces the subscription list. An empty array subscribes to every event type of the endpoint's API version (API v1's on v1 payloads, every type on
+    /// API v2's) except Beta ones, which are sent only to endpoints that list them.
     #[validate(length(max = 100))]
     pub event_types: Option<Vec<String>>,
     /// Re-enabling an endpoint also resets its consecutive failure count.

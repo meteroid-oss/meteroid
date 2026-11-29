@@ -357,15 +357,7 @@ impl MandateOps for StancerConnector {
             .get_card(external_payment_method_id, &secret_key)
             .await
             .map_err(|e| map_stancer_error(StancerOp::PaymentMethod, e))?;
-        // The lookup spans the whole provider account: only the customer's own is accepted.
-        super::error::ensure_owned_by(
-            "Stancer card",
-            &card.id,
-            card.customer.as_deref(),
-            external_customer_id,
-        )?;
-        // Cards carry no metadata — meteroid_* fields stay None.
-        Ok(snapshot_from_card(card, &HashMap::new(), None))
+        owned_card_snapshot(card, external_customer_id)
     }
 
     /// Server-side completion driven by the return-URL redirect. The intent's
@@ -408,6 +400,7 @@ impl MandateOps for StancerConnector {
             .get_card(&card_id, &secret_key)
             .await
             .map_err(|e| map_stancer_error(StancerOp::Mandate, e))?;
+        ensure_card_of_intent(&card, &intent)?;
 
         let metadata = intent.metadata.clone().unwrap_or_default();
         // `.payment` is only populated when the intent carried an amount — the
@@ -587,6 +580,7 @@ impl RefundOps for StancerConnector {
         &self,
         external_refund_id: &str,
         _external_transaction_id: Option<&str>,
+        _currency: Option<&str>,
     ) -> Result<RefundSnapshot, Report<ConnectorError>> {
         let refund = Self::client()
             .get_refund(external_refund_id, &self.secret_key())
@@ -787,6 +781,37 @@ fn validate_currency(currency: &str) -> Result<String, String> {
             "Stancer does not support currency {currency}; supported: {}",
             SUPPORTED_CURRENCIES.join(", ")
         ))
+    }
+}
+
+/// A card looked up by id spans the whole provider account: only one Stancer names
+/// `external_customer_id` as the owner of is accepted. Cards saved through our own payment
+/// intents never come this way: their completion checks them against the intent.
+fn owned_card_snapshot(
+    card: stancer_client::cards::StancerCard,
+    external_customer_id: &str,
+) -> Result<PaymentMethodSnapshot, Report<ConnectorError>> {
+    super::error::ensure_owned_by(
+        "Stancer card",
+        &card.id,
+        card.customer.as_deref(),
+        external_customer_id,
+    )?;
+    // Cards carry no metadata — meteroid_* fields stay None.
+    Ok(snapshot_from_card(card, &HashMap::new(), None))
+}
+
+/// The card our intent saved is the intent customer's: refused when Stancer names another owner.
+/// One without an owner (Stancer may leave it unset on intent-saved cards) is the intent's.
+fn ensure_card_of_intent(
+    card: &stancer_client::cards::StancerCard,
+    intent: &StancerPaymentIntent,
+) -> Result<(), Report<ConnectorError>> {
+    match (card.customer.as_deref(), intent.customer.as_deref()) {
+        (Some(owner), Some(customer)) => {
+            super::error::ensure_owned_by("Stancer card", &card.id, Some(owner), customer)
+        }
+        _ => Ok(()),
     }
 }
 
@@ -1031,6 +1056,62 @@ fn map_stancer_error(op: StancerOp, e: StancerError) -> Report<ConnectorError> {
 fn normalize_stancer_mobile(phone: Option<&str>) -> Option<String> {
     let cleaned: String = phone?.chars().filter(|c| !c.is_whitespace()).collect();
     (!cleaned.is_empty() && cleaned.chars().count() <= 16).then_some(cleaned)
+}
+
+#[cfg(test)]
+mod ownership_tests {
+    use super::*;
+    use stancer_client::cards::StancerCard;
+
+    /// `GET /v2/cards/{id}` as Stancer answers it, with `customer` set to `owner` or left out.
+    fn card(owner: Option<&str>) -> StancerCard {
+        let mut body = serde_json::json!({
+            "id": "card_1", "brand": "visa", "country": "FR", "exp_month": 12,
+            "exp_year": 2030, "last4": "4242", "deleted": false,
+        });
+        if let Some(owner) = owner {
+            body["customer"] = owner.into();
+        }
+        serde_json::from_value(body).expect("a Stancer card")
+    }
+
+    fn intent(customer: Option<&str>) -> StancerPaymentIntent {
+        serde_json::from_value(serde_json::json!({
+            "id": "pi_1", "customer": customer, "payment": null, "card": "card_1",
+            "amount": 0, "currency": "eur", "status": "authorized", "metadata": null,
+            "url": "https://payment.stancer.com/pi_1", "capture": false,
+        }))
+        .expect("a Stancer payment intent")
+    }
+
+    fn refused(result: Result<impl std::fmt::Debug, Report<ConnectorError>>) -> bool {
+        result.is_err_and(|e| matches!(e.current_context(), ConnectorError::CustomerOp(_)))
+    }
+
+    #[test]
+    fn a_card_fetched_by_id_must_name_the_customer() {
+        let own = owned_card_snapshot(card(Some("cust_A")), "cust_A").expect("its own card");
+        assert_eq!(own.external_payment_method_id, "card_1");
+        assert_eq!(own.card_last4.as_deref(), Some("4242"));
+        assert!(refused(owned_card_snapshot(card(Some("cust_B")), "cust_A")));
+        assert!(
+            refused(owned_card_snapshot(card(None), "cust_A")),
+            "no owner proves nothing for a card id sent by a caller"
+        );
+    }
+
+    #[test]
+    fn a_card_our_intent_saved_is_the_intent_s_unless_stancer_names_another() {
+        assert!(ensure_card_of_intent(&card(Some("cust_A")), &intent(Some("cust_A"))).is_ok());
+        assert!(
+            ensure_card_of_intent(&card(None), &intent(Some("cust_A"))).is_ok(),
+            "an intent-saved card without an owner"
+        );
+        assert!(refused(ensure_card_of_intent(
+            &card(Some("cust_B")),
+            &intent(Some("cust_A"))
+        )));
+    }
 }
 
 #[cfg(test)]

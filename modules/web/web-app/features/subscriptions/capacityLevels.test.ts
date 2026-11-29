@@ -27,6 +27,15 @@ describe('usage levels in words', () => {
     ).toBe('Up to 1M requests — $49.50 / year')
   })
 
+  it("prices a level at the currency's precision", () => {
+    expect(
+      levelWords({ included: 1_000n, rate: '1.2346' }, 'KWD', SubscriptionFeeBillingPeriod.MONTHLY)
+    ).toBe('Up to 1K — KWD\u00A01.235 / month')
+    expect(
+      levelWords({ included: 1_000n, rate: '1500.5' }, 'JPY', SubscriptionFeeBillingPeriod.MONTHLY)
+    ).toBe('Up to 1K — ¥1,501 / month')
+  })
+
   it('says the move and when it applies', () => {
     expect(levelMove(125_000n, 250_000n, 'EUR', { money: true })).toBe('€125K → €250K')
     expect(levelAppliesNow(125_000n, 250_000n)).toBe(true)

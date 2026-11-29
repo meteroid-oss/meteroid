@@ -6,7 +6,7 @@ use crate::v2::entitlements::{Entitlement, EntitlementInput};
 use crate::v2::extract::{Body, Path, Query};
 use crate::v2::idempotency::committed_write;
 use crate::v2::ids;
-use crate::v2::pagination::{Cursor, PageQuery, keyset};
+use crate::v2::pagination::{Cursor, ListQuery, Order, keyset};
 use crate::v2::problem::Problem;
 use crate::v2::product_families::{family_codes, family_ref};
 use crate::v2::refs::ProductFamilyRef;
@@ -69,6 +69,8 @@ pub struct ProductListQuery {
     pub limit: Option<u32>,
     /// The `next_cursor` of the previous page.
     pub after: Option<String>,
+    /// `desc`, newest first (the default), or `asc`, oldest first.
+    pub order: Option<Order>,
 }
 
 /// A product to create; it grants nothing until its features are made (`POST /features`).
@@ -177,15 +179,15 @@ async fn written(
 
 /// List products
 ///
-/// The tenant's products in creation order, paged by cursor, narrowed to one `family`. Archived
-/// ones are left out unless `include_archived`.
+/// The tenant's products, newest first unless `order=asc`, paged by cursor, narrowed to one
+/// `family`. Archived ones are left out unless `include_archived`.
 #[utoipa::path(
     get,
     tag = "Products",
     path = "/api/v2/products",
     params(ProductListQuery),
     responses(
-        (status = 200, description = "A page of the tenant's products, archived ones left out unless asked", body = ProductList),
+        (status = 200, description = "A page of the tenant's products, archived ones left out unless asked", body = ProductList, example = json!(crate::v2::examples::response("list_products"))),
         (status = 401, description = "Unauthorized", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
@@ -199,10 +201,8 @@ pub async fn list_products(
         Some(family) => Some(ids::product_family_id(&state, auth.tenant_id, family).await?),
         None => None,
     };
-    let page_query = PageQuery {
-        limit: query.limit,
-        after: query.after,
-    };
+    const LIST: &str = "products";
+    let page_query = ListQuery::new(query.limit, query.after, query.order);
     let limit = page_query.limit()?;
     let rows = state
         .store
@@ -211,12 +211,13 @@ pub async fn list_products(
             family,
             query.include_archived,
             page_query
-                .cursor()?
+                .cursor(LIST)?
                 .map(|Cursor(after)| ProductId::from(after)),
+            page_query.newest_first(),
             limit + 1,
         )
         .await?;
-    let paged = keyset(rows, limit, |product| product.id.as_uuid());
+    let paged = keyset(rows, limit, LIST, |product| product.id.as_uuid());
     let families = family_codes(&state, auth.tenant_id).await?;
     let ids_of: Vec<ProductId> = paged.data.iter().map(|product| product.id).collect();
     let mut entitlements = product_entitlements(&state, auth.tenant_id, &ids_of).await?;
@@ -236,7 +237,7 @@ pub async fn list_products(
     path = "/api/v2/products/{id_or_code}",
     params(("id_or_code" = String, Path, description = "Product id or code")),
     responses(
-        (status = 200, description = "The product", body = Product),
+        (status = 200, description = "The product", body = Product, example = json!(crate::v2::examples::response("get_product"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
@@ -261,9 +262,9 @@ pub async fn get_product(
     post,
     tag = "Products",
     path = "/api/v2/products",
-    request_body = CreateProduct,
+    request_body(content = CreateProduct, example = json!(crate::v2::examples::request("create_product"))),
     responses(
-        (status = 201, description = "Created", body = Product),
+        (status = 201, description = "Created", body = Product, example = json!(crate::v2::examples::response("create_product"))),
         (status = 404, description = "The family is not found", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The code is taken", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
@@ -319,7 +320,7 @@ pub async fn create_product(
     tag = "Products",
     path = "/api/v2/products/{id_or_code}",
     params(("id_or_code" = String, Path, description = "Product id or code")),
-    request_body(content = UpdateProduct, content_type = "application/merge-patch+json"),
+    request_body(content = UpdateProduct, content_type = "application/merge-patch+json", example = json!(crate::v2::examples::request("update_product"))),
     responses(
         (status = 200, description = "Updated", body = Product),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),

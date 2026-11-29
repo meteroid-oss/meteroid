@@ -175,7 +175,7 @@ pub async fn create_product(
     State(app_state): State<AppState>,
     ApiValid(ApiJson(payload)): ApiValid<ApiJson<CreateProductRequest>>,
 ) -> Result<impl IntoResponse, RestApiError> {
-    // `fee_structure` is not kept: the charges using the product own how it is billed. A credit
+    // `fee_structure` is kept for v1 to show back; billing reads the charges' own. A credit
     // structure is still refused where credit pricing is not enabled.
     ensure_credit_pricing_allowed(
         app_state.feature_resolver.as_ref(),
@@ -185,7 +185,7 @@ pub async fn create_product(
     .await?;
     let product = app_state
         .store
-        .create_product(
+        .create_product_with_legacy_structure(
             authorized_state.as_actor(),
             ProductNew {
                 name: payload.name,
@@ -197,6 +197,7 @@ pub async fn create_product(
                 icon: None,
                 color: None,
             },
+            payload.fee_structure.map(Into::into),
         )
         .await
         .map_err(|e| {

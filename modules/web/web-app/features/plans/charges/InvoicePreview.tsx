@@ -8,6 +8,7 @@ import { formatPerUnit, unitPlural } from '@/features/billing/metrics/units'
 import { cardRatesForPrice } from '@/features/productCatalog/ratecards/bridge'
 import { dimensionName, unitSizeLabel } from '@/features/productCatalog/ratecards/rateTable'
 import { useQuery } from '@/lib/connectrpc'
+import { currencyPrecision } from '@/lib/data/currency-precision'
 import { getRateCard } from '@/rpc/api/ratecards/v1/ratecards-RateCardsService_connectquery'
 
 import { Segmented } from './ChargeComposer'
@@ -33,8 +34,11 @@ const grouped = (value: unknown) => {
 const digitsOnly = (raw: string) => raw.replace(/[^\d]/g, '')
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
 
-const cents = (amount: Decimal, currency: string) =>
-  formatMoney(amount.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toString(), currency)
+const billed = (amount: Decimal, currency: string) =>
+  formatMoney(
+    amount.toDecimalPlaces(currencyPrecision(currency), Decimal.ROUND_HALF_UP).toString(),
+    currency
+  )
 
 /** The column's frame: its title, the example's control, the lines, a total and when it bills. */
 export const PreviewFrame = ({
@@ -155,7 +159,7 @@ export const InvoicePreview = ({ shape, values, name, ...ctx }: InvoicePreviewPr
 
   const q = Number(quantity || '0')
   const preview = invoicePreview(s, values, { quantity: q, level, later }, context)
-  const money = (amount: Decimal) => cents(amount, ctx.currency)
+  const money = (amount: Decimal) => billed(amount, ctx.currency)
   // "calls", or "× 1M tokens" when the unit is itself a quantity.
   const priced = formatPerUnit(ctx.unit).replace(/^per /, '')
   const noun =

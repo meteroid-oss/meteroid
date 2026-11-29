@@ -743,7 +743,7 @@ async fn priced_fee(
             ))
         })?,
         PhasePricing::ListRate(rate) => base
-            .share_of(rate)
+            .share_of(rate, crate::domain::subscription_phases::precision_of(currency))
             .ok_or_else(|| invalid(format!("{name} is priced by its events: a phase prices it by an amount of its own, not a share")))?,
         PhasePricing::Fee(fee) => {
             if !fee.same_shape(base) {
@@ -1237,7 +1237,10 @@ async fn phase_add_ons_tx(
                 })?,
                 PhasePricing::ListRate(rate) => resolved
                     .fee
-                    .share_of(rate)
+                    .share_of(
+                        rate,
+                        crate::domain::subscription_phases::precision_of(&sold.currency),
+                    )
                     .ok_or_else(|| invalid(format!("{} is priced by its events: a phase prices it by an amount of its own, not a share", resolved.name)))?,
                 _ => resolved.fee.clone(),
             };

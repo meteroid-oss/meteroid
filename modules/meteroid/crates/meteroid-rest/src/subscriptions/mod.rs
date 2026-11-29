@@ -5,6 +5,7 @@ use utoipa_axum::routes;
 pub mod mapping;
 pub mod model;
 pub mod router;
+pub mod usage_filter;
 
 pub fn subscription_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()

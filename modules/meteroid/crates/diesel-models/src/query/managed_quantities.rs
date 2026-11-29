@@ -86,6 +86,7 @@ impl ManagedQuantityRow {
         tenant_id: TenantId,
         include_archived: bool,
         after: Option<ManagedQuantityId>,
+        newest_first: bool,
         limit: i64,
     ) -> DbResult<Vec<ManagedQuantityRow>> {
         use crate::schema::managed_quantity::dsl as q;
@@ -96,13 +97,18 @@ impl ManagedQuantityRow {
         if !include_archived {
             query = query.filter(q::archived_at.is_null());
         }
-        if let Some(after) = after {
-            query = query.filter(q::id.gt(after));
+        query = match (after, newest_first) {
+            (Some(after), true) => query.filter(q::id.lt(after)),
+            (Some(after), false) => query.filter(q::id.gt(after)),
+            (None, _) => query,
+        };
+        let query = if newest_first {
+            query.order(q::id.desc())
+        } else {
+            query.order(q::id.asc())
         }
-        let query = query
-            .order(q::id.asc())
-            .limit(limit)
-            .select(ManagedQuantityRow::as_select());
+        .limit(limit)
+        .select(ManagedQuantityRow::as_select());
         crate::debug_sql(&query);
         query
             .load(conn)

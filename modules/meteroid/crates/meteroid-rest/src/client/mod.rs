@@ -10,12 +10,14 @@ use utoipa_axum::routes;
 
 mod auth;
 mod entitlements;
+mod legacy;
 mod mapping;
 pub mod model;
 mod public;
 mod router;
 
 pub use auth::client_auth_middleware;
+pub use legacy::{is_v2_3_3_route, legacy_errors};
 pub use meteroid_rest_common::client::{AuthorizedAsCustomer, AuthorizedAsPublishable};
 
 /// Routes under this prefix authenticate with a customer portal token or, on the public routes,
@@ -69,6 +71,7 @@ pub fn client_api(
         open_api.info.license = Some(license);
     }
     open_api.merge(module_doc);
+    type_v2_3_3_entitlements(&mut open_api);
     meteroid_rest_common::spec::mark_operations(
         &mut open_api,
         meteroid_rest_common::spec::OperationEdition::Oss,
@@ -78,6 +81,110 @@ pub fn client_api(
     apply_sorted_tags(&mut open_api);
     label_beta_operations(&mut open_api);
     (router, open_api)
+}
+
+/// `ClientEntitlements.data` and the `GET` check typed as v2.3.3 typed them, the server API v1's
+/// `EffectiveEntitlement` and `EntitlementCheck`: their schemas join the document, each one whose
+/// name a different schema of v2 takes as `V1<name>`.
+fn type_v2_3_3_entitlements(open_api: &mut utoipa::openapi::OpenApi) {
+    use crate::entitlements::model::{EffectiveEntitlement, EntitlementCheck};
+    use utoipa::{PartialSchema, ToSchema};
+
+    let mut v1 = vec![
+        (
+            EffectiveEntitlement::name().into_owned(),
+            EffectiveEntitlement::schema(),
+        ),
+        (
+            EntitlementCheck::name().into_owned(),
+            EntitlementCheck::schema(),
+        ),
+    ];
+    EffectiveEntitlement::schemas(&mut v1);
+    EntitlementCheck::schemas(&mut v1);
+    let mut seen = std::collections::BTreeSet::new();
+    v1.retain(|(name, _)| seen.insert(name.clone()));
+    let components = open_api.components.get_or_insert_with(Default::default);
+    let json = |schema: &utoipa::openapi::RefOr<utoipa::openapi::schema::Schema>| {
+        serde_json::to_value(schema).unwrap_or_default()
+    };
+    let renamed: Vec<(String, String)> = v1
+        .iter()
+        .filter(|(name, schema)| {
+            components
+                .schemas
+                .get(name)
+                .is_some_and(|taken| json(taken) != json(schema))
+        })
+        .map(|(name, _)| (name.clone(), format!("V1{name}")))
+        .collect();
+    let reference = |name: &str| format!("#/components/schemas/{name}");
+    // A schema whose refs are renamed is rebuilt from its JSON; the others are kept as they are,
+    // since one with an untyped (`{}`) property does not read back.
+    let rename = |schema: &utoipa::openapi::RefOr<utoipa::openapi::schema::Schema>| {
+        let text = json(schema).to_string();
+        let mut rewritten = text.clone();
+        for (old, new) in &renamed {
+            rewritten = rewritten.replace(
+                &format!("\"{}\"", reference(old)),
+                &format!("\"{}\"", reference(new)),
+            );
+        }
+        if rewritten == text {
+            Ok(schema.clone())
+        } else {
+            serde_json::from_str(&rewritten)
+        }
+    };
+    let name_of = |name: &str| {
+        renamed
+            .iter()
+            .find(|(old, _)| old == name)
+            .map_or_else(|| name.to_owned(), |(_, new)| new.clone())
+    };
+    for (name, schema) in &v1 {
+        match rename(schema) {
+            Ok(schema) => {
+                components.schemas.insert(name_of(name), schema);
+            }
+            Err(error) => log::warn!("v1's {name} left out of the client document: {error}"),
+        }
+    }
+    let entitlement = reference(&name_of(&EffectiveEntitlement::name()));
+    if let Some(listed) = components.schemas.get_mut("ClientEntitlements") {
+        let mut value = json(listed);
+        let parts: Vec<&mut serde_json::Value> = if value.get("allOf").is_some() {
+            value["allOf"]
+                .as_array_mut()
+                .map(|parts| parts.iter_mut().collect())
+                .unwrap_or_default()
+        } else {
+            vec![&mut value]
+        };
+        for part in parts {
+            if let Some(data) = part.pointer_mut("/properties/data") {
+                data["items"] = serde_json::json!({ "$ref": entitlement });
+            }
+        }
+        if let Ok(typed) = serde_json::from_value(value) {
+            *listed = typed;
+        }
+    }
+    let check = reference(&name_of(&EntitlementCheck::name()));
+    let answered = open_api
+        .paths
+        .paths
+        .get_mut("/api/client/v1/entitlements/{feature}/check")
+        .and_then(|item| item.get.as_mut())
+        .and_then(|operation| operation.responses.responses.get_mut("200"));
+    if let Some(utoipa::openapi::RefOr::T(answered)) = answered {
+        answered.content.insert(
+            "application/json".to_owned(),
+            utoipa::openapi::ContentBuilder::new()
+                .schema(Some(utoipa::openapi::Ref::new(check)))
+                .build(),
+        );
+    }
 }
 
 #[cfg(test)]
@@ -104,6 +211,49 @@ mod tests {
             (Method::GET, "/api/client/v2/pricing-pages/cloud"),
         ] {
             assert!(!is_public_route(&method, path), "{method} {path}");
+        }
+    }
+
+    fn refs<'a>(value: &'a serde_json::Value, out: &mut Vec<&'a str>) {
+        match value {
+            serde_json::Value::Object(map) => {
+                if let Some(reference) = map.get("$ref").and_then(serde_json::Value::as_str) {
+                    out.push(reference);
+                }
+                map.values().for_each(|value| refs(value, out));
+            }
+            serde_json::Value::Array(items) => items.iter().for_each(|value| refs(value, out)),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn the_v2_3_3_list_and_check_are_typed_as_v2_3_3_typed_them() {
+        let (_, doc) = super::client_api(utoipa::openapi::OpenApiBuilder::new().build());
+        let doc = serde_json::to_value(doc).unwrap();
+        let schemas = &doc["components"]["schemas"];
+        let data = schemas["ClientEntitlements"]["allOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find_map(|part| part.pointer("/properties/data"))
+            .unwrap();
+        assert_eq!(
+            data["items"]["$ref"],
+            "#/components/schemas/EffectiveEntitlement"
+        );
+        assert!(schemas["EffectiveEntitlement"]["properties"]["feature"].is_object());
+        let check = &doc["paths"]["/api/client/v1/entitlements/{feature}/check"]["get"]["responses"]
+            ["200"]["content"]["application/json"]["schema"]["$ref"];
+        assert_eq!(check, "#/components/schemas/V1EntitlementCheck");
+        assert!(schemas["V1EntitlementCheck"]["properties"]["has_access"].is_object());
+        let mut found = Vec::new();
+        refs(&doc, &mut found);
+        for name in found
+            .iter()
+            .filter_map(|reference| reference.strip_prefix("#/components/schemas/"))
+        {
+            assert!(schemas.get(name).is_some(), "{name} resolves");
         }
     }
 }
