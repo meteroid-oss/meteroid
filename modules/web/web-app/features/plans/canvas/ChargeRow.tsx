@@ -69,7 +69,10 @@ export const ChargeRow = ({
   const included = component.prices.length === 0
   const merged = sameInEveryOption(component, options, currency)
   const shown = sideBySide && !merged ? options : [selected]
-  const any = options.map(o => optionCell(component, o.id, currency)).find(cell => cell.length > 0)
+  // The option shown first, so the words under the name follow its cadence.
+  const any = [selected, ...options]
+    .map(o => optionCell(component, o.id, currency))
+    .find(cell => cell.length > 0)
   const first = any?.[0] ?? component.prices[0]
   const words = any && rowWords(any, currency, ctx)
   const description = included
@@ -132,8 +135,7 @@ export const ChargeRow = ({
 
       {included ? (
         <p className="mt-1.5 text-sm text-muted-foreground">
-          Included in every currency and option. Its features come with the plan, nothing is
-          billed.
+          Included in every currency and option. Its features come with the plan, nothing is billed.
         </p>
       ) : (
         <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -178,7 +180,12 @@ const chip =
 const MissingChip = ({ label, onClick }: { label: string; onClick?: () => void }) => {
   const style = cn(chip, 'border-dashed border-warning/60 py-0.5 text-xs text-warning')
   return onClick ? (
-    <button type="button" onClick={onClick} title="Add this price" className={cn(style, 'hover:bg-warning/10')}>
+    <button
+      type="button"
+      onClick={onClick}
+      title="Add this price"
+      className={cn(style, 'hover:bg-warning/10')}
+    >
       {label}
     </button>
   ) : (
@@ -216,7 +223,10 @@ export const PriceChip = ({
       type="button"
       onClick={onEdit}
       title="Edit this price"
-      className={cn(chip, 'border-border bg-background hover:border-muted-foreground/50 hover:bg-accent')}
+      className={cn(
+        chip,
+        'border-border bg-background hover:border-muted-foreground/50 hover:bg-accent'
+      )}
     >
       {body}
     </button>

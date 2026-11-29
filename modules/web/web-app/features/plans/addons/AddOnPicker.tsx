@@ -159,11 +159,14 @@ const CatalogRow = ({
   const words = rowWords(prices, currency, ctx)
   const first = pricesIn(prices, currency)[0] ?? prices[0]
   const what = [countsWords(first, ctx), words?.billed].filter(Boolean).join(' · ')
+  // The server refuses an add-on without a price in the plan's currency: it is not offered here.
+  const unpriced = !words
 
   return (
     <button
       type="button"
-      disabled={offered || disabled}
+      disabled={offered || disabled || unpriced}
+      title={unpriced ? `Give ${addOn.name} a price in ${currency} to offer it` : undefined}
       onClick={onOffer}
       className="flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-accent/50 disabled:cursor-default disabled:hover:bg-transparent"
     >
@@ -185,6 +188,8 @@ const CatalogRow = ({
           <span className="inline-flex items-center gap-1">
             <CheckIcon size={12} /> Offered
           </span>
+        ) : unpriced ? (
+          'Price it first'
         ) : (
           'Offer'
         )}

@@ -176,7 +176,7 @@ const toParameterization = (
  * A quote read back names no option: the one whose cells bill its plan lines on their stored
  * periods, else none (the editor then shows the default one sold in the quote's currency).
  */
-const quotedOption = (
+export const quotedOption = (
   quote: DetailedQuote,
   planComponents: PriceComponent[],
   options: PlanOption[]

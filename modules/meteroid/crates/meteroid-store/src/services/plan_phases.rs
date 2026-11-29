@@ -1,7 +1,8 @@
 //! Phases at offsets from a subscription's billing start: a plan version's template (R-154) and a
 //! quote's phases (R-155). Creating the subscription writes them: the phase at offset 0 prices the
 //! fees it starts with, each later one is a phase of its own on its renewal. Terms are absolute
-//! over the rows it starts with, so what offset 0 prices every later phase restates.
+//! over the rows it starts with, so what offset 0 prices every later phase restates: a charge it
+//! leaves as sold, at its list price.
 use chrono::{Datelike, Months};
 use common_domain::actor::Actor;
 use common_domain::ids::{PlanVersionId, PriceComponentId, QuoteId, TenantId};
@@ -16,7 +17,9 @@ use std::collections::HashMap;
 use crate::StoreResult;
 use crate::domain::quotes::{DetailedQuote, QuoteSchedule};
 use crate::domain::subscription_components::SubscriptionFee;
-use crate::domain::subscription_phases::{PhaseMinimum, QuoteTerm, SubscriptionPhaseInput};
+use crate::domain::subscription_phases::{
+    PhaseComponent, PhaseMinimum, QuoteTerm, SubscriptionPhaseInput,
+};
 use crate::domain::trial_offers::PlanPhaseTemplate;
 use crate::errors::StoreError;
 use crate::services::Services;
@@ -497,6 +500,15 @@ fn baked(component: &crate::domain::subscription_phases::PhaseComponent) -> bool
         && (component.price.is_some() || component.fee.is_some() || component.list_rate.is_some())
 }
 
+/// Which of a template's or quote's `phases` a creation writes as phases: every later one, and the
+/// one at offset 0 when it states more than the creation's rows take (R-193).
+pub(crate) fn written_as_phases(phases: Vec<PlanPhaseTemplate>) -> Vec<PlanPhaseTemplate> {
+    phases
+        .into_iter()
+        .filter(|phase| phase.offset_months > 0 || starts_as_phase(&phase.terms))
+        .collect()
+}
+
 /// Whether the phase at offset 0 states more than the creation's rows take ([`baked`]): it is
 /// then also written as a phase from the billing start (R-193).
 pub(crate) fn starts_as_phase(terms: &crate::domain::subscription_phases::PhaseTerms) -> bool {
@@ -507,7 +519,7 @@ pub(crate) fn starts_as_phase(terms: &crate::domain::subscription_phases::PhaseT
 
 /// Phases at offsets, charges by plan component of the plan version or of a plan a phase before
 /// switched to, or by the product a phase adds (R-190). What offset 0 prices into the creation's
-/// rows, every later phase restates.
+/// rows, every later phase restates: a charge it leaves as sold, at its list price.
 async fn validate_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
@@ -625,26 +637,49 @@ async fn validate_tx(
                 "the plan's minimum is its own: a later phase sets another",
             ));
         }
-        for later in phases[1..]
+        // What offset 0 prices goes into the creation's rows: a later phase that leaves a charge
+        // as sold bills it at its list price again, stated as a share of 1 of it.
+        let baked_components: Vec<_> = first
+            .terms
+            .components
             .iter()
+            .filter(|c| baked(c))
+            .map(|c| (c.plan_component, c.name.clone()))
+            .collect();
+        let floors: Vec<_> = first
+            .terms
+            .min_seats
+            .iter()
+            .map(|s| s.quantity_id)
+            .collect();
+        for later in phases[1..]
+            .iter_mut()
             .take_while(|phase| phase.terms.plan.is_none())
         {
-            let restates = first.terms.components.iter().filter(|c| baked(c)).all(|c| {
-                later
+            for (plan_component, name) in &baked_components {
+                if !later
                     .terms
                     .components
                     .iter()
-                    .any(|l| l.plan_component == c.plan_component)
-            }) && first.terms.min_seats.iter().all(|s| {
+                    .any(|l| l.plan_component == *plan_component)
+                {
+                    later.terms.components.push(PhaseComponent {
+                        plan_component: *plan_component,
+                        list_rate: Some(rust_decimal::Decimal::ONE),
+                        name: name.clone(),
+                        ..PhaseComponent::default()
+                    });
+                }
+            }
+            if !floors.iter().all(|quantity_id| {
                 later
                     .terms
                     .min_seats
                     .iter()
-                    .any(|l| l.quantity_id == s.quantity_id)
-            });
-            if !restates {
+                    .any(|l| l.quantity_id == *quantity_id)
+            }) {
                 return Err(invalid(format!(
-                    "the phase at {} months restates what the first prices: terms are absolute",
+                    "the phase at {} months sets no seat floor where the first sets one: give each later phase its seats",
                     later.offset_months
                 )));
             }
@@ -801,6 +836,10 @@ pub(crate) fn price_list_rates(
                     list, rate, precision,
                 ));
             }
+            // The whole list price, whatever prices it: a charge a later phase leaves as sold.
+            None if rate == rust_decimal::Decimal::ONE => {
+                component.fee = Some((*fee).clone());
+            }
             None => {
                 component.fee = Some(fee.share_of(rate).ok_or_else(|| {
                     invalid(format!(
@@ -814,9 +853,9 @@ pub(crate) fn price_list_rates(
     Ok(())
 }
 
-/// The later phases of a template or quote written for the subscription just inserted, on its
-/// renewals from its billing start (a free trial's end), and the phase at offset 0 from the
-/// billing start when it states more than the creation's rows took (R-193).
+/// The phases of a template or quote a creation writes ([`written_as_phases`]) for the
+/// subscription just inserted, on its renewals from its billing start (a free trial's end); the
+/// phase at offset 0 without what the creation's rows took (R-193).
 pub(in crate::services) async fn materialize_tx(
     services: &Services,
     conn: &mut PgConn,
@@ -847,11 +886,7 @@ pub(in crate::services) async fn materialize_tx(
     )
     .await?
     .len();
-    for (seq, template) in phases
-        .iter()
-        .filter(|phase| phase.offset_months > 0 || starts_as_phase(&phase.terms))
-        .enumerate()
-    {
+    for (seq, template) in written_as_phases(phases.to_vec()).iter().enumerate() {
         let due = billing_start
             .checked_add_months(Months::new(template.offset_months))
             .ok_or_else(|| invalid("a phase's start is out of range"))?;

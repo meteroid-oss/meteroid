@@ -164,6 +164,13 @@ export interface SubscriptionDetailContext {
   subscriptionId: string
 }
 
+export interface NextInvoiceNoticeContext {
+  subscriptionId: string
+  currency: string
+  /** The day the next invoice is issued (yyyy-MM-dd). */
+  issueDate: string
+}
+
 export interface DetailTab<C> {
   /** Former ids of the tab: links naming one open it. */
   aliases?: string[]
@@ -587,6 +594,8 @@ export interface ComponentSlots {
   'customerUsage.sections': CustomerDetailContext
   /** Above the subscription, after the core notices. */
   'subscriptionDetail.attention': SubscriptionDetailContext
+  /** Under the next invoice's title: what is billed before it, such as a phase's adjustment. */
+  'subscriptionDetail.nextInvoiceNotice': NextInvoiceNoticeContext
   /** At the end of the subscription's main column, after the core sections. */
   'subscriptionDetail.sections': SubscriptionDetailContext
   /** At the end of the plan page, after the core sections and above the version footer. */

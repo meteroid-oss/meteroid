@@ -1,6 +1,7 @@
 import { Skeleton, cn } from '@md/ui'
 import Decimal from 'decimal.js'
 
+import { Slot } from '@/edition'
 import { formatMetricQuantity, rawQuantity } from '@/features/billing/metrics/units'
 import { formatWalletAmount, walletTitle } from '@/features/credit/format'
 import { formatApprox } from '@/features/subscriptions/PeriodUsageBar'
@@ -352,7 +353,17 @@ export const SubscriptionNextInvoice = ({
   return (
     <SubscriptionSectionCard
       title={`${title} · ${formatDateOnly(issueDay(invoice))}${after ? ` · ${after}` : ''}`}
-      subtitle={subtitle}
+      subtitle={
+        <>
+          {subtitle}
+          <Slot
+            name="subscriptionDetail.nextInvoiceNotice"
+            subscriptionId={subscription.id}
+            currency={currency}
+            issueDate={issueDay(invoice)}
+          />
+        </>
+      }
       collapsible
       defaultOpen={false}
       aside={

@@ -2017,6 +2017,69 @@ async fn a_projection_bills_the_phases_ahead(#[future] test_env: TestEnv) {
     assert_eq!(projection.invoices[3].lines[0].name, "Platform Fee");
 }
 
+/// Invoiced on January 1 for one seat, then floored at 3 seats from January 16, inside January:
+/// the projection bills the 2 seats added once, on January 16, 2 × 10.00 × 16 / 31 = 10.32, and
+/// nothing more today.
+/// Rules: R-164, R-151
+#[rstest]
+#[tokio::test]
+async fn a_projection_bills_a_change_inside_the_period_once(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    let starter = starter_from_jan_1(&env).await;
+    env.process_cycles().await;
+    assert!(
+        documents(&env, starter.sub_id)
+            .await
+            .contains(&"Recurring 2024-01-01: Seats 2024-01-01..2024-02-01 1000".to_owned()),
+        "January is invoiced"
+    );
+    set_phases(
+        &env,
+        starter.sub_id,
+        vec![phase(
+            day(1, 16),
+            "Team",
+            PhaseTerms {
+                min_seats: vec![PhaseSeats {
+                    quantity_id: starter.seats_quantity,
+                    code: String::new(),
+                    slots: 3,
+                }],
+                prorated: true,
+                ..PhaseTerms::default()
+            },
+        )],
+    )
+    .await
+    .expect("a seat floor from inside January");
+    let projection = env
+        .services()
+        .project_subscription(TENANT_ID, starter.sub_id, 2)
+        .await
+        .expect("a projection");
+    let seats: Vec<_> = projection
+        .invoices
+        .iter()
+        .flat_map(|invoice| {
+            invoice
+                .lines
+                .iter()
+                .filter(|line| line.name == "Seats" && line.from < day(2, 1))
+                .map(move |line| (invoice.on, line.from, line.until, line.amount))
+        })
+        .collect();
+    assert_eq!(seats, vec![(day(1, 16), day(1, 16), day(2, 1), 1032)]);
+    assert!(
+        projection
+            .invoices
+            .iter()
+            .all(|invoice| invoice.on != day(1, 1)),
+        "nothing more is due today: {:?}",
+        projection.invoices
+    );
+}
+
 fn term_input(
     term_end: NaiveDate,
 ) -> meteroid_store::domain::subscription_phases::SubscriptionTermInput {

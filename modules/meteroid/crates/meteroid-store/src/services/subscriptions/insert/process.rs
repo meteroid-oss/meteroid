@@ -193,13 +193,7 @@ impl DetailedSubscription {
                 component.is_override = true;
             }
         }
-        self.later_phases = phases
-            .into_iter()
-            .filter(|phase| {
-                phase.offset_months > 0
-                    || crate::services::plan_phases::starts_as_phase(&phase.terms)
-            })
-            .collect();
+        self.later_phases = crate::services::plan_phases::written_as_phases(phases);
         Ok(())
     }
 }

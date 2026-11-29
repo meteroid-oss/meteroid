@@ -407,6 +407,94 @@ async fn a_creation_phases_replace_the_template(#[future] test_env: TestEnv) {
     );
 }
 
+/// A template at 19.00 for three months, then a phase leaving the platform fee as sold: that
+/// phase bills it at its list price again, 29.00, and reads back as a share of 1 of it; the intro,
+/// priced into the subscription's own rows, bills January in full.
+/// Rules: R-154, R-193
+#[rstest]
+#[tokio::test]
+async fn a_template_returns_to_the_list_price(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    env.services()
+        .set_plan_version_phases(
+            TENANT_ID,
+            PLAN_VERSION_STARTER_ID,
+            vec![
+                PlanPhaseTemplate {
+                    offset_months: 0,
+                    label: Some("Intro".into()),
+                    terms: PhaseTerms {
+                        components: vec![PhaseComponent {
+                            plan_component: Some(COMP_STARTER_PLATFORM_FEE_ID),
+                            price: Some(dec!(19.00)),
+                            ..PhaseComponent::default()
+                        }],
+                        ..PhaseTerms::default()
+                    },
+                },
+                PlanPhaseTemplate {
+                    offset_months: 3,
+                    label: Some("List price".into()),
+                    terms: PhaseTerms::default(),
+                },
+            ],
+        )
+        .await
+        .expect("a template returning to the list price");
+    let stored = env
+        .services()
+        .list_plan_version_phases(TENANT_ID, PLAN_VERSION_STARTER_ID)
+        .await
+        .expect("the template");
+    assert_eq!(
+        stored[1]
+            .terms
+            .components
+            .iter()
+            .map(|c| (c.plan_component, c.list_rate))
+            .collect::<Vec<_>>(),
+        vec![(Some(COMP_STARTER_PLATFORM_FEE_ID), Some(Decimal::ONE))]
+    );
+    let sub_id = env
+        .services()
+        .insert_subscription(
+            Actor::System,
+            subscription()
+                .plan_version(PLAN_VERSION_STARTER_ID)
+                .start_date(day(1, 1))
+                .on_start()
+                .no_trial()
+                .request(),
+            TENANT_ID,
+        )
+        .await
+        .expect("created")
+        .id;
+    assert_eq!(
+        env.services()
+            .list_subscription_phases(TENANT_ID, sub_id)
+            .await
+            .expect("phases")
+            .iter()
+            .map(|phase| (phase.start_date, phase.label.clone()))
+            .collect::<Vec<_>>(),
+        vec![(day(4, 1), Some("List price".to_owned()))],
+        "the intro prices the subscription's own rows: no phase of its own"
+    );
+
+    env.run_until(day(4, 2)).await;
+    assert_eq!(
+        lines_of(documents(&env, sub_id).await, "Platform Fee"),
+        vec![
+            "Recurring 2024-01-01: Platform Fee 2024-01-01..2024-02-01 1900",
+            "Recurring 2024-02-01: Platform Fee 2024-02-01..2024-03-01 1900",
+            "Recurring 2024-03-01: Platform Fee 2024-03-01..2024-04-01 1900",
+            "Recurring 2024-04-01: Platform Fee 2024-04-01..2024-05-01 2900",
+        ]
+    );
+}
+
 /// A template whose first phase adds SSO free starts the subscription with it; the phase at
 /// three months restates it at its price.
 /// Rules: R-193, R-190

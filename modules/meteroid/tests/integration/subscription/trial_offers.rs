@@ -214,7 +214,7 @@ fn starter_platform_at(
 }
 
 /// Starter's template: 19.00 for its first three months, then 29.00. A later phase leaving the
-/// intro price out is refused: it would bill it forever.
+/// intro price out bills the list price again, as a share of 1 of it.
 /// Rules: R-154, R-146
 #[rstest]
 #[tokio::test]
@@ -244,11 +244,24 @@ async fn a_plan_template_prices_a_subscription_from_its_start(#[future] test_env
             },
         ]
     };
-    let sticky = env
-        .services()
+    env.services()
         .set_plan_version_phases(TENANT_ID, PLAN_VERSION_STARTER_ID, template(None))
-        .await;
-    assert!(format!("{:?}", sticky.expect_err("intro forever")).contains("absolute"));
+        .await
+        .expect("a later phase back at list price");
+    let stored = env
+        .services()
+        .list_plan_version_phases(TENANT_ID, PLAN_VERSION_STARTER_ID)
+        .await
+        .expect("the template");
+    assert_eq!(
+        stored[1]
+            .terms
+            .components
+            .iter()
+            .map(|c| c.list_rate)
+            .collect::<Vec<_>>(),
+        vec![Some(rust_decimal::Decimal::ONE)]
+    );
     env.services()
         .set_plan_version_phases(
             TENANT_ID,

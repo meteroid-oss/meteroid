@@ -100,7 +100,13 @@ const InvoiceDetails = ({
     <div className="border-t border-border">
       {/* Metadata */}
       <div className="px-4 py-3 flex gap-6 text-xs text-muted-foreground border-b border-border bg-muted/5">
-        <span>Invoice date: {parseAndFormatDate(invoice.invoiceDate)}</span>
+        {/* The period billed: the invoice is issued after the entity's grace period, a day the
+            preview does not know, so no issue date is claimed here. */}
+        <span>
+          {invoice.periodStart && invoice.periodEnd
+            ? `Period: ${parseAndFormatDate(invoice.periodStart)} – ${parseAndFormatDate(invoice.periodEnd)}`
+            : `For the period from ${parseAndFormatDate(invoice.invoiceDate)}`}
+        </span>
         {invoice.dueDate && <span>Due: {parseAndFormatDate(invoice.dueDate)}</span>}
         <span>Net terms: {invoice.netTerms} days</span>
       </div>

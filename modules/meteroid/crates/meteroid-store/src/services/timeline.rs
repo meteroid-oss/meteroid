@@ -154,7 +154,7 @@ async fn project_window_tx(
                 continue;
             }
             keys_today.push(&charge.key);
-            match owed_today(&evaluation, &issued, &charge.key) {
+            match owed_today(&evaluation, &issued, &charge.key, on) {
                 Some(owed) => owed,
                 None => continue,
             }
@@ -285,9 +285,15 @@ async fn issued_today(
     .collect())
 }
 
-/// What the charge of `key` due today still owes once its issued lines are taken off, as
+/// What the charge of `key` due `today` still owes once its issued lines are taken off, as
 /// reconcile reads them (R-080); `None` when nothing. A commitment trued up already owes nothing.
-fn owed_today(evaluation: &Evaluation, issued: &[IssuedLine], key: &ChargeKey) -> Option<i64> {
+/// A charge of the same key due later (a change prorated inside the period) is its own day's.
+fn owed_today(
+    evaluation: &Evaluation,
+    issued: &[IssuedLine],
+    key: &ChargeKey,
+    today: NaiveDate,
+) -> Option<i64> {
     use billing_core::reconcile::{Adjustment, Expected, TakeBack, reconcile};
     let lines: Vec<IssuedLine> = issued
         .iter()
@@ -297,7 +303,7 @@ fn owed_today(evaluation: &Evaluation, issued: &[IssuedLine], key: &ChargeKey) -
     let amount: i64 = evaluation
         .charges
         .iter()
-        .filter(|charge| charge.key == *key)
+        .filter(|charge| charge.key == *key && charge.due_at.date_naive() <= today)
         .map(|charge| charge.amount)
         .sum();
     if key.kind == billing_core::charge::ChargeKind::Shortfall {

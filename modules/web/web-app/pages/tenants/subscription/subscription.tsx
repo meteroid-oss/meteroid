@@ -886,7 +886,9 @@ export const Subscription = () => {
               subscriptionLocalId={data.localId}
               chargeAutomatically={data.chargeAutomatically}
               hasMinimum={Boolean(details.minimumCommitment)}
-              firstInvoiceDate={live ? (upcoming?.invoiceDate ?? data.currentPeriodEnd) : undefined}
+              firstInvoiceDate={
+                live ? (upcoming ? issueDay(upcoming) : data.currentPeriodEnd) : undefined
+              }
             />
 
             {env.entitlementsEnabled && (
