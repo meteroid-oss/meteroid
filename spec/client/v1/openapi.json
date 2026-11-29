@@ -2473,9 +2473,14 @@
         "description": "An offer named by another resource.",
         "required": [
           "id",
+          "code",
           "name"
         ],
         "properties": {
+          "code": {
+            "type": "string",
+            "description": "The offer's code; its id when the code cannot be read."
+          },
           "id": {
             "$ref": "#/components/schemas/OfferId",
             "description": "The offer's id."

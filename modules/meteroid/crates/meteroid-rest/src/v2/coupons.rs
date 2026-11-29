@@ -8,7 +8,7 @@ use crate::v2::idempotency::committed_write;
 use crate::v2::ids;
 use crate::v2::offers::{
     OFFER_COUPONS_NOT_IN_PLAN, OfferRef, RUNNING_OFFERS_NOT_IN_PLAN, discount_value_in,
-    discount_value_out, offer_ref, offer_refs, offers_included,
+    discount_value_out, offer_ref, offer_refs, offers_included, unread_offer_ref,
 };
 use crate::v2::pagination::{PageQuery, keyset};
 use crate::v2::problem::{Problem, ProblemCode};
@@ -218,7 +218,7 @@ pub struct CreateCoupon {
     /// giving an offer take none.
     #[serde(default)]
     pub duration: Option<TermDurationInput>,
-    /// The catalog offer it gives, `ofr_…` (Enterprise): live, not archived.
+    /// The catalog offer it gives, by code or id (Enterprise): live, not archived.
     #[serde(default)]
     pub offer: Option<String>,
     /// The plans and add-ons it may be redeemed with; anything when left out. A coupon giving
@@ -258,7 +258,7 @@ pub struct UpdateCoupon {
     /// `forever` or `months`; past redemptions keep theirs.
     #[serde(default)]
     pub duration: Option<TermDurationInput>,
-    /// The catalog offer it gives from its next redemption, `ofr_…` (Enterprise); past
+    /// The catalog offer it gives from its next redemption, by code or id (Enterprise); past
     /// redemptions keep what they were given.
     #[serde(default)]
     pub offer: Option<String>,
@@ -409,7 +409,7 @@ fn offer_of(coupon: &DomainCoupon, offers: &HashMap<OfferId, OfferRef>) -> Optio
         offers
             .get(&id)
             .cloned()
-            .unwrap_or_else(|| offer_ref(id, id.to_string()))
+            .unwrap_or_else(|| unread_offer_ref(id))
     })
 }
 
@@ -750,13 +750,7 @@ async fn offer_given(
         return Err(Problem::feature_not_available(OFFER_COUPONS_NOT_IN_PLAN));
     }
     let raw = raw.trim();
-    let id = ids::parse_id::<OfferId>(raw).ok_or_else(|| {
-        Problem::field(
-            "/offer",
-            "invalid",
-            format!("`{raw}` is not an offer's id, `ofr_…`"),
-        )
-    })?;
+    let id = ids::offer_in(&state.store, auth.tenant_id, raw, "/offer").await?;
     let not_found = || Problem::field("/offer", "not_found", format!("No catalog offer {raw}"));
     let offer = match state.services.find_offer(auth.tenant_id, id).await {
         Ok(offer) => offer,
@@ -897,8 +891,13 @@ async fn check_out(
                 id: checked.coupon.id,
                 code: checked.coupon.code.clone(),
             }),
-            offer: (checked.coupon.shape() == CouponShape::Offer)
-                .then(|| offer_ref(checked.offer.id, checked.offer.name.clone())),
+            offer: (checked.coupon.shape() == CouponShape::Offer).then(|| {
+                offer_ref(
+                    checked.offer.id,
+                    checked.offer.code.clone(),
+                    checked.offer.name.clone(),
+                )
+            }),
             refusal: None,
         },
         Err(refused) => {
@@ -1615,7 +1614,7 @@ mod examples {
     pub fn create_offer_request() -> Value {
         json!({
             "code": "LAUNCH",
-            "offer": OFFER,
+            "offer": "launch",
             "applies_to": {"plans": ["growth"]},
             "redemption_limit": 500
         })
@@ -1647,7 +1646,7 @@ mod examples {
             "code": "LAUNCH",
             "discount": null,
             "duration": null,
-            "offer": {"id": OFFER, "name": "Launch"},
+            "offer": {"id": OFFER, "code": "launch", "name": "Launch"},
             "applies_to": {"plans": ["growth"], "add_ons": []},
             "redemption_limit": 500,
             "reusable": false,
@@ -1667,7 +1666,7 @@ mod examples {
         json!({
             "valid": true,
             "coupon": {"id": LAUNCH, "code": "LAUNCH"},
-            "offer": {"id": OFFER, "name": "Launch"},
+            "offer": {"id": OFFER, "code": "launch", "name": "Launch"},
             "refusal": null
         })
     }

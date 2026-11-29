@@ -1,7 +1,7 @@
 use crate::coupons::error::CouponApiError;
 use crate::coupons::mapping::applied::AppliedCouponForDisplayWrapper;
 use crate::coupons::{CouponsServiceComponents, mapping};
-use crate::offers::{OFFER_COUPONS_NOT_IN_PLAN, ensure_gate, offer_names, store_status};
+use crate::offers::{OFFER_COUPONS_NOT_IN_PLAN, ensure_gate, offer_keys, store_status};
 use chrono::NaiveDateTime;
 use common_domain::ids::{
     AddOnId, CouponId, CustomerId, OfferId, OrganizationId, PlanId, PlanVersionId, SubscriptionId,
@@ -35,10 +35,10 @@ impl CouponsServiceComponents {
         coupons: Vec<Coupon>,
     ) -> Result<Vec<server::Coupon>, Status> {
         let ids = mapping::coupons::offer_ids(&coupons);
-        let names = offer_names(&self.services, tenant_id, &ids).await?;
+        let keys = offer_keys(&self.services, tenant_id, &ids).await?;
         Ok(coupons
             .into_iter()
-            .map(|coupon| mapping::coupons::coupon_to_proto(coupon, &names))
+            .map(|coupon| mapping::coupons::coupon_to_proto(coupon, &keys))
             .collect())
     }
 
@@ -48,8 +48,8 @@ impl CouponsServiceComponents {
         coupon: Coupon,
     ) -> Result<server::Coupon, Status> {
         let ids = mapping::coupons::offer_ids(std::iter::once(&coupon));
-        let names = offer_names(&self.services, tenant_id, &ids).await?;
-        Ok(mapping::coupons::coupon_to_proto(coupon, &names))
+        let keys = offer_keys(&self.services, tenant_id, &ids).await?;
+        Ok(mapping::coupons::coupon_to_proto(coupon, &keys))
     }
 
     /// A coupon giving an offer is Enterprise to create, or to make give another offer.

@@ -9,6 +9,7 @@ use error_stack::Report;
 use meteroid_app::features::{Entitlements, gates};
 use meteroid_grpc::meteroid::api::offers::v1::offers_service_server::OffersServiceServer;
 use meteroid_store::Services;
+use meteroid_store::domain::offers::OfferKeys;
 use meteroid_store::errors::{OfferRefusal, StoreError};
 use tonic::Status;
 
@@ -101,14 +102,14 @@ pub(crate) fn store_status(report: Report<StoreError>) -> Status {
     }
 }
 
-/// The names of the offers `ids` name, in one read.
-pub(crate) async fn offer_names(
+/// The codes and names of the offers `ids` name, in one read.
+pub(crate) async fn offer_keys(
     services: &meteroid_store::Services,
     tenant_id: TenantId,
     ids: &[OfferId],
-) -> Result<HashMap<OfferId, String>, Status> {
+) -> Result<HashMap<OfferId, OfferKeys>, Status> {
     services
-        .offer_names(tenant_id, ids)
+        .offer_keys(tenant_id, ids)
         .await
         .map_err(store_status)
 }

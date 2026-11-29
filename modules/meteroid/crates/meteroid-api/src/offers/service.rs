@@ -16,7 +16,7 @@ use tonic::{Request, Response, Status};
 
 use super::{
     OfferServiceComponents, RUNNING_OFFERS_NOT_IN_PLAN, ensure_gate, ensure_offers_allowed,
-    mapping, offer_names, store_status,
+    mapping, offer_keys, store_status,
 };
 use crate::plans::mapping::plans::trial_terms_from_proto;
 
@@ -116,7 +116,7 @@ impl OfferServiceComponents {
         grants: &[SubscriptionGrant],
     ) -> Result<Vec<proto::SubscriptionGrant>, Status> {
         let offer_ids: Vec<OfferId> = grants.iter().map(|g| g.application.offer_id).collect();
-        let names = offer_names(&self.services, tenant_id, &offer_ids).await?;
+        let keys = offer_keys(&self.services, tenant_id, &offer_ids).await?;
         let coupon_ids: Vec<CouponId> = grants
             .iter()
             .filter_map(|g| g.application.coupon_id)
@@ -132,9 +132,8 @@ impl OfferServiceComponents {
                 let application = &grant.application;
                 mapping::subscription_grant_to_proto(
                     grant,
-                    names
-                        .get(&application.offer_id)
-                        .cloned()
+                    keys.get(&application.offer_id)
+                        .map(|keys| keys.name.clone())
                         .unwrap_or_default(),
                     application.coupon_id.and_then(|id| codes.get(&id).cloned()),
                 )
@@ -286,9 +285,13 @@ impl OffersService for OfferServiceComponents {
             grants: mapping::grants_from_proto(req.grants)?,
             eligibility: mapping::eligibility_from_proto(req.eligibility)?,
         };
+        let code = req
+            .code
+            .map(|code| code.trim().to_owned())
+            .filter(|code| !code.is_empty());
         let created = self
             .services
-            .create_offer(tenant_id, offer)
+            .create_offer_with_code(tenant_id, offer, code)
             .await
             .map_err(store_status)?;
         Ok(Response::new(proto::CreateOfferResponse {

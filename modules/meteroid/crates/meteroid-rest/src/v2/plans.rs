@@ -168,6 +168,8 @@ pub struct PlanOffer {
     /// The offer's id.
     #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
     pub id: common_domain::ids::OfferId,
+    /// Its code: a catalog offer's names it in `offer`.
+    pub code: String,
     /// Its name.
     pub name: String,
     /// A catalog offer the plan names (Enterprise); false for the plan's own.
@@ -202,7 +204,7 @@ pub struct PlanOwnOffer {
 #[derive(Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct PlanCatalogOffer {
-    /// The catalog offer's id, `ofr_…`.
+    /// The catalog offer, by code or id.
     pub offer: String,
 }
 
@@ -751,6 +753,7 @@ async fn plan_offer(
     };
     Ok(Some(PlanOffer {
         id: offer.id,
+        code: offer.code.clone(),
         name: offer.name.clone(),
         catalog: offer.standalone,
         trial,
@@ -799,8 +802,12 @@ async fn start_offer_change(
                     format!("offer {raw} not found"),
                 )
             };
-            let id = ids::parse_id::<common_domain::ids::OfferId>(raw).ok_or_else(not_found)?;
-            entitled(current.as_ref().is_none_or(|offer| offer.id != id)).await?;
+            let kept = current.as_ref().is_some_and(|offer| {
+                offer.code == raw
+                    || ids::parse_id::<common_domain::ids::OfferId>(raw) == Some(offer.id)
+            });
+            entitled(!kept).await?;
+            let id = ids::offer_in(&state.store, tenant_id, raw, "/offer/offer").await?;
             let offer = state
                 .services
                 .find_offer(tenant_id, id)

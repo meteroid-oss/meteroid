@@ -8,6 +8,7 @@ import { TrialEligibility } from '@/rpc/api/plans/v1/models_pb'
 import { grantToProto } from './grants'
 import {
   offerChips,
+  offerCodeOf,
   offerFormSchema,
   offerSummary,
   toOfferForm,
@@ -31,6 +32,7 @@ const storedOffer = () => {
   const grant = grantToProto(credit)
   return create(OfferSchema, {
     id: 'ofr_1',
+    code: 'launch',
     name: 'Launch',
     description: 'Spring launch',
     trial: { durationDays: 14, cardRequired: false },
@@ -89,6 +91,20 @@ describe('offer form', () => {
     })
     expect(request.grants).toEqual([grantToProto(credit)])
     expect(toOfferRequest({ ...form, hasTrial: false }).trial).toBeUndefined()
+  })
+
+  it('sends a code only when one is written, refusing one read as an id', () => {
+    expect(toOfferForm(storedOffer()).code).toBe('launch')
+    expect(toOfferRequest(toOfferForm(storedOffer())).code).toBe('launch')
+    expect(toOfferRequest({ ...toOfferForm(storedOffer()), code: ' ' }).code).toBeUndefined()
+    const parse = (code: string) =>
+      offerFormSchema.safeParse({ ...toOfferForm(), name: 'Launch', code, grants: [credit] }).success
+    expect(parse('')).toBe(true)
+    expect(parse('spring-launch')).toBe(true)
+    expect(parse('Spring')).toBe(false)
+    expect(parse('ofr_spring')).toBe(false)
+    expect(offerCodeOf('  Spring launch: 20%! ')).toBe('spring-launch-20')
+    expect(offerCodeOf('!!!')).toBe('offer')
   })
 
   it('sends a plan’s own start offer, its trial for a free plan asking no card', () => {

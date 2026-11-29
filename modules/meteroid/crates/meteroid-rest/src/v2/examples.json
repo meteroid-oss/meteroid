@@ -790,6 +790,7 @@
       },
       "offer": {
         "id": "ofr_5Lk3Jh1Gf9Ds7Ap5Oi3Uy1",
+        "code": "growth-start-offer",
         "name": "Growth start offer",
         "catalog": false,
         "trial": {
@@ -1706,6 +1707,7 @@
             "type": "coupon",
             "offer": {
               "id": "ofr_1Qw3Er5Ty7Ui9Op2As4Df6",
+              "code": "winter20",
               "name": "WINTER20"
             },
             "coupon": {
@@ -6553,6 +6555,7 @@
   },
   "create_offer": {
     "request": {
+      "code": "winter-2026",
       "name": "Winter 2026",
       "trial": {
         "days": 14,
@@ -6593,6 +6596,7 @@
     },
     "response": {
       "id": "ofr_7n42DGM5Tflk9n8mt7Fhc7",
+      "code": "winter-2026",
       "name": "Winter 2026",
       "description": null,
       "catalog": true,
@@ -6688,6 +6692,7 @@
     },
     "response": {
       "id": "ofr_7n42DGM5Tflk9n8mt7Fhc7",
+      "code": "winter-2026",
       "name": "Winter 2026",
       "description": "30 % off the first three months, and 25.00 of credit",
       "catalog": true,
@@ -6750,7 +6755,7 @@
   },
   "apply_subscription_offer": {
     "request": {
-      "offer": "ofr_7n42DGM5Tflk9n8mt7Fhc7"
+      "offer": "winter-2026"
     },
     "response": {
       "id": "sub_5Y3HnuVi4qvGkPtqLHS0qi",
@@ -6900,6 +6905,7 @@
             "type": "catalog",
             "offer": {
               "id": "ofr_7n42DGM5Tflk9n8mt7Fhc7",
+              "code": "winter-2026",
               "name": "Winter 2026"
             },
             "coupon": null
@@ -6929,6 +6935,7 @@
             "type": "catalog",
             "offer": {
               "id": "ofr_7n42DGM5Tflk9n8mt7Fhc7",
+              "code": "winter-2026",
               "name": "Winter 2026"
             },
             "coupon": null
@@ -7121,6 +7128,7 @@
             "type": "coupon",
             "offer": {
               "id": "ofr_1Qw3Er5Ty7Ui9Op2As4Df6",
+              "code": "winter20",
               "name": "WINTER20"
             },
             "coupon": {
@@ -7297,6 +7305,7 @@
             "type": "catalog",
             "offer": {
               "id": "ofr_7n42DGM5Tflk9n8mt7Fhc7",
+              "code": "winter-2026",
               "name": "Winter 2026"
             },
             "coupon": null
@@ -7326,6 +7335,7 @@
             "type": "catalog",
             "offer": {
               "id": "ofr_7n42DGM5Tflk9n8mt7Fhc7",
+              "code": "winter-2026",
               "name": "Winter 2026"
             },
             "coupon": null
@@ -7515,6 +7525,7 @@
             "type": "coupon",
             "offer": {
               "id": "ofr_1Qw3Er5Ty7Ui9Op2As4Df6",
+              "code": "winter20",
               "name": "WINTER20"
             },
             "coupon": {

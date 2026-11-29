@@ -551,6 +551,8 @@ pub fn window_of_coupon(coupon: &crate::domain::coupons::Coupon) -> GrantWindow 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Offer {
     pub id: OfferId,
+    /// Unique per tenant, immutable; the name's slug when made without one (`catalog_codes`).
+    pub code: String,
     pub name: String,
     pub description: Option<String>,
     /// `None`: it gives its grants only.
@@ -753,6 +755,13 @@ pub struct OfferUse {
     pub coupons: Vec<OfferCoupon>,
     pub retention: Vec<common_domain::ids::RetentionOfferId>,
     pub applications: u64,
+}
+
+/// How v2 names an offer beside its id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OfferKeys {
+    pub code: String,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

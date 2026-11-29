@@ -1,12 +1,12 @@
-//! The codes of the catalog (plans, products, add-ons, product families) and the external ids of
-//! subscriptions: unique per tenant, the handles API v2 paths take beside ids (ADR-0013). A row
-//! inserted without a code gets its name's from a trigger; an explicit one is set in the
+//! The codes of the catalog (plans, products, add-ons, product families, offers) and the external
+//! ids of subscriptions: unique per tenant, the handles API v2 paths take beside ids (ADR-0013). A
+//! row inserted without a code gets its name's from a trigger; an explicit one is set in the
 //! inserting transaction with `set_*_code`. A metric's (its `catalog_code`) is inserted with it.
 use crate::errors::IntoDbResult;
 use crate::{DbResult, PgConn};
 use common_domain::ids::{
     AddOnId, BillableMetricId, CouponId, CreditNoteId, CreditUnitId, CustomerId, FeatureId,
-    InvoiceId, PlanId, ProductFamilyId, ProductId, SubscriptionId, TenantId,
+    InvoiceId, OfferId, PlanId, ProductFamilyId, ProductId, SubscriptionId, TenantId,
 };
 use diesel::NullableExpressionMethods;
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl};
@@ -79,6 +79,13 @@ coded_table!(
     product_family_id_by_code,
     set_product_family_code,
     "product family"
+);
+coded_table!(
+    trial_offer,
+    OfferId,
+    offer_id_by_code,
+    set_offer_code,
+    "offer"
 );
 
 /// The id of the tenant's subscription of `external_id`.
@@ -173,6 +180,7 @@ macro_rules! keys_of {
 
 keys_of!(product_codes, product, ProductId, code, String, "products");
 keys_of!(add_on_codes, add_on, AddOnId, code, String, "add-ons");
+keys_of!(offer_codes, trial_offer, OfferId, code, String, "offers");
 keys_of!(
     product_family_codes,
     product_family,

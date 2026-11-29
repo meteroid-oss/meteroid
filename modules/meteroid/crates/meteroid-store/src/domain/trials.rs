@@ -300,6 +300,7 @@ impl TrialEligibility {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrialOffer {
     pub id: OfferId,
+    pub code: String,
     pub name: String,
     pub duration_days: u32,
     pub free: bool,
@@ -333,6 +334,7 @@ impl TryFrom<TrialOfferRow> for TrialOffer {
                 .ok_or_else(|| bad("unknown end without a card"))?;
         Ok(TrialOffer {
             id: row.id,
+            code: row.code,
             name: row.name,
             // 0: the offer gives no trial (any more): resolution never gives it (`offers`).
             duration_days: row

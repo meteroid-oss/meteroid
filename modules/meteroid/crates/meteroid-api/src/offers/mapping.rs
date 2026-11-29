@@ -36,6 +36,7 @@ pub(crate) fn trial_from_proto(
 pub(crate) fn offer_to_proto(offer: Offer, used_by: OfferUse) -> proto::Offer {
     proto::Offer {
         id: offer.id.as_proto(),
+        code: offer.code,
         name: offer.name,
         description: offer.description,
         trial: offer.trial.map(|trial| trial_terms_to_proto(trial.terms())),

@@ -61,15 +61,23 @@ pub struct OfferRef {
     /// The offer's id.
     #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
     pub id: OfferId,
+    /// The offer's code; its id when the code cannot be read.
+    pub code: String,
     /// The offer's name.
     pub name: String,
 }
 
-pub fn offer_ref(offer_id: OfferId, name: impl Into<String>) -> OfferRef {
+pub fn offer_ref(offer_id: OfferId, code: impl Into<String>, name: impl Into<String>) -> OfferRef {
     OfferRef {
         id: offer_id,
+        code: code.into(),
         name: name.into(),
     }
+}
+
+/// An offer no longer read: its code and name read as its id.
+pub fn unread_offer_ref(offer_id: OfferId) -> OfferRef {
+    offer_ref(offer_id, offer_id.to_string(), offer_id.to_string())
 }
 
 /// The offers of `ids` as references, in one read; one no longer found reads by its id.
@@ -78,12 +86,16 @@ pub async fn offer_refs(
     tenant_id: TenantId,
     ids: &[OfferId],
 ) -> Result<HashMap<OfferId, OfferRef>, Problem> {
-    let names = reader.services().offer_names(tenant_id, ids).await?;
+    let keys = reader.services().offer_keys(tenant_id, ids).await?;
+    // An offer named twice (an offer giving several grants) reads the same both times.
     Ok(ids
         .iter()
         .map(|&id| {
-            let name = names.get(&id).cloned().unwrap_or_else(|| id.to_string());
-            (id, offer_ref(id, name))
+            let offer = match keys.get(&id) {
+                Some(keys) => offer_ref(id, keys.code.clone(), keys.name.clone()),
+                None => unread_offer_ref(id),
+            };
+            (id, offer)
         })
         .collect())
 }
@@ -146,7 +158,7 @@ pub struct NoOffer {}
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct NamedOffer {
-    /// The offer's id, `ofr_…`.
+    /// The offer, by code or id.
     pub offer: String,
 }
 
@@ -178,14 +190,13 @@ pub async fn offer_request(
             if !offers_included(state, auth).await {
                 return Err(Problem::feature_not_available(OFFERS_NOT_IN_PLAN));
             }
-            let raw = named.offer.trim();
-            let id = ids::parse_id::<OfferId>(raw).ok_or_else(|| {
-                Problem::field(
-                    format!("{pointer}/offer"),
-                    "invalid",
-                    format!("`{raw}` is not an offer's id, `ofr_…`"),
-                )
-            })?;
+            let id = ids::offer_in(
+                &state.store,
+                auth.tenant_id,
+                &named.offer,
+                &format!("{pointer}/offer"),
+            )
+            .await?;
             domain::OfferRequest::Offer(id)
         }
     })
@@ -1082,9 +1093,7 @@ impl GrantNames {
                 .offers
                 .get(&application.offer_id)
                 .cloned()
-                .unwrap_or_else(|| {
-                    offer_ref(application.offer_id, application.offer_id.to_string())
-                }),
+                .unwrap_or_else(|| unread_offer_ref(application.offer_id)),
             coupon: application.coupon_id.map(|id| self.refs.coupon(id)),
         }
     }

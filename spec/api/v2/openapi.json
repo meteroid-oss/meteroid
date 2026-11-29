@@ -1093,7 +1093,7 @@
                   "summary": "A coupon giving a catalog offer (Enterprise)",
                   "value": {
                     "code": "LAUNCH",
-                    "offer": "ofr_7n42DGM5Tflk9n8mt7Fhc7",
+                    "offer": "launch",
                     "applies_to": {
                       "plans": [
                         "growth"
@@ -1156,6 +1156,7 @@
                       "duration": null,
                       "offer": {
                         "id": "ofr_7n42DGM5Tflk9n8mt7Fhc7",
+                        "code": "launch",
                         "name": "Launch"
                       },
                       "applies_to": {
@@ -1629,6 +1630,7 @@
                       },
                       "offer": {
                         "id": "ofr_7n42DGM5Tflk9n8mt7Fhc7",
+                        "code": "launch",
                         "name": "Launch"
                       },
                       "refusal": null
@@ -14516,6 +14518,7 @@
                   },
                   "offer": {
                     "id": "ofr_5Lk3Jh1Gf9Ds7Ap5Oi3Uy1",
+                    "code": "growth-start-offer",
                     "name": "Growth start offer",
                     "catalog": false,
                     "trial": {
@@ -19796,6 +19799,7 @@
                         "type": "coupon",
                         "offer": {
                           "id": "ofr_1Qw3Er5Ty7Ui9Op2As4Df6",
+                          "code": "winter20",
                           "name": "WINTER20"
                         },
                         "coupon": {
@@ -22327,6 +22331,7 @@
                         "type": "coupon",
                         "offer": {
                           "id": "ofr_1Qw3Er5Ty7Ui9Op2As4Df6",
+                          "code": "winter20",
                           "name": "WINTER20"
                         },
                         "coupon": {
@@ -22769,6 +22774,7 @@
                         "type": "catalog",
                         "offer": {
                           "id": "ofr_7n42DGM5Tflk9n8mt7Fhc7",
+                          "code": "winter-2026",
                           "name": "Winter 2026"
                         },
                         "coupon": null
@@ -22798,6 +22804,7 @@
                         "type": "catalog",
                         "offer": {
                           "id": "ofr_7n42DGM5Tflk9n8mt7Fhc7",
+                          "code": "winter-2026",
                           "name": "Winter 2026"
                         },
                         "coupon": null
@@ -31430,7 +31437,7 @@
               "string",
               "null"
             ],
-            "description": "The catalog offer it gives, `ofr_…` (Enterprise): live, not archived."
+            "description": "The catalog offer it gives, by code or id (Enterprise): live, not archived."
           },
           "redemption_limit": {
             "type": [
@@ -39469,7 +39476,7 @@
         "properties": {
           "offer": {
             "type": "string",
-            "description": "The offer's id, `ofr_…`."
+            "description": "The offer, by code or id."
           },
           "type": {
             "type": "string",
@@ -40249,9 +40256,14 @@
         "description": "An offer named by another resource.",
         "required": [
           "id",
+          "code",
           "name"
         ],
         "properties": {
+          "code": {
+            "type": "string",
+            "description": "The offer's code; its id when the code cannot be read."
+          },
           "id": {
             "$ref": "#/components/schemas/OfferId",
             "description": "The offer's id."
@@ -41530,7 +41542,7 @@
         "properties": {
           "offer": {
             "type": "string",
-            "description": "The catalog offer's id, `ofr_…`."
+            "description": "The catalog offer, by code or id."
           },
           "type": {
             "type": "string",
@@ -41710,6 +41722,7 @@
         "description": "A plan's start offer: what a subscription created on the plan is given unless it asks\nanother offer or none, once per what `eligibility` says (R-188). It reads at\n`GET /offers/{id}` too.",
         "required": [
           "id",
+          "code",
           "name",
           "catalog",
           "grants",
@@ -41719,6 +41732,10 @@
           "catalog": {
             "type": "boolean",
             "description": "A catalog offer the plan names (Enterprise); false for the plan's own."
+          },
+          "code": {
+            "type": "string",
+            "description": "Its code: a catalog offer's names it in `offer`."
           },
           "eligibility": {
             "$ref": "#/components/schemas/OfferEligibility"
@@ -47512,7 +47529,7 @@
               "string",
               "null"
             ],
-            "description": "The catalog offer it gives from its next redemption, `ofr_…` (Enterprise); past\nredemptions keep what they were given."
+            "description": "The catalog offer it gives from its next redemption, by code or id (Enterprise); past\nredemptions keep what they were given."
           },
           "valid_from": {
             "type": [

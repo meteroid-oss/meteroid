@@ -17,8 +17,8 @@ use scoped_futures::ScopedFutureExt;
 
 use crate::StoreResult;
 use crate::domain::offers::{
-    Offer, OfferNew, OfferPatch, OfferSource, OfferUse, PlanStartOffer, StartOfferChange,
-    SubscriptionGrant,
+    Offer, OfferKeys, OfferNew, OfferPatch, OfferSource, OfferUse, PlanStartOffer,
+    StartOfferChange, SubscriptionGrant,
 };
 use crate::services::{Services, ServicesEdge};
 use codes::{CheckedCode, CodeAsk, Redeemed};
@@ -64,12 +64,13 @@ impl ServicesEdge {
         catalog::find_tx(&mut conn, tenant_id, id).await
     }
 
-    /// The names of the tenant's offers among `ids`, in one read; an id naming none is left out.
-    pub async fn offer_names(
+    /// The codes and names of the tenant's offers among `ids`, in one read; an id naming none is
+    /// left out.
+    pub async fn offer_keys(
         &self,
         tenant_id: TenantId,
         ids: &[OfferId],
-    ) -> StoreResult<HashMap<OfferId, String>> {
+    ) -> StoreResult<HashMap<OfferId, OfferKeys>> {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
@@ -78,7 +79,16 @@ impl ServicesEdge {
             &mut conn, &tenant_id, ids,
         )
         .await)?;
-        Ok(rows.into_iter().map(|row| (row.id, row.name)).collect())
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                let keys = OfferKeys {
+                    code: row.code,
+                    name: row.name,
+                };
+                (row.id, keys)
+            })
+            .collect())
     }
 
     /// The codes of the tenant's coupons among `ids`, in one read; an id naming none, or a coupon
@@ -101,9 +111,20 @@ impl ServicesEdge {
     }
 
     pub async fn create_offer(&self, tenant_id: TenantId, offer: OfferNew) -> StoreResult<Offer> {
+        self.create_offer_with_code(tenant_id, offer, None).await
+    }
+
+    /// A catalog offer under `code`, unique per tenant (ADR-0013); none: its name's slug.
+    pub async fn create_offer_with_code(
+        &self,
+        tenant_id: TenantId,
+        offer: OfferNew,
+        code: Option<String>,
+    ) -> StoreResult<Offer> {
         self.store
             .transaction(|conn| {
-                async move { catalog::create_tx(conn, tenant_id, offer, true).await }.scope_boxed()
+                async move { catalog::create_tx(conn, tenant_id, offer, code, true).await }
+                    .scope_boxed()
             })
             .await
     }

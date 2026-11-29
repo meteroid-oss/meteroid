@@ -416,7 +416,7 @@ async fn subscription_coupons_list_codes_redeemed_including_offer_coupons() {
     assert_eq!(giving["coupon"]["id"], coupon_id.to_string());
     assert_eq!(
         giving["offer"],
-        json!({"id": offer_id.to_string(), "name": "Launch credit"})
+        json!({"id": offer_id.to_string(), "code": "launch-credit", "name": "Launch credit"})
     );
     assert_eq!(giving["status"], "active");
     for absent in ["id", "duration", "start_date", "end_date", "applied_count"] {

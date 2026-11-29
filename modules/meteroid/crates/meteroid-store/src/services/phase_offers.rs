@@ -167,6 +167,7 @@ async fn write_offer_tx(
                 .collect(),
             eligibility: TrialEligibility::None,
         },
+        None,
         false,
     )
     .await

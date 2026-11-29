@@ -551,7 +551,7 @@ impl PlanSeed {
                 id: common_domain::ids::OfferId::from(self.plan_id.as_uuid()),
                 tenant_id: ids::TENANT_ID,
                 name: format!("{} trial", self.name),
-                code: None,
+                code: String::new(),
                 duration_days: Some(days),
                 free,
                 trial_plan_id: Some(trial_plan_id).filter(|id| *id != self.plan_id),

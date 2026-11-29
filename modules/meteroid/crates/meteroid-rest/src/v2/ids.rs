@@ -11,8 +11,8 @@
 use crate::AppState;
 use crate::v2::problem::Problem;
 use common_domain::ids::{
-    AddOnId, AliasOr, BaseId, BillableMetricId, CustomerId, FeatureId, ManagedQuantityId, PlanId,
-    ProductFamilyId, ProductId, RateCardId, ResourceTypeId, SubscriptionId, TenantId,
+    AddOnId, AliasOr, BaseId, BillableMetricId, CustomerId, FeatureId, ManagedQuantityId, OfferId,
+    PlanId, ProductFamilyId, ProductId, RateCardId, ResourceTypeId, SubscriptionId, TenantId,
 };
 use meteroid_store::Store;
 use meteroid_store::domain::BillableMetric;
@@ -20,6 +20,7 @@ use meteroid_store::domain::catalog_codes::validate_code;
 use meteroid_store::domain::entitlements::Feature;
 use meteroid_store::domain::managed_quantities::ManagedQuantity;
 use meteroid_store::domain::resources::ResourceType;
+use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::add_ons::AddOnInterface;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 use meteroid_store::repositories::customers::CustomersInterfaceAuto;
@@ -105,6 +106,50 @@ pub async fn add_on_id(
         AliasOr::Id(id) => Ok(state.store.get_add_on_by_id(tenant_id, id).await?.id),
         AliasOr::Alias(code) => Ok(state.store.find_add_on_id_by_code(tenant_id, &code).await?),
     }
+}
+
+/// The offer of an id or a code, checked to be the tenant's: a catalog offer, a plan's own or a
+/// coupon's, archived ones included. None when the tenant has no such offer.
+async fn find_offer(
+    store: &Store,
+    tenant_id: TenantId,
+    raw: &str,
+) -> Result<Option<OfferId>, Problem> {
+    match parse::<OfferId>(raw) {
+        AliasOr::Id(id) => Ok(store
+            .offer_codes(tenant_id, &[id])
+            .await?
+            .contains_key(&id)
+            .then_some(id)),
+        AliasOr::Alias(code) => match store.find_offer_id_by_code(tenant_id, &code).await {
+            Ok(id) => Ok(Some(id)),
+            Err(error) if matches!(error.current_context(), StoreError::ValueNotFound(_)) => {
+                Ok(None)
+            }
+            Err(error) => Err(error.into()),
+        },
+    }
+}
+
+/// The offer a path names, by id or code.
+pub async fn offer_id(store: &Store, tenant_id: TenantId, raw: &str) -> Result<OfferId, Problem> {
+    let raw = raw.trim();
+    find_offer(store, tenant_id, raw)
+        .await?
+        .ok_or_else(|| Problem::not_found(format!("offer {raw}")))
+}
+
+/// The offer a body names at `pointer`, by id or code; refused there when the tenant has none.
+pub async fn offer_in(
+    store: &Store,
+    tenant_id: TenantId,
+    raw: &str,
+    pointer: &str,
+) -> Result<OfferId, Problem> {
+    let raw = raw.trim();
+    find_offer(store, tenant_id, raw)
+        .await?
+        .ok_or_else(|| Problem::field(pointer, "not_found", format!("offer {raw} not found")))
 }
 
 /// The product family, checked to be the tenant's.

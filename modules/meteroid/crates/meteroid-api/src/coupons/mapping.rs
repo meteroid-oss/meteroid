@@ -34,6 +34,7 @@ pub mod coupons {
     use meteroid_grpc::meteroid::api::offers::v1::OfferRef;
     use meteroid_store::domain;
     use meteroid_store::domain::coupons::CouponShape;
+    use meteroid_store::domain::offers::OfferKeys;
 
     pub struct CouponWrapper(pub server::Coupon);
     impl From<domain::coupons::Coupon> for CouponWrapper {
@@ -42,17 +43,21 @@ pub mod coupons {
         }
     }
 
-    /// `offer_names`: the names of the catalog offers coupons giving one give.
+    /// `offer_keys`: the codes and names of the catalog offers coupons giving one give.
     pub fn coupon_to_proto(
         value: domain::coupons::Coupon,
-        offer_names: &HashMap<OfferId, String>,
+        offer_keys: &HashMap<OfferId, OfferKeys>,
     ) -> server::Coupon {
         let offer = value
             .offer_id
             .filter(|_| value.shape() == CouponShape::Offer)
-            .map(|id| OfferRef {
-                id: id.as_proto(),
-                name: offer_names.get(&id).cloned().unwrap_or_default(),
+            .map(|id| {
+                let keys = offer_keys.get(&id);
+                OfferRef {
+                    id: id.as_proto(),
+                    name: keys.map(|k| k.name.clone()).unwrap_or_default(),
+                    code: keys.map_or_else(|| id.as_proto(), |k| k.code.clone()),
+                }
             });
         let mut coupon_discount = value.discount.as_ref().map(discount::to_server);
         if let Some(server::coupon_discount::DiscountType::Fixed(fixed)) = coupon_discount

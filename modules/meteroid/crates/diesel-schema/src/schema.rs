@@ -4711,7 +4711,7 @@ diesel::table! {
         id -> Uuid,
         tenant_id -> Uuid,
         name -> Text,
-        code -> Nullable<Text>,
+        code -> Text,
         duration_days -> Nullable<Int4>,
         free -> Bool,
         trial_plan_id -> Nullable<Uuid>,

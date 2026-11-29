@@ -1,6 +1,7 @@
-//! The code of a plan, a product, an add-on or a product family: the handle an integrator names
-//! it by beside its id, unique per tenant and immutable (ADR-0013). One left out on create is
-//! the slug of the name, suffixed `-2`, `-3`… when taken (the `fill_catalog_code` trigger).
+//! The code of a plan, a product, an add-on, a product family or an offer: the handle an
+//! integrator names it by beside its id, unique per tenant and immutable (ADR-0013). One left out
+//! on create is the slug of the name, suffixed `-2`, `-3`… when taken (the `fill_catalog_code`
+//! trigger).
 use crate::errors::StoreError;
 
 pub const MAX_CODE_LEN: usize = 64;

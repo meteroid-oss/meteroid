@@ -1,12 +1,13 @@
 //! Finding the catalog by code and subscriptions by external id (ADR-0013). Creating under a code
 //! is each resource's own (`create_product_with_code`, `create_add_on_with_code`,
-//! `insert_product_family_with_code`, `PlanDraftsInterface::create_plan_with_draft`).
+//! `insert_product_family_with_code`, `PlanDraftsInterface::create_plan_with_draft`,
+//! `ServicesEdge::create_offer_with_code`).
 use crate::StoreResult;
 use crate::errors::StoreError;
 use crate::store::Store;
 use common_domain::ids::{
     AddOnId, BaseId, BillableMetricId, CouponId, CreditNoteId, CreditUnitId, CustomerId, FeatureId,
-    InvoiceId, PlanId, ProductFamilyId, ProductId, SubscriptionId, TenantId,
+    InvoiceId, OfferId, PlanId, ProductFamilyId, ProductId, SubscriptionId, TenantId,
 };
 use diesel_models::query::catalog_codes;
 use error_stack::Report;
@@ -90,12 +91,23 @@ pub trait CatalogCodesInterface {
         code: &str,
     ) -> StoreResult<ProductFamilyId>;
 
+    /// The tenant's offer of `code`: a catalog offer, a plan's own or a coupon's, archived ones
+    /// included.
+    async fn find_offer_id_by_code(&self, tenant_id: TenantId, code: &str) -> StoreResult<OfferId>;
+
     /// The codes of the tenant's plans of `ids`; one not the tenant's is absent.
     async fn plan_codes(
         &self,
         tenant_id: TenantId,
         ids: &[PlanId],
     ) -> StoreResult<HashMap<PlanId, String>>;
+
+    /// The codes of the tenant's offers of `ids`; one not the tenant's is absent.
+    async fn offer_codes(
+        &self,
+        tenant_id: TenantId,
+        ids: &[OfferId],
+    ) -> StoreResult<HashMap<OfferId, String>>;
 
     async fn find_subscription_id_by_external_id(
         &self,
@@ -166,6 +178,14 @@ impl CatalogCodesInterface for Store {
             .ok_or_else(|| not_found("product family", code))
     }
 
+    async fn find_offer_id_by_code(&self, tenant_id: TenantId, code: &str) -> StoreResult<OfferId> {
+        let mut conn = self.get_conn().await?;
+        catalog_codes::offer_id_by_code(&mut conn, tenant_id, code)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?
+            .ok_or_else(|| not_found("offer", code))
+    }
+
     async fn plan_codes(
         &self,
         tenant_id: TenantId,
@@ -173,6 +193,23 @@ impl CatalogCodesInterface for Store {
     ) -> StoreResult<HashMap<PlanId, String>> {
         let mut conn = self.get_conn().await?;
         Ok(catalog_codes::plan_codes(&mut conn, tenant_id, ids)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?
+            .into_iter()
+            .collect())
+    }
+
+    async fn offer_codes(
+        &self,
+        tenant_id: TenantId,
+        ids: &[OfferId],
+    ) -> StoreResult<HashMap<OfferId, String>> {
+        let ids = distinct(ids);
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut conn = self.get_conn().await?;
+        Ok(catalog_codes::offer_codes(&mut conn, tenant_id, &ids)
             .await
             .map_err(Into::<Report<StoreError>>::into)?
             .into_iter()

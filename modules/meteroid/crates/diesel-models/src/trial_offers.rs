@@ -13,7 +13,10 @@ pub struct TrialOfferRow {
     pub id: OfferId,
     pub tenant_id: TenantId,
     pub name: String,
-    pub code: Option<String>,
+    /// Never inserted: the `fill_catalog_code` trigger gives the name's, and an explicit code is
+    /// set after the insert (`catalog_codes::set_offer_code`), as an add-on's.
+    #[diesel(skip_insertion)]
+    pub code: String,
     /// `None`: the offer gives no trial, only its grants.
     pub duration_days: Option<i32>,
     pub free: bool,

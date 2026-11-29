@@ -19,7 +19,7 @@ use crate::v2::checkout_sessions::CheckoutSession;
 use crate::v2::customers::credits::{CustomerCreditGrant, GrantSource, LedgerEntry, Wallet};
 use crate::v2::entitlements::model::{LevelKind, LevelResource};
 use crate::v2::invoices::model::InvoicePayment;
-use crate::v2::offers::{GrantSourceType, OfferRef, offer_ref};
+use crate::v2::offers::{GrantSourceType, OfferRef, offer_ref, unread_offer_ref};
 use crate::v2::problem::{Problem, ProblemCode};
 use crate::v2::refs::{
     CouponRef, CreditNoteRef, CreditUnitRef, CustomerRef, FeatureRef, InvoiceRef, PlanRef,
@@ -832,13 +832,13 @@ async fn converting_trial_billing_start(
         }))
 }
 
-/// The offer by its name; by its id alone when it cannot be read.
+/// The offer by its code and name; by its id alone when it cannot be read.
 async fn offer_named(reader: &impl Reader, tenant_id: TenantId, id: OfferId) -> OfferRef {
     match reader.services().find_offer(tenant_id, id).await {
-        Ok(offer) => offer_ref(offer.id, offer.name),
+        Ok(offer) => offer_ref(offer.id, offer.code, offer.name),
         Err(error) => {
             log::warn!("Offer {id} is named by its id in a webhook payload: {error:?}");
-            offer_ref(id, id.to_string())
+            unread_offer_ref(id)
         }
     }
 }
@@ -2188,7 +2188,7 @@ mod tests {
             alias: Some("northwind".to_owned()),
             name: "Northwind".to_owned(),
         };
-        let offer = offer_ref(OfferId::new(), "Winter 2026");
+        let offer = offer_ref(OfferId::new(), "winter-2026", "Winter 2026");
         let grant = json!({"type": "discount", "id": OfferGrantId::new().to_string()});
         let keys = |value: &Value| -> Vec<String> {
             let mut keys: Vec<String> = value.as_object().unwrap().keys().cloned().collect();
@@ -2208,7 +2208,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             applied["offer"],
-            json!({"id": offer.id.to_string(), "name": "Winter 2026"})
+            json!({"id": offer.id.to_string(), "code": "winter-2026", "name": "Winter 2026"})
         );
         assert_eq!(applied["source"], "retention");
         assert_eq!(applied["grants"], json!([grant]));

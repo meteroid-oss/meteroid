@@ -107,6 +107,7 @@ fn offer_of_row(row: TrialOfferRow, grants: Vec<OfferGrant>) -> StoreResult<Offe
     };
     Ok(Offer {
         id: row.id,
+        code: row.code,
         name: row.name,
         description: row.description,
         trial,
@@ -211,7 +212,8 @@ fn offer_row(
         id,
         tenant_id,
         name: name.trim().to_string(),
-        code: None,
+        // Not written: the insert's trigger fills it, `update_offer` never sets it.
+        code: String::new(),
         duration_days: trial.map(|t| i32::try_from(t.days).unwrap_or(1)),
         free: trial.is_none_or(|t| t.free),
         trial_plan_id: trial.and_then(|t| t.trial_plan_id),
@@ -390,13 +392,15 @@ pub(crate) fn as_new(grants: &[OfferGrant]) -> Vec<OfferGrantNew> {
         .collect()
 }
 
+/// An offer created under `code`, unique per tenant; none: its name's slug.
 pub(crate) async fn create_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
     offer: OfferNew,
+    code: Option<String>,
     standalone: bool,
 ) -> StoreResult<Offer> {
-    create_as_tx(conn, tenant_id, OfferId::new(), offer, standalone).await
+    create_as_tx(conn, tenant_id, OfferId::new(), offer, code, standalone).await
 }
 
 /// [`create_tx`] under `id`.
@@ -405,9 +409,13 @@ pub(crate) async fn create_as_tx(
     tenant_id: TenantId,
     id: OfferId,
     offer: OfferNew,
+    code: Option<String>,
     standalone: bool,
 ) -> StoreResult<Offer> {
     checked_name(&offer.name, offer.description.as_deref())?;
+    if let Some(code) = code.as_deref() {
+        crate::domain::catalog_codes::validate_code(code, OfferId::PREFIX).map_err(Report::new)?;
+    }
     if offer.trial.is_none() && offer.grants.is_empty() {
         return Err(invalid("an offer gives a trial, grants or both"));
     }
@@ -427,6 +435,12 @@ pub(crate) async fn create_as_tx(
     )
     .insert(conn)
     .await)?;
+    if let Some(code) = code {
+        db(
+            diesel_models::query::catalog_codes::set_offer_code(conn, tenant_id, row.id, &code)
+                .await,
+        )?;
+    }
     write_grants_tx(conn, tenant_id, row.id, &row.name, &offer.grants).await?;
     find_tx(conn, tenant_id, row.id).await
 }
@@ -676,6 +690,7 @@ pub(crate) async fn set_plan_start_offer_tx(
                                     .map_or(TrialEligibility::ProductFamily, |o| o.eligibility)
                             }),
                         },
+                        None,
                         false,
                     )
                     .await?;

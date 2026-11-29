@@ -20,11 +20,14 @@ message Offer {
   bool archived = 8;
   // Read only.
   OfferUse used_by = 9;
+  // Unique per tenant, immutable: how the API names it beside its id.
+  string code = 10;
 }
 
 message OfferRef {
   string id = 1;
   string name = 2;
+  string code = 3;
 }
 
 message OfferUse {
@@ -221,6 +224,8 @@ message CreateOfferRequest {
   optional meteroid.api.plans.v1.TrialTerms trial = 3;
   repeated GrantNew grants = 4;
   meteroid.api.plans.v1.TrialEligibility eligibility = 5;
+  // Unique per tenant, immutable; unset: the name's slug.
+  optional string code = 6;
 }
 message CreateOfferResponse {
   Offer offer = 1;

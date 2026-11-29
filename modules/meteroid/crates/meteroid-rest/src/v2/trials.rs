@@ -681,7 +681,7 @@ impl RecordedTrial {
     pub fn offer_ref(&self) -> Option<OfferRef> {
         self.offer
             .as_ref()
-            .map(|offer| offer_ref(offer.id, offer.name.clone()))
+            .map(|offer| offer_ref(offer.id, offer.code.clone(), offer.name.clone()))
     }
 
     /// Its end action as recorded, the plan of a switch read from its scheduled switch, else its

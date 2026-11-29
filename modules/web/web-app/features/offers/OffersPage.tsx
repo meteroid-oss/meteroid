@@ -57,6 +57,7 @@ export const OffersPage = () => {
               </Badge>
             )}
           </span>
+          <code className="block font-mono text-xs text-muted-foreground">{row.original.code}</code>
           {row.original.description && (
             <span className="block max-w-xs truncate text-xs text-muted-foreground">
               {row.original.description}
