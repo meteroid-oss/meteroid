@@ -1305,13 +1305,6 @@
           "currency"
         ],
         "properties": {
-          "alias": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The merchant's own id of the customer."
-          },
           "currency": {
             "type": "string",
             "description": "What the customer is billed in (ISO 4217)."
@@ -1322,6 +1315,13 @@
               "null"
             ],
             "description": "The billing email."
+          },
+          "external_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The merchant's own id of the customer."
           },
           "first_name": {
             "type": [

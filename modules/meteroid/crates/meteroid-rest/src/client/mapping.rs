@@ -5,7 +5,7 @@ use meteroid_store::domain;
 pub fn customer_to_client(customer: domain::Customer) -> ClientCustomer {
     ClientCustomer {
         id: customer.id,
-        alias: customer.alias,
+        external_id: customer.alias,
         kind: customer.customer_type.into(),
         name: customer.name,
         first_name: customer.first_name,

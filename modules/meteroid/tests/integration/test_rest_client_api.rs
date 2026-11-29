@@ -281,7 +281,7 @@ async fn test_rest_client_api() {
     for field in keys(&customer) {
         assert!(
             [
-                "alias",
+                "external_id",
                 "currency",
                 "email",
                 "first_name",

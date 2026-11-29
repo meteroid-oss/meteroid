@@ -18,7 +18,7 @@ pub struct ClientCustomer {
     pub id: CustomerId,
     /// The merchant's own id of the customer.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub alias: Option<String>,
+    pub external_id: Option<String>,
     #[serde(rename = "type")]
     pub kind: CustomerKind,
     /// A company's name, or a person's full name.
