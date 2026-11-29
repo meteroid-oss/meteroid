@@ -12,7 +12,6 @@ use crate::services::orchestration::payment_transaction_failed::hard_declined_on
 use billing_core::settlement::Charge;
 use common_domain::ids::{InvoiceId, TenantId};
 use diesel_models::customer_payment_methods::CustomerPaymentMethodRow;
-use diesel_models::dunning_policy::DunningPolicyRow;
 use diesel_models::enums::{PaymentMethodTypeEnum, PaymentStatusEnum, PaymentTypeEnum};
 use diesel_models::invoices::InvoiceRow;
 use diesel_models::payments::{PaymentTransactionRow, PaymentTransactionWithMethodRow};
@@ -58,11 +57,7 @@ impl Services {
         }) else {
             return Ok(collection);
         };
-        let policy: DunningPolicy = DunningPolicyRow::find(&mut conn, tenant_id)
-            .await
-            .map_err(db)?
-            .map(Into::into)
-            .unwrap_or_default();
+        let policy = DunningPolicy::of_tenant(&mut conn, tenant_id).await?;
         let end = match policy.exhausted_action {
             ExhaustedAction::CancelSubscription => CollectionEnd::CancelsSubscription,
             ExhaustedAction::None => CollectionEnd::StaysDue,

@@ -18,21 +18,11 @@ use common_domain::ids::{
 };
 use diesel_models::checkout_sessions::CheckoutSessionRow;
 use diesel_models::customer_payment_methods::CustomerPaymentMethodRow;
-use diesel_models::dunning_policy::DunningPolicyRow;
 use diesel_models::enums::InvoiceStatusEnum;
 use diesel_models::invoices::InvoiceRow;
 use diesel_models::payments::PaymentTransactionRow;
 use error_stack::Report;
 use scoped_futures::ScopedFutureExt;
-
-/// Days to wait before each successive retry of a failed invoice payment, unless the tenant's
-/// dunning policy says otherwise.
-///
-/// Length is the retry budget: after the last one the invoice stops being chased
-/// automatically and is left for a human (or the customer, via the portal).
-/// Spacing is deliberately wider than a card dunning ladder — a direct-debit failure
-/// is usually insufficient funds, and re-presenting the next day just fails again.
-pub const DUNNING_RETRY_SCHEDULE_DAYS: [i64; 3] = [3, 5, 7];
 
 /// What the failure transaction did to the invoice; only a real transition tells the customer.
 enum FailureOutcome {
@@ -190,11 +180,7 @@ impl Services {
                             event.decline_kind
                         );
                         if invoice.invoice.subscription_id.is_some() {
-                            let policy: DunningPolicy = DunningPolicyRow::find(conn, event.tenant_id)
-                                .await
-                                .map_err(Into::<Report<StoreError>>::into)?
-                                .map(Into::into)
-                                .unwrap_or_default();
+                            let policy = DunningPolicy::of_tenant(conn, event.tenant_id).await?;
                             if let Some(days) = policy.hard_decline_grace_days() {
                                 let at = common_clock::now().naive_utc()
                                     + chrono::Duration::days(i64::from(days));
@@ -427,11 +413,7 @@ impl Services {
                 PaymentTransactionRow::count_failed_for_invoice(conn, invoice_id, tenant_id).await?
             }
         };
-        let policy: DunningPolicy = DunningPolicyRow::find(conn, tenant_id)
-            .await
-            .map_err(Into::<Report<StoreError>>::into)?
-            .map(Into::into)
-            .unwrap_or_default();
+        let policy = DunningPolicy::of_tenant(conn, tenant_id).await?;
 
         // `failed_attempts` counts the failure we are reacting to, so attempt 1 picks the
         // first delay in the ladder.

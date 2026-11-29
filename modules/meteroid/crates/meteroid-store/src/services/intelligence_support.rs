@@ -18,7 +18,6 @@ use crate::{Store, StoreResult};
 
 pub use super::entitlements::{LimitedUsage, SubscriptionCycle, USAGE_FETCH_CONCURRENCY};
 pub use super::invoices::upcoming::upcoming_invoice_details;
-pub use super::orchestration::payment_transaction_failed::DUNNING_RETRY_SCHEDULE_DAYS;
 pub use super::subscriptions::plan_change::PreparedPlanChange;
 pub use super::subscriptions::utils::{
     MrrLine, calculate_mrr, floor_subscription_mrr, monthly_share,

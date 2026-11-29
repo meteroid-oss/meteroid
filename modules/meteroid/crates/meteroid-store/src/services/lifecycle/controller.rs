@@ -698,13 +698,9 @@ impl Services {
         subscription_id: Option<SubscriptionId>,
         now: DateTime<Utc>,
     ) -> StoreResult<()> {
-        let policy: crate::domain::dunning_policy::DunningPolicy = {
+        let policy = {
             let mut conn = self.store.get_conn().await?;
-            diesel_models::dunning_policy::DunningPolicyRow::find(&mut conn, tenant_id)
-                .await
-                .map_err(Into::<Report<StoreError>>::into)?
-                .map(Into::into)
-                .unwrap_or_default()
+            crate::domain::dunning_policy::DunningPolicy::of_tenant(&mut conn, tenant_id).await?
         };
         // The tenant may have switched to keeping the subscription during the wait. Taken once
         // the cancellation is through, a failed one is tried again; it checks the invoice again.

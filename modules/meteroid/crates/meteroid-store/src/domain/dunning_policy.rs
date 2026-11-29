@@ -53,6 +53,18 @@ impl From<DunningPolicyRow> for DunningPolicy {
 }
 
 impl DunningPolicy {
+    /// The tenant's policy, or core's default ladder without one.
+    pub async fn of_tenant(
+        conn: &mut crate::store::PgConn,
+        tenant_id: common_domain::ids::TenantId,
+    ) -> crate::StoreResult<Self> {
+        Ok(DunningPolicyRow::find(conn, tenant_id)
+            .await
+            .map_err(Into::<error_stack::Report<crate::errors::StoreError>>::into)?
+            .map(Into::into)
+            .unwrap_or_default())
+    }
+
     /// The delay before retry `attempt` (1-based), or `None` once the budget is spent.
     /// How long a hard-declined invoice waits for a new card before the cancel policy applies:
     /// as long as the retries would have taken. `None` when the policy keeps the subscription.
