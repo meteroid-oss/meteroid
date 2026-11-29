@@ -169,11 +169,14 @@ fn relative_to(text: &str, today: chrono::NaiveDate) -> String {
 }
 
 /// Compares the rendering of `tenant` in the database at `url` with `<name>.txt`.
-/// Runs on a thread of its own, so it can be called while the test's runtime tears down.
+/// Runs on a thread of its own, so it can be called while the test's runtime tears down; the
+/// thread reads the test's clock, which dates near it are written relative to.
 pub fn assert_matches(url: &str, tenant: Uuid, name: &str) {
     let Some(dir) = dir() else { return };
     let url = url.to_owned();
+    let clock = common_clock::test::scope();
     let rendered = std::thread::spawn(move || {
+        common_clock::test::enter(clock);
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
