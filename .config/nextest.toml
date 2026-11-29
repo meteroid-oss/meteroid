@@ -12,8 +12,8 @@ filter = '''
     test(/^model::credit_engine_matches_the_reference_model/)
     | test(/^model::invoice_engine_matches_the_reference_model/)
     | test(/^subscription::lock_stress::/)
-    | test(/^test_usage_monitors_(stack|e2e)::/)
-    | test(/^test_sandbox_(credits|signals)::/)
+    | test(/^(usage_controls::)?test_usage_monitors_(stack|e2e)::/)
+    | test(/^((usage_controls|sandboxes)::)?test_sandbox_(credits|signals)::/)
 '''
 priority = 50
 
@@ -24,7 +24,7 @@ filter = 'kind(lib) | kind(bin) | kind(proc-macro)'
 priority = 100
 
 [[profile.default.overrides]]
-filter = "test(/^(e2e|test_metering_|test_usage_attribution|test_usage_costs_metering|test_event_insights|test_usage_monitors_stack|test_usage_attribution_gate)/)"
+filter = "test(/^(usage_controls::)?(e2e|test_metering_|test_usage_attribution|test_usage_costs_metering|test_event_insights|test_usage_monitors_stack|test_usage_attribution_gate)/)"
 retries = 2
 
 # One red run lists up to 10 failures instead of stopping at the first.
