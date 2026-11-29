@@ -293,7 +293,13 @@ async fn test_rest_client_api() {
             .contains(&field),
             "{field}"
         );
-        assert_eq!(customer[field], server_customer[field], "{field}");
+        // API v2 names the customer's alias `external_id` (ADR-0013 §3).
+        let server_field = if field == "alias" {
+            "external_id"
+        } else {
+            field
+        };
+        assert_eq!(customer[field], server_customer[server_field], "{field}");
     }
     assert_eq!(customer["id"], CUST_UBER_ID.as_base62());
     assert_eq!(customer["name"], "Uber");
