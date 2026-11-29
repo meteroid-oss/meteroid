@@ -122,6 +122,12 @@ message GetRetentionStatsRequest {
   // Dates, as YYYY-MM-DD, of the sessions' start; unset for no bound.
   optional string from = 1;
   optional string to = 2;
+  RetentionStatsBucket bucket = 3;
+}
+enum RetentionStatsBucket {
+  // Weeks, starting Monday.
+  RETENTION_STATS_BUCKET_UNSPECIFIED = 0;
+  RETENTION_STATS_BUCKET_MONTH = 1;
 }
 message GetRetentionStatsResponse { RetentionStats stats = 1; }
 

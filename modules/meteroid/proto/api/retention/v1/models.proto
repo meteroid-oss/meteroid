@@ -89,6 +89,34 @@ message RetentionBreakdown {
   uint32 cancelled = 6;
   // Kept and still running, not set to cancel.
   uint32 retained = 7;
+  // Offers only: whether their saves held, at 30 and 90 days.
+  repeated RetentionDurability durability = 8;
+}
+
+// Whether the kept subscriptions (saved or contact requested) held N days after the save.
+message RetentionDurability {
+  uint32 days = 1;
+  // Kept at least `days` ago: the saves that can be judged.
+  uint32 eligible = 2;
+  // No cancellation requested and not ended within `days` of the save.
+  uint32 still_subscribed = 3;
+  // Still subscribed and paid an invoice issued within `days` of the save.
+  uint32 paid = 4;
+  // Still subscribed but with an invoice of that window past due and unpaid.
+  uint32 overdue = 5;
+}
+
+// The sessions started in one week or month.
+message RetentionPeriod {
+  // ISO date of the period's first day, UTC.
+  string start = 1;
+  uint32 sessions = 2;
+  uint32 saved = 3;
+  uint32 contact_requested = 4;
+  uint32 cancelled = 5;
+  uint32 abandoned = 6;
+  // MRR of the period's kept subscriptions still running today: it falls when a save is lost.
+  repeated MoneyAmount mrr_kept = 7;
 }
 
 message MoneyAmount {
@@ -109,4 +137,7 @@ message RetentionStats {
   repeated RetentionBreakdown by_offer = 8;
   // MRR of the kept subscriptions still running, one entry per currency.
   repeated MoneyAmount mrr_kept = 9;
+  repeated RetentionDurability durability = 10;
+  // Every period of the range, oldest first, empty ones included.
+  repeated RetentionPeriod timeline = 11;
 }
