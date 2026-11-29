@@ -331,6 +331,9 @@ pub enum ActivityType {
     #[strum(serialize = "quote.cancelled")]
     #[serde(rename = "quote.cancelled")]
     QuoteCancelled,
+    #[strum(serialize = "quote.expired")]
+    #[serde(rename = "quote.expired")]
+    QuoteExpired,
     #[strum(serialize = "quote.sent")]
     #[serde(rename = "quote.sent")]
     QuoteSent,
@@ -871,6 +874,11 @@ impl From<&OutboxEvent> for Option<Activity> {
             | OutboxEvent::SqlScheduledRunCompleted(_)
             | OutboxEvent::WorkflowRunStarted(_)
             | OutboxEvent::WorkflowRunSucceeded(_)
+            | OutboxEvent::QuoteSent(_)
+            | OutboxEvent::QuoteDeclined(_)
+            | OutboxEvent::QuoteCancelled(_)
+            | OutboxEvent::QuoteExpired(_)
+            | OutboxEvent::QuoteConversionFailed(_)
             | OutboxEvent::WorkflowRunFailed(_)
             | OutboxEvent::CustomerSignalRaised(_)
             | OutboxEvent::CustomerSignalEscalated(_)

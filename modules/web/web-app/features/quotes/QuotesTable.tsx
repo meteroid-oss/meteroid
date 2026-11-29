@@ -15,6 +15,7 @@ import {
 } from '@/features/customproperties/useCustomPropertyColumns'
 import { ChangesRequestedBadge, QuoteStatusBadge } from '@/features/quotes/QuoteStatusBadge'
 import { SendQuoteDialog } from '@/features/quotes/SendQuoteDialog'
+import { useDuplicateQuote } from '@/features/quotes/detail/useQuoteActions'
 import { useBasePath } from '@/hooks/useBasePath'
 import { useQuery } from '@/lib/connectrpc'
 import { CustomPropertyEntityType } from '@/rpc/api/customproperties/v1/models_pb'
@@ -147,6 +148,7 @@ export const QuotesTable: FC<QuotesTableProps> = ({
 
 const QuoteRowActions: FC<{ quote: Quote; basePath: string }> = ({ quote, basePath }) => {
   const queryClient = useQueryClient()
+  const duplicate = useDuplicateQuote()
   const [showSendDialog, setShowSendDialog] = useState(false)
   const [customMessage, setCustomMessage] = useState('')
 
@@ -232,11 +234,12 @@ const QuoteRowActions: FC<{ quote: Quote; basePath: string }> = ({ quote, basePa
               </Link>
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem asChild>
-            <Link to={`${basePath}/quotes/create?from=${quote.id}`}>
-              <CopyPlus className="w-4 h-4 mr-2" />
-              Use as template
-            </Link>
+          <DropdownMenuItem
+            disabled={duplicate.pending}
+            onClick={() => void duplicate.duplicate(quote.id)}
+          >
+            <CopyPlus className="w-4 h-4 mr-2" />
+            Duplicate as a draft
           </DropdownMenuItem>
           {(quote.status === QuoteStatus.DRAFT || quote.status === QuoteStatus.PENDING) && (
             <DropdownMenuItem onClick={() => setShowSendDialog(true)}>

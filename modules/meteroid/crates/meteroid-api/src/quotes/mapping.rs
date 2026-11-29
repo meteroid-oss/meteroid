@@ -242,6 +242,8 @@ pub mod quotes {
             attachments: quote.attachments.iter().map(attachment_to_proto).collect(),
             resource_id: quote.resource_id.map(|id| id.as_proto()),
             trial_plan_name: None,
+            conversion_error: None,
+            conversion_failed_at: None,
         };
         if !for_portal {
             return proto;
@@ -487,6 +489,10 @@ pub mod quotes {
         let mut quote_proto =
             quote_to_proto(quote, Some(detailed_quote.customer.name.clone()), false);
         quote_proto.trial_plan_name = detailed_quote.trial_plan_name.clone();
+        if let Some(failure) = &detailed_quote.conversion_failure {
+            quote_proto.conversion_error = Some(failure.error.clone());
+            quote_proto.conversion_failed_at = Some(failure.failed_at.as_proto());
+        }
 
         DetailedQuote {
             quote: Some(quote_proto),
@@ -520,6 +526,18 @@ pub mod quotes {
             totals: None,
             signature_codes_unavailable: false,
             pdf_url: None,
+            schedule: Some(v1::QuoteSchedule {
+                phases: detailed_quote
+                    .phases
+                    .iter()
+                    .cloned()
+                    .map(meteroid_grpc_mapping::subscriptionphases::template_to_proto)
+                    .collect(),
+                term: detailed_quote
+                    .term
+                    .clone()
+                    .map(meteroid_grpc_mapping::subscriptionphases::quote_term_to_proto),
+            }),
         }
     }
 
@@ -537,6 +555,7 @@ pub mod quotes {
                 .collect(),
             has_usage: totals.has_usage,
             first_invoice_subtotal: totals.first_invoice_subtotal.map(|d| d.to_string()),
+            first_invoice_on: totals.first_invoice_on.map(|d| d.to_string()),
             contract: totals.contract.as_ref().map(contract_to_proto),
         }
     }
@@ -769,6 +788,16 @@ pub mod quotes {
                     .map(|(code, slots)| v1::QuotePriceStepSeats { code, slots })
                     .collect(),
                 plan: step.plan,
+                promotions: step
+                    .promotions
+                    .into_iter()
+                    .map(meteroid_grpc_mapping::subscriptionphases::promotion_to_proto)
+                    .collect(),
+                feature_names: step
+                    .feature_names
+                    .into_iter()
+                    .map(|(id, name)| (id.as_proto(), name))
+                    .collect(),
                 minimum: match step.minimum {
                     domain::subscription_phases::PhaseMinimum::Kept => None,
                     domain::subscription_phases::PhaseMinimum::Ended => {

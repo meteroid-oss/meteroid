@@ -46,6 +46,7 @@ pub(crate) mod plan_phases;
 pub(crate) mod portal_credit;
 mod prices;
 pub mod promo_code_attempts;
+pub mod quote_lines;
 pub mod quote_totals;
 pub mod quote_value;
 pub(crate) mod quotes;

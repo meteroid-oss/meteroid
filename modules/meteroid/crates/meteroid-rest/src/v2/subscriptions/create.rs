@@ -854,7 +854,7 @@ async fn phases_allowed(state: &AppState, auth: &AuthorizedAsTenant) -> Result<(
 
 /// The phases a creation states at `/phases`, in place of its plan version's. Plan charges are
 /// the version's bought, or of the plan the phase or an earlier one switches to.
-async fn phases_in(
+pub(crate) async fn phases_in(
     state: &AppState,
     tenant_id: TenantId,
     asked: &[CreatePhase],

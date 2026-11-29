@@ -248,6 +248,16 @@ impl From<QuoteAcceptedEvent> for WebhookOutQuoteEventData {
     }
 }
 
+impl From<meteroid_store::domain::outbox_event::QuoteStatusEvent> for WebhookOutQuoteEventData {
+    fn from(value: meteroid_store::domain::outbox_event::QuoteStatusEvent) -> Self {
+        WebhookOutQuoteEventData {
+            quote_id: value.quote_id,
+            customer_id: value.customer_id,
+            subscription_id: None,
+        }
+    }
+}
+
 impl From<QuoteConvertedEvent> for WebhookOutQuoteEventData {
     fn from(value: QuoteConvertedEvent) -> Self {
         WebhookOutQuoteEventData {
@@ -2372,6 +2382,21 @@ pub enum WebhookOutEventTypeEnum {
     #[strum(serialize = "quote.converted")]
     #[serde(rename = "quote.converted")]
     QuoteConverted,
+    #[strum(serialize = "quote.sent")]
+    #[serde(rename = "quote.sent")]
+    QuoteSent,
+    #[strum(serialize = "quote.declined")]
+    #[serde(rename = "quote.declined")]
+    QuoteDeclined,
+    #[strum(serialize = "quote.cancelled")]
+    #[serde(rename = "quote.cancelled")]
+    QuoteCancelled,
+    #[strum(serialize = "quote.expired")]
+    #[serde(rename = "quote.expired")]
+    QuoteExpired,
+    #[strum(serialize = "quote.conversion_failed")]
+    #[serde(rename = "quote.conversion_failed")]
+    QuoteConversionFailed,
     #[strum(serialize = "credit_note.created")]
     #[serde(rename = "credit_note.created")]
     CreditNoteCreated,
@@ -2698,6 +2723,11 @@ impl WebhookOutEventTypeEnum {
             }
             WebhookOutEventTypeEnum::QuoteAccepted => WebhookOutEventGroupEnum::Quote,
             WebhookOutEventTypeEnum::QuoteConverted => WebhookOutEventGroupEnum::Quote,
+            WebhookOutEventTypeEnum::QuoteSent => WebhookOutEventGroupEnum::Quote,
+            WebhookOutEventTypeEnum::QuoteDeclined => WebhookOutEventGroupEnum::Quote,
+            WebhookOutEventTypeEnum::QuoteCancelled => WebhookOutEventGroupEnum::Quote,
+            WebhookOutEventTypeEnum::QuoteExpired => WebhookOutEventGroupEnum::Quote,
+            WebhookOutEventTypeEnum::QuoteConversionFailed => WebhookOutEventGroupEnum::Quote,
             WebhookOutEventTypeEnum::CreditNoteCreated => WebhookOutEventGroupEnum::CreditNote,
             WebhookOutEventTypeEnum::CreditNoteFinalized => WebhookOutEventGroupEnum::CreditNote,
             WebhookOutEventTypeEnum::CreditNoteVoided => WebhookOutEventGroupEnum::CreditNote,
@@ -2850,6 +2880,11 @@ impl WebhookOutEventTypeEnum {
             WebhookOutEventTypeEnum::QuoteConverted => {
                 "A quote was converted into subscription".to_string()
             }
+            WebhookOutEventTypeEnum::QuoteSent => "A quote was sent for signature".to_string(),
+            WebhookOutEventTypeEnum::QuoteDeclined => "A quote was declined".to_string(),
+            WebhookOutEventTypeEnum::QuoteCancelled => "A quote was cancelled".to_string(),
+            WebhookOutEventTypeEnum::QuoteExpired => "A quote expired before it was signed".to_string(),
+            WebhookOutEventTypeEnum::QuoteConversionFailed => "An accepted quote could not be converted into a subscription".to_string(),
             WebhookOutEventTypeEnum::CreditNoteCreated => {
                 "A new credit note was created".to_string()
             }

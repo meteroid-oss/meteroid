@@ -693,3 +693,57 @@ async fn an_uplift_scales_a_tiered_price(#[future] test_env: TestEnv) {
         ]
     );
 }
+
+/// Starter at 19.00 with its seat, 29.00 a month: valued for 84 months it bills 2,436.00, and
+/// started five months ago for six months, 174.00, its past months included.
+/// Rules: R-165, R-184
+#[rstest]
+#[tokio::test]
+async fn a_schedule_is_valued_over_its_whole_window(#[future] test_env: TestEnv) {
+    use meteroid_store::services::schedule_value::ScheduleAsk;
+    let env = test_env.await;
+    let ask = |start, months| ScheduleAsk {
+        plan_version_id: PLAN_VERSION_STARTER_ID,
+        phases: vec![PlanPhaseTemplate {
+            offset_months: 0,
+            label: None,
+            terms: PhaseTerms {
+                components: vec![PhaseComponent {
+                    plan_component: Some(COMP_STARTER_PLATFORM_FEE_ID),
+                    price: Some(dec!(19.00)),
+                    ..PhaseComponent::default()
+                }],
+                ..PhaseTerms::default()
+            },
+        }],
+        currency: None,
+        option: None,
+        customer_id: None,
+        start_date: Some(start),
+        months: Some(months),
+        billing_day_anchor: None,
+        quote_id: None,
+    };
+
+    env.set_now(at(1, 1, 12));
+    let long = env
+        .services()
+        .value_schedule(TENANT_ID, ask(day(1, 1), 84))
+        .await
+        .expect("84 months valued");
+    assert_eq!(long.value.total, dec!(2436.00));
+    assert_eq!(long.value.years.len(), 7);
+    assert!(long.value.years.iter().all(|year| *year == dec!(348.00)));
+
+    env.set_now(at(6, 1, 12));
+    let past = env
+        .services()
+        .value_schedule(TENANT_ID, ask(day(1, 1), 6))
+        .await
+        .expect("a past start valued");
+    assert_eq!(past.value.total, dec!(174.00));
+    assert_eq!(
+        past.invoices.first().map(|invoice| invoice.on),
+        Some(day(1, 1))
+    );
+}

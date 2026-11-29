@@ -22,6 +22,7 @@ import {
   Pencil,
   Send,
   ThumbsDown,
+  TimerOff,
   XCircle,
 } from 'lucide-react'
 import { ReactNode } from 'react'
@@ -102,7 +103,10 @@ export const QuoteDetailHeader = ({
   const customerName = quote.customer?.name || q.customerName || 'Customer'
   const title = planName ? `${customerName} · ${planName}` : customerName
   const recurring = quote.totals ? recurringTotalLabel(quote.totals) : undefined
-  const expiry = canSend && q.expiresAt ? expiryLabel(q.expiresAt) : undefined
+  const expiry =
+    (canSend || status === QuoteStatus.EXPIRED) && q.expiresAt
+      ? expiryLabel(q.expiresAt)
+      : undefined
   const facts = [recurring, expiry].filter(Boolean).join(' · ')
 
   const copyLink = () => {
@@ -189,7 +193,11 @@ export const QuoteDetailHeader = ({
           onClick={() => void actions.convert()}
         >
           <ArrowLeftRight className="h-4 w-4" />
-          {actions.pending.convert ? 'Converting…' : 'Convert to subscription'}
+          {actions.pending.convert
+            ? 'Converting…'
+            : q.conversionError
+              ? 'Retry conversion'
+              : 'Convert to subscription'}
         </Button>
       )
     }
@@ -300,13 +308,20 @@ export const QuoteDetailHeader = ({
                     </a>
                   </DropdownMenuItem>
                 )}
-                <DropdownMenuItem asChild>
-                  <Link to={`${basePath}/quotes/create?from=${q.id}`}>
-                    <CopyPlus size="16" className="mr-2" />
-                    Use as template
-                  </Link>
+                <DropdownMenuItem
+                  disabled={actions.pending.duplicate}
+                  onClick={() => void actions.duplicate()}
+                >
+                  <CopyPlus size="16" className="mr-2" />
+                  Duplicate as a draft
                 </DropdownMenuItem>
                 {canCancel && <DropdownMenuSeparator />}
+                {isPending && (
+                  <DropdownMenuItem onClick={() => actions.setDialog('expire')}>
+                    <TimerOff size="16" className="mr-2" />
+                    Expire now
+                  </DropdownMenuItem>
+                )}
                 {isPending && (
                   <DropdownMenuItem onClick={() => actions.setDialog('decline')}>
                     <ThumbsDown size="16" className="mr-2" />

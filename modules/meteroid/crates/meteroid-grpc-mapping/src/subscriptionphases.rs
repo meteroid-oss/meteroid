@@ -231,7 +231,7 @@ fn add_on_from_proto(add_on: proto::PhaseAddOn) -> Result<PhaseAddOn, Status> {
     })
 }
 
-fn promotion_to_proto(promotion: PhasePromotion) -> proto::PhasePromotion {
+pub fn promotion_to_proto(promotion: PhasePromotion) -> proto::PhasePromotion {
     use meteroid_grpc::meteroid::api::offers::v1::grant_new::Definition;
     use proto::phase_promotion::Definition as Phase;
     proto::PhasePromotion {
@@ -339,5 +339,37 @@ pub fn template_from_proto(
         offset_months: template.offset_months,
         label: template.label.filter(|label| !label.trim().is_empty()),
         terms: terms_from_proto(template.terms.unwrap_or_default())?,
+    })
+}
+
+pub fn quote_term_to_proto(
+    term: meteroid_store::domain::subscription_phases::QuoteTerm,
+) -> proto::QuoteTerm {
+    proto::QuoteTerm {
+        term_months: term.term_months,
+        auto_renew: term.auto_renew,
+        renewal_months: term.renewal_months,
+        notice_days: term.notice_days,
+        uplift_percent: term.uplift_percent.map(|p| p.normalize().to_string()),
+    }
+}
+
+pub fn quote_term_from_proto(
+    term: proto::QuoteTerm,
+) -> Result<meteroid_store::domain::subscription_phases::QuoteTerm, Status> {
+    let uplift_percent = term
+        .uplift_percent
+        .filter(|p| !p.is_empty())
+        .map(|p| {
+            p.parse::<rust_decimal::Decimal>()
+                .map_err(|_| Status::invalid_argument(format!("Invalid uplift percent {p}")))
+        })
+        .transpose()?;
+    Ok(meteroid_store::domain::subscription_phases::QuoteTerm {
+        term_months: term.term_months,
+        auto_renew: term.auto_renew,
+        renewal_months: term.renewal_months,
+        notice_days: term.notice_days,
+        uplift_percent,
     })
 }

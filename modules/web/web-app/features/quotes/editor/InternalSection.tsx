@@ -4,6 +4,7 @@ import { useFormContext } from 'react-hook-form'
 
 import { CustomPropertiesFields } from '@/features/customproperties/CustomPropertiesFields'
 import { EditorSection } from '@/features/quotes/editor/EditorSection'
+import { PlanLockChip } from '@/features/settings/components/PlanLockChip'
 import { CustomPropertyEntityType } from '@/rpc/api/customproperties/v1/models_pb'
 
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
@@ -32,19 +33,22 @@ export const InternalSection = ({ hubspotDealId, setV2, allowHubspot }: Internal
         </span>
       }
     >
-      {allowHubspot && (
-        <div className="flex flex-col @lg:max-w-[50%]">
-          <Label htmlFor="quoteHubspotDeal" className="my-2 text-xs font-normal">
-            HubSpot deal ID or link
-          </Label>
-          <Input
-            id="quoteHubspotDeal"
-            value={hubspotDealId}
-            onChange={e => setV2(prev => ({ ...prev, hubspotDealId: e.target.value }))}
-            placeholder="https://app.hubspot.com/contacts/…/record/0-3/…"
-          />
-        </div>
-      )}
+      <div className="flex flex-col @lg:max-w-[50%]">
+        <Label
+          htmlFor="quoteHubspotDeal"
+          className="my-2 flex items-center gap-2 text-xs font-normal"
+        >
+          HubSpot deal ID or link
+          {!allowHubspot && <PlanLockChip />}
+        </Label>
+        <Input
+          id="quoteHubspotDeal"
+          value={hubspotDealId}
+          disabled={!allowHubspot}
+          onChange={e => setV2(prev => ({ ...prev, hubspotDealId: e.target.value }))}
+          placeholder="https://app.hubspot.com/contacts/…/record/0-3/…"
+        />
+      </div>
       <TextareaFormField
         name="internal_notes"
         label="Internal notes"

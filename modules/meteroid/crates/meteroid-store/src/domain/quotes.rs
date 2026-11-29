@@ -526,7 +526,22 @@ pub struct QuoteTotals {
     /// Some line bills consumption, which `recurring` leaves out.
     pub has_usage: bool,
     pub first_invoice_subtotal: Option<Decimal>,
+    pub first_invoice_on: Option<chrono::NaiveDate>,
     pub contract: Option<QuoteContractValue>,
+}
+
+/// A quote's price schedule and contract term, saved with it (R-155, ADR-0022 §2).
+#[derive(Debug, Clone, Default)]
+pub struct QuoteSchedule {
+    pub phases: Vec<crate::domain::trial_offers::PlanPhaseTemplate>,
+    pub term: Option<crate::domain::subscription_phases::QuoteTerm>,
+}
+
+/// Why converting an accepted quote failed, until it converts.
+#[derive(Debug, Clone)]
+pub struct QuoteConversionFailure {
+    pub error: String,
+    pub failed_at: chrono::NaiveDateTime,
 }
 
 /// What a quote is worth as billing bills the subscription it converts to (R-165): its fixed
@@ -547,6 +562,9 @@ pub struct QuoteContractValue {
     /// By phase of the price schedule, over its span; None for an open-ended last phase.
     pub phases: Vec<Option<Decimal>>,
     pub first_invoice: Option<Decimal>,
+    /// The day `first_invoice` is issued; absent from a value kept before it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_invoice_on: Option<chrono::NaiveDate>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -564,6 +582,8 @@ pub struct UnsavedQuote {
     pub add_ons: Vec<QuoteAddOnNew>,
     pub coupons: Vec<QuoteCouponNew>,
     pub minimum: Option<(i64, crate::domain::plan_minimums::CreateMinimumScope)>,
+    /// None: the schedule saved with the quote, if any.
+    pub schedule: Option<QuoteSchedule>,
 }
 
 #[derive(Debug, Clone)]
@@ -585,11 +605,189 @@ pub struct DetailedQuote {
     pub trial_plan_name: Option<String>,
     /// The contract term it signs (ADR-0022 §2).
     pub term: Option<crate::domain::subscription_phases::QuoteTerm>,
+    pub conversion_failure: Option<QuoteConversionFailure>,
+    /// The names of the features its phases' promotions give.
+    pub feature_names: std::collections::BTreeMap<common_domain::ids::FeatureId, String>,
     /// The offer it states; none on a quote saved before quotes stated one (R-187).
     pub offer: Option<QuoteOfferView>,
 }
 
+/// The features `phases`' promotions give.
+pub fn promoted_features(
+    phases: &[crate::domain::trial_offers::PlanPhaseTemplate],
+) -> Vec<common_domain::ids::FeatureId> {
+    let mut ids: Vec<_> = phases
+        .iter()
+        .flat_map(|phase| &phase.terms.promotions)
+        .filter_map(|promotion| match &promotion.definition {
+            crate::domain::offers::GrantDefinition::Entitlement(grant) => Some(grant.feature_id),
+            _ => None,
+        })
+        .collect();
+    ids.sort_by_key(|id| id.as_uuid());
+    ids.dedup();
+    ids
+}
+
+/// The names of the features `phases`' promotions give, as the tenant names them.
+pub async fn promoted_feature_names_tx(
+    conn: &mut crate::store::PgConn,
+    tenant_id: TenantId,
+    phases: &[crate::domain::trial_offers::PlanPhaseTemplate],
+) -> crate::StoreResult<std::collections::BTreeMap<common_domain::ids::FeatureId, String>> {
+    let ids = promoted_features(phases);
+    if ids.is_empty() {
+        return Ok(Default::default());
+    }
+    Ok(
+        diesel_models::query::quote_lifecycle::feature_names(conn, tenant_id, &ids)
+            .await
+            .map_err(Into::<error_stack::Report<StoreError>>::into)?
+            .into_iter()
+            .collect(),
+    )
+}
+
+/// A quote copied as a new draft: what it sells and how, without its number, signatures,
+/// sending, approval or conversion.
+#[derive(Debug, Clone)]
+pub struct QuoteCopy {
+    pub quote: QuoteNew,
+    pub components: Vec<QuotePriceComponentNew>,
+    pub add_ons: Vec<QuoteAddOnNew>,
+    pub coupons: Vec<QuoteCouponNew>,
+    pub minimum: Option<(i64, crate::domain::plan_minimums::CreateMinimumScope)>,
+    pub schedule: QuoteSchedule,
+}
+
 impl DetailedQuote {
+    /// This quote as a new draft `id`, for `customer_id` when given (its resource then dropped).
+    pub fn copy_as(
+        &self,
+        id: QuoteId,
+        customer_id: Option<CustomerId>,
+        owner_id: Option<common_domain::ids::UserId>,
+    ) -> QuoteCopy {
+        let q = &self.quote;
+        let other_customer = customer_id.is_some_and(|customer| customer != q.customer_id);
+        let quote = QuoteNew {
+            id,
+            status: QuoteStatusEnum::Draft,
+            tenant_id: q.tenant_id,
+            customer_id: customer_id.unwrap_or(q.customer_id),
+            plan_version_id: q.plan_version_id,
+            currency: q.currency.clone(),
+            quote_number: String::new(),
+            trial_duration_days: q.trial_duration_days,
+            trial_free: q.trial_free,
+            trial_plan_id: q.trial_plan_id,
+            trial_end_action: q.trial_end_action,
+            billing_start_date: q.billing_start_date,
+            billing_end_date: q.billing_end_date,
+            billing_day_anchor: q.billing_day_anchor,
+            activation_condition: q.activation_condition.clone(),
+            valid_until: None,
+            expires_at: None,
+            internal_notes: q.internal_notes.clone(),
+            cover_image: q.cover_image,
+            overview: q.overview.clone(),
+            terms_and_services: q.terms_and_services.clone(),
+            net_terms: q.net_terms,
+            attachments: q.attachments.clone(),
+            pdf_document_id: None,
+            sharing_key: None,
+            recipients: if other_customer {
+                vec![]
+            } else {
+                q.recipients.clone()
+            },
+            auto_advance_invoices: q.auto_advance_invoices,
+            charge_automatically: q.charge_automatically,
+            invoice_memo: q.invoice_memo.clone(),
+            invoice_threshold: q.invoice_threshold,
+            create_subscription_on_acceptance: q.create_subscription_on_acceptance,
+            payment_methods_config: q.payment_methods_config.clone(),
+            custom_properties: q.custom_properties.clone(),
+            resource_id: q.resource_id.filter(|_| !other_customer),
+            entitlements: self
+                .entitlements
+                .iter()
+                .map(crate::domain::entitlements::EntitlementSpec::from)
+                .collect(),
+            owner_id: owner_id.or(q.owner_id),
+            template_id: q.template_id,
+            display_options: q.display_options.clone(),
+            sections: q.sections.clone(),
+            signature_level: q.signature_level,
+            consent_text: q.consent_text.clone(),
+            countersigners: q.countersigners.clone(),
+            hubspot_deal_id: None,
+            max_discount_percent: q.max_discount_percent,
+            allow_questions: q.allow_questions,
+            allow_change_requests: q.allow_change_requests,
+            allow_decline: q.allow_decline,
+            plan_option: q.plan_option.clone(),
+            // Asked again: a published copy freezes it then.
+            offer: self.offer.as_ref().map(|offer| offer.ask),
+        };
+        QuoteCopy {
+            quote,
+            components: self
+                .components
+                .iter()
+                .map(|c| QuotePriceComponentNew {
+                    name: c.name.clone(),
+                    quote_id: id,
+                    price_component_id: c.price_component_id,
+                    product_id: c.product_id,
+                    period: c.period,
+                    fee: c.fee.clone(),
+                    is_override: c.is_override,
+                    price_id: c.price_id,
+                    example_usage_quantity: c.example_usage_quantity,
+                    description: c.description.clone(),
+                    sort_order: c.sort_order,
+                    discount_percent: c.discount_percent,
+                    list_fee: c.list_fee.clone(),
+                })
+                .collect(),
+            add_ons: self
+                .add_ons
+                .iter()
+                .map(|a| QuoteAddOnNew {
+                    name: a.name.clone(),
+                    quote_id: id,
+                    add_on_id: a.add_on_id,
+                    period: a.period,
+                    fee: a.fee.clone(),
+                    product_id: a.product_id,
+                    price_id: a.price_id,
+                    quantity: a.quantity,
+                    description: a.description.clone(),
+                    sort_order: a.sort_order,
+                    discount_percent: a.discount_percent,
+                    list_fee: a.list_fee.clone(),
+                })
+                .collect(),
+            coupons: self
+                .coupons
+                .iter()
+                .map(|c| QuoteCouponNew {
+                    quote_id: id,
+                    coupon_id: c.coupon_id,
+                })
+                .collect(),
+            minimum: self
+                .minimum
+                .as_ref()
+                .map(|m| (m.amount_subunit, m.create_scope())),
+            schedule: QuoteSchedule {
+                phases: self.phases.clone(),
+                term: self.term.clone(),
+            },
+        }
+    }
+
     /// The quote as its subscription starts: its components priced by the phase at offset 0, as
     /// conversion prices them (R-155). A phase refused there leaves the lines as they are.
     pub fn at_start(&self) -> Self {

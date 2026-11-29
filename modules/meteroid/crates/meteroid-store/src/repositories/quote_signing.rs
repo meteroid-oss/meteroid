@@ -841,6 +841,7 @@ impl QuoteSigningInterface for Store {
                 if row.expires_at.is_some_and(|at| at < common_clock::now().naive_utc()) {
                     return Err(StoreError::InvalidArgument("The quote has expired".to_string()).into());
                 }
+                refuse_unredeemable_coupons_tx(conn, tenant_id, input.quote_id).await?;
                 let document_hash = row.document_hash.clone();
                 let signature_level = row.signature_level;
                 let quote: Quote = QuoteRow::find_by_id(conn, tenant_id, input.quote_id)
@@ -1241,4 +1242,50 @@ pub(crate) async fn refresh_quote_document_tx(
     .await
     .map_err(db_err)?;
     Ok(document)
+}
+
+/// A signature takes the quote's coupons as its subscription will redeem them: each still
+/// redeemable, else the sender changes the quote first.
+async fn refuse_unredeemable_coupons_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    quote_id: QuoteId,
+) -> StoreResult<()> {
+    let ids: Vec<_> =
+        diesel_models::quote_coupons::QuoteCouponRow::list_by_quote_id(conn, quote_id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?
+            .into_iter()
+            .map(|row| row.coupon_id)
+            .collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let now = common_clock::now().naive_utc();
+    let coupons = diesel_models::coupons::CouponRow::list_by_ids(conn, &ids, &tenant_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+    for coupon in coupons {
+        let code = coupon.code.as_deref().unwrap_or_default();
+        let why = if coupon.expires_at.is_some_and(|at| at <= now) {
+            Some("has expired")
+        } else if coupon.archived_at.is_some() {
+            Some("is archived")
+        } else if coupon.disabled {
+            Some("is disabled")
+        } else if coupon
+            .redemption_limit
+            .is_some_and(|limit| coupon.redemption_count >= limit)
+        {
+            Some("has reached its maximum redemptions")
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            return Err(Report::new(StoreError::InvalidArgument(format!(
+                "The quote's coupon {code} {why}: ask the sender for an updated quote"
+            ))));
+        }
+    }
+    Ok(())
 }

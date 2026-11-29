@@ -98,6 +98,7 @@ impl ServicesEdge {
                 .collect(),
             has_usage,
             first_invoice_subtotal: contract.as_ref().and_then(|c| c.first_invoice),
+            first_invoice_on: contract.as_ref().and_then(|c| c.first_invoice_on),
             contract,
         })
     }
@@ -109,7 +110,13 @@ impl ServicesEdge {
         tenant_id: TenantId,
         unsaved: UnsavedQuote,
     ) -> StoreResult<(QuoteTotals, DetailedQuote)> {
-        let (customer, invoicing_entity, phases, offer, (coupons, coupon_details)) = {
+        let (
+            customer,
+            invoicing_entity,
+            (schedule, feature_names),
+            offer,
+            (coupons, coupon_details),
+        ) = {
             let mut conn = self.store.get_conn().await?;
             // Unsaved, the offer reads as it is now; saved, a published quote freezes it (R-187).
             let offer = match unsaved.quote.offer {
@@ -125,13 +132,27 @@ impl ServicesEdge {
                 ),
                 None => None,
             };
-            // A draft edited keeps the phases saved with it; a new quote has none yet.
-            let phases = crate::services::plan_phases::quote_phases_tx(
-                &mut conn,
-                tenant_id,
-                unsaved.quote.id,
-            )
-            .await?;
+            // Unless the editor sends one, a draft edited keeps the schedule saved with it.
+            let schedule = match unsaved.schedule.clone() {
+                Some(schedule) => schedule,
+                None => crate::domain::quotes::QuoteSchedule {
+                    phases: crate::services::plan_phases::quote_phases_tx(
+                        &mut conn,
+                        tenant_id,
+                        unsaved.quote.id,
+                    )
+                    .await?,
+                    term: diesel_models::trial_offers::QuoteTermRow::find(
+                        &mut conn,
+                        tenant_id,
+                        unsaved.quote.id,
+                    )
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?
+                    .as_ref()
+                    .map(crate::domain::subscription_phases::QuoteTerm::from_row),
+                },
+            };
             let customer = self
                 .store
                 .find_customer_by_id_with_conn(&mut conn, unsaved.quote.customer_id, tenant_id)
@@ -144,6 +165,12 @@ impl ServicesEdge {
                     Some(customer.invoicing_entity_id),
                 )
                 .await?;
+            let feature_names = crate::domain::quotes::promoted_feature_names_tx(
+                &mut conn,
+                tenant_id,
+                &schedule.phases,
+            )
+            .await?;
             // Display-only: the totals apply coupons by id.
             let coupons = crate::services::quotes::unsaved_quote_coupons_tx(
                 &mut conn,
@@ -156,7 +183,13 @@ impl ServicesEdge {
                     .collect(),
             )
             .await?;
-            (customer, invoicing_entity, phases, offer, coupons)
+            (
+                customer,
+                invoicing_entity,
+                (schedule, feature_names),
+                offer,
+                coupons,
+            )
         };
         let quote_id = unsaved.quote.id;
         let quote = DetailedQuote {
@@ -185,9 +218,11 @@ impl ServicesEdge {
                     scope,
                 })
             }),
-            phases,
+            phases: schedule.phases,
             trial_plan_name: None,
-            term: None,
+            term: schedule.term,
+            conversion_failure: None,
+            feature_names,
             offer,
         };
         let totals = self.totals(tenant_id, &quote, true).await?;

@@ -75,6 +75,27 @@ pub struct QuoteDocument {
     /// Their content's hash is part of the document's: a signature covers the files it was given.
     pub attachments: Vec<QuoteAttachment>,
     pub consent_text: Option<String>,
+    // What it sells beyond its lines; skipped when unset so a document recorded before keeps
+    // its hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sale: Option<QuoteDocumentSale>,
+    // The names of the features the phases' promotions give, as signed; skipped when none so a
+    // document recorded before keeps its hash.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub feature_names: std::collections::BTreeMap<common_domain::ids::FeatureId, String>,
+}
+
+/// What a signature sells besides the document's lines: the plan, to whom, and how it is
+/// collected. A change to any of them is a new document to sign.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct QuoteDocumentSale {
+    pub plan_version_id: common_domain::ids::PlanVersionId,
+    pub plan_option: Option<String>,
+    pub customer_id: common_domain::ids::CustomerId,
+    pub resource_id: Option<common_domain::ids::ResourceId>,
+    pub activation_condition: crate::domain::enums::SubscriptionActivationCondition,
+    pub charge_automatically: bool,
+    pub payment_methods_config: Option<crate::domain::subscriptions::PaymentMethodsConfig>,
 }
 
 /// A phase of a quote's price schedule, as its signers read it.
@@ -89,6 +110,10 @@ pub struct PriceStep {
     pub minimum: PhaseMinimum,
     /// The plan switched to from this phase on, by name.
     pub plan: Option<String>,
+    /// What the phase gives besides its prices: a discount, credit or features for its months.
+    pub promotions: Vec<crate::domain::subscription_phases::PhasePromotion>,
+    /// The names of the features `promotions` give.
+    pub feature_names: Vec<(common_domain::ids::FeatureId, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -133,6 +158,10 @@ pub struct QuoteDocumentLine {
     pub list_fee: Option<SubscriptionFee>,
     pub discount_percent: Option<Decimal>,
     pub quantity: Option<i32>,
+    // The usage a usage line is shown priced at, illustrative only; skipped when none so a
+    // document recorded before keeps its hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub example_usage_quantity: Option<Decimal>,
 }
 
 /// A coupon's terms as the signers read them; applied to the subscription on conversion.
@@ -505,6 +534,7 @@ impl QuoteDocument {
                 list_fee: c.list_fee.clone(),
                 discount_percent: c.discount_percent,
                 quantity: None,
+                example_usage_quantity: c.example_usage_quantity,
             })
             .chain(add_ons.into_iter().map(|a| QuoteDocumentLine {
                 name: a.name.clone(),
@@ -514,6 +544,7 @@ impl QuoteDocument {
                 list_fee: a.list_fee.clone(),
                 discount_percent: a.discount_percent,
                 quantity: Some(a.quantity),
+                example_usage_quantity: None,
             }))
             .collect();
 
@@ -580,6 +611,16 @@ impl QuoteDocument {
             countersigners: q.countersigners.clone(),
             attachments: q.attachments.clone(),
             consent_text: q.consent_text.clone(),
+            sale: Some(QuoteDocumentSale {
+                plan_version_id: q.plan_version_id,
+                plan_option: q.plan_option.clone(),
+                customer_id: q.customer_id,
+                resource_id: q.resource_id,
+                activation_condition: q.activation_condition.clone(),
+                charge_automatically: q.charge_automatically,
+                payment_methods_config: q.payment_methods_config.clone(),
+            }),
+            feature_names: quote.feature_names.clone(),
         }
     }
 
@@ -634,6 +675,13 @@ impl QuoteDocument {
                             None => name,
                         }
                     }),
+                    promotions: phase.terms.promotions.clone(),
+                    feature_names: crate::domain::quotes::promoted_features(std::slice::from_ref(
+                        phase,
+                    ))
+                    .into_iter()
+                    .filter_map(|id| self.feature_names.get(&id).map(|name| (id, name.clone())))
+                    .collect(),
                 }
             })
             .collect()
@@ -798,7 +846,35 @@ mod tests {
             countersigners: vec![],
             attachments: vec![],
             consent_text: None,
+            sale: None,
+            feature_names: Default::default(),
         }
+    }
+
+    /// A document recorded before the sale was part of it keeps its hash; one re-pointed to
+    /// another plan is another document.
+    #[test]
+    fn the_sale_is_signed_and_a_document_without_it_keeps_its_hash() {
+        let before = document(vec![]);
+        let json = serde_json::to_value(&before).expect("serializes");
+        assert!(json.get("sale").is_none());
+        let sale = |plan| QuoteDocumentSale {
+            plan_version_id: plan,
+            plan_option: None,
+            customer_id: Default::default(),
+            resource_id: None,
+            activation_condition: Default::default(),
+            charge_automatically: false,
+            payment_methods_config: None,
+        };
+        let on = |plan| QuoteDocument {
+            sale: Some(sale(plan)),
+            ..document(vec![])
+        };
+        let v2 = common_domain::ids::PlanVersionId::from(uuid::Uuid::from_u128(2));
+        let v3 = common_domain::ids::PlanVersionId::from(uuid::Uuid::from_u128(3));
+        assert_ne!(before.hash(), on(v2).hash());
+        assert_ne!(on(v2).hash(), on(v3).hash());
     }
 
     #[test]
@@ -841,6 +917,7 @@ mod tests {
             list_fee: None,
             discount_percent: None,
             quantity: None,
+            example_usage_quantity: None,
         }];
         doc.phases = vec![
             phase(0, dec!(10), 100, PhaseMinimum::Kept),

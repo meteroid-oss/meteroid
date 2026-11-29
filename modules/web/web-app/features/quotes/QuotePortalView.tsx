@@ -174,7 +174,7 @@ const QuotePortalView: FC<QuotePortalViewProps> = ({ quoteData, preview = false 
 
   const totals = quoteData.totals
   const recurring = recurringSummary(totals)
-  const term = termSummary(quote)
+  const term = termSummary(quote, quoteData.contractTerm)
   const summary = recurring ? [recurring, term].filter(Boolean).join(' · ') : undefined
   const outcomeState: QuoteOutcome | undefined = isDeclined
     ? { kind: 'declined', reason: quote?.declineReason }

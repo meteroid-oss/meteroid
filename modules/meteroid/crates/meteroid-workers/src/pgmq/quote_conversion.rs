@@ -37,6 +37,9 @@ impl PgmqHandler for QuoteConversion {
 
                     let tenant_id = quote_accepted.tenant_id;
                     let quote_id = quote_accepted.quote_id;
+                    if !quote_accepted.create_subscription_on_acceptance {
+                        return Ok(quote_id);
+                    }
 
                     match services
                         .convert_quote_to_subscription(

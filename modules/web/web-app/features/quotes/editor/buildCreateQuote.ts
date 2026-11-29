@@ -9,6 +9,7 @@ import {
   toPricingTypeFromFeeType,
   wrapAsNewPriceEntries,
 } from '@/features/pricing'
+import { scheduleRules, scheduleToProto } from '@/features/quotes/editor/quoteSchedule'
 import { v2ToCreateQuote } from '@/features/quotes/editor/quoteV2'
 import { buildQuoteOffer } from '@/features/quotes/quoteFormSeed'
 import { trialEndToProto } from '@/features/quotes/quoteTrial'
@@ -33,6 +34,7 @@ import {
 } from '@/rpc/api/subscriptions/v1/models_pb'
 
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
+import type { QuoteScheduleState } from '@/features/quotes/editor/quoteSchedule'
 import type { EditorLine, QuoteV2State } from '@/features/quotes/editor/quoteV2'
 import type { PriceComponentsState } from '@/features/subscriptions/pricecomponents/PriceComponentsLogic'
 import type { EntitlementSpec } from '@/rpc/api/entitlements/v1/models_pb'
@@ -86,6 +88,8 @@ export interface QuoteEditorPayload {
   entitlements: EntitlementSpec[]
   /** A stored resource of the customer the subscription will be for. */
   resourceId?: string
+  /** Unset: the stored schedule is kept. */
+  schedule?: QuoteScheduleState
 }
 
 /** The `CreateQuote` of the editor state: what Create, Update and the totals preview send. */
@@ -101,6 +105,7 @@ export function buildCreateQuote({
   orderedLines,
   entitlements,
   resourceId,
+  schedule,
 }: QuoteEditorPayload): CreateQuote {
   const { parameterized, overridden, extra, removed, usageExamples } = pricing.components
 
@@ -142,22 +147,25 @@ export function buildCreateQuote({
     removeComponents: removed,
   })
 
+  const start = data.start_date ?? data.billing_start_date
+  const expires = data.expires_at ?? data.valid_until
+  const rules = scheduleRules(schedule)
+
   return create(CreateQuoteSchema, {
-    quoteNumber: data.quote_number,
+    quoteNumber: data.quote_number?.trim() || undefined,
     planVersionId: data.plan_version_id,
     customerId: data.customer_id,
     currency,
     option,
-    startDate: data.start_date ? mapDatev2(data.start_date) : undefined,
-    billingStartDate: data.billing_start_date ? mapDatev2(data.billing_start_date) : undefined,
-    endDate: data.end_date ? mapDatev2(data.end_date) : undefined,
+    startDate: start ? mapDatev2(start) : undefined,
+    billingStartDate: start ? mapDatev2(start) : undefined,
+    endDate: data.end_date && !rules.endsWithTerm ? mapDatev2(data.end_date) : undefined,
     trialDuration: data.trial_duration,
     trialPlanId: data.trial_duration ? data.trial_plan_id : undefined,
     trialEndAction: trialEndToProto(data.trial_duration, data.trial_end_action),
     offer: buildQuoteOffer(data.offer, data.offer_id),
-    billingDayAnchor: data.billing_day_anchor,
-    expiresAt: data.expires_at ? mapDatev2(data.expires_at) : undefined,
-    validUntil: data.valid_until ? mapDatev2(data.valid_until) : undefined,
+    billingDayAnchor: rules.renewsOnStartDay ? undefined : data.billing_day_anchor,
+    expiresAt: expires ? mapDatev2(expires) : undefined,
     internalNotes: data.internal_notes,
     netTerms: data.net_terms,
     activationCondition: activationConditionFromString(data.activation_condition),
@@ -190,6 +198,7 @@ export function buildCreateQuote({
         })
       ),
     ...v2ToCreateQuote(v2, orderedLines),
+    schedule: scheduleToProto(schedule),
   })
 }
 
@@ -223,5 +232,5 @@ export const previewFormValues = (values: Partial<QuoteFormValues>): QuoteFormVa
   payment_methods_type: values.payment_methods_type ?? 'online',
   auto_advance_invoices: values.auto_advance_invoices ?? true,
   charge_automatically: values.charge_automatically ?? true,
-  create_subscription_on_acceptance: values.create_subscription_on_acceptance ?? false,
+  create_subscription_on_acceptance: values.create_subscription_on_acceptance ?? true,
 })

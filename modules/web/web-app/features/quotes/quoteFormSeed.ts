@@ -1,11 +1,11 @@
 import { create } from '@bufbuild/protobuf'
 import { parseISO } from 'date-fns'
-import { customAlphabet } from 'nanoid'
 
 import { parseCustomProperties } from '@/features/customproperties/CustomPropertiesFields'
 import { hasTerm, optionCell } from '@/features/plans/currencies/priceCells'
 import { feeTypeFromPrice } from '@/features/pricing'
 import { buildDefaults } from '@/features/pricing/formData'
+import { emptySchedule, scheduleOfQuote } from '@/features/quotes/editor/quoteSchedule'
 import { emptyQuoteV2State, quoteToV2State } from '@/features/quotes/editor/quoteV2'
 import { trialEndToForm } from '@/features/quotes/quoteTrial'
 import { byPosition, optionHandle } from '@/features/subscriptions/pricecomponents/planOption'
@@ -24,6 +24,7 @@ import {
 
 import type { GrantDraft } from '@/features/entitlements/rows/grantDraft'
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
+import type { QuoteScheduleState } from '@/features/quotes/editor/quoteSchedule'
 import type { QuoteV2State } from '@/features/quotes/editor/quoteV2'
 import type {
   PriceComponentsState,
@@ -303,15 +304,15 @@ export function quoteToFormValues(detailed: DetailedQuote): Partial<QuoteFormVal
     quote_number: quote?.quoteNumber ?? '',
     customer_id: quote?.customerId ?? '',
     plan_version_id: quote?.planVersionId ?? '',
-    start_date: parseDate(quote?.startDate),
+    // One date starts the subscription and its billing.
+    start_date: parseDate(quote?.startDate ?? quote?.billingStartDate),
     end_date: parseDate(quote?.endDate),
     trial_duration: quote?.trialDuration,
     trial_plan_id: quote?.trialPlanId,
     trial_end_action: trialEndToForm(quote?.trialEndAction),
     ...quoteOfferToForm(detailed.offer),
     billing_day_anchor: quote?.billingDayAnchor,
-    expires_at: parseDate(quote?.expiresAt),
-    valid_until: parseDate(quote?.validUntil),
+    expires_at: parseDate(quote?.expiresAt ?? quote?.validUntil),
     internal_notes: quote?.internalNotes,
     net_terms: quote?.netTerms,
     recipients: quote?.recipients.length
@@ -344,11 +345,6 @@ export const buildQuoteOffer = (
   return undefined
 }
 
-const nanoid = customAlphabet('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 10)
-
-export const generateQuoteNumber = () =>
-  `Q-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${nanoid(5)}`
-
 /** Everything the quote editor holds; also the payload of its autosaved drafts. */
 export interface QuoteFormSeed {
   values: Partial<QuoteFormValues>
@@ -359,6 +355,8 @@ export interface QuoteFormSeed {
   pendingEntitlements: GrantDraft[]
   v2: QuoteV2State
   resourceId?: string
+  /** Unset: none loaded (a draft saved before), the quote keeps the stored one. */
+  schedule?: QuoteScheduleState
 }
 
 export function quoteToFormSeed(
@@ -375,43 +373,7 @@ export function quoteToFormSeed(
     pendingEntitlements: [],
     v2: quoteToV2State(quote),
     resourceId: quote.quote?.resourceId,
-  }
-}
-
-/**
- * Seed for a new quote based on an existing one: keeps the commercial terms, drops what is
- * specific to the original deal (number, customer, recipients, dates, CRM deal). Plan-bound pricing
- * is dropped too when the source plan version can no longer be subscribed to.
- */
-export function quoteToTemplateSeed(
-  quote: DetailedQuote,
-  planComponents: PriceComponent[],
-  options: { customerId: string; planVersionIsActive: boolean; planOptions?: PlanOption[] }
-): QuoteFormSeed {
-  const seed = quoteToFormSeed(quote, planComponents, options.planOptions)
-  const values = {
-    ...seed.values,
-    quote_number: generateQuoteNumber(),
-    customer_id: options.customerId,
-    recipients: [{ name: '', email: '' }],
-    start_date: undefined,
-    end_date: undefined,
-    expires_at: undefined,
-    valid_until: undefined,
-  }
-
-  const v2 = { ...seed.v2, hubspotDealId: '' }
-
-  if (options.planVersionIsActive) return { ...seed, values, v2, resourceId: undefined }
-
-  return {
-    values: { ...values, plan_version_id: '' },
-    priceComponents: emptyPriceComponentsState(),
-    addOns: [],
-    coupons: seed.coupons,
-    minimumCommitment: undefined,
-    pendingEntitlements: [],
-    v2: { ...v2, lineDetails: {}, lineOrder: undefined },
+    schedule: scheduleOfQuote(quote),
   }
 }
 
@@ -432,4 +394,5 @@ export const emptyQuoteFormSeed = (values: Partial<QuoteFormValues>): QuoteFormS
   coupons: [],
   pendingEntitlements: [],
   v2: emptyQuoteV2State(),
+  schedule: emptySchedule(),
 })

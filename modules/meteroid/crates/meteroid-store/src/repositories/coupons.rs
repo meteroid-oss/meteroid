@@ -336,17 +336,22 @@ pub(crate) async fn replace_coupon_add_ons(
 }
 
 /// A quote applies its coupons as they are at conversion, and its signers agreed to the terms
-/// they were shown.
+/// they were shown: `what` ("the discount of a coupon") cannot change while it offers them. With
+/// `signed`, quotes accepted and not converted count too; a coupon's availability and expiry only
+/// matter until signing, since a signed quote redeems its coupons whatever their validity (R-181).
 async fn refuse_if_on_open_quotes(
     conn: &mut PgConn,
     tenant_id: TenantId,
     coupon_id: CouponId,
+    signed: bool,
+    what: &str,
 ) -> StoreResult<()> {
     const LISTED: usize = 3;
     let numbers = QuoteCouponRow::list_open_quote_numbers_by_coupon_id(
         conn,
         tenant_id,
         coupon_id,
+        signed,
         LISTED as i64 + 1,
     )
     .await
@@ -359,7 +364,7 @@ async fn refuse_if_on_open_quotes(
         listed.push_str(" and others");
     }
     Err(Report::new(StoreError::InvalidArgument(format!(
-        "the discount of a coupon cannot change while open quotes offer it: {listed}"
+        "{what} cannot change while open quotes offer it: {listed}"
     ))))
 }
 
@@ -574,7 +579,15 @@ impl CouponInterface for Store {
                     || *fixed_amounts != current.fixed_amounts
                     || months_changed
                 {
-                    refuse_if_on_open_quotes(conn, tenant_id, coupon_id).await?;
+                    refuse_if_on_open_quotes(conn, tenant_id, coupon_id, true, "the discount of a coupon")
+                        .await?;
+                }
+                if coupon
+                    .expires_at
+                    .is_some_and(|expires_at| expires_at != current.expires_at)
+                {
+                    refuse_if_on_open_quotes(conn, tenant_id, coupon_id, false, "the expiry of a coupon")
+                        .await?;
                 }
                 refuse_if_valid_after_expiry(
                     coupon.valid_from.unwrap_or(current.valid_from),
@@ -649,6 +662,16 @@ impl CouponInterface for Store {
 
         let tenant_id = coupon.tenant_id;
         let is_archiving = coupon.archived_at.as_ref().is_some_and(|v| v.is_some());
+        if is_archiving || coupon.disabled == Some(true) {
+            refuse_if_on_open_quotes(
+                &mut conn,
+                tenant_id,
+                coupon.id,
+                false,
+                "a coupon's availability",
+            )
+            .await?;
+        }
         let coupon_row: CouponStatusRowPatch = coupon.into();
 
         self.transaction_with(&mut conn, |conn| {

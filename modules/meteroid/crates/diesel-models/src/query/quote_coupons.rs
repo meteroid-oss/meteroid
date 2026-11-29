@@ -62,16 +62,18 @@ impl QuoteCouponRow {
     }
 
     /// Numbers of the quotes offering the coupon that can still become a subscription with it:
-    /// pending, or accepted and not converted yet.
+    /// pending, or with `signed`, accepted and not converted yet.
     pub async fn list_open_quote_numbers_by_coupon_id(
         conn: &mut PgConn,
         tenant_id: TenantId,
         coupon_id: CouponId,
+        signed: bool,
         limit: i64,
     ) -> DbResult<Vec<String>> {
         use crate::enums::QuoteStatusEnum;
         use crate::schema::quote::dsl as q;
         use crate::schema::quote_coupon::dsl as qc;
+        use diesel::IntoSql;
         use diesel_async::RunQueryDsl;
 
         let query = qc::quote_coupon
@@ -79,8 +81,9 @@ impl QuoteCouponRow {
             .filter(qc::coupon_id.eq(coupon_id))
             .filter(q::tenant_id.eq(tenant_id))
             .filter(
-                q::status.eq(QuoteStatusEnum::Pending).or(q::status
-                    .eq(QuoteStatusEnum::Accepted)
+                q::status.eq(QuoteStatusEnum::Pending).or(signed
+                    .into_sql::<diesel::sql_types::Bool>()
+                    .and(q::status.eq(QuoteStatusEnum::Accepted))
                     .and(q::converted_to_subscription_id.is_null())),
             )
             .select(q::quote_number)

@@ -3,13 +3,14 @@ import { MessageSquarePlus } from 'lucide-react'
 
 import { useCreditUnits } from '@/features/pricing/CreditUnitPriceFields'
 import {
-  formatSubscriptionFee,
-  formatSubscriptionFeeBillingPeriod,
-  slotFeeIsFree,
-} from '@/features/subscriptions/utils/fees'
+  capacityWords,
+  illustrativeUsage,
+  lineBillingWords,
+  sentence,
+} from '@/features/quotes/quoteWording'
+import { formatSubscriptionFee, slotFeeIsFree } from '@/features/subscriptions/utils/fees'
 import { QuoteAddOn, QuoteDisplayOptions } from '@/rpc/api/quotes/v1/models_pb'
 import { SubscriptionFee, SubscriptionFeeBillingPeriod } from '@/rpc/api/subscriptions/v1/models_pb'
-import { formatCurrencyNoRounding } from '@/utils/numbers'
 
 export interface QuoteLine {
   id: string
@@ -24,16 +25,6 @@ export interface QuoteLine {
   exampleUsageAmount?: string
   /** What comments name the line by, when it differs from the displayed name. */
   anchor?: string
-}
-
-const FEE_TYPE_LABELS: Record<string, string> = {
-  rate: 'Rate',
-  oneTime: 'One Time',
-  recurring: 'Recurring',
-  capacity: 'Capacity',
-  slot: 'Slot',
-  usage: 'Usage',
-  credit: 'Credit',
 }
 
 const isZero = (value?: string) => !value || Number(value) === 0
@@ -98,6 +89,14 @@ const LinePrice = ({
       ? formatSubscriptionFee(line.listFee, currency, creditUnits).amount
       : undefined
   const quantity = Number(line.exampleUsageQuantity)
+  const fee = line.fee.fee
+  // A capacity's allowance in the deal's words; other breakdowns (tiers, rates) as formatted.
+  const breakdown =
+    fee.case === 'capacity' ? sentence(capacityWords(fee.value, currency)) : formatted.breakdown
+  const seats =
+    fee.case === 'slot' && fee.value.initialSlots > 0
+      ? `${fee.value.initialSlots.toLocaleString()} ${fee.value.unit || 'seat'}${fee.value.initialSlots === 1 ? '' : 's'}`
+      : undefined
 
   return (
     <div className="space-y-1">
@@ -115,15 +114,15 @@ const LinePrice = ({
       {line.fee.fee.case === 'credit' && (
         <div className="text-xs text-muted-foreground">{formatted.details}</div>
       )}
-      {formatted.breakdown && (
+      {seats && <div className="text-xs text-muted-foreground">{seats}</div>}
+      {breakdown && (
         <div className="text-xs text-muted-foreground whitespace-pre-line mt-1 pl-2 border-l-2 border-muted">
-          {formatted.breakdown}
+          {breakdown}
         </div>
       )}
       {line.exampleUsageQuantity && Number.isFinite(quantity) && line.exampleUsageAmount && (
         <div className="text-xs text-muted-foreground mt-1 italic">
-          e.g. {quantity.toLocaleString()} units ={' '}
-          {formatCurrencyNoRounding(line.exampleUsageAmount, currency)}
+          {illustrativeUsage(quantity, line.exampleUsageAmount, currency)}
         </div>
       )}
     </div>
@@ -220,9 +219,8 @@ export const QuoteLinesTable = ({
           <table className="w-full min-w-[320px]">
             <thead className="bg-muted/40">
               <tr>
-                <th className={TH}>Name</th>
-                <th className={cn(TH, 'hidden sm:table-cell')}>Billing Period</th>
-                <th className={cn(TH, 'hidden md:table-cell')}>Fee Type</th>
+                <th className={TH}>Item</th>
+                <th className={cn(TH, 'hidden sm:table-cell')}>Billed</th>
                 <th className={TH}>Price</th>
               </tr>
             </thead>
@@ -244,7 +242,7 @@ export const QuoteLinesTable = ({
                         onSelect={onLineSelect}
                       />
                       <div className="mt-0.5 text-xs text-muted-foreground sm:hidden">
-                        {formatSubscriptionFeeBillingPeriod(line.period)}
+                        {sentence(lineBillingWords(line))}
                       </div>
                       {line.description && (
                         <div className="mt-0.5 whitespace-pre-line text-xs text-muted-foreground">
@@ -253,10 +251,7 @@ export const QuoteLinesTable = ({
                       )}
                     </td>
                     <td className="hidden px-4 py-3 align-top text-sm text-muted-foreground sm:table-cell">
-                      {formatSubscriptionFeeBillingPeriod(line.period)}
-                    </td>
-                    <td className="hidden px-4 py-3 align-top text-sm text-muted-foreground md:table-cell">
-                      {(line.fee?.fee.case && FEE_TYPE_LABELS[line.fee.fee.case]) || 'N/A'}
+                      {sentence(lineBillingWords(line))}
                     </td>
                     <td className="px-3 py-3 align-top text-sm text-muted-foreground sm:px-4">
                       <LinePrice

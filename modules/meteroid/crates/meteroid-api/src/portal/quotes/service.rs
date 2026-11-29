@@ -157,6 +157,15 @@ impl PortalQuoteService for PortalQuoteServiceComponents {
             .await
             .map_err(Into::<PortalQuoteApiError>::into)?;
 
+        // Accepted, it is valued from the day it starts on.
+        if outcome.accepted
+            && let Err(error) = self
+                .services
+                .refresh_quote_contract_value(tenant, quote_id)
+                .await
+        {
+            log::warn!("quote {quote_id:?} accepted, not revalued: {error:?}");
+        }
         if outcome.awaiting_countersignature && role == QuoteSignerRoleEnum::Customer {
             self.store
                 .notify_quote_countersigners(tenant, quote_id)

@@ -1953,7 +1953,7 @@ pub(in crate::services) async fn write_phase_as_tx(
         tenant_id,
         scheduled_time: start.and_time(NaiveTime::MIN),
         event_data,
-        source: "phase".to_string(),
+        source: crate::services::facts::pending::PHASE_SOURCE.to_string(),
         created_by: actor.clone(),
     };
     let event = if replay {

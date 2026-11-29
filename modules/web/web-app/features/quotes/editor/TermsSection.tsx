@@ -3,6 +3,7 @@ import {
   DatePicker,
   GenericFormField,
   Hint,
+  Input,
   InputFormField,
   Label,
   RadioGroup,
@@ -26,6 +27,7 @@ import { grantChip, grantsFromProto } from '@/features/offers/grants'
 import { useTrialPlans } from '@/features/plans/trial/TrialTermsFields'
 import { THIS_PLAN } from '@/features/plans/trial/trialTerms'
 import { EditorSection } from '@/features/quotes/editor/EditorSection'
+import { ACTIVATION_LABELS, PAYMENT_SWITCH_LABELS } from '@/features/quotes/editor/quoteLabels'
 import { DECIDE_AT_THE_END } from '@/features/quotes/quoteTrial'
 import { PlanLockChip } from '@/features/settings/components/PlanLockChip'
 import { entitlementCodes, useEntitlement } from '@/hooks/useEntitlement'
@@ -58,6 +60,10 @@ interface TermsSectionProps {
   isLoadingProviders: boolean
   /** Start and end dates belong to one deal: a template has none. */
   hideDates?: boolean
+  /** What the quote's schedule rules out: an end date beside a term, a billing day off the start. */
+  rules?: { endsWithTerm: boolean; renewsOnStartDay: boolean }
+  /** The contract term's field, after the end. */
+  termField?: ReactNode
 }
 
 /** How far after a fixed start the quick end dates fall. */
@@ -74,8 +80,7 @@ const ChoiceRow = ({ label, children }: { label: string; children: ReactNode }) 
 /**
  * How the subscription comes about and when it runs. One question at a time: is it created when
  * the quote is signed or by hand afterwards; does it start then or on a set date; does it end.
- * An empty start date means "the day the subscription is created", which with automatic
- * creation is the day of signature: the choices say so instead of leaving a blank field.
+ * An empty start date means the day the quote is accepted: the choice says so.
  */
 export const TermsSection = ({
   planVersionId,
@@ -85,6 +90,8 @@ export const TermsSection = ({
   hasOnlinePaymentProvider,
   isLoadingProviders,
   hideDates = false,
+  rules = { endsWithTerm: false, renewsOnStartDay: false },
+  termField,
 }: TermsSectionProps) => {
   const { control, setValue, formState } = useFormContext<QuoteFormValues>()
   const trialDays = useWatch({ control, name: 'trial_duration' })
@@ -106,10 +113,7 @@ export const TermsSection = ({
     [planStartOffer]
   )
   const grantNames = useGrantNames(planOfferGrants)
-  const [createOnAcceptance, startDate, endDate] = useWatch({
-    control,
-    name: ['create_subscription_on_acceptance', 'start_date', 'end_date'],
-  })
+  const [startDate, endDate] = useWatch({ control, name: ['start_date', 'end_date'] })
   const noProvider = !isLoadingProviders && !hasOnlinePaymentProvider
   const { featurePlans, planName } = useTrialPlans(planId)
 
@@ -147,7 +151,6 @@ export const TermsSection = ({
     if (chosen?.trial) copyTrial(chosen.trial)
   }
 
-  const createdLabel = createOnAcceptance ? 'On signature' : 'When you create it'
   const endPresets = startDate
     ? END_PRESET_YEARS.map(years => ({
         label: years === 1 ? '1 year after start' : `${years} years after start`,
@@ -170,7 +173,7 @@ export const TermsSection = ({
           containerClassName="@md:col-span-2"
           labelTooltip={
             <Hint>
-              Automatically: the subscription is created once every recipient has signed. Manually:
+              When signed: the subscription is created once every recipient has signed. Afterwards:
               you create it from the accepted quote yourself.
             </Hint>
           }
@@ -183,8 +186,8 @@ export const TermsSection = ({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="auto">Create automatically when signed</SelectItem>
-                <SelectItem value="manual">Create manually afterwards</SelectItem>
+                <SelectItem value="auto">Create the subscription when signed</SelectItem>
+                <SelectItem value="manual">Create it yourself afterwards</SelectItem>
               </SelectContent>
             </Select>
           )}
@@ -205,7 +208,7 @@ export const TermsSection = ({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="created">{createdLabel}</SelectItem>
+                  <SelectItem value="created">When signed</SelectItem>
                   <SelectItem value="date">On a date</SelectItem>
                 </SelectContent>
               </Select>
@@ -221,37 +224,46 @@ export const TermsSection = ({
               )}
             </ChoiceRow>
 
-            <ChoiceRow label="Ends">
-              <Select
-                value={endOnDate ? 'date' : 'never'}
-                onValueChange={value => {
-                  const onDate = value === 'date'
-                  setEndOnDate(onDate)
-                  if (!onDate) setField('end_date', undefined)
-                }}
-              >
-                <SelectTrigger aria-label="When the subscription ends">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="never">No end date</SelectItem>
-                  <SelectItem value="date">On a date</SelectItem>
-                </SelectContent>
-              </Select>
-              {endOnDate && (
-                <DatePicker
-                  mode="single"
-                  captionLayout="dropdown"
-                  placeholder="Pick the end date"
-                  date={endDate}
-                  onSelect={date => setField('end_date', date)}
-                  presets={endPresets}
-                  clearable={false}
-                />
-              )}
-            </ChoiceRow>
+            {rules.endsWithTerm ? (
+              <ChoiceRow label="Ends">
+                <p className="flex h-8 items-center text-sm text-muted-foreground">
+                  With the contract term
+                </p>
+              </ChoiceRow>
+            ) : (
+              <ChoiceRow label="Ends">
+                <Select
+                  value={endOnDate ? 'date' : 'never'}
+                  onValueChange={value => {
+                    const onDate = value === 'date'
+                    setEndOnDate(onDate)
+                    if (!onDate) setField('end_date', undefined)
+                  }}
+                >
+                  <SelectTrigger aria-label="When the subscription ends">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="never">No end date</SelectItem>
+                    <SelectItem value="date">On a date</SelectItem>
+                  </SelectContent>
+                </Select>
+                {endOnDate && (
+                  <DatePicker
+                    mode="single"
+                    captionLayout="dropdown"
+                    placeholder="Pick the end date"
+                    date={endDate}
+                    onSelect={date => setField('end_date', date)}
+                    presets={endPresets}
+                    clearable={false}
+                  />
+                )}
+              </ChoiceRow>
+            )}
           </>
         )}
+        {termField}
 
         <div className="flex flex-col gap-1.5">
           <GenericFormField
@@ -383,34 +395,47 @@ export const TermsSection = ({
             />
           </>
         )}
-        <InputFormField
-          name="billing_day_anchor"
-          label="Billing day"
-          control={control}
-          type="number"
-          min={1}
-          max={31}
-          placeholder="Anniversary"
-          layout="vertical"
-        />
+        {rules.renewsOnStartDay ? (
+          <div className="flex flex-col">
+            <Label htmlFor="quoteBillingDayLocked" className="my-2 text-xs font-normal">
+              Billing day
+            </Label>
+            <Input id="quoteBillingDayLocked" disabled placeholder="On the start day" />
+            <span className="mt-1 text-xs text-muted-foreground">
+              A contract term or a ramp renews on the start day.
+            </span>
+          </div>
+        ) : (
+          <InputFormField
+            name="billing_day_anchor"
+            label="Billing day"
+            control={control}
+            type="number"
+            min={1}
+            max={31}
+            placeholder="On the start day"
+            layout="vertical"
+          />
+        )}
         <SelectFormField
           name="activation_condition"
-          label="Activation"
-          placeholder="Select when to activate"
+          label="Becomes active"
+          placeholder="Select when it becomes active"
           control={control}
           layout="vertical"
           labelTooltip={
             <Hint>
-              When the created subscription becomes active: on its start date, once the customer
-              completes checkout, or when you activate it.
+              When the subscription starts billing: on its start date, once the customer completes
+              checkout, or when you activate it.
             </Hint>
           }
         >
-          <SelectItem value="ON_START">On start date</SelectItem>
+          <SelectItem value="ON_START">{ACTIVATION_LABELS.ON_START}</SelectItem>
           <SelectItem value="ON_CHECKOUT" disabled={noProvider}>
-            On checkout{noProvider && ' (requires a payment provider)'}
+            {ACTIVATION_LABELS.ON_CHECKOUT}
+            {noProvider && ' (needs a payment provider)'}
           </SelectItem>
-          <SelectItem value="MANUAL">Manual activation</SelectItem>
+          <SelectItem value="MANUAL">{ACTIVATION_LABELS.MANUAL}</SelectItem>
         </SelectFormField>
       </div>
     </EditorSection>
@@ -492,11 +517,11 @@ export const PaymentSection = ({
                 onCheckedChange={field.onChange}
               />
               <Label htmlFor="autoAdvanceInvoices" className="text-sm font-normal">
-                Auto-advance invoices
+                {PAYMENT_SWITCH_LABELS.auto_advance_invoices}
               </Label>
               <Hint>
-                Finalize draft invoices automatically when generated. Disable to review and finalize
-                them manually.
+                Each invoice is finalized and sent once generated. Off: you review and finalize each
+                draft.
               </Hint>
             </div>
           )}
@@ -516,14 +541,14 @@ export const PaymentSection = ({
                 htmlFor="chargeAutomatically"
                 className={`text-sm font-normal ${chargeDisabled ? 'text-muted-foreground' : ''}`}
               >
-                Charge automatically
+                {PAYMENT_SWITCH_LABELS.charge_automatically}
               </Label>
               <Hint>
                 {!hasOnlinePaymentProvider
                   ? 'Requires a card or direct debit payment provider on the invoicing entity.'
                   : offlinePayment
                     ? 'Not available with Bank transfer or External payment methods. Switch to Online to enable.'
-                    : 'Try charging the customer when an invoice is finalized, if a payment method is configured.'}
+                    : 'The customer’s payment method is charged when an invoice is finalized.'}
               </Hint>
             </div>
           )}

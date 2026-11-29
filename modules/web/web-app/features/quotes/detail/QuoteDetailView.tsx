@@ -118,6 +118,50 @@ export const QuoteDetailView = ({ quote, onChanged }: Props) => {
               />
             )}
           <Slot name="quoteDetail.notices" quote={quote} onChanged={onChanged} onReply={reply} />
+          {q.status === QuoteStatus.ACCEPTED &&
+            q.conversionError &&
+            !q.convertedToSubscriptionId && (
+              <Band
+                variant="destructive"
+                title="The subscription could not be created"
+                meta={
+                  q.conversionFailedAt
+                    ? `on ${parseAndFormatDate(q.conversionFailedAt)}`
+                    : undefined
+                }
+                actions={
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={actions.pending.convert}
+                    onClick={() => void actions.convert()}
+                  >
+                    {actions.pending.convert ? 'Retrying…' : 'Retry'}
+                  </Button>
+                }
+              >
+                <span className="block whitespace-pre-line">{q.conversionError}</span>
+              </Band>
+            )}
+          {q.status === QuoteStatus.EXPIRED && (
+            <Band
+              variant="warning"
+              title="Expired"
+              meta={q.expiresAt ? `on ${parseAndFormatDate(q.expiresAt)}` : undefined}
+              actions={
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={actions.pending.duplicate}
+                  onClick={() => void actions.duplicate()}
+                >
+                  Duplicate as a draft
+                </Button>
+              }
+            >
+              It can no longer be signed.
+            </Band>
+          )}
           {q.status === QuoteStatus.DECLINED && q.declineReason && (
             <Band
               variant="destructive"

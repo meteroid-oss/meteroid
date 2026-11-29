@@ -17,8 +17,8 @@ import {
   buildQuoteOffer,
   quoteOfferToForm,
   quoteToFormSeed,
+  quoteToFormValues,
   quoteToPriceComponentsState,
-  quoteToTemplateSeed,
 } from './quoteFormSeed'
 
 import type { MessageInitShape } from '@bufbuild/protobuf'
@@ -53,10 +53,29 @@ describe('the resource a quote is for', () => {
   it('is kept when the quote is edited', () => {
     expect(quoteToFormSeed(quote, []).resourceId).toBe('r1')
   })
+})
 
-  it('is dropped when the quote seeds one for another deal', () => {
-    const seed = quoteToTemplateSeed(quote, [], { customerId: 'c2', planVersionIsActive: true })
-    expect(seed.resourceId).toBeUndefined()
+describe('an edited quote', () => {
+  it('starts on its one start date, and expires on its expiry or the deprecated one', () => {
+    const values = quoteToFormValues(
+      create(DetailedQuoteSchema, {
+        quote: create(QuoteSchema, { billingStartDate: '2027-01-15', validUntil: '2026-12-31' }),
+      })
+    )
+    expect(values.start_date?.getDate()).toBe(15)
+    expect(values.expires_at?.getMonth()).toBe(11)
+    expect(values).not.toHaveProperty('valid_until')
+  })
+
+  it('carries its saved schedule, sent back as it is', () => {
+    const seed = quoteToFormSeed(
+      create(DetailedQuoteSchema, {
+        schedule: { phases: [{ offsetMonths: 12, label: 'Year 2' }], term: { termMonths: 24 } },
+      }),
+      []
+    )
+    expect(seed.schedule?.phases.map(p => p.label)).toEqual(['Year 2'])
+    expect(seed.schedule?.term?.termMonths).toBe(24)
   })
 })
 

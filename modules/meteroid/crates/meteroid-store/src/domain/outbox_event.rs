@@ -86,6 +86,11 @@ pub enum OutboxEvent {
     PaymentReinstated(Box<PaymentTransactionEvent>),
     QuoteAccepted(Box<QuoteAcceptedEvent>),
     QuoteConverted(Box<QuoteConvertedEvent>),
+    QuoteSent(Box<QuoteStatusEvent>),
+    QuoteDeclined(Box<QuoteStatusEvent>),
+    QuoteCancelled(Box<QuoteStatusEvent>),
+    QuoteExpired(Box<QuoteStatusEvent>),
+    QuoteConversionFailed(Box<QuoteStatusEvent>),
     PlanCreated(Box<PlanEvent>),
     PlanPublished(Box<PlanEvent>),
     PlanArchived(Box<PlanEvent>),
@@ -170,6 +175,11 @@ pub enum EventType {
     PaymentReinstated,
     QuoteAccepted,
     QuoteConverted,
+    QuoteSent,
+    QuoteDeclined,
+    QuoteCancelled,
+    QuoteExpired,
+    QuoteConversionFailed,
     PlanCreated,
     PlanPublished,
     PlanArchived,
@@ -253,6 +263,11 @@ impl OutboxEvent {
             OutboxEvent::PaymentReinstated(event) => event.id,
             OutboxEvent::QuoteAccepted(event) => event.id,
             OutboxEvent::QuoteConverted(event) => event.id,
+            OutboxEvent::QuoteSent(event) => event.id,
+            OutboxEvent::QuoteDeclined(event) => event.id,
+            OutboxEvent::QuoteCancelled(event) => event.id,
+            OutboxEvent::QuoteExpired(event) => event.id,
+            OutboxEvent::QuoteConversionFailed(event) => event.id,
             OutboxEvent::PlanCreated(event) => event.id,
             OutboxEvent::PlanPublished(event) => event.id,
             OutboxEvent::PlanArchived(event) => event.id,
@@ -333,6 +348,11 @@ impl OutboxEvent {
             OutboxEvent::PaymentReinstated(event) => event.tenant_id,
             OutboxEvent::QuoteAccepted(event) => event.tenant_id,
             OutboxEvent::QuoteConverted(event) => event.tenant_id,
+            OutboxEvent::QuoteSent(event) => event.tenant_id,
+            OutboxEvent::QuoteDeclined(event) => event.tenant_id,
+            OutboxEvent::QuoteCancelled(event) => event.tenant_id,
+            OutboxEvent::QuoteExpired(event) => event.tenant_id,
+            OutboxEvent::QuoteConversionFailed(event) => event.tenant_id,
             OutboxEvent::PlanCreated(event) => event.tenant_id,
             OutboxEvent::PlanPublished(event) => event.tenant_id,
             OutboxEvent::PlanArchived(event) => event.tenant_id,
@@ -431,6 +451,11 @@ impl OutboxEvent {
             | OutboxEvent::PaymentReinstated(_)
             | OutboxEvent::QuoteAccepted(_)
             | OutboxEvent::QuoteConverted(_)
+            | OutboxEvent::QuoteSent(_)
+            | OutboxEvent::QuoteDeclined(_)
+            | OutboxEvent::QuoteCancelled(_)
+            | OutboxEvent::QuoteExpired(_)
+            | OutboxEvent::QuoteConversionFailed(_)
             | OutboxEvent::PlanCreated(_)
             | OutboxEvent::PlanPublished(_)
             | OutboxEvent::PlanArchived(_)
@@ -544,6 +569,11 @@ impl OutboxEvent {
             OutboxEvent::PaymentReinstated(event) => event.payment_transaction_id.as_uuid(),
             OutboxEvent::QuoteAccepted(event) => event.quote_id.as_uuid(),
             OutboxEvent::QuoteConverted(event) => event.quote_id.as_uuid(),
+            OutboxEvent::QuoteSent(event) => event.quote_id.as_uuid(),
+            OutboxEvent::QuoteDeclined(event) => event.quote_id.as_uuid(),
+            OutboxEvent::QuoteCancelled(event) => event.quote_id.as_uuid(),
+            OutboxEvent::QuoteExpired(event) => event.quote_id.as_uuid(),
+            OutboxEvent::QuoteConversionFailed(event) => event.quote_id.as_uuid(),
             OutboxEvent::PlanCreated(event) => event.plan_id.as_uuid(),
             OutboxEvent::PlanPublished(event) => event.plan_id.as_uuid(),
             OutboxEvent::PlanArchived(event) => event.plan_id.as_uuid(),
@@ -626,6 +656,11 @@ impl OutboxEvent {
             OutboxEvent::PaymentReinstated(_) => "PaymentTransaction".to_string(),
             OutboxEvent::QuoteAccepted(_) => "Quote".to_string(),
             OutboxEvent::QuoteConverted(_) => "Quote".to_string(),
+            OutboxEvent::QuoteSent(_) => "Quote".to_string(),
+            OutboxEvent::QuoteDeclined(_) => "Quote".to_string(),
+            OutboxEvent::QuoteCancelled(_) => "Quote".to_string(),
+            OutboxEvent::QuoteExpired(_) => "Quote".to_string(),
+            OutboxEvent::QuoteConversionFailed(_) => "Quote".to_string(),
             OutboxEvent::PlanCreated(_) => "Plan".to_string(),
             OutboxEvent::PlanPublished(_) => "Plan".to_string(),
             OutboxEvent::PlanArchived(_) => "Plan".to_string(),
@@ -708,6 +743,11 @@ impl OutboxEvent {
             OutboxEvent::PaymentReinstated(_) => EventType::PaymentReinstated,
             OutboxEvent::QuoteAccepted(_) => EventType::QuoteAccepted,
             OutboxEvent::QuoteConverted(_) => EventType::QuoteConverted,
+            OutboxEvent::QuoteSent(_) => EventType::QuoteSent,
+            OutboxEvent::QuoteDeclined(_) => EventType::QuoteDeclined,
+            OutboxEvent::QuoteCancelled(_) => EventType::QuoteCancelled,
+            OutboxEvent::QuoteExpired(_) => EventType::QuoteExpired,
+            OutboxEvent::QuoteConversionFailed(_) => EventType::QuoteConversionFailed,
             OutboxEvent::PlanCreated(_) => EventType::PlanCreated,
             OutboxEvent::PlanPublished(_) => EventType::PlanPublished,
             OutboxEvent::PlanArchived(_) => EventType::PlanArchived,
@@ -867,6 +907,26 @@ impl OutboxEvent {
 
     pub fn quote_converted(event: QuoteConvertedEvent) -> OutboxEvent {
         OutboxEvent::QuoteConverted(Box::new(event))
+    }
+
+    pub fn quote_sent(event: QuoteStatusEvent) -> OutboxEvent {
+        OutboxEvent::QuoteSent(Box::new(event))
+    }
+
+    pub fn quote_declined(event: QuoteStatusEvent) -> OutboxEvent {
+        OutboxEvent::QuoteDeclined(Box::new(event))
+    }
+
+    pub fn quote_cancelled(event: QuoteStatusEvent) -> OutboxEvent {
+        OutboxEvent::QuoteCancelled(Box::new(event))
+    }
+
+    pub fn quote_expired(event: QuoteStatusEvent) -> OutboxEvent {
+        OutboxEvent::QuoteExpired(Box::new(event))
+    }
+
+    pub fn quote_conversion_failed(event: QuoteStatusEvent) -> OutboxEvent {
+        OutboxEvent::QuoteConversionFailed(Box::new(event))
     }
 
     pub fn plan_created(event: PlanEvent) -> OutboxEvent {
@@ -1424,6 +1484,35 @@ impl CheckoutPaymentKeptAsCreditEvent {
     pub const ROUTING_KEY: &'static str = "checkout.payment_kept_as_credit";
 }
 
+/// A quote sent, declined, cancelled, expired, or whose conversion failed; `reason`: the
+/// decline's or cancellation's, or why the conversion failed.
+#[skip_serializing_none]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QuoteStatusEvent {
+    pub id: EventId,
+    pub quote_id: QuoteId,
+    pub tenant_id: TenantId,
+    pub customer_id: CustomerId,
+    pub reason: Option<String>,
+}
+
+impl QuoteStatusEvent {
+    pub fn new(
+        quote_id: QuoteId,
+        tenant_id: TenantId,
+        customer_id: CustomerId,
+        reason: Option<String>,
+    ) -> Self {
+        Self {
+            id: EventId::new(),
+            quote_id,
+            tenant_id,
+            customer_id,
+            reason,
+        }
+    }
+}
+
 #[skip_serializing_none]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QuoteConvertedEvent {
@@ -1717,6 +1806,11 @@ impl EventType {
             | EventType::PaymentReinstated
             | EventType::QuoteAccepted
             | EventType::QuoteConverted
+            | EventType::QuoteSent
+            | EventType::QuoteDeclined
+            | EventType::QuoteCancelled
+            | EventType::QuoteExpired
+            | EventType::QuoteConversionFailed
             | EventType::PlanCreated
             | EventType::PlanArchived
             | EventType::ProductCreated
@@ -1793,6 +1887,11 @@ impl EventType {
             EventType::PaymentReinstated => "payment.reinstated",
             EventType::QuoteAccepted => "quote.accepted",
             EventType::QuoteConverted => "quote.converted",
+            EventType::QuoteSent => "quote.sent",
+            EventType::QuoteDeclined => "quote.declined",
+            EventType::QuoteCancelled => "quote.cancelled",
+            EventType::QuoteExpired => "quote.expired",
+            EventType::QuoteConversionFailed => "quote.conversion_failed",
             EventType::PlanCreated => "plan.created",
             EventType::PlanPublished => "plan.published",
             EventType::PlanArchived => "plan.archived",
@@ -1962,6 +2061,23 @@ mod credit_inputs_tests {
             EventType::QuoteConverted,
             false,
             "the conversion's subscription insert bumps the customer, in the same transaction",
+        ),
+        (EventType::QuoteSent, false, "no subscription exists yet"),
+        (
+            EventType::QuoteDeclined,
+            false,
+            "no subscription exists yet",
+        ),
+        (
+            EventType::QuoteCancelled,
+            false,
+            "no subscription exists yet",
+        ),
+        (EventType::QuoteExpired, false, "no subscription exists yet"),
+        (
+            EventType::QuoteConversionFailed,
+            false,
+            "no subscription was created",
         ),
         (EventType::PlanCreated, false, "no subscriber yet"),
         (

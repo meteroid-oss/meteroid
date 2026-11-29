@@ -2,20 +2,21 @@ import { useFormContext, useWatch } from 'react-hook-form'
 
 import { DealSummary } from '@/features/quotes/editor/DealSummary'
 import { EditorSection } from '@/features/quotes/editor/EditorSection'
-import { PAYMENT_LABELS } from '@/features/quotes/editor/TermsSection'
+import { ACTIVATION_LABELS, PAYMENT_LABELS, startLabel } from '@/features/quotes/editor/quoteLabels'
+import {
+  hasRamp,
+  introDiscountOf,
+  scheduleRules,
+  termWords,
+} from '@/features/quotes/editor/quoteSchedule'
 import { useQuoteTotals } from '@/features/quotes/editor/useQuoteTotals'
 import { formatDefaultNetTerms } from '@/lib/mapping/priceToSubscriptionFee'
 import { parseAndFormatDate } from '@/utils/date'
 
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
+import type { QuoteScheduleState } from '@/features/quotes/editor/quoteSchedule'
 import type { CreateQuote } from '@/rpc/api/quotes/v1/models_pb'
 import type { ReactNode } from 'react'
-
-const ACTIVATION_LABELS: Record<QuoteFormValues['activation_condition'], string> = {
-  ON_START: 'On start date',
-  ON_CHECKOUT: 'On checkout',
-  MANUAL: 'Manual',
-}
 
 const formatDate = (date?: Date) => (date ? parseAndFormatDate(date.toISOString()) : undefined)
 
@@ -41,6 +42,9 @@ interface SummarySectionProps {
   totalsBlockedReason?: string
   /** What the request needs is still loading. */
   totalsLoading: boolean
+  schedule?: QuoteScheduleState
+  /** The draft edited, once saved. */
+  quoteId?: string
 }
 
 /** The deal at a glance before it goes out: its key terms, and what it comes to. */
@@ -52,12 +56,17 @@ export const SummarySection = ({
   buildTotalsRequest,
   totalsBlockedReason,
   totalsLoading,
+  schedule,
+  quoteId,
 }: SummarySectionProps) => {
   const { control } = useFormContext<QuoteFormValues>()
   const values = useWatch({ control }) as Partial<QuoteFormValues>
   // The same request as the preview's: served from the same cache.
   const request = totalsBlockedReason || totalsLoading ? undefined : buildTotalsRequest(values)
-  const totals = useQuoteTotals(request)
+  const totals = useQuoteTotals(request, quoteId)
+  const rules = scheduleRules(schedule)
+  const intro = schedule && introDiscountOf(schedule.phases)
+  const ramp = schedule && hasRamp(schedule.phases)
 
   const netTerms =
     values.net_terms !== undefined && values.net_terms !== null && `${values.net_terms}` !== ''
@@ -77,18 +86,28 @@ export const SummarySection = ({
         </Fact>
         <Fact label="Subscription">
           {values.create_subscription_on_acceptance
-            ? 'Created automatically when signed'
-            : 'Created manually afterwards'}
+            ? 'Created when signed'
+            : 'You create it afterwards'}
         </Fact>
-        <Fact label="Starts">
-          {formatDate(values.start_date) ?? (
-            <Quiet>
-              {values.create_subscription_on_acceptance ? 'On signature' : 'When you create it'}
-            </Quiet>
-          )}
-        </Fact>
-        <Fact label="Ends">{formatDate(values.end_date) ?? <Quiet>No end date</Quiet>}</Fact>
-        <Fact label="Activation">
+        <Fact label="Starts">{formatDate(values.start_date) ?? <Quiet>{startLabel()}</Quiet>}</Fact>
+        {schedule?.term ? (
+          <Fact label="Contract term">{termWords(schedule.term)}</Fact>
+        ) : (
+          <Fact label="Ends">
+            {(!rules.endsWithTerm && formatDate(values.end_date)) || <Quiet>No end date</Quiet>}
+          </Fact>
+        )}
+        {(ramp || intro) && (
+          <Fact label="Price schedule">
+            {[
+              intro && `${Number(intro.percent)}% off the first ${intro.months} months`,
+              ramp && `ramp over ${schedule.phases.length} phases`,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </Fact>
+        )}
+        <Fact label="Becomes active">
           {values.activation_condition ? ACTIVATION_LABELS[values.activation_condition] : '—'}
         </Fact>
         <Fact label="Payment">

@@ -9,6 +9,11 @@ import { EntitlementRowsEditor } from '@/features/entitlements/rows/EntitlementR
 import { GrantChips, useGrantNames } from '@/features/offers/GrantChips'
 import { grantChip, grantsFromProto } from '@/features/offers/grants'
 import { useCreditUnits } from '@/features/pricing/CreditUnitPriceFields'
+import {
+  ACTIVATION_LABELS,
+  PAYMENT_SWITCH_LABELS,
+  startLabel,
+} from '@/features/quotes/editor/quoteLabels'
 import { isQuoteEditable } from '@/features/quotes/quoteEditable'
 import { quoteTrialLabel } from '@/features/quotes/quoteTrial'
 import {
@@ -55,11 +60,11 @@ const yesNo = (value: boolean) => (value ? 'Yes' : 'No')
 const formatActivationCondition = (condition?: ActivationCondition): string => {
   switch (condition) {
     case ActivationCondition.ON_CHECKOUT:
-      return 'On checkout'
+      return ACTIVATION_LABELS.ON_CHECKOUT
     case ActivationCondition.MANUAL:
-      return 'Manual'
+      return ACTIVATION_LABELS.MANUAL
     default:
-      return 'On start date'
+      return ACTIVATION_LABELS.ON_START
   }
 }
 
@@ -161,8 +166,12 @@ export const QuoteSettingsTab = ({ quote, minimumCommitment, planName }: Props) 
       <Section title="Subscription settings">
         <dl className="flex flex-col gap-2">
           <Detail
-            label="Start date"
-            value={q.startDate ? parseAndFormatDate(q.startDate) : 'Not set (dynamic)'}
+            label="Starts"
+            value={startLabel(
+              q.startDate || q.billingStartDate
+                ? parseAndFormatDate(q.startDate || q.billingStartDate!)
+                : undefined
+            )}
           />
           {q.endDate && <Detail label="End date" value={parseAndFormatDate(q.endDate)} />}
           {q.trialDuration !== undefined && q.trialDuration > 0 && (
@@ -181,25 +190,28 @@ export const QuoteSettingsTab = ({ quote, minimumCommitment, planName }: Props) 
           <Detail label="Offer" value={<QuoteOffer offer={quote.offer} />} />
           <Detail
             label="Billing day"
-            value={q.billingDayAnchor ? `Day ${q.billingDayAnchor}` : 'Anniversary'}
+            value={q.billingDayAnchor ? `Day ${q.billingDayAnchor}` : 'On the start day'}
           />
           <Detail label="Net terms" value={`${q.netTerms} days`} />
-          <Detail label="Activation" value={formatActivationCondition(q.activationCondition)} />
+          <Detail label="Becomes active" value={formatActivationCondition(q.activationCondition)} />
           <Detail
             label="Payment method"
             value={formatPaymentMethodsConfig(q.paymentMethodsConfig)}
           />
-          <Detail
-            label="Auto-create subscription"
-            value={yesNo(q.createSubscriptionOnAcceptance)}
-          />
+          <Detail label="Created when signed" value={yesNo(q.createSubscriptionOnAcceptance)} />
         </dl>
       </Section>
 
       <Section title="Invoice configuration">
         <dl className="flex flex-col gap-2">
-          <Detail label="Auto-advance invoices" value={yesNo(q.autoAdvanceInvoices)} />
-          <Detail label="Charge automatically" value={yesNo(q.chargeAutomatically)} />
+          <Detail
+            label={PAYMENT_SWITCH_LABELS.auto_advance_invoices}
+            value={yesNo(q.autoAdvanceInvoices)}
+          />
+          <Detail
+            label={PAYMENT_SWITCH_LABELS.charge_automatically}
+            value={yesNo(q.chargeAutomatically)}
+          />
           {q.invoiceMemo && <Detail label="Invoice memo" value={q.invoiceMemo} />}
           {q.invoiceThreshold && <Detail label="Invoice threshold" value={q.invoiceThreshold} />}
         </dl>

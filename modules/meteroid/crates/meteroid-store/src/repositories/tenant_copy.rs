@@ -318,6 +318,8 @@ pub const NOT_COPIED: &[&str] = &[
     "quote_term",
     "quote_offer",
     "quote_contract_value",
+    "quote_conversion_failure",
+    "quote_number_sequence",
     "slot_transaction",
     "subscription",
     "subscription_add_on",

@@ -95,6 +95,31 @@ pub(crate) async fn project_from_tx(
         .date_naive()
         .checked_add_months(Months::new(months.clamp(1, 60)))
         .unwrap_or(today);
+    project_window_tx(conn, tenant_id, subscription_id, today, until, Some(today)).await
+}
+
+/// What a subscription with nothing billed yet bills from `from` to `until`, whenever today
+/// is: a contract's value, a past start's periods included (R-165).
+pub(crate) async fn value_tx(
+    conn: &mut crate::store::PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    from: NaiveDate,
+    until: NaiveDate,
+) -> StoreResult<Projection> {
+    project_window_tx(conn, tenant_id, subscription_id, from, until, None).await
+}
+
+/// The invoices due from `from` to `until`; `today`: what is due that day is what its documents
+/// have not billed yet.
+async fn project_window_tx(
+    conn: &mut crate::store::PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    from: NaiveDate,
+    until: NaiveDate,
+    today: Option<NaiveDate>,
+) -> StoreResult<Projection> {
     let loaded = crate::services::evaluate::load::load_facts(
         conn,
         tenant_id,
@@ -111,17 +136,20 @@ pub(crate) async fn project_from_tx(
         &crate::services::evaluate::pricer::StorePricer,
     )
     .map_err(crate::services::invoice_lines::fees::pricing_error)?;
-    let issued = issued_today(conn, tenant_id, subscription_id, &evaluation, today).await?;
+    let issued = match today {
+        Some(today) => issued_today(conn, tenant_id, subscription_id, &evaluation, today).await?,
+        None => Default::default(),
+    };
     let coupons = Coupons::load(conn, tenant_id, subscription_id).await?;
 
     let mut by_day: BTreeMap<NaiveDate, Vec<Projected>> = BTreeMap::new();
     let mut keys_today: Vec<&ChargeKey> = Vec::new();
     for charge in &evaluation.charges {
         let on = charge.due_at.date_naive();
-        if on < today || on > until {
+        if on < from || on > until {
             continue;
         }
-        let amount = if on == today {
+        let amount = if Some(on) == today {
             if keys_today.contains(&&charge.key) {
                 continue;
             }

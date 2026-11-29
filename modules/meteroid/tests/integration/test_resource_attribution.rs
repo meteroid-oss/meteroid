@@ -1774,6 +1774,8 @@ async fn test_a_subscription_for_a_resource_is_scoped_to_its_customer() {
             vec![],
             vec![],
             vec![],
+            None,
+            None,
             Actor::System,
         )
         .await
@@ -2937,7 +2939,16 @@ async fn test_a_resource_is_sold_by_one_subscription_at_a_time(#[future] test_en
     let quote = quote_for(CUST_UBER_ID, key_a, today);
     let quote_id = quote.id;
     env.store()
-        .insert_quote_with_details(quote, vec![], vec![], vec![], vec![], Actor::System)
+        .insert_quote_with_details(
+            quote,
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            None,
+            None,
+            Actor::System,
+        )
         .await
         .expect("a quote for key-A");
     let refused = env

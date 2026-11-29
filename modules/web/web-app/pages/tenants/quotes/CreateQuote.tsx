@@ -39,6 +39,11 @@ import { QUOTE_STEPS, stepOfSection } from '@/features/quotes/editor/editorSecti
 import { createQuoteSchema } from '@/features/quotes/editor/quoteFormSchema'
 import { buildPreviewQuote, useQuotePreviewLines } from '@/features/quotes/editor/quotePreview'
 import {
+  emptySchedule,
+  scheduleRules,
+  wholeMonthsBetween,
+} from '@/features/quotes/editor/quoteSchedule'
+import {
   discountError,
   editorLines,
   newQuoteV2State,
@@ -47,11 +52,8 @@ import {
 } from '@/features/quotes/editor/quoteV2'
 import { useQuoteAutosave } from '@/features/quotes/editor/useQuoteAutosave'
 import { useQuoteV2Gates } from '@/features/quotes/editor/useQuoteV2Gates'
-import {
-  QuoteFormSeed,
-  emptyPriceComponentsState,
-  generateQuoteNumber,
-} from '@/features/quotes/quoteFormSeed'
+import { QuoteFormSeed, emptyPriceComponentsState } from '@/features/quotes/quoteFormSeed'
+import { optionCadences } from '@/features/quotes/quoteWording'
 import { useCustomerResources, useResourceTypes } from '@/features/resources/hooks'
 import { MetricsNotAttributed } from '@/features/subscriptions/SubscribedFor'
 import {
@@ -70,6 +72,7 @@ import { entitlementCodes, useEntitlement } from '@/hooks/useEntitlement'
 import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
 import { env } from '@/lib/env'
+import { mapDatev2 } from '@/lib/mapping'
 import { defaultNetTerms } from '@/lib/mapping/priceToSubscriptionFee'
 import { effectiveSubscriptionPrices } from '@/pages/tenants/subscription/create/state'
 import { listEntityActivity } from '@/rpc/api/activity/v1/activity-ActivityService_connectquery'
@@ -105,6 +108,7 @@ import type {
   SectionIssue,
 } from '@/features/quotes/editor/editorSections'
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
+import type { QuoteScheduleState } from '@/features/quotes/editor/quoteSchedule'
 import type { QuoteV2State } from '@/features/quotes/editor/quoteV2'
 import type { QuoteDraft } from '@/rpc/api/quotes/v1/models_pb'
 import type { ReactNode } from 'react'
@@ -170,6 +174,13 @@ export const CreateQuote = ({
   const [v2, setV2] = useState<QuoteV2State>(() => seed?.v2 ?? newQuoteV2State())
   const [v2Present, setV2Present] = useState(() => v2Presence(v2))
   const v2Gates = useQuoteV2Gates(v2Present)
+  // Sent with the quote; unset (a draft saved before) keeps the stored one.
+  const [schedule, setSchedule] = useState<QuoteScheduleState | undefined>(() =>
+    seed ? seed.schedule : emptySchedule()
+  )
+  // Remounts the schedule's fields when a snapshot replaces what they hold.
+  const [scheduleKey, setScheduleKey] = useState(0)
+  const rules = scheduleRules(schedule)
 
   // Collect product ids from in-flight (not-yet-persisted) extra and overridden price components.
   // Only components with an existing productId contribute — new-product refs have no id yet.
@@ -235,7 +246,7 @@ export const CreateQuote = ({
   const methods = useZodForm({
     schema: createQuoteSchema,
     defaultValues: seed?.values ?? {
-      quote_number: generateQuoteNumber(),
+      quote_number: '',
       customer_id: searchParams.get('customerId')?.trim() ?? '',
       plan_version_id: '',
       recipients: [{ name: '', email: '' }],
@@ -243,7 +254,7 @@ export const CreateQuote = ({
       payment_methods_type: 'online',
       auto_advance_invoices: true,
       charge_automatically: true,
-      create_subscription_on_acceptance: false,
+      create_subscription_on_acceptance: true,
     },
   })
 
@@ -343,6 +354,15 @@ export const CreateQuote = ({
     [rawPlanComponents, planOption, planCurrency]
   )
   const optionSent = planOption && optionHandle(planOption)
+  const optionsByCadence = useMemo(
+    () =>
+      Boolean(
+        rawPlanComponents &&
+        planCurrency &&
+        optionCadences(planOptions, rawPlanComponents, planCurrency)
+      ),
+    [planOptions, rawPlanComponents, planCurrency]
+  )
 
   const removedProductIds = useMemo(() => {
     const removedSet = new Set(priceComponentsState.components.removed)
@@ -401,11 +421,14 @@ export const CreateQuote = ({
     isTemplate || !!providersQuery.data?.cardProvider || !!providersQuery.data?.directDebitProvider
   const isLoadingProviders = customerQuery.isLoading || providersQuery.isLoading
 
-  const [activationCondition, paymentMethodsType, chargeAutomatically] = methods.watch([
-    'activation_condition',
-    'payment_methods_type',
-    'charge_automatically',
-  ])
+  const [activationCondition, paymentMethodsType, chargeAutomatically, startDate, endDate] =
+    methods.watch([
+      'activation_condition',
+      'payment_methods_type',
+      'charge_automatically',
+      'start_date',
+      'end_date',
+    ])
 
   const { getValues, setValue, watch } = methods
 
@@ -431,6 +454,7 @@ export const CreateQuote = ({
     pendingEntitlements,
     v2,
     resourceId,
+    schedule,
   })
 
   const autosave = useQuoteAutosave({
@@ -469,6 +493,7 @@ export const CreateQuote = ({
     pendingEntitlements,
     v2,
     resourceId,
+    schedule,
     touch,
   ])
 
@@ -485,6 +510,8 @@ export const CreateQuote = ({
     setV2(snapshot.v2)
     setV2Present(v2Presence(snapshot.v2))
     setResourceId(snapshot.resourceId)
+    setSchedule(snapshot.schedule)
+    setScheduleKey(key => key + 1)
   }
 
   const applyTemplate = (payload: unknown, applied: { id: string; expiresAfterDays?: number }) => {
@@ -512,6 +539,7 @@ export const CreateQuote = ({
       },
       v2: { ...snapshot.v2, templateId: applied.id, hubspotDealId: v2.hubspotDealId },
       resourceId,
+      schedule,
     })
   }
 
@@ -574,6 +602,7 @@ export const CreateQuote = ({
         orderedLines,
         entitlements: draftsToSpecs(pendingEntitlements),
         resourceId,
+        schedule,
       })
 
       if (editQuoteId) {
@@ -636,6 +665,7 @@ export const CreateQuote = ({
       defaultNetTerms: netTermsDefault?.netTerms,
       customer: customerQuery.data?.customer,
       invoicingEntity: invoicingEntityQuery.data?.entity,
+      schedule,
     })
 
   const buildTotalsRequest = (values: Partial<QuoteFormValues>) => {
@@ -652,6 +682,7 @@ export const CreateQuote = ({
         v2,
         orderedLines,
         entitlements: [],
+        schedule,
       })
     } catch {
       return undefined
@@ -901,6 +932,7 @@ export const CreateQuote = ({
                       customerOnly={awaitingCustomer}
                       planOptions={planOptions}
                       planOption={planOption}
+                      optionsByCadence={optionsByCadence}
                       onOptionChange={handle =>
                         setPriceComponentsState(prev =>
                           pricingTransitions.changeOption(prev, handle)
@@ -931,6 +963,21 @@ export const CreateQuote = ({
                           minimumCommitment={minimumCommitmentField}
                           requireCustomer={!isTemplate}
                         />
+
+                        {!isTemplate && hasSlot('quoteCreate.phases') && (
+                          <Slot
+                            key={`schedule-${scheduleKey}`}
+                            name="quoteCreate.phases"
+                            quoteId={editQuoteId}
+                            planVersionId={planVersionId}
+                            currency={planCurrency}
+                            customerId={customerId}
+                            option={optionSent}
+                            startDate={startDate ? mapDatev2(startDate) : undefined}
+                            value={schedule ?? emptySchedule()}
+                            onChange={setSchedule}
+                          />
+                        )}
 
                         {planVersionId && customerId && !isEdit && hasTypes && (
                           <div className="border-b border-border py-8">
@@ -968,16 +1015,20 @@ export const CreateQuote = ({
                           hasOnlinePaymentProvider={hasOnlinePaymentProvider}
                           isLoadingProviders={isLoadingProviders}
                           hideDates={isTemplate}
+                          rules={rules}
+                          termField={
+                            !isTemplate &&
+                            hasSlot('quoteCreate.term') && (
+                              <Slot
+                                key={`term-${scheduleKey}`}
+                                name="quoteCreate.term"
+                                value={schedule ?? emptySchedule()}
+                                onChange={setSchedule}
+                                suggestedMonths={wholeMonthsBetween(startDate, endDate)}
+                              />
+                            )
+                          }
                         />
-
-                        {!isTemplate && hasSlot('quoteCreate.phases') && (
-                          <Slot
-                            name="quoteCreate.phases"
-                            quoteId={editQuoteId}
-                            planVersionId={planVersionId}
-                            currency={planCurrency}
-                          />
-                        )}
                       </>
                     )}
                   </>
@@ -1016,6 +1067,8 @@ export const CreateQuote = ({
                         buildTotalsRequest={buildTotalsRequest}
                         totalsBlockedReason={totalsBlockedReason}
                         totalsLoading={totalsLoading}
+                        schedule={schedule}
+                        quoteId={editQuoteId}
                       />
                     )}
                     <SignersSection

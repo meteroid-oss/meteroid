@@ -1,6 +1,12 @@
 import { ReactNode } from 'react'
 
-import { Quote, QuoteRecurringTotal, QuoteTotals } from '@/rpc/api/quotes/v1/models_pb'
+import { RECURRING_NOTE, firstInvoiceLabel } from '@/features/quotes/quoteWording'
+import {
+  Quote,
+  QuoteContractTerm,
+  QuoteRecurringTotal,
+  QuoteTotals,
+} from '@/rpc/api/quotes/v1/models_pb'
 import { SubscriptionFeeBillingPeriod } from '@/rpc/api/subscriptions/v1/models_pb'
 import { formatDateOnly, parseDateField } from '@/utils/date'
 import { formatCurrencyNoRounding } from '@/utils/numbers'
@@ -44,8 +50,12 @@ export const recurringSummary = (totals?: QuoteTotals) => {
   return parts.length > 0 ? parts.join(' + ') : undefined
 }
 
-/** "12 months" for a whole number of months, else "until Mar 1, 2027"; undefined without an end. */
-export const termSummary = (quote?: Quote) => {
+/**
+ * "12-month term", else "12 months" for a whole number of months to the end date, else "until
+ * Mar 1, 2027"; undefined without either.
+ */
+export const termSummary = (quote?: Quote, term?: Pick<QuoteContractTerm, 'termMonths'>) => {
+  if (term) return `${term.termMonths}-month term`
   if (!quote?.endDate) return undefined
   if (quote.startDate) {
     const start = parseDateField(quote.startDate)
@@ -99,39 +109,42 @@ export const QuoteTotalsRows = ({
   const firstInvoice = firstInvoiceShown(totals)
 
   return (
-    <dl className="mb-8 rounded-lg border border-border text-sm">
-      {recurring.map((total, index) => {
-        const discounted = isDiscounted(total)
-        const unit = PERIOD_UNIT[total.period]
-        return (
+    <div className="mb-8">
+      <dl className="rounded-lg border border-border text-sm">
+        {recurring.map((total, index) => {
+          const discounted = isDiscounted(total)
+          const unit = PERIOD_UNIT[total.period]
+          return (
+            <Row
+              key={total.period}
+              emphasis
+              label={
+                !unit ? 'One-time' : multiplePeriods ? `Recurring, per ${unit}` : 'Recurring total'
+              }
+              value={
+                <span className="inline-flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+                  {discounted && showListPrice && (
+                    <span className="text-xs font-normal text-muted-foreground line-through">
+                      {formatPeriodAmount(total.listAmount, total.period, totals.currency)}
+                    </span>
+                  )}
+                  <span>{formatPeriodAmount(total.amount, total.period, totals.currency)}</span>
+                  {totals.hasUsage && index === Math.max(usageOn, 0) && (
+                    <span className="font-normal text-muted-foreground">+ usage</span>
+                  )}
+                </span>
+              }
+            />
+          )
+        })}
+        {firstInvoice !== undefined && (
           <Row
-            key={total.period}
-            emphasis
-            label={
-              !unit ? 'One-time' : multiplePeriods ? `Recurring, per ${unit}` : 'Recurring total'
-            }
-            value={
-              <span className="inline-flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
-                {discounted && showListPrice && (
-                  <span className="text-xs font-normal text-muted-foreground line-through">
-                    {formatPeriodAmount(total.listAmount, total.period, totals.currency)}
-                  </span>
-                )}
-                <span>{formatPeriodAmount(total.amount, total.period, totals.currency)}</span>
-                {totals.hasUsage && index === Math.max(usageOn, 0) && (
-                  <span className="font-normal text-muted-foreground">+ usage</span>
-                )}
-              </span>
-            }
+            label={`${firstInvoiceLabel(totals.firstInvoiceOn)}, before tax`}
+            value={formatCurrencyNoRounding(firstInvoice, totals.currency)}
           />
-        )
-      })}
-      {firstInvoice !== undefined && (
-        <Row
-          label="First invoice, before tax"
-          value={formatCurrencyNoRounding(firstInvoice, totals.currency)}
-        />
-      )}
-    </dl>
+        )}
+      </dl>
+      <p className="px-3 pt-2 text-xs text-muted-foreground sm:px-4">{RECURRING_NOTE}</p>
+    </div>
   )
 }

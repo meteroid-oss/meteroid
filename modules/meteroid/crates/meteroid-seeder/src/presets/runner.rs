@@ -2215,7 +2215,16 @@ async fn seed_quotes(
         };
 
         store
-            .insert_quote_with_details(quote, components, vec![], vec![], vec![], Actor::System)
+            .insert_quote_with_details(
+                quote,
+                components,
+                vec![],
+                vec![],
+                vec![],
+                None,
+                None,
+                Actor::System,
+            )
             .await?;
         store.refresh_quote_document(tenant_id, quote_id).await?;
         store

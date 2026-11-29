@@ -17246,6 +17246,831 @@
         "x-idempotency": "optional"
       }
     },
+    "/api/v2/quotes": {
+      "get": {
+        "tags": [
+          "Quotes"
+        ],
+        "summary": "List quotes",
+        "description": "The tenant's quotes in creation order, paged by cursor, without what is read on a single one\n(charges, add-ons, coupons, minimum, schedule, term, signatures, totals).",
+        "operationId": "list_quotes",
+        "parameters": [
+          {
+            "name": "customer",
+            "in": "query",
+            "description": "Only this customer's: its id, or `ext:<alias>`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Only those in one of these statuses: repeat the parameter for several\n(`?status=draft&status=pending`).",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/QuoteStatus"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many items, 1 to 100; 20 by default.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The `next_cursor` of the previous page; the first page when left out. A cursor is opaque: send it back as it was answered, with the same filters. It names the last item read, never a position, so a later page neither repeats nor skips an item however the list changes, and it stays valid unless this list says otherwise. A cursor that is not one of this list's is refused, `422 validation_failed` with `errors[0]` at `after`, code `invalid`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of quotes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteList"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "422": {
+            "description": "A filter is refused",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "x-meteroid-edition": "oss",
+        "x-pagination": {
+          "cursor": "after",
+          "next_cursor": "next_cursor",
+          "has_more": "has_more",
+          "items": "data",
+          "limit": "limit"
+        }
+      },
+      "post": {
+        "tags": [
+          "Quotes"
+        ],
+        "summary": "Create a quote",
+        "description": "A draft quote for the customer (its id, or `ext:<alias>`) on a published version of a plan\n(by code or id), named as `POST /subscriptions` names a purchase: its option, seat counts,\nlevels, price overrides, own charges, add-ons and coupons, and its price schedule (`phases`)\nand contract `term` (Enterprise). A quote is in its plan's currency.",
+        "operationId": "create_quote",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateQuote"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created, as a draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Quote"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "A schedule (phases or a term), advanced quoting (countersigners, verified signatures, several recipients, restricted actions, a CRM deal) or minimum commitments not in the plan (`feature_not_available`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              }
+            }
+          },
+          "404": {
+            "description": "The customer is not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              }
+            }
+          },
+          "422": {
+            "description": "A field is refused, at its pointer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "x-meteroid-edition": "oss",
+        "x-idempotency": "optional"
+      }
+    },
+    "/api/v2/quotes/{id}": {
+      "get": {
+        "tags": [
+          "Quotes"
+        ],
+        "summary": "Get a quote",
+        "description": "Whole: its charges as plans render theirs, add-ons, coupons, minimum, price schedule and\nterm, signers and signatures, totals, and the subscription it converted to or why its\nconversion failed.",
+        "operationId": "get_quote",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Quote id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The quote",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Quote"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "x-meteroid-edition": "oss"
+      },
+      "put": {
+        "tags": [
+          "Quotes"
+        ],
+        "summary": "Replace a quote",
+        "description": "A draft, or a pending quote nobody signed, written whole again as on create: what the body\nleaves out is cleared. Its number is kept unless one is sent. A pending quote is checked as\nwhen it was sent, and with advanced quoting records a revision.",
+        "operationId": "update_quote",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Quote id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateQuote"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Replaced",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Quote"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "A gated value introduced (`feature_not_available`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              }
+            }
+          },
+          "409": {
+            "description": "The quote is neither a draft nor pending, or someone signed it (`conflict`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              }
+            }
+          },
+          "422": {
+            "description": "A field is refused, at its pointer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "x-meteroid-edition": "oss"
+      }
+    },
+    "/api/v2/quotes/{id}/cancel": {
+      "post": {
+        "tags": [
+          "Quotes"
+        ],
+        "summary": "Cancel a quote",
+        "description": "A draft or pending quote withdrawn: it can no longer be signed. The reason is sent with its\n`quote.cancelled` event.",
+        "operationId": "cancel_quote",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Quote id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelQuote"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Cancelled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Quote"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              }
+            }
+          },
+          "409": {
+            "description": "The quote is neither a draft nor pending (`conflict`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "x-meteroid-edition": "oss",
+        "x-idempotency": "optional"
+      }
+    },
+    "/api/v2/quotes/{id}/duplicate": {
+      "post": {
+        "tags": [
+          "Quotes"
+        ],
+        "summary": "Duplicate a quote",
+        "description": "A new draft selling what the quote sells, and how (its lines, schedule, term, signers and\ntexts), without its number, signatures, sending or conversion; for another `customer` when\none is named, its recipients then left out.",
+        "operationId": "duplicate_quote",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Quote id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DuplicateQuote"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Quote"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "The quote has a schedule (phases or a term), not in the plan (`feature_not_available`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              }
+            }
+          },
+          "422": {
+            "description": "The customer is not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "x-meteroid-edition": "oss",
+        "x-idempotency": "optional"
+      }
+    },
+    "/api/v2/quotes/{id}/send": {
+      "post": {
+        "tags": [
+          "Quotes"
+        ],
+        "summary": "Send a quote",
+        "description": "Publishes a draft (checked as it will convert, and approved when an approval rule asks it)\nand emails each recipient and manual countersigner their signing link, or only `recipient`.\nAnswers the quote and the signing link of each signer emailed.",
+        "operationId": "send_quote",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Quote id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendQuote"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SentQuote"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              }
+            }
+          },
+          "409": {
+            "description": "The quote is neither a draft nor pending, or it needs an approval (`conflict`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              }
+            }
+          },
+          "422": {
+            "description": "The recipient is none of the quote's signers, or the quote would not convert as it is",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Meteroid-Version": {
+                "$ref": "#/components/headers/Meteroid-Version"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "x-meteroid-edition": "oss",
+        "x-idempotency": "optional"
+      }
+    },
     "/api/v2/rate-cards": {
       "get": {
         "tags": [
@@ -28143,6 +28968,18 @@
         },
         "additionalProperties": false
       },
+      "CancelQuote": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "CancelSubscription": {
         "type": "object",
         "description": "A cancellation of the subscription.",
@@ -29588,6 +30425,68 @@
           "cacc_7n42DGM5Tflk9n8mt7Fhc7"
         ]
       },
+      "ContractValue": {
+        "type": "object",
+        "description": "What the subscription the quote converts to is worth, in minor units, before tax and usage.",
+        "required": [
+          "months",
+          "total",
+          "committed_total",
+          "annual",
+          "years",
+          "phases"
+        ],
+        "properties": {
+          "annual": {
+            "type": "integer",
+            "format": "int64",
+            "description": "A year's worth of `total`."
+          },
+          "committed_total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "`total` with the minimum commitments' shortfalls at no usage."
+          },
+          "months": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The months valued: the term, else at least the first year and the last phase's.",
+            "minimum": 0
+          },
+          "phases": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            },
+            "description": "By phase of the price schedule; none for an open-ended last phase."
+          },
+          "term_months": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "From its start to its end; absent when it has none.",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "years": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "By contract year from the start; the last one may be partial."
+          }
+        }
+      },
       "Contribution": {
         "type": "object",
         "description": "A row's part in a level's value.",
@@ -29670,6 +30569,23 @@
           },
           "value": {
             "$ref": "#/components/schemas/EntitlementValue"
+          }
+        }
+      },
+      "ConversionError": {
+        "type": "object",
+        "description": "Why converting the accepted quote into its subscription failed, until it converts.",
+        "required": [
+          "message",
+          "failed_at"
+        ],
+        "properties": {
+          "failed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "message": {
+            "type": "string"
           }
         }
       },
@@ -31396,6 +32312,242 @@
         },
         "additionalProperties": false
       },
+      "CreateQuote": {
+        "type": "object",
+        "description": "A quote written whole: on create, and to replace a draft or a pending quote nobody signed.\nWhat it sells is named as `POST /subscriptions` names it.",
+        "required": [
+          "customer",
+          "plan"
+        ],
+        "properties": {
+          "activation": {
+            "$ref": "#/components/schemas/Activation"
+          },
+          "add_ons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AddOnPurchase"
+            }
+          },
+          "billing_day_anchor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1 to 31.",
+            "minimum": 0
+          },
+          "charges": {
+            "$ref": "#/components/schemas/CreateCharges",
+            "description": "How its charges differ from its plan's."
+          },
+          "coupons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Coupon codes, 20 at most."
+          },
+          "create_subscription_on_acceptance": {
+            "type": "boolean",
+            "description": "Accepted, it converts into its subscription at once; false when left out."
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Checked when sent: a quote is in its plan's currency."
+          },
+          "custom_properties": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Validated against the tenant's quote property definitions.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "customer": {
+            "type": "string",
+            "description": "The customer's id, or its alias as `ext:<alias>`."
+          },
+          "customer_actions": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CustomerActions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "end_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Past it, an unsigned quote expires."
+          },
+          "hubspot_deal_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The HubSpot deal it is linked to, by id (advanced quoting)."
+          },
+          "internal_notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "invoicing": {
+            "$ref": "#/components/schemas/QuoteInvoicingInput"
+          },
+          "levels": {
+            "type": "object",
+            "description": "The level of each usage-levels charge, by product code.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "minimum": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QuoteMinimumInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its number; the next of the tenant's when left out."
+          },
+          "offer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubscriptionOfferInput"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The offer it gives with its subscription: its plan's start offer when left out; `none`\nfor none; a catalog offer by id (Enterprise)."
+          },
+          "option": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The option's alias; the first the plan's currency sells when left out."
+          },
+          "overview": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Markdown before the pricing."
+          },
+          "phases": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CreatePhase"
+            },
+            "description": "Its price schedule (Enterprise), as a subscription's creation names it."
+          },
+          "plan": {
+            "type": "string",
+            "description": "The plan, by code or id."
+          },
+          "quantities": {
+            "type": "object",
+            "description": "The starting count of each managed quantity its seat charges count, by code.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuoteSection"
+            }
+          },
+          "signers": {
+            "$ref": "#/components/schemas/QuoteSigners"
+          },
+          "start_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The day its subscription starts; the acceptance's when left out."
+          },
+          "term": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QuoteTerm"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its contract term (Enterprise); a quote with a term has no end date."
+          },
+          "terms": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Markdown after the pricing."
+          },
+          "trial": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QuoteTrial"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "A published version's number; the active one when left out."
+          }
+        },
+        "additionalProperties": false
+      },
       "CreateRateCard": {
         "type": "object",
         "description": "A card and what it rates, fixed once created; its rates are set with `PATCH …/rates`.",
@@ -33008,6 +34160,22 @@
           }
         }
       },
+      "CustomerActions": {
+        "type": "object",
+        "description": "What the customer may do from the quote's page; each true when left out. Restricting any\nneeds advanced quoting.",
+        "properties": {
+          "change_requests": {
+            "type": "boolean"
+          },
+          "decline": {
+            "type": "boolean"
+          },
+          "questions": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "CustomerAttribution": {
         "type": "object",
         "required": [
@@ -34315,6 +35483,19 @@
           "next_invoice"
         ]
       },
+      "DuplicateQuote": {
+        "type": "object",
+        "properties": {
+          "customer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The new draft's customer (its id, or `ext:<alias>`); the quote's when left out. Another\ncustomer's draft has no recipients."
+          }
+        },
+        "additionalProperties": false
+      },
       "Duration": {
         "oneOf": [
           {
@@ -35284,6 +36465,11 @@
           "invoice.accounting_pdf_generated",
           "quote.accepted",
           "quote.converted",
+          "quote.sent",
+          "quote.declined",
+          "quote.cancelled",
+          "quote.expired",
+          "quote.conversion_failed",
           "credit_note.created",
           "credit_note.finalized",
           "credit_note.voided",
@@ -39782,6 +40968,43 @@
         },
         "additionalProperties": false
       },
+      "PhaseCredit": {
+        "type": "object",
+        "required": [
+          "amount",
+          "currency",
+          "scope",
+          "type"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "format": "decimal",
+            "example": "25"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "months": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "scope": {
+            "$ref": "#/components/schemas/CreditScope"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "credit"
+            ],
+            "description": "`credit`: names this variant of `PhasePromotion`."
+          }
+        }
+      },
       "PhaseCreditInput": {
         "type": "object",
         "required": [
@@ -39830,6 +41053,42 @@
         },
         "additionalProperties": false
       },
+      "PhaseDiscount": {
+        "type": "object",
+        "required": [
+          "discount",
+          "add_ons",
+          "type"
+        ],
+        "properties": {
+          "add_ons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AddOnRef"
+            },
+            "description": "Only these add-ons' lines; the whole invoice when empty."
+          },
+          "discount": {
+            "$ref": "#/components/schemas/DiscountValue"
+          },
+          "months": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Absent: the whole phase.",
+            "minimum": 0
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "discount"
+            ],
+            "description": "`discount`: names this variant of `PhasePromotion`."
+          }
+        }
+      },
       "PhaseDiscountInput": {
         "type": "object",
         "required": [
@@ -39865,6 +41124,41 @@
           }
         },
         "additionalProperties": false
+      },
+      "PhaseEntitlement": {
+        "type": "object",
+        "required": [
+          "feature",
+          "value",
+          "effect",
+          "type"
+        ],
+        "properties": {
+          "effect": {
+            "$ref": "#/components/schemas/EntitlementEffect"
+          },
+          "feature": {
+            "$ref": "#/components/schemas/FeatureRef"
+          },
+          "months": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "entitlement"
+            ],
+            "description": "`entitlement`: names this variant of `PhasePromotion`."
+          },
+          "value": {
+            "$ref": "#/components/schemas/EntitlementValue"
+          }
+        }
       },
       "PhaseEntitlementInput": {
         "type": "object",
@@ -40059,6 +41353,28 @@
           }
         },
         "additionalProperties": false
+      },
+      "PhasePromotion": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/PhaseDiscount"
+          },
+          {
+            "$ref": "#/components/schemas/PhaseCredit"
+          },
+          {
+            "$ref": "#/components/schemas/PhaseEntitlement"
+          }
+        ],
+        "description": "A promotion over a phase, as written.",
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "credit": "#/components/schemas/PhaseCredit",
+            "discount": "#/components/schemas/PhaseDiscount",
+            "entitlement": "#/components/schemas/PhaseEntitlement"
+          }
+        }
       },
       "PhasePromotionInput": {
         "oneOf": [
@@ -41492,6 +42808,390 @@
           }
         }
       },
+      "Quote": {
+        "type": "object",
+        "description": "A quote. Lists carry what the quote itself holds; `charges`, `add_ons`, `coupons`,\n`minimum`, `phases`, `term`, `signatures` and `totals` are read on a single one.",
+        "required": [
+          "id",
+          "number",
+          "status",
+          "customer",
+          "plan",
+          "currency",
+          "activation",
+          "signers",
+          "approval",
+          "customer_actions",
+          "invoicing",
+          "create_subscription_on_acceptance",
+          "sections",
+          "custom_properties",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "accepted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "activation": {
+            "$ref": "#/components/schemas/Activation"
+          },
+          "add_ons": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/QuotedAddOn"
+            }
+          },
+          "approval": {
+            "$ref": "#/components/schemas/QuoteApproval"
+          },
+          "billing_day_anchor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "charges": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/QuoteCharge"
+            }
+          },
+          "conversion_error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ConversionError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "converted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "coupons": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CouponRef"
+            }
+          },
+          "create_subscription_on_acceptance": {
+            "type": "boolean",
+            "description": "Accepted, it converts into its subscription at once."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "custom_properties": {
+            "type": "object",
+            "description": "Values of the tenant's quote properties, by key.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "customer": {
+            "$ref": "#/components/schemas/CustomerRef"
+          },
+          "customer_actions": {
+            "$ref": "#/components/schemas/CustomerActions"
+          },
+          "decline_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "declined_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "end_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "hubspot_deal_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/QuoteId",
+            "description": "The quote's id, `quo_…`."
+          },
+          "internal_notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Never shown to the customer."
+          },
+          "invoicing": {
+            "$ref": "#/components/schemas/QuoteInvoicing"
+          },
+          "minimum": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Minimum"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "number": {
+            "type": "string"
+          },
+          "offer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubscriptionOfferInput"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The offer it gives with its subscription: its plan's start offer, or a catalog offer;\nabsent: none. Set on a quote read whole."
+          },
+          "overview": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Markdown before the pricing."
+          },
+          "phases": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/QuotePhase"
+            },
+            "description": "Its price schedule."
+          },
+          "plan": {
+            "$ref": "#/components/schemas/PlanRef",
+            "description": "The plan, with the version and option it sells."
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuoteSection"
+            }
+          },
+          "sent_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "signatures": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/QuoteSignature"
+            }
+          },
+          "signers": {
+            "$ref": "#/components/schemas/QuoteSigners"
+          },
+          "start_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The day its subscription starts; the acceptance's when absent."
+          },
+          "status": {
+            "$ref": "#/components/schemas/QuoteStatus"
+          },
+          "subscription": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubscriptionRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The subscription it converted to."
+          },
+          "term": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QuoteTerm"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "terms": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Markdown after the pricing."
+          },
+          "totals": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QuoteTotals"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "trial": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QuoteTrial"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What its subscription would be accepted with, as created or replaced:\n`plan_sold_for_mismatch`, `metric_not_attributed`."
+          }
+        }
+      },
+      "QuoteApproval": {
+        "type": "string",
+        "description": "Whether the quote needs an approval before it is sent: `not_required`, `pending`,\n`approved`, `rejected`.",
+        "x-extensible-enum": [
+          "not_required",
+          "pending",
+          "approved",
+          "rejected"
+        ]
+      },
+      "QuoteCharge": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Charge"
+          },
+          {
+            "type": "object",
+            "required": [
+              "origin"
+            ],
+            "properties": {
+              "add_on": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AddOnRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "discount_percent": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "decimal",
+                "description": "The discount taken off its list price on the document, in percent."
+              },
+              "origin": {
+                "$ref": "#/components/schemas/QuoteChargeOrigin"
+              }
+            }
+          }
+        ],
+        "description": "A charge the quote sells, as a plan's charge reads: its one price is the one quoted."
+      },
+      "QuoteChargeOrigin": {
+        "type": "string",
+        "description": "Where a quote's charge comes from: `plan` its plan's (its price the plan's, overridden or\ndiscounted); `add_on` an add-on's; `added` added to this quote beside its plan.",
+        "x-extensible-enum": [
+          "plan",
+          "add_on",
+          "added"
+        ]
+      },
+      "QuoteCountersigner": {
+        "type": "object",
+        "description": "Someone on the seller's side who signs after the customer.",
+        "required": [
+          "name",
+          "email"
+        ],
+        "properties": {
+          "automatic": {
+            "type": "boolean",
+            "description": "Signed on the seller's behalf as soon as the customer has signed."
+          },
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "QuoteEvent": {
         "type": "object",
         "description": "An event's payload in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `QuoteEventData`.",
@@ -41527,23 +43227,74 @@
       },
       "QuoteEventData": {
         "type": "object",
-        "description": "A quote accepted, or converted into its subscription.",
+        "description": "A quote's event: what it observed beside the quote as it reads when the event is processed.\nA quote gone by then is named by its id and customer alone.",
         "required": [
           "quote",
           "customer"
         ],
         "properties": {
+          "custom_properties": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Values of the tenant's quote properties, by key.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
           "customer": {
             "$ref": "#/components/schemas/CustomerRef"
           },
+          "hubspot_deal_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "quote": {
-            "$ref": "#/components/schemas/QuoteId"
+            "$ref": "#/components/schemas/QuoteId",
+            "description": "The quote's id."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The decline's or the cancellation's reason, or why the conversion failed."
+          },
+          "status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QuoteStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "subscription": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/SubscriptionRef",
-                "description": "Set on `quote.converted`: the subscription it created."
+                "description": "The subscription it created (`quote.converted`), or converted to."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "totals": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QuoteTotals"
               },
               {
                 "type": "null"
@@ -41559,6 +43310,463 @@
         "examples": [
           "quo_7n42DGM5Tflk9n8mt7Fhc7"
         ]
+      },
+      "QuoteInvoicing": {
+        "type": "object",
+        "description": "How the subscription it converts to is invoiced.",
+        "required": [
+          "net_terms",
+          "auto_finalize",
+          "charge_automatically"
+        ],
+        "properties": {
+          "auto_finalize": {
+            "type": "boolean"
+          },
+          "charge_automatically": {
+            "type": "boolean"
+          },
+          "memo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "net_terms": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "purchase_order": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "QuoteInvoicingInput": {
+        "type": "object",
+        "description": "How the subscription it converts to is invoiced.",
+        "properties": {
+          "auto_finalize": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "True when left out."
+          },
+          "charge_automatically": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "True when left out."
+          },
+          "memo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "net_terms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "0 to 365; the plan's when left out (due on receipt when it sells credit).",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "QuoteList": {
+        "type": "object",
+        "description": "A page of `Quote` items, by cursor: pass `next_cursor` as `after` for the next.",
+        "required": [
+          "data",
+          "has_more"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Quote"
+            },
+            "description": "The items of the page, in the list's order."
+          },
+          "has_more": {
+            "type": "boolean",
+            "description": "Whether another page follows: `next_cursor` is set when it does."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass it as `after` for the next page; none on the last."
+          }
+        }
+      },
+      "QuoteMinimumInput": {
+        "type": "object",
+        "description": "A floor on what the subscription is billed each period.",
+        "required": [
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In minor units of the quote's currency."
+          },
+          "products": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The products whose charges count, by code or id; none: every charge."
+          }
+        },
+        "additionalProperties": false
+      },
+      "QuotePhase": {
+        "type": "object",
+        "description": "A phase of the quote's price schedule, from `offset_months` after the billing start.",
+        "required": [
+          "offset_months",
+          "charges",
+          "add_ons",
+          "promotions",
+          "min_seats",
+          "minimum"
+        ],
+        "properties": {
+          "add_ons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhaseAddOn"
+            }
+          },
+          "charges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhaseCharge"
+            }
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "min_seats": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhaseSeatFloor"
+            }
+          },
+          "minimum": {
+            "$ref": "#/components/schemas/PhaseMinimum"
+          },
+          "offset_months": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "plan": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PhasePlan"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plan switched to from the phase's start."
+          },
+          "promotions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhasePromotion"
+            }
+          }
+        }
+      },
+      "QuoteRecipient": {
+        "type": "object",
+        "description": "Someone on the customer's side who signs the quote.",
+        "required": [
+          "name",
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "QuoteRecurringTotal": {
+        "type": "object",
+        "description": "What the quote bills by cadence, in minor units, before tax.",
+        "required": [
+          "amount",
+          "list_amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cadence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cadence"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent: billed once."
+          },
+          "list_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Before the lines' discounts."
+          }
+        }
+      },
+      "QuoteSection": {
+        "type": "object",
+        "description": "A free-text block of the document, in Markdown.",
+        "required": [
+          "title",
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "placement": {
+            "$ref": "#/components/schemas/SectionPlacement"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "QuoteSignature": {
+        "type": "object",
+        "required": [
+          "name",
+          "email",
+          "role",
+          "signed_at"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/SignerRole"
+          },
+          "signed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "QuoteSigners": {
+        "type": "object",
+        "description": "Who signs the quote, and how.",
+        "properties": {
+          "countersigners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuoteCountersigner"
+            },
+            "description": "The seller's signers, after the customer (advanced quoting)."
+          },
+          "level": {
+            "$ref": "#/components/schemas/SignatureLevel",
+            "description": "`simple` when left out; `verified` needs advanced quoting."
+          },
+          "recipients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuoteRecipient"
+            },
+            "description": "The customer's signers: more than one needs advanced quoting."
+          }
+        },
+        "additionalProperties": false
+      },
+      "QuoteStatus": {
+        "type": "string",
+        "description": "Where the quote is: `draft` being written; `pending` sent, waiting for its signatures;\n`accepted` signed; `declined` by the customer; `expired` unsigned past its expiry;\n`cancelled` withdrawn.",
+        "x-extensible-enum": [
+          "draft",
+          "pending",
+          "accepted",
+          "declined",
+          "expired",
+          "cancelled"
+        ]
+      },
+      "QuoteTerm": {
+        "type": "object",
+        "description": "The contract term the quote signs (Enterprise): its subscription ends `term_months` after its\nstart, and renews by `renewal_months` when `auto_renew`.",
+        "required": [
+          "term_months"
+        ],
+        "properties": {
+          "auto_renew": {
+            "type": "boolean",
+            "description": "True when left out."
+          },
+          "notice_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Days before a term's end an opt-out is still accepted; 0 when left out.",
+            "minimum": 0
+          },
+          "renewal_months": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Each renewal's length, 1 to 120; `term_months` when left out.",
+            "minimum": 0
+          },
+          "term_months": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1 to 120, a whole number of every period its charges bill on.",
+            "minimum": 0
+          },
+          "uplift_percent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "decimal",
+            "description": "The price rise at each renewal, in percent."
+          }
+        },
+        "additionalProperties": false
+      },
+      "QuoteTotals": {
+        "type": "object",
+        "description": "What the quote adds up to, amounts in minor units of `currency`.",
+        "required": [
+          "currency",
+          "recurring",
+          "usage"
+        ],
+        "properties": {
+          "contract": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ContractValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "currency": {
+            "type": "string"
+          },
+          "first_invoice": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The subscription's first invoice, before tax."
+          },
+          "first_invoice_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The day it is issued."
+          },
+          "recurring": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuoteRecurringTotal"
+            },
+            "description": "By cadence, shortest first; one-time charges last."
+          },
+          "usage": {
+            "type": "boolean",
+            "description": "Some line bills usage, which the totals leave out."
+          }
+        }
+      },
+      "QuoteTrial": {
+        "type": "object",
+        "description": "The trial the subscription starts with: `days` free, with the features of `features_of`\n(a plan, by code or id) when named.",
+        "required": [
+          "days"
+        ],
+        "properties": {
+          "days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1 to 3650.",
+            "minimum": 0
+          },
+          "features_of": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "QuotedAddOn": {
+        "type": "object",
+        "description": "An add-on the quote sells.",
+        "required": [
+          "add_on",
+          "name",
+          "quantity"
+        ],
+        "properties": {
+          "add_on": {
+            "$ref": "#/components/schemas/AddOnRef"
+          },
+          "name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
       },
       "Rate": {
         "type": "object",
@@ -42570,6 +44778,14 @@
           "on_payment"
         ]
       },
+      "SectionPlacement": {
+        "type": "string",
+        "description": "Where a section reads on the document: `before_pricing` or `after_pricing`.",
+        "x-extensible-enum": [
+          "before_pricing",
+          "after_pricing"
+        ]
+      },
       "SegmentContext": {
         "type": "object",
         "properties": {
@@ -42648,6 +44864,46 @@
         },
         "additionalProperties": false
       },
+      "SendQuote": {
+        "type": "object",
+        "description": "Who to send the quote to: every recipient and manual countersigner when `recipient` is left\nout.",
+        "properties": {
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Added to the email."
+          },
+          "recipient": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One recipient's or countersigner's email."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SentQuote": {
+        "type": "object",
+        "description": "A quote sent, with the signing link of each signer emailed.",
+        "required": [
+          "quote",
+          "signing_links"
+        ],
+        "properties": {
+          "quote": {
+            "$ref": "#/components/schemas/Quote"
+          },
+          "signing_links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SigningLink"
+            }
+          }
+        }
+      },
       "SetRates": {
         "type": "object",
         "description": "Rates set and keys removed together, all from one day (today when left out). Keys not\nlisted keep their rates; a repeated batch changes nothing.",
@@ -42698,6 +44954,54 @@
           }
         },
         "additionalProperties": false
+      },
+      "SignatureLevel": {
+        "type": "string",
+        "description": "How a signer proves who they are: `simple` by the link sent to them; `verified` also by a\ncode sent to their email or phone.",
+        "x-extensible-enum": [
+          "simple",
+          "verified"
+        ]
+      },
+      "SignerRole": {
+        "type": "string",
+        "description": "A signature given: `customer` by a recipient, `countersigner` by the seller.",
+        "x-extensible-enum": [
+          "customer",
+          "countersigner"
+        ]
+      },
+      "SigningLink": {
+        "type": "object",
+        "description": "A signer's own link to the quote's page.",
+        "required": [
+          "email",
+          "name",
+          "role",
+          "url"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/SigningRole"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "SigningRole": {
+        "type": "string",
+        "description": "Whose signing link it is.",
+        "x-extensible-enum": [
+          "recipient",
+          "countersigner"
+        ]
       },
       "SlidingWindowReset": {
         "type": "object",
@@ -47672,6 +49976,10 @@
       "description": "What is sold. How it is billed is each charge's."
     },
     {
+      "name": "Quotes",
+      "description": "A proposal a customer signs: a plan with its prices, add-ons, coupons, price schedule and contract term, sent to its signers and converted into the subscription it describes once accepted."
+    },
+    {
       "name": "Rate cards",
       "description": "Dated rates of a metric's usage by its dimensions, and their history.",
       "x-beta": true
@@ -48673,11 +50981,136 @@
         }
       }
     },
+    "quote.cancelled": {
+      "post": {
+        "summary": "quote.cancelled webhook",
+        "description": "A quote was cancelled\n\n`data` is what the notification observed.",
+        "operationId": "webhook_quote_cancelled",
+        "tags": [
+          "Webhooks"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteEvent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Received: any 2xx answer acknowledges it"
+          }
+        }
+      }
+    },
+    "quote.conversion_failed": {
+      "post": {
+        "summary": "quote.conversion_failed webhook",
+        "description": "An accepted quote could not be converted into a subscription\n\n`data` is what the notification observed.",
+        "operationId": "webhook_quote_conversion_failed",
+        "tags": [
+          "Webhooks"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteEvent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Received: any 2xx answer acknowledges it"
+          }
+        }
+      }
+    },
     "quote.converted": {
       "post": {
         "summary": "quote.converted webhook",
         "description": "A quote was converted into subscription\n\n`data` is what the notification observed.",
         "operationId": "webhook_quote_converted",
+        "tags": [
+          "Webhooks"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteEvent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Received: any 2xx answer acknowledges it"
+          }
+        }
+      }
+    },
+    "quote.declined": {
+      "post": {
+        "summary": "quote.declined webhook",
+        "description": "A quote was declined\n\n`data` is what the notification observed.",
+        "operationId": "webhook_quote_declined",
+        "tags": [
+          "Webhooks"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteEvent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Received: any 2xx answer acknowledges it"
+          }
+        }
+      }
+    },
+    "quote.expired": {
+      "post": {
+        "summary": "quote.expired webhook",
+        "description": "A quote expired before it was signed\n\n`data` is what the notification observed.",
+        "operationId": "webhook_quote_expired",
+        "tags": [
+          "Webhooks"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteEvent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Received: any 2xx answer acknowledges it"
+          }
+        }
+      }
+    },
+    "quote.sent": {
+      "post": {
+        "summary": "quote.sent webhook",
+        "description": "A quote was sent for signature\n\n`data` is what the notification observed.",
+        "operationId": "webhook_quote_sent",
         "tags": [
           "Webhooks"
         ],

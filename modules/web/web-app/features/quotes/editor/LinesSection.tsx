@@ -24,6 +24,7 @@ import { couponGivesLabel } from '@/features/productCatalog/coupons/discountLabe
 import { EditorSection } from '@/features/quotes/editor/EditorSection'
 import { LinesTable } from '@/features/quotes/editor/LinesTable'
 import { discountError } from '@/features/quotes/editor/quoteV2'
+import { PlanLockChip } from '@/features/settings/components/PlanLockChip'
 import {
   FeeDialog,
   PlanChargePriceDialog,
@@ -193,30 +194,31 @@ export const LinesSection = ({
             available={availableCoupons.filter(c => !coupons.some(s => s.couponId === c.id))}
             onPick={id => setCoupons(prev => [...prev, { couponId: id }])}
           />
-          {lineEditing && (
-            <div className="ml-auto flex flex-wrap items-center gap-x-5 gap-y-2">
-              <div className="flex items-center gap-2">
-                <Switch
-                  id="quoteShowListPrice"
-                  checked={v2.displayOptions.showListPrice}
-                  onCheckedChange={checked => setDisplay({ showListPrice: checked })}
-                />
-                <Label htmlFor="quoteShowListPrice" className="text-sm font-normal">
-                  Show list price
-                </Label>
-              </div>
-              <div className="flex items-center gap-2">
-                <Switch
-                  id="quoteHideZeroLines"
-                  checked={v2.displayOptions.hideZeroLines}
-                  onCheckedChange={checked => setDisplay({ hideZeroLines: checked })}
-                />
-                <Label htmlFor="quoteHideZeroLines" className="text-sm font-normal">
-                  Hide free lines
-                </Label>
-              </div>
+          <div className="ml-auto flex flex-wrap items-center gap-x-5 gap-y-2">
+            {!lineEditing && <PlanLockChip />}
+            <div className="flex items-center gap-2">
+              <Switch
+                id="quoteShowListPrice"
+                disabled={!lineEditing}
+                checked={v2.displayOptions.showListPrice}
+                onCheckedChange={checked => setDisplay({ showListPrice: checked })}
+              />
+              <Label htmlFor="quoteShowListPrice" className="text-sm font-normal">
+                Show list price
+              </Label>
             </div>
-          )}
+            <div className="flex items-center gap-2">
+              <Switch
+                id="quoteHideZeroLines"
+                disabled={!lineEditing}
+                checked={v2.displayOptions.hideZeroLines}
+                onCheckedChange={checked => setDisplay({ hideZeroLines: checked })}
+              />
+              <Label htmlFor="quoteHideZeroLines" className="text-sm font-normal">
+                Hide free lines
+              </Label>
+            </div>
+          </div>
         </div>
 
         {coupons.length > 0 && (

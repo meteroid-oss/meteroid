@@ -5,6 +5,7 @@ import { useFormContext } from 'react-hook-form'
 import { CustomerSelect } from '@/features/customers/CustomerSelect'
 import { SubscribablePlanVersionSelect } from '@/features/plans/SubscribablePlanVersionSelect'
 import { EditorSection } from '@/features/quotes/editor/EditorSection'
+import { optionLabel } from '@/features/quotes/editor/quoteLabels'
 import { OptionSelect } from '@/features/subscriptions/pricecomponents/OptionSelect'
 import { useBasePath } from '@/hooks/useBasePath'
 
@@ -28,6 +29,8 @@ interface DetailsSectionProps {
   customerOnly?: boolean
   planOptions: PlanOption[]
   planOption?: PlanOption
+  /** The options are the plan's cadences: picked as one. */
+  optionsByCadence?: boolean
   onOptionChange: (handle: string) => void
 }
 
@@ -38,6 +41,7 @@ export const DetailsSection = ({
   customerOnly = false,
   planOptions,
   planOption,
+  optionsByCadence = false,
   onOptionChange,
 }: DetailsSectionProps) => {
   const { control } = useFormContext<QuoteFormValues>()
@@ -72,7 +76,7 @@ export const DetailsSection = ({
                   name="quote_number"
                   label="Quote number"
                   control={control}
-                  placeholder="Q-12345"
+                  placeholder="Assigned when saved"
                   layout="vertical"
                 />
                 <GenericFormField
@@ -113,7 +117,7 @@ export const DetailsSection = ({
             />
             {planOptions.length > 1 && (
               <div className="flex flex-col gap-2 @md:col-span-2">
-                <Label>Option</Label>
+                <Label>{optionLabel(optionsByCadence)}</Label>
                 <OptionSelect
                   options={planOptions}
                   value={planOption}

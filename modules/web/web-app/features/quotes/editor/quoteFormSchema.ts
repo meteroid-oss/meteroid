@@ -9,10 +9,13 @@ export const QUOTE_OFFER_MODES = ['none', 'plan', 'catalog'] as const
 
 export const createQuoteSchema = z
   .object({
-    quote_number: z.string().min(1, 'Quote number is required'),
+    /** Empty: the server numbers the quote. */
+    quote_number: z.string().optional(),
     customer_id: z.string().min(1, 'Customer is required'),
     plan_version_id: z.string().min(1, 'Plan is required'),
+    /** The subscription's start, its billing's too; unset: the day the quote is accepted. */
     start_date: z.date().optional(),
+    /** Read from drafts saved before it was one date with `start_date`. */
     billing_start_date: z.date().optional(),
     end_date: z.date().optional(),
     trial_duration: z.number().min(0).optional(),
@@ -29,6 +32,7 @@ export const createQuoteSchema = z
       return val
     }, z.number().min(1).max(31).optional()),
     expires_at: z.date().optional(),
+    /** Read from drafts saved before `expires_at`. */
     valid_until: z.date().optional(),
     internal_notes: z.string().optional(),
     // Unset lets the server default it: due on receipt when the quote sells credit, else the plan's.
@@ -42,7 +46,7 @@ export const createQuoteSchema = z
     auto_advance_invoices: z.boolean().default(true),
     charge_automatically: z.boolean().default(true),
     invoice_memo: z.string().optional(),
-    create_subscription_on_acceptance: z.boolean().default(false),
+    create_subscription_on_acceptance: z.boolean().default(true),
     customProperties: z.record(z.string(), z.unknown()).optional(),
   })
   .superRefine((value, ctx) => {

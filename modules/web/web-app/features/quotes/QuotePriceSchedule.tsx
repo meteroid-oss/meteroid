@@ -1,4 +1,4 @@
-import { formatSubscriptionFeeBillingPeriod } from '@/features/subscriptions/utils/fees'
+import { cadenceWord, promotionWords, sentence } from '@/features/quotes/quoteWording'
 import { parseAndFormatDate } from '@/lib/utils/date'
 import { formatCurrency, formatCurrencyNoRounding } from '@/lib/utils/numbers'
 
@@ -10,19 +10,25 @@ export const stepStartLabel = (step: Pick<QuotePriceStep, 'startsOn' | 'offsetMo
   return `After ${step.offsetMonths} ${step.offsetMonths === 1 ? 'month' : 'months'}`
 }
 
-/** "Seats: €12.00 per seat · Monthly", "seat: at least 150", "Over this phase: €14,400.00". */
+/**
+ * "Seats: €12.00 per seat, monthly", "seat: at least 150", "20% off for 3 months", "Over this
+ * phase: €14,400.00".
+ */
 export const stepItems = (step: QuotePriceStep, currency: string, total?: string): string[] => [
   ...(step.plan ? [`Plan: ${step.plan}`] : []),
   ...step.prices.map(line => {
     const price = formatCurrencyNoRounding(line.price, currency)
-    const period =
-      line.period !== undefined ? formatSubscriptionFeeBillingPeriod(line.period) : undefined
+    const period = line.period !== undefined ? cadenceWord(line.period) : undefined
     const amount = [line.unit ? `${price} per ${line.unit}` : price, period]
       .filter(Boolean)
-      .join(' · ')
+      .join(', ')
     return line.name ? `${line.name}: ${amount}` : amount
   }),
   ...step.seats.map(seats => `${seats.code}: at least ${seats.slots}`),
+  ...step.promotions.flatMap(promotion => {
+    const words = promotionWords(promotion, id => step.featureNames[id])
+    return words ? [sentence(words)] : []
+  }),
   ...(step.minimum
     ? [
         step.minimum.amountSubunit !== undefined
@@ -74,8 +80,7 @@ export const QuoteContractValueSection = ({
         ))}
       </div>
       <p className="px-3 pt-2 text-xs text-muted-foreground sm:px-4">
-        Fixed fees after discounts and before tax, as billed from the start of billing. Usage is
-        billed on top.
+        Fixed fees after discounts and before tax, as billed from the start. Usage is billed on top.
       </p>
     </section>
   )
@@ -116,7 +121,7 @@ export const QuotePriceSchedule = ({
         ))}
       </dl>
       <p className="px-3 pt-2 text-xs text-muted-foreground sm:px-4">
-        Months count from the start of billing. Usage is billed on top.
+        Months count from the start. Usage is billed on top.
       </p>
     </section>
   )

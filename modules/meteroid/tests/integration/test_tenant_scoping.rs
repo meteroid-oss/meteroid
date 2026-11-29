@@ -252,7 +252,16 @@ async fn test_quote_rejects_customer_of_other_tenant(#[future] test_env: TestEnv
     let quote = quote_new(other, CUST_SPOTIFY_ID);
     let quote_id = quote.id;
     let res = store
-        .insert_quote_with_details(quote, vec![], vec![], vec![], vec![], Actor::System)
+        .insert_quote_with_details(
+            quote,
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            None,
+            None,
+            Actor::System,
+        )
         .await;
     assert!(
         is_invalid_argument(&res),

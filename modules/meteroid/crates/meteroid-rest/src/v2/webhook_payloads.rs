@@ -8,8 +8,9 @@
 //! (references, snake_case enums, amounts in minor units), beside the resources it is about as
 //! their GETs read them: a wallet's notice its `Wallet`, credit moving its `LedgerEntry` and
 //! `CustomerCreditGrant` too, a checkout kept as credit its `CheckoutSession`, a payment's outcome
-//! its `InvoicePayment`, a retention notice its `Subscription`. A quote and a cancel flow's
-//! session, which v2 does not read, are named by their id.
+//! its `InvoicePayment`, a retention notice its `Subscription`, a quote's event the quote's
+//! number, status, totals and properties. A cancel flow's session, which v2 does not read, is
+//! named by its id.
 //!
 //! The worker renders `data` once per event when it fans the event out, and each version's
 //! envelope once ([`envelope`]); what it stores is what every delivery and retry sends.
@@ -219,26 +220,49 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
         | OutboxEvent::PaymentTransactionSaved(e) => {
             to_value(&payment(reader, tenant_id, e).await?)
         }
-        OutboxEvent::QuoteAccepted(e) => {
-            let refs = refs(reader, tenant_id, |ids| ids.customers.push(e.customer_id)).await?;
-            to_value(&QuoteEventData {
-                quote: e.quote_id,
-                customer: refs.customer(e.customer_id),
-                subscription: None,
-            })
-        }
-        OutboxEvent::QuoteConverted(e) => {
-            let refs = refs(reader, tenant_id, |ids| {
-                ids.customers.push(e.customer_id);
-                ids.subscriptions.push(e.subscription_id);
-            })
-            .await?;
-            to_value(&QuoteEventData {
-                quote: e.quote_id,
-                customer: refs.customer(e.customer_id),
-                subscription: Some(refs.subscription(e.subscription_id)),
-            })
-        }
+        OutboxEvent::QuoteSent(e)
+        | OutboxEvent::QuoteDeclined(e)
+        | OutboxEvent::QuoteCancelled(e)
+        | OutboxEvent::QuoteExpired(e)
+        | OutboxEvent::QuoteConversionFailed(e) => to_value(
+            &quote_event(
+                reader,
+                tenant_id,
+                QuoteObserved {
+                    quote_id: e.quote_id,
+                    customer_id: e.customer_id,
+                    subscription_id: None,
+                    reason: e.reason.clone(),
+                },
+            )
+            .await?,
+        ),
+        OutboxEvent::QuoteAccepted(e) => to_value(
+            &quote_event(
+                reader,
+                tenant_id,
+                QuoteObserved {
+                    quote_id: e.quote_id,
+                    customer_id: e.customer_id,
+                    subscription_id: None,
+                    reason: None,
+                },
+            )
+            .await?,
+        ),
+        OutboxEvent::QuoteConverted(e) => to_value(
+            &quote_event(
+                reader,
+                tenant_id,
+                QuoteObserved {
+                    quote_id: e.quote_id,
+                    customer_id: e.customer_id,
+                    subscription_id: Some(e.subscription_id),
+                    reason: None,
+                },
+            )
+            .await?,
+        ),
         OutboxEvent::WalletFunded(e) => {
             let v1 = WebhookOutWalletFundedEventData::from((**e).clone());
             let credit = movement(
@@ -1051,15 +1075,105 @@ pub struct PaymentEventData {
     pub invoice: Option<InvoiceRef>,
 }
 
-/// A quote accepted, or converted into its subscription.
+/// A quote's event: what it observed beside the quote as it reads when the event is processed.
+/// A quote gone by then is named by its id and customer alone.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 pub struct QuoteEventData {
+    /// The quote's id.
     #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
     pub quote: QuoteId,
     pub customer: CustomerRef,
-    /// Set on `quote.converted`: the subscription it created.
+    /// The subscription it created (`quote.converted`), or converted to.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subscription: Option<SubscriptionRef>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub number: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<crate::v2::quotes::model::QuoteStatus>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub totals: Option<crate::v2::quotes::model::QuoteTotals>,
+    /// Values of the tenant's quote properties, by key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<HashMap<String, Value>>)]
+    pub custom_properties: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hubspot_deal_id: Option<String>,
+    /// The decline's or the cancellation's reason, or why the conversion failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// What a quote's event observed.
+pub struct QuoteObserved {
+    pub quote_id: QuoteId,
+    pub customer_id: CustomerId,
+    pub subscription_id: Option<SubscriptionId>,
+    pub reason: Option<String>,
+}
+
+/// The `data` of a quote's event.
+pub async fn quote_event(
+    reader: &impl Reader,
+    tenant_id: TenantId,
+    observed: QuoteObserved,
+) -> Result<QuoteEventData, Problem> {
+    use meteroid_store::repositories::QuotesInterface;
+    let detailed = match reader
+        .store()
+        .get_detailed_quote_by_id(tenant_id, observed.quote_id)
+        .await
+    {
+        Ok(detailed) => Some(detailed),
+        Err(error) => {
+            let problem = Problem::from(error);
+            if problem.status != StatusCode::NOT_FOUND.as_u16() {
+                return Err(problem);
+            }
+            None
+        }
+    };
+    let quote = detailed.as_ref().map(|detailed| &detailed.quote);
+    let subscription_id = observed
+        .subscription_id
+        .or_else(|| quote.and_then(|quote| quote.converted_to_subscription_id));
+    let refs = refs(reader, tenant_id, |ids| {
+        ids.customers.push(observed.customer_id);
+        ids.subscriptions.extend(subscription_id);
+    })
+    .await?;
+    let totals = match &detailed {
+        Some(detailed) => crate::v2::quotes::render::totals(reader, tenant_id, detailed).await,
+        None => None,
+    };
+    let reason = observed.reason.or_else(|| {
+        let detailed = detailed.as_ref()?;
+        match detailed.quote.status {
+            meteroid_store::domain::enums::QuoteStatusEnum::Declined => {
+                detailed.quote.decline_reason.clone()
+            }
+            _ => detailed
+                .conversion_failure
+                .as_ref()
+                .map(|failure| failure.error.clone()),
+        }
+    });
+    Ok(QuoteEventData {
+        quote: observed.quote_id,
+        customer: refs.customer(observed.customer_id),
+        subscription: subscription_id.map(|id| refs.subscription(id)),
+        number: quote.map(|quote| quote.quote_number.clone()),
+        status: quote.map(|quote| quote.status.into()),
+        totals,
+        custom_properties: quote.map(|quote| {
+            if quote.custom_properties.is_null() {
+                json!({})
+            } else {
+                quote.custom_properties.clone()
+            }
+        }),
+        hubspot_deal_id: quote.and_then(|quote| quote.hubspot_deal_id.clone()),
+        reason,
+    })
 }
 
 /// Who changed something: a user, the customer, an API key, an OAuth app, or Meteroid itself.
@@ -1893,7 +2007,13 @@ pub fn data_schema(event: WebhookOutEventTypeEnum) -> &'static str {
         | E::PaymentReversed
         | E::PaymentReinstated
         | E::PaymentFailed => "PaymentEventData",
-        E::QuoteAccepted | E::QuoteConverted => "QuoteEventData",
+        E::QuoteAccepted
+        | E::QuoteConverted
+        | E::QuoteSent
+        | E::QuoteDeclined
+        | E::QuoteCancelled
+        | E::QuoteExpired
+        | E::QuoteConversionFailed => "QuoteEventData",
         E::WalletFunded => "WalletFundedEventData",
         E::WalletDebited => "WalletDebitedEventData",
         E::CreditGrantExpired => "CreditGrantExpiredEventData",

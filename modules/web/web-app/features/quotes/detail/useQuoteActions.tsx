@@ -11,6 +11,7 @@ import {
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
+import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 
 import { SendQuoteDialog } from '@/features/quotes/SendQuoteDialog'
@@ -19,12 +20,15 @@ import { DeclineReasonDialog } from '@/features/quotes/detail/DeclineReasonDialo
 import { QuotePreviewDialog } from '@/features/quotes/detail/QuotePreviewDialog'
 import { SigningLinkDialog } from '@/features/quotes/detail/SigningLinkDialog'
 import { rpcErrorMessage } from '@/features/quotes/detail/signers'
+import { useBasePath } from '@/hooks/useBasePath'
 import { listEntityActivity } from '@/rpc/api/activity/v1/activity-ActivityService_connectquery'
 import { DetailedQuote, QuoteCountersigner, QuoteStatus } from '@/rpc/api/quotes/v1/models_pb'
 import {
   cancelQuote,
   convertQuoteToSubscription,
   declineQuote,
+  duplicateQuote,
+  expireQuote,
   generateQuotePortalToken,
   getQuote,
   publishQuote,
@@ -48,7 +52,28 @@ export const useInvalidateQuote = () => {
   )
 }
 
-type Dialog = 'send' | 'link' | 'preview' | 'countersign' | 'decline' | 'cancel'
+type Dialog = 'send' | 'link' | 'preview' | 'countersign' | 'decline' | 'cancel' | 'expire'
+
+/** Copies the quote server-side as a new draft, then opens it in the editor. */
+export const useDuplicateQuote = () => {
+  const navigate = useNavigate()
+  const basePath = useBasePath()
+  const duplicate = useMutation(duplicateQuote)
+  return {
+    pending: duplicate.isPending,
+    duplicate: async (id: string) => {
+      try {
+        const response = await duplicate.mutateAsync({ id })
+        const copy = response.quote?.quote
+        if (!copy) return
+        toast.success(`Draft ${copy.quoteNumber} created`)
+        navigate(`${basePath}/quotes/${copy.id}/edit`)
+      } catch (error) {
+        toast.error(rpcErrorMessage(error, 'Failed to duplicate the quote'))
+      }
+    },
+  }
+}
 
 export interface Remindee {
   name: string
@@ -69,7 +94,9 @@ export const useQuoteActions = (quote: DetailedQuote) => {
   const convert = useMutation(convertQuoteToSubscription, options)
   const cancel = useMutation(cancelQuote, options)
   const decline = useMutation(declineQuote, options)
+  const expire = useMutation(expireQuote, options)
   const token = useMutation(generateQuotePortalToken)
+  const duplicate = useDuplicateQuote()
 
   const signingLink = async (email: string) => {
     try {
@@ -92,6 +119,8 @@ export const useQuoteActions = (quote: DetailedQuote) => {
       convert: convert.isPending,
       cancel: cancel.isPending,
       decline: decline.isPending,
+      expire: expire.isPending,
+      duplicate: duplicate.pending,
       token: token.isPending,
     },
     invalidate,
@@ -129,6 +158,17 @@ export const useQuoteActions = (quote: DetailedQuote) => {
         toast.success('Quote converted to a subscription')
       } catch (error) {
         toast.error(rpcErrorMessage(error, 'Failed to convert the quote'))
+        void invalidate()
+      }
+    },
+    duplicate: () => duplicate.duplicate(quoteId),
+    expire: async () => {
+      try {
+        await expire.mutateAsync({ id: quoteId })
+        toast.success('Quote expired')
+        setDialog(null)
+      } catch (error) {
+        toast.error(rpcErrorMessage(error, 'Failed to expire the quote'))
       }
     },
     cancel: async () => {
@@ -219,6 +259,26 @@ export const QuoteActionDialogs = ({ quote, actions, countersigner }: DialogsPro
         isPending={actions.pending.send}
         emailEnabled={quote.quoteEmailEnabled}
       />
+
+      <AlertDialog open={dialog === 'expire'} onOpenChange={openChange('expire')}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Expire quote {quote.quote?.quoteNumber}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Its link stays readable, but it can no longer be signed.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep it open</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={actions.pending.expire}
+              onClick={() => void actions.expire()}
+            >
+              Expire now
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={dialog === 'cancel'} onOpenChange={openChange('cancel')}>
         <AlertDialogContent>

@@ -163,6 +163,8 @@ async fn draft(env: &TestEnv, offer: Option<QuoteOfferAsk>, coupons: &[CouponId]
                 })
                 .collect(),
             vec![],
+            None,
+            None,
             Actor::System,
         )
         .await
@@ -404,6 +406,34 @@ async fn a_signed_quotes_coupon_archived_after_signature_still_converts(
         .assert()
         .invoice_at(0)
         .has_discount(290);
+}
+
+/// TEN offered by a pending quote cannot be archived: the quote could no longer be signed.
+/// Rules: R-194
+#[rstest]
+#[tokio::test]
+async fn a_pending_quotes_coupon_is_not_archived(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    let coupon_id = env.create_percentage_coupon("TEN", 10).await;
+    let quote_id = draft(&env, None, &[coupon_id]).await;
+    publish(&env, quote_id).await;
+    let refused = env
+        .store()
+        .update_coupon_status(
+            Actor::User { id: USER_ID },
+            CouponStatusPatch {
+                id: coupon_id,
+                tenant_id: TENANT_ID,
+                archived_at: Some(Some(Utc::now().naive_utc())),
+                disabled: None,
+            },
+        )
+        .await;
+    assert!(
+        format!("{:?}", refused.expect_err("refused"))
+            .contains("a coupon's availability cannot change while open quotes offer it")
+    );
 }
 
 /// Asking the plan's start offer, the quote reads it live as a draft and freezes it at publish:

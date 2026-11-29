@@ -46,6 +46,7 @@ pub mod pricing_pages;
 pub mod problem;
 pub mod product_families;
 pub mod products;
+pub mod quotes;
 pub mod rate_cards;
 pub mod references;
 pub mod refs;
@@ -94,6 +95,7 @@ fn resource_routes() -> Vec<(&'static str, OpenApiRouter<AppState>)> {
         ("credit_units", credit_units::routes()),
         ("pricing_pages", pricing_pages::routes()),
         ("subscriptions", subscriptions::routes()),
+        ("quotes", quotes::routes()),
         ("customers", customers::routes()),
         ("custom_properties", custom_properties::routes()),
         ("invoices", invoices::routes()),
@@ -191,6 +193,7 @@ pub fn api_v2_routes() -> OpenApiRouter<AppState> {
         (name = "Credit units", description = "Denominations usage is priced and credit granted in instead of money, each with its selling price per currency."),
         (name = "Pricing pages", description = "A product family's pricing page, priced in one currency and option."),
         (name = "Subscriptions", description = "A customer on a plan: its seats, levels, charges and add-ons, changed now or at the period's end, each change previewed first; its entitlements and usage."),
+        (name = "Quotes", description = "A proposal a customer signs: a plan with its prices, add-ons, coupons, price schedule and contract term, sent to its signers and converted into the subscription it describes once accepted."),
         (name = "Customers", description = "Who is billed: named by id or by alias (`ext:<alias>`), with their addresses, tax and invoicing settings and portal token, and what is theirs under the customer's path: what they may use (the snapshot, the check, usage counted by your app, overrides), their resources, credit per currency or credit unit (wallets, grants, the ledger, top-ups), usage, and budgets in the Enterprise edition."),
         (name = "Custom properties", description = "The properties a tenant defines on its customers, subscriptions, invoices, credit notes and quotes, which their `custom_properties` are checked against."),
         (name = "Invoices", description = "What a customer is billed: drafts priced as usage comes in, then issued, paid, voided or written off."),

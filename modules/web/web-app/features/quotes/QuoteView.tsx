@@ -15,6 +15,7 @@ import {
 import { QuoteTotalsRows } from '@/features/quotes/QuoteViewTotals'
 import { QuoteLine, QuoteLinesTable, addOnLine } from '@/features/quotes/detail/QuoteLinesTable'
 import { QuoteSections } from '@/features/quotes/detail/QuoteMarkdown'
+import { startLabel } from '@/features/quotes/editor/quoteLabels'
 import { documentOfferChips } from '@/features/quotes/quoteTerms'
 import { quoteTrialLabel } from '@/features/quotes/quoteTrial'
 import { env } from '@/lib/env'
@@ -147,7 +148,7 @@ export const QuoteView: FC<QuoteViewProps> = ({
   const renderFromToSection = () => (
     <div className="mb-8 grid grid-cols-1 gap-6 sm:grid-cols-2 sm:gap-8">
       <div>
-        <h3 className="mb-2 font-semibold text-foreground">From:</h3>
+        <h3 className="mb-2 font-semibold text-foreground">From</h3>
         <div className="text-sm text-muted-foreground">
           {entity ? (
             <>
@@ -172,7 +173,7 @@ export const QuoteView: FC<QuoteViewProps> = ({
         </div>
       </div>
       <div>
-        <h3 className="mb-2 font-semibold text-foreground">To:</h3>
+        <h3 className="mb-2 font-semibold text-foreground">To</h3>
         <div className="break-words text-sm text-muted-foreground">
           {quote.customer ? (
             <>
@@ -252,21 +253,20 @@ export const QuoteView: FC<QuoteViewProps> = ({
 
   const renderSubscriptionDetails = () => {
     if (!q) return null
+    // One date starts the subscription and its billing.
+    const start = q.startDate || q.billingStartDate
 
     return (
-      <Section title="Subscription Details">
+      <Section title="Subscription">
         <div className="grid gap-x-8 gap-y-2 rounded-lg bg-muted/50 p-4 lg:grid-cols-2">
           <DetailRow
-            label="Start Date:"
-            value={q.startDate ? parseAndFormatDate(q.startDate) : 'Immediately'}
+            label="Starts"
+            value={startLabel(start ? parseAndFormatDate(start) : undefined)}
           />
-          {q.endDate && <DetailRow label="End Date:" value={parseAndFormatDate(q.endDate)} />}
-          {q.billingStartDate && (
-            <DetailRow label="Billing Start Date:" value={parseAndFormatDate(q.billingStartDate)} />
-          )}
+          {q.endDate && <DetailRow label="Ends" value={parseAndFormatDate(q.endDate)} />}
           {q.trialDuration !== undefined && q.trialDuration > 0 && (
             <DetailRow
-              label="Trial Duration:"
+              label="Trial"
               value={quoteTrialLabel({
                 days: q.trialDuration,
                 free: q.trialFree !== false,
@@ -275,13 +275,13 @@ export const QuoteView: FC<QuoteViewProps> = ({
             />
           )}
           {!!q.trialDuration && q.trialPlanName && (
-            <DetailRow label="Features of:" value={q.trialPlanName} />
+            <DetailRow label="Features of" value={q.trialPlanName} />
           )}
           {q.billingDayAnchor && (
-            <DetailRow label="Billing Day:" value={`Day ${q.billingDayAnchor} of each month`} />
+            <DetailRow label="Billing day" value={`Day ${q.billingDayAnchor} of each month`} />
           )}
           <DetailRow
-            label="Payment Terms:"
+            label="Payment terms"
             value={q.netTerms === 0 ? 'Due on receipt' : `Net ${q.netTerms} days`}
           />
         </div>
@@ -297,7 +297,7 @@ export const QuoteView: FC<QuoteViewProps> = ({
     const componentOptions = productScopeOptions(quote.components || [])
 
     return (
-      <Section title="Contract Terms">
+      <Section title="Contract terms">
         <div className="flex flex-col gap-3 rounded-lg bg-muted/50 p-4">
           {term && <ContractTermRows term={term} />}
           {minimumCommitment && q?.currency && (
@@ -330,7 +330,7 @@ export const QuoteView: FC<QuoteViewProps> = ({
         {renderFromToSection()}
         {q?.overview && (
           <section className="mb-8">
-            <h3 className="mb-2 font-semibold text-foreground">Overview:</h3>
+            <h3 className="mb-2 font-semibold text-foreground">Overview</h3>
             <p className="whitespace-pre-line text-sm text-muted-foreground">{q.overview}</p>
           </section>
         )}
@@ -341,7 +341,7 @@ export const QuoteView: FC<QuoteViewProps> = ({
         {renderContractTerms()}
         {q?.termsAndServices && (
           <section className="mb-8">
-            <h3 className="mb-2 font-semibold text-foreground">Terms & Services:</h3>
+            <h3 className="mb-2 font-semibold text-foreground">Terms and services</h3>
             <p className="whitespace-pre-line text-sm text-muted-foreground">
               {q.termsAndServices}
             </p>
@@ -360,9 +360,9 @@ const months = (n: number) =>
 /** The term the quote signs, as its subscription will renew (ADR-0022 §2). */
 const ContractTermRows = ({ term }: { term: QuoteContractTerm }) => (
   <div className="grid gap-x-8 gap-y-2 lg:grid-cols-2">
-    <DetailRow label="Term:" value={`${months(term.termMonths)} from the billing start`} />
+    <DetailRow label="Term" value={`${months(term.termMonths)} from the start`} />
     <DetailRow
-      label="Renewal:"
+      label="Renewal"
       value={
         term.autoRenew
           ? `Renews automatically for ${months(term.renewalMonths)}${
@@ -373,7 +373,7 @@ const ContractTermRows = ({ term }: { term: QuoteContractTerm }) => (
     />
     {term.autoRenew && term.noticeDays > 0 && (
       <DetailRow
-        label="Notice:"
+        label="Notice"
         value={`Cancel at least ${term.noticeDays} days before a term ends`}
       />
     )}

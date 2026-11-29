@@ -1,6 +1,7 @@
 import type { MinimumComponentOption } from '@/features/billing/minimumCommitment'
 import type { PlanExtra } from '@/features/plans/MoreForPlan'
 import type { Denomination } from '@/features/plans/creditRule'
+import type { QuoteScheduleState } from '@/features/quotes/editor/quoteSchedule'
 import type { AttachmentState } from '@/features/quotes/editor/quoteV2'
 import type { PortalCreditValues } from '@/features/settings/components/portalCreditForm'
 import type { UsageProjection } from '@/features/subscriptions/PeriodUsageBar'
@@ -59,12 +60,31 @@ export interface PlanDetailExtra {
   useExtra: (ctx: { planVersionId?: string }) => PlanExtra | undefined
 }
 
-/** A quote's ramp in its editor: set once the draft is saved, by its id. */
+/**
+ * A quote's price schedule in its editor, before anything is saved: `value` is sent with the
+ * quote (CreateQuote and UpdateQuote `schedule`), and priced live with it.
+ */
 export interface QuotePhasesFieldContext {
+  /** The draft edited, once saved. */
   quoteId?: string
   planVersionId?: string
   /** The quote's currency: list prices and generated phases are read in it. */
   currency?: string
+  customerId?: string
+  /** The plan option quoted, by alias. */
+  option?: string
+  /** The subscription's start (yyyy-MM-dd); unset: the day the quote is accepted. */
+  startDate?: string
+  value: QuoteScheduleState
+  onChange: (value: QuoteScheduleState) => void
+}
+
+/** A quote's contract term in its editor, among the subscription terms; saved with the quote. */
+export interface QuoteTermFieldContext {
+  value: QuoteScheduleState
+  onChange: (value: QuoteScheduleState) => void
+  /** Whole months between the start and end dates set, to start a new term from. */
+  suggestedMonths?: number
 }
 
 /** The catalog offer a subscription being created is given in place of its plan's start offer. */
@@ -624,8 +644,10 @@ export interface ComponentSlots {
   'quoteCreate.minimumCommitment': MinimumCommitmentFieldContext
   /** In the Document section of the quote form, after the sections; without one, an edited quote keeps its files. */
   'quoteCreate.attachments': QuoteAttachmentsFieldContext
-  /** In the quote editor, after its subscription terms; not in a template. */
+  /** In the quote editor, after its line items; not in a template. */
   'quoteCreate.phases': QuotePhasesFieldContext
+  /** In the quote editor's subscription terms, after the end; not in a template. */
+  'quoteCreate.term': QuoteTermFieldContext
   /** In the quote's document, before the signatures: the files signed with it. */
   'quoteView.attachments': QuoteViewAttachmentsContext
   /** Header of the quote form: starting from a template, saving the quote as one. */

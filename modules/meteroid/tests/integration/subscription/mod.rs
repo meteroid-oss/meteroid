@@ -73,6 +73,7 @@ mod priced_at_nothing;
 mod pricing_page;
 mod promo_credit;
 mod quote_offers;
+mod quote_schedule;
 mod quote_value;
 mod rate_card_prices;
 mod regenerate;

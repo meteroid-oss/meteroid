@@ -2,6 +2,7 @@ import { create } from '@bufbuild/protobuf'
 import { useMemo } from 'react'
 
 import { formDataToPrice } from '@/features/pricing'
+import { scheduleRules } from '@/features/quotes/editor/quoteSchedule'
 import { lineKeys, v2ToCreateQuote } from '@/features/quotes/editor/quoteV2'
 import { trialEndToProto } from '@/features/quotes/quoteTrial'
 import { useQuery } from '@/lib/connectrpc'
@@ -22,6 +23,7 @@ import {
 
 import type { QuoteLine } from '@/features/quotes/detail/QuoteLinesTable'
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
+import type { QuoteScheduleState } from '@/features/quotes/editor/quoteSchedule'
 import type { EditorLine, LineKey, QuoteV2State } from '@/features/quotes/editor/quoteV2'
 import type { PriceComponentsState } from '@/features/subscriptions/pricecomponents/PriceComponentsLogic'
 import type { AddOn } from '@/rpc/api/addons/v1/models_pb'
@@ -213,6 +215,7 @@ interface PreviewQuoteInput {
   defaultNetTerms?: number
   customer?: Customer
   invoicingEntity?: InvoicingEntity
+  schedule?: QuoteScheduleState
 }
 
 /** The unsaved quote as the customer will read it. Line discounts are only applied on save. */
@@ -230,6 +233,7 @@ export function buildPreviewQuote({
   defaultNetTerms,
   customer,
   invoicingEntity,
+  schedule,
 }: PreviewQuoteInput): { quote: DetailedQuote; lines: QuoteLine[] } {
   const v2Fields = v2ToCreateQuote(v2, orderedLines)
   const position = new Map(orderedLines.map((line, index) => [line.key, index + 1]))
@@ -238,23 +242,28 @@ export function buildPreviewQuote({
     sortOrder: v2.lineOrder ? (position.get(key) ?? 0) : 0,
   })
 
+  const start = data.start_date ?? data.billing_start_date
+  const expires = data.expires_at ?? data.valid_until
+  const rules = scheduleRules(schedule)
+  const term = schedule?.term
+
   const quote = create(QuoteSchema, {
     id: 'preview-quote',
     quoteNumber: data.quote_number,
     planVersionId: data.plan_version_id,
     customerId: data.customer_id,
     currency,
-    startDate: data.start_date ? mapDatev2(data.start_date) : mapDatev2(new Date()),
-    billingStartDate: data.billing_start_date ? mapDatev2(data.billing_start_date) : undefined,
-    endDate: data.end_date ? mapDatev2(data.end_date) : undefined,
+    startDate: start ? mapDatev2(start) : undefined,
+    endDate: data.end_date && !rules.endsWithTerm ? mapDatev2(data.end_date) : undefined,
     trialDuration: typeof data.trial_duration === 'number' ? data.trial_duration : undefined,
     trialFree: data.trial_duration ? true : undefined,
     trialPlanId: data.trial_duration ? data.trial_plan_id : undefined,
     trialEndAction: trialEndToProto(data.trial_duration, data.trial_end_action),
     billingDayAnchor:
-      typeof data.billing_day_anchor === 'number' ? data.billing_day_anchor : undefined,
-    expiresAt: data.expires_at ? mapDatev2(data.expires_at) : undefined,
-    validUntil: data.valid_until ? mapDatev2(data.valid_until) : undefined,
+      typeof data.billing_day_anchor === 'number' && !rules.renewsOnStartDay
+        ? data.billing_day_anchor
+        : undefined,
+    expiresAt: expires ? mapDatev2(expires) : undefined,
     internalNotes: data.internal_notes,
     netTerms: typeof data.net_terms === 'number' ? data.net_terms : defaultNetTerms,
     recipients: (data.recipients ?? []).map(r => ({ name: r.name, email: r.email })),
@@ -319,6 +328,13 @@ export function buildPreviewQuote({
       couponTerms,
       customer,
       invoicingEntity,
+      contractTerm: term && {
+        termMonths: term.termMonths,
+        autoRenew: term.autoRenew,
+        renewalMonths: term.renewalMonths,
+        noticeDays: term.noticeDays,
+        upliftPercent: term.upliftPercent,
+      },
     }),
     lines: lines.map(line => ({ ...line, ...presentation(line.key) })),
   }

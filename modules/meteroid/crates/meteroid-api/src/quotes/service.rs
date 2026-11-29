@@ -2,7 +2,7 @@ use super::{QuoteServiceComponents, mapping};
 use crate::entitlements::mapping::entitlement_spec_from_proto;
 use crate::quotes::error::QuoteApiError;
 use common_domain::ids::QuoteDraftId;
-use common_domain::ids::{AddOnId, BaseId, CouponId, CustomerId, PlanVersionId, PriceId, QuoteId};
+use common_domain::ids::{BaseId, CouponId, CustomerId, PlanVersionId, QuoteId};
 use common_grpc::middleware::server::auth::RequestExt;
 use meteroid_app::conversions::FromProtoOpt;
 use meteroid_app::features::{
@@ -29,30 +29,21 @@ use meteroid_grpc::meteroid::api::quotes::v1::{
     SaveQuoteDraftResponse,
 };
 use meteroid_grpc_mapping::utils::PaginationExt;
-use meteroid_store::domain::add_ons::AddOn;
 use meteroid_store::domain::customer_emails::EmailKind;
-use meteroid_store::domain::price_cells::{OptionPricing, resolve_option, sold_options};
 use meteroid_store::domain::quote_drafts::{QuoteDraftSave, QuoteDraftSaveOutcome};
+use meteroid_store::domain::quotes::QuotePriceComponentNew;
 use meteroid_store::domain::quotes::{QuoteAddOnNew, QuoteCouponNew, UnsavedQuote};
-use meteroid_store::domain::{CreateSubscriptionAddOns, CreateSubscriptionComponents};
-use meteroid_store::domain::{PriceComponent, quotes::QuotePriceComponentNew};
-use meteroid_store::repositories::CreditUnitsInterface;
-use meteroid_store::repositories::PlanOptionInterface;
 use meteroid_store::repositories::QuotesInterface;
 use meteroid_store::repositories::customer_emails::CustomerEmailsInterface;
 use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 use meteroid_store::repositories::quote_approvals::QuoteApprovalsInterface;
 use meteroid_store::repositories::quote_drafts::QuoteDraftsInterface;
 use meteroid_store::repositories::quote_signing::{QuoteSigningInterface, SignQuoteInput};
-use nanoid::nanoid;
+use meteroid_store::services::quote_lines::QuoteLinesAsked;
 use tonic::{Request, Response, Status};
 
 use crate::subscriptions::mapping::add_ons::create_subscription_add_ons_from_grpc;
 use crate::subscriptions::mapping::price_components::create_subscription_components_from_grpc;
-use common_utils::rng::UPPER_ALPHANUMERIC;
-use meteroid_store::repositories::add_ons::AddOnInterfaceAuto;
-use meteroid_store::repositories::price_components::PriceComponentInterfaceAuto;
-use meteroid_store::repositories::prices::PriceInterface;
 
 #[tonic::async_trait]
 impl QuotesService for QuoteServiceComponents {
@@ -72,12 +63,7 @@ impl QuotesService for QuoteServiceComponents {
 
         let quote_id = QuoteId::new();
         let mut prepared = self
-            .prepare_quote(
-                tenant_id,
-                quote_id,
-                quote,
-                format!("Q-{}", nanoid!(8, &UPPER_ALPHANUMERIC)),
-            )
+            .prepare_quote(tenant_id, quote_id, quote, String::new())
             .await?;
         if let common_domain::actor::Actor::User { id } = &actor {
             prepared.quote_new.owner_id = Some(*id);
@@ -105,6 +91,8 @@ impl QuotesService for QuoteServiceComponents {
         }
         self.ensure_signers_allowed(organization_id, prepared.quote_new.recipients.len(), 1)
             .await?;
+        self.ensure_schedule_allowed(organization_id, &prepared)
+            .await?;
         ensure_credit_pricing_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
@@ -120,17 +108,13 @@ impl QuotesService for QuoteServiceComponents {
                 prepared.add_ons,
                 prepared.coupons,
                 prepared.pending_addon_materializations,
+                prepared.minimum,
+                prepared.schedule,
                 actor,
             )
             .await
             .map_err(Into::<QuoteApiError>::into)?;
 
-        if let Some((amount_subunit, scope)) = prepared.minimum {
-            self.store
-                .set_quote_minimum(tenant_id, created_quote.id, amount_subunit, scope)
-                .await
-                .map_err(Into::<QuoteApiError>::into)?;
-        }
         self.after_quote_write(tenant_id, created_quote.id).await?;
 
         let detailed_quote = self
@@ -335,15 +319,31 @@ impl QuotesService for QuoteServiceComponents {
         &self,
         _request: Request<PreviewQuoteRequest>,
     ) -> Result<Response<PreviewQuoteResponse>, Status> {
-        unimplemented!()
+        Err(Status::unimplemented(
+            "A quote's HTML preview is not available: read it with GetQuote",
+        ))
     }
 
     #[tracing::instrument(skip_all)]
     async fn expire_quote(
         &self,
-        _request: Request<ExpireQuoteRequest>,
+        request: Request<ExpireQuoteRequest>,
     ) -> Result<Response<ExpireQuoteResponse>, Status> {
-        unimplemented!()
+        let tenant_id = request.tenant()?;
+        let actor = request.actor_typed()?;
+        let quote_id = QuoteId::from_proto(&request.into_inner().id)?;
+        self.store
+            .expire_quote(actor, quote_id, tenant_id)
+            .await
+            .map_err(Into::<QuoteApiError>::into)?;
+        let quote = self
+            .store
+            .get_detailed_quote_by_id(tenant_id, quote_id)
+            .await
+            .map_err(Into::<QuoteApiError>::into)?;
+        Ok(Response::new(ExpireQuoteResponse {
+            quote: Some(mapping::quotes::detailed_quote_domain_to_proto(&quote)),
+        }))
     }
 
     #[tracing::instrument(skip_all)]
@@ -384,9 +384,61 @@ impl QuotesService for QuoteServiceComponents {
     #[tracing::instrument(skip_all)]
     async fn duplicate_quote(
         &self,
-        _request: Request<DuplicateQuoteRequest>,
+        request: Request<DuplicateQuoteRequest>,
     ) -> Result<Response<DuplicateQuoteResponse>, Status> {
-        unimplemented!()
+        let tenant_id = request.tenant()?;
+        let organization_id = request.organization()?;
+        let actor = request.actor_typed()?;
+        let inner = request.into_inner();
+        let source_id = QuoteId::from_proto(&inner.id)?;
+        let customer_id = inner
+            .new_customer_id
+            .as_deref()
+            .filter(|id| !id.is_empty())
+            .map(CustomerId::from_proto)
+            .transpose()?;
+        let source = self
+            .store
+            .get_detailed_quote_by_id(tenant_id, source_id)
+            .await
+            .map_err(Into::<QuoteApiError>::into)?;
+        let owner_id = match &actor {
+            common_domain::actor::Actor::User { id } => Some(*id),
+            _ => None,
+        };
+        let copy = source.copy_as(QuoteId::new(), customer_id, owner_id);
+        let schedules = !copy.schedule.phases.is_empty() || copy.schedule.term.is_some();
+        meteroid_app::features::ensure_change_allowed(
+            self.feature_resolver.as_ref(),
+            organization_id,
+            gates::SUBSCRIPTION_PHASES,
+            schedules,
+            "Quote phases and contract terms are not available for your plan",
+        )
+        .await?;
+        let created = self
+            .store
+            .insert_quote_with_details(
+                copy.quote,
+                copy.components,
+                copy.add_ons,
+                copy.coupons,
+                vec![],
+                copy.minimum,
+                Some(copy.schedule),
+                actor,
+            )
+            .await
+            .map_err(Into::<QuoteApiError>::into)?;
+        self.after_quote_write(tenant_id, created.id).await?;
+        let quote = self
+            .store
+            .get_detailed_quote_by_id(tenant_id, created.id)
+            .await
+            .map_err(Into::<QuoteApiError>::into)?;
+        Ok(Response::new(DuplicateQuoteResponse {
+            quote: Some(mapping::quotes::detailed_quote_domain_to_proto(&quote)),
+        }))
     }
 
     #[tracing::instrument(skip_all)]
@@ -479,6 +531,8 @@ impl QuotesService for QuoteServiceComponents {
             existing.recipients.len(),
         )
         .await?;
+        self.ensure_schedule_allowed(organization_id, &prepared)
+            .await?;
         ensure_credit_pricing_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
@@ -495,6 +549,7 @@ impl QuotesService for QuoteServiceComponents {
                 prepared.coupons,
                 prepared.pending_addon_materializations,
                 prepared.minimum,
+                prepared.schedule,
                 actor.clone(),
                 revisions,
                 expected_updated_at,
@@ -508,7 +563,11 @@ impl QuotesService for QuoteServiceComponents {
                 .await
                 .map_err(Into::<QuoteApiError>::into)?;
             self.store
-                .record_quote_revision(tenant_id, quote_id, Some(actor_label(&actor)))
+                .record_quote_revision(
+                    tenant_id,
+                    quote_id,
+                    Some(meteroid_store::services::quote_lines::actor_label(&actor)),
+                )
                 .await
                 .map_err(Into::<QuoteApiError>::into)?;
         }
@@ -616,6 +675,7 @@ impl QuotesService for QuoteServiceComponents {
                     add_ons: prepared.add_ons,
                     coupons: prepared.coupons,
                     minimum: prepared.minimum,
+                    schedule: prepared.schedule,
                 },
             )
             .await
@@ -953,7 +1013,8 @@ impl QuotesService for QuoteServiceComponents {
                 Status::permission_denied("You are not a countersigner of this quote")
             })?;
 
-        self.store
+        let outcome = self
+            .store
             .sign_quote(
                 tenant_id,
                 SignQuoteInput {
@@ -976,6 +1037,15 @@ impl QuotesService for QuoteServiceComponents {
             )
             .await
             .map_err(Into::<QuoteApiError>::into)?;
+        // Accepted, it is valued from the day it starts on.
+        if outcome.accepted
+            && let Err(error) = self
+                .services
+                .refresh_quote_contract_value(tenant_id, quote_id)
+                .await
+        {
+            log::warn!("quote {quote_id:?} accepted, not revalued: {error:?}");
+        }
         self.store
             .sync_quote_to_hubspot(tenant_id, quote_id)
             .await
@@ -1069,15 +1139,6 @@ fn editor(actor: &common_domain::actor::Actor) -> Result<common_domain::ids::Use
     }
 }
 
-fn actor_label(actor: &common_domain::actor::Actor) -> String {
-    use common_domain::actor::Actor;
-    match actor {
-        Actor::User { id } => format!("user:{}", id.as_uuid()),
-        Actor::ApiToken { id } => format!("api_token:{}", id.as_uuid()),
-        other => format!("{:?}", other.actor_type()).to_lowercase(),
-    }
-}
-
 impl QuoteServiceComponents {
     async fn gate_open(
         &self,
@@ -1112,23 +1173,10 @@ impl QuoteServiceComponents {
         tenant_id: common_domain::ids::TenantId,
         quote_id: QuoteId,
     ) -> Result<(), Status> {
-        self.store
-            .refresh_quote_document(tenant_id, quote_id)
-            .await
-            .map_err(Into::<QuoteApiError>::into)?;
         self.services
-            .refresh_quote_contract_value(tenant_id, quote_id)
+            .after_quote_write(tenant_id, quote_id)
             .await
-            .map_err(Into::<QuoteApiError>::into)?;
-        self.store
-            .quote_approval_requirement(tenant_id, quote_id)
-            .await
-            .map_err(Into::<QuoteApiError>::into)?;
-        self.store
-            .sync_quote_to_hubspot(tenant_id, quote_id)
-            .await
-            .map_err(Into::<QuoteApiError>::into)?;
-        Ok(())
+            .map_err(|e| Into::<QuoteApiError>::into(e).into())
     }
 
     async fn after_publish(
@@ -1138,21 +1186,11 @@ impl QuoteServiceComponents {
         quote_id: QuoteId,
         actor: &common_domain::actor::Actor,
     ) -> Result<(), Status> {
-        if self.gate_open(organization_id, gates::QUOTES_FULL).await {
-            self.services
-                .refresh_quote_contract_value(tenant_id, quote_id)
-                .await
-                .map_err(Into::<QuoteApiError>::into)?;
-            self.store
-                .record_quote_revision(tenant_id, quote_id, Some(actor_label(actor)))
-                .await
-                .map_err(Into::<QuoteApiError>::into)?;
-        }
-        self.store
-            .sync_quote_to_hubspot(tenant_id, quote_id)
+        let revisions = self.gate_open(organization_id, gates::QUOTES_FULL).await;
+        self.services
+            .after_quote_publish(tenant_id, quote_id, revisions, actor)
             .await
-            .map_err(Into::<QuoteApiError>::into)?;
-        Ok(())
+            .map_err(|e| Into::<QuoteApiError>::into(e).into())
     }
 
     /// Publishing a quote that matches an approval rule needs an approval of its current content.
@@ -1161,35 +1199,17 @@ impl QuoteServiceComponents {
         tenant_id: common_domain::ids::TenantId,
         quote_id: QuoteId,
     ) -> Result<(), Status> {
-        let quote = self
-            .store
-            .get_quote_by_id(tenant_id, quote_id)
+        match self
+            .services
+            .quote_unapproved_rules(tenant_id, quote_id)
             .await
-            .map_err(Into::<QuoteApiError>::into)?;
-        if quote.status != meteroid_store::domain::enums::QuoteStatusEnum::Draft {
-            return Ok(());
+            .map_err(Into::<QuoteApiError>::into)?
+        {
+            None => Ok(()),
+            Some(rules) => Err(Status::failed_precondition(format!(
+                "This quote needs an approval before it is published ({rules})"
+            ))),
         }
-        self.store
-            .refresh_quote_document(tenant_id, quote_id)
-            .await
-            .map_err(Into::<QuoteApiError>::into)?;
-        let (quote, requirement) = self
-            .store
-            .quote_approval_requirement(tenant_id, quote_id)
-            .await
-            .map_err(Into::<QuoteApiError>::into)?;
-        if requirement.is_satisfied(quote.document_hash.as_deref()) {
-            return Ok(());
-        }
-        let rules = requirement
-            .matched_rules
-            .iter()
-            .map(|r| r.name.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
-        Err(Status::failed_precondition(format!(
-            "This quote needs an approval before it is published ({rules})"
-        )))
     }
 
     async fn ensure_signers_allowed(
@@ -1219,7 +1239,17 @@ struct PreparedQuote {
         i64,
         meteroid_store::domain::plan_minimums::CreateMinimumScope,
     )>,
+    schedule: Option<meteroid_store::domain::quotes::QuoteSchedule>,
     creates_credit_product: bool,
+}
+
+impl PreparedQuote {
+    /// Whether it sets phases or a term, which are Enterprise's (`subscription_phases`).
+    fn schedules(&self) -> bool {
+        self.schedule
+            .as_ref()
+            .is_some_and(|schedule| !schedule.phases.is_empty() || schedule.term.is_some())
+    }
 }
 
 impl QuoteServiceComponents {
@@ -1257,6 +1287,23 @@ impl QuoteServiceComponents {
             .filter(|t| !t.is_empty())
             .map(|t| common_domain::ids::QuoteTemplateId::from_proto(&t))
             .transpose()?;
+        let schedule = quote
+            .schedule
+            .take()
+            .map(|schedule| {
+                Ok::<_, Status>(meteroid_store::domain::quotes::QuoteSchedule {
+                    phases: schedule
+                        .phases
+                        .into_iter()
+                        .map(meteroid_grpc_mapping::subscriptionphases::template_from_proto)
+                        .collect::<Result<_, _>>()?,
+                    term: schedule
+                        .term
+                        .map(meteroid_grpc_mapping::subscriptionphases::quote_term_from_proto)
+                        .transpose()?,
+                })
+            })
+            .transpose()?;
         let consent_text = quote.consent_text.take().filter(|c| !c.trim().is_empty());
         let customer_actions = quote.customer_actions.take();
         let customer_id = CustomerId::from_proto(&quote.customer_id)?;
@@ -1282,9 +1329,11 @@ impl QuoteServiceComponents {
             .map(mapping::quotes::recipient_details_to_domain)
             .collect();
 
-        // Parse optional start_date
+        // `billing_start_date` and `start_date` are one date: the subscription's start.
         let billing_start_date = quote
-            .start_date
+            .billing_start_date
+            .filter(|s| !s.trim().is_empty())
+            .or(quote.start_date)
             .and_then(|s| chrono::NaiveDate::from_proto_opt(Some(s)).ok())
             .flatten();
 
@@ -1414,125 +1463,34 @@ impl QuoteServiceComponents {
             }
         }
 
-        let mut creates_credit_product = false;
-        // Process quote components (fetch plan price components + products + prices first)
-        let mut quote_components = if let Some(components) = quote.components {
-            // A quote is priced in its currency, as its subscription will be.
-            let mut price_components = self
-                .store
-                .list_price_components(plan_version_id, tenant_id)
-                .await
-                .map_err(Into::<QuoteApiError>::into)?;
-            let create_components = create_subscription_components_from_grpc(components)?;
-            // Priced in one option of the plan: the one asked, else the first sold in the currency.
-            let options = self
-                .store
-                .list_plan_options(tenant_id, plan_version_id)
-                .await
-                .map_err(Into::<QuoteApiError>::into)?;
-            let option = match &asked_option {
-                Some(asked) => resolve_option(&options, Some(asked)),
-                None => {
-                    match sold_options(&options, &price_components, &quote_new.currency).first() {
-                        Some(option) => Ok(*option),
-                        None => resolve_option(&options, None),
-                    }
-                }
-            }
-            .map_err(|e| Status::invalid_argument(e.current_context().to_string()))?;
-            quote_new.plan_option = Some(option.alias.clone());
-            let pricing = OptionPricing::new(option.id, &quote_new.currency);
-            // As a subscription's creation does: a removed or overridden component sells nothing.
-            for component in &mut price_components {
-                let replaced = create_components.remove_components.contains(&component.id)
-                    || create_components
-                        .overridden_components
-                        .iter()
-                        .any(|o| o.component_id == component.id);
-                if replaced {
-                    continue;
-                }
-                // Never taken for an included product only for lack of a price in the cell.
-                if !component.prices.is_empty() && pricing.prices(component).is_empty() {
-                    return Err(Status::invalid_argument(format!(
-                        "{} has no price in {} for {}",
-                        component.name, quote_new.currency, option.name
-                    )));
-                }
-                pricing.narrow(std::slice::from_mut(component));
-            }
-            creates_credit_product = create_components.extra_components.iter().any(|e| {
-                e.fee_structure
-                    .as_ref()
-                    .or_else(|| e.product_ref.new_product_structure())
-                    .is_some_and(|fs| fs.is_credit())
-            });
-
-            // Batch-load all existing prices from overrides and extras
-            let existing_price_ids: Vec<PriceId> = create_components
-                .overridden_components
-                .iter()
-                .filter_map(|ov| ov.price_entry.existing_price_id())
-                .chain(
-                    create_components
-                        .extra_components
-                        .iter()
-                        .filter_map(|ex| ex.price_entry.existing_price_id()),
-                )
-                .collect();
-
-            let prices_map: std::collections::HashMap<PriceId, _> = if existing_price_ids.is_empty()
-            {
-                std::collections::HashMap::new()
-            } else {
-                self.store
-                    .list_prices_by_ids(&existing_price_ids, tenant_id)
-                    .await
-                    .map_err(Into::<QuoteApiError>::into)?
-                    .into_iter()
-                    .map(|p| (p.id, p))
-                    .collect()
-            };
-
-            let units = self
-                .store
-                .get_credit_units_by_ids(
-                    tenant_id,
-                    price_components
-                        .iter()
-                        .flat_map(|pc| pc.credit_unit_ids())
-                        .chain(
-                            prices_map
-                                .values()
-                                .flat_map(meteroid_store::domain::Price::credit_unit_ids),
-                        )
-                        .chain(
-                            create_components
-                                .overridden_components
-                                .iter()
-                                .flat_map(|ov| ov.price_entry.new_credit_unit_ids()),
-                        )
-                        .chain(
-                            create_components
-                                .extra_components
-                                .iter()
-                                .flat_map(|ex| ex.price_entry.new_credit_unit_ids()),
-                        )
-                        .collect(),
-                )
-                .await
-                .map_err(Into::<QuoteApiError>::into)?;
-
-            process_quote_components(
-                &create_components,
-                &price_components,
-                &prices_map,
-                &units,
+        let lines = self
+            .services
+            .resolve_quote_lines(
+                tenant_id,
                 quote_id,
-            )?
-        } else {
-            vec![]
-        };
+                QuoteLinesAsked {
+                    plan_version_id,
+                    currency: quote_new.currency.clone(),
+                    option: asked_option,
+                    components: quote
+                        .components
+                        .map(create_subscription_components_from_grpc)
+                        .transpose()?,
+                    add_ons: quote
+                        .add_ons
+                        .map(create_subscription_add_ons_from_grpc)
+                        .transpose()?,
+                    net_terms: requested_net_terms,
+                },
+            )
+            .await
+            .map_err(Into::<QuoteApiError>::into)?;
+        quote_new.plan_option = lines.plan_option;
+        quote_new.net_terms = lines.net_terms;
+        let creates_credit_product = lines.creates_credit_product;
+        let mut quote_components = lines.components;
+        let mut quote_add_ons = lines.add_ons;
+        let mut pending_addon_materializations = lines.pending_addon_materializations;
 
         // Attach informative example usage quantities to usage-based components only.
         if !examples_by_component_id.is_empty() || !examples_by_name.is_empty() {
@@ -1548,93 +1506,6 @@ impl QuoteServiceComponents {
                 }
             }
         }
-
-        // Load plan info for product_family_id (needed for add-on materialization)
-        use meteroid_store::repositories::plans::PlansInterfaceAuto;
-        let plan_with_version = self
-            .store
-            .get_plan_by_version_id(plan_version_id, tenant_id)
-            .await
-            .map_err(Into::<QuoteApiError>::into)?;
-
-        let plan_version = plan_with_version
-            .version
-            .as_ref()
-            .ok_or_else(|| QuoteApiError::InvalidArgument("Plan version not found".to_string()))?;
-        // The subscription it converts to bills in the plan's currency.
-        if quote_new.currency != plan_version.currency {
-            return Err(Status::invalid_argument(format!(
-                "The quote is in {} but its plan bills in {}",
-                quote_new.currency, plan_version.currency
-            )));
-        }
-
-        // Process quote add-ons (fetch add-on details first)
-        let (mut quote_add_ons, mut pending_addon_materializations) = if let Some(add_ons_proto) =
-            quote.add_ons
-        {
-            let create_add_ons = create_subscription_add_ons_from_grpc(add_ons_proto)?;
-
-            if !create_add_ons.add_ons.is_empty() {
-                let add_on_ids: Vec<AddOnId> =
-                    create_add_ons.add_ons.iter().map(|a| a.add_on_id).collect();
-
-                let add_ons = self
-                    .store
-                    .list_add_ons_by_ids(tenant_id, add_on_ids)
-                    .await
-                    .map_err(Into::<QuoteApiError>::into)?;
-
-                // Collect price_ids from add-ons for fee resolution (each its own structure)
-                let price_ids: Vec<PriceId> = add_ons.iter().flat_map(|a| a.price_ids()).collect();
-
-                let prices = self
-                    .store
-                    .list_prices_by_ids(&price_ids, tenant_id)
-                    .await
-                    .map_err(Into::<QuoteApiError>::into)?;
-                let prices_map: std::collections::HashMap<PriceId, _> =
-                    prices.into_iter().map(|p| (p.id, p)).collect();
-
-                let units = self
-                    .store
-                    .get_credit_units_by_ids(
-                        tenant_id,
-                        prices_map
-                            .values()
-                            .flat_map(meteroid_store::domain::Price::credit_unit_ids)
-                            .chain(
-                                create_add_ons
-                                    .add_ons
-                                    .iter()
-                                    .flat_map(|a| a.customization.new_credit_unit_ids()),
-                            )
-                            .collect(),
-                    )
-                    .await
-                    .map_err(Into::<QuoteApiError>::into)?;
-
-                // Quoted on the plan's term: the shortest recurring period of its charges.
-                let term = quote_components
-                    .iter()
-                    .filter_map(|c| c.period.as_billing_period_opt())
-                    .min();
-                process_quote_add_ons(
-                    &create_add_ons,
-                    &add_ons,
-                    &prices_map,
-                    &units,
-                    quote_id,
-                    plan_with_version.plan.product_family_id,
-                    &plan_version.currency,
-                    term,
-                )?
-            } else {
-                (vec![], vec![])
-            }
-        } else {
-            (vec![], vec![])
-        };
 
         super::v2::apply_line_details(
             &line_details,
@@ -1658,25 +1529,6 @@ impl QuoteServiceComponents {
             None => vec![],
         };
 
-        if requested_net_terms.is_none() {
-            // Without customized components the quote bills the plan's own.
-            let sells_credit = if quote_components.is_empty() {
-                self.store
-                    .list_price_components(plan_version_id, tenant_id)
-                    .await
-                    .map_err(Into::<QuoteApiError>::into)?
-                    .iter()
-                    .any(PriceComponent::sells_credit)
-            } else {
-                quote_components.iter().any(|c| c.fee.sells_credit())
-            } || quote_add_ons.iter().any(|a| a.fee.sells_credit());
-            let net_terms = meteroid_store::domain::subscriptions::default_net_terms(
-                sells_credit,
-                u32::try_from(plan_version.net_terms).unwrap_or(0),
-            );
-            quote_new.net_terms = i32::try_from(net_terms).unwrap_or(plan_version.net_terms);
-        }
-
         Ok(PreparedQuote {
             quote_new,
             components: quote_components,
@@ -1684,298 +1536,23 @@ impl QuoteServiceComponents {
             coupons: quote_coupons,
             pending_addon_materializations,
             minimum,
+            schedule,
             creates_credit_product,
         })
     }
-}
 
-fn process_quote_components(
-    components: &CreateSubscriptionComponents,
-    price_components: &[PriceComponent],
-    prices: &std::collections::HashMap<PriceId, meteroid_store::domain::Price>,
-    units: &meteroid_store::domain::credit_units::CreditUnitsById,
-    quote_id: QuoteId,
-) -> Result<Vec<QuotePriceComponentNew>, Status> {
-    use meteroid_store::domain::price_components::{ComponentParameters, PriceEntry, ProductRef};
-    use meteroid_store::domain::prices::resolve_fee_from_entry;
-
-    let mut processed_components = Vec::new();
-
-    // Process parameterized components. An overridden one is priced by its override below,
-    // which takes the parameters (the seat count), as a subscription's creation does.
-    for parameterized in &components.parameterized_components {
-        if components
-            .overridden_components
-            .iter()
-            .any(|o| o.component_id == parameterized.component_id)
-        {
-            continue;
-        }
-        if let Some(price_component) = price_components
-            .iter()
-            .find(|pc| pc.id == parameterized.component_id)
-        {
-            let params = ComponentParameters {
-                initial_slot_count: parameterized.parameters.initial_slot_count,
-                billing_period: parameterized.parameters.billing_period,
-                committed_capacity: parameterized.parameters.committed_capacity,
-            };
-            let resolved = price_component
-                .resolve_subscription_fee(units, Some(&params))
-                .map_err(|e| Status::internal(format!("Failed to process component fee: {e}")))?;
-
-            processed_components.push(QuotePriceComponentNew {
-                name: price_component.name.clone(),
-                quote_id,
-                price_component_id: Some(price_component.id),
-                product_id: price_component.product_id,
-                period: resolved.period,
-                fee: resolved.fee,
-                is_override: false,
-                price_id: resolved.price_id,
-                example_usage_quantity: None,
-                description: None,
-                sort_order: 0,
-                discount_percent: None,
-                list_fee: None,
-            });
-        }
+    async fn ensure_schedule_allowed(
+        &self,
+        organization_id: common_domain::ids::OrganizationId,
+        prepared: &PreparedQuote,
+    ) -> Result<(), Status> {
+        meteroid_app::features::ensure_change_allowed(
+            self.feature_resolver.as_ref(),
+            organization_id,
+            gates::SUBSCRIPTION_PHASES,
+            prepared.schedules(),
+            "Quote phases and contract terms are not available for your plan",
+        )
+        .await
     }
-
-    // Process overridden components
-    for overridden in &components.overridden_components {
-        if let Some(price_component) = price_components
-            .iter()
-            .find(|pc| pc.id == overridden.component_id)
-        {
-            let product_id = price_component.product_id.ok_or_else(|| {
-                Status::invalid_argument(format!(
-                    "Cannot override component {} — it has no product_id",
-                    price_component.id
-                ))
-            })?;
-
-            let fee_structure = price_component.structure().ok_or_else(|| {
-                Status::invalid_argument(format!(
-                    "Cannot override component {}: it includes its product with no charge",
-                    price_component.id
-                ))
-            })?;
-
-            let (mut fee, period) =
-                resolve_fee_from_entry(fee_structure, &overridden.price_entry, prices, units)
-                    .map_err(|e| {
-                        Status::internal(format!("Failed to resolve override fee: {e}"))
-                    })?;
-            if let Some(parameterized) = components
-                .parameterized_components
-                .iter()
-                .find(|p| p.component_id == overridden.component_id)
-            {
-                fee.apply_parameters(&parameterized.parameters);
-            }
-
-            processed_components.push(QuotePriceComponentNew {
-                name: overridden.name.clone(),
-                quote_id,
-                price_component_id: Some(price_component.id),
-                product_id: Some(product_id),
-                period,
-                fee,
-                is_override: true,
-                price_id: overridden.price_entry.existing_price_id(),
-                example_usage_quantity: None,
-                description: None,
-                sort_order: 0,
-                discount_percent: None,
-                list_fee: None,
-            });
-        }
-    }
-
-    // Process extra components
-    for extra in &components.extra_components {
-        // The charge's own shape, else its new product's, else that of the plan charge its
-        // existing price is linked to.
-        let linked = extra.price_entry.existing_price_id().and_then(|price_id| {
-            price_components
-                .iter()
-                .find(|pc| pc.prices.iter().any(|p| p.id == price_id))
-                .and_then(|pc| pc.structure().cloned())
-        });
-        let fee_structure = extra
-            .fee_structure
-            .clone()
-            .or_else(|| extra.product_ref.new_product_structure().cloned())
-            .or(linked)
-            .ok_or_else(|| {
-                Status::invalid_argument(format!(
-                    "{}: name how the charge bills its product",
-                    extra.name
-                ))
-            })?;
-
-        if matches!(extra.product_ref, ProductRef::New { .. })
-            && matches!(extra.price_entry, PriceEntry::Existing(_))
-        {
-            return Err(Status::invalid_argument(
-                "Cannot use existing price with a new product",
-            ));
-        }
-
-        let (fee, period) =
-            resolve_fee_from_entry(&fee_structure, &extra.price_entry, prices, units).map_err(
-                |e| Status::internal(format!("Failed to resolve extra component fee: {e}")),
-            )?;
-
-        processed_components.push(QuotePriceComponentNew {
-            name: extra.name.clone(),
-            quote_id,
-            price_component_id: None,
-            product_id: extra.product_ref.existing_product_id(),
-            period,
-            fee,
-            is_override: false,
-            price_id: extra.price_entry.existing_price_id(),
-            example_usage_quantity: None,
-            description: None,
-            sort_order: 0,
-            discount_percent: None,
-            list_fee: None,
-        });
-    }
-
-    // Process components that are not removed or customized (default plan components)
-    let configured_component_ids: std::collections::HashSet<common_domain::ids::PriceComponentId> =
-        components
-            .parameterized_components
-            .iter()
-            .map(|p| p.component_id)
-            .chain(
-                components
-                    .overridden_components
-                    .iter()
-                    .map(|o| o.component_id),
-            )
-            .collect();
-
-    for price_component in price_components {
-        // Skip if component is removed, parameterized, or overridden
-        if components.remove_components.contains(&price_component.id)
-            || configured_component_ids.contains(&price_component.id)
-        {
-            continue;
-        }
-
-        let resolved = price_component
-            .resolve_subscription_fee(units, None)
-            .map_err(|e| {
-                Status::internal(format!("Failed to process default component fee: {e}"))
-            })?;
-
-        processed_components.push(QuotePriceComponentNew {
-            name: price_component.name.clone(),
-            quote_id,
-            price_component_id: Some(price_component.id),
-            product_id: price_component.product_id,
-            period: resolved.period,
-            fee: resolved.fee,
-            is_override: false,
-            price_id: resolved.price_id,
-            example_usage_quantity: None,
-            description: None,
-            sort_order: 0,
-            discount_percent: None,
-            list_fee: None,
-        });
-    }
-
-    Ok(processed_components)
-}
-
-fn process_quote_add_ons(
-    create_add_ons: &CreateSubscriptionAddOns,
-    add_ons: &[AddOn],
-    prices: &std::collections::HashMap<common_domain::ids::PriceId, meteroid_store::domain::Price>,
-    units: &meteroid_store::domain::credit_units::CreditUnitsById,
-    quote_id: QuoteId,
-    product_family_id: common_domain::ids::ProductFamilyId,
-    currency: &str,
-    term: Option<meteroid_store::domain::enums::BillingPeriodEnum>,
-) -> Result<
-    (
-        Vec<QuoteAddOnNew>,
-        Vec<meteroid_store::services::PendingMaterialization>,
-    ),
-    Status,
-> {
-    use meteroid_store::domain::price_components::{PriceEntry, ProductRef};
-    use meteroid_store::domain::subscription_add_ons::SubscriptionAddOnCustomization;
-    use meteroid_store::services::PendingMaterialization;
-
-    let mut processed_add_ons = Vec::new();
-    let mut pending_materializations = Vec::new();
-
-    for cs_ao in &create_add_ons.add_ons {
-        let add_on = add_ons
-            .iter()
-            .find(|x| x.id == cs_ao.add_on_id)
-            .ok_or_else(|| Status::not_found(format!("Add-on {} not found", cs_ao.add_on_id)))?;
-        // A seat add-on bills its quantity's count: one instance at most.
-        if add_on.charges_seats() && cs_ao.quantity > 1 {
-            return Err(Status::invalid_argument(format!(
-                "{} charges per seat: one instance at most",
-                add_on.name
-            )));
-        }
-
-        // Quoted at its price in the quote's currency on its term (the one asked, else the
-        // plan's); a price override keeps its own.
-        let add_on = match &cs_ao.customization {
-            SubscriptionAddOnCustomization::PriceOverride { .. } => add_on.clone(),
-            SubscriptionAddOnCustomization::Parameterization(param) => add_on
-                .in_currency(currency, param.billing_period.or(term))
-                .map_err(|e| Status::invalid_argument(e.to_string()))?,
-            SubscriptionAddOnCustomization::None => add_on
-                .in_currency(currency, term)
-                .map_err(|e| Status::invalid_argument(e.to_string()))?,
-        };
-        let add_on = &add_on;
-        let resolved = add_on
-            .resolve_customized(prices, units, &cs_ao.customization)
-            .map_err(|e| Status::internal(format!("Failed to resolve add-on fee: {e}")))?;
-
-        let idx = processed_add_ons.len();
-
-        if resolved.price_id.is_none()
-            && let Some(PriceEntry::New(_)) = &resolved.price_entry
-        {
-            pending_materializations.push(PendingMaterialization {
-                component_index: idx,
-                name: resolved.name.clone(),
-                product_ref: ProductRef::Existing(add_on.product_id),
-                price_entry: resolved.price_entry.clone().unwrap(),
-                fee_structure: add_on.fee_structure.clone(),
-                product_family_id,
-                currency: currency.to_string(),
-            });
-        }
-
-        processed_add_ons.push(QuoteAddOnNew {
-            quote_id,
-            add_on_id: add_on.id,
-            name: resolved.name,
-            period: resolved.period,
-            fee: resolved.fee,
-            product_id: resolved.product_id,
-            price_id: resolved.price_id,
-            quantity: cs_ao.quantity,
-            description: None,
-            sort_order: 0,
-            discount_percent: None,
-            list_fee: None,
-        });
-    }
-
-    Ok((processed_add_ons, pending_materializations))
 }

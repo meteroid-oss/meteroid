@@ -50,6 +50,11 @@ impl ServicesEdge {
                 .upsert(&mut conn)
                 .await
             }
+            // A sent quote keeps the value its documents state.
+            Err(error) if quote.quote.status != crate::domain::enums::QuoteStatusEnum::Draft => {
+                log::warn!("quote {quote_id:?} keeps its contract value: {error:?}");
+                Ok(())
+            }
             Err(error) => {
                 log::warn!("no contract value for quote {quote_id:?}: {error:?}");
                 QuoteContractValueRow::delete(&mut conn, tenant_id, quote_id).await
@@ -123,12 +128,12 @@ impl ServicesEdge {
                         .first()
                         .map(|sub| sub.id)
                         .ok_or_else(|| Report::new(StoreError::InsertError))?;
-                    let today = common_clock::now().date_naive();
-                    let projection = crate::services::timeline::project_tx(
+                    let projection = crate::services::timeline::value_tx(
                         conn,
                         tenant_id,
                         subscription_id,
-                        months_between(today, until).max(1),
+                        start,
+                        until,
                     )
                     .await?;
                     let phases = crate::services::subscriptions::phases::list_phases_tx(
@@ -261,6 +266,7 @@ pub(crate) fn contract_value(
         years: years.into_iter().map(major).collect(),
         phases,
         first_invoice: invoices.first().map(|invoice| major(invoice.total)),
+        first_invoice_on: invoices.first().map(|invoice| invoice.on),
     }
 }
 

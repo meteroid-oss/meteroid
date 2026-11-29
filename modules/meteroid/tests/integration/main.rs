@@ -106,6 +106,7 @@ mod test_rest_v2_customers;
 mod test_rest_v2_events;
 mod test_rest_v2_invoices;
 mod test_rest_v2_offers;
+mod test_rest_v2_quotes;
 mod test_rest_v2_subscriptions;
 mod test_rest_v2_usage;
 mod test_rest_v2_validation;

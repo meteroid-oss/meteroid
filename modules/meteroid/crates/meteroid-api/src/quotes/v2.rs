@@ -7,14 +7,13 @@ use common_domain::ids::{AddOnId, PriceComponentId};
 use meteroid_app::features::{Entitlements, QUOTES_FULL_NOT_IN_PLAN, gates};
 use meteroid_grpc::meteroid::api::quotes::v1::{QuoteLineDetail, quote_line_detail::Target};
 use meteroid_store::constants::Currencies;
-use meteroid_store::domain::enums::QuoteSignatureLevelEnum;
 use meteroid_store::domain::quote_document::{discount_fee, takes_discount};
 use meteroid_store::domain::quotes::{
-    DetailedQuote, QuoteAddOnNew, QuoteAttachment, QuoteNew, QuotePriceComponentNew,
+    DetailedQuote, QuoteAddOnNew, QuoteNew, QuotePriceComponentNew,
 };
 use meteroid_store::services::PendingMaterialization;
+use meteroid_store::services::quote_lines::changes_quotes_full;
 use rust_decimal::Decimal;
-use serde_json::json;
 use tonic::Status;
 
 use common_domain::ids::OrganizationId;
@@ -119,102 +118,6 @@ pub(crate) fn apply_line_details(
     Ok(())
 }
 
-fn line_key(price_component_id: Option<PriceComponentId>, name: &str) -> String {
-    price_component_id.map_or_else(|| format!("extra:{name}"), |id| format!("pc:{id}"))
-}
-
-/// What the line-editing gate covers, comparable between a request and the stored quote.
-pub(crate) fn line_editing_fingerprint(
-    components: impl Iterator<Item = (String, Option<String>, i32, Option<Decimal>)>,
-    add_ons: impl Iterator<Item = (String, Option<String>, i32, Option<Decimal>)>,
-    quote: &QuoteNewView,
-) -> serde_json::Value {
-    let lines: Vec<serde_json::Value> = components
-        .chain(add_ons)
-        .filter(|(_, description, sort_order, discount)| {
-            description.is_some() || *sort_order != 0 || discount.is_some()
-        })
-        .map(|(key, description, sort_order, discount)| {
-            json!([
-                key,
-                description,
-                sort_order,
-                discount.map(|d| d.normalize().to_string())
-            ])
-        })
-        .collect();
-    json!({
-        "lines": lines,
-        "display": serde_json::to_value(&quote.display_options).unwrap_or_default(),
-    })
-}
-
-/// The gated quote-level fields, borrowed from a new or a stored quote.
-pub(crate) struct QuoteNewView {
-    pub display_options: meteroid_store::domain::quotes::QuoteDisplayOptions,
-}
-
-pub(crate) fn requested_line_editing(
-    quote: &QuoteNew,
-    components: &[QuotePriceComponentNew],
-    add_ons: &[QuoteAddOnNew],
-) -> serde_json::Value {
-    line_editing_fingerprint(
-        components.iter().map(|c| {
-            (
-                line_key(c.price_component_id, &c.name),
-                c.description.clone(),
-                c.sort_order,
-                c.discount_percent,
-            )
-        }),
-        add_ons.iter().map(|a| {
-            (
-                format!("ao:{}", a.add_on_id),
-                a.description.clone(),
-                a.sort_order,
-                a.discount_percent,
-            )
-        }),
-        &QuoteNewView {
-            display_options: quote.display_options.clone(),
-        },
-    )
-}
-
-pub(crate) fn stored_line_editing(stored: Option<&DetailedQuote>) -> serde_json::Value {
-    match stored {
-        None => line_editing_fingerprint(
-            std::iter::empty(),
-            std::iter::empty(),
-            &QuoteNewView {
-                display_options: Default::default(),
-            },
-        ),
-        Some(stored) => line_editing_fingerprint(
-            stored.components.iter().map(|c| {
-                (
-                    line_key(c.price_component_id, &c.name),
-                    c.description.clone(),
-                    c.sort_order,
-                    c.discount_percent,
-                )
-            }),
-            stored.add_ons.iter().map(|a| {
-                (
-                    format!("ao:{}", a.add_on_id),
-                    a.description.clone(),
-                    a.sort_order,
-                    a.discount_percent,
-                )
-            }),
-            &QuoteNewView {
-                display_options: stored.quote.display_options.clone(),
-            },
-        ),
-    }
-}
-
 /// Refuses a write that introduces or changes a v2 value without `quotes_full`. `stored` is the
 /// quote being edited, `None` on creation; keeping the stored values stays open.
 pub(crate) async fn ensure_v2_allowed(
@@ -225,45 +128,14 @@ pub(crate) async fn ensure_v2_allowed(
     add_ons: &[QuoteAddOnNew],
     stored: Option<&DetailedQuote>,
 ) -> Result<(), Status> {
-    let stored_quote = stored.map(|s| &s.quote);
-    let actions = (
-        quote.allow_questions,
-        quote.allow_change_requests,
-        quote.allow_decline,
-    );
-    let changes = requested_line_editing(quote, components, add_ons) != stored_line_editing(stored)
-        || quote.countersigners
-            != stored_quote
-                .map(|q| q.countersigners.clone())
-                .unwrap_or_default()
-        || (quote.signature_level == QuoteSignatureLevelEnum::Verified
-            && stored_quote.map(|q| q.signature_level) != Some(QuoteSignatureLevelEnum::Verified))
-        || (quote.hubspot_deal_id.is_some()
-            && quote.hubspot_deal_id != stored_quote.and_then(|q| q.hubspot_deal_id.clone()))
-        || adds_attachments(
-            &quote.attachments,
-            stored_quote.map_or(&[][..], |q| &q.attachments),
-        )
-        || (quote.template_id.is_some()
-            && quote.template_id != stored_quote.and_then(|q| q.template_id))
-        || (actions != (true, true, true)
-            && Some(actions)
-                != stored_quote
-                    .map(|q| (q.allow_questions, q.allow_change_requests, q.allow_decline)));
     meteroid_app::features::ensure_change_allowed(
         resolver,
         org,
         gates::QUOTES_FULL,
-        changes,
+        changes_quotes_full(quote, components, add_ons, stored),
         QUOTES_FULL_NOT_IN_PLAN,
     )
     .await
-}
-
-/// Removing files keeps the others as stored, so a lapsed plan can still drop one.
-fn adds_attachments(requested: &[QuoteAttachment], stored: &[QuoteAttachment]) -> bool {
-    let mut kept = stored.iter().map(|a| a.id);
-    !requested.iter().all(|a| kept.any(|id| id == a.id))
 }
 
 /// Accepts a HubSpot deal id or a deal's URL (`.../record/0-3/<id>`).
@@ -304,24 +176,6 @@ mod tests {
         );
         assert_eq!(parse_hubspot_deal_id("").unwrap(), None);
         assert!(parse_hubspot_deal_id("not-a-deal").is_err());
-    }
-
-    #[test]
-    fn only_removing_attachments_keeps_the_rest_as_stored() {
-        let file = |n: u128| QuoteAttachment {
-            id: common_domain::ids::QuoteAttachmentId::from_const(uuid::Uuid::from_u128(n)),
-            filename: format!("{n}.pdf"),
-            content_type: "application/pdf".to_string(),
-            size_bytes: 1,
-            sha256: String::new(),
-        };
-        let stored = [file(1), file(2), file(3)];
-        assert!(!adds_attachments(&stored, &stored));
-        assert!(!adds_attachments(&[file(1), file(3)], &stored));
-        assert!(!adds_attachments(&[], &stored));
-        assert!(adds_attachments(&[file(3), file(1)], &stored), "reordered");
-        assert!(adds_attachments(&[file(1), file(4)], &stored), "added");
-        assert!(adds_attachments(&[file(1)], &[]));
     }
 
     /// A price from events has no price of its own to take down: its line discount is refused,

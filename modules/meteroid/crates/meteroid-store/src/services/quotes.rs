@@ -22,6 +22,7 @@ use diesel_models::coupons::CouponRow;
 use diesel_models::quote_coupons::QuoteCouponRow;
 use diesel_models::quote_offers::QuoteOfferRow;
 use error_stack::Report;
+use scoped_futures::ScopedFutureExt;
 use std::collections::HashMap;
 
 /// Struct containing the result of a quote to subscription conversion
@@ -60,17 +61,150 @@ impl ServicesEdge {
             )));
         }
 
-        let create_subscription = build_subscription_from_quote(&detailed_quote)?;
+        let converted = async {
+            let mut create_subscription = build_subscription_from_quote(&detailed_quote)?;
+            create_subscription.subscription.custom_properties = self
+                .carried_custom_properties(tenant_id, &detailed_quote.quote.custom_properties)
+                .await?;
+            // Its lines are priced already: the plan's components are not processed again.
+            self.insert_subscription_from_quote(actor.clone(), create_subscription, tenant_id)
+                .await
+        }
+        .await;
+        let mut conn = self.store.get_conn().await?;
+        match converted {
+            Ok(created) => {
+                diesel_models::quote_lifecycle::QuoteConversionFailureRow::clear(
+                    &mut conn, tenant_id, quote_id,
+                )
+                .await
+                .map_err(Into::<Report<StoreError>>::into)?;
+                Ok(QuoteConversionResult {
+                    subscription: created,
+                })
+            }
+            Err(error) => {
+                let reason = format!("{}", error.current_context());
+                if let Err(recording) = self
+                    .record_conversion_failure(
+                        &actor,
+                        tenant_id,
+                        quote_id,
+                        detailed_quote.quote.customer_id,
+                        reason,
+                    )
+                    .await
+                {
+                    log::error!(
+                        "quote {quote_id:?}'s failed conversion not recorded: {recording:?}"
+                    );
+                }
+                Err(error)
+            }
+        }
+    }
 
-        // Create the subscription using the quote-specific method
-        // This bypasses plan-based component/add-on processing since they're already processed
-        let created = self
-            .insert_subscription_from_quote(actor, create_subscription, tenant_id)
+    /// Kept with the quote until it converts; its first failure is announced.
+    async fn record_conversion_failure(
+        &self,
+        actor: &Actor,
+        tenant_id: TenantId,
+        quote_id: QuoteId,
+        customer_id: common_domain::ids::CustomerId,
+        reason: String,
+    ) -> StoreResult<()> {
+        use diesel_models::quote_lifecycle::QuoteConversionFailureRow;
+        self.store
+            .transaction(|conn| {
+                async move {
+                    let first = QuoteConversionFailureRow::list_for(conn, tenant_id, &[quote_id])
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?
+                        .is_empty();
+                    QuoteConversionFailureRow {
+                        quote_id,
+                        tenant_id,
+                        error: reason.clone(),
+                        failed_at: common_clock::now().naive_utc(),
+                    }
+                    .record(conn)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                    if first {
+                        self.store
+                            .internal
+                            .record_outbox_batch_tx(
+                                conn,
+                                tenant_id,
+                                actor,
+                                vec![crate::domain::outbox_event::OutboxEvent::quote_conversion_failed(
+                                    crate::domain::outbox_event::QuoteStatusEvent::new(
+                                        quote_id,
+                                        tenant_id,
+                                        customer_id,
+                                        Some(reason),
+                                    ),
+                                )],
+                            )
+                            .await?;
+                    }
+                    Ok(())
+                }
+                .scope_boxed()
+            })
+            .await
+    }
+
+    /// The quote's custom properties a subscription property shares the key of, when they make
+    /// a valid set of the subscription's; else none, as a subscription created by the system.
+    async fn carried_custom_properties(
+        &self,
+        tenant_id: TenantId,
+        quote_properties: &serde_json::Value,
+    ) -> StoreResult<serde_json::Value> {
+        use crate::domain::custom_property_definitions::{
+            CustomPropertyMode, validate_and_normalize,
+        };
+        let Some(values) = quote_properties
+            .as_object()
+            .filter(|values| !values.is_empty())
+        else {
+            return Ok(serde_json::Value::Null);
+        };
+        let mut conn = self.store.get_conn().await?;
+        let definitions = self
+            .store
+            .internal
+            .custom_property_definitions
+            .load_active(
+                &mut conn,
+                tenant_id,
+                crate::domain::enums::CustomPropertyEntityType::Subscription,
+            )
             .await?;
-
-        Ok(QuoteConversionResult {
-            subscription: created,
-        })
+        let shared: serde_json::Map<_, _> = values
+            .iter()
+            .filter(|(key, _)| definitions.iter().any(|d| &d.key == *key))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect();
+        if shared.is_empty() {
+            return Ok(serde_json::Value::Null);
+        }
+        let shared = serde_json::Value::Object(shared);
+        Ok(
+            match validate_and_normalize(
+                definitions.as_slice(),
+                &shared,
+                &serde_json::json!({}),
+                CustomPropertyMode::Replace,
+            ) {
+                Ok(_) => shared,
+                Err(error) => {
+                    log::warn!("a quote's custom properties are not a subscription's: {error:?}");
+                    serde_json::Value::Null
+                }
+            },
+        )
     }
 }
 
@@ -80,8 +214,11 @@ pub(super) fn build_subscription_from_quote(
     let quote = &detailed_quote.quote;
     let now = common_clock::now().naive_utc().date();
 
-    // If billing_start_date is not set, use today's date (dynamic start date)
-    let start_date = quote.billing_start_date.unwrap_or(now);
+    // Without a start date it starts the day it was accepted, whenever it is converted.
+    let start_date = quote
+        .billing_start_date
+        .or(quote.accepted_at.map(|at| at.date()))
+        .unwrap_or(now);
 
     let subscription_new = SubscriptionNew {
         customer_id: quote.customer_id,

@@ -226,6 +226,33 @@ pub(crate) fn to_webhook_message(
             WebhookOutQuoteEventData,
             e
         ),
+        OutboxEvent::QuoteSent(e) => {
+            envelope!(QuoteSent, WebhookOutQuoteEvent, WebhookOutQuoteEventData, e)
+        }
+        OutboxEvent::QuoteDeclined(e) => envelope!(
+            QuoteDeclined,
+            WebhookOutQuoteEvent,
+            WebhookOutQuoteEventData,
+            e
+        ),
+        OutboxEvent::QuoteCancelled(e) => envelope!(
+            QuoteCancelled,
+            WebhookOutQuoteEvent,
+            WebhookOutQuoteEventData,
+            e
+        ),
+        OutboxEvent::QuoteExpired(e) => envelope!(
+            QuoteExpired,
+            WebhookOutQuoteEvent,
+            WebhookOutQuoteEventData,
+            e
+        ),
+        OutboxEvent::QuoteConversionFailed(e) => envelope!(
+            QuoteConversionFailed,
+            WebhookOutQuoteEvent,
+            WebhookOutQuoteEventData,
+            e
+        ),
         OutboxEvent::CreditNoteCreated(e) => envelope!(
             CreditNoteCreated,
             WebhookOutCreditNoteEvent,

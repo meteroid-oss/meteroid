@@ -187,6 +187,9 @@ struct Named {
     price: Option<PriceId>,
 }
 
+/// The source of the changes a phase writes.
+pub(crate) const PHASE_SOURCE: &str = "phase";
+
 /// The facts a change becomes, read and never written.
 pub(crate) async fn resolve_change_tx(
     conn: &mut PgConn,
@@ -347,7 +350,7 @@ async fn resolve_plan_change(
             found: sub.plan_version_id,
         }));
     }
-    if let Some(why) = not_live_on(conn, sub, on, ctx.through_ending).await? {
+    if let Some(why) = not_live_on(conn, ctx.event, sub, on, ctx.through_ending).await? {
         return Ok(Err(why));
     }
     let Some(target) =
@@ -635,7 +638,7 @@ async fn resolve_amendment(
     addon_insert: &[ResolvedAddOnInsert],
 ) -> StoreResult<Resolution> {
     let (sub, on) = (ctx.sub, ctx.on);
-    if let Some(why) = not_live_on(conn, sub, on, ctx.through_ending).await? {
+    if let Some(why) = not_live_on(conn, ctx.event, sub, on, ctx.through_ending).await? {
         return Ok(Err(why));
     }
     if let Some(row) = component_close
@@ -763,19 +766,27 @@ fn floored_add_on_row(
 }
 
 /// Why the subscription will not take a change on `on`: not running, or ended by then (an ending
-/// still to come left out with `through_ending`).
+/// still to come left out with `through_ending`). A phase also takes a subscription still to start
+/// on its start date: its phases are dated from that start (R-193).
 async fn not_live_on(
     conn: &mut PgConn,
+    event: &ScheduledEvent,
     sub: &SubscriptionRow,
     on: NaiveDate,
     through_ending: bool,
 ) -> StoreResult<Option<Unresolvable>> {
     let now = common_clock::now().naive_utc();
     let status = SubscriptionStatusEnum::from(sub.status.clone());
-    if !matches!(
-        status,
-        SubscriptionStatusEnum::Active | SubscriptionStatusEnum::TrialActive
-    ) {
+    let starts_on_its_date = status == SubscriptionStatusEnum::PendingActivation
+        && sub.activation_condition
+            == diesel_models::enums::SubscriptionActivationConditionEnum::OnStart
+        && event.source == PHASE_SOURCE;
+    if !starts_on_its_date
+        && !matches!(
+            status,
+            SubscriptionStatusEnum::Active | SubscriptionStatusEnum::TrialActive
+        )
+    {
         return Ok(Some(Unresolvable::SubscriptionNotActive(status)));
     }
     Ok(db(SubscriptionEndingRow::list_of(conn, sub.id).await)?

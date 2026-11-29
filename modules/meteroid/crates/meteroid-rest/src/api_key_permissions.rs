@@ -115,7 +115,10 @@ pub fn requirement(method: &Method, path: &str) -> Requirement {
             "usage" => resource(ApiResource::Usage),
             _ => resource(ApiResource::Subscriptions),
         },
-        "checkout-sessions" | "cancellation-sessions" => resource(ApiResource::Subscriptions),
+        // A quote converts into a subscription.
+        "checkout-sessions" | "cancellation-sessions" | "quotes" => {
+            resource(ApiResource::Subscriptions)
+        }
         "invoices" | "credit-notes" => match sub {
             "payments" => resource(ApiResource::Payments),
             _ => resource(ApiResource::Invoices),
@@ -150,6 +153,15 @@ mod tests {
             (Customers, true)
         );
         assert_eq!(needs(Method::DELETE, "/api/v2/plans/pro"), (Catalog, true));
+    }
+
+    #[test]
+    fn quotes_are_subscriptions() {
+        assert_eq!(needs(Method::GET, "/api/v2/quotes"), (Subscriptions, false));
+        assert_eq!(
+            needs(Method::POST, "/api/v2/quotes/quo_1/send"),
+            (Subscriptions, true)
+        );
     }
 
     #[test]

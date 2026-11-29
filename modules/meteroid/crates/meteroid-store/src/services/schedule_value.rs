@@ -15,7 +15,7 @@ use crate::domain::trial_offers::PlanPhaseTemplate;
 use crate::domain::{CreateSubscription, SubscriptionNew};
 use crate::errors::StoreError;
 use crate::services::ServicesEdge;
-use crate::services::quote_value::{contract_value, months_between};
+use crate::services::quote_value::contract_value;
 use crate::services::timeline::ProjectedInvoice;
 
 const MAX_MONTHS: u32 = 120;
@@ -144,11 +144,12 @@ impl ServicesEdge {
                         .first()
                         .map(|sub| sub.id)
                         .ok_or_else(|| Report::new(StoreError::InsertError))?;
-                    let projection = crate::services::timeline::project_tx(
+                    let projection = crate::services::timeline::value_tx(
                         conn,
                         tenant_id,
                         subscription_id,
-                        months_between(today.min(start), until).max(1),
+                        start,
+                        until,
                     )
                     .await?;
                     let written = crate::services::subscriptions::phases::list_phases_tx(

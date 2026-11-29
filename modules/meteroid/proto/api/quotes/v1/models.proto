@@ -9,6 +9,7 @@ import "api/invoicingentities/v1/models.proto";
 import "api/offers/v1/offers.proto";
 import "api/subscriptions/v1/models.proto";
 import "api/plans/v1/models.proto";
+import "api/subscriptionphases/v1/subscriptionphases.proto";
 
 enum QuoteSignatureLevel {
   // Typed or drawn signature, with the signer's IP address and browser.
@@ -164,6 +165,9 @@ message Quote {
   QuoteTrialEndAction trial_end_action = 60;
   // Read only: the name of `trial_plan_id`'s plan, on a quote read in full.
   optional string trial_plan_name = 61;
+  // Why converting the accepted quote failed, and when; cleared once converted.
+  optional string conversion_error = 62;
+  optional string conversion_failed_at = 63;
 }
 
 enum QuoteTrialEndAction {
@@ -201,6 +205,7 @@ message QuoteRecurringTotal {
 // Computed by the server from the quote's lines, add-ons and coupons. Display-only.
 message QuoteTotals {
   string currency = 1;
+  // By cadence, at the prices the subscription starts with, before coupons and minimums.
   repeated QuoteRecurringTotal recurring = 2;
   // Usage-based lines, billed on consumption, are not in `recurring`.
   bool has_usage = 3;
@@ -209,6 +214,8 @@ message QuoteTotals {
   optional string first_invoice_subtotal = 4;
   // Absent when the quote cannot be valued.
   optional QuoteContractValue contract = 5;
+  // The day the first invoice is issued (yyyy-MM-dd), with `first_invoice_subtotal`.
+  optional string first_invoice_on = 6;
 }
 
 // What the quote is worth as billing bills the subscription it converts to: fixed fees after
@@ -270,6 +277,14 @@ message DetailedQuote {
   optional QuoteContractTerm contract_term = 19;
   // Unset: the quote states none (saved before quotes stated one).
   optional QuoteOfferView offer = 20;
+  // The schedule as it is edited: its phases and term.
+  QuoteSchedule schedule = 21;
+}
+
+// A quote's price schedule and contract term, saved with the quote (R-155, ADR-0022 §2).
+message QuoteSchedule {
+  repeated meteroid.api.subscriptionphases.v1.PlanPhaseTemplate phases = 1;
+  optional meteroid.api.subscriptionphases.v1.QuoteTerm term = 2;
 }
 
 // A quote's contract term as its document states it (ADR-0022 §2).
@@ -331,6 +346,10 @@ message QuotePriceStep {
   // The plan switched to from this step on, by name.
   optional string plan = 7;
   reserved 8, 9;
+  // What the step gives besides its prices: a discount, credit or features for its months.
+  repeated meteroid.api.subscriptionphases.v1.PhasePromotion promotions = 10;
+  // The names of the features `promotions` give, by feature id.
+  map<string, string> feature_names = 11;
 }
 
 message QuotePriceStepLine {
@@ -477,6 +496,7 @@ message CreateQuote {
   meteroid.api.subscriptions.v1.ActivationCondition activation_condition = 10;
 
   // Quote-specific fields
+  // Deprecated: `expires_at` is when it can no longer be signed.
   optional string valid_until = 11;
   optional string expires_at = 12;
 
@@ -539,6 +559,8 @@ message CreateQuote {
   QuoteTrialEndAction trial_end_action = 47;
   // Unset: none.
   optional QuoteOffer offer = 48;
+  // Its phases and term; absent on an update: kept as they are.
+  optional QuoteSchedule schedule = 49;
 }
 
 // Unsaved editor state. `payload` is the web editor's JSON, opaque to the server.

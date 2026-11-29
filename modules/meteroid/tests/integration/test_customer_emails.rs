@@ -3108,6 +3108,7 @@ async fn create_quote_for(env: &TestEnv, customer: CustomerId) -> QuoteId {
                 trial_duration: None,
                 trial_plan_id: None,
                 trial_end_action: 0,
+                schedule: None,
                 start_date: Some(Utc::now().date_naive().to_string()),
                 billing_start_date: None,
                 end_date: None,

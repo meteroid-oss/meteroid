@@ -1,4 +1,5 @@
 import { createQuoteSchema } from '@/features/quotes/editor/quoteFormSchema'
+import { PAYMENT_SWITCH_LABELS } from '@/features/quotes/editor/quoteLabels'
 
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
 
@@ -76,12 +77,18 @@ const FIELDS: Record<keyof QuoteFormValues, { section: QuoteSectionId; label: st
   offer: { section: 'quote-terms', label: 'Offer' },
   offer_id: { section: 'quote-terms', label: 'Offer' },
   billing_day_anchor: { section: 'quote-terms', label: 'Billing day' },
-  activation_condition: { section: 'quote-terms', label: 'Activation' },
+  activation_condition: { section: 'quote-terms', label: 'Becomes active' },
   create_subscription_on_acceptance: { section: 'quote-terms', label: 'Subscription creation' },
   net_terms: { section: 'quote-payment', label: 'Net terms' },
   payment_methods_type: { section: 'quote-payment', label: 'Payment methods' },
-  auto_advance_invoices: { section: 'quote-payment', label: 'Auto-advance invoices' },
-  charge_automatically: { section: 'quote-payment', label: 'Charge automatically' },
+  auto_advance_invoices: {
+    section: 'quote-payment',
+    label: PAYMENT_SWITCH_LABELS.auto_advance_invoices,
+  },
+  charge_automatically: {
+    section: 'quote-payment',
+    label: PAYMENT_SWITCH_LABELS.charge_automatically,
+  },
   invoice_memo: { section: 'quote-payment', label: 'Invoice memo' },
   internal_notes: { section: 'quote-internal', label: 'Internal notes' },
   customProperties: { section: 'quote-internal', label: 'Custom properties' },
@@ -89,13 +96,7 @@ const FIELDS: Record<keyof QuoteFormValues, { section: QuoteSectionId; label: st
 }
 
 // Their schema rules carry messages written for people; the others get the field's name.
-const OWN_MESSAGES = new Set<string>([
-  'quote_number',
-  'customer_id',
-  'plan_version_id',
-  'recipients',
-  'offer_id',
-])
+const OWN_MESSAGES = new Set<string>(['customer_id', 'plan_version_id', 'recipients', 'offer_id'])
 
 /** What the form's own validation refuses, by section, in the words shown on submit. */
 export function formIssues(

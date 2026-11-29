@@ -2,6 +2,7 @@ import { Card, CardContent, CardHeader, CardTitle, Skeleton } from '@md/ui'
 import { Loader2 } from 'lucide-react'
 
 import { firstInvoiceShown, visibleRecurring } from '@/features/quotes/QuoteViewTotals'
+import { RECURRING_NOTE, firstInvoiceLabel } from '@/features/quotes/quoteWording'
 import { SubscriptionFeeBillingPeriod } from '@/rpc/api/subscriptions/v1/models_pb'
 import { formatCurrencyNoRounding } from '@/utils/numbers'
 
@@ -71,10 +72,21 @@ export const DealSummary = ({
           })}
           {totals.hasUsage && <Row label="Usage">On consumption</Row>}
           {firstInvoice !== undefined && (
-            <Row label="First invoice">
+            <Row label={firstInvoiceLabel(totals.firstInvoiceOn)}>
               {money(firstInvoice)}
               <span className="ml-1 text-xs text-muted-foreground">+ tax</span>
             </Row>
+          )}
+          {totals.contract && (
+            <Row label="Contract value">
+              {money(totals.contract.total)}
+              <span className="ml-1 text-xs text-muted-foreground">
+                over {totals.contract.months} months
+              </span>
+            </Row>
+          )}
+          {recurring.length > 0 && (
+            <p className="pt-1 text-xs text-muted-foreground">{RECURRING_NOTE}</p>
           )}
         </div>
       )

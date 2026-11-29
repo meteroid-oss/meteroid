@@ -9,8 +9,6 @@ import {
   readLocalDraft,
   useLocalDraftScope,
 } from '@/features/quotes/editor/localDraft'
-import { quoteToTemplateSeed } from '@/features/quotes/quoteFormSeed'
-import { useQuoteFormSource } from '@/features/quotes/useQuoteFormSource'
 import { useQuery } from '@/lib/connectrpc'
 import { getQuoteDraft } from '@/rpc/api/quotes/v1/quotes-QuotesService_connectquery'
 
@@ -55,42 +53,12 @@ const ResumedQuote = ({ draftId }: { draftId: string }) => {
   return <CreateQuote key={draftId} seed={localSeed} />
 }
 
-/** New quote, optionally pre-filled from an existing quote passed as `?from=<quoteId>`. */
+/** A new quote, or the autosaved draft `?draft=<id>` it resumes. */
 export const NewQuote = () => {
   const [searchParams] = useSearchParams()
   // The editor writes `?draft=` itself once autosaved: only the one it was opened with is resumed.
   const [draftId] = useState(() => searchParams.get('draft') ?? undefined)
-  const sourceQuoteId = draftId ? undefined : (searchParams.get('from') ?? undefined)
-  const customerId = searchParams.get('customerId')?.trim() ?? ''
-  const { quote, planComponents, planOptions, planVersionIsActive, isReady, isError } =
-    useQuoteFormSource(sourceQuoteId)
-
-  const seed = useMemo(
-    () =>
-      isReady && quote && planComponents
-        ? quoteToTemplateSeed(quote, planComponents, {
-            customerId,
-            planVersionIsActive,
-            planOptions,
-          })
-        : undefined,
-    [isReady, quote, planComponents, planOptions, customerId, planVersionIsActive]
-  )
 
   if (draftId) return <ResumedQuote draftId={draftId} />
-
-  if (!sourceQuoteId || isError) return <CreateQuote />
-
-  if (!seed) return <Loading />
-
-  return (
-    <CreateQuote
-      key={sourceQuoteId}
-      seed={seed}
-      template={{
-        sourceQuoteNumber: quote?.quote?.quoteNumber ?? '',
-        planOutdated: !planVersionIsActive,
-      }}
-    />
-  )
+  return <CreateQuote />
 }

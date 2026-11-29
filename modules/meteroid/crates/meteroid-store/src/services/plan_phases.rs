@@ -14,7 +14,7 @@ use error_stack::Report;
 use std::collections::HashMap;
 
 use crate::StoreResult;
-use crate::domain::quotes::DetailedQuote;
+use crate::domain::quotes::{DetailedQuote, QuoteSchedule};
 use crate::domain::subscription_components::SubscriptionFee;
 use crate::domain::subscription_phases::{PhaseMinimum, QuoteTerm, SubscriptionPhaseInput};
 use crate::domain::trial_offers::PlanPhaseTemplate;
@@ -153,36 +153,20 @@ impl Services {
         self.store
             .transaction(|conn| {
                 async move {
-                    let quote = db(diesel_models::quotes::QuoteRow::find_by_id_for_update(
-                        conn, tenant_id, quote_id,
-                    )
-                    .await)?;
-                    if quote.status != diesel_models::enums::QuoteStatusEnum::Draft {
-                        return Err(invalid(
-                            "a quote's term is set while it is a draft: what was sent is signed as it was",
-                        ));
-                    }
-                    let mut detailed =
-                        crate::repositories::quotes::detailed_quote_tx(conn, tenant_id, quote_id)
-                            .await?;
-                    detailed.term = term.clone();
-                    check_quote_term(&detailed, false)?;
-                    let row = term.as_ref().map(|term| QuoteTermRow {
-                        quote_id,
+                    lock_draft_tx(conn, tenant_id, quote_id, "term is").await?;
+                    let phases = quote_phases_tx(conn, tenant_id, quote_id).await?;
+                    let written = write_quote_schedule_tx(
+                        conn,
                         tenant_id,
-                        term_months: i32::try_from(term.term_months).unwrap_or(i32::MAX),
-                        auto_renew: term.auto_renew,
-                        renewal_months: i32::try_from(term.renewal_months).unwrap_or(i32::MAX),
-                        notice_days: i32::try_from(term.notice_days).unwrap_or(i32::MAX),
-                        uplift_percent: term.uplift_percent,
-                        updated_at: common_clock::now().naive_utc(),
-                    });
-                    db(QuoteTermRow::replace(conn, tenant_id, quote_id, row.as_ref()).await)?;
+                        quote_id,
+                        QuoteSchedule { phases, term },
+                    )
+                    .await?;
                     crate::repositories::quote_signing::refresh_quote_document_tx(
                         conn, tenant_id, quote_id,
                     )
                     .await?;
-                    Ok(term)
+                    Ok(written.term)
                 }
                 .scope_boxed()
             })
@@ -209,64 +193,119 @@ impl Services {
         self.store
             .transaction(|conn| {
                 async move {
-                    let mut phases = phases;
-                    for phase in &mut phases {
-                        crate::services::subscriptions::phases::name_seats_tx(
-                            conn,
-                            tenant_id,
-                            &mut phase.terms.min_seats,
-                        )
-                        .await?;
-                    }
-                    let quote = db(diesel_models::quotes::QuoteRow::find_by_id_for_update(
-                        conn, tenant_id, quote_id,
+                    lock_draft_tx(conn, tenant_id, quote_id, "phases are").await?;
+                    let term = db(QuoteTermRow::find(conn, tenant_id, quote_id).await)?
+                        .as_ref()
+                        .map(QuoteTerm::from_row);
+                    let written = write_quote_schedule_tx(
+                        conn,
+                        tenant_id,
+                        quote_id,
+                        QuoteSchedule { phases, term },
                     )
-                    .await)?;
-                    if quote.status != diesel_models::enums::QuoteStatusEnum::Draft {
-                        return Err(invalid(
-                            "a quote's phases are set while it is a draft: what was sent is signed as it was",
-                        ));
-                    }
-                    validate_tx(conn, tenant_id, quote.plan_version_id, &mut phases, true).await?;
-                    let detailed =
-                        crate::repositories::quotes::detailed_quote_tx(conn, tenant_id, quote_id)
-                            .await?;
-                    let fees: Vec<_> = detailed
-                        .components
-                        .iter()
-                        .map(|c| (c.price_component_id, c.list_fee.as_ref().unwrap_or(&c.fee)))
-                        .collect();
-                    price_list_rates(
-                        &mut phases,
-                        &fees,
-                        crate::domain::subscription_phases::precision_of(&detailed.quote.currency),
-                    )?;
-                    check_quote_schedule(&detailed, &phases)?;
-                    let now = common_clock::now().naive_utc();
-                    let mut rows = Vec::new();
-                    for (seq, phase) in phases.iter().enumerate() {
-                        rows.push(QuotePhaseRow {
-                            id: uuid::Uuid::now_v7(),
-                            tenant_id,
-                            quote_id,
-                            seq: seq_of(seq),
-                            offset_months: i32::try_from(phase.offset_months).unwrap_or(i32::MAX),
-                            label: phase.label.clone(),
-                            terms: terms_json(phase)?,
-                            created_at: now,
-                        });
-                    }
-                    db(QuotePhaseRow::replace_for_quote(conn, &tenant_id, quote_id, &rows).await)?;
+                    .await?;
                     crate::repositories::quote_signing::refresh_quote_document_tx(
                         conn, tenant_id, quote_id,
                     )
                     .await?;
-                    Ok(phases)
+                    Ok(written.phases)
                 }
                 .scope_boxed()
             })
             .await
     }
+}
+
+/// The quote locked for a change of its `what` ("term is"), which only a draft takes: what was
+/// sent is signed as it was.
+async fn lock_draft_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    quote_id: QuoteId,
+    what: &str,
+) -> StoreResult<()> {
+    let quote = db(diesel_models::quotes::QuoteRow::find_by_id_for_update(
+        conn, tenant_id, quote_id,
+    )
+    .await)?;
+    if quote.status != diesel_models::enums::QuoteStatusEnum::Draft {
+        return Err(invalid(format!(
+            "a quote's {what} set while it is a draft: what was sent is signed as it was"
+        )));
+    }
+    Ok(())
+}
+
+/// Writes a quote's phases and term as the subscription it converts to bills them, against its
+/// stored lines and dates: list rates resolved, products to make made, each checked to convert
+/// (R-155, ADR-0022 §2). The caller locks the quote and refreshes its document.
+pub(crate) async fn write_quote_schedule_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    quote_id: QuoteId,
+    schedule: QuoteSchedule,
+) -> StoreResult<QuoteSchedule> {
+    let QuoteSchedule { mut phases, term } = schedule;
+    for phase in &mut phases {
+        crate::services::subscriptions::phases::name_seats_tx(
+            conn,
+            tenant_id,
+            &mut phase.terms.min_seats,
+        )
+        .await?;
+    }
+    let mut detailed =
+        crate::repositories::quotes::detailed_quote_tx(conn, tenant_id, quote_id).await?;
+    validate_tx(
+        conn,
+        tenant_id,
+        detailed.quote.plan_version_id,
+        &mut phases,
+        true,
+    )
+    .await?;
+    let fees: Vec<_> = detailed
+        .components
+        .iter()
+        .map(|c| (c.price_component_id, c.list_fee.as_ref().unwrap_or(&c.fee)))
+        .collect();
+    price_list_rates(
+        &mut phases,
+        &fees,
+        crate::domain::subscription_phases::precision_of(&detailed.quote.currency),
+    )?;
+    check_quote_schedule(&detailed, &phases)?;
+    detailed.phases = phases.clone();
+    detailed.term = term.clone();
+    check_quote_term(&detailed, false)?;
+
+    let now = common_clock::now().naive_utc();
+    let mut rows = Vec::new();
+    for (seq, phase) in phases.iter().enumerate() {
+        rows.push(QuotePhaseRow {
+            id: uuid::Uuid::now_v7(),
+            tenant_id,
+            quote_id,
+            seq: seq_of(seq),
+            offset_months: i32::try_from(phase.offset_months).unwrap_or(i32::MAX),
+            label: phase.label.clone(),
+            terms: terms_json(phase)?,
+            created_at: now,
+        });
+    }
+    db(QuotePhaseRow::replace_for_quote(conn, &tenant_id, quote_id, &rows).await)?;
+    let row = term.as_ref().map(|term| QuoteTermRow {
+        quote_id,
+        tenant_id,
+        term_months: i32::try_from(term.term_months).unwrap_or(i32::MAX),
+        auto_renew: term.auto_renew,
+        renewal_months: i32::try_from(term.renewal_months).unwrap_or(i32::MAX),
+        notice_days: i32::try_from(term.notice_days).unwrap_or(i32::MAX),
+        uplift_percent: term.uplift_percent,
+        updated_at: now,
+    });
+    db(QuoteTermRow::replace(conn, tenant_id, quote_id, row.as_ref()).await)?;
+    Ok(QuoteSchedule { phases, term })
 }
 
 /// A fee by plan component: its name, the months of each cadence it bills on, and whether it
@@ -367,7 +406,7 @@ pub(crate) fn check_quote_schedule(
     on_every_period(phases, &quote_fees(quote))?;
     let quote = &quote.quote;
     if let Some(anchor) = quote.billing_day_anchor {
-        let on_start = quote.trial_duration_days == Some(0)
+        let on_start = quote.trial_duration_days.unwrap_or(0) == 0
             && quote
                 .billing_start_date
                 .is_some_and(|start| i32::try_from(start.day()).ok() == Some(anchor));

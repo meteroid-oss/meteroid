@@ -126,6 +126,17 @@ pub trait QuotesInterface {
 
     async fn list_quotes_by_ids(&self, ids: Vec<QuoteId>) -> StoreResult<Vec<Quote>>;
 
+    /// A page of the tenant's quotes by keyset (API v2): in id order, those after `after` of
+    /// `customer_id` and in one of `statuses` when given, at most `limit`.
+    async fn list_quotes_after(
+        &self,
+        tenant_id: TenantId,
+        customer_id: Option<CustomerId>,
+        statuses: Option<Vec<QuoteStatusEnum>>,
+        after: Option<QuoteId>,
+        limit: usize,
+    ) -> StoreResult<Vec<Quote>>;
+
     // async fn update_quote(
     //     &self,
     //     tenant_id: TenantId,
@@ -186,6 +197,9 @@ pub trait QuotesInterface {
 
     /// Creates a quote with all its related data (components, add-ons, coupons) in a single transaction.
     /// Add-ons with pending materializations will have their prices created inside the transaction.
+    /// A quote with its lines, minimum and schedule, written together; numbered when it has no
+    /// number.
+    #[allow(clippy::too_many_arguments)]
     async fn insert_quote_with_details(
         &self,
         quote: QuoteNew,
@@ -193,11 +207,14 @@ pub trait QuotesInterface {
         add_ons: Vec<QuoteAddOnNew>,
         coupons: Vec<QuoteCouponNew>,
         pending_addon_materializations: Vec<crate::services::PendingMaterialization>,
+        minimum: Option<(i64, crate::domain::plan_minimums::CreateMinimumScope)>,
+        schedule: Option<crate::domain::quotes::QuoteSchedule>,
         actor: Actor,
     ) -> StoreResult<Quote>;
 
-    /// Replaces a quote's fields, components, add-ons, coupons and minimum override.
-    /// Entitlements are left untouched. Draft quotes, and pending ones nobody signed yet, can be edited.
+    /// Replaces a quote's fields, components, add-ons, coupons, minimum override and, when given,
+    /// its schedule. Entitlements are left untouched. Draft quotes, and pending ones nobody
+    /// signed yet, can be edited; a pending one is checked as when it was sent.
     #[allow(clippy::too_many_arguments)]
     async fn replace_quote(
         &self,
@@ -207,6 +224,7 @@ pub trait QuotesInterface {
         coupons: Vec<QuoteCouponNew>,
         pending_addon_materializations: Vec<crate::services::PendingMaterialization>,
         minimum: Option<(i64, crate::domain::plan_minimums::CreateMinimumScope)>,
+        schedule: Option<crate::domain::quotes::QuoteSchedule>,
         actor: Actor,
         bump_revision: bool,
         expected_updated_at: Option<Option<chrono::NaiveDateTime>>,
@@ -221,6 +239,17 @@ pub trait QuotesInterface {
         tenant_id: TenantId,
         reason: Option<String>,
     ) -> StoreResult<Quote>;
+
+    /// Expires a draft or pending quote: it can no longer be signed.
+    async fn expire_quote(
+        &self,
+        actor: Actor,
+        quote_id: QuoteId,
+        tenant_id: TenantId,
+    ) -> StoreResult<Quote>;
+
+    /// Expires up to `limit` pending quotes past their expiry; how many it expired.
+    async fn expire_overdue_quotes(&self, limit: i64) -> StoreResult<usize>;
 
     /// Sends a quote to its recipients via email, or only to `recipient_email` when given: one of
     /// its recipients or manual countersigners.
@@ -446,6 +475,43 @@ impl QuotesInterface for Store {
         })
     }
 
+    async fn list_quotes_after(
+        &self,
+        tenant_id: TenantId,
+        customer_id: Option<CustomerId>,
+        statuses: Option<Vec<QuoteStatusEnum>>,
+        after: Option<QuoteId>,
+        limit: usize,
+    ) -> StoreResult<Vec<Quote>> {
+        use diesel::{ExpressionMethods, QueryDsl, SelectableHelper};
+        use diesel_async::RunQueryDsl;
+        use diesel_models::schema::quote::dsl as q;
+
+        let mut conn = self.get_conn().await?;
+        let mut query = q::quote.filter(q::tenant_id.eq(tenant_id)).into_boxed();
+        if let Some(customer_id) = customer_id {
+            query = query.filter(q::customer_id.eq(customer_id));
+        }
+        if let Some(statuses) = statuses {
+            let statuses: Vec<diesel_models::enums::QuoteStatusEnum> =
+                statuses.into_iter().map(Into::into).collect();
+            query = query.filter(q::status.eq_any(statuses));
+        }
+        if let Some(after) = after {
+            query = query.filter(q::id.gt(after));
+        }
+        let rows: Vec<QuoteRow> = query
+            .order(q::id.asc())
+            .limit(i64::try_from(limit).unwrap_or(i64::MAX))
+            .select(QuoteRow::as_select())
+            .load(&mut conn)
+            .await
+            .map_err(|err| Report::new(StoreError::from(err)))?;
+        rows.into_iter()
+            .map(std::convert::TryInto::try_into)
+            .collect::<Result<Vec<_>, _>>()
+    }
+
     async fn list_quotes_by_ids(&self, ids: Vec<QuoteId>) -> StoreResult<Vec<Quote>> {
         let mut conn = self.get_conn().await?;
 
@@ -521,13 +587,35 @@ impl QuotesInterface for Store {
                     ..Default::default()
                 };
 
-                QuoteRow::find_by_id_for_update(conn, tenant_id, quote_id)
+                // Checked under the lock: a signature committed first wins.
+                let locked = QuoteRow::find_by_id_for_update(conn, tenant_id, quote_id)
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?;
+                if locked.status != diesel_models::enums::QuoteStatusEnum::Pending {
+                    return Err(StoreError::InvalidArgument(
+                        "Only a pending quote can be declined".to_string(),
+                    )
+                    .into());
+                }
                 let updated_row = QuoteRow::update_by_id(conn, tenant_id, quote_id, update)
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?;
                 self.queue_quote_outcome_emails_tx(conn, tenant_id, &updated_row, reason.clone())
+                    .await?;
+                self.internal
+                    .record_outbox_batch_tx(
+                        conn,
+                        tenant_id,
+                        actor,
+                        vec![OutboxEvent::quote_declined(
+                            crate::domain::outbox_event::QuoteStatusEvent::new(
+                                quote_id,
+                                tenant_id,
+                                updated_row.customer_id,
+                                reason.clone(),
+                            ),
+                        )],
+                    )
                     .await?;
                 Self::append_quote_evidence_tx(
                     conn,
@@ -575,6 +663,15 @@ impl QuotesInterface for Store {
             let actor = &actor;
             async move {
                 let now = common_clock::now().naive_utc();
+                let locked = QuoteRow::find_by_id_for_update(conn, tenant_id, quote_id)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                if locked.status != diesel_models::enums::QuoteStatusEnum::Draft {
+                    return Err(StoreError::InvalidArgument(
+                        "Only a draft quote can be published".to_string(),
+                    )
+                    .into());
+                }
                 schedule_converts_tx(conn, tenant_id, quote_id).await?;
                 freeze_on_publish_tx(conn, tenant_id, quote_id, now).await?;
 
@@ -588,6 +685,21 @@ impl QuotesInterface for Store {
                 let updated_row = QuoteRow::update_by_id(conn, tenant_id, quote_id, update)
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?;
+                self.internal
+                    .record_outbox_batch_tx(
+                        conn,
+                        tenant_id,
+                        actor,
+                        vec![OutboxEvent::quote_sent(
+                            crate::domain::outbox_event::QuoteStatusEvent::new(
+                                quote_id,
+                                tenant_id,
+                                updated_row.customer_id,
+                                None,
+                            ),
+                        )],
+                    )
+                    .await?;
                 Self::append_quote_evidence_tx(
                     conn,
                     tenant_id,
@@ -723,9 +835,14 @@ impl QuotesInterface for Store {
         add_ons: Vec<QuoteAddOnNew>,
         coupons: Vec<QuoteCouponNew>,
         pending_addon_materializations: Vec<crate::services::PendingMaterialization>,
+        minimum: Option<(i64, crate::domain::plan_minimums::CreateMinimumScope)>,
+        schedule: Option<crate::domain::quotes::QuoteSchedule>,
         actor: Actor,
     ) -> StoreResult<Quote> {
         crate::domain::trials::refuse_billed(quote.trial_free)?;
+        if let Some((amount_subunit, scope)) = &minimum {
+            validate_quote_minimum(*amount_subunit, scope)?;
+        }
         self.transaction(|conn| {
             async move {
                 ensure_quotable_customers(
@@ -757,7 +874,9 @@ impl QuotesInterface for Store {
                     )
                     .await?;
 
-                // Insert the quote
+                if quote.quote_number.trim().is_empty() {
+                    quote.quote_number = fresh_quote_number_tx(conn, tenant_id).await?;
+                }
                 let quote_row: QuoteRowNew = quote.try_into()?;
                 let created_quote = quote_row
                     .insert(conn)
@@ -778,6 +897,21 @@ impl QuotesInterface for Store {
                 .await?;
                 crate::services::quotes::write_quote_offer_tx(conn, tenant_id, quote_id, offer)
                     .await?;
+
+                if let Some((amount_subunit, scope)) = minimum {
+                    let new = crate::domain::quote_minimums::QuoteMinimumNew {
+                        quote_id,
+                        amount_subunit,
+                        scope,
+                    };
+                    write_quote_minimum(conn, &new).await?;
+                }
+                if let Some(schedule) = schedule {
+                    crate::services::plan_phases::write_quote_schedule_tx(
+                        conn, tenant_id, quote_id, schedule,
+                    )
+                    .await?;
+                }
 
                 // Insert entitlements if any
                 if !entitlement_specs.is_empty() {
@@ -821,6 +955,7 @@ impl QuotesInterface for Store {
         coupons: Vec<QuoteCouponNew>,
         pending_addon_materializations: Vec<crate::services::PendingMaterialization>,
         minimum: Option<(i64, crate::domain::plan_minimums::CreateMinimumScope)>,
+        schedule: Option<crate::domain::quotes::QuoteSchedule>,
         actor: Actor,
         bump_revision: bool,
         expected_updated_at: Option<Option<chrono::NaiveDateTime>>,
@@ -970,6 +1105,24 @@ impl QuotesInterface for Store {
                             .map_err(Into::<Report<StoreError>>::into)?;
                     }
                 }
+                let schedule = match schedule {
+                    Some(schedule) => schedule,
+                    None => {
+                        let kept = detailed_quote_tx(conn, tenant_id, quote_id).await?;
+                        crate::domain::quotes::QuoteSchedule {
+                            phases: kept.phases,
+                            term: kept.term,
+                        }
+                    }
+                };
+                // Kept or given, the schedule is checked against the lines and dates just written.
+                crate::services::plan_phases::write_quote_schedule_tx(
+                    conn, tenant_id, quote_id, schedule,
+                )
+                .await?;
+                if existing.status == diesel_models::enums::QuoteStatusEnum::Pending {
+                    schedule_converts_tx(conn, tenant_id, quote_id).await?;
+                }
 
                 let activity = if revised {
                     Activity::new(
@@ -1029,6 +1182,98 @@ impl QuotesInterface for Store {
         .await
     }
 
+    async fn expire_quote(
+        &self,
+        actor: Actor,
+        quote_id: QuoteId,
+        tenant_id: TenantId,
+    ) -> StoreResult<Quote> {
+        self.transaction(|conn| {
+            let actor = &actor;
+            async move {
+                let quote = QuoteRow::find_by_id_for_update(conn, tenant_id, quote_id)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                if !matches!(
+                    quote.status,
+                    diesel_models::enums::QuoteStatusEnum::Draft
+                        | diesel_models::enums::QuoteStatusEnum::Pending
+                ) {
+                    return Err(StoreError::InvalidArgument(
+                        "Only a draft or pending quote can expire".to_string(),
+                    )
+                    .into());
+                }
+                let updated_row = QuoteRow::update_by_id(
+                    conn,
+                    tenant_id,
+                    quote_id,
+                    QuoteRowUpdate {
+                        status: Some(diesel_models::enums::QuoteStatusEnum::Expired),
+                        updated_at: Some(common_clock::now().naive_utc()),
+                        ..Default::default()
+                    },
+                )
+                .await
+                .map_err(Into::<Report<StoreError>>::into)?;
+                self.internal
+                    .record_audit_tx(
+                        conn,
+                        tenant_id,
+                        actor,
+                        AuditInput::Activity(
+                            Activity::new(
+                                ActivityType::QuoteExpired,
+                                EntityType::Quote,
+                                quote_id.as_uuid(),
+                            )
+                            .agg_customer(updated_row.customer_id),
+                        ),
+                    )
+                    .await?;
+                self.internal
+                    .record_outbox_batch_tx(
+                        conn,
+                        tenant_id,
+                        actor,
+                        vec![OutboxEvent::quote_expired(
+                            crate::domain::outbox_event::QuoteStatusEvent::new(
+                                quote_id,
+                                tenant_id,
+                                updated_row.customer_id,
+                                None,
+                            ),
+                        )],
+                    )
+                    .await?;
+                updated_row.try_into()
+            }
+            .scope_boxed()
+        })
+        .await
+    }
+
+    async fn expire_overdue_quotes(&self, limit: i64) -> StoreResult<usize> {
+        let mut conn = self.get_conn().await?;
+        let overdue = diesel_models::query::quote_lifecycle::list_overdue_pending_quotes(
+            &mut conn,
+            common_clock::now().naive_utc(),
+            limit,
+        )
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+        drop(conn);
+        let mut expired = 0;
+        for (tenant_id, quote_id) in overdue {
+            match self.expire_quote(Actor::System, quote_id, tenant_id).await {
+                Ok(_) => expired += 1,
+                // Signed or cancelled meanwhile: nothing to expire.
+                Err(error) => log::warn!("quote {quote_id:?} not expired: {error:?}"),
+            }
+        }
+        Ok(expired)
+    }
+
     async fn cancel_quote(
         &self,
         actor: Actor,
@@ -1039,8 +1284,8 @@ impl QuotesInterface for Store {
         self.transaction(|conn| {
             let actor = &actor;
             async move {
-                // First, get the quote to validate its status
-                let quote = QuoteRow::find_by_id(conn, tenant_id, quote_id)
+                // Checked under the lock: a signature committed first wins.
+                let quote = QuoteRow::find_by_id_for_update(conn, tenant_id, quote_id)
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?;
 
@@ -1085,6 +1330,21 @@ impl QuotesInterface for Store {
                 let updated_row = QuoteRow::update_by_id(conn, tenant_id, quote_id, update)
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?;
+                self.internal
+                    .record_outbox_batch_tx(
+                        conn,
+                        tenant_id,
+                        actor,
+                        vec![OutboxEvent::quote_cancelled(
+                            crate::domain::outbox_event::QuoteStatusEvent::new(
+                                quote_id,
+                                tenant_id,
+                                updated_row.customer_id,
+                                reason.clone(),
+                            ),
+                        )],
+                    )
+                    .await?;
 
                 let metadata = reason.map(|r| serde_json::json!({ "reason": r }));
                 let mut activity = Activity::new(
@@ -1119,7 +1379,7 @@ impl QuotesInterface for Store {
             let actor = &actor;
             async move {
                 // Get the quote with its details
-                let quote = QuoteRow::find_by_id(conn, tenant_id, quote_id)
+                let quote = QuoteRow::find_by_id_for_update(conn, tenant_id, quote_id)
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?;
 
@@ -1140,6 +1400,21 @@ impl QuotesInterface for Store {
                         QuoteRow::update_by_id(conn, tenant_id, quote_id, update)
                             .await
                             .map_err(Into::<Report<StoreError>>::into)?;
+                        self.internal
+                            .record_outbox_batch_tx(
+                                conn,
+                                tenant_id,
+                                actor,
+                                vec![OutboxEvent::quote_sent(
+                                    crate::domain::outbox_event::QuoteStatusEvent::new(
+                                        quote_id,
+                                        tenant_id,
+                                        quote.customer_id,
+                                        None,
+                                    ),
+                                )],
+                            )
+                            .await?;
                     }
                     diesel_models::enums::QuoteStatusEnum::Pending => {
                         // Already pending, just re-send the email
@@ -1624,34 +1899,18 @@ impl Store {
         self.queue_quote_outcome_emails_tx(conn, tenant_id, &updated_row, None)
             .await?;
 
-        let should_create_subscription = updated_row.create_subscription_on_acceptance;
         let quote: Quote = updated_row.try_into()?;
 
-        if should_create_subscription {
-            // Outbox path also records the audit row (quote.accepted).
-            self.internal
-                .record_outbox_batch_tx(
-                    conn,
-                    tenant_id,
-                    actor,
-                    vec![OutboxEvent::quote_accepted(quote.clone().into())],
-                )
-                .await?;
-        } else {
-            // No outbox event in this branch; write the audit row directly.
-            self.internal
-                .record_audit_tx(
-                    conn,
-                    tenant_id,
-                    actor,
-                    AuditInput::Activity(Activity::new(
-                        ActivityType::QuoteAccepted,
-                        EntityType::Quote,
-                        quote_id.as_uuid(),
-                    )),
-                )
-                .await?;
-        }
+        // Every acceptance is announced (and audited) by its event; the conversion worker
+        // converts the quotes creating their subscription on acceptance.
+        self.internal
+            .record_outbox_batch_tx(
+                conn,
+                tenant_id,
+                actor,
+                vec![OutboxEvent::quote_accepted(quote.clone().into())],
+            )
+            .await?;
 
         Ok(quote)
     }
@@ -1784,6 +2043,28 @@ impl Store {
             currency: quote.currency.clone(),
         }
         .try_into()
+    }
+}
+
+/// The tenant's next quote number no quote of its has: Q-00001, Q-00002, ...
+async fn fresh_quote_number_tx(
+    conn: &mut crate::store::PgConn,
+    tenant_id: TenantId,
+) -> StoreResult<String> {
+    use diesel_models::query::quote_lifecycle::{next_quote_number, quote_number_taken};
+    loop {
+        let number = format!(
+            "Q-{:05}",
+            next_quote_number(conn, tenant_id)
+                .await
+                .map_err(Into::<Report<StoreError>>::into)?
+        );
+        if !quote_number_taken(conn, tenant_id, &number)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?
+        {
+            return Ok(number);
+        }
     }
 }
 
@@ -2021,6 +2302,9 @@ pub(crate) async fn detailed_quote_tx(
         None => None,
     };
 
+    let phases = crate::services::plan_phases::quote_phases_tx(conn, tenant_id, quote_id).await?;
+    let feature_names =
+        crate::domain::quotes::promoted_feature_names_tx(conn, tenant_id, &phases).await?;
     let offer =
         crate::services::quotes::quote_offer_view_tx(conn, tenant_id, &quote_with_customer.quote)
             .await?;
@@ -2036,13 +2320,27 @@ pub(crate) async fn detailed_quote_tx(
         signatures,
         entitlements,
         minimum,
-        phases: crate::services::plan_phases::quote_phases_tx(conn, tenant_id, quote_id).await?,
+        phases,
+        feature_names,
         trial_plan_name,
         term: diesel_models::trial_offers::QuoteTermRow::find(conn, tenant_id, quote_id)
             .await
             .map_err(Into::<Report<StoreError>>::into)?
             .as_ref()
             .map(crate::domain::subscription_phases::QuoteTerm::from_row),
+        conversion_failure: diesel_models::quote_lifecycle::QuoteConversionFailureRow::list_for(
+            conn,
+            tenant_id,
+            &[quote_id],
+        )
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?
+        .into_iter()
+        .next()
+        .map(|row| crate::domain::quotes::QuoteConversionFailure {
+            error: row.error,
+            failed_at: row.failed_at,
+        }),
         offer,
     })
 }

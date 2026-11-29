@@ -20598,6 +20598,11 @@
           "invoice.accounting_pdf_generated",
           "quote.accepted",
           "quote.converted",
+          "quote.sent",
+          "quote.declined",
+          "quote.cancelled",
+          "quote.expired",
+          "quote.conversion_failed",
           "credit_note.created",
           "credit_note.finalized",
           "credit_note.voided",
@@ -32180,6 +32185,70 @@
         }
       }
     },
+    "quote.cancelled": {
+      "post": {
+        "summary": "quote.cancelled webhook",
+        "description": "A quote was cancelled",
+        "operationId": "webhook_quote_cancelled",
+        "tags": [
+          "webhooks"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteEvent"
+              },
+              "example": {
+                "id": "evt_7n42DGM5Tflk9n8mt7Fhc7",
+                "type": "quote.cancelled",
+                "quote_id": "quo_7n42DGM5Tflk9n8mt7Fhc7",
+                "customer_id": "cus_7n42DGM5Tflk9n8mt7Fhc7",
+                "timestamp": "1970-01-01T00:00:00.000Z"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Webhook received successfully"
+          }
+        }
+      }
+    },
+    "quote.conversion_failed": {
+      "post": {
+        "summary": "quote.conversion_failed webhook",
+        "description": "An accepted quote could not be converted into a subscription",
+        "operationId": "webhook_quote_conversion_failed",
+        "tags": [
+          "webhooks"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteEvent"
+              },
+              "example": {
+                "id": "evt_7n42DGM5Tflk9n8mt7Fhc7",
+                "type": "quote.conversion_failed",
+                "quote_id": "quo_7n42DGM5Tflk9n8mt7Fhc7",
+                "customer_id": "cus_7n42DGM5Tflk9n8mt7Fhc7",
+                "timestamp": "1970-01-01T00:00:00.000Z"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Webhook received successfully"
+          }
+        }
+      }
+    },
     "quote.converted": {
       "post": {
         "summary": "quote.converted webhook",
@@ -32198,6 +32267,102 @@
               "example": {
                 "id": "evt_7n42DGM5Tflk9n8mt7Fhc7",
                 "type": "quote.converted",
+                "quote_id": "quo_7n42DGM5Tflk9n8mt7Fhc7",
+                "customer_id": "cus_7n42DGM5Tflk9n8mt7Fhc7",
+                "timestamp": "1970-01-01T00:00:00.000Z"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Webhook received successfully"
+          }
+        }
+      }
+    },
+    "quote.declined": {
+      "post": {
+        "summary": "quote.declined webhook",
+        "description": "A quote was declined",
+        "operationId": "webhook_quote_declined",
+        "tags": [
+          "webhooks"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteEvent"
+              },
+              "example": {
+                "id": "evt_7n42DGM5Tflk9n8mt7Fhc7",
+                "type": "quote.declined",
+                "quote_id": "quo_7n42DGM5Tflk9n8mt7Fhc7",
+                "customer_id": "cus_7n42DGM5Tflk9n8mt7Fhc7",
+                "timestamp": "1970-01-01T00:00:00.000Z"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Webhook received successfully"
+          }
+        }
+      }
+    },
+    "quote.expired": {
+      "post": {
+        "summary": "quote.expired webhook",
+        "description": "A quote expired before it was signed",
+        "operationId": "webhook_quote_expired",
+        "tags": [
+          "webhooks"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteEvent"
+              },
+              "example": {
+                "id": "evt_7n42DGM5Tflk9n8mt7Fhc7",
+                "type": "quote.expired",
+                "quote_id": "quo_7n42DGM5Tflk9n8mt7Fhc7",
+                "customer_id": "cus_7n42DGM5Tflk9n8mt7Fhc7",
+                "timestamp": "1970-01-01T00:00:00.000Z"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Webhook received successfully"
+          }
+        }
+      }
+    },
+    "quote.sent": {
+      "post": {
+        "summary": "quote.sent webhook",
+        "description": "A quote was sent for signature",
+        "operationId": "webhook_quote_sent",
+        "tags": [
+          "webhooks"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteEvent"
+              },
+              "example": {
+                "id": "evt_7n42DGM5Tflk9n8mt7Fhc7",
+                "type": "quote.sent",
                 "quote_id": "quo_7n42DGM5Tflk9n8mt7Fhc7",
                 "customer_id": "cus_7n42DGM5Tflk9n8mt7Fhc7",
                 "timestamp": "1970-01-01T00:00:00.000Z"

@@ -1,4 +1,5 @@
 import { decodeDrafts, encodeDrafts } from '@/features/entitlements/rows/grantDraft'
+import { decodeSchedule, encodeSchedule } from '@/features/quotes/editor/quoteSchedule'
 import { emptyQuoteV2State, withLegacyDocument } from '@/features/quotes/editor/quoteV2'
 import { emptyPriceComponentsState } from '@/features/quotes/quoteFormSeed'
 
@@ -44,9 +45,16 @@ const decodeV2 = (v2: Partial<QuoteV2State> | undefined): QuoteV2State => {
   }
 }
 
-// Entitlement drafts hold protobuf messages: they're stored as their proto JSON.
+// Entitlement drafts and the schedule hold protobuf messages: they're stored as their proto JSON.
 export const encodeSnapshot = (snapshot: QuoteFormSeed): string =>
-  JSON.stringify({ ...snapshot, pendingEntitlements: encodeDrafts(snapshot.pendingEntitlements) }, replacer)
+  JSON.stringify(
+    {
+      ...snapshot,
+      pendingEntitlements: encodeDrafts(snapshot.pendingEntitlements),
+      schedule: encodeSchedule(snapshot.schedule),
+    },
+    replacer
+  )
 
 /** A snapshot from a payload of any age: what it lacks takes the editor's defaults. */
 export function decodeSnapshot(payload: string): QuoteFormSeed | undefined {
@@ -65,13 +73,17 @@ export function decodeSnapshot(payload: string): QuoteFormSeed | undefined {
       pendingEntitlements: decodeDrafts(parsed.pendingEntitlements),
       v2: { ...v2, sections: withLegacyDocument(v2.sections, overview, terms) },
       resourceId: parsed.resourceId,
+      schedule: decodeSchedule(parsed.schedule),
     }
   } catch {
     return undefined
   }
 }
 
-/** The editor state as a template: nothing specific to one deal (customer, recipients, number, dates). */
+/**
+ * The editor state as a template: nothing specific to one deal (customer, recipients, number,
+ * dates, schedule).
+ */
 export function toTemplatePayload(snapshot: QuoteFormSeed): unknown {
   const {
     customer_id: _customer,
@@ -89,6 +101,7 @@ export function toTemplatePayload(snapshot: QuoteFormSeed): unknown {
     values,
     v2: { ...snapshot.v2, templateId: undefined, hubspotDealId: '' },
     resourceId: undefined,
+    schedule: undefined,
   }
   return JSON.parse(encodeSnapshot(template))
 }
