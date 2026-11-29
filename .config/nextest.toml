@@ -17,9 +17,19 @@ filter = '''
 '''
 priority = 50
 
+# Unit tests (~60 s in all) go first, so a failing one shows within seconds, not after the
+# integration suite.
+[[profile.default.overrides]]
+filter = 'kind(lib) | kind(bin) | kind(proc-macro)'
+priority = 100
+
 [[profile.default.overrides]]
 filter = "test(/^(e2e|test_metering_|test_usage_attribution|test_usage_costs_metering|test_event_insights|test_usage_monitors_stack|test_usage_attribution_gate)/)"
 retries = 2
+
+# One red run lists up to 10 failures instead of stopping at the first.
+[profile.ci]
+fail-fast = { max-fail = 10 }
 
 [profile.ci.junit]
 path = "junit.xml"

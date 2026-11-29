@@ -198,7 +198,7 @@ pub fn generate_spec(edition: EditionSpec, dir: &str) {
         .expect("Failed to serialize OpenAPI");
 
     std::fs::create_dir_all(format!("{dir}/api/v1")).expect("Unable to create the spec directory");
-    std::fs::write(path, output).expect("Unable to write openapi.json file");
+    write_if_changed(&path, &output);
 
     // API v2 (ADR-0013): its own document, with the edition's modules' v2 operations, refused
     // when two types share a component name.
@@ -206,26 +206,32 @@ pub fn generate_spec(edition: EditionSpec, dir: &str) {
     println!("Generating OpenAPI spec {v2_path:?}");
     crate::v2::assert_one_type_per_component(&edition);
     std::fs::create_dir_all(format!("{dir}/api/v2")).expect("Unable to create spec/api/v2");
-    std::fs::write(
-        v2_path,
-        serde_json::to_string_pretty(&crate::v2::published_spec_json(
+    write_if_changed(
+        &v2_path,
+        &serde_json::to_string_pretty(&crate::v2::published_spec_json(
             &crate::v2::spec(&edition),
             &edition,
         ))
         .expect("Failed to serialize the v2 OpenAPI"),
-    )
-    .expect("Unable to write the v2 openapi.json file");
+    );
 
     let client_path = format!("{dir}/client/v1/openapi.json");
     println!("Generating OpenAPI spec {client_path:?}");
     let (_router, client_api) = crate::client::client_api(edition.client);
     std::fs::create_dir_all(format!("{dir}/client/v1")).expect("Unable to create spec/client/v1");
-    std::fs::write(
-        client_path,
-        serde_json::to_string_pretty(&spec_json(&client_api))
+    write_if_changed(
+        &client_path,
+        &serde_json::to_string_pretty(&spec_json(&client_api))
             .expect("Failed to serialize client OpenAPI"),
-    )
-    .expect("Unable to write client openapi.json file");
+    );
+}
+
+/// Leaves an unchanged spec untouched: crates embed them, and a new mtime alone recompiles them.
+fn write_if_changed(path: &str, contents: &str) {
+    if std::fs::read_to_string(path).is_ok_and(|current| current == contents) {
+        return;
+    }
+    std::fs::write(path, contents).unwrap_or_else(|e| panic!("Unable to write {path}: {e}"));
 }
 
 #[derive(OpenApi)]

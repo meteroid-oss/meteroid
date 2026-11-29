@@ -147,6 +147,9 @@ jobs:
       - name: Test
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: cargo nextest run --profile ci --config 'profile.dev.package."*".opt-level=3'
+      - name: sccache stats
+        if: ${{ !cancelled() }}
+        run: sccache --show-stats || true
       - name: Upload test timings
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@v4

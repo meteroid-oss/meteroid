@@ -70,6 +70,8 @@ runs:
         prefix-key: v2-rust
         workspaces: ${{ inputs.workspaces }}
         save-if: ${{ github.ref == 'refs/heads/main' }}
+        # A red main run built the same dependencies as a green one.
+        cache-on-failure: true
 
     - name: Run sccache
       if: inputs.sccache == 'true'
