@@ -1259,10 +1259,24 @@ impl Services {
                 EmailContext::PriceChangeNotice {
                     plan_name,
                     effective_date,
+                    withdrawn: true,
+                    ..
+                },
+            ) => Body::PriceChangeWithdrawn {
+                plan_name: plan_name.clone(),
+                effective_date: *effective_date,
+            },
+            (
+                EmailKind::PriceChangeNotice,
+                EmailContext::PriceChangeNotice {
+                    plan_name,
+                    effective_date,
                     currency,
                     current_monthly_cents,
                     new_monthly_cents,
                     then,
+                    lines,
+                    period_months,
                     ..
                 },
             ) => Body::PriceChangeNotice {
@@ -1272,6 +1286,16 @@ impl Services {
                 current_monthly_minor: *current_monthly_cents,
                 new_monthly_minor: *new_monthly_cents,
                 then: then.as_ref().map(|s| (s.date, s.monthly_cents)),
+                lines: lines
+                    .iter()
+                    .map(|line| meteroid_mailer::render::NoticeLine {
+                        name: line.name.clone(),
+                        current: line.current,
+                        new: line.new,
+                        usage: line.usage,
+                    })
+                    .collect(),
+                period_months: period_months.unwrap_or(1),
             },
             (kind, context) => {
                 return Err(Report::new(StoreError::InvalidArgument(format!(
@@ -1623,6 +1647,13 @@ impl Services {
                     current_monthly_minor: 120_000,
                     new_monthly_minor: 132_500,
                     then: None,
+                    lines: vec![meteroid_mailer::render::NoticeLine {
+                        name: "Platform".to_string(),
+                        current: Some(rust_decimal::Decimal::new(1000, 0)),
+                        new: Some(rust_decimal::Decimal::new(1100, 0)),
+                        usage: false,
+                    }],
+                    period_months: 1,
                 },
                 vec![],
             ),

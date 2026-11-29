@@ -41,7 +41,14 @@ import { formatCurrency, formatCurrencyNoRounding } from '@/utils/numbers'
 import { useForceTheme } from 'providers/ThemeProvider'
 
 import { Contact } from './experience/Contact'
-import { INVOICE_FOLLOWS, appliesOn, isDue, packLineView } from './experience/format'
+import {
+  INVOICE_FOLLOWS,
+  appliesOn,
+  isDue,
+  packLineView,
+  priceChangeText,
+  priceChangeTitle,
+} from './experience/format'
 import { usePortalOverview } from './experience/hooks'
 import { planPriceShort } from './experience/planPrice'
 import {
@@ -65,6 +72,7 @@ import type {
   AvailableOption,
   ComponentFee,
   PortalUpcomingInvoice,
+  PriceChangeLine,
 } from '@/rpc/portal/subscription/v1/subscription_pb'
 import type { KeyboardEvent } from 'react'
 
@@ -360,6 +368,7 @@ function IdleView({
       cancelReason?: string
       customerCancellable: boolean
       amendmentSummary?: AmendmentSummary
+      priceChanges: PriceChangeLine[]
     }
   }
   subscriptionId: string
@@ -480,10 +489,14 @@ function IdleView({
                       ? `Switching to ${sub.pendingEvent.newPlanName}`
                       : sub.pendingEvent.eventType === PendingEventType.AMENDMENT
                         ? `Upcoming change on ${parseAndFormatDate(sub.pendingEvent.scheduledDate)}`
-                        : 'Cancellation scheduled'}
+                        : sub.pendingEvent.eventType === PendingEventType.PRICE_CHANGE
+                          ? 'Price change'
+                          : 'Cancellation scheduled'}
                   </p>
                   <p className="text-xs text-gray-500 mt-0.5">
-                    Effective {parseAndFormatDate(sub.pendingEvent.scheduledDate)}
+                    {sub.pendingEvent.eventType === PendingEventType.PRICE_CHANGE
+                      ? priceChangeTitle(sub.pendingEvent)
+                      : `Effective ${parseAndFormatDate(sub.pendingEvent.scheduledDate)}`}
                   </p>
                 </div>
               </div>
@@ -495,7 +508,7 @@ function IdleView({
                 >
                   {isCancelling ? 'Revoking...' : 'Revoke'}
                 </button>
-              ) : (
+              ) : sub.pendingEvent.eventType === PendingEventType.PRICE_CHANGE ? null : (
                 <span className="text-xs text-gray-400 italic shrink-0">
                   Scheduled by your account manager
                 </span>
@@ -506,11 +519,23 @@ function IdleView({
             {sub.pendingEvent.amendmentSummary && (
               <AmendmentSummaryList summary={sub.pendingEvent.amendmentSummary} />
             )}
+            {sub.pendingEvent.eventType === PendingEventType.PRICE_CHANGE &&
+              sub.pendingEvent.priceChanges.length > 0 && (
+                <ul className="mt-3 space-y-0.5 pl-11">
+                  {sub.pendingEvent.priceChanges.map((line, idx) => (
+                    <li key={idx} className="text-xs text-gray-600 tabular-nums">
+                      {priceChangeText(line, sub.currency)}
+                    </li>
+                  ))}
+                </ul>
+              )}
           </div>
         )}
 
         {/* Change plan CTA */}
-        {sub.canChangePlan && !sub.pendingEvent && (
+        {/* A price change leaves the plan the customer's to change: theirs replaces it. */}
+        {sub.canChangePlan &&
+          (!sub.pendingEvent || sub.pendingEvent.eventType === PendingEventType.PRICE_CHANGE) && (
           <div className="border-t border-gray-100 px-6 sm:px-8 py-4">
             <button
               onClick={onChangePlan}

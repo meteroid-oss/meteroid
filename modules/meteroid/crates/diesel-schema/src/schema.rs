@@ -3319,61 +3319,6 @@ diesel::table! {
 }
 
 diesel::table! {
-    pricing_rollout (id) {
-        id -> Uuid,
-        tenant_id -> Uuid,
-        experiment_id -> Uuid,
-        candidate_id -> Uuid,
-        status -> Text,
-        target_plan_version_id -> Nullable<Uuid>,
-        notice_days -> Int4,
-        ramp_start -> Nullable<Date>,
-        grandfather_months -> Int4,
-        sales_led_cents -> Int8,
-        requested_by -> Nullable<Uuid>,
-        requested_at -> Nullable<Timestamptz>,
-        scheduled_by -> Nullable<Uuid>,
-        scheduled_at -> Nullable<Timestamptz>,
-        scheduling_until -> Nullable<Timestamptz>,
-        scheduling_holder -> Nullable<Uuid>,
-        created_by -> Nullable<Uuid>,
-        created_at -> Timestamptz,
-        updated_at -> Timestamptz,
-    }
-}
-
-diesel::table! {
-    pricing_rollout_approval (rollout_id, user_id) {
-        rollout_id -> Uuid,
-        tenant_id -> Uuid,
-        user_id -> Uuid,
-        decision -> Text,
-        comment -> Nullable<Text>,
-        decided_at -> Timestamptz,
-    }
-}
-
-diesel::table! {
-    pricing_rollout_assignment (rollout_id, subscription_id) {
-        rollout_id -> Uuid,
-        subscription_id -> Uuid,
-        tenant_id -> Uuid,
-        customer_id -> Uuid,
-        rollout_group -> Text,
-        overridden -> Bool,
-        effective_date -> Date,
-        ramp_from -> Nullable<Date>,
-        notice_on -> Nullable<Date>,
-        baseline_monthly_cents -> Int8,
-        candidate_monthly_cents -> Int8,
-        currency -> Text,
-        scheduled_at -> Nullable<Timestamptz>,
-        schedule_error -> Nullable<Text>,
-        notice_sent_at -> Nullable<Timestamptz>,
-    }
-}
-
-diesel::table! {
     use diesel::sql_types::*;
     use super::sql_types::FeeTypeEnum;
 
@@ -4168,6 +4113,94 @@ diesel::table! {
 }
 
 diesel::table! {
+    rollout (id) {
+        id -> Uuid,
+        tenant_id -> Uuid,
+        name -> Text,
+        kind -> Text,
+        source_plan_id -> Uuid,
+        source_version_ids -> Array<Uuid>,
+        target_plan_version_id -> Nullable<Uuid>,
+        index_percent -> Nullable<Numeric>,
+        retire_source -> Bool,
+        currencies -> Array<Text>,
+        customer_ids -> Array<Uuid>,
+        excluded_customer_ids -> Array<Uuid>,
+        customer_filter -> Nullable<Jsonb>,
+        idempotency_key -> Nullable<Text>,
+        settings -> Jsonb,
+        origin -> Nullable<Jsonb>,
+        status -> Text,
+        revision -> Int4,
+        requested_by -> Nullable<Uuid>,
+        requested_at -> Nullable<Timestamptz>,
+        approved_by -> Nullable<Uuid>,
+        approved_at -> Nullable<Timestamptz>,
+        self_approved -> Bool,
+        scheduled_by -> Nullable<Uuid>,
+        scheduled_at -> Nullable<Timestamptz>,
+        review_due_on -> Nullable<Date>,
+        review_reminded_at -> Nullable<Timestamptz>,
+        finished_at -> Nullable<Timestamptz>,
+        created_by -> Nullable<Uuid>,
+        created_at -> Timestamptz,
+        updated_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
+    rollout_event (id) {
+        id -> Uuid,
+        rollout_id -> Uuid,
+        tenant_id -> Uuid,
+        subscription_id -> Nullable<Uuid>,
+        kind -> Text,
+        actor -> Nullable<Uuid>,
+        comment -> Nullable<Text>,
+        created_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
+    rollout_subscription (rollout_id, subscription_id) {
+        rollout_id -> Uuid,
+        subscription_id -> Uuid,
+        tenant_id -> Uuid,
+        customer_id -> Uuid,
+        revision -> Int4,
+        status -> Text,
+        detail -> Nullable<Text>,
+        left_out_by_hand -> Bool,
+        segment -> Nullable<Text>,
+        segment_reasons -> Array<Text>,
+        segment_by_hand -> Bool,
+        owner_user_id -> Nullable<Uuid>,
+        track -> Nullable<Text>,
+        effective_date -> Nullable<Date>,
+        ramp_from -> Nullable<Date>,
+        notice_on -> Nullable<Date>,
+        currency -> Nullable<Text>,
+        before_cents -> Nullable<Int8>,
+        after_cents -> Nullable<Int8>,
+        period_months -> Nullable<Int4>,
+        proposal -> Nullable<Jsonb>,
+        estimate -> Nullable<Jsonb>,
+        review -> Text,
+        adjustment -> Nullable<Jsonb>,
+        reviewed_by -> Nullable<Uuid>,
+        reviewed_at -> Nullable<Timestamptz>,
+        review_defaulted -> Bool,
+        notify -> Bool,
+        claimed_until -> Nullable<Timestamptz>,
+        written_at -> Nullable<Timestamptz>,
+        applied_at -> Nullable<Timestamptz>,
+        notice_sent_at -> Nullable<Timestamptz>,
+        retraction_sent_at -> Nullable<Timestamptz>,
+        updated_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
     use diesel::sql_types::*;
     use super::sql_types::SandboxPoolStatusEnum;
 
@@ -4564,6 +4597,7 @@ diesel::table! {
         created_by -> Nullable<Uuid>,
         created_at -> Timestamp,
         withdrawn_at -> Nullable<Timestamp>,
+        rollout_id -> Nullable<Uuid>,
     }
 }
 
@@ -4640,6 +4674,8 @@ diesel::table! {
         cancellation -> Text,
         termination_fee_subunit -> Nullable<Int8>,
         termination_fee_percent -> Nullable<Numeric>,
+        renewal_terms -> Nullable<Jsonb>,
+        renewal_rollout_id -> Nullable<Uuid>,
     }
 }
 
@@ -5457,16 +5493,6 @@ diesel::joinable!(pricing_experiment_result -> pricing_experiment (experiment_id
 diesel::joinable!(pricing_experiment_result -> pricing_experiment_candidate (candidate_id));
 diesel::joinable!(pricing_experiment_result -> subscription (subscription_id));
 diesel::joinable!(pricing_experiment_result -> tenant (tenant_id));
-diesel::joinable!(pricing_rollout -> plan_version (target_plan_version_id));
-diesel::joinable!(pricing_rollout -> pricing_experiment (experiment_id));
-diesel::joinable!(pricing_rollout -> pricing_experiment_candidate (candidate_id));
-diesel::joinable!(pricing_rollout -> tenant (tenant_id));
-diesel::joinable!(pricing_rollout_approval -> pricing_rollout (rollout_id));
-diesel::joinable!(pricing_rollout_approval -> tenant (tenant_id));
-diesel::joinable!(pricing_rollout_assignment -> customer (customer_id));
-diesel::joinable!(pricing_rollout_assignment -> pricing_rollout (rollout_id));
-diesel::joinable!(pricing_rollout_assignment -> subscription (subscription_id));
-diesel::joinable!(pricing_rollout_assignment -> tenant (tenant_id));
 diesel::joinable!(product -> product_family (product_family_id));
 diesel::joinable!(product -> tax_category (tax_category_id));
 diesel::joinable!(product -> tenant (tenant_id));
@@ -5687,3 +5713,14 @@ diesel::joinable!(workflow_step_run -> tenant (tenant_id));
 diesel::joinable!(workflow_step_run -> workflow_run (run_id));
 diesel::joinable!(workflow_usage -> tenant (tenant_id));
 diesel::joinable!(workflow_version -> tenant (tenant_id));
+diesel::joinable!(rollout -> plan (source_plan_id));
+diesel::joinable!(rollout -> plan_version (target_plan_version_id));
+diesel::joinable!(rollout -> tenant (tenant_id));
+diesel::joinable!(rollout_event -> rollout (rollout_id));
+diesel::joinable!(rollout_event -> tenant (tenant_id));
+diesel::joinable!(rollout_subscription -> customer (customer_id));
+diesel::joinable!(rollout_subscription -> rollout (rollout_id));
+diesel::joinable!(rollout_subscription -> subscription (subscription_id));
+diesel::joinable!(rollout_subscription -> tenant (tenant_id));
+diesel::joinable!(subscription_phase -> rollout (rollout_id));
+diesel::joinable!(subscription_term -> rollout (renewal_rollout_id));

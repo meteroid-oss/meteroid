@@ -567,6 +567,13 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
         }
 
         let can_change_plan = self.can_self_serve(tenant_id, &details).await?;
+        let price_changes = meteroid_store::services::rollouts::pending_price_changes(
+            &self.store,
+            tenant_id,
+            subscription_id,
+        )
+        .await
+        .map_err(Into::<PortalSubscriptionApiError>::into)?;
 
         let mut headline_fee = pick_headline_fee(&details.price_components);
         self.label_fee_units(tenant_id, headline_fee.iter_mut().collect())
@@ -625,31 +632,65 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             headline_fee,
             currency: details.subscription.currency.clone(),
             can_change_plan,
-            pending_event: details.pending_events.into_iter().next().map(|e| {
-                let event_type = match e.event_type {
-                    ScheduledEventTypeEnum::ApplyPlanChange => PendingEventType::PlanChange,
-                    ScheduledEventTypeEnum::CancelSubscription => PendingEventType::Cancel,
-                    ScheduledEventTypeEnum::ApplyAmendment | ScheduledEventTypeEnum::ApplyPhase => {
-                        PendingEventType::Amendment
-                    }
-                };
-                let customer_cancellable = e.customer_initiated;
-                let amendment_summary = e.amendment_summary.map(|s| sub_proto::AmendmentSummary {
-                    added_component_names: s.added_component_names,
-                    removed_component_names: s.removed_component_names,
-                    added_add_on_names: s.added_add_on_names,
-                    removed_add_on_names: s.removed_add_on_names,
-                });
-                PendingEvent {
-                    id: e.id.as_proto(),
-                    event_type: event_type.into(),
-                    scheduled_date: e.scheduled_date.as_proto(),
-                    new_plan_name: e.new_plan_name,
-                    cancel_reason: e.cancel_reason,
-                    customer_cancellable,
-                    amendment_summary,
+            pending_event: match price_changes.into_iter().next() {
+                // A rollout's change reads as the new prices it sets.
+                Some(change)
+                    if details
+                        .pending_events
+                        .first()
+                        .is_none_or(|e| change.change_ids.contains(&e.id)) =>
+                {
+                    Some(PendingEvent {
+                        id: change
+                            .change_ids
+                            .first()
+                            .map(|id| id.as_proto())
+                            .unwrap_or_default(),
+                        event_type: PendingEventType::PriceChange.into(),
+                        scheduled_date: change.on.as_proto(),
+                        new_plan_name: change.plan_name,
+                        cancel_reason: None,
+                        customer_cancellable: false,
+                        amendment_summary: None,
+                        price_changes: change
+                            .lines
+                            .into_iter()
+                            .map(|line| PriceChangeLine {
+                                name: line.name,
+                                current: line.current.map(|d| d.normalize().to_string()),
+                                new: line.new.map(|d| d.normalize().to_string()),
+                                usage: line.usage,
+                            })
+                            .collect(),
+                    })
                 }
-            }),
+                _ => details.pending_events.into_iter().next().map(|e| {
+                    let event_type = match e.event_type {
+                        ScheduledEventTypeEnum::ApplyPlanChange => PendingEventType::PlanChange,
+                        ScheduledEventTypeEnum::CancelSubscription => PendingEventType::Cancel,
+                        ScheduledEventTypeEnum::ApplyAmendment
+                        | ScheduledEventTypeEnum::ApplyPhase => PendingEventType::Amendment,
+                    };
+                    let customer_cancellable = e.customer_initiated;
+                    let amendment_summary =
+                        e.amendment_summary.map(|s| sub_proto::AmendmentSummary {
+                            added_component_names: s.added_component_names,
+                            removed_component_names: s.removed_component_names,
+                            added_add_on_names: s.added_add_on_names,
+                            removed_add_on_names: s.removed_add_on_names,
+                        });
+                    PendingEvent {
+                        id: e.id.as_proto(),
+                        event_type: event_type.into(),
+                        scheduled_date: e.scheduled_date.as_proto(),
+                        new_plan_name: e.new_plan_name,
+                        cancel_reason: e.cancel_reason,
+                        customer_cancellable,
+                        amendment_summary,
+                        price_changes: Vec::new(),
+                    }
+                }),
+            },
             online_payment_enabled,
             plan_price: Some(plan_price),
             option_name: details.plan_option.as_ref().map(|o| o.name.clone()),
@@ -2810,14 +2851,26 @@ impl PortalSubscriptionServiceComponents {
             return Ok(Err(SelfServiceRefusal::Status));
         }
 
-        // A pending cancellation, plan change or phase blocks further self-service edits.
+        // A pending cancellation, plan change or phase blocks further self-service edits; a
+        // rollout's price change does not: the customer's own plan change supersedes it.
+        let rollout_changes: Vec<_> = meteroid_store::services::rollouts::pending_price_changes(
+            &self.store,
+            tenant_id,
+            details.subscription.id,
+        )
+        .await
+        .map_err(Into::<PortalSubscriptionApiError>::into)?
+        .into_iter()
+        .flat_map(|change| change.change_ids)
+        .collect();
         let has_blocking_event = details.pending_events.iter().any(|e| {
-            matches!(
-                e.event_type,
-                ScheduledEventTypeEnum::CancelSubscription
-                    | ScheduledEventTypeEnum::ApplyPlanChange
-                    | ScheduledEventTypeEnum::ApplyPhase
-            )
+            !rollout_changes.contains(&e.id)
+                && matches!(
+                    e.event_type,
+                    ScheduledEventTypeEnum::CancelSubscription
+                        | ScheduledEventTypeEnum::ApplyPlanChange
+                        | ScheduledEventTypeEnum::ApplyPhase
+                )
         });
         if has_blocking_event {
             return Ok(Err(SelfServiceRefusal::PendingChange));

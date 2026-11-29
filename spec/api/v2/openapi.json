@@ -36532,7 +36532,10 @@
           "customer_signal.resolved",
           "subscription.trial_ended",
           "offer.applied",
-          "offer.grant_ended"
+          "offer.grant_ended",
+          "subscription.price_change.scheduled",
+          "subscription.price_change.applied",
+          "subscription.price_change.withdrawn"
         ]
       },
       "Expiry": {

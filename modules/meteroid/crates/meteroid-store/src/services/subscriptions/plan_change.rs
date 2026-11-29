@@ -532,6 +532,7 @@ impl Services {
         // switching plan that day takes this plan instead.
         let mut lifted =
             timeline_rewrite::lift_tx(conn, tenant_id, subscription_id, effective_date).await?;
+        let dropped = lifted.drop_rollouts(conn).await?;
         crate::services::subscriptions::phases::withdraw_one_offs_tx(
             conn,
             tenant_id,
@@ -578,7 +579,8 @@ impl Services {
                 .await?,
             ),
         };
-        let mut timeline = timeline_rewrite::replay_tx(self, conn, actor, lifted).await?;
+        let mut timeline = dropped;
+        timeline.extend(timeline_rewrite::replay_tx(self, conn, actor, lifted).await?);
         let event = match (event, replaced) {
             (Some(event), _) => event,
             (None, Some(phase)) => {
@@ -1673,15 +1675,15 @@ impl Services {
         // trial, and the switch written for its end with it.
         let mut lifted =
             timeline_rewrite::lift_tx(conn, tenant_id, subscription_id, change_date).await?;
-        let mut timeline = Vec::new();
+        let mut timeline = lifted.drop_rollouts(conn).await?;
         if prepared.is_trial() {
-            timeline = lifted
+            timeline.extend(lifted
                 .drop_switches_until(
                     conn,
                     prepared.period.1,
                     "the trial ended with the plan change",
                 )
-                .await?;
+                .await?);
         }
         // A change written for a later date holds the rows this one closes: it goes first.
         crate::services::subscriptions::phases::withdraw_one_offs_tx(
@@ -3406,4 +3408,88 @@ mod tests {
             "no seats, no seed"
         );
     }
+}
+
+/// A charge of a plan version as it would bill a subscription, at the version's list price in
+/// the subscription's currency and option, matched to the fee it continues by product and shape
+/// as a plan change matches it (ADR-0024).
+#[derive(Debug, Clone)]
+pub struct ListedFee {
+    pub plan_component_id: PriceComponentId,
+    pub name: String,
+    /// The subscription's component it continues.
+    pub continues: Option<SubscriptionPriceComponentId>,
+    pub fee: SubscriptionFee,
+}
+
+/// What `version` lists for `details`' subscription with `components` in force, and the add-ons
+/// it offers. A charge no price of which fits the subscription is refused, as the plan change.
+pub(crate) async fn listed_fees_tx(
+    conn: &mut PgConn,
+    store: &crate::Store,
+    tenant_id: TenantId,
+    details: &crate::domain::SubscriptionDetails,
+    components: &[SubscriptionComponent],
+    version: PlanVersionId,
+) -> StoreResult<(Vec<ListedFee>, Vec<AddOnId>)> {
+    let currency = &details.subscription.currency;
+    let target = PlanTarget::from(version);
+    let option = target_option(
+        conn,
+        store,
+        tenant_id,
+        &target,
+        details.plan_option.as_ref(),
+        currency,
+        fixed_fee_cadence(components, details.subscription.period),
+    )
+    .await?;
+    let plan = PlanRow::get_with_version(conn, version, tenant_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+    let version_row = plan.version.ok_or_else(|| {
+        Report::new(StoreError::ValueNotFound(
+            "plan version not found".to_string(),
+        ))
+    })?;
+    let targets = load_target_components_with_prices(
+        conn,
+        tenant_id,
+        version,
+        version_row.currency.clone(),
+        currency,
+        option.as_ref(),
+    )
+    .await?;
+    refuse_legacy_in_another_currency(&targets, &version_row.currency, currency)?;
+    let units = crate::repositories::credit_units::load_credit_units(
+        conn,
+        tenant_id,
+        targets
+            .iter()
+            .flat_map(|target| match &target.pricing {
+                TargetPricing::V2 { prices, .. } => prices.as_slice(),
+                TargetPricing::Legacy(_) => &[],
+            })
+            .flat_map(Price::credit_unit_ids),
+    )
+    .await?;
+    let mut listed = Vec::with_capacity(targets.len());
+    for target in &targets {
+        let current = target.matching(components);
+        let (_, fee, _) = resolve_target_fee(target, &units, None, current.map(Ported::of))?;
+        listed.push(ListedFee {
+            plan_component_id: target.id,
+            name: target.name.clone(),
+            continues: current.map(|c| c.id),
+            fee,
+        });
+    }
+    let add_ons = PlanVersionAddOnRow::list_by_plan_version_id(conn, version, tenant_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?
+        .into_iter()
+        .map(|pva| pva.add_on_id)
+        .collect();
+    Ok((listed, add_ons))
 }

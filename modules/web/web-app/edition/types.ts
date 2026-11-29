@@ -55,6 +55,26 @@ export interface PlanVersionContext {
   planVersionId: string
 }
 
+/** The plan a rollout would start from: its active version, by id and number. */
+export interface PlanRolloutsContext {
+  planId?: string
+  activeVersionId?: string
+  activeVersion?: number
+}
+
+/** Links into the new-rollout flow, prefilled for the plan. */
+export interface PlanRolloutLinks {
+  /** Moves the subscriptions left on older versions to the active one; unset when none is. */
+  migrate?: { href: string; subscriptions?: number }
+  /** Moves the plan's subscriptions to another plan, archiving it once scheduled. */
+  retire: string
+}
+
+/** Carrying a plan's prices to its live subscriptions; unset links: no rollout can be planned. */
+export interface PlanRollouts {
+  useLinks: (ctx: PlanRolloutsContext) => PlanRolloutLinks | undefined
+}
+
 /** One of the plan's optional sections, as a card of "More for this plan"; none when it doesn't apply. */
 export interface PlanDetailExtra {
   useExtra: (ctx: { planVersionId?: string }) => PlanExtra | undefined
@@ -674,6 +694,8 @@ export interface ComponentSlots {
   'quoteDetail.approvalAction': QuoteDetailContext
   /** In the signers card of an accepted quote, after the signed PDF: the certificate's details. */
   'quoteDetail.certificate': QuoteDetailContext
+  /** In the Subscriptions list header, before Import CSV. */
+  'subscriptionList.actions': Record<never, never>
   /** In the Plans list header, before New plan; for members managing the catalog. */
   'plans.listActions': Record<never, never>
   /** Above the quote list: pending approvals. */
@@ -762,6 +784,8 @@ export type Slots = {
   'walletList.columns': WalletListColumn
   /** Entries of the Wallets list's status filter, after the core ones. */
   'walletList.filters': WalletListFilter
+  /** Rollouts from the plan's actions; the first one is used, without one there are none. */
+  'planDetail.rollouts': PlanRollouts
   /** Cards of the plan's "More for this plan", after the core ones. */
   'planDetail.extras': PlanDetailExtra
   /** Example data a new sandbox can be filled with, after the core examples. */

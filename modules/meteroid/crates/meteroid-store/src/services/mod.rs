@@ -52,6 +52,7 @@ pub mod quote_totals;
 pub mod quote_value;
 pub(crate) mod quotes;
 pub mod renewals;
+pub mod rollouts;
 pub mod sandbox_replay;
 pub mod schedule_value;
 pub(crate) mod served_usage;

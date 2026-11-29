@@ -30,7 +30,8 @@ use crate::webhooks::out_model::{
 use crate::webhooks::out_model::{
     CreditNoteStatus, WebhookOutGrantKind, WebhookOutOfferAppliedEvent,
     WebhookOutOfferAppliedEventData, WebhookOutOfferGrantEndReason, WebhookOutOfferGrantEndedEvent,
-    WebhookOutOfferGrantEndedEventData, WebhookOutOfferSource,
+    WebhookOutOfferGrantEndedEventData, WebhookOutOfferSource, WebhookOutPriceChangeEvent,
+    WebhookOutPriceChangeEventData, WebhookOutPriceChangeLine, WebhookOutPriceLineChange,
 };
 use crate::webhooks::out_model::{
     WebhookOutAddOnEvent, WebhookOutAddOnEventData, WebhookOutCouponEvent,
@@ -47,7 +48,7 @@ use crate::{AppState, api_routes};
 use common_domain::ids::{
     AddOnId, BaseId, BillableMetricId, BudgetId, CouponId, CreditGrantId, CreditNoteId, CustomerId,
     EventId, FeatureId, InvoiceId, LedgerEntryId, OfferGrantId, OfferId, PaymentTransactionId,
-    PlanId, ProductFamilyId, ProductId, QuoteId, ResourceId, SubscriptionId,
+    PlanId, ProductFamilyId, ProductId, QuoteId, ResourceId, RolloutId, SubscriptionId,
 };
 use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_rest_common::model::BillingPeriodEnum;
@@ -279,6 +280,7 @@ fn write_if_changed(path: &str, contents: &str) {
         WebhookOutTrialEndedEvent,
         WebhookOutOfferAppliedEvent,
         WebhookOutOfferGrantEndedEvent,
+        WebhookOutPriceChangeEvent,
       )
     ),
     tags(
@@ -899,6 +901,37 @@ impl Modify for WebhooksAddon {
                             plan_name: "Enterprise".to_string(),
                             currency: "EUR".to_string(),
                             mrr_cents: 250_000,
+                        },
+                        timestamp: Default::default(),
+                    })
+                    .expect("Failed to serialize webhook example")
+                }
+                WebhookOutEventGroupEnum::Subscription
+                    if event.schema_name() == "PriceChangeWebhookEvent" =>
+                {
+                    serde_json::to_value(WebhookOutPriceChangeEvent {
+                        id: EventId::default(),
+                        event_type: event,
+                        data: WebhookOutPriceChangeEventData {
+                            subscription_id: SubscriptionId::default(),
+                            customer_id: CustomerId::default(),
+                            rollout_id: RolloutId::default(),
+                            effective_date: chrono::NaiveDate::from_ymd_opt(2027, 1, 1)
+                                .unwrap_or_default(),
+                            ramp_from: None,
+                            currency: "EUR".to_string(),
+                            before_amount: Some(9_900),
+                            after_amount: Some(11_900),
+                            first_step_amount: None,
+                            period_months: 1,
+                            lines: vec![WebhookOutPriceChangeLine {
+                                name: "Platform fee".to_string(),
+                                current: Some(rust_decimal::Decimal::new(9_900, 2)),
+                                new: Some(rust_decimal::Decimal::new(11_900, 2)),
+                                usage: false,
+                                change: WebhookOutPriceLineChange::Repriced,
+                            }],
+                            occurred_at: Default::default(),
                         },
                         timestamp: Default::default(),
                     })

@@ -411,6 +411,12 @@ pub mod meteroid {
             }
         }
 
+        pub mod rollouts {
+            pub mod v1 {
+                tonic::include_proto!("meteroid.api.rollouts.v1");
+            }
+        }
+
         pub mod savedviews {
             pub mod v1 {
                 tonic::include_proto!("meteroid.api.savedviews.v1");

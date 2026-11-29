@@ -1,0 +1,273 @@
+syntax = "proto3";
+
+package meteroid.api.rollouts.v1;
+
+import "api/rollouts/v1/models.proto";
+
+message CohortSpec {
+  string source_plan_id = 1;
+  // Empty: every version but the target.
+  repeated string source_version_ids = 2;
+  repeated string currencies = 3;
+  // Only these customers: ids, aliases or billing emails.
+  repeated string include_customers = 4;
+  optional CustomerFilter customer_filter = 5;
+  // Never these, whatever else matches: ids, aliases or billing emails.
+  repeated string exclude_customers = 6;
+}
+
+message CreateRolloutRequest {
+  string name = 1;
+  RolloutKind kind = 2;
+  CohortSpec cohort = 3;
+  optional string target_plan_version_id = 4;
+  optional string index_percent = 5;
+  bool retire_source = 6;
+  RolloutSettings settings = 7;
+  // The same key again returns the rollout it created.
+  optional string idempotency_key = 8;
+}
+
+message CreateRolloutResponse {
+  Rollout rollout = 1;
+}
+
+message PreviewCohortRequest {
+  RolloutKind kind = 1;
+  CohortSpec cohort = 2;
+  optional string target_plan_version_id = 3;
+}
+
+message CohortVersion {
+  string plan_version_id = 1;
+  uint32 version = 2;
+  uint32 subscriptions = 3;
+}
+
+message PreviewCohortResponse {
+  uint32 subscriptions = 1;
+  repeated CohortVersion versions = 2;
+  repeated string currencies = 3;
+  // Already in a rollout still running: they are left out.
+  uint32 in_other_rollouts = 4;
+  uint32 customers = 5;
+  // The first customers, by name.
+  repeated CohortCustomer sample = 6;
+  // What names no customer of the tenant, as given.
+  repeated string unmatched = 7;
+  // Customers named that have no subscription in the cohort.
+  repeated string without_subscription = 8;
+  uint32 excluded = 9;
+}
+
+message CohortCustomer {
+  string customer_id = 1;
+  string name = 2;
+  optional string alias = 3;
+  optional string billing_email = 4;
+  uint32 subscriptions = 5;
+  repeated string currencies = 6;
+}
+
+message ListRolloutsRequest {
+  optional string plan_id = 1;
+  // Draft to scheduled.
+  bool open_only = 2;
+}
+
+message ListRolloutsResponse {
+  repeated Rollout rollouts = 1;
+}
+
+message GetRolloutRequest {
+  string id = 1;
+}
+
+message GetRolloutResponse {
+  Rollout rollout = 1;
+}
+
+message UpdateRolloutRequest {
+  string id = 1;
+  optional string name = 2;
+  optional RolloutSettings settings = 3;
+  optional string index_percent = 4;
+  optional string target_plan_version_id = 5;
+}
+
+message UpdateRolloutResponse {
+  Rollout rollout = 1;
+}
+
+message ListRolloutSubscriptionsRequest {
+  string id = 1;
+  repeated RowStatus statuses = 2;
+  optional Segment segment = 3;
+  optional Track track = 4;
+  // PENDING: those waiting for a decision.
+  optional Review review = 5;
+  // The viewer's accounts first; only them when set.
+  bool mine = 6;
+  optional string search = 7;
+  uint32 page = 8;
+  uint32 per_page = 9;
+  RowOrder order_by = 10;
+}
+
+enum RowOrder {
+  ROW_ORDER_UNSPECIFIED = 0;
+  // Its owner's accounts first, then by customer.
+  ROW_ORDER_CUSTOMER = 1;
+  ROW_ORDER_CHANGE_AMOUNT_DESC = 2;
+  ROW_ORDER_CHANGE_AMOUNT_ASC = 3;
+  ROW_ORDER_CHANGE_PERCENT_DESC = 4;
+  ROW_ORDER_CHANGE_PERCENT_ASC = 5;
+  ROW_ORDER_EFFECTIVE_DATE = 6;
+}
+
+message ListRolloutSubscriptionsResponse {
+  repeated RolloutSubscription rows = 1;
+  uint32 total = 2;
+}
+
+message GetRolloutSubscriptionRequest {
+  string id = 1;
+  string subscription_id = 2;
+}
+
+message GetRolloutSubscriptionResponse {
+  RolloutSubscriptionDetail detail = 1;
+}
+
+message SetRolloutSubscriptionRequest {
+  string id = 1;
+  repeated string subscription_ids = 2;
+  oneof change {
+    // Left out by hand, with why.
+    string leave_out = 3;
+    bool include = 4;
+    Segment segment = 5;
+  }
+}
+
+message SetRolloutSubscriptionResponse {
+  uint32 changed = 1;
+}
+
+message ReviewRolloutSubscriptionRequest {
+  string id = 1;
+  string subscription_id = 2;
+  Review decision = 3;
+  repeated AdjustedPrice prices = 4;
+  optional string effective_date = 5;
+  bool notify = 6;
+  optional string comment = 7;
+}
+
+message ReviewRolloutSubscriptionResponse {
+  RolloutSubscriptionDetail detail = 1;
+}
+
+message WithdrawRolloutSubscriptionRequest {
+  string id = 1;
+  string subscription_id = 2;
+  optional string comment = 3;
+}
+
+message WithdrawRolloutSubscriptionResponse {
+  RolloutSubscription row = 1;
+}
+
+message RequestRolloutApprovalRequest {
+  string id = 1;
+  optional string comment = 2;
+}
+
+message RequestRolloutApprovalResponse {
+  Rollout rollout = 1;
+}
+
+message DecideRolloutRequest {
+  string id = 1;
+  bool approve = 2;
+  // Needed to send it back.
+  optional string comment = 3;
+  // The revision seen: refused when it changed since.
+  optional int32 expected_revision = 4;
+}
+
+message DecideRolloutResponse {
+  Rollout rollout = 1;
+}
+
+message ScheduleRolloutRequest {
+  string id = 1;
+  optional int32 expected_revision = 2;
+}
+
+message ScheduleRolloutResponse {
+  Rollout rollout = 1;
+}
+
+message CancelRolloutRequest {
+  string id = 1;
+  optional string comment = 2;
+}
+
+message CancelRolloutResponse {
+  Rollout rollout = 1;
+}
+
+message ListRolloutEventsRequest {
+  string id = 1;
+}
+
+message ListRolloutEventsResponse {
+  repeated RolloutEvent events = 1;
+}
+
+message CommentRolloutRequest {
+  string id = 1;
+  string comment = 2;
+}
+
+message CommentRolloutResponse {}
+
+message GetNoticePreviewRequest {
+  string id = 1;
+  string subscription_id = 2;
+}
+
+message GetNoticePreviewResponse {
+  string subject = 1;
+  string html = 2;
+}
+
+message ListSubscriptionRolloutsRequest {
+  string subscription_id = 1;
+}
+
+message ListSubscriptionRolloutsResponse {
+  repeated SubscriptionRollout rollouts = 1;
+}
+
+service RolloutsService {
+  rpc PreviewCohort(PreviewCohortRequest) returns (PreviewCohortResponse) {}
+  rpc CreateRollout(CreateRolloutRequest) returns (CreateRolloutResponse) {}
+  rpc ListRollouts(ListRolloutsRequest) returns (ListRolloutsResponse) {}
+  rpc GetRollout(GetRolloutRequest) returns (GetRolloutResponse) {}
+  rpc UpdateRollout(UpdateRolloutRequest) returns (UpdateRolloutResponse) {}
+  rpc ListRolloutSubscriptions(ListRolloutSubscriptionsRequest) returns (ListRolloutSubscriptionsResponse) {}
+  rpc GetRolloutSubscription(GetRolloutSubscriptionRequest) returns (GetRolloutSubscriptionResponse) {}
+  rpc SetRolloutSubscription(SetRolloutSubscriptionRequest) returns (SetRolloutSubscriptionResponse) {}
+  rpc ReviewRolloutSubscription(ReviewRolloutSubscriptionRequest) returns (ReviewRolloutSubscriptionResponse) {}
+  rpc WithdrawRolloutSubscription(WithdrawRolloutSubscriptionRequest) returns (WithdrawRolloutSubscriptionResponse) {}
+  rpc RequestRolloutApproval(RequestRolloutApprovalRequest) returns (RequestRolloutApprovalResponse) {}
+  rpc DecideRollout(DecideRolloutRequest) returns (DecideRolloutResponse) {}
+  rpc ScheduleRollout(ScheduleRolloutRequest) returns (ScheduleRolloutResponse) {}
+  rpc CancelRollout(CancelRolloutRequest) returns (CancelRolloutResponse) {}
+  rpc ListRolloutEvents(ListRolloutEventsRequest) returns (ListRolloutEventsResponse) {}
+  rpc CommentRollout(CommentRolloutRequest) returns (CommentRolloutResponse) {}
+  rpc GetNoticePreview(GetNoticePreviewRequest) returns (GetNoticePreviewResponse) {}
+  rpc ListSubscriptionRollouts(ListSubscriptionRolloutsRequest) returns (ListSubscriptionRolloutsResponse) {}
+}

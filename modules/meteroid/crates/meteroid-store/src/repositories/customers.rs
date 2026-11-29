@@ -128,6 +128,17 @@ pub trait CustomersInterface {
     /// Distinct country codes in use by the tenant's non-archived customers.
     async fn list_customer_countries(&self, tenant_id: TenantId) -> StoreResult<Vec<String>>;
 
+    /// Of `within`, the customers the customer list's search, lifecycle, countries and filters keep.
+    async fn customers_matching(
+        &self,
+        tenant_id: TenantId,
+        within: Vec<CustomerId>,
+        query: Option<String>,
+        lifecycle_states: Vec<String>,
+        countries: Vec<String>,
+        filters: Vec<Filter>,
+    ) -> StoreResult<Vec<CustomerId>>;
+
     async fn list_customers_by_ids_global(
         &self,
         ids: Vec<CustomerId>,
@@ -405,6 +416,68 @@ impl CustomersInterface for Store {
             total_pages: rows.total_pages,
             total_results: rows.total_results,
         })
+    }
+
+    async fn customers_matching(
+        &self,
+        tenant_id: TenantId,
+        within: Vec<CustomerId>,
+        query: Option<String>,
+        lifecycle_states: Vec<String>,
+        countries: Vec<String>,
+        filters: Vec<Filter>,
+    ) -> StoreResult<Vec<CustomerId>> {
+        let query = query.filter(|q| !q.trim().is_empty());
+        if query.is_none()
+            && lifecycle_states.is_empty()
+            && countries.is_empty()
+            && filters.is_empty()
+        {
+            return Ok(within);
+        }
+        let mut conn = self.get_conn().await?;
+        let ids = match resolve_customer_filter_ids(&self.internal, &mut conn, tenant_id, filters)
+            .await?
+        {
+            Some(matching) => {
+                let matching: std::collections::HashSet<CustomerId> =
+                    matching.into_iter().collect();
+                within
+                    .into_iter()
+                    .filter(|id| matching.contains(id))
+                    .collect()
+            }
+            None => within,
+        };
+        if ids.is_empty() {
+            return Ok(ids);
+        }
+        const PAGE: u32 = 1000;
+        let mut kept = Vec::new();
+        for page in 0.. {
+            let rows = CustomerRow::list_with_metrics(
+                &mut conn,
+                tenant_id,
+                diesel_models::extend::pagination::PaginationRequest {
+                    per_page: Some(PAGE),
+                    page,
+                },
+                Some("name.asc"),
+                query.clone(),
+                None,
+                lifecycle_states.clone(),
+                countries.clone(),
+                Some(ids.clone()),
+            )
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+            let last = rows.items.len() < PAGE as usize;
+            kept.extend(rows.items.into_iter().map(|row| row.customer.id));
+            if last {
+                break;
+            }
+        }
+        Ok(kept)
     }
 
     async fn list_customer_countries(&self, tenant_id: TenantId) -> StoreResult<Vec<String>> {

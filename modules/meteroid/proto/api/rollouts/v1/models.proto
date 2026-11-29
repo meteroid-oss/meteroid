@@ -1,0 +1,320 @@
+syntax = "proto3";
+
+package meteroid.api.rollouts.v1;
+
+import "common/v1/filters.proto";
+
+enum RolloutKind {
+  ROLLOUT_KIND_UNSPECIFIED = 0;
+  VERSION_MOVE = 1;
+  PLAN_MOVE = 2;
+  INDEXATION = 3;
+}
+
+enum RolloutStatus {
+  ROLLOUT_STATUS_UNSPECIFIED = 0;
+  DRAFT = 1;
+  PENDING_APPROVAL = 2;
+  APPROVED = 3;
+  SCHEDULED = 4;
+  COMPLETED = 5;
+  CANCELLED = 6;
+}
+
+enum RowStatus {
+  ROW_STATUS_UNSPECIFIED = 0;
+  PREPARING = 1;
+  READY = 2;
+  LEFT_OUT = 3;
+  BLOCKED = 4;
+  WRITTEN = 5;
+  APPLIED = 6;
+  CHANGED = 7;
+  WITHDRAWN = 8;
+  SUPERSEDED = 9;
+  FAILED = 10;
+}
+
+enum Segment {
+  SEGMENT_UNSPECIFIED = 0;
+  SELF_SERVE = 1;
+  SALES_LED = 2;
+}
+
+enum SegmentReason {
+  SEGMENT_REASON_UNSPECIFIED = 0;
+  QUOTE = 1;
+  OPERATOR = 2;
+  SALES_LED_PLAN = 3;
+  CONTRACT = 4;
+  NEGOTIATED = 5;
+  OWNER = 6;
+}
+
+enum Track {
+  TRACK_UNSPECIFIED = 0;
+  AT_RENEWAL = 1;
+  TERM_END = 2;
+  RAMP = 3;
+  DELAYED = 4;
+  PAY_LESS = 5;
+}
+
+enum Review {
+  REVIEW_UNSPECIFIED = 0;
+  REVIEW_NONE = 1;
+  REVIEW_PENDING = 2;
+  REVIEW_ACCEPTED = 3;
+  REVIEW_ADJUSTED = 4;
+  REVIEW_KEPT = 5;
+}
+
+enum NegotiatedPrices {
+  NEGOTIATED_PRICES_UNSPECIFIED = 0;
+  NEGOTIATED_PRICES_KEEP_DISCOUNT = 1;
+  NEGOTIATED_PRICES_KEEP = 2;
+  NEGOTIATED_PRICES_LIST = 3;
+}
+
+enum ContractCap {
+  CONTRACT_CAP_UNSPECIFIED = 0;
+  CONTRACT_UPLIFT = 1;
+  ROLLOUT_CAP = 2;
+}
+
+enum SalesLedHandling {
+  SALES_LED_HANDLING_UNSPECIFIED = 0;
+  OWNER_REVIEW = 1;
+  AUTOMATIC = 2;
+}
+
+enum PriceBasis {
+  PRICE_BASIS_UNSPECIFIED = 0;
+  PRICE_BASIS_LIST = 1;
+  PRICE_BASIS_DISCOUNT_KEPT = 2;
+  PRICE_BASIS_KEPT = 3;
+  PRICE_BASIS_CAPPED = 4;
+  PRICE_BASIS_INDEXED = 5;
+  PRICE_BASIS_ADJUSTED = 6;
+  PRICE_BASIS_TIERED = 7;
+  PRICE_BASIS_UNCHANGED = 8;
+}
+
+enum LineChange {
+  LINE_CHANGE_UNSPECIFIED = 0;
+  LINE_CHANGE_REPRICED = 1;
+  LINE_CHANGE_KEPT = 2;
+  LINE_CHANGE_ADDED = 3;
+  LINE_CHANGE_REMOVED = 4;
+}
+
+enum ReviewDefault {
+  REVIEW_DEFAULT_UNSPECIFIED = 0;
+  // The subscription stays where it is.
+  REVIEW_DEFAULT_KEEP = 1;
+  REVIEW_DEFAULT_ACCEPT = 2;
+}
+
+enum EstimateBasis {
+  ESTIMATE_BASIS_UNSPECIFIED = 0;
+  // The Lab's replay of the subscription's history.
+  ESTIMATE_BASIS_LAB = 1;
+  // Its last billed period, rebilled on the new prices.
+  ESTIMATE_BASIS_LAST_PERIOD = 2;
+}
+
+// The customer list's filters, kept within the cohort.
+message CustomerFilter {
+  optional string search = 1;
+  repeated string lifecycle_states = 2;
+  repeated string countries = 3;
+  repeated meteroid.common.v1.Filter filters = 4;
+}
+
+message RolloutSettings {
+  uint32 notice_days = 1;
+  // YYYY-MM-DD: nothing moves before it.
+  optional string start_after = 2;
+  NegotiatedPrices negotiated = 3;
+  // Decimal percent: no fee rises more than it.
+  optional string cap_percent = 4;
+  ContractCap contract_cap = 5;
+  // Over it a self-serve increase is delayed; unset: never.
+  optional uint32 shock_percent = 6;
+  uint32 delay_months = 7;
+  bool ramp = 8;
+  SalesLedHandling sales_led = 9;
+  // Days an owner has to decide once scheduled: 0 is the default, 14.
+  uint32 review_days = 10;
+  ReviewDefault review_default = 11;
+}
+
+message RolloutCounts {
+  uint32 total = 1;
+  uint32 preparing = 2;
+  uint32 ready = 3;
+  uint32 left_out = 4;
+  uint32 blocked = 5;
+  uint32 written = 6;
+  uint32 applied = 7;
+  uint32 changed = 8;
+  uint32 withdrawn = 9;
+  uint32 superseded = 10;
+  uint32 failed = 11;
+  // Sales-led subscriptions waiting for their owner's decision.
+  uint32 to_review = 12;
+  uint32 self_serve = 13;
+  uint32 sales_led = 14;
+  uint32 notices_sent = 15;
+}
+
+// The recurring amounts of a currency's moving subscriptions, a month each.
+message CurrencyTotal {
+  string currency = 1;
+  int64 before_monthly_cents = 2;
+  int64 after_monthly_cents = 3;
+  uint32 subscriptions = 4;
+}
+
+// The moves of a month: how many subscriptions change price in it.
+message MonthMoves {
+  // YYYY-MM.
+  string month = 1;
+  uint32 self_serve = 2;
+  uint32 sales_led = 3;
+  // What those moving that month bill a month, before and after, by currency.
+  repeated CurrencyTotal totals = 4;
+}
+
+message Rollout {
+  string id = 1;
+  string name = 2;
+  RolloutKind kind = 3;
+  RolloutStatus status = 4;
+  string source_plan_id = 5;
+  string source_plan_name = 6;
+  repeated string source_version_ids = 7;
+  optional string target_plan_version_id = 8;
+  optional string target_plan_id = 9;
+  optional string target_plan_name = 10;
+  optional uint32 target_version = 11;
+  optional string index_percent = 12;
+  bool retire_source = 13;
+  repeated string currencies = 14;
+  repeated string customer_ids = 15;
+  RolloutSettings settings = 16;
+  optional string origin_experiment_id = 17;
+  RolloutCounts counts = 18;
+  repeated CurrencyTotal totals = 19;
+  repeated MonthMoves months = 20;
+  optional string requested_by_name = 21;
+  optional string requested_at = 22;
+  optional string approved_by_name = 23;
+  optional string approved_at = 24;
+  bool self_approved = 25;
+  optional string scheduled_at = 26;
+  optional string finished_at = 27;
+  string created_at = 28;
+  optional string created_by_name = 29;
+  // What the viewer may do now.
+  bool can_approve = 30;
+  // Approving alone: no other member may approve.
+  bool approves_alone = 31;
+  // Its first and last dates.
+  optional string first_date = 32;
+  optional string last_date = 33;
+  // The first notice still to send.
+  optional string first_notice = 34;
+  // Sent back with Decide and Schedule: what was approved is what is scheduled.
+  int32 revision = 35;
+  optional CustomerFilter customer_filter = 36;
+  repeated string excluded_customer_ids = 37;
+  // Once scheduled: owners decide by it, or the review default does.
+  optional string review_due_on = 38;
+}
+
+message RolloutSubscription {
+  string subscription_id = 1;
+  string customer_id = 2;
+  string customer_name = 3;
+  RowStatus status = 4;
+  optional string detail = 5;
+  bool left_out_by_hand = 6;
+  optional Segment segment = 7;
+  repeated SegmentReason segment_reasons = 8;
+  bool segment_by_hand = 9;
+  optional string owner_user_id = 10;
+  optional string owner_name = 11;
+  optional Track track = 12;
+  optional string effective_date = 13;
+  optional string ramp_from = 14;
+  optional string notice_on = 15;
+  optional string currency = 16;
+  optional int64 before_cents = 17;
+  optional int64 after_cents = 18;
+  optional uint32 period_months = 19;
+  Review review = 20;
+  optional string reviewed_by_name = 21;
+  bool notify = 22;
+  optional string notice_sent_at = 23;
+  optional string written_at = 24;
+  optional string applied_at = 25;
+  // A month, usage included.
+  optional int64 estimate_before_cents = 26;
+  optional int64 estimate_after_cents = 27;
+  optional uint32 version = 28;
+  optional EstimateBasis estimate_basis = 29;
+  // The usage lines of the estimate's period, before and after, a month.
+  optional int64 usage_before_cents = 30;
+  optional int64 usage_after_cents = 31;
+  // Decided by the review default, at the deadline.
+  bool reviewed_by_default = 32;
+  // The customer, noticed of a change since withdrawn, told it will not happen.
+  optional string retraction_sent_at = 33;
+}
+
+message PriceLine {
+  string name = 1;
+  optional string plan_component_id = 2;
+  optional string lineage = 3;
+  bool usage = 4;
+  optional string current = 5;
+  optional string new = 6;
+  PriceBasis basis = 7;
+  LineChange change = 8;
+}
+
+message AdjustedPrice {
+  optional string plan_component_id = 1;
+  optional string lineage = 2;
+  string price = 3;
+}
+
+message RolloutSubscriptionDetail {
+  RolloutSubscription row = 1;
+  repeated PriceLine lines = 2;
+  repeated string ended_add_ons = 3;
+  repeated string notes = 4;
+  optional int64 after_first_step_cents = 5;
+  repeated AdjustedPrice adjusted = 6;
+  optional string adjusted_effective = 7;
+  string plan_name = 8;
+}
+
+message RolloutEvent {
+  string id = 1;
+  string kind = 2;
+  optional string actor_name = 3;
+  optional string subscription_id = 4;
+  optional string customer_name = 5;
+  optional string comment = 6;
+  string created_at = 7;
+}
+
+// A subscription in a rollout still ahead, for its page.
+message SubscriptionRollout {
+  string rollout_id = 1;
+  string rollout_name = 2;
+  RolloutStatus rollout_status = 3;
+  RolloutSubscription row = 4;
+}

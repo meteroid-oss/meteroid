@@ -14,6 +14,16 @@ enum PendingEventType {
   PLAN_CHANGE = 0;
   CANCEL = 1;
   AMENDMENT = 2;
+  // New prices from a date, a rollout's: the customer may still change their subscription.
+  PRICE_CHANGE = 3;
+}
+
+// A price a price change sets, in major units; none: added or removed.
+message PriceChangeLine {
+  string name = 1;
+  optional string current = 2;
+  optional string new = 3;
+  bool usage = 4;
 }
 
 enum AddOnPurchaseStatus {
@@ -56,6 +66,7 @@ message PendingEvent {
   // customer scheduled it). Admin-scheduled events are not customer-cancellable.
   bool customer_cancellable = 6;
   optional api.subscriptions.v1.AmendmentSummary amendment_summary = 7;
+  repeated PriceChangeLine price_changes = 8;
 }
 
 message SubscriptionDetails {

@@ -253,6 +253,34 @@ price-change-notice-subject = Je prijzen bij { $company } wijzigen op { $date }
 price-change-notice-heading = Je prijzen veranderen
 price-change-notice-intro = Vanaf { $date } wordt je abonnement { $plan } tegen nieuwe prijzen gefactureerd.
 price-change-notice-caption = Op basis van je recente gebruik, per maand, excl. btw
+price-change-notice-caption-recurring = Terugkerende kosten per maand, na kortingen, excl. btw. Gebruik wordt gefactureerd naar verbruik.
+price-change-notice-caption-quarter = Terugkerende kosten per kwartaal, na kortingen, excl. btw. Gebruik wordt gefactureerd naar verbruik.
+price-change-notice-caption-half-year = Terugkerende kosten per halfjaar, na kortingen, excl. btw. Gebruik wordt gefactureerd naar verbruik.
+price-change-notice-caption-year = Terugkerende kosten per jaar, na kortingen, excl. btw. Gebruik wordt gefactureerd naar verbruik.
+price-change-notice-per-unit = { $name } (per eenheid)
 price-change-notice-today = Nu
 price-change-notice-from = Vanaf { $date }
 price-change-notice-questions = Vragen? Beantwoord deze e-mail en we helpen je graag verder.
+## Rollout review (to an account owner). $rollout is the rollout's name, $count the accounts to review.
+rollout-review-subject = { $count ->
+    [one] Eén van je accounts te beoordelen in { $rollout }
+   *[other] { $count } van je accounts te beoordelen in { $rollout }
+}
+rollout-review-rollout = Uitrol
+rollout-review-accounts = Te beoordelen accounts
+rollout-review-intro = Er is een prijswijziging gepland. Accepteer, pas aan of behoud elk van je accounts: geen enkele verandert voordat je beslist.
+rollout-review-cta = Mijn accounts beoordelen
+rollout-review-due = Beslissen vóór
+rollout-review-intro-keep = Er is een prijswijziging gepland. Accepteer, pas aan of behoud elk van je accounts vóór { $date }: accounts zonder beslissing blijven dan zoals ze zijn.
+rollout-review-intro-accept = Er is een prijswijziging gepland. Accepteer, pas aan of behoud elk van je accounts vóór { $date }: accounts zonder beslissing gaan dan over zoals voorgesteld.
+rollout-review-reminder-subject = { $count ->
+    [one] Nog één account te beoordelen in { $rollout } vóór { $date }
+   *[other] Nog { $count } accounts te beoordelen in { $rollout } vóór { $date }
+}
+price-change-withdrawn-subject = De prijswijziging van { $company } op { $date } gaat niet door
+price-change-withdrawn-heading = Je prijzen blijven gelijk
+price-change-withdrawn-intro = De aangekondigde prijswijziging per { $date } voor je abonnement { $plan } gaat niet door. Je houdt je huidige prijzen.
+price-change-withdrawn-caption = Je abonnement
+price-change-withdrawn-plan = Abonnement
+price-change-withdrawn-prices = Prijzen
+price-change-withdrawn-unchanged = Ongewijzigd

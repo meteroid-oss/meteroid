@@ -644,6 +644,72 @@ impl EmailSender {
                     .finish_email_send(tenant_id, &dedupe_key, ClaimFinish::Sent, sent_id)
                     .await
             }
+            SendEmailRequest::RolloutReview {
+                tenant_id,
+                rollout_id,
+                invoicing_entity_id,
+                rollout_name,
+                accounts,
+                recipient_email,
+                due_on,
+                accepts,
+                reminder,
+            } => {
+                // A team notification: the customer delivery mode does not apply.
+                let recipients = deliverable(std::slice::from_ref(&recipient_email));
+                if recipients.is_empty() {
+                    return Ok(());
+                }
+                let entity = self
+                    .store
+                    .get_invoicing_entity(tenant_id, Some(invoicing_entity_id))
+                    .await?;
+                let settings = self.store.get_email_settings(tenant_id, entity.id).await?;
+                let lang = customer_locale_for(&entity, &[]);
+                let whitelabel = self.whitelabel.is_whitelabel(tenant_id).await;
+                let test_mode = tenant_test_mode(&self.store, tenant_id).await?;
+                let layout =
+                    layout_for_entity(&entity, lang, &self.rest_api_url, whitelabel, test_mode);
+                let tenant = self.store.find_tenant_by_id(tenant_id).await?;
+                let link = format!(
+                    "{}/{}/{}/subscriptions/rollouts/{rollout_id}?review=mine",
+                    self.public_url.trim_end_matches('/'),
+                    tenant.organization.slug,
+                    tenant.tenant.slug,
+                );
+                let rendered = render(
+                    &layout,
+                    Subject::Fixed,
+                    Body::RolloutReview {
+                        rollout_name,
+                        accounts,
+                        due_on,
+                        accepts,
+                        reminder,
+                        cta: Cta::new(link),
+                    },
+                )
+                .change_context(StoreError::MailServiceError)?;
+                let mut sender = sender_ctx(&settings, &entity, self.mailer.customer_from_addr())?;
+                sender.bcc = vec![];
+                let email = sender.email(
+                    recipients.iter().cloned().map(recipient).collect(),
+                    rendered,
+                    vec![],
+                );
+                let dedupe_key = if reminder {
+                    format!("rollout_review_reminder:{rollout_id}:{recipient_email}")
+                } else {
+                    format!("rollout_review:{rollout_id}:{recipient_email}")
+                };
+                if !self.claim_quote_email(tenant_id, &dedupe_key).await? {
+                    return Ok(());
+                }
+                self.send_claimed(tenant_id, &dedupe_key, email).await?;
+                self.store
+                    .finish_email_send(tenant_id, &dedupe_key, ClaimFinish::Sent, None)
+                    .await
+            }
             SendEmailRequest::QuoteOutcome {
                 tenant_id,
                 quote_id,

@@ -19,7 +19,7 @@ import { CustomersCreatePanel, CustomersTable } from '@/features/customers'
 import { CustomersTabs } from '@/features/customers/CustomersTabs'
 import { CustomersExportModal } from '@/features/customers/modals/CustomersExportModal'
 import { CustomersImportModal } from '@/features/customers/modals/CustomersImportModal'
-import { ArchivedScope } from '@/features/customers/table/CustomerStatusFilter'
+import { ArchivedScope, LIFECYCLE_FIELD } from '@/features/customers/table/CustomerStatusFilter'
 import { useCustomPropertyColumns } from '@/features/customproperties/useCustomPropertyColumns'
 import { FilterBar, optionField } from '@/features/filters/FilterBar'
 import { AppFilter } from '@/features/filters/filterTypes'
@@ -33,7 +33,7 @@ import { usePermissions } from '@/hooks/usePermissions'
 import { ARRAY_SERDE, useQueryState } from '@/hooks/useQueryState'
 import { useListPagination, useResetPageOnChange } from '@/hooks/useTablePreferences'
 import { useQuery } from '@/lib/connectrpc'
-import { LIFECYCLE_BUCKETS, lifecycleStateLabel } from '@/lib/lifecycle'
+import { LIFECYCLE_BUCKETS } from '@/lib/lifecycle'
 import { plural } from '@/lib/utils/format'
 import { sortingStateToOrderBy } from '@/lib/utils/sorting'
 import { listCustomers } from '@/rpc/api/customers/v1/customers-CustomersService_connectquery'
@@ -61,17 +61,6 @@ const RECORDS_FIELD = optionField(
   { multi: false }
 )
 
-const LIFECYCLE_FIELD = optionField(
-  'lifecycle',
-  'Lifecycle',
-  LIFECYCLE_BUCKETS.flatMap(bucket =>
-    bucket.states.map(state => ({
-      value: state,
-      label: lifecycleStateLabel(state),
-      group: bucket.label,
-    }))
-  )
-)
 // The country quick filter became the `country` filter field; old links and views still carry it.
 const LEGACY_QUICK = {
   country: (raw: string): AppFilter => ({ field: 'country', op: 'in', values: raw.split(',') }),

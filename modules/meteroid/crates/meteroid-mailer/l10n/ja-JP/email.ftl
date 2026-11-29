@@ -264,3 +264,29 @@ price-change-notice-caption = 最近のご利用状況にもとづく月額（�
 price-change-notice-today = 現在
 price-change-notice-from = { $date }から
 price-change-notice-questions = ご不明な点がございましたら、本メールにご返信ください。
+price-change-notice-caption-recurring = 割引適用後・税抜の毎月の定額料金です。従量課金はご利用に応じて請求されます。
+price-change-notice-caption-quarter = 割引適用後・税抜の四半期ごとの定額料金です。従量課金はご利用に応じて請求されます。
+price-change-notice-caption-half-year = 割引適用後・税抜の半年ごとの定額料金です。従量課金はご利用に応じて請求されます。
+price-change-notice-caption-year = 割引適用後・税抜の年間の定額料金です。従量課金はご利用に応じて請求されます。
+price-change-notice-per-unit = { $name }（単価）
+## Rollout review (to an account owner). $rollout is the rollout's name, $count the accounts to review.
+rollout-review-subject = { $count ->
+   *[other] { $rollout }で確認が必要なアカウント: { $count }件
+}
+rollout-review-rollout = ロールアウト
+rollout-review-accounts = 確認するアカウント
+rollout-review-intro = 料金変更が予定されています。各アカウントについて、承認・調整・据え置きのいずれかを選んでください。決定するまで変更は行われません。
+rollout-review-cta = アカウントを確認する
+rollout-review-due = 期限
+rollout-review-intro-keep = 料金変更が予定されています。{ $date }までに各アカウントの承認・調整・据え置きを決めてください。期限までに決定されないアカウントは現状のままとなります。
+rollout-review-intro-accept = 料金変更が予定されています。{ $date }までに各アカウントの承認・調整・据え置きを決めてください。期限までに決定されないアカウントは提案どおりに変更されます。
+rollout-review-reminder-subject = { $count ->
+   *[other] { $rollout }で未確認のアカウントが{ $count }件あります（期限: { $date }）
+}
+price-change-withdrawn-subject = { $company }の{ $date }からの料金変更は取り消されました
+price-change-withdrawn-heading = 料金は変わりません
+price-change-withdrawn-intro = { $date }からお知らせしていた{ $plan }のサブスクリプションの料金変更は行われません。現在の料金のままご利用いただけます。
+price-change-withdrawn-caption = ご契約内容
+price-change-withdrawn-plan = プラン
+price-change-withdrawn-prices = 料金
+price-change-withdrawn-unchanged = 変更なし

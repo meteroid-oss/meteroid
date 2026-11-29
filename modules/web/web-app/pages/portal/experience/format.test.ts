@@ -1,14 +1,23 @@
-import { create } from '@bufbuild/protobuf'
+import { create, type MessageInitShape } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
 
 import { FeeType } from '@/rpc/api/prices/v1/models_pb'
 import { SubscriptionFeeBillingPeriod } from '@/rpc/api/subscriptions/v1/models_pb'
 import {
   ComponentFeeSchema,
+  PriceChangeLineSchema,
   type ComponentFee,
 } from '@/rpc/portal/subscription/v1/subscription_pb'
 
-import { feeLabel, money, moneyStr, nextPayment, rateStr } from './format'
+import {
+  feeLabel,
+  money,
+  moneyStr,
+  nextPayment,
+  priceChangeText,
+  priceChangeTitle,
+  rateStr,
+} from './format'
 
 describe('money', () => {
   it('formats a 2-decimal currency (USD) from cents, unchanged from prior behaviour', () => {
@@ -136,9 +145,46 @@ describe('nextPayment', () => {
 
   it('is the due date, never the invoice date, when nothing is charged automatically', () => {
     expect(nextPayment(invoice)).toEqual({ charged: false, date: '2026-11-19' })
-    expect(nextPayment({ ...invoice, chargeAutomatically: false, paymentMethod: 'pm_1' })).toEqual(
-      { charged: false, date: '2026-11-19' }
-    )
+    expect(nextPayment({ ...invoice, chargeAutomatically: false, paymentMethod: 'pm_1' })).toEqual({
+      charged: false,
+      date: '2026-11-19',
+    })
     expect(nextPayment({ ...invoice, dueDate: undefined }).date).toBe('2026-11-18')
+  })
+})
+
+describe('priceChangeText', () => {
+  const line = (init: MessageInitShape<typeof PriceChangeLineSchema>) =>
+    create(PriceChangeLineSchema, init)
+
+  it('says a fee’s current and new price in the subscription currency', () => {
+    expect(priceChangeText(line({ name: 'Platform', current: '99', new: '119' }), 'USD')).toBe(
+      'Platform $99.00 → $119.00'
+    )
+  })
+
+  it('keeps a usage rate’s digits, per unit', () => {
+    expect(
+      priceChangeText(
+        line({ name: 'API calls', current: '0.002', new: '0.0025', usage: true }),
+        'USD'
+      )
+    ).toBe('API calls $0.002 → $0.0025 (per unit)')
+  })
+
+  it('says when a fee is added or no longer included', () => {
+    expect(priceChangeText(line({ name: 'SSO', new: '20' }), 'EUR')).toBe('SSO: added, €20.00')
+    expect(priceChangeText(line({ name: 'Legacy support', current: '10' }), 'EUR')).toBe(
+      'Legacy support: no longer included'
+    )
+  })
+
+  it('names the plan the change moves to', () => {
+    expect(priceChangeTitle({ scheduledDate: '2027-02-01' })).toBe(
+      'From Feb 1, 2027, your prices change'
+    )
+    expect(priceChangeTitle({ scheduledDate: '2027-02-01', newPlanName: 'Growth' })).toBe(
+      'From Feb 1, 2027, your prices change: your plan becomes Growth'
+    )
   })
 })

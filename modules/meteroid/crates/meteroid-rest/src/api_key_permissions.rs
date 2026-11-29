@@ -116,7 +116,7 @@ pub fn requirement(method: &Method, path: &str) -> Requirement {
             _ => resource(ApiResource::Subscriptions),
         },
         // A quote converts into a subscription.
-        "checkout-sessions" | "cancellation-sessions" | "quotes" => {
+        "checkout-sessions" | "cancellation-sessions" | "quotes" | "rollouts" => {
             resource(ApiResource::Subscriptions)
         }
         "invoices" | "credit-notes" => match sub {
@@ -305,6 +305,26 @@ mod tests {
                 "/api/v2/subscriptions/sub_1/coupons/WINTER20/end"
             ),
             (Subscriptions, true)
+        );
+    }
+
+    #[test]
+    fn rollouts_are_subscriptions() {
+        assert_eq!(
+            needs(Method::GET, "/api/v2/rollouts"),
+            (Subscriptions, false)
+        );
+        assert_eq!(
+            needs(Method::GET, "/api/v2/rollouts/rlt_1/subscriptions"),
+            (Subscriptions, false)
+        );
+        assert_eq!(
+            needs(Method::POST, "/api/v2/rollouts"),
+            (Subscriptions, true)
+        );
+        assert_eq!(
+            needs(Method::GET, "/api/v2/subscriptions/sub_1/price-changes"),
+            (Subscriptions, false)
         );
     }
 

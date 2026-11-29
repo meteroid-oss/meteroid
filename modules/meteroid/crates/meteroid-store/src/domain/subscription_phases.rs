@@ -259,6 +259,8 @@ pub struct SubscriptionPhase {
     pub terms: PhaseTerms,
     pub change_id: ScheduledEventId,
     pub created_at: NaiveDateTime,
+    /// The rollout that wrote it (ADR-0024).
+    pub rollout_id: Option<uuid::Uuid>,
 }
 
 impl TryFrom<SubscriptionPhaseRow> for SubscriptionPhase {
@@ -278,6 +280,7 @@ impl TryFrom<SubscriptionPhaseRow> for SubscriptionPhase {
             terms,
             change_id: row.change_id,
             created_at: row.created_at,
+            rollout_id: row.rollout_id,
         })
     }
 }

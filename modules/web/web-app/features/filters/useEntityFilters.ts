@@ -26,6 +26,20 @@ export function toProtoFilters(filters: AppFilter[]) {
   return filters.map(f => ({ field: f.field, op: OP_TO_PROTO[f.op], values: f.values }))
 }
 
+const OP_FROM_PROTO = new Map(
+  (Object.entries(OP_TO_PROTO) as [FilterOp, FilterOperator][]).map(([op, proto]) => [proto, op])
+)
+
+/** Wire filters back to UI filters, e.g. to show the filters a record was saved with. */
+export function fromProtoFilters(
+  filters: { field: string; op: FilterOperator; values: string[] }[]
+): AppFilter[] {
+  return filters.flatMap(f => {
+    const op = OP_FROM_PROTO.get(f.op)
+    return op ? [{ field: f.field, op, values: f.values }] : []
+  })
+}
+
 const EMPTY_FILTERS: AppFilter[] = []
 
 /** URL (de)serialization of a filter list; shared with saved views so they write the same format. */

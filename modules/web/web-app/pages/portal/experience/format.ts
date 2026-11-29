@@ -17,7 +17,11 @@ import type {
   SubscriptionFee_FeeCreditUnit,
 } from '@/rpc/api/subscriptions/v1/models_pb'
 import type { InvoiceSummary, SubscriptionSummary } from '@/rpc/portal/customer/v1/models_pb'
-import type { ComponentFee } from '@/rpc/portal/subscription/v1/subscription_pb'
+import type {
+  ComponentFee,
+  PendingEvent,
+  PriceChangeLine,
+} from '@/rpc/portal/subscription/v1/subscription_pb'
 
 /** Format an integer amount of minor units in its currency, at the currency's own precision. */
 export const money = (cents: bigint | number, currency: string, opts?: { compact?: boolean }) => {
@@ -413,3 +417,19 @@ export const increasesCaption = (invoicesReviewed: boolean) =>
   invoicesReviewed
     ? 'Increases apply now and are invoiced shortly · reductions at period end'
     : 'Increases bill now · reductions at period end'
+
+/** "From Feb 1, 2027, your prices change", and the plan they move to when it changes. */
+export const priceChangeTitle = (event: Pick<PendingEvent, 'scheduledDate' | 'newPlanName'>) =>
+  `From ${date(event.scheduledDate)}, your prices change${
+    event.newPlanName ? `: your plan becomes ${event.newPlanName}` : ''
+  }`
+
+/** "Platform $99.00 → $119.00", "API calls $0.002 → $0.0025 (per unit)", "SSO: no longer included". */
+export const priceChangeText = (line: PriceChangeLine, currency: string) => {
+  const fmt = (value: string) => (line.usage ? rateStr(value, currency) : moneyStr(value, currency))
+  const unit = line.usage ? ' (per unit)' : ''
+  if (line.current === undefined && line.new !== undefined)
+    return `${line.name}: added, ${fmt(line.new)}${unit}`
+  if (line.new === undefined) return `${line.name}: no longer included`
+  return `${line.name} ${fmt(line.current ?? '0')} → ${fmt(line.new)}${unit}`
+}

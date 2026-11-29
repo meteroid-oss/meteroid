@@ -27,6 +27,8 @@ import {
   increasesCaption,
   money,
   periodSuffix,
+  priceChangeText,
+  priceChangeTitle,
   subStatusBadge,
 } from '../format'
 import { useInvalidatePortal, usePortalToken, useSubscription } from '../hooks'
@@ -79,7 +81,9 @@ const eventLabel = (t: PendingEventType) =>
     ? 'Cancellation'
     : t === PendingEventType.AMENDMENT
       ? 'Plan amendment'
-      : 'Plan change'
+      : t === PendingEventType.PRICE_CHANGE
+        ? 'Price change'
+        : 'Plan change'
 
 export const SubscriptionDetailScreen = ({
   subscriptionId,
@@ -212,11 +216,24 @@ export const SubscriptionDetailScreen = ({
             <circle cx="12" cy="12" r="9" />
             <path d="M12 7v5l3 2" />
           </svg>
-          <span style={{ fontSize: 12.5, color: 'var(--mtp-text)' }}>
-            {eventLabel(pending.eventType)} scheduled
-            {pending.newPlanName ? ` → ${pending.newPlanName}` : ''} for{' '}
-            <strong>{date(pending.scheduledDate)}</strong>
-          </span>
+          {pending.eventType === PendingEventType.PRICE_CHANGE ? (
+            <span style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12.5 }}>
+              <span style={{ color: 'var(--mtp-text)' }}>
+                <strong>{eventLabel(pending.eventType)}</strong> · {priceChangeTitle(pending)}
+              </span>
+              {pending.priceChanges.map((line, idx) => (
+                <span key={idx} style={{ color: 'var(--mtp-text-2)' }}>
+                  {priceChangeText(line, currency)}
+                </span>
+              ))}
+            </span>
+          ) : (
+            <span style={{ fontSize: 12.5, color: 'var(--mtp-text)' }}>
+              {eventLabel(pending.eventType)} scheduled
+              {pending.newPlanName ? ` → ${pending.newPlanName}` : ''} for{' '}
+              <strong>{date(pending.scheduledDate)}</strong>
+            </span>
+          )}
           {pending.customerCancellable && (
             <LinkButton
               style={{ marginLeft: 'auto', color: 'var(--mtp-danger)' }}

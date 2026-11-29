@@ -15,7 +15,7 @@ use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::l10n::long_date;
 use sailfish::TemplateSimple;
 
-pub use crate::template::format_currency;
+pub use crate::template::{format_currency, format_major};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BrandCtx {
@@ -128,6 +128,16 @@ pub enum Body {
     QuoteAccepted {
         quote_number: String,
         accepted_on: NaiveDate,
+        cta: Cta,
+    },
+    /// To an account owner: a rollout waits for their decision on `accounts` of their accounts.
+    RolloutReview {
+        rollout_name: String,
+        accounts: u32,
+        /// Past it, the rollout decides: they stay where they are, or move when `accepts`.
+        due_on: Option<NaiveDate>,
+        accepts: bool,
+        reminder: bool,
         cta: Cta,
     },
     /// To the quote's owner on the team: the customer accepted or declined it.
@@ -254,6 +264,15 @@ pub enum Body {
         new_monthly_minor: i64,
         /// A second step: from this date, this monthly amount.
         then: Option<(NaiveDate, i64)>,
+        /// Each price that changes; with them, the amounts are recurring charges after discounts.
+        lines: Vec<NoticeLine>,
+        /// The billing period the amounts are of, in months.
+        period_months: u32,
+    },
+    /// A change already noticed that will not happen: the prices stay.
+    PriceChangeWithdrawn {
+        plan_name: String,
+        effective_date: NaiveDate,
     },
     /// `html_fragment` comes from `copy::to_html` only; it is inserted unescaped.
     Custom {
@@ -262,6 +281,15 @@ pub enum Body {
         cta: Option<Cta>,
         hedge: Option<String>,
     },
+}
+
+/// A price a notice states: today's and the new one, in major units.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NoticeLine {
+    pub name: String,
+    pub current: Option<rust_decimal::Decimal>,
+    pub new: Option<rust_decimal::Decimal>,
+    pub usage: bool,
 }
 
 /// What the customer may do about a prepaid-balance notice in the portal: the copy never asks for
@@ -654,6 +682,49 @@ pub fn render(
             let subject = l10n
                 .quote_accepted_subject(&quote_number, company)
                 .to_string();
+            (
+                subject.clone(),
+                render_layout(lang, subject, None, header, footer, &l10n, content)?,
+            )
+        }
+        Body::RolloutReview {
+            rollout_name,
+            accounts,
+            due_on,
+            accepts,
+            reminder,
+            cta,
+        } => {
+            let due = due_on.map(|d| long_date(lang, &d));
+            let subject = match (&due, reminder) {
+                (Some(due), true) => l10n
+                    .rollout_review_reminder_subject(i64::from(accounts), &rollout_name, due)
+                    .to_string(),
+                _ => l10n
+                    .rollout_review_subject(i64::from(accounts), &rollout_name)
+                    .to_string(),
+            };
+            let intro = match (&due, accepts) {
+                (None, _) => l10n.rollout_review_intro().to_string(),
+                (Some(due), false) => l10n.rollout_review_intro_keep(due).to_string(),
+                (Some(due), true) => l10n.rollout_review_intro_accept(due).to_string(),
+            };
+            let content = QuoteReadyContent {
+                heading: subject.clone(),
+                summary: SummaryBoxTemplate {
+                    hero: None,
+                    rows: [
+                        Some(row(l10n.rollout_review_rollout(), rollout_name)),
+                        Some(row(l10n.rollout_review_accounts(), accounts.to_string())),
+                        due.map(|due| row(l10n.rollout_review_due(), due)),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .collect(),
+                },
+                custom_message: Some(intro),
+                cta: button(cta, l10n.rollout_review_cta(), &color, lang),
+            };
             (
                 subject.clone(),
                 render_layout(lang, subject, None, header, footer, &l10n, content)?,
@@ -1356,8 +1427,27 @@ pub fn render(
             current_monthly_minor,
             new_monthly_minor,
             then,
+            lines,
+            period_months,
         } => {
             let when = long_date(lang, &effective_date);
+            let price = |amount: Option<rust_decimal::Decimal>| {
+                amount.map_or_else(|| "—".to_string(), |a| format_major(a, &currency))
+            };
+            let priced: Vec<_> = lines
+                .iter()
+                .map(|line| {
+                    let name = if line.usage {
+                        l10n.price_change_notice_per_unit(&line.name).to_string()
+                    } else {
+                        line.name.clone()
+                    };
+                    row(
+                        name,
+                        format!("{} → {}", price(line.current), price(line.new)),
+                    )
+                })
+                .collect();
             let later = then.map(|(date, minor)| {
                 row(
                     l10n.price_change_notice_from(long_date(lang, &date)),
@@ -1369,26 +1459,64 @@ pub fn render(
                 intro: l10n
                     .price_change_notice_intro(&when, &plan_name)
                     .to_string(),
-                caption: l10n.price_change_notice_caption().to_string(),
+                caption: match (lines.is_empty(), period_months) {
+                    (true, _) => l10n.price_change_notice_caption().to_string(),
+                    (false, 3) => l10n.price_change_notice_caption_quarter().to_string(),
+                    (false, 6) => l10n.price_change_notice_caption_half_year().to_string(),
+                    (false, 12) => l10n.price_change_notice_caption_year().to_string(),
+                    (false, _) => l10n.price_change_notice_caption_recurring().to_string(),
+                },
                 summary: SummaryBoxTemplate {
                     hero: None,
-                    rows: vec![
-                        row(
-                            l10n.price_change_notice_today(),
-                            format_currency(current_monthly_minor, &currency, lang),
-                        ),
-                        row(
-                            l10n.price_change_notice_from(&when),
-                            format_currency(new_monthly_minor, &currency, lang),
-                        ),
-                    ]
-                    .into_iter()
-                    .chain(later)
-                    .collect(),
+                    rows: priced
+                        .into_iter()
+                        .chain(vec![
+                            row(
+                                l10n.price_change_notice_today(),
+                                format_currency(current_monthly_minor, &currency, lang),
+                            ),
+                            row(
+                                l10n.price_change_notice_from(&when),
+                                format_currency(new_monthly_minor, &currency, lang),
+                            ),
+                        ])
+                        .chain(later)
+                        .collect(),
                 },
                 note: l10n.price_change_notice_questions().to_string(),
             };
             let subject = l10n.price_change_notice_subject(company, &when).to_string();
+            (
+                subject.clone(),
+                render_layout(lang, subject, None, header, footer, &l10n, content)?,
+            )
+        }
+        Body::PriceChangeWithdrawn {
+            plan_name,
+            effective_date,
+        } => {
+            let when = long_date(lang, &effective_date);
+            let content = PriceChangeNoticeContent {
+                heading: l10n.price_change_withdrawn_heading().to_string(),
+                intro: l10n
+                    .price_change_withdrawn_intro(&when, &plan_name)
+                    .to_string(),
+                caption: l10n.price_change_withdrawn_caption().to_string(),
+                summary: SummaryBoxTemplate {
+                    hero: None,
+                    rows: vec![
+                        row(l10n.price_change_withdrawn_plan(), plan_name.clone()),
+                        row(
+                            l10n.price_change_withdrawn_prices(),
+                            l10n.price_change_withdrawn_unchanged().to_string(),
+                        ),
+                    ],
+                },
+                note: l10n.price_change_notice_questions().to_string(),
+            };
+            let subject = l10n
+                .price_change_withdrawn_subject(company, &when)
+                .to_string();
             (
                 subject.clone(),
                 render_layout(lang, subject, None, header, footer, &l10n, content)?,
@@ -1827,6 +1955,13 @@ mod tests {
             current_monthly_minor: 120_000,
             new_monthly_minor: 132_500,
             then: None,
+            lines: vec![NoticeLine {
+                name: "Platform".into(),
+                current: Some(rust_decimal::Decimal::new(99, 0)),
+                new: Some(rust_decimal::Decimal::new(119, 0)),
+                usage: false,
+            }],
+            period_months: 1,
         }
     }
 
@@ -2103,7 +2238,7 @@ mod tests {
             html.contains("From January 1, 2027, your Scale subscription is billed at new prices."),
             "{html}"
         );
-        assert!(html.contains(">Based on your recent usage, per month before tax</td>"));
+        assert!(html.contains(">Recurring charges per month, after discounts, before tax. Usage is billed as you use it.</td>"));
         assert!(html.contains(">Today</td>"));
         assert!(html.contains(&format!(
             ">{}</td>",
@@ -2126,6 +2261,52 @@ mod tests {
     }
 
     #[test]
+    fn a_withdrawn_price_change_says_the_prices_stay() {
+        let body = Body::PriceChangeWithdrawn {
+            plan_name: "Scale".into(),
+            effective_date: NaiveDate::from_ymd_opt(2027, 1, 1).unwrap(),
+        };
+        let en = render(&layout("en-US"), Subject::Fixed, body.clone()).unwrap();
+        assert_eq!(
+            en.subject,
+            "Your Acme price change on January 1, 2027 is cancelled"
+        );
+        assert!(en.body_html.contains("Your prices stay the same"));
+        assert!(en.body_html.contains("Unchanged"));
+        let fr = render(&layout("fr-FR"), Subject::Fixed, body).unwrap();
+        assert!(fr.subject.contains("annulé"), "{}", fr.subject);
+    }
+
+    #[test]
+    fn an_owner_is_told_by_when_to_decide_and_what_silence_does() {
+        let body = |reminder, accepts| Body::RolloutReview {
+            rollout_name: "Usage v2".into(),
+            accounts: 2,
+            due_on: Some(NaiveDate::from_ymd_opt(2027, 1, 15).unwrap()),
+            accepts,
+            reminder,
+            cta: Cta::new("https://app.example/r"),
+        };
+        let first = render(&layout("en-US"), Subject::Fixed, body(false, false)).unwrap();
+        assert_eq!(first.subject, "2 of your accounts to review in Usage v2");
+        assert!(first.body_html.contains("January 15, 2027"));
+        assert!(first.body_html.contains("stay where they are"));
+        let reminder = render(&layout("en-US"), Subject::Fixed, body(true, true)).unwrap();
+        assert_eq!(
+            reminder.subject,
+            "2 accounts still to review in Usage v2 by January 15, 2027"
+        );
+        assert!(reminder.body_html.contains("move as proposed"));
+        let ja = render(&layout("ja-JP"), Subject::Fixed, body(true, true)).unwrap();
+        assert!(
+            ja.subject.starts_with("Usage v2で未確認のアカウントが2件"),
+            "{}",
+            ja.subject
+        );
+        assert!(ja.subject.contains("2027"), "{}", ja.subject);
+    }
+
+    #[test]
     fn a_price_change_in_two_steps_gives_each_step() {
         let Body::PriceChangeNotice {
             plan_name,
@@ -2144,10 +2325,34 @@ mod tests {
             current_monthly_minor,
             new_monthly_minor: 126_250,
             then: Some((NaiveDate::from_ymd_opt(2027, 4, 1).unwrap(), 132_500)),
+            lines: vec![
+                NoticeLine {
+                    name: "Platform".into(),
+                    current: Some(rust_decimal::Decimal::new(9900, 2)),
+                    new: Some(rust_decimal::Decimal::new(11900, 2)),
+                    usage: false,
+                },
+                NoticeLine {
+                    name: "Tokens".into(),
+                    current: Some(rust_decimal::Decimal::new(4, 4)),
+                    new: Some(rust_decimal::Decimal::new(5, 4)),
+                    usage: true,
+                },
+            ],
+            period_months: 1,
         };
         let html = render(&layout("en-US"), Subject::Fixed, ramp)
             .unwrap()
             .body_html;
+        assert!(html.contains(">Platform</td>"), "{html}");
+        assert!(html.contains(&esc(&format!(
+            "{} → {}",
+            format_major(rust_decimal::Decimal::new(9900, 2), "EUR"),
+            format_major(rust_decimal::Decimal::new(11900, 2), "EUR")
+        ))));
+        assert!(html.contains(">Tokens (per unit)</td>"));
+        assert!(html.contains("0.0004 EUR"), "a rate keeps its decimals");
+        assert!(html.contains("Recurring charges per month, after discounts"));
         assert!(html.contains(">From January 1, 2027</td>"));
         assert!(html.contains(&format!(
             ">{}</td>",

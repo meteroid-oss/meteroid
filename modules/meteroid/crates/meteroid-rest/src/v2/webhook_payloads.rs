@@ -20,6 +20,7 @@ use crate::v2::customers::credits::{CustomerCreditGrant, GrantSource, LedgerEntr
 use crate::v2::entitlements::model::{LevelKind, LevelResource};
 use crate::v2::invoices::model::InvoicePayment;
 use crate::v2::offers::{GrantSourceType, OfferRef, offer_ref, unread_offer_ref};
+use crate::v2::price_changes::PriceChange;
 use crate::v2::problem::{Problem, ProblemCode};
 use crate::v2::refs::{
     CouponRef, CreditNoteRef, CreditUnitRef, CustomerRef, FeatureRef, InvoiceRef, PlanRef,
@@ -741,6 +742,17 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
                     .unwrap_or_else(|| json!({"id": e.grant_id.to_string()})),
                 reason: e.reason.into(),
                 ended_at: e.ended_at.into(),
+            })
+        }
+        OutboxEvent::SubscriptionPriceChangeScheduled(e)
+        | OutboxEvent::SubscriptionPriceChangeApplied(e)
+        | OutboxEvent::SubscriptionPriceChangeWithdrawn(e) => {
+            let refs = refs(reader, tenant_id, |ids| ids.customers.push(e.customer_id)).await?;
+            to_value(&PriceChangeEventData {
+                customer: refs.customer(e.customer_id),
+                subscription: subscription(reader, tenant_id, e.subscription_id).await?,
+                price_change: PriceChange::from(&**e),
+                occurred_at: e.occurred_at.into(),
             })
         }
         OutboxEvent::BudgetThresholdReached(e) | OutboxEvent::BudgetExceeded(e) => {
@@ -1848,6 +1860,19 @@ pub struct OfferGrantEndedEventData {
     pub ended_at: ApiDateTime,
 }
 
+/// A rollout's price change on a subscription: written on it to apply on its date
+/// (`subscription.price_change.scheduled`), in force (`.applied`), or withdrawn before it
+/// (`.withdrawn`; a ramp withdrawn after its first step stays at that step's prices).
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
+pub struct PriceChangeEventData {
+    pub customer: CustomerRef,
+    /// The subscription, as `GET /subscriptions/{id}` reads it.
+    #[schema(value_type = Subscription)]
+    pub subscription: Value,
+    pub price_change: PriceChange,
+    pub occurred_at: ApiDateTime,
+}
+
 /// A budget's spend reached a percentage of it (`budget.threshold_reached`), or the budget
 /// itself (`budget.exceeded`). Amounts in minor units of the budget.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
@@ -2046,6 +2071,9 @@ pub fn data_schema(event: WebhookOutEventTypeEnum) -> &'static str {
         E::SubscriptionTrialEnded => "TrialEndedEventData",
         E::OfferApplied => "OfferAppliedEventData",
         E::OfferGrantEnded => "OfferGrantEndedEventData",
+        E::SubscriptionPriceChangeScheduled
+        | E::SubscriptionPriceChangeApplied
+        | E::SubscriptionPriceChangeWithdrawn => "PriceChangeEventData",
     }
 }
 
@@ -2125,6 +2153,7 @@ pub fn envelope_schema(event: WebhookOutEventTypeEnum) -> String {
     TrialEndedEventData,
     OfferAppliedEventData,
     OfferGrantEndedEventData,
+    PriceChangeEventData,
 )))]
 pub struct WebhookPayloadsDoc;
 

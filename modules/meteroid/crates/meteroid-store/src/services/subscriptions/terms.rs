@@ -46,7 +46,7 @@ pub(crate) fn months_on_anchor(end: NaiveDate, months: u32, anchor: u32) -> Opti
 }
 
 /// The term's end on or after `today`: a term renewing without uplift rolls on unwritten.
-fn current_end(row: &SubscriptionTermRow, today: NaiveDate, anchor: u32) -> NaiveDate {
+pub(crate) fn current_end(row: &SubscriptionTermRow, today: NaiveDate, anchor: u32) -> NaiveDate {
     let mut end = row.term_end;
     if row.auto_renew && row.renewal_phase_id.is_none() {
         let months = u32::try_from(row.renewal_months).unwrap_or(1);
@@ -259,6 +259,12 @@ pub(in crate::services) async fn set_term_waiving_tx(
         .or_else(|| existing.as_ref().map(policy_of))
         .unwrap_or_default();
     let (kind, fee_subunit, fee_percent) = cancellation.columns();
+    // A rollout's terms for the next renewal hold while that renewal does (ADR-0024 §5).
+    let (renewal_terms, renewal_rollout_id) = existing
+        .as_ref()
+        .filter(|existing| existing.term_end == input.term_end && input.auto_renew)
+        .map(|existing| (existing.renewal_terms.clone(), existing.renewal_rollout_id))
+        .unwrap_or_default();
     let row = SubscriptionTermRow {
         subscription_id,
         tenant_id,
@@ -273,6 +279,8 @@ pub(in crate::services) async fn set_term_waiving_tx(
         cancellation: kind,
         termination_fee_subunit: fee_subunit,
         termination_fee_percent: fee_percent,
+        renewal_terms,
+        renewal_rollout_id,
     };
     let row = attach_renewal_tx(services, conn, actor, row).await?;
     audit_term_tx(
@@ -436,11 +444,23 @@ pub(in crate::services) async fn attach_renewal_tx(
     )
     .await?;
     row.renewal_phase_id = None;
-    if row.auto_renew
-        && let Some(percent) = uplifted(&row)
+    let set_terms = row
+        .renewal_terms
+        .clone()
+        .map(serde_json::from_value::<PhaseTerms>)
+        .transpose()
+        .map_err(|error| Report::new(StoreError::SerdeError("renewal terms".into(), error)))?;
+    let terms = match (row.auto_renew, set_terms, uplifted(&row)) {
+        (false, _, _) => None,
+        (true, Some(terms), _) => Some(terms),
+        (true, None, Some(percent)) => {
+            Some(renewal_terms(conn, tenant_id, subscription_id, row.term_end, percent).await?)
+        }
+        (true, None, None) => None,
+    };
+    if let Some(terms) = terms
         && takes_changes(conn, tenant_id, subscription_id).await?
     {
-        let terms = renewal_terms(conn, tenant_id, subscription_id, row.term_end, percent).await?;
         let seq = list_phases_tx(conn, tenant_id, subscription_id)
             .await?
             .iter()
@@ -461,6 +481,16 @@ pub(in crate::services) async fn attach_renewal_tx(
             },
         )
         .await?;
+        if row.renewal_terms.is_some() {
+            db(
+                diesel_models::subscription_phases::SubscriptionPhaseRow::stamp_rollout(
+                    conn,
+                    &[phase],
+                    row.renewal_rollout_id,
+                )
+                .await,
+            )?;
+        }
         row.renewal_phase_id = Some(phase);
     }
     row.updated_at = common_clock::now().naive_utc();
@@ -470,7 +500,7 @@ pub(in crate::services) async fn attach_renewal_tx(
 /// Every fee at its price on `on` plus `percent` (each amount of a price of another model than
 /// one amount scaled, R-191), and the seat floors in force: terms are absolute, so a renewal
 /// restates what it keeps.
-async fn renewal_terms(
+pub(crate) async fn renewal_terms(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
@@ -546,6 +576,42 @@ async fn renewal_terms(
     })
 }
 
+/// Sets the terms the term's next renewal applies (ADR-0024 §5), or clears them: the renewal
+/// phase is written again from them on the term's current end, under the caller's lock.
+pub(in crate::services) async fn set_renewal_terms_tx(
+    services: &Services,
+    conn: &mut PgConn,
+    actor: &Actor,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    terms: Option<&PhaseTerms>,
+    rollout_id: Option<uuid::Uuid>,
+) -> StoreResult<NaiveDate> {
+    let mut row = db(SubscriptionTermRow::find(conn, &tenant_id, subscription_id).await)?
+        .ok_or_else(|| invalid("the subscription has no contract term"))?;
+    if !row.auto_renew {
+        return Err(invalid("a term not renewing has no renewal to set"));
+    }
+    let today = common_clock::now().date_naive();
+    let anchor = anchor_of(conn, tenant_id, subscription_id).await?;
+    row.term_end = current_end(&row, today, anchor);
+    if row.term_end <= today {
+        return Err(invalid(
+            "the term renews today: its renewal is already written",
+        ));
+    }
+    if let Some(phase) = row.renewal_phase_id {
+        withdraw_renewal_tx(conn, tenant_id, subscription_id, phase).await?;
+    }
+    row.renewal_terms = terms
+        .map(serde_json::to_value)
+        .transpose()
+        .map_err(|error| Report::new(StoreError::SerdeError("renewal terms".into(), error)))?;
+    row.renewal_rollout_id = rollout_id.filter(|_| terms.is_some());
+    let row = attach_renewal_tx(services, conn, actor, row).await?;
+    Ok(row.term_end)
+}
+
 /// A renewal phase applied by the controller: the term rolls on and, renewing still, the next
 /// renewal is appended (R-152).
 pub(in crate::services) async fn renewed_tx(
@@ -564,6 +630,8 @@ pub(in crate::services) async fn renewed_tx(
         return Ok(());
     };
     let anchor = anchor_of(conn, change.tenant_id, change.subscription_id).await?;
+    row.renewal_terms = None;
+    row.renewal_rollout_id = None;
     row.term_end = months_on_anchor(
         row.term_end,
         u32::try_from(row.renewal_months).unwrap_or(1),

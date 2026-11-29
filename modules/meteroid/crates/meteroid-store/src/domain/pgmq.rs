@@ -472,6 +472,23 @@ pub enum SendEmailRequest {
         recipient_email: String,
     },
 
+    /// To an account owner: a scheduled rollout waits for their decision on their accounts.
+    RolloutReview {
+        tenant_id: TenantId,
+        rollout_id: common_domain::ids::RolloutId,
+        invoicing_entity_id: InvoicingEntityId,
+        rollout_name: String,
+        accounts: u32,
+        recipient_email: String,
+        /// Past it, the review default decides; `accepts`: they move as proposed.
+        #[serde(default)]
+        due_on: Option<chrono::NaiveDate>,
+        #[serde(default)]
+        accepts: bool,
+        #[serde(default)]
+        reminder: bool,
+    },
+
     /// A message in a quote's discussion, to the team (no portal link) or to a recipient.
     QuoteMessage {
         tenant_id: TenantId,
@@ -531,6 +548,7 @@ impl SendEmailRequest {
             | SendEmailRequest::QuoteMessage { tenant_id, .. }
             | SendEmailRequest::QuoteAccepted { tenant_id, .. }
             | SendEmailRequest::QuoteOutcome { tenant_id, .. }
+            | SendEmailRequest::RolloutReview { tenant_id, .. }
             | SendEmailRequest::AlertTriggered { tenant_id, .. }
             | SendEmailRequest::SqlQueryResultReady { tenant_id, .. } => *tenant_id,
         }

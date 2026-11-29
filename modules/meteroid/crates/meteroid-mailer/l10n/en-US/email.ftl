@@ -253,6 +253,34 @@ price-change-notice-subject = Your { $company } prices change on { $date }
 price-change-notice-heading = Your prices are changing
 price-change-notice-intro = From { $date }, your { $plan } subscription is billed at new prices.
 price-change-notice-caption = Based on your recent usage, per month before tax
+price-change-notice-caption-recurring = Recurring charges per month, after discounts, before tax. Usage is billed as you use it.
+price-change-notice-caption-quarter = Recurring charges per quarter, after discounts, before tax. Usage is billed as you use it.
+price-change-notice-caption-half-year = Recurring charges per half-year, after discounts, before tax. Usage is billed as you use it.
+price-change-notice-caption-year = Recurring charges per year, after discounts, before tax. Usage is billed as you use it.
+price-change-notice-per-unit = { $name } (per unit)
 price-change-notice-today = Today
 price-change-notice-from = From { $date }
 price-change-notice-questions = Questions? Reply to this email and we will help.
+## Rollout review (to an account owner). $rollout is the rollout's name, $count the accounts to review.
+rollout-review-subject = { $count ->
+    [one] One of your accounts to review in { $rollout }
+   *[other] { $count } of your accounts to review in { $rollout }
+}
+rollout-review-rollout = Rollout
+rollout-review-accounts = Accounts to review
+rollout-review-intro = A price change was scheduled. Accept, adjust or keep each of your accounts: none moves before you decide.
+rollout-review-cta = Review my accounts
+rollout-review-due = Decide by
+rollout-review-intro-keep = A price change was scheduled. Accept, adjust or keep each of your accounts by { $date }: those not decided by then stay where they are.
+rollout-review-intro-accept = A price change was scheduled. Accept, adjust or keep each of your accounts by { $date }: those not decided by then move as proposed.
+rollout-review-reminder-subject = { $count ->
+    [one] One account still to review in { $rollout } by { $date }
+   *[other] { $count } accounts still to review in { $rollout } by { $date }
+}
+price-change-withdrawn-subject = Your { $company } price change on { $date } is cancelled
+price-change-withdrawn-heading = Your prices stay the same
+price-change-withdrawn-intro = The price change we announced for { $date } on your { $plan } subscription will not happen. You keep your current prices.
+price-change-withdrawn-caption = Your subscription
+price-change-withdrawn-plan = Plan
+price-change-withdrawn-prices = Prices
+price-change-withdrawn-unchanged = Unchanged

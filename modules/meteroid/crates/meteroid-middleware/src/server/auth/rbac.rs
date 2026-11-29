@@ -114,6 +114,7 @@ pub fn method_auth(sm: &GrpcServiceMethod) -> Option<RouteAuth> {
         // ---- billing operations, split per sub-area ----
         "SubscriptionsService"
         | "SubscriptionPhasesService"
+        | "RolloutsService"
         | "SubscriptionTrialsService"
         | "RetentionService"
         | "VolumeAgreementsService" => rw(method, SubscriptionsRead, SubscriptionsManage),
@@ -190,17 +191,11 @@ pub fn method_auth(sm: &GrpcServiceMethod) -> Option<RouteAuth> {
         | "ActivityFeedService"
         | "SavedViewsService"
         | "ActivationService" => RouteAuth::Requires(AnalyticsRead),
-        // The Pricing Lab reads revenue per customer and writes nothing that bills, except a plan
-        // draft from a scenario and a rollout's scheduled changes to subscriptions.
+        // The Pricing Lab reads revenue per customer and writes nothing that bills: a plan draft
+        // from a scenario, and a rollout planned from one (written by the rollouts module).
         "PricingSimulationService" => match method {
             "SaveScenarioAsDraft" => RouteAuth::Requires(CatalogManage),
-            "CreateRollout"
-            | "UpdateRollout"
-            | "MoveRolloutAssignment"
-            | "RequestRolloutApproval"
-            | "DecideRollout"
-            | "ScheduleRollout"
-            | "CancelRollout" => RouteAuth::Requires(SubscriptionsManage),
+            "CreateRollout" => RouteAuth::Requires(SubscriptionsManage),
             "CreateExperiment"
             | "ListExperiments"
             | "GetExperiment"
@@ -215,10 +210,7 @@ pub fn method_auth(sm: &GrpcServiceMethod) -> Option<RouteAuth> {
             | "GetScenarioImpact"
             | "ListAccounts"
             | "GetUsageDistribution"
-            | "ReplaySubscription"
-            | "GetRollout"
-            | "ListRolloutAssignments"
-            | "GetNoticePreview" => RouteAuth::Requires(AnalyticsRead),
+            | "ReplaySubscription" => RouteAuth::Requires(AnalyticsRead),
             _ => return None,
         },
 

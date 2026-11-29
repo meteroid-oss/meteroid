@@ -253,6 +253,34 @@ price-change-notice-subject = Ihre Preise bei { $company } ändern sich am { $da
 price-change-notice-heading = Ihre Preise ändern sich
 price-change-notice-intro = Ab dem { $date } wird Ihr Abonnement { $plan } zu neuen Preisen abgerechnet.
 price-change-notice-caption = Auf Basis Ihrer aktuellen Nutzung, pro Monat netto
+price-change-notice-caption-recurring = Wiederkehrende Gebühren pro Monat, nach Rabatten, netto. Nutzung wird nach Verbrauch abgerechnet.
+price-change-notice-caption-quarter = Wiederkehrende Gebühren pro Quartal, nach Rabatten, netto. Nutzung wird nach Verbrauch abgerechnet.
+price-change-notice-caption-half-year = Wiederkehrende Gebühren pro Halbjahr, nach Rabatten, netto. Nutzung wird nach Verbrauch abgerechnet.
+price-change-notice-caption-year = Wiederkehrende Gebühren pro Jahr, nach Rabatten, netto. Nutzung wird nach Verbrauch abgerechnet.
+price-change-notice-per-unit = { $name } (pro Einheit)
 price-change-notice-today = Heute
 price-change-notice-from = Ab dem { $date }
 price-change-notice-questions = Fragen? Antworten Sie einfach auf diese E-Mail, wir helfen Ihnen gerne weiter.
+## Rollout review (to an account owner). $rollout is the rollout's name, $count the accounts to review.
+rollout-review-subject = { $count ->
+    [one] Eines Ihrer Konten ist in { $rollout } zu prüfen
+   *[other] { $count } Ihrer Konten sind in { $rollout } zu prüfen
+}
+rollout-review-rollout = Rollout
+rollout-review-accounts = Zu prüfende Konten
+rollout-review-intro = Eine Preisänderung wurde geplant. Übernehmen, anpassen oder beibehalten Sie jedes Ihrer Konten: keines ändert sich vor Ihrer Entscheidung.
+rollout-review-cta = Meine Konten prüfen
+rollout-review-due = Entscheiden bis
+rollout-review-intro-keep = Eine Preisänderung ist geplant. Akzeptieren, anpassen oder belassen Sie jedes Ihrer Konten bis zum { $date }: Konten ohne Entscheidung bleiben dann unverändert.
+rollout-review-intro-accept = Eine Preisänderung ist geplant. Akzeptieren, anpassen oder belassen Sie jedes Ihrer Konten bis zum { $date }: Konten ohne Entscheidung werden dann wie vorgeschlagen umgestellt.
+rollout-review-reminder-subject = { $count ->
+    [one] Ein Konto in { $rollout } ist noch bis zum { $date } zu prüfen
+   *[other] { $count } Konten in { $rollout } sind noch bis zum { $date } zu prüfen
+}
+price-change-withdrawn-subject = Die Preisänderung bei { $company } zum { $date } entfällt
+price-change-withdrawn-heading = Ihre Preise bleiben gleich
+price-change-withdrawn-intro = Die für den { $date } angekündigte Preisänderung Ihres Abonnements { $plan } findet nicht statt. Ihre aktuellen Preise bleiben bestehen.
+price-change-withdrawn-caption = Ihr Abonnement
+price-change-withdrawn-plan = Tarif
+price-change-withdrawn-prices = Preise
+price-change-withdrawn-unchanged = Unverändert

@@ -58,6 +58,7 @@ fn generate_grpc_types(root: &Path) -> Result<(), Report<BuildError>> {
         "plans",
         "pricecomponents",
         "pricingsimulation",
+        "rollouts",
         "prices",
         "notifications",
         "productfamilies",

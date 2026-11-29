@@ -42,6 +42,7 @@ pub mod offers;
 pub mod pagination;
 pub mod phase_terms;
 pub mod plans;
+pub mod price_changes;
 pub mod pricing_pages;
 pub mod problem;
 pub mod product_families;

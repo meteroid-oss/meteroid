@@ -5124,6 +5124,7 @@ dependencies = [
  "log",
  "meteroid-money",
  "pulldown-cmark",
+ "rust_decimal",
  "sailfish",
  "secrecy",
  "thiserror 2.0.21",

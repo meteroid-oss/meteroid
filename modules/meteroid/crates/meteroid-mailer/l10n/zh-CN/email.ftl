@@ -256,3 +256,29 @@ price-change-notice-caption = 根据您近期的用量估算，每月金额（�
 price-change-notice-today = 当前
 price-change-notice-from = { $date }起
 price-change-notice-questions = 如有疑问，请直接回复本邮件，我们将为您解答。
+price-change-notice-caption-recurring = 每月固定费用，已扣除折扣，不含税。用量费用按实际使用计费。
+price-change-notice-caption-quarter = 每季度固定费用，已扣除折扣，不含税。用量费用按实际使用计费。
+price-change-notice-caption-half-year = 每半年固定费用，已扣除折扣，不含税。用量费用按实际使用计费。
+price-change-notice-caption-year = 每年固定费用，已扣除折扣，不含税。用量费用按实际使用计费。
+price-change-notice-per-unit = { $name }（单价）
+## Rollout review (to an account owner). $rollout is the rollout's name, $count the accounts to review.
+rollout-review-subject = { $count ->
+   *[other] { $rollout } 中有 { $count } 个您负责的账户待审核
+}
+rollout-review-rollout = 发布
+rollout-review-accounts = 待审核账户
+rollout-review-intro = 已安排一次价格调整。请对您负责的每个账户选择接受、调整或保持不变：在您决定之前，任何账户都不会变更。
+rollout-review-cta = 审核我的账户
+rollout-review-due = 截止日期
+rollout-review-intro-keep = 已安排一次价格调整。请在 { $date } 前对每个账户选择接受、调整或保持不变：届时未决定的账户将保持不变。
+rollout-review-intro-accept = 已安排一次价格调整。请在 { $date } 前对每个账户选择接受、调整或保持不变：届时未决定的账户将按提议调整。
+rollout-review-reminder-subject = { $count ->
+   *[other] { $rollout } 中仍有 { $count } 个账户需在 { $date } 前审核
+}
+price-change-withdrawn-subject = { $company } 原定于 { $date } 的价格调整已取消
+price-change-withdrawn-heading = 您的价格保持不变
+price-change-withdrawn-intro = 我们此前通知的、自 { $date } 起对您 { $plan } 订阅的价格调整将不会生效。您将继续按当前价格计费。
+price-change-withdrawn-caption = 您的订阅
+price-change-withdrawn-plan = 套餐
+price-change-withdrawn-prices = 价格
+price-change-withdrawn-unchanged = 不变

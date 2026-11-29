@@ -88,6 +88,40 @@ impl Lifted {
         Some(phase.id)
     }
 
+    /// What rollouts wrote ahead withdrawn: a plan change of the subscription's own supersedes a
+    /// rollout's move or indexation (ADR-0024 §9), and a contract's renewal set by one.
+    pub async fn drop_rollouts(&mut self, conn: &mut PgConn) -> StoreResult<Vec<RewriteEntry>> {
+        if let Some(term) = self.term.as_mut()
+            && term.renewal_rollout_id.is_some()
+        {
+            term.renewal_terms = None;
+            term.renewal_rollout_id = None;
+        }
+        let (dropped, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.phases)
+            .into_iter()
+            .partition(|phase| phase.rollout_id.is_some());
+        self.phases = kept;
+        let mut entries = Vec::new();
+        for phase in dropped {
+            db(
+                diesel_models::subscription_phases::SubscriptionPhaseRow::withdraw(conn, phase.id)
+                    .await,
+            )?;
+            entries.push(RewriteEntry {
+                owner: TimelineOwner::Phase(phase.id),
+                label: phase
+                    .label
+                    .clone()
+                    .unwrap_or_else(|| format!("Phase {}", phase.seq + 1)),
+                on: phase.start_date,
+                effect: RewriteEffect::Dropped(
+                    "the plan changed: the rollout no longer applies".into(),
+                ),
+            });
+        }
+        Ok(entries)
+    }
+
     /// The phases switching plan on or before `day` withdrawn, `why` reported: a plan change in a
     /// trial ends it, and the switch written for its end with it.
     pub async fn drop_switches_until(

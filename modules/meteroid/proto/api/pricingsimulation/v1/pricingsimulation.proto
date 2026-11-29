@@ -183,99 +183,12 @@ message SaveScenarioAsDraftResponse {
 
 message CreateRolloutRequest {
   string scenario_id = 1;
+  optional string name = 2;
 }
 
 message CreateRolloutResponse {
-  Rollout rollout = 1;
-}
-
-message GetRolloutRequest {
-  string id = 1;
-}
-
-message GetRolloutResponse {
-  Rollout rollout = 1;
-}
-
-message UpdateRolloutRequest {
-  string id = 1;
-  optional uint32 notice_days = 2;
-  optional string ramp_start = 3;
-  bool clear_ramp_start = 4;
-  optional uint32 grandfather_months = 5;
-  optional int64 sales_led_cents = 6;
-  optional string target_plan_version_id = 7;
-}
-
-message UpdateRolloutResponse {
-  Rollout rollout = 1;
-}
-
-message ListRolloutAssignmentsRequest {
-  string id = 1;
-  optional RolloutGroup group = 2;
-  uint32 limit = 3;
-  uint32 offset = 4;
-}
-
-message ListRolloutAssignmentsResponse {
-  repeated RolloutAssignment assignments = 1;
-  uint32 total = 2;
-}
-
-message MoveRolloutAssignmentRequest {
-  string id = 1;
-  string subscription_id = 2;
-  RolloutGroup group = 3;
-}
-
-message MoveRolloutAssignmentResponse {
-  Rollout rollout = 1;
-}
-
-message RequestRolloutApprovalRequest {
-  string id = 1;
-}
-
-message RequestRolloutApprovalResponse {
-  Rollout rollout = 1;
-}
-
-message DecideRolloutRequest {
-  string id = 1;
-  bool approve = 2;
-  optional string comment = 3;
-  // Approving a scenario that sells rates below cost says so, with the comment as the reason.
-  bool accept_below_cost = 4;
-}
-
-message DecideRolloutResponse {
-  Rollout rollout = 1;
-}
-
-message ScheduleRolloutRequest {
-  string id = 1;
-}
-
-message ScheduleRolloutResponse {
-  Rollout rollout = 1;
-}
-
-message CancelRolloutRequest {
-  string id = 1;
-}
-
-message CancelRolloutResponse {
-  Rollout rollout = 1;
-}
-
-message GetNoticePreviewRequest {
-  string id = 1;
-  string subscription_id = 2;
-}
-
-message GetNoticePreviewResponse {
-  NoticePreview preview = 1;
+  // The rollout planned (ADR-0024), in the rollouts service.
+  string rollout_id = 1;
 }
 
 // The Pricing Lab (ADR-0023): past billing replayed on scenarios, and the rollout of one.
@@ -300,13 +213,4 @@ service PricingSimulationService {
   rpc ReplaySubscription(ReplaySubscriptionRequest) returns (ReplaySubscriptionResponse) {}
 
   rpc CreateRollout(CreateRolloutRequest) returns (CreateRolloutResponse) {}
-  rpc GetRollout(GetRolloutRequest) returns (GetRolloutResponse) {}
-  rpc UpdateRollout(UpdateRolloutRequest) returns (UpdateRolloutResponse) {}
-  rpc ListRolloutAssignments(ListRolloutAssignmentsRequest) returns (ListRolloutAssignmentsResponse) {}
-  rpc MoveRolloutAssignment(MoveRolloutAssignmentRequest) returns (MoveRolloutAssignmentResponse) {}
-  rpc RequestRolloutApproval(RequestRolloutApprovalRequest) returns (RequestRolloutApprovalResponse) {}
-  rpc DecideRollout(DecideRolloutRequest) returns (DecideRolloutResponse) {}
-  rpc ScheduleRollout(ScheduleRolloutRequest) returns (ScheduleRolloutResponse) {}
-  rpc CancelRollout(CancelRolloutRequest) returns (CancelRolloutResponse) {}
-  rpc GetNoticePreview(GetNoticePreviewRequest) returns (GetNoticePreviewResponse) {}
 }

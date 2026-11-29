@@ -101,10 +101,12 @@ pub mod filters;
 pub mod fx;
 pub mod managed_quantities;
 pub mod price_cells;
+pub mod price_change_events;
 pub mod price_headline;
 pub mod pricing_pages;
 pub mod product_family_journeys;
 pub mod rate_cards;
+pub mod rollouts;
 
 pub mod dunning_policy;
 pub mod historical_rates;

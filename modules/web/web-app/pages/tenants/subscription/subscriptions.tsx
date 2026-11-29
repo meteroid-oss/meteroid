@@ -155,6 +155,7 @@ export const Subscriptions = () => {
       actions={
         isExpress ? undefined : (
           <>
+            <Slot name="subscriptionList.actions" />
             <Button variant="secondary" size="sm" onClick={() => setImportVisible(true)}>
               <FileUpIcon className="h-4 w-4 mr-2" />
               Import CSV

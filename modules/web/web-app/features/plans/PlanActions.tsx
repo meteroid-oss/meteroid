@@ -16,12 +16,14 @@ import {
   HistoryIcon,
   PencilIcon,
   Settings2,
+  Waypoints,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 
 import ConfirmationModal from '@/components/ConfirmationModal'
+import { slotItems } from '@/edition'
 import {
   useIsDraftVersion,
   usePlanOverview,
@@ -43,6 +45,10 @@ import {
   publishPlanVersion,
   unarchivePlan,
 } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
+
+import type { PlanRolloutLinks, PlanRolloutsContext } from '@/edition/types'
+
+const useNoPlanRollouts = (_ctx: PlanRolloutsContext): PlanRolloutLinks | undefined => undefined
 
 /** A published version is edited through the draft: open it, or copy this version into a new one. */
 export const useEditInDraft = () => {
@@ -255,6 +261,13 @@ export const PlanActions = ({ onHistory }: { onHistory?: () => void }) => {
     }
   }
 
+  const usePlanRollouts = slotItems('planDetail.rollouts')[0]?.useLinks ?? useNoPlanRollouts
+  const rollouts = usePlanRollouts({
+    planId: planWithVersion.plan?.id,
+    activeVersionId: overview?.activeVersion?.id,
+    activeVersion: overview?.activeVersion?.version,
+  })
+
   const isOutdatedDraft = isDraft && planWithVersion.version?.usesProductPricing === false
 
   if (isExpress || !canManage) return null
@@ -306,7 +319,11 @@ export const PlanActions = ({ onHistory }: { onHistory?: () => void }) => {
           <p className="py-4 text-sm text-muted-foreground">
             New subscriptions get{number ? ` v${number}` : ' this version'} and its prices.
             {live && subscriptions > 0
-              ? ` The ${subscriptions} ${subscriptions === 1 ? 'subscription' : 'subscriptions'} on v${live.version} stay on it until you migrate them.`
+              ? ` The ${subscriptions} ${subscriptions === 1 ? 'subscription' : 'subscriptions'} on v${live.version} stay on it until you migrate them${
+                  rollouts
+                    ? `: once published, Migrate subscriptions in the plan’s header moves them, each on its renewal and told ahead.`
+                    : '.'
+                }`
               : ''}
           </p>
         </Modal.Content>
@@ -336,6 +353,16 @@ export const PlanActions = ({ onHistory }: { onHistory?: () => void }) => {
           <HistoryIcon size={14} className="text-muted-foreground" /> Version history
         </Button>
       )}
+      {rollouts?.migrate && (
+        <Button asChild variant="secondary" size="sm" hasIcon>
+          <Link to={rollouts.migrate.href}>
+            <Waypoints size={14} className="text-muted-foreground" /> Migrate subscriptions
+            {rollouts.migrate.subscriptions !== undefined && (
+              <span className="text-muted-foreground">{rollouts.migrate.subscriptions}</span>
+            )}
+          </Link>
+        </Button>
+      )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="secondary" className="gap-1.5 pr-2" size="sm">
@@ -353,10 +380,30 @@ export const PlanActions = ({ onHistory }: { onHistory?: () => void }) => {
               Unarchive
             </DropdownMenuItem>
           ) : (
-            <DropdownMenuItem onClick={handleArchive}>
-              <ArchiveIcon size={16} className="mr-2" />
-              Archive
-            </DropdownMenuItem>
+            <>
+              {rollouts && (
+                <DropdownMenuItem onClick={() => navigate(rollouts.retire)}>
+                  <Waypoints size={16} className="mr-2" />
+                  <span className="flex flex-col">
+                    Retire plan…
+                    <span className="text-xs text-muted-foreground">
+                      Move its subscriptions to another plan, then archive it
+                    </span>
+                  </span>
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem onClick={handleArchive}>
+                <ArchiveIcon size={16} className="mr-2" />
+                <span className="flex flex-col">
+                  Archive
+                  {rollouts && (
+                    <span className="text-xs text-muted-foreground">
+                      No new subscriptions; current ones keep billing on it
+                    </span>
+                  )}
+                </span>
+              </DropdownMenuItem>
+            </>
           )}
         </DropdownMenuContent>
       </DropdownMenu>

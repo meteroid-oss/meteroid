@@ -22,8 +22,8 @@ use common_domain::ids::{
 use common_domain::ids::{
     BillableMetricId, BudgetId, CreditGrantId, CreditNoteId, CustomerId, EventId, FeatureId,
     InvoiceId, LedgerEntryId, PaymentTransactionId, PlanId, ProductFamilyId, ProductId, QuoteId,
-    ResourceId, RetentionSessionId, SqlQueryId, SqlQueryRunId, SqlQueryScheduleId, SubscriptionId,
-    WorkflowId, WorkflowRunId, string_serde, string_serde_opt, string_serde_vec,
+    ResourceId, RetentionSessionId, RolloutId, SqlQueryId, SqlQueryRunId, SqlQueryScheduleId,
+    SubscriptionId, WorkflowId, WorkflowRunId, string_serde, string_serde_opt, string_serde_vec,
 };
 use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_rest_common::model::BillingPeriodEnum;
@@ -31,9 +31,9 @@ use meteroid_store::domain::outbox_event::{
     AddOnEvent, BillableMetricEvent, BudgetAlertEvent, CheckoutPaymentKeptAsCreditEvent,
     CouponEvent, CreditGrantExpiredEvent, CreditGrantUpdatedEvent, CreditNoteEvent, CustomerEvent,
     EntitlementAlertEvent, InvoiceEvent, InvoicePdfGeneratedEvent, OfferAppliedEvent,
-    OfferGrantEndedEvent, OverrideEndingEvent, PaymentTransactionEvent, PlanEvent, ProductEvent,
-    QuoteAcceptedEvent, QuoteConvertedEvent, SubscriptionEvent, TooManyGroupsEvent,
-    TrialEndedEvent, TrialEndingEvent, WalletAutoTopUpCapReachedEvent,
+    OfferGrantEndedEvent, OverrideEndingEvent, PaymentTransactionEvent, PlanEvent,
+    PriceChangeEvent, ProductEvent, QuoteAcceptedEvent, QuoteConvertedEvent, SubscriptionEvent,
+    TooManyGroupsEvent, TrialEndedEvent, TrialEndingEvent, WalletAutoTopUpCapReachedEvent,
     WalletAutoTopUpConsentChangedEvent, WalletAutoTopUpEvent, WalletBalanceLowEvent,
     WalletCreditRecoveredEvent, WalletCreditUnrecoveredEvent, WalletDebitedEvent,
     WalletDepletedEvent, WalletFundedEvent, WalletRecoveredEvent,
@@ -42,6 +42,7 @@ use meteroid_store::domain::renewals::{RenewalMode, RenewalSource, RenewalUpcomi
 use meteroid_store::domain::retention_events::{
     RetentionOfferKind, RetentionOutcome, RetentionSessionEvent,
 };
+use meteroid_store::domain::rollouts::{LineChange, PriceLine};
 use meteroid_store::domain::sql_query_events::SqlScheduledRunEvent;
 use meteroid_store::domain::usage_alert_events::{AlertLevel, AlertResource, GrantEndReason};
 use meteroid_store::domain::wallet_events::GrantLapseReason;
@@ -2046,6 +2047,110 @@ impl From<OfferGrantEndedEvent> for WebhookOutOfferGrantEndedEventData {
     }
 }
 
+/// What a rollout does to one of a subscription's prices.
+#[derive(Clone, Copy, Debug, Serialize, utoipa::ToSchema, PartialEq, Eq)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[schema(as = PriceLineChange)]
+pub enum WebhookOutPriceLineChange {
+    Repriced,
+    Kept,
+    /// A charge of the target the subscription did not have.
+    Added,
+    /// A charge the target does not have: it ends with the move.
+    Removed,
+}
+
+impl From<LineChange> for WebhookOutPriceLineChange {
+    fn from(change: LineChange) -> Self {
+        match change {
+            LineChange::Repriced => Self::Repriced,
+            LineChange::Kept => Self::Kept,
+            LineChange::Added => Self::Added,
+            LineChange::Removed => Self::Removed,
+        }
+    }
+}
+
+/// One of a subscription's prices, before and after a rollout's change.
+#[skip_serializing_none]
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = PriceChangeLine)]
+pub struct WebhookOutPriceChangeLine {
+    pub name: String,
+    /// The one amount it is priced by, in the currency's major unit; absent for tiers or packages,
+    /// for a price added (`current`) or removed (`new`).
+    #[serde(with = "rust_decimal::serde::str_option")]
+    #[schema(value_type = Option<String>, format = "decimal")]
+    pub current: Option<rust_decimal::Decimal>,
+    #[serde(with = "rust_decimal::serde::str_option")]
+    #[schema(value_type = Option<String>, format = "decimal")]
+    pub new: Option<rust_decimal::Decimal>,
+    /// Billed by usage: its rate changes, the period amounts do not show it.
+    pub usage: bool,
+    pub change: WebhookOutPriceLineChange,
+}
+
+impl From<PriceLine> for WebhookOutPriceChangeLine {
+    fn from(line: PriceLine) -> Self {
+        Self {
+            current: line.current.filter(|_| line.change != LineChange::Added),
+            new: line.new.filter(|_| line.change != LineChange::Removed),
+            name: line.name,
+            usage: line.usage,
+            change: line.change.into(),
+        }
+    }
+}
+
+/// A rollout's price change on a subscription: written on it to apply on `effective_date`
+/// (`.scheduled`), in force (`.applied`), or withdrawn before its date (`.withdrawn`).
+#[skip_serializing_none]
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = PriceChangeEventData)]
+pub struct WebhookOutPriceChangeEventData {
+    #[serde(serialize_with = "string_serde::serialize")]
+    pub subscription_id: SubscriptionId,
+    #[serde(serialize_with = "string_serde::serialize")]
+    pub customer_id: CustomerId,
+    #[serde(serialize_with = "string_serde::serialize")]
+    pub rollout_id: RolloutId,
+    /// When the whole change is in force: a renewal, or a contract's term end.
+    pub effective_date: NaiveDate,
+    /// A ramp's first step, half of each price change, before `effective_date`.
+    pub ramp_from: Option<NaiveDate>,
+    pub currency: String,
+    /// A billing period's recurring amount before the change, in minor units, coupons taken off
+    /// and usage aside; absent when the date is past what can be projected.
+    pub before_amount: Option<i64>,
+    /// The same after the change.
+    pub after_amount: Option<i64>,
+    /// The same at a ramp's first step.
+    pub first_step_amount: Option<i64>,
+    /// Months in the billing period the amounts are of.
+    pub period_months: u32,
+    pub lines: Vec<WebhookOutPriceChangeLine>,
+    pub occurred_at: ApiDateTime,
+}
+
+impl From<PriceChangeEvent> for WebhookOutPriceChangeEventData {
+    fn from(event: PriceChangeEvent) -> Self {
+        Self {
+            subscription_id: event.subscription_id,
+            customer_id: event.customer_id,
+            rollout_id: event.rollout_id,
+            effective_date: event.effective_date,
+            ramp_from: event.ramp_from,
+            currency: event.currency,
+            before_amount: event.before,
+            after_amount: event.after,
+            first_step_amount: event.after_first_step,
+            period_months: event.period_months,
+            lines: event.lines.into_iter().map(Into::into).collect(),
+            occurred_at: event.occurred_at.into(),
+        }
+    }
+}
+
 macro_rules! wallet_webhook_event {
     ($($event:ident($data:ty) as $schema:ident),+ $(,)?) => {$(
         #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
@@ -2102,6 +2207,7 @@ wallet_webhook_event!(
     WebhookOutOfferAppliedEvent(WebhookOutOfferAppliedEventData) as OfferAppliedWebhookEvent,
     WebhookOutOfferGrantEndedEvent(WebhookOutOfferGrantEndedEventData)
         as OfferGrantEndedWebhookEvent,
+    WebhookOutPriceChangeEvent(WebhookOutPriceChangeEventData) as PriceChangeWebhookEvent,
 );
 
 /// Event-specific webhook schemas for type-safe webhook payloads
@@ -2568,6 +2674,15 @@ pub enum WebhookOutEventTypeEnum {
     #[strum(serialize = "offer.grant_ended")]
     #[serde(rename = "offer.grant_ended")]
     OfferGrantEnded,
+    #[strum(serialize = "subscription.price_change.scheduled")]
+    #[serde(rename = "subscription.price_change.scheduled")]
+    SubscriptionPriceChangeScheduled,
+    #[strum(serialize = "subscription.price_change.applied")]
+    #[serde(rename = "subscription.price_change.applied")]
+    SubscriptionPriceChangeApplied,
+    #[strum(serialize = "subscription.price_change.withdrawn")]
+    #[serde(rename = "subscription.price_change.withdrawn")]
+    SubscriptionPriceChangeWithdrawn,
 }
 
 #[derive(Debug, Display, EnumIter, EnumString, Copy, Clone)]
@@ -2690,6 +2805,9 @@ impl WebhookOutEventTypeEnum {
                 | WebhookOutEventTypeEnum::CustomerSignalRaised
                 | WebhookOutEventTypeEnum::CustomerSignalEscalated
                 | WebhookOutEventTypeEnum::CustomerSignalResolved
+                | WebhookOutEventTypeEnum::SubscriptionPriceChangeScheduled
+                | WebhookOutEventTypeEnum::SubscriptionPriceChangeApplied
+                | WebhookOutEventTypeEnum::SubscriptionPriceChangeWithdrawn
         )
     }
 
@@ -2708,6 +2826,11 @@ impl WebhookOutEventTypeEnum {
             | WebhookOutEventTypeEnum::SubscriptionTrialEnded
             | WebhookOutEventTypeEnum::OfferApplied
             | WebhookOutEventTypeEnum::OfferGrantEnded => WebhookOutEventGroupEnum::Subscription,
+            WebhookOutEventTypeEnum::SubscriptionPriceChangeScheduled
+            | WebhookOutEventTypeEnum::SubscriptionPriceChangeApplied
+            | WebhookOutEventTypeEnum::SubscriptionPriceChangeWithdrawn => {
+                WebhookOutEventGroupEnum::Subscription
+            }
             WebhookOutEventTypeEnum::InvoiceCreated => WebhookOutEventGroupEnum::Invoice,
             WebhookOutEventTypeEnum::InvoiceFinalized => WebhookOutEventGroupEnum::Invoice,
             WebhookOutEventTypeEnum::InvoicePaid => WebhookOutEventGroupEnum::Invoice,
@@ -2817,6 +2940,11 @@ impl WebhookOutEventTypeEnum {
             WebhookOutEventTypeEnum::SubscriptionTrialEnded => "TrialEndedWebhookEvent",
             WebhookOutEventTypeEnum::OfferApplied => "OfferAppliedWebhookEvent",
             WebhookOutEventTypeEnum::OfferGrantEnded => "OfferGrantEndedWebhookEvent",
+            WebhookOutEventTypeEnum::SubscriptionPriceChangeScheduled
+            | WebhookOutEventTypeEnum::SubscriptionPriceChangeApplied
+            | WebhookOutEventTypeEnum::SubscriptionPriceChangeWithdrawn => {
+                "PriceChangeWebhookEvent"
+            }
             WebhookOutEventTypeEnum::CreditGrantUpdated => "CreditGrantUpdatedEvent",
             other => other.group().schema_name(),
         }
@@ -3049,6 +3177,18 @@ impl WebhookOutEventTypeEnum {
             }
             WebhookOutEventTypeEnum::OfferGrantEnded => {
                 "A grant of an offer ended: its window is over, its subscription never started or ended, or it was ended early on request"
+                    .to_string()
+            }
+            WebhookOutEventTypeEnum::SubscriptionPriceChangeScheduled => {
+                "A rollout wrote a price change on a subscription, from its renewal or its term's end: the prices before and after, and the period's amounts"
+                    .to_string()
+            }
+            WebhookOutEventTypeEnum::SubscriptionPriceChangeApplied => {
+                "A rollout's price change on a subscription reached its date and is in force"
+                    .to_string()
+            }
+            WebhookOutEventTypeEnum::SubscriptionPriceChangeWithdrawn => {
+                "A rollout's price change on a subscription was withdrawn before its date; a ramp withdrawn after its first step stays at that step's prices"
                     .to_string()
             }
         }

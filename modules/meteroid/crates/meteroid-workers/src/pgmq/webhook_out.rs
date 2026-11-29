@@ -23,9 +23,9 @@ use meteroid_rest::webhooks::out_model::{
     WebhookOutCheckoutPaymentKeptAsCreditEvent, WebhookOutCreditGrantExpiredEvent,
     WebhookOutCreditGrantUpdatedEvent, WebhookOutCustomerSignalEvent,
     WebhookOutEntitlementAlertEvent, WebhookOutOfferAppliedEvent, WebhookOutOfferGrantEndedEvent,
-    WebhookOutOverrideEndingEvent, WebhookOutRenewalUpcomingEvent, WebhookOutRetentionSessionEvent,
-    WebhookOutSqlScheduledRunEvent, WebhookOutTooManyGroupsEvent, WebhookOutTrialEndedEvent,
-    WebhookOutTrialEndingEvent, WebhookOutWalletBalanceLowEvent,
+    WebhookOutOverrideEndingEvent, WebhookOutPriceChangeEvent, WebhookOutRenewalUpcomingEvent,
+    WebhookOutRetentionSessionEvent, WebhookOutSqlScheduledRunEvent, WebhookOutTooManyGroupsEvent,
+    WebhookOutTrialEndedEvent, WebhookOutTrialEndingEvent, WebhookOutWalletBalanceLowEvent,
     WebhookOutWalletCreditRecoveredEvent, WebhookOutWalletCreditUnrecoveredEvent,
     WebhookOutWalletDebitedEvent, WebhookOutWalletDepletedEvent, WebhookOutWalletFundedEvent,
     WebhookOutWalletRecoveredEvent, WebhookOutWorkflowRunEvent,
@@ -445,6 +445,23 @@ pub(crate) fn to_webhook_message(
         OutboxEvent::OfferGrantEnded(e) => {
             typed!(OfferGrantEnded, WebhookOutOfferGrantEndedEvent, e)
         }
+        OutboxEvent::SubscriptionPriceChangeScheduled(e) => typed!(
+            SubscriptionPriceChangeScheduled,
+            WebhookOutPriceChangeEvent,
+            e
+        ),
+        OutboxEvent::SubscriptionPriceChangeApplied(e) => {
+            typed!(
+                SubscriptionPriceChangeApplied,
+                WebhookOutPriceChangeEvent,
+                e
+            )
+        }
+        OutboxEvent::SubscriptionPriceChangeWithdrawn(e) => typed!(
+            SubscriptionPriceChangeWithdrawn,
+            WebhookOutPriceChangeEvent,
+            e
+        ),
         OutboxEvent::WalletBalanceLow(e) => {
             typed!(WalletBalanceLow, WebhookOutWalletBalanceLowEvent, e)
         }

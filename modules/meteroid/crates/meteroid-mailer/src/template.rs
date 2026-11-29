@@ -86,6 +86,18 @@ pub fn format_currency(amount: i64, currency: &str, lang: &str) -> String {
     meteroid_money::Money::from_minor(amount, cur).format_with_symbol(symbol)
 }
 
+/// `amount` in major units of `currency`; a rate priced finer than its minor unit keeps its
+/// decimals, with the currency's code.
+pub fn format_major(amount: rust_decimal::Decimal, currency: &str) -> String {
+    use meteroid_money::FormattableCurrency;
+    let cur = meteroid_money::iso::find(currency).unwrap_or(meteroid_money::iso::USD);
+    let amount = amount.normalize();
+    if amount.scale() > cur.exponent() {
+        return format!("{amount} {}", currency.to_uppercase());
+    }
+    format!("{}", meteroid_money::Money::from_decimal(amount, cur))
+}
+
 /// `amount` minor units of `unit` at its precision, grouped by thousands and named, e.g.
 /// `12,500.5 Halyard credits`; singular for exactly one.
 pub fn format_credit_units(amount: i64, unit: &crate::render::EmailCreditUnit) -> String {

@@ -74,6 +74,30 @@ impl SubscriptionPhaseRow {
             .into_db_result()
     }
 
+    /// Marks live phases as written by a rollout (ADR-0024), or by none.
+    pub async fn stamp_rollout(
+        conn: &mut PgConn,
+        ids: &[SubscriptionPhaseId],
+        rollout_param: Option<uuid::Uuid>,
+    ) -> DbResult<usize> {
+        use crate::schema::subscription_phase::dsl::{
+            id, rollout_id, subscription_phase, withdrawn_at,
+        };
+
+        let query = diesel::update(subscription_phase)
+            .filter(id.eq_any(ids))
+            .filter(withdrawn_at.is_null())
+            .set(rollout_id.eq(rollout_param));
+
+        crate::debug_sql(&query);
+
+        query
+            .execute(conn)
+            .await
+            .attach("Error while marking a rollout's phases")
+            .into_db_result()
+    }
+
     pub async fn withdraw(conn: &mut PgConn, id_param: SubscriptionPhaseId) -> DbResult<bool> {
         use crate::schema::subscription_phase::dsl::{id, subscription_phase, withdrawn_at};
 

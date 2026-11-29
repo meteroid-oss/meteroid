@@ -253,6 +253,34 @@ price-change-notice-subject = Los precios de { $company } cambian el { $date }
 price-change-notice-heading = Sus precios van a cambiar
 price-change-notice-intro = A partir del { $date }, su suscripción { $plan } se facturará con los nuevos precios.
 price-change-notice-caption = Según su uso reciente, al mes, impuestos no incluidos
+price-change-notice-caption-recurring = Cargos recurrentes al mes, con descuentos aplicados, impuestos no incluidos. El uso se factura según se consume.
+price-change-notice-caption-quarter = Cargos recurrentes por trimestre, con descuentos aplicados, impuestos no incluidos. El uso se factura según se consume.
+price-change-notice-caption-half-year = Cargos recurrentes por semestre, con descuentos aplicados, impuestos no incluidos. El uso se factura según se consume.
+price-change-notice-caption-year = Cargos recurrentes por año, con descuentos aplicados, impuestos no incluidos. El uso se factura según se consume.
+price-change-notice-per-unit = { $name } (por unidad)
 price-change-notice-today = Hoy
 price-change-notice-from = A partir del { $date }
 price-change-notice-questions = ¿Tiene alguna pregunta? Responda a este correo y le ayudaremos.
+## Rollout review (to an account owner). $rollout is the rollout's name, $count the accounts to review.
+rollout-review-subject = { $count ->
+    [one] Una de sus cuentas por revisar en { $rollout }
+   *[other] { $count } de sus cuentas por revisar en { $rollout }
+}
+rollout-review-rollout = Despliegue
+rollout-review-accounts = Cuentas por revisar
+rollout-review-intro = Se ha programado un cambio de precios. Acepte, ajuste o mantenga cada una de sus cuentas: ninguna cambia antes de su decisión.
+rollout-review-cta = Revisar mis cuentas
+rollout-review-due = Decidir antes del
+rollout-review-intro-keep = Se ha programado un cambio de precio. Acepta, ajusta o mantén cada una de tus cuentas antes del { $date }: las que no se decidan para entonces se quedan como están.
+rollout-review-intro-accept = Se ha programado un cambio de precio. Acepta, ajusta o mantén cada una de tus cuentas antes del { $date }: las que no se decidan para entonces cambian según lo propuesto.
+rollout-review-reminder-subject = { $count ->
+    [one] Queda una cuenta por revisar en { $rollout } antes del { $date }
+   *[other] Quedan { $count } cuentas por revisar en { $rollout } antes del { $date }
+}
+price-change-withdrawn-subject = El cambio de precio de { $company } del { $date } se ha cancelado
+price-change-withdrawn-heading = Tus precios no cambian
+price-change-withdrawn-intro = El cambio de precio anunciado para el { $date } en tu suscripción { $plan } no se aplicará. Mantienes tus precios actuales.
+price-change-withdrawn-caption = Tu suscripción
+price-change-withdrawn-plan = Plan
+price-change-withdrawn-prices = Precios
+price-change-withdrawn-unchanged = Sin cambios

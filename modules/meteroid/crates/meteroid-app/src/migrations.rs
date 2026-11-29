@@ -126,6 +126,14 @@ const COLUMNS_THE_CONVERSION_READS: &str = "
             ALTER TABLE subscription_ending
                 ADD COLUMN IF NOT EXISTS keeps_advance BOOLEAN NOT NULL DEFAULT FALSE;
         END IF;
+        -- Rollouts' marks on what they wrote, on databases that have phases and terms.
+        IF to_regclass('subscription_phase') IS NOT NULL THEN
+            ALTER TABLE subscription_phase ADD COLUMN IF NOT EXISTS rollout_id UUID;
+        END IF;
+        IF to_regclass('subscription_term') IS NOT NULL THEN
+            ALTER TABLE subscription_term ADD COLUMN IF NOT EXISTS renewal_terms JSONB,
+                ADD COLUMN IF NOT EXISTS renewal_rollout_id UUID;
+        END IF;
     END $$;";
 const RELEASE_ATTEMPTS: u32 = 120;
 const RELEASE_RETRY: Duration = Duration::from_secs(5);

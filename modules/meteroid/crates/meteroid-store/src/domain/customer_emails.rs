@@ -460,7 +460,28 @@ pub enum EmailContext {
         /// A change in two steps: `new_monthly_cents` from `effective_date`, then this.
         #[serde(default)]
         then: Option<PriceStep>,
+        /// Each price that changes (ADR-0024 §9); the amounts are then recurring charges after
+        /// discounts, usage aside.
+        #[serde(default)]
+        lines: Vec<NoticeLine>,
+        /// The billing period the amounts are of, in months; none: a month.
+        #[serde(default)]
+        period_months: Option<u32>,
+        /// The change noticed will not happen: the customer is told so.
+        #[serde(default)]
+        withdrawn: bool,
     },
+}
+
+/// A price as the notice states it: today's and the new one, in the currency's major units.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoticeLine {
+    pub name: String,
+    pub current: Option<rust_decimal::Decimal>,
+    pub new: Option<rust_decimal::Decimal>,
+    /// Billed by usage: a rate.
+    #[serde(default)]
+    pub usage: bool,
 }
 
 /// How a trial that did not convert ended.

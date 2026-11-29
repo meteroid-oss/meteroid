@@ -180,6 +180,15 @@ pub(in crate::services) async fn set_phases_tx(
     let mut lifted = timeline_rewrite::lift_tx(conn, tenant_id, subscription_id, from).await?;
     lifted.take_phases();
     lifted.set_term(term);
+    // A rollout's phase written again as it was stays the rollout's; edited, it is no longer.
+    let owned: Vec<_> = future[kept..]
+        .iter()
+        .filter_map(|phase| Some((phase.rollout_id?, phase)))
+        .filter_map(|(rollout, phase)| {
+            let terms = serde_json::to_value(&phase.terms).ok()?;
+            Some((rollout, phase.start_date, phase.label.clone(), terms))
+        })
+        .collect();
     for phase in future[kept..].iter().rev() {
         withdraw_phase_tx(conn, tenant_id, phase, "Replaced by new phases").await?;
     }
@@ -196,6 +205,21 @@ pub(in crate::services) async fn set_phases_tx(
         })
         .collect();
     timeline_rewrite::replay_with_tx(services, conn, actor, lifted, authored).await?;
+    if !owned.is_empty() {
+        let written = list_phases_tx(conn, tenant_id, subscription_id).await?;
+        for (rollout, start, label, terms) in owned {
+            let same: Vec<SubscriptionPhaseId> = written
+                .iter()
+                .filter(|phase| {
+                    phase.start_date == start
+                        && phase.label == label
+                        && serde_json::to_value(&phase.terms).ok().as_ref() == Some(&terms)
+                })
+                .map(|phase| phase.id)
+                .collect();
+            db(SubscriptionPhaseRow::stamp_rollout(conn, &same, Some(rollout)).await)?;
+        }
+    }
     crate::services::volume_agreements::recheck_memberships_tx(conn, tenant_id, subscription_id)
         .await
 }
@@ -1998,6 +2022,7 @@ pub(in crate::services) async fn write_phase_as_tx(
                 created_by: actor.as_uuid(),
                 created_at: common_clock::now().naive_utc(),
                 withdrawn_at: None,
+                rollout_id: None,
             }
             .insert(conn)
             .await)?;

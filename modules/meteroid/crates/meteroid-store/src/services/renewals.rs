@@ -50,6 +50,8 @@ fn term_of(row: &RenewalCandidateRow) -> Option<SubscriptionTermRow> {
         cancellation: String::new(),
         termination_fee_subunit: None,
         termination_fee_percent: None,
+        renewal_terms: None,
+        renewal_rollout_id: None,
     })
 }
 

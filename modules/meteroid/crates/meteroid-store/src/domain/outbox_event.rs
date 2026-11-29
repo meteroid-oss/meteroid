@@ -8,6 +8,7 @@ use crate::domain::enums::{CreditNoteStatus, DeclineKind};
 use crate::domain::invoice_lines::LineItem;
 use crate::domain::invoices::TaxBreakdownItem;
 use crate::domain::pgmq::{PgmqMessage, PgmqMessageNew};
+pub use crate::domain::price_change_events::PriceChangeEvent;
 pub use crate::domain::renewals::RenewalUpcomingEvent;
 pub use crate::domain::retention_events::RetentionSessionEvent;
 pub use crate::domain::sql_query_events::SqlScheduledRunEvent;
@@ -145,6 +146,9 @@ pub enum OutboxEvent {
     /// Queued as `GrantEnded` by release 1 (`grant.ended`).
     #[serde(alias = "GrantEnded")]
     OfferGrantEnded(Box<OfferGrantEndedEvent>),
+    SubscriptionPriceChangeScheduled(Box<PriceChangeEvent>),
+    SubscriptionPriceChangeApplied(Box<PriceChangeEvent>),
+    SubscriptionPriceChangeWithdrawn(Box<PriceChangeEvent>),
 }
 
 #[derive(Display, Debug, Serialize, Deserialize, PartialEq, Clone, Copy, strum::EnumIter)]
@@ -230,6 +234,9 @@ pub enum EventType {
     OfferApplied,
     #[serde(alias = "GrantEnded")]
     OfferGrantEnded,
+    SubscriptionPriceChangeScheduled,
+    SubscriptionPriceChangeApplied,
+    SubscriptionPriceChangeWithdrawn,
 }
 
 json_value_serde!(OutboxEvent);
@@ -317,6 +324,9 @@ impl OutboxEvent {
             OutboxEvent::SubscriptionTrialEnded(event) => event.id,
             OutboxEvent::OfferApplied(event) => event.id,
             OutboxEvent::OfferGrantEnded(event) => event.id,
+            OutboxEvent::SubscriptionPriceChangeScheduled(event)
+            | OutboxEvent::SubscriptionPriceChangeApplied(event)
+            | OutboxEvent::SubscriptionPriceChangeWithdrawn(event) => event.id,
         }
     }
 
@@ -402,6 +412,9 @@ impl OutboxEvent {
             OutboxEvent::SubscriptionTrialEnded(event) => event.tenant_id,
             OutboxEvent::OfferApplied(event) => event.tenant_id,
             OutboxEvent::OfferGrantEnded(event) => event.tenant_id,
+            OutboxEvent::SubscriptionPriceChangeScheduled(event)
+            | OutboxEvent::SubscriptionPriceChangeApplied(event)
+            | OutboxEvent::SubscriptionPriceChangeWithdrawn(event) => event.tenant_id,
         }
     }
 
@@ -494,6 +507,10 @@ impl OutboxEvent {
             | OutboxEvent::SubscriptionTrialEnded(_)
             | OutboxEvent::OfferApplied(_)
             | OutboxEvent::OfferGrantEnded(_) => None,
+            // The phases a rollout writes bump the customer's inputs themselves.
+            OutboxEvent::SubscriptionPriceChangeScheduled(_)
+            | OutboxEvent::SubscriptionPriceChangeApplied(_)
+            | OutboxEvent::SubscriptionPriceChangeWithdrawn(_) => None,
         }
     }
 
@@ -516,6 +533,9 @@ impl OutboxEvent {
             OutboxEvent::SubscriptionTrialEnded(event) => Some(event.subscription_id),
             OutboxEvent::OfferApplied(event) => Some(event.subscription_id),
             OutboxEvent::OfferGrantEnded(event) => Some(event.subscription_id),
+            OutboxEvent::SubscriptionPriceChangeScheduled(event)
+            | OutboxEvent::SubscriptionPriceChangeApplied(event)
+            | OutboxEvent::SubscriptionPriceChangeWithdrawn(event) => Some(event.subscription_id),
             _ => None,
         }
     }
@@ -625,6 +645,11 @@ impl OutboxEvent {
             OutboxEvent::SubscriptionTrialEnded(event) => event.subscription_id.as_uuid(),
             OutboxEvent::OfferApplied(event) => event.subscription_id.as_uuid(),
             OutboxEvent::OfferGrantEnded(event) => event.subscription_id.as_uuid(),
+            OutboxEvent::SubscriptionPriceChangeScheduled(event)
+            | OutboxEvent::SubscriptionPriceChangeApplied(event)
+            | OutboxEvent::SubscriptionPriceChangeWithdrawn(event) => {
+                event.subscription_id.as_uuid()
+            }
         }
     }
 
@@ -708,6 +733,9 @@ impl OutboxEvent {
             | OutboxEvent::SubscriptionTrialEnded(_)
             | OutboxEvent::OfferApplied(_)
             | OutboxEvent::OfferGrantEnded(_) => "Subscription".to_string(),
+            OutboxEvent::SubscriptionPriceChangeScheduled(_)
+            | OutboxEvent::SubscriptionPriceChangeApplied(_)
+            | OutboxEvent::SubscriptionPriceChangeWithdrawn(_) => "Subscription".to_string(),
             OutboxEvent::EntitlementOverrideEndingSoon(_)
             | OutboxEvent::EntitlementOverrideEnded(_) => "Feature".to_string(),
         }
@@ -802,6 +830,15 @@ impl OutboxEvent {
             OutboxEvent::SubscriptionTrialEnded(_) => EventType::SubscriptionTrialEnded,
             OutboxEvent::OfferApplied(_) => EventType::OfferApplied,
             OutboxEvent::OfferGrantEnded(_) => EventType::OfferGrantEnded,
+            OutboxEvent::SubscriptionPriceChangeScheduled(_) => {
+                EventType::SubscriptionPriceChangeScheduled
+            }
+            OutboxEvent::SubscriptionPriceChangeApplied(_) => {
+                EventType::SubscriptionPriceChangeApplied
+            }
+            OutboxEvent::SubscriptionPriceChangeWithdrawn(_) => {
+                EventType::SubscriptionPriceChangeWithdrawn
+            }
         }
     }
 
@@ -1024,6 +1061,21 @@ impl OutboxEvent {
             WorkflowRunTransition::Started => OutboxEvent::WorkflowRunStarted(Box::new(event)),
             WorkflowRunTransition::Succeeded => OutboxEvent::WorkflowRunSucceeded(Box::new(event)),
             WorkflowRunTransition::Failed => OutboxEvent::WorkflowRunFailed(Box::new(event)),
+        }
+    }
+
+    pub fn price_change(event: PriceChangeEvent) -> OutboxEvent {
+        use crate::domain::price_change_events::PriceChangeTransition;
+        match event.transition {
+            PriceChangeTransition::Scheduled => {
+                OutboxEvent::SubscriptionPriceChangeScheduled(Box::new(event))
+            }
+            PriceChangeTransition::Applied => {
+                OutboxEvent::SubscriptionPriceChangeApplied(Box::new(event))
+            }
+            PriceChangeTransition::Withdrawn => {
+                OutboxEvent::SubscriptionPriceChangeWithdrawn(Box::new(event))
+            }
         }
     }
 
@@ -1851,6 +1903,9 @@ impl EventType {
             | EventType::SubscriptionTrialEnded
             | EventType::OfferApplied
             | EventType::OfferGrantEnded => false,
+            EventType::SubscriptionPriceChangeScheduled
+            | EventType::SubscriptionPriceChangeApplied
+            | EventType::SubscriptionPriceChangeWithdrawn => false,
             EventType::CheckoutPaymentKeptAsCredit => false,
         }
     }
@@ -1947,6 +2002,9 @@ impl EventType {
             EventType::SubscriptionTrialEnded => TrialEndedEvent::ROUTING_KEY,
             EventType::OfferApplied => OfferAppliedEvent::ROUTING_KEY,
             EventType::OfferGrantEnded => OfferGrantEndedEvent::ROUTING_KEY,
+            EventType::SubscriptionPriceChangeScheduled => PriceChangeEvent::SCHEDULED_ROUTING_KEY,
+            EventType::SubscriptionPriceChangeApplied => PriceChangeEvent::APPLIED_ROUTING_KEY,
+            EventType::SubscriptionPriceChangeWithdrawn => PriceChangeEvent::WITHDRAWN_ROUTING_KEY,
         }
     }
 }
@@ -2278,6 +2336,21 @@ mod credit_inputs_tests {
             EventType::OfferGrantEnded,
             false,
             "a notice: the rows ended bump the inputs themselves",
+        ),
+        (
+            EventType::SubscriptionPriceChangeScheduled,
+            false,
+            "a notice: the rollout's write bumps the inputs itself",
+        ),
+        (
+            EventType::SubscriptionPriceChangeApplied,
+            false,
+            "a notice: the rollout's write bumps the inputs itself",
+        ),
+        (
+            EventType::SubscriptionPriceChangeWithdrawn,
+            false,
+            "a notice: the rollout's write bumps the inputs itself",
         ),
     ];
 
