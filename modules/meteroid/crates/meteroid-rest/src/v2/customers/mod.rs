@@ -2,8 +2,8 @@
 //! v2 models them (a merge patch for an update), archived (`POST …/archive`, no `DELETE`) and
 //! restored, with their portal token, their credit (wallets, grants, ledger, top-ups), and what
 //! they may use (§25: the snapshot, the check, usage counted by the app, overrides, resources),
-//! each on the store call v1 uses. A customer is named by its id, or by its alias as
-//! `ext:<alias>`; its subscriptions are `GET /subscriptions?customer=`.
+//! each on the store call v1 uses. A customer is named by its id or its external id;
+//! its subscriptions are `GET /subscriptions?customer=`.
 use crate::AppState;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;

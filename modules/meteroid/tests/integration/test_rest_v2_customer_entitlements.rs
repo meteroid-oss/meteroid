@@ -16,7 +16,7 @@ use meteroid_store::domain::entitlement_policy::{FeaturePolicy, Resets};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
-const SPOTIFY: &str = "/api/v2/customers/ext:spotify";
+const SPOTIFY: &str = "/api/v2/customers/spotify";
 
 /// `site`, keyed by `site_id`, with an environment.
 async fn sites(f: &Fixture) -> Value {
@@ -343,7 +343,7 @@ async fn test_rest_v2_resource_types_and_customer_resources() {
     assert_eq!(listed(&workspaces)[0]["type"]["code"], "workspace");
     let every = f.get(&format!("{SPOTIFY}/resources")).await;
     assert_eq!(listed(&every).len(), 4, "{:#}", every.body);
-    let uber = f.get("/api/v2/customers/ext:uber/resources").await;
+    let uber = f.get("/api/v2/customers/uber/resources").await;
     assert_eq!(listed(&uber).len(), 0, "a resource stays with its customer");
     let no_such_type = f.get(&format!("{SPOTIFY}/resources?type=planet")).await;
     assert_eq!(no_such_type.status, StatusCode::NOT_FOUND);
@@ -416,8 +416,10 @@ async fn test_rest_v2_resource_types_and_customer_resources() {
     let paths = &spec.body["paths"];
     assert!(paths["/api/v2/resource-types"]["post"].is_object());
     assert!(paths["/api/v2/resource-types/{id_or_code}"]["patch"].is_object());
-    assert!(paths["/api/v2/customers/{id_or_alias}/resources"]["get"].is_object());
-    assert!(paths["/api/v2/customers/{id_or_alias}/resources/{type}/{key}"]["put"].is_object());
+    assert!(paths["/api/v2/customers/{id_or_external_id}/resources"]["get"].is_object());
+    assert!(
+        paths["/api/v2/customers/{id_or_external_id}/resources/{type}/{key}"]["put"].is_object()
+    );
 }
 
 /// Rules: ADR-0013 §25
@@ -432,7 +434,7 @@ async fn test_rest_v2_customer_snapshot_and_check() {
         json!({"attributes": {"environment": "production"}}),
     )
     .await;
-    let uber_site = site(&f, "/api/v2/customers/ext:uber", "u1", json!({})).await;
+    let uber_site = site(&f, "/api/v2/customers/uber", "u1", json!({})).await;
     app_counted(&f).await;
     feature(
         &f,
@@ -897,7 +899,7 @@ async fn test_rest_v2_customer_snapshot_and_check() {
     assert_eq!(unknown.body["code"], "not_found");
     let nobody = f
         .post(
-            "/api/v2/customers/ext:nobody/entitlements/check",
+            "/api/v2/customers/nobody/entitlements/check",
             json!({"feature": "seats"}),
         )
         .await;
@@ -953,11 +955,14 @@ async fn test_rest_v2_customer_snapshot_and_check() {
         .send(f.client.get(f.url("/api-docs/v2/openapi.json")))
         .await;
     let paths = &spec.body["paths"];
-    assert!(paths["/api/v2/customers/{id_or_alias}/entitlements/check"]["post"].is_object());
+    assert!(paths["/api/v2/customers/{id_or_external_id}/entitlements/check"]["post"].is_object());
     assert!(
-        paths["/api/v2/customers/{id_or_alias}/entitlements/{feature}/check"]["get"].is_object()
+        paths["/api/v2/customers/{id_or_external_id}/entitlements/{feature}/check"]["get"]
+            .is_object()
     );
-    assert!(paths["/api/v2/customers/{id_or_alias}/entitlements/{feature}"]["get"].is_object());
+    assert!(
+        paths["/api/v2/customers/{id_or_external_id}/entitlements/{feature}"]["get"].is_object()
+    );
 }
 
 /// Rules: ADR-0013 §25
@@ -1161,7 +1166,7 @@ async fn test_rest_v2_customer_entitlement_overrides() {
     sites(&f).await;
     let s1 = site(&f, SPOTIFY, "s1", json!({})).await;
     let s2 = site(&f, SPOTIFY, "s2", json!({})).await;
-    let uber_site = site(&f, "/api/v2/customers/ext:uber", "u1", json!({})).await;
+    let uber_site = site(&f, "/api/v2/customers/uber", "u1", json!({})).await;
     app_counted(&f).await;
     let overrides = format!("{SPOTIFY}/entitlement-overrides");
 
@@ -1325,9 +1330,7 @@ async fn test_rest_v2_customer_entitlement_overrides() {
     assert_eq!(second.body["has_more"], false);
     let of_projects = f.get(&format!("{overrides}?feature=projects")).await;
     assert_eq!(ids(&of_projects), vec![on_s1_id.clone(), on_s2_id.clone()]);
-    let none_for_uber = f
-        .get("/api/v2/customers/ext:uber/entitlement-overrides")
-        .await;
+    let none_for_uber = f.get("/api/v2/customers/uber/entitlement-overrides").await;
     assert!(listed(&none_for_uber).is_empty());
     let no_feature = f.get(&format!("{overrides}?feature=nope")).await;
     assert_eq!(no_feature.status, StatusCode::NOT_FOUND);
@@ -1338,7 +1341,7 @@ async fn test_rest_v2_customer_entitlement_overrides() {
     assert_eq!(read.body["id"], id.as_str());
     let elsewhere = f
         .get(&format!(
-            "/api/v2/customers/ext:uber/entitlement-overrides/{id}"
+            "/api/v2/customers/uber/entitlement-overrides/{id}"
         ))
         .await;
     assert_eq!(elsewhere.status, StatusCode::NOT_FOUND);
@@ -1433,7 +1436,7 @@ async fn test_rest_v2_customer_entitlement_overrides() {
     );
     let not_theirs = f
         .delete(&format!(
-            "/api/v2/customers/ext:uber/entitlement-overrides/{on_s1_id}"
+            "/api/v2/customers/uber/entitlement-overrides/{on_s1_id}"
         ))
         .await;
     assert_eq!(not_theirs.status, StatusCode::NOT_FOUND);
@@ -1452,7 +1455,7 @@ async fn test_rest_v2_portal_token_claims() {
     let f = fixture().await;
     sites(&f).await;
     let s1 = site(&f, SPOTIFY, "s1", json!({})).await;
-    let uber_site = site(&f, "/api/v2/customers/ext:uber", "u1", json!({})).await;
+    let uber_site = site(&f, "/api/v2/customers/uber", "u1", json!({})).await;
     let token = format!("{SPOTIFY}/portal-token");
 
     let claimed = f
@@ -1568,7 +1571,7 @@ impl Metered {
 
     async fn check(&self, feature: &str, query: &str) -> Answer {
         let url = format!(
-            "{}/api/v2/customers/ext:uber/entitlements/{feature}/check{query}",
+            "{}/api/v2/customers/uber/entitlements/{feature}/check{query}",
             self.m.setup.config.rest_api_external_url
         );
         let response = self
@@ -1597,7 +1600,7 @@ impl Metered {
 
     async fn snapshot(&self) -> Value {
         let url = format!(
-            "{}/api/v2/customers/ext:uber/entitlements",
+            "{}/api/v2/customers/uber/entitlements",
             self.m.setup.config.rest_api_external_url
         );
         let response = self

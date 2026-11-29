@@ -63,7 +63,7 @@ async fn open_fixture() -> Fixture {
 /// 49.00 after six months, over a twelve-month term.
 fn scheduled() -> Value {
     json!({
-        "customer": "ext:spotify",
+        "customer": "spotify",
         "plan": "studio",
         "option": "monthly",
         "quantities": {"users": "3"},
@@ -85,7 +85,7 @@ fn scheduled() -> Value {
 /// Studio for Spotify at its list prices, one user, nothing scheduled.
 fn plain() -> Value {
     json!({
-        "customer": "ext:spotify",
+        "customer": "spotify",
         "plan": "studio",
         "quantities": {"users": "1"},
         "signers": {"recipients": [{"name": "Ada Lovelace", "email": "ada@spotify.com"}]},
@@ -136,7 +136,7 @@ async fn test_rest_v2_quote_written_with_its_schedule_read_and_sent() {
     assert!(id.starts_with("quo_"), "{id}");
     assert_eq!(quote["status"], "draft");
     assert!(quote["number"].as_str().unwrap().starts_with("Q-"));
-    assert_eq!(quote["customer"]["alias"], "spotify");
+    assert_eq!(quote["customer"]["external_id"], "spotify");
     assert_eq!(quote["customer"]["name"], "Spotify");
     assert_eq!(quote["plan"]["code"], "studio");
     assert_eq!(quote["plan"]["version"], 1);
@@ -223,7 +223,7 @@ async fn test_rest_v2_quote_written_with_its_schedule_read_and_sent() {
     assert_eq!(next.body["data"][0]["id"], other.body["id"]);
     assert_eq!(next.body["has_more"], false);
     let drafts = f
-        .get("/api/v2/quotes?customer=ext:spotify&status=draft&status=pending")
+        .get("/api/v2/quotes?customer=spotify&status=draft&status=pending")
         .await;
     assert_eq!(drafts.body["data"].as_array().unwrap().len(), 2);
     let accepted = f.get("/api/v2/quotes?status=accepted").await;
@@ -330,11 +330,11 @@ async fn test_rest_v2_quote_cancelled_duplicated_and_its_event() {
     let theirs = f
         .post(
             &format!("/api/v2/quotes/{id}/duplicate"),
-            json!({"customer": "ext:uber"}),
+            json!({"customer": "uber"}),
         )
         .await;
     assert_eq!(theirs.status, StatusCode::CREATED, "{:#}", theirs.body);
-    assert_eq!(theirs.body["customer"]["alias"], "uber");
+    assert_eq!(theirs.body["customer"]["external_id"], "uber");
     assert_eq!(theirs.body["signers"]["recipients"], json!([]));
 
     // Cancelled once, with its reason; a second cancellation is refused.

@@ -4,7 +4,7 @@
 //! scalars, and the result names each rejected event at its pointer.
 use crate::AppState;
 use crate::v2::extract::Body;
-use crate::v2::ids::{EXTERNAL_PREFIX, parse_id};
+use crate::v2::ids::parse_id;
 use crate::v2::problem::{FieldError, Problem, ProblemCode};
 use axum::extract::State;
 use axum::{Extension, Json};
@@ -51,8 +51,8 @@ pub struct IngestEvent {
     pub event_id: String,
     /// The event code (`api_calls`): every metric of this `event_code` reads the event.
     pub code: String,
-    /// The customer: its Meteroid id, or its alias as `ext:<alias>`.
-    #[schema(example = "ext:acme")]
+    /// The customer: its Meteroid id, or its external id.
+    #[schema(example = "acme")]
     pub customer: String,
     /// RFC 3339; the time it is received when left out. Between 24 hours ago and 1 hour from
     /// now, or up to 13 months ago with `allow_backfilling`.
@@ -143,21 +143,17 @@ fn pointer_token(key: &str) -> String {
     key.replace('~', "~0").replace('/', "~1")
 }
 
-/// An event's customer as metering is handed it: `ext:<alias>` its alias (whatever the alias
-/// looks like), else a Meteroid id.
+/// An event's customer as metering is handed it: a Meteroid id when it reads as one, else its
+/// external id.
 fn event_customer(raw: &str) -> Result<grpc::event::CustomerId, &'static str> {
-    if let Some(alias) = raw.strip_prefix(EXTERNAL_PREFIX) {
-        return if alias.trim().is_empty() {
-            Err("`ext:` is followed by the customer's alias")
-        } else {
-            Ok(grpc::event::CustomerId::ExternalCustomerAlias(
-                alias.to_owned(),
-            ))
-        };
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Err("Name the customer by its id or its external id");
     }
-    parse_id::<CustomerId>(raw.trim())
-        .map(|id| grpc::event::CustomerId::MeteroidCustomerId(id.to_string()))
-        .ok_or("Name the customer by its id, or by its alias as `ext:<alias>`")
+    Ok(match parse_id::<CustomerId>(raw) {
+        Some(id) => grpc::event::CustomerId::MeteroidCustomerId(id.to_string()),
+        None => grpc::event::CustomerId::ExternalCustomerAlias(raw.to_owned()),
+    })
 }
 
 /// The event metering is handed, or why it is refused, at a pointer under `/events/<index>`.
@@ -200,7 +196,7 @@ pub fn metering_event(event: IngestEvent, index: usize) -> Result<grpc::Event, I
 /// Ingest events
 ///
 /// Ingests usage events for metering and billing, 1 to 500 a request (the body 1 MB at most).
-/// An event names its `customer` by Meteroid id or as `ext:<alias>`; its `properties` are
+/// An event names its `customer` by Meteroid id or external id; its `properties` are
 /// strings, numbers or booleans, which metering keeps as text (`1048576`, `true`). Its
 /// `timestamp` (RFC 3339, the time it is received when left out) is between 24 hours ago and
 /// 1 hour from now, or up to 13 months ago with `allow_backfilling`.
@@ -353,39 +349,40 @@ mod tests {
     }
 
     #[test]
-    fn a_customer_is_an_id_or_an_ext_alias() {
+    fn a_customer_is_an_id_or_an_external_id() {
         let id = CustomerId::new();
         assert_eq!(
             event_customer(&id.to_string()).unwrap(),
             grpc::event::CustomerId::MeteroidCustomerId(id.to_string())
         );
-        assert_eq!(
-            event_customer(&format!("ext:{id}")).unwrap(),
-            grpc::event::CustomerId::ExternalCustomerAlias(id.to_string()),
-            "an alias shaped like an id is an alias"
-        );
-        assert!(event_customer("acme").is_err(), "a bare alias");
-        assert!(event_customer("ext: ").is_err());
+        for external_id in ["acme", "0b9f6a52-1d3e-4c8a-9f0e-2a7b5c4d3e21"] {
+            assert_eq!(
+                event_customer(external_id).unwrap(),
+                grpc::event::CustomerId::ExternalCustomerAlias(external_id.to_owned()),
+                "a UUID is an external id"
+            );
+        }
+        assert!(event_customer(" ").is_err());
     }
 
     #[test]
     fn an_event_is_refused_at_its_field() {
         let refused = metering_event(
-            event(json!({"event_id": "e1", "code": "api_calls", "customer": "acme"})),
+            event(json!({"event_id": "e1", "code": "api_calls", "customer": " "})),
             4,
         )
         .unwrap_err();
         assert_eq!(refused.path, "/events/4/customer");
         assert_eq!(refused.event_id, "e1");
         let unnamed = metering_event(
-            event(json!({"event_id": "", "code": "api_calls", "customer": "ext:acme"})),
+            event(json!({"event_id": "", "code": "api_calls", "customer": "acme"})),
             0,
         )
         .unwrap_err();
         assert_eq!(unnamed.path, "/events/0/event_id");
         assert!(
             serde_json::from_value::<IngestEvent>(
-                json!({"event_id": "e", "code": "c", "customer_id": "ext:acme"})
+                json!({"event_id": "e", "code": "c", "customer_id": "acme"})
             )
             .is_err(),
             "v1's customer_id is not v2's"

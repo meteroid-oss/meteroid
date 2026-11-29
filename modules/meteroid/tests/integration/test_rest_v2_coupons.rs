@@ -52,7 +52,7 @@ async fn coupon_check_answers_each_refusal_code() {
     // Valid: the coupon named, no offer; checked again, it still is (a check holds nothing).
     let ten = coupon(&f, percentage("TEN", "10")).await;
     for _ in 0..2 {
-        let valid = check(&f, "ten", json!({"customer": "ext:uber", "plan": "studio"})).await;
+        let valid = check(&f, "ten", json!({"customer": "uber", "plan": "studio"})).await;
         assert_eq!(valid["valid"], true, "{valid:#}");
         assert_eq!(valid["coupon"], json!({"id": ten["id"], "code": "TEN"}));
         assert_eq!(valid["offer"], Value::Null);
@@ -109,7 +109,7 @@ async fn coupon_check_answers_each_refusal_code() {
         .post_once(
             "/api/v2/subscriptions",
             "coupon-check-redeemed",
-            json!({"customer": "ext:uber", "plan": "studio", "quantities": {"users": "1"},
+            json!({"customer": "uber", "plan": "studio", "quantities": {"users": "1"},
                    "coupons": ["ONCE", "FIRST"],
                    "invoicing": {"charge_automatically": false}}),
         )
@@ -122,10 +122,10 @@ async fn coupon_check_answers_each_refusal_code() {
 
     // Already redeemed by the customer (not reusable); another customer may.
     assert_eq!(
-        refused(&check(&f, "FIRST", json!({"customer": "ext:uber"})).await),
+        refused(&check(&f, "FIRST", json!({"customer": "uber"})).await),
         ("already_redeemed", "null")
     );
-    let other = check(&f, "FIRST", json!({"customer": "ext:spotify"})).await;
+    let other = check(&f, "FIRST", json!({"customer": "spotify"})).await;
     assert_eq!(other["valid"], true, "{other:#}");
 
     // Not eligible: the customer is outside the coupon's countries.
@@ -133,7 +133,7 @@ async fn coupon_check_answers_each_refusal_code() {
     japan["eligibility"] = json!({"countries": ["JP"]});
     coupon(&f, japan).await;
     assert_eq!(
-        refused(&check(&f, "JAPAN", json!({"customer": "ext:uber"})).await),
+        refused(&check(&f, "JAPAN", json!({"customer": "uber"})).await),
         ("not_eligible", "null")
     );
 
@@ -160,14 +160,7 @@ async fn coupon_check_answers_each_refusal_code() {
     )
     .await;
     assert_eq!(
-        refused(
-            &check(
-                &f,
-                "DOLLARS",
-                json!({"customer": "ext:uber", "plan": "studio"})
-            )
-            .await
-        ),
+        refused(&check(&f, "DOLLARS", json!({"customer": "uber", "plan": "studio"})).await),
         ("not_applicable", "currency")
     );
 
@@ -177,10 +170,7 @@ async fn coupon_check_answers_each_refusal_code() {
 
     // A malformed check is refused at its field; a check never takes a key.
     let unknown_customer = f
-        .post(
-            "/api/v2/coupons/TEN/check",
-            json!({"customer": "ext:nobody"}),
-        )
+        .post("/api/v2/coupons/TEN/check", json!({"customer": "nobody"}))
         .await;
     assert_eq!(unknown_customer.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(field_error(&unknown_customer), ("/customer", "not_found"));

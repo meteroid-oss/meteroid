@@ -17,7 +17,7 @@ const variableOf = (type: ResourceType) => {
   return IDENTIFIER.test(name) ? name : `${type.code ? '_' : 'resource'}${name}`
 }
 
-// POST /api/v2/customers/{id_or_alias}/entitlements/check, with fetch: no SDK method exists for it.
+// POST /api/v2/customers/{id_or_external_id}/entitlements/check, with fetch: no SDK method exists for it.
 export function featureSnippet({ code, kind, countedBy, type, baseUrl }: SnippetInput): string {
   const fields = [`feature: ${JSON.stringify(code || 'feature_code')}`]
   if (type) fields.push(`resource: { type: ${JSON.stringify(type.code)}, key: ${variableOf(type)}.id }`)

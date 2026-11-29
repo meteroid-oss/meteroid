@@ -2126,14 +2126,17 @@ mod tests {
         }
         let v2 = crate::v2::spec_json(&crate::v2::spec(&EditionSpec::core()));
         for (path, method) in [
-            ("/api/v2/customers/{id_or_alias}/entitlements", "get"),
-            ("/api/v2/customers/{id_or_alias}/entitlements/check", "post"),
+            ("/api/v2/customers/{id_or_external_id}/entitlements", "get"),
             (
-                "/api/v2/customers/{id_or_alias}/entitlements/{feature}/check",
+                "/api/v2/customers/{id_or_external_id}/entitlements/check",
+                "post",
+            ),
+            (
+                "/api/v2/customers/{id_or_external_id}/entitlements/{feature}/check",
                 "get",
             ),
             (
-                "/api/v2/customers/{id_or_alias}/entitlements/{feature}/usage",
+                "/api/v2/customers/{id_or_external_id}/entitlements/{feature}/usage",
                 "post",
             ),
             ("/api/v2/entitlements/{id}/history", "get"),
@@ -2147,7 +2150,7 @@ mod tests {
             );
         }
         assert!(
-            v2["paths"]["/api/v2/customers/{id_or_alias}/entitlements/check"]["post"]
+            v2["paths"]["/api/v2/customers/{id_or_external_id}/entitlements/check"]["post"]
                 .get("x-idempotency")
                 .is_none(),
             "the check reads: it takes no Idempotency-Key"

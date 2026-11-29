@@ -1,5 +1,5 @@
 //! Customers through the public REST API v2 (ADR-0013 §11): created and replayed by their
-//! Idempotency-Key, read by alias, listed by cursor, patched (RFC 7396), archived and restored,
+//! Idempotency-Key, read by external id, listed by cursor, patched (RFC 7396), archived and restored,
 //! their portal token, entitlements and credit.
 use crate::data::ids::TENANT_ID;
 use crate::data::payment::run_mock_payment_provider_seed;
@@ -39,7 +39,7 @@ async fn test_rest_v2_customers() {
 
     // Created as written: addresses, tax and invoicing nested, snake_case, ids prefixed.
     let acme = json!({
-        "alias": "acme-v2",
+        "external_id": "acme-v2",
         "name": "Acme",
         "email": "billing@acme.test",
         "phone": "+33 1 23 45 67 89",
@@ -56,7 +56,7 @@ async fn test_rest_v2_customers() {
     let customer = &created.body;
     let id = customer["id"].as_str().unwrap().to_owned();
     assert!(id.starts_with("cus_"), "{id}");
-    assert_eq!(customer["alias"], "acme-v2");
+    assert_eq!(customer["external_id"], "acme-v2");
     assert_eq!(customer["type"], "company");
     assert_eq!(customer["name"], "Acme");
     assert_eq!(customer["currency"], "EUR");
@@ -95,11 +95,11 @@ async fn test_rest_v2_customers() {
     let taken = f
         .post(
             "/api/v2/customers",
-            json!({"alias": "acme-v2", "name": "Acme again", "currency": "EUR"}),
+            json!({"external_id": "acme-v2", "name": "Acme again", "currency": "EUR"}),
         )
         .await;
     assert_eq!(taken.status, StatusCode::CONFLICT, "{:#}", taken.body);
-    assert_eq!(taken.body["errors"][0]["path"], "/alias");
+    assert_eq!(taken.body["errors"][0]["path"], "/external_id");
     let nameless = f
         .post("/api/v2/customers", json!({"currency": "EUR"}))
         .await;
@@ -117,22 +117,53 @@ async fn test_rest_v2_customers() {
         "/invoicing/preferred_locales"
     );
 
-    // Read by id and by alias; a bare alias is not an id.
-    let by_alias = f.get("/api/v2/customers/ext:acme-v2").await;
-    assert_eq!(by_alias.status, StatusCode::OK, "{:#}", by_alias.body);
-    assert_eq!(by_alias.body["id"], id.as_str());
+    // An external id never starts like a customer id; a UUID is one like any other.
+    let id_like = f
+        .post(
+            "/api/v2/customers",
+            json!({"external_id": "cus_mine", "name": "Id like", "currency": "EUR"}),
+        )
+        .await;
+    assert_eq!(
+        id_like.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{:#}",
+        id_like.body
+    );
+    assert_eq!(id_like.body["errors"][0]["path"], "/external_id");
+    let uuid = "0b9f6a52-1d3e-4c8a-9f0e-2a7b5c4d3e21";
+    let by_uuid = f
+        .post(
+            "/api/v2/customers",
+            json!({"external_id": uuid, "name": "Uuid Co", "currency": "EUR"}),
+        )
+        .await;
+    assert_eq!(by_uuid.status, StatusCode::CREATED, "{:#}", by_uuid.body);
+    let read = f.get(&format!("/api/v2/customers/{uuid}")).await;
+    assert_eq!(read.status, StatusCode::OK, "{:#}", read.body);
+    assert_eq!(read.body["id"], by_uuid.body["id"]);
+
+    // Read by id and by external id.
+    let by_external_id = f.get("/api/v2/customers/acme-v2").await;
+    assert_eq!(
+        by_external_id.status,
+        StatusCode::OK,
+        "{:#}",
+        by_external_id.body
+    );
+    assert_eq!(by_external_id.body["id"], id.as_str());
     let by_id = f.get(&format!("/api/v2/customers/{id}")).await;
-    assert_eq!(by_id.body["alias"], "acme-v2");
-    let bare = f.get("/api/v2/customers/acme-v2").await;
-    assert_eq!(bare.status, StatusCode::NOT_FOUND);
-    assert_eq!(bare.body["code"], "not_found");
+    assert_eq!(by_id.body["external_id"], "acme-v2");
+    let unknown = f.get("/api/v2/customers/nobody-v2").await;
+    assert_eq!(unknown.status, StatusCode::NOT_FOUND);
+    assert_eq!(unknown.body["code"], "not_found");
 
     // Listed by cursor, in creation order, narrowed by a search.
     for (alias, name) in [("beta-v2", "Beta"), ("gamma-v2", "Gamma")] {
         let created = f
             .post(
                 "/api/v2/customers",
-                json!({"alias": alias, "name": name, "currency": "EUR"}),
+                json!({"external_id": alias, "name": name, "currency": "EUR"}),
             )
             .await;
         assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
@@ -141,7 +172,7 @@ async fn test_rest_v2_customers() {
     assert_eq!(first.status, StatusCode::OK, "{:#}", first.body);
     assert_eq!(first.body["data"].as_array().unwrap().len(), 2);
     assert_eq!(first.body["has_more"], true);
-    assert_eq!(first.body["data"][0]["alias"], "acme-v2");
+    assert_eq!(first.body["data"][0]["external_id"], "acme-v2");
     let cursor = first.body["next_cursor"].as_str().unwrap().to_owned();
     let second = f
         .get(&format!(
@@ -150,7 +181,7 @@ async fn test_rest_v2_customers() {
         .await;
     assert_eq!(second.status, StatusCode::OK, "{:#}", second.body);
     assert_eq!(second.body["data"].as_array().unwrap().len(), 1);
-    assert_eq!(second.body["data"][0]["alias"], "gamma-v2");
+    assert_eq!(second.body["data"][0]["external_id"], "gamma-v2");
     assert_eq!(second.body["has_more"], false);
     assert!(second.body["next_cursor"].is_null());
     let mut all = ids(&first.body);
@@ -219,7 +250,7 @@ async fn test_rest_v2_customers() {
     // A merge patch: null clears, an object merges, a list replaces, what is left out stays.
     let patched = patch(
         &f,
-        "/api/v2/customers/ext:acme-v2",
+        "/api/v2/customers/acme-v2",
         json!({
             "email": null,
             "phone": "+33 9 99 99 99 99",
@@ -243,20 +274,15 @@ async fn test_rest_v2_customers() {
     );
     assert_eq!(after["invoicing"]["preferred_locales"], json!(["fr-FR"]));
     assert_eq!(after["name"], "Acme");
-    assert_eq!(after["alias"], "acme-v2");
-    let unreadable = patch(&f, "/api/v2/customers/ext:acme-v2", json!({"phone": 42})).await;
+    assert_eq!(after["external_id"], "acme-v2");
+    let unreadable = patch(&f, "/api/v2/customers/acme-v2", json!({"phone": 42})).await;
     assert_eq!(unreadable.status, StatusCode::BAD_REQUEST);
-    let currencyless = patch(
-        &f,
-        "/api/v2/customers/ext:acme-v2",
-        json!({"currency": null}),
-    )
-    .await;
+    let currencyless = patch(&f, "/api/v2/customers/acme-v2", json!({"currency": null})).await;
     assert_eq!(currencyless.status, StatusCode::UNPROCESSABLE_ENTITY);
 
     // Archived and restored, each answering the customer; the live list leaves it out.
     let archived = f
-        .post("/api/v2/customers/ext:gamma-v2/archive", json!({}))
+        .post("/api/v2/customers/gamma-v2/archive", json!({}))
         .await;
     assert_eq!(archived.status, StatusCode::OK, "{:#}", archived.body);
     assert_eq!(archived.body["archived"], true);
@@ -264,12 +290,12 @@ async fn test_rest_v2_customers() {
     let live = f.get("/api/v2/customers?search=-v2").await;
     assert_eq!(live.body["data"].as_array().unwrap().len(), 2);
     let gone = f.get("/api/v2/customers?search=-v2&archived=true").await;
-    assert_eq!(gone.body["data"][0]["alias"], "gamma-v2");
-    let read_archived = f.get("/api/v2/customers/ext:gamma-v2").await;
+    assert_eq!(gone.body["data"][0]["external_id"], "gamma-v2");
+    let read_archived = f.get("/api/v2/customers/gamma-v2").await;
     assert_eq!(read_archived.status, StatusCode::OK);
     assert_eq!(read_archived.body["archived"], true);
     let restored = f
-        .post("/api/v2/customers/ext:gamma-v2/unarchive", json!({}))
+        .post("/api/v2/customers/gamma-v2/unarchive", json!({}))
         .await;
     assert_eq!(restored.status, StatusCode::OK, "{:#}", restored.body);
     assert_eq!(restored.body["archived"], false);
@@ -277,7 +303,7 @@ async fn test_rest_v2_customers() {
 
     // v2 has no DELETE of a customer: archiving is `POST …/archive`, which refuses a customer
     // with a live subscription.
-    let deleted = f.delete("/api/v2/customers/ext:gamma-v2").await;
+    let deleted = f.delete("/api/v2/customers/gamma-v2").await;
     assert_eq!(
         deleted.status,
         StatusCode::METHOD_NOT_ALLOWED,
@@ -285,7 +311,7 @@ async fn test_rest_v2_customers() {
         deleted.body
     );
     assert_eq!(
-        f.get("/api/v2/customers/ext:gamma-v2").await.body["archived"],
+        f.get("/api/v2/customers/gamma-v2").await.body["archived"],
         false
     );
     crate::test_rest_v2_subscriptions::seed(&f).await;
@@ -294,7 +320,7 @@ async fn test_rest_v2_customers() {
             "/api/v2/subscriptions",
             "subscribe-beta",
             json!({
-                "customer": "ext:beta-v2",
+                "customer": "beta-v2",
                 "plan": "studio",
                 "quantities": {"users": "1"},
                 "invoicing": {"charge_automatically": false}
@@ -307,9 +333,7 @@ async fn test_rest_v2_customers() {
         "{:#}",
         subscription.body
     );
-    let subscribed = f
-        .post("/api/v2/customers/ext:beta-v2/archive", json!({}))
-        .await;
+    let subscribed = f.post("/api/v2/customers/beta-v2/archive", json!({})).await;
     assert_eq!(
         subscribed.status,
         StatusCode::CONFLICT,
@@ -318,14 +342,14 @@ async fn test_rest_v2_customers() {
     );
     assert_eq!(subscribed.body["code"], "conflict");
     assert_eq!(
-        f.get("/api/v2/customers/ext:beta-v2").await.body["archived"],
+        f.get("/api/v2/customers/beta-v2").await.body["archived"],
         false
     );
 
     // The portal token: a body may be left out; an empty scope list is refused.
     let token = f
         .post(
-            "/api/v2/customers/ext:acme-v2/portal-token",
+            "/api/v2/customers/acme-v2/portal-token",
             json!({"scopes": ["read"], "expires_in": 3600}),
         )
         .await;
@@ -342,14 +366,14 @@ async fn test_rest_v2_customers() {
     let bodiless = f
         .send(
             f.client
-                .post(f.url("/api/v2/customers/ext:acme-v2/portal-token"))
+                .post(f.url("/api/v2/customers/acme-v2/portal-token"))
                 .bearer_auth(&f.api_key),
         )
         .await;
     assert_eq!(bodiless.status, StatusCode::CREATED, "{:#}", bodiless.body);
     let scopeless = f
         .post(
-            "/api/v2/customers/ext:acme-v2/portal-token",
+            "/api/v2/customers/acme-v2/portal-token",
             json!({"scopes": []}),
         )
         .await;
@@ -358,7 +382,7 @@ async fn test_rest_v2_customers() {
 
     // Entitlements: the snapshot, not paged, with its ETag; none to a feature that does not
     // exist (the rest is `test_rest_v2_customer_entitlements`).
-    let entitlements = f.get("/api/v2/customers/ext:acme-v2/entitlements").await;
+    let entitlements = f.get("/api/v2/customers/acme-v2/entitlements").await;
     assert_eq!(
         entitlements.status,
         StatusCode::OK,
@@ -374,7 +398,7 @@ async fn test_rest_v2_customers() {
     assert!(entitlements.body.get("has_more").is_none());
     assert!(entitlements.body.get("data").is_none());
     let unknown = f
-        .get("/api/v2/customers/ext:acme-v2/entitlements/no-such-feature")
+        .get("/api/v2/customers/acme-v2/entitlements/no-such-feature")
         .await;
     assert_eq!(unknown.status, StatusCode::NOT_FOUND);
     assert_eq!(unknown.body["code"], "not_found");
@@ -383,13 +407,16 @@ async fn test_rest_v2_customers() {
     let spec = f
         .send(f.client.get(f.url("/api-docs/v2/openapi.json")))
         .await;
-    assert!(spec.body["paths"]["/api/v2/customers/{id_or_alias}"]["patch"].is_object());
+    assert!(spec.body["paths"]["/api/v2/customers/{id_or_external_id}"]["patch"].is_object());
     assert!(
-        spec.body["paths"]["/api/v2/customers/{id_or_alias}"]
+        spec.body["paths"]["/api/v2/customers/{id_or_external_id}"]
             .get("delete")
             .is_none()
     );
-    assert!(spec.body["paths"]["/api/v2/customers/{id_or_alias}/credit-ledger"]["get"].is_object());
+    assert!(
+        spec.body["paths"]["/api/v2/customers/{id_or_external_id}/credit-ledger"]["get"]
+            .is_object()
+    );
 }
 
 #[tokio::test]
@@ -398,11 +425,11 @@ async fn test_rest_v2_customer_credit() {
     let created = f
         .post(
             "/api/v2/customers",
-            json!({"alias": "credit-v2", "name": "Credit Co", "currency": "EUR"}),
+            json!({"external_id": "credit-v2", "name": "Credit Co", "currency": "EUR"}),
         )
         .await;
     assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
-    let grants = "/api/v2/customers/ext:credit-v2/credit-grants";
+    let grants = "/api/v2/customers/credit-v2/credit-grants";
 
     // Granting credit takes an Idempotency-Key, and replays by it.
     let grant = json!({"amount": 5_000, "type": "promotional", "reason": "Welcome"});
@@ -436,7 +463,7 @@ async fn test_rest_v2_customer_credit() {
     assert_eq!(refused.body["errors"][0]["path"], "/amount");
 
     // Read back: the wallet, the grants, the ledger.
-    let wallets = f.get("/api/v2/customers/ext:credit-v2/wallets").await;
+    let wallets = f.get("/api/v2/customers/credit-v2/wallets").await;
     assert_eq!(wallets.status, StatusCode::OK, "{:#}", wallets.body);
     let eur = &wallets.body["data"][0];
     assert_eq!(eur["currency"], "EUR");
@@ -452,21 +479,21 @@ async fn test_rest_v2_customer_credit() {
     let one_grant = f.get(&format!("{grants}/{grant_id}")).await;
     assert_eq!(one_grant.status, StatusCode::OK, "{:#}", one_grant.body);
     assert_eq!(one_grant.body, listed.body["data"][0]);
-    let one_wallet = f.get("/api/v2/customers/ext:credit-v2/wallets/EUR").await;
+    let one_wallet = f.get("/api/v2/customers/credit-v2/wallets/EUR").await;
     assert_eq!(one_wallet.status, StatusCode::OK, "{:#}", one_wallet.body);
     assert_eq!(one_wallet.body["currency"], "EUR");
     assert_eq!(
         one_wallet.body["credit_on_account"],
         eur["credit_on_account"]
     );
-    let lowercase = f.get("/api/v2/customers/ext:credit-v2/wallets/eur").await;
+    let lowercase = f.get("/api/v2/customers/credit-v2/wallets/eur").await;
     assert_eq!(lowercase.status, StatusCode::OK, "{:#}", lowercase.body);
     for missing in [
         format!("{grants}/cgr_nothing"),
         format!("{grants}/{}", uuid::Uuid::now_v7()),
-        "/api/v2/customers/ext:credit-v2/wallets/USD".to_owned(),
-        "/api/v2/customers/ext:credit-v2/wallets/NO_SUCH_UNIT".to_owned(),
-        format!("/api/v2/customers/ext:uber/credit-grants/{grant_id}"),
+        "/api/v2/customers/credit-v2/wallets/USD".to_owned(),
+        "/api/v2/customers/credit-v2/wallets/NO_SUCH_UNIT".to_owned(),
+        format!("/api/v2/customers/uber/credit-grants/{grant_id}"),
     ] {
         let answer = f.get(&missing).await;
         assert_eq!(
@@ -502,7 +529,7 @@ async fn test_rest_v2_customer_credit() {
         .await;
     assert_eq!(second.status, StatusCode::CREATED, "{:#}", second.body);
     let ledger = f
-        .get("/api/v2/customers/ext:credit-v2/credit-ledger?limit=1")
+        .get("/api/v2/customers/credit-v2/credit-ledger?limit=1")
         .await;
     assert_eq!(ledger.status, StatusCode::OK, "{:#}", ledger.body);
     assert_eq!(ledger.body["data"].as_array().unwrap().len(), 1);
@@ -511,7 +538,7 @@ async fn test_rest_v2_customer_credit() {
     let cursor = ledger.body["next_cursor"].as_str().unwrap().to_owned();
     let rest = f
         .get(&format!(
-            "/api/v2/customers/ext:credit-v2/credit-ledger?limit=1&after={cursor}"
+            "/api/v2/customers/credit-v2/credit-ledger?limit=1&after={cursor}"
         ))
         .await;
     assert_eq!(rest.body["data"].as_array().unwrap().len(), 1);
@@ -523,7 +550,7 @@ async fn test_rest_v2_customer_credit() {
     // Wallet settings: the usage controls are not in this edition; a patch of nothing opens it.
     let controls = patch(
         &f,
-        "/api/v2/customers/ext:credit-v2/wallets/EUR",
+        "/api/v2/customers/credit-v2/wallets/EUR",
         json!({"low_balance_thresholds": [1_000]}),
     )
     .await;
@@ -533,7 +560,7 @@ async fn test_rest_v2_customer_credit() {
         "{:#}",
         controls.body
     );
-    let opened = patch(&f, "/api/v2/customers/ext:credit-v2/wallets/EUR", json!({})).await;
+    let opened = patch(&f, "/api/v2/customers/credit-v2/wallets/EUR", json!({})).await;
     assert_eq!(opened.status, StatusCode::OK, "{:#}", opened.body);
     assert_eq!(opened.body["currency"], "EUR");
     assert_eq!(opened.body["credit_on_account"], 6_000);
@@ -541,7 +568,7 @@ async fn test_rest_v2_customer_credit() {
     // Top-ups: invoiced, and replayed by their key; charged without a payment method (Comodo has
     // none), the customer pays at a checkout.
     run_mock_payment_provider_seed(&f.setup.store.pool, false).await;
-    let top_ups = "/api/v2/customers/ext:uber/top-ups";
+    let top_ups = "/api/v2/customers/uber/top-ups";
     let invoiced = json!({"amount": 100_000, "collection": "send_invoice"});
     let issued = f.post_once(top_ups, "top-up-1", invoiced.clone()).await;
     assert_eq!(issued.status, StatusCode::CREATED, "{:#}", issued.body);
@@ -563,7 +590,7 @@ async fn test_rest_v2_customer_credit() {
     assert_eq!(replayed.body["invoice"], issued.body["invoice"]);
     let checkout = f
         .post_once(
-            "/api/v2/customers/ext:comodo/top-ups",
+            "/api/v2/customers/comodo/top-ups",
             "top-up-2",
             json!({"amount": 2_000}),
         )
@@ -600,7 +627,7 @@ async fn test_rest_v2_customer_credit() {
     assert_eq!(oldest.body["data"][0]["id"], body["id"]);
     assert_eq!(oldest.body["has_more"], false);
     assert!(oldest.body["next_cursor"].is_null());
-    let ledger_path = "/api/v2/customers/ext:credit-v2/credit-ledger";
+    let ledger_path = "/api/v2/customers/credit-v2/credit-ledger";
     let first = f.get(&format!("{ledger_path}?limit=1")).await;
     let ledger_cursor = first.body["next_cursor"].as_str().unwrap().to_owned();
     for after in [ledger_cursor.as_str(), "not-a-cursor"] {

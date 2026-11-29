@@ -1,13 +1,13 @@
 //! `{id_or_code}`: every catalog path and reference takes an id (`plan_…`, `prd_…`) or a code
-//! (ADR-0013 §3). A string starting like the resource's ids is read as one when it parses; a
-//! code never starts so (`validate_code`).
+//! (ADR-0013 §3). An id is its prefixed form only: a string starting with the resource's prefix
+//! is read as one when it parses, anything else (a UUID too) as a code or an external id, which
+//! never starts so (`validate_code`, `starts_like_id`).
 //!
 //! An id is checked to be the tenant's, as a code is found in the tenant only: another tenant's
 //! id reads as not found.
 //!
-//! A subscription path takes `{id_or_external_id}` the same way, resolving the external id with
-//! `CatalogCodesInterface::find_subscription_id_by_external_id`; a customer is named by its id, or
-//! by its alias (its external id) behind an `ext:` prefix.
+//! A customer or a subscription path takes `{id_or_external_id}` the same way: the integrator's
+//! own id for it, which a customer stores as its alias.
 use crate::AppState;
 use crate::v2::problem::Problem;
 use common_domain::ids::{
@@ -48,12 +48,12 @@ pub fn check_code(code: Option<&str>, id_prefix: &str) -> Result<(), Problem> {
 
 fn parse<ID: BaseId<IdType = ID> + FromStr>(raw: &str) -> AliasOr<ID> {
     let raw = raw.trim();
-    // Responses carry prefixed ids (`plan_…`); a UUID is read too. A code is never either
-    // (`validate_code`).
-    if let Ok(id) = ID::parse_uuid(raw) {
-        return AliasOr::Id(id);
-    }
     AliasOr::from_str(raw).unwrap_or_else(|_| AliasOr::Alias(raw.to_owned()))
+}
+
+/// Whether an external id or a code would be taken for an id of `ID`: it starts with its prefix.
+pub fn starts_like_id<ID: BaseId>(raw: &str) -> bool {
+    raw.trim().starts_with(ID::PREFIX)
 }
 
 /// The plan, checked to be the tenant's.
@@ -241,9 +241,6 @@ pub async fn resource_type(
         .await?)
 }
 
-/// The prefix naming a customer by its alias, the integrator's own id for it.
-pub const EXTERNAL_PREFIX: &str = "ext:";
-
 /// The subscription of an id or an external id. An id is not checked to be the tenant's here:
 /// every read and change of it is scoped by tenant.
 pub async fn subscription_id(
@@ -268,12 +265,7 @@ pub async fn subscription_id_in(
     }
 }
 
-/// Whether `raw` would read as a subscription id: an external id never does.
-pub fn reads_as_subscription_id(raw: &str) -> bool {
-    reads_as_id::<SubscriptionId>(raw)
-}
-
-/// The id `raw` reads as, prefixed or a UUID; none when it reads as none.
+/// The id `raw` reads as, in its prefixed form; none when it reads as none.
 pub fn parse_id<ID: BaseId<IdType = ID> + FromStr>(raw: &str) -> Option<ID> {
     match parse::<ID>(raw) {
         AliasOr::Id(id) => Some(id),
@@ -281,12 +273,7 @@ pub fn parse_id<ID: BaseId<IdType = ID> + FromStr>(raw: &str) -> Option<ID> {
     }
 }
 
-/// Whether `raw` would read as an id of `ID` in a path: a code never may.
-pub fn reads_as_id<ID: BaseId<IdType = ID> + FromStr>(raw: &str) -> bool {
-    matches!(parse::<ID>(raw), AliasOr::Id(_))
-}
-
-/// The customer of an id, or of an alias sent as `ext:<alias>`, checked to be the tenant's.
+/// The customer of an id or an external id (its alias), checked to be the tenant's.
 pub async fn customer(
     state: &AppState,
     tenant_id: TenantId,
@@ -301,31 +288,44 @@ pub async fn customer_in(
     tenant_id: TenantId,
     raw: &str,
 ) -> Result<meteroid_store::domain::Customer, Problem> {
-    let raw = raw.trim();
-    let id = match raw.strip_prefix(EXTERNAL_PREFIX) {
-        Some(alias) => {
+    let id = match parse::<CustomerId>(raw) {
+        AliasOr::Id(id) => id,
+        AliasOr::Alias(external_id) => {
             store
-                .find_customer_id_by_alias(alias.trim().to_owned(), tenant_id)
+                .find_customer_id_by_alias(external_id, tenant_id)
                 .await?
                 .id
         }
-        None => match parse::<CustomerId>(raw) {
-            AliasOr::Id(id) => id,
-            AliasOr::Alias(_) => {
-                return Err(Problem::not_found(format!(
-                    "customer {raw}: name a customer by its id, or by its alias as \
-                     `{EXTERNAL_PREFIX}<alias>`"
-                )));
-            }
-        },
     };
     Ok(store.find_customer_by_id(id, tenant_id).await?)
 }
 
-/// The id of a resource that has no code nor external id (an invoice, a credit note): its
-/// prefixed form or its UUID. Not checked to be the tenant's here: every read of it is scoped by
-/// tenant.
-pub fn plain_id<ID: FromStr>(raw: &str, what: &str) -> Result<ID, Problem> {
+/// The id of a resource that has no code nor external id (an invoice, a credit note), in its
+/// prefixed form. Not checked to be the tenant's here: every read of it is scoped by tenant.
+pub fn plain_id<ID: BaseId<IdType = ID> + FromStr>(raw: &str, what: &str) -> Result<ID, Problem> {
     let raw = raw.trim();
-    ID::from_str(raw).map_err(|_| Problem::not_found(format!("{what} {raw}")))
+    parse_id(raw).ok_or_else(|| Problem::not_found(format!("{what} {raw}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_id_is_its_prefixed_form_only() {
+        let id = CustomerId::new();
+        assert!(
+            matches!(id_or_code::<CustomerId>(&id.as_base62()), AliasOr::Id(read) if read == id)
+        );
+        let uuid = id.as_uuid().to_string();
+        assert!(matches!(id_or_code::<CustomerId>(&uuid), AliasOr::Alias(alias) if alias == uuid));
+        assert!(matches!(
+            id_or_code::<CustomerId>("cus_!"),
+            AliasOr::Alias(_)
+        ));
+        assert!(parse_id::<CustomerId>(&uuid).is_none());
+        assert!(plain_id::<CustomerId>(&uuid, "customer").is_err());
+        assert!(starts_like_id::<SubscriptionId>("sub_mine"));
+        assert!(!starts_like_id::<SubscriptionId>(&uuid));
+    }
 }

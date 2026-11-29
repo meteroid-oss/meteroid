@@ -398,10 +398,10 @@ fn snapshot_example() -> serde_json::Value {
 #[utoipa::path(
     get,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/entitlements",
+    path = "/api/v2/customers/{id_or_external_id}/entitlements",
     operation_id = "get_customer_entitlements",
     params(
-        ("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`"),
+        ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
         ("resource" = Option<String>, Query, description = "A stored resource of the customer, by id"),
         ("resource[type]" = Option<String>, Query, description = "With `resource[key]`: a resource, stored or not, by its type's code"),
         ("resource[key]" = Option<String>, Query, description = "With `resource[type]`: the resource's key value"),
@@ -422,11 +422,11 @@ fn snapshot_example() -> serde_json::Value {
 pub async fn get_entitlements(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path(id_or_alias): Path<String>,
+    Path(id_or_external_id): Path<String>,
     RawQuery(query): RawQuery,
     headers: HeaderMap,
 ) -> Result<Response, Problem> {
-    let customer = ids::customer(&state, auth.tenant_id, &id_or_alias).await?;
+    let customer = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
     let input = query_input(&state, auth.tenant_id, customer.id, query.as_deref()).await?;
     snapshot_response(
         &state,
@@ -446,10 +446,10 @@ pub async fn get_entitlements(
 #[utoipa::path(
     get,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/entitlements/{feature}",
+    path = "/api/v2/customers/{id_or_external_id}/entitlements/{feature}",
     operation_id = "get_customer_entitlement",
     params(
-        ("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`"),
+        ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
         ("feature" = String, Path, description = "Feature code or id"),
         ("resource" = Option<String>, Query, description = "A stored resource of the customer, by id"),
         ("resource[type]" = Option<String>, Query, description = "With `resource[key]`: a resource, stored or not, by its type's code"),
@@ -467,10 +467,10 @@ pub async fn get_entitlements(
 pub async fn get_entitlement(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path((id_or_alias, feature)): Path<(String, String)>,
+    Path((id_or_external_id, feature)): Path<(String, String)>,
     RawQuery(query): RawQuery,
 ) -> Result<Json<CustomerEntitlementRead>, Problem> {
-    let customer = ids::customer(&state, auth.tenant_id, &id_or_alias).await?;
+    let customer = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
     let feature = ids::feature(&state, auth.tenant_id, &feature).await?;
     let input = query_input(&state, auth.tenant_id, customer.id, query.as_deref()).await?;
     let found = state
@@ -579,10 +579,10 @@ fn operation_key(headers: &HeaderMap) -> Result<String, Problem> {
 #[utoipa::path(
     post,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/entitlements/{feature}/usage",
+    path = "/api/v2/customers/{id_or_external_id}/entitlements/{feature}/usage",
     operation_id = "report_entitlement_usage",
     params(
-        ("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`"),
+        ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
         ("feature" = String, Path, description = "Feature code or id"),
     ),
     request_body(
@@ -609,7 +609,7 @@ fn operation_key(headers: &HeaderMap) -> Result<String, Problem> {
 pub async fn report_usage(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path((id_or_alias, feature)): Path<(String, String)>,
+    Path((id_or_external_id, feature)): Path<(String, String)>,
     headers: HeaderMap,
     Body(body): Body<ReportUsage>,
 ) -> Result<Json<AppCount>, Problem> {
@@ -628,7 +628,7 @@ pub async fn report_usage(
             ));
         }
     };
-    let customer = ids::customer(&state, auth.tenant_id, &id_or_alias).await?;
+    let customer = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
     let input = resource_input(
         &state,
         auth.tenant_id,

@@ -395,7 +395,7 @@ pub fn base(
         external_id,
         customer: CustomerRef {
             id: sub.customer_id,
-            alias: sub.customer_alias.clone(),
+            external_id: sub.customer_alias.clone(),
             name: sub.customer_name.clone(),
         },
         plan,

@@ -209,7 +209,7 @@ async fn test_rest_v2_webhook_payloads_follow_the_endpoint_version() {
         .post_once(
             "/api/v2/customers",
             "hooks-customer",
-            json!({"name": "Hooks Co", "alias": "hooks-co", "currency": "EUR"}),
+            json!({"name": "Hooks Co", "external_id": "hooks-co", "currency": "EUR"}),
         )
         .await;
     assert_eq!(customer.status, StatusCode::CREATED, "{:#}", customer.body);
@@ -218,7 +218,7 @@ async fn test_rest_v2_webhook_payloads_follow_the_endpoint_version() {
             "/api/v2/subscriptions",
             "hooks-subscription",
             json!({
-                "customer": "ext:hooks-co",
+                "customer": "hooks-co",
                 "plan": "studio",
                 "option": "monthly",
                 "quantities": {"users": "3"},
@@ -238,7 +238,7 @@ async fn test_rest_v2_webhook_payloads_follow_the_endpoint_version() {
             "/api/v2/invoices",
             "hooks-invoice",
             json!({
-                "customer": "ext:hooks-co",
+                "customer": "hooks-co",
                 "currency": "EUR",
                 "status": "finalized",
                 "lines": [{"name": "Onboarding", "quantity": "2", "unit_price": "150"}]
@@ -338,7 +338,7 @@ async fn test_rest_v2_webhook_payloads_follow_the_endpoint_version() {
         .find(|payload| payload["type"] == "customer.created")
         .unwrap();
     assert_eq!(created["data"]["id"], customer.body["id"]);
-    assert_eq!(created["data"]["alias"], "hooks-co");
+    assert_eq!(created["data"]["external_id"], "hooks-co");
 
     // A dev endpoint holding `2026-12-15` reads as `2026-12-01`: the same envelopes.
     for received in &to_pinned {
@@ -780,12 +780,12 @@ async fn test_rest_v2_webhook_credit_payloads_carry_their_resources() {
         .post_once(
             "/api/v2/customers",
             "credit-hooks-customer",
-            json!({"name": "Credit Hooks Co", "alias": "credit-hooks", "currency": "EUR"}),
+            json!({"name": "Credit Hooks Co", "external_id": "credit-hooks", "currency": "EUR"}),
         )
         .await;
     assert_eq!(customer.status, StatusCode::CREATED, "{:#}", customer.body);
     let customer_id = customer.body["id"].as_str().unwrap().to_owned();
-    let grants = "/api/v2/customers/ext:credit-hooks/credit-grants";
+    let grants = "/api/v2/customers/credit-hooks/credit-grants";
 
     // Credit granted (`wallet.funded`), part of it removed by hand (`wallet.debited`), another
     // grant lapsing (`wallet.funded`, then `credit_grant.expired`).
@@ -860,7 +860,7 @@ async fn test_rest_v2_webhook_credit_payloads_carry_their_resources() {
             "/api/v2/checkout-sessions",
             "credit-hooks-checkout",
             json!({
-                "customer": "ext:spotify",
+                "customer": "spotify",
                 "plan": "studio",
                 "option": "annual",
                 "quantities": {"users": "4"}
@@ -977,7 +977,7 @@ async fn test_rest_v2_webhook_retention_payloads_carry_their_subscription() {
         .post_once(
             "/api/v2/customers",
             "retention-hooks-customer",
-            json!({"name": "Retention Hooks Co", "alias": "retention-hooks", "currency": "EUR"}),
+            json!({"name": "Retention Hooks Co", "external_id": "retention-hooks", "currency": "EUR"}),
         )
         .await;
     assert_eq!(customer.status, StatusCode::CREATED, "{:#}", customer.body);
@@ -986,7 +986,7 @@ async fn test_rest_v2_webhook_retention_payloads_carry_their_subscription() {
             "/api/v2/subscriptions",
             "retention-hooks-subscription",
             json!({
-                "customer": "ext:retention-hooks",
+                "customer": "retention-hooks",
                 "plan": "studio",
                 "option": "annual",
                 "quantities": {"users": "3"},

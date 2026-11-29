@@ -95,8 +95,8 @@ async fn file(f: &Fixture, path: &str, document: &Value, kind: &str, content_typ
 async fn test_rest_v2_invoice_read_listed_and_paid() {
     let f = fixture().await;
     seed(&f).await;
-    let subscription = subscribe(&f, "ext:spotify", "inv-spotify").await;
-    let other = subscribe(&f, "ext:uber", "inv-uber").await;
+    let subscription = subscribe(&f, "spotify", "inv-spotify").await;
+    let other = subscribe(&f, "uber", "inv-uber").await;
 
     // The subscription's invoice, read whole.
     let invoice = issued_invoice(&f, "inv-spotify").await;
@@ -104,7 +104,7 @@ async fn test_rest_v2_invoice_read_listed_and_paid() {
     assert!(id.starts_with("inv_"), "{id}");
     // What it names reads as references; the customer as printed beside.
     assert_eq!(invoice["subscription"]["id"], subscription.as_str());
-    assert_eq!(invoice["customer"]["alias"], "spotify");
+    assert_eq!(invoice["customer"]["external_id"], "spotify");
     assert!(
         invoice["customer"]["id"]
             .as_str()
@@ -112,7 +112,7 @@ async fn test_rest_v2_invoice_read_listed_and_paid() {
             .starts_with("cus_")
     );
     assert!(invoice["customer"]["name"].is_string());
-    assert_eq!(invoice["customer_details"]["alias"], "spotify");
+    assert_eq!(invoice["customer_details"]["external_id"], "spotify");
     assert!(invoice["customer"].get("billing_address").is_none());
     assert_eq!(invoice["currency"], "EUR");
     assert!(invoice["number"].is_string());
@@ -150,21 +150,20 @@ async fn test_rest_v2_invoice_read_listed_and_paid() {
     assert_eq!(invoice["payments"], json!([]));
     assert_eq!(invoice["credit_notes"], json!([]));
 
-    // By its UUID as by its id; an id of nothing is not found.
+    // An id is its prefixed form only: its UUID names nothing.
     let uuid = InvoiceId::from_str(&id).unwrap().as_uuid().to_string();
     let by_uuid = f.get(&format!("/api/v2/invoices/{uuid}")).await;
-    assert_eq!(by_uuid.status, StatusCode::OK, "{:#}", by_uuid.body);
-    assert_eq!(by_uuid.body["id"], id.as_str());
+    assert_eq!(by_uuid.status, StatusCode::NOT_FOUND, "{:#}", by_uuid.body);
     let missing = f.get("/api/v2/invoices/not-an-invoice").await;
     assert_eq!(missing.status, StatusCode::NOT_FOUND);
     assert_eq!(missing.body["code"], "not_found");
 
     // Listed by filter, without what a single one reads.
-    let spotify = f.get("/api/v2/invoices?customer=ext:spotify").await;
+    let spotify = f.get("/api/v2/invoices?customer=spotify").await;
     assert_eq!(spotify.status, StatusCode::OK, "{:#}", spotify.body);
     assert!(ids_of(&spotify).contains(&id));
     assert!(spotify.body["data"][0].get("lines").is_none());
-    let uber = f.get("/api/v2/invoices?customer=ext:uber").await;
+    let uber = f.get("/api/v2/invoices?customer=uber").await;
     assert!(!ids_of(&uber).contains(&id));
     let by_subscription = f
         .get(&format!("/api/v2/invoices?subscription={subscription}"))
@@ -187,7 +186,7 @@ async fn test_rest_v2_invoice_read_listed_and_paid() {
         assert_eq!(none.status, StatusCode::OK, "{path}: {:#}", none.body);
         assert!(!ids_of(&none).contains(&id), "{path}");
     }
-    let unknown = f.get("/api/v2/invoices?customer=ext:nobody").await;
+    let unknown = f.get("/api/v2/invoices?customer=nobody").await;
     assert_eq!(unknown.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(unknown.body["errors"][0]["path"], "customer");
     let not_a_moment = f.get("/api/v2/invoices?updated_after=yesterday").await;
@@ -196,16 +195,18 @@ async fn test_rest_v2_invoice_read_listed_and_paid() {
 
     // Several statuses, the parameter repeated; created before or after a moment, exclusive.
     let either = f
-        .get("/api/v2/invoices?customer=ext:spotify&status=void&status=finalized&limit=100")
+        .get("/api/v2/invoices?customer=spotify&status=void&status=finalized&limit=100")
         .await;
     assert_eq!(either.status, StatusCode::OK, "{:#}", either.body);
     assert!(ids_of(&either).contains(&id));
     let neither = f
-        .get("/api/v2/invoices?customer=ext:spotify&status=void&status=draft&limit=100")
+        .get("/api/v2/invoices?customer=spotify&status=void&status=draft&limit=100")
         .await;
     assert!(!ids_of(&neither).contains(&id));
     let unpaid_or_paid = f
-        .get("/api/v2/invoices?customer=ext:spotify&payment_status=paid&payment_status=unpaid&limit=100")
+        .get(
+            "/api/v2/invoices?customer=spotify&payment_status=paid&payment_status=unpaid&limit=100",
+        )
         .await;
     assert_eq!(
         unpaid_or_paid.status,
@@ -219,7 +220,7 @@ async fn test_rest_v2_invoice_read_listed_and_paid() {
     let until = moment_from(created_at, 1);
     let created_after = f
         .get(&format!(
-            "/api/v2/invoices?customer=ext:spotify&created_after={since}&limit=100"
+            "/api/v2/invoices?customer=spotify&created_after={since}&limit=100"
         ))
         .await;
     assert_eq!(
@@ -231,19 +232,19 @@ async fn test_rest_v2_invoice_read_listed_and_paid() {
     assert!(ids_of(&created_after).contains(&id));
     let created_before = f
         .get(&format!(
-            "/api/v2/invoices?customer=ext:spotify&created_before={since}&limit=100"
+            "/api/v2/invoices?customer=spotify&created_before={since}&limit=100"
         ))
         .await;
     assert!(!ids_of(&created_before).contains(&id));
     let within = f
         .get(&format!(
-            "/api/v2/invoices?customer=ext:spotify&created_after={since}&created_before={until}&limit=100"
+            "/api/v2/invoices?customer=spotify&created_after={since}&created_before={until}&limit=100"
         ))
         .await;
     assert!(ids_of(&within).contains(&id));
     let after_it = f
         .get(&format!(
-            "/api/v2/invoices?customer=ext:spotify&created_after={until}&limit=100"
+            "/api/v2/invoices?customer=spotify&created_after={until}&limit=100"
         ))
         .await;
     assert!(!ids_of(&after_it).contains(&id));
@@ -372,7 +373,7 @@ async fn test_rest_v2_invoice_read_listed_and_paid() {
 async fn test_rest_v2_change_documents_and_credit_notes() {
     let f = fixture().await;
     seed(&f).await;
-    let subscription = subscribe(&f, "ext:comodo", "notes-comodo").await;
+    let subscription = subscribe(&f, "comodo", "notes-comodo").await;
     let invoice = issued_invoice(&f, "notes-comodo").await;
     let id = invoice["id"].as_str().unwrap().to_owned();
 
@@ -446,7 +447,7 @@ async fn test_rest_v2_change_documents_and_credit_notes() {
     assert_eq!(read.body["type"], "credit_to_balance");
     assert_eq!(read.body["origin"], "manual");
     assert_eq!(read.body["reason"], "goodwill");
-    assert_eq!(read.body["customer"]["alias"], "comodo");
+    assert_eq!(read.body["customer"]["external_id"], "comodo");
     assert!(read.body["total"].as_i64().unwrap() < 0, "{:#}", read.body);
     let lines = read.body["lines"].as_array().unwrap();
     assert_eq!(lines.len(), 1);
@@ -466,7 +467,7 @@ async fn test_rest_v2_change_documents_and_credit_notes() {
     assert_eq!(of_invoice.status, StatusCode::OK, "{:#}", of_invoice.body);
     assert_eq!(ids_of(&of_invoice), vec![note_id.clone()]);
     assert!(of_invoice.body["data"][0].get("lines").is_none());
-    let of_customer = f.get("/api/v2/credit-notes?customer=ext:comodo").await;
+    let of_customer = f.get("/api/v2/credit-notes?customer=comodo").await;
     assert!(ids_of(&of_customer).contains(&note_id));
     let of_subscription = f
         .get("/api/v2/credit-notes?subscription=notes-comodo&status=finalized")
@@ -503,7 +504,7 @@ async fn test_rest_v2_change_documents_and_credit_notes() {
         ))
         .await;
     assert!(!ids_of(&created_before).contains(&note_id));
-    let elsewhere = f.get("/api/v2/credit-notes?customer=ext:spotify").await;
+    let elsewhere = f.get("/api/v2/credit-notes?customer=spotify").await;
     assert!(!ids_of(&elsewhere).contains(&note_id));
     let first = f.get("/api/v2/credit-notes?limit=1").await;
     assert_eq!(first.status, StatusCode::OK, "{:#}", first.body);
@@ -539,7 +540,7 @@ async fn test_rest_v2_invoice_updated_at_moves_on_every_edit() {
             "/api/v2/subscriptions",
             "create-edited",
             json!({
-                "customer": "ext:spotify",
+                "customer": "spotify",
                 "plan": "studio",
                 "option": "monthly",
                 "external_id": "inv-edited",
@@ -619,7 +620,7 @@ async fn test_rest_v2_invoice_updated_at_moves_on_every_edit() {
 /// Two lines written by hand: 2 × 150.00 taxed at 20% and 1 × 99.99 untaxed.
 fn one_off(status: &str) -> Value {
     json!({
-        "customer": "ext:spotify",
+        "customer": "spotify",
         "currency": "EUR",
         "memo": "Onboarding",
         "status": status,
@@ -649,22 +650,22 @@ async fn test_rest_v2_one_off_invoice_created_and_edited() {
     assert_eq!(unkeyed.body["errors"][0]["path"], "Idempotency-Key");
     for (body, path) in [
         (
-            json!({"customer": "ext:nobody", "lines": [{"name": "A", "quantity": "1", "unit_price": "1"}]}),
+            json!({"customer": "nobody", "lines": [{"name": "A", "quantity": "1", "unit_price": "1"}]}),
             "/customer",
         ),
         (
-            json!({"customer": "ext:spotify", "lines": [{"name": "A", "quantity": "1"}]}),
+            json!({"customer": "spotify", "lines": [{"name": "A", "quantity": "1"}]}),
             "/lines/0/unit_price",
         ),
         (
-            json!({"customer": "ext:spotify", "lines": [{"id": "x", "name": "A", "quantity": "1", "unit_price": "1"}]}),
+            json!({"customer": "spotify", "lines": [{"id": "x", "name": "A", "quantity": "1", "unit_price": "1"}]}),
             "/lines/0/id",
         ),
         (
-            json!({"customer": "ext:spotify", "lines": [{"name": "A", "quantity": "1", "unit_price": "1", "tax_rate": "20"}]}),
+            json!({"customer": "spotify", "lines": [{"name": "A", "quantity": "1", "unit_price": "1", "tax_rate": "20"}]}),
             "/lines/0/tax_rate",
         ),
-        (json!({"customer": "ext:spotify", "lines": []}), "/lines"),
+        (json!({"customer": "spotify", "lines": []}), "/lines"),
     ] {
         let refused = f.post_once("/api/v2/invoices", path, body).await;
         assert_eq!(
@@ -687,7 +688,7 @@ async fn test_rest_v2_one_off_invoice_created_and_edited() {
     assert_eq!(created.body["type"], "one_off");
     assert_eq!(created.body["currency"], "EUR");
     assert_eq!(created.body["memo"], "Onboarding");
-    assert_eq!(created.body["customer"]["alias"], "spotify");
+    assert_eq!(created.body["customer"]["external_id"], "spotify");
     assert!(created.body.get("subscription").is_none());
     let lines = created.body["lines"].as_array().unwrap();
     assert_eq!(lines.len(), 2, "{:#}", created.body);
@@ -712,7 +713,7 @@ async fn test_rest_v2_one_off_invoice_created_and_edited() {
     assert_eq!(replayed.status, StatusCode::CREATED);
     assert_eq!(replayed.header("Idempotent-Replayed"), Some("true"));
     assert_eq!(replayed.body["id"], id.as_str());
-    let listed = f.get("/api/v2/invoices?customer=ext:spotify").await;
+    let listed = f.get("/api/v2/invoices?customer=spotify").await;
     assert_eq!(
         ids_of(&listed).iter().filter(|other| **other == id).count(),
         1

@@ -1579,7 +1579,7 @@ mod tests {
         let finalize = &spec["paths"]["/api/v2/invoices/{id}/finalize"]["post"];
         assert_eq!(finalize["operationId"], "finalize_invoice");
         assert!(
-            spec["paths"]["/api/v2/customers/{id_or_alias}"]
+            spec["paths"]["/api/v2/customers/{id_or_external_id}"]
                 .get("delete")
                 .is_none()
         );

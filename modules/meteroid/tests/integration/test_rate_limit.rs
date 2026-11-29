@@ -312,7 +312,7 @@ async fn test_rate_limit() {
             serde_json::json!({
                 "event_id": format!("eps-{i}"),
                 "code": "api_calls",
-                "customer": "ext:any",
+                "customer": "any",
             })
         })
         .collect();

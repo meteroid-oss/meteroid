@@ -37,7 +37,7 @@ export const isTargetReady = (t: Target) => !(t.kind === 'adhoc' && !t.keyValue)
 const targetResource = (t: Target) =>
   t.kind === 'customer' ? undefined : { type: t.type.code, key: t.kind === 'stored' ? t.resource.keyValue : t.keyValue }
 
-/** The same check as `POST /api/v2/customers/{id_or_alias}/entitlements/check` takes it. */
+/** The same check as `POST /api/v2/customers/{id_or_external_id}/entitlements/check` takes it. */
 export const restCheckBody = (feature: string, t: Target, amounts: CheckAmounts = {}) => {
   const resource = targetResource(t)
   const { attributes } = targetRequest(t)
@@ -54,7 +54,7 @@ export const restCheckBody = (feature: string, t: Target, amounts: CheckAmounts 
 export const restCheckPostPath = (customerId: string) =>
   `/api/v2/customers/${encodeURIComponent(customerId)}/entitlements/check`
 
-/** `GET /api/v2/customers/{id_or_alias}/entitlements/{feature}/check`'s path and query parameters. */
+/** `GET /api/v2/customers/{id_or_external_id}/entitlements/{feature}/check`'s path and query parameters. */
 export const restCheckGet = (customerId: string, feature: string, t: Target, amounts: CheckAmounts = {}) => {
   const resource = targetResource(t)
   const { attributes } = targetRequest(t)

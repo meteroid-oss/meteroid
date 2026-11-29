@@ -239,7 +239,7 @@ async fn test_rest_v2_customer_and_tenant_usage() {
 
     // By metric code, quantities as decimal strings, split by dimension; dates read as midnight.
     let usage = f
-        .get("/api/v2/customers/ext:spotify/usage?from=2026-11-01&to=2026-12-01&metric=bandwidth")
+        .get("/api/v2/customers/spotify/usage?from=2026-11-01&to=2026-12-01&metric=bandwidth")
         .await;
     assert_eq!(usage.status, StatusCode::OK, "{:#}", usage.body);
     assert!(
@@ -276,7 +276,7 @@ async fn test_rest_v2_customer_and_tenant_usage() {
 
     // Refused reads answer problems at the parameter.
     let backwards = f
-        .get("/api/v2/customers/ext:spotify/usage?from=2026-12-01&to=2026-11-01")
+        .get("/api/v2/customers/spotify/usage?from=2026-12-01&to=2026-11-01")
         .await;
     assert_eq!(backwards.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(
@@ -292,7 +292,7 @@ async fn test_rest_v2_customer_and_tenant_usage() {
     assert_eq!(unknown.body["errors"][0]["code"], "not_found");
     // A plain usage read covers a year and a day at most, refused at `to`.
     for path in [
-        "/api/v2/customers/ext:spotify/usage?from=2025-01-01&to=2026-12-01",
+        "/api/v2/customers/spotify/usage?from=2025-01-01&to=2026-12-01",
         "/api/v2/usage/summary?from=2025-01-01&to=2026-12-01",
     ] {
         let too_long = f.get(path).await;
@@ -304,22 +304,18 @@ async fn test_rest_v2_customer_and_tenant_usage() {
         );
         assert_eq!(too_long.body["errors"][0]["path"], "to", "{path}");
     }
-    let undated = f
-        .get("/api/v2/customers/ext:spotify/usage?to=2026-12-01")
-        .await;
+    let undated = f.get("/api/v2/customers/spotify/usage?to=2026-12-01").await;
     assert_eq!(undated.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(undated.body["code"], "validation_failed");
     assert_eq!(undated.body["errors"][0]["path"], "from");
     let nobody = f
-        .get("/api/v2/customers/ext:nobody/usage?from=2026-11-01&to=2026-12-01")
+        .get("/api/v2/customers/nobody/usage?from=2026-11-01&to=2026-12-01")
         .await;
     assert_eq!(nobody.status, StatusCode::NOT_FOUND);
     assert_eq!(nobody.body["code"], "not_found");
 
     // Unattributed usage: the current month by default.
-    let unattributed = f
-        .get("/api/v2/customers/ext:spotify/usage/unattributed")
-        .await;
+    let unattributed = f.get("/api/v2/customers/spotify/usage/unattributed").await;
     assert_eq!(
         unattributed.status,
         StatusCode::OK,
@@ -343,7 +339,7 @@ async fn test_rest_v2_usage_events_and_costs() {
     // Raw events oldest first, by cursor.
     let first = f
         .get(&format!(
-            "/api/v2/customers/ext:spotify/usage/events?metric=bandwidth&from={from}&to={to}&limit=2"
+            "/api/v2/customers/spotify/usage/events?metric=bandwidth&from={from}&to={to}&limit=2"
         ))
         .await;
     assert_eq!(first.status, StatusCode::OK, "{:#}", first.body);
@@ -356,7 +352,7 @@ async fn test_rest_v2_usage_events_and_costs() {
     let cursor = first.body["next_cursor"].as_str().unwrap().to_owned();
     let second = f
         .get(&format!(
-            "/api/v2/customers/ext:spotify/usage/events?metric=bandwidth&from={from}&to={to}&limit=2&after={cursor}"
+            "/api/v2/customers/spotify/usage/events?metric=bandwidth&from={from}&to={to}&limit=2&after={cursor}"
         ))
         .await;
     assert_eq!(second.status, StatusCode::OK, "{:#}", second.body);
@@ -368,19 +364,21 @@ async fn test_rest_v2_usage_events_and_costs() {
     // Refused: a cursor of another list, a range longer than 93 days, a limit past 100.
     let forged = f
         .get(&format!(
-            "/api/v2/customers/ext:spotify/usage/events?metric=bandwidth&from={from}&to={to}&after=forged"
+            "/api/v2/customers/spotify/usage/events?metric=bandwidth&from={from}&to={to}&after=forged"
         ))
         .await;
     assert_eq!(forged.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(forged.body["errors"][0]["path"], "after");
     let too_long = f
-        .get("/api/v2/customers/ext:spotify/usage/events?metric=bandwidth&from=2026-01-01&to=2026-06-01")
+        .get(
+            "/api/v2/customers/spotify/usage/events?metric=bandwidth&from=2026-01-01&to=2026-06-01",
+        )
         .await;
     assert_eq!(too_long.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(too_long.body["errors"][0]["path"], "to");
     let too_many = f
         .get(&format!(
-            "/api/v2/customers/ext:spotify/usage/events?metric=bandwidth&from={from}&to={to}&limit=500"
+            "/api/v2/customers/spotify/usage/events?metric=bandwidth&from={from}&to={to}&limit=500"
         ))
         .await;
     assert_eq!(too_many.status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -389,14 +387,14 @@ async fn test_rest_v2_usage_events_and_costs() {
     // Costs by bucket: the granularity in snake_case; amounts, when priced, in minor units.
     let shouting = f
         .get(&format!(
-            "/api/v2/customers/ext:spotify/usage/costs?metric=bandwidth&granularity=DAY&from={from}&to={to}"
+            "/api/v2/customers/spotify/usage/costs?metric=bandwidth&granularity=DAY&from={from}&to={to}"
         ))
         .await;
     assert_eq!(shouting.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(shouting.body["errors"][0]["path"], "granularity");
     let costs = f
         .get(&format!(
-            "/api/v2/customers/ext:spotify/usage/costs?metric=bandwidth&granularity=day&from={from}&to={to}"
+            "/api/v2/customers/spotify/usage/costs?metric=bandwidth&granularity=day&from={from}&to={to}"
         ))
         .await;
     match costs.status {
@@ -428,7 +426,7 @@ async fn test_rest_v2_subscription_usage() {
             "/api/v2/subscriptions",
             "usage-subscription",
             json!({
-                "customer": "ext:spotify",
+                "customer": "spotify",
                 "plan": "studio",
                 "option": "monthly",
                 "external_id": "usage-sub-1",

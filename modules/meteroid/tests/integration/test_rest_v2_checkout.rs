@@ -27,7 +27,7 @@ async fn test_rest_v2_checkout_sessions() {
 
     // Created by codes, with its hosted page.
     let body = json!({
-        "customer": "ext:spotify",
+        "customer": "spotify",
         "plan": "studio",
         "option": "annual",
         "quantities": {"users": "4"},
@@ -55,7 +55,7 @@ async fn test_rest_v2_checkout_sessions() {
             .unwrap()
             .starts_with("cus_")
     );
-    assert_eq!(session["customer"]["alias"], "spotify");
+    assert_eq!(session["customer"]["external_id"], "spotify");
     assert!(session["plan"]["id"].as_str().unwrap().starts_with("plan_"));
     assert_eq!(
         (
@@ -127,7 +127,7 @@ async fn test_rest_v2_checkout_sessions() {
         .post_once(
             "/api/v2/checkout-sessions",
             "checkout-studio",
-            json!({"customer": "ext:spotify", "plan": "scale"}),
+            json!({"customer": "spotify", "plan": "scale"}),
         )
         .await;
     assert_eq!(reused.status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -141,24 +141,21 @@ async fn test_rest_v2_checkout_sessions() {
 
     // Refused at their JSON pointer.
     let refusals = [
+        (json!({"customer": "nobody", "plan": "studio"}), "/customer"),
         (
-            json!({"customer": "ext:nobody", "plan": "studio"}),
-            "/customer",
-        ),
-        (
-            json!({"customer": "ext:spotify", "plan": "no-such-plan"}),
+            json!({"customer": "spotify", "plan": "no-such-plan"}),
             "/plan",
         ),
         (
-            json!({"customer": "ext:spotify", "plan": "studio", "option": "weekly"}),
+            json!({"customer": "spotify", "plan": "studio", "option": "weekly"}),
             "/option",
         ),
         (
-            json!({"customer": "ext:spotify", "plan": "studio", "quantities": {"licences": "2"}}),
+            json!({"customer": "spotify", "plan": "studio", "quantities": {"licences": "2"}}),
             "/quantities/licences",
         ),
         (
-            json!({"customer": "ext:spotify", "plan": "studio", "success_url": "javascript:alert(1)"}),
+            json!({"customer": "spotify", "plan": "studio", "success_url": "javascript:alert(1)"}),
             "/success_url",
         ),
     ];
@@ -185,14 +182,14 @@ async fn test_rest_v2_checkout_sessions() {
     let other = f
         .post(
             "/api/v2/checkout-sessions",
-            json!({"customer": "ext:spotify", "plan": "scale", "expires_in_hours": 0}),
+            json!({"customer": "spotify", "plan": "scale", "expires_in_hours": 0}),
         )
         .await;
     assert_eq!(other.status, StatusCode::CREATED, "{:#}", other.body);
     let other_id = other.body["id"].as_str().unwrap().to_owned();
     assert!(other.body.get("expires_at").is_none(), "never expires");
     let first = f
-        .get("/api/v2/checkout-sessions?customer=ext:spotify&limit=1")
+        .get("/api/v2/checkout-sessions?customer=spotify&limit=1")
         .await;
     assert_eq!(first.status, StatusCode::OK, "{:#}", first.body);
     assert_eq!(ids(&first.body), vec![id.clone()]);
@@ -201,7 +198,7 @@ async fn test_rest_v2_checkout_sessions() {
     let cursor = first.body["next_cursor"].as_str().unwrap().to_owned();
     let second = f
         .get(&format!(
-            "/api/v2/checkout-sessions?customer=ext:spotify&limit=1&after={cursor}"
+            "/api/v2/checkout-sessions?customer=spotify&limit=1&after={cursor}"
         ))
         .await;
     assert_eq!(ids(&second.body), vec![other_id.clone()]);
@@ -213,14 +210,12 @@ async fn test_rest_v2_checkout_sessions() {
     assert_eq!(shouting.body["errors"][0]["path"], "status");
     // Several statuses, the parameter repeated.
     let open = f
-        .get(
-            "/api/v2/checkout-sessions?customer=ext:spotify&status=created&status=awaiting_payment",
-        )
+        .get("/api/v2/checkout-sessions?customer=spotify&status=created&status=awaiting_payment")
         .await;
     assert_eq!(open.status, StatusCode::OK, "{:#}", open.body);
     assert_eq!(ids(&open.body), vec![id.clone(), other_id.clone()]);
     let closed = f
-        .get("/api/v2/checkout-sessions?customer=ext:spotify&status=completed&status=expired")
+        .get("/api/v2/checkout-sessions?customer=spotify&status=completed&status=expired")
         .await;
     assert_eq!(closed.status, StatusCode::OK, "{:#}", closed.body);
     assert!(ids(&closed.body).is_empty());
@@ -244,7 +239,7 @@ async fn test_rest_v2_checkout_sessions() {
     assert_eq!(again.status, StatusCode::CONFLICT, "{:#}", again.body);
     assert_eq!(again.body["code"], "conflict");
     let cancelled_only = f
-        .get("/api/v2/checkout-sessions?customer=ext:spotify&status=cancelled")
+        .get("/api/v2/checkout-sessions?customer=spotify&status=cancelled")
         .await;
     assert_eq!(ids(&cancelled_only.body), vec![other_id]);
 
@@ -270,15 +265,15 @@ async fn test_rest_v2_checkout_session_for_a_resource() {
     let f = fixture().await;
     seed(&f).await;
     seed_sites(&f).await;
-    let s1 = site(&f, "ext:spotify", "s1").await;
-    site(&f, "ext:spotify", "s2").await;
-    site(&f, "ext:spotify", "s3").await;
-    let theirs = site(&f, "ext:uber", "u1").await;
+    let s1 = site(&f, "spotify", "s1").await;
+    site(&f, "spotify", "s2").await;
+    site(&f, "spotify", "s3").await;
+    let theirs = site(&f, "uber", "u1").await;
 
     let created = f
         .post(
             "/api/v2/checkout-sessions",
-            json!({"customer": "ext:spotify", "plan": "studio",
+            json!({"customer": "spotify", "plan": "studio",
                    "resource": {"type": "site", "key": "s1"}}),
         )
         .await;
@@ -295,9 +290,7 @@ async fn test_rest_v2_checkout_session_for_a_resource() {
     let read = f.get(&format!("/api/v2/checkout-sessions/{id}")).await;
     assert_eq!(read.body["resource"], resource, "{:#}", read.body);
     assert!(read.body.get("warnings").is_none(), "told on creation only");
-    let listed = f
-        .get("/api/v2/checkout-sessions?customer=ext:spotify")
-        .await;
+    let listed = f.get("/api/v2/checkout-sessions?customer=spotify").await;
     assert_eq!(
         listed.body["data"][0]["resource"], resource,
         "{:#}",
@@ -306,7 +299,7 @@ async fn test_rest_v2_checkout_session_for_a_resource() {
     let customer_wide = f
         .post(
             "/api/v2/checkout-sessions",
-            json!({"customer": "ext:spotify", "plan": "studio"}),
+            json!({"customer": "spotify", "plan": "studio"}),
         )
         .await;
     assert_eq!(customer_wide.status, StatusCode::CREATED);
@@ -322,7 +315,7 @@ async fn test_rest_v2_checkout_session_for_a_resource() {
         .post_once(
             "/api/v2/subscriptions",
             "sell-s2",
-            json!({"customer": "ext:spotify", "plan": "studio", "quantities": {"users": "1"},
+            json!({"customer": "spotify", "plan": "studio", "quantities": {"users": "1"},
                    "resource": {"type": "site", "key": "s2"},
                    "invoicing": {"charge_automatically": false}}),
         )
@@ -331,14 +324,14 @@ async fn test_rest_v2_checkout_session_for_a_resource() {
     let on_sold = f
         .post(
             "/api/v2/checkout-sessions",
-            json!({"customer": "ext:spotify", "plan": "studio",
+            json!({"customer": "spotify", "plan": "studio",
                    "resource": {"type": "site", "key": "s2"}}),
         )
         .await;
     refused_at(&on_sold, "/resource");
     let archived = f
         .post(
-            "/api/v2/customers/ext:spotify/resources/site/s3/archive",
+            "/api/v2/customers/spotify/resources/site/s3/archive",
             json!({}),
         )
         .await;
@@ -346,7 +339,7 @@ async fn test_rest_v2_checkout_session_for_a_resource() {
     let on_archived = f
         .post(
             "/api/v2/checkout-sessions",
-            json!({"customer": "ext:spotify", "plan": "studio",
+            json!({"customer": "spotify", "plan": "studio",
                    "resource": {"type": "site", "key": "s3"}}),
         )
         .await;
@@ -354,7 +347,7 @@ async fn test_rest_v2_checkout_session_for_a_resource() {
     let not_theirs = f
         .post(
             "/api/v2/checkout-sessions",
-            json!({"customer": "ext:spotify", "plan": "studio", "resource": {"id": theirs}}),
+            json!({"customer": "spotify", "plan": "studio", "resource": {"id": theirs}}),
         )
         .await;
     refused_at(&not_theirs, "/resource");
@@ -372,14 +365,14 @@ async fn test_rest_v2_checkout_session_for_a_resource() {
     let ruled_out = f
         .post(
             "/api/v2/checkout-sessions",
-            json!({"customer": "ext:spotify", "plan": "scale"}),
+            json!({"customer": "spotify", "plan": "scale"}),
         )
         .await;
     refused_at(&ruled_out, "/plan");
     let ruled_out_for_a_site = f
         .post(
             "/api/v2/checkout-sessions",
-            json!({"customer": "ext:spotify", "plan": "scale",
+            json!({"customer": "spotify", "plan": "scale",
                    "resource": {"type": "site", "key": "s1"}}),
         )
         .await;
@@ -411,7 +404,7 @@ async fn test_rest_v2_checkout_session_reads_back_its_trial() {
     ];
     for (n, (offer, trial)) in sent.into_iter().enumerate() {
         let mut body = json!({
-            "customer": "ext:spotify",
+            "customer": "spotify",
             "plan": "studio",
             "option": "monthly",
             "quantities": {"users": "1"}

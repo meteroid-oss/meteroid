@@ -252,12 +252,12 @@ pub struct CustomerInvoicing {
 /// A customer: who is billed, in one currency, with its addresses, tax and invoicing settings.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 pub struct Customer {
-    /// The customer's id; paths take it, or the alias as `ext:<alias>`.
+    /// The customer's id; paths take it, or the external id.
     #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
     pub id: CustomerId,
-    /// The integrator's own id, unique per tenant; paths take it as `ext:<alias>`.
+    /// The integrator's own id, unique per tenant; paths take it as the id does.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub alias: Option<String>,
+    pub external_id: Option<String>,
     /// A company or a person.
     #[serde(rename = "type")]
     pub kind: CustomerKind,
@@ -314,7 +314,7 @@ impl Customer {
     pub fn new(customer: domain::Customer, updated_at: DateTime<Utc>) -> Self {
         Customer {
             id: customer.id,
-            alias: customer.alias,
+            external_id: customer.alias,
             kind: customer.customer_type.into(),
             name: customer.name,
             first_name: customer.first_name,
@@ -356,7 +356,7 @@ crate::v2_list!(CustomerList, Customer);
 #[derive(Deserialize, IntoParams, Debug, Clone, Default)]
 #[into_params(parameter_in = Query)]
 pub struct CustomerListQuery {
-    /// Matched anywhere in the name, the alias or the email, ignoring case.
+    /// Matched anywhere in the name, the external id or the email, ignoring case.
     pub search: Option<String>,
     /// The archived customers instead of the live ones; `false` by default.
     pub archived: Option<bool>,
@@ -419,15 +419,15 @@ pub struct CustomerInvoicingInput {
 }
 
 /// A customer as written: the body of `POST /customers`, and what a merge patch of
-/// `PATCH /customers/{id_or_alias}` applies to.
+/// `PATCH /customers/{id_or_external_id}` applies to.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Default)]
 #[schema(as = CreateCustomer)]
 #[serde(deny_unknown_fields)]
 pub struct CustomerInput {
-    /// The integrator's own id, unique per tenant (`409` when another customer has it); paths
-    /// then take `ext:<alias>`. Not blank.
+    /// The integrator's own id, unique per tenant (`409` when another customer has it), which
+    /// paths then take. 1 to 255 bytes, never starting like a customer id (`cus_`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub alias: Option<String>,
+    pub external_id: Option<String>,
     /// A company or a person; `company` by default.
     #[serde(default, rename = "type")]
     pub kind: CustomerKind,
@@ -473,7 +473,7 @@ impl CustomerInput {
     /// The customer as it would be written back unchanged: what a merge patch applies to.
     pub fn of(customer: &domain::Customer) -> Self {
         CustomerInput {
-            alias: customer.alias.clone(),
+            external_id: customer.alias.clone(),
             kind: customer.customer_type.into(),
             name: Some(customer.name.clone()),
             first_name: customer.first_name.clone(),
@@ -515,7 +515,7 @@ pub struct UpdateCustomer {
     /// The integrator's own id, unique per tenant; `null` removes it.
     #[serde(default, with = "::serde_with::rust::double_option")]
     #[schema(value_type = Option<String>)]
-    pub alias: Option<Option<String>>,
+    pub external_id: Option<Option<String>>,
     /// A company or a person.
     #[serde(default, rename = "type")]
     pub kind: Option<CustomerKind>,

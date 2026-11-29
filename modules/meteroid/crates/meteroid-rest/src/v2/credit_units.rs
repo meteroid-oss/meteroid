@@ -196,12 +196,7 @@ pub async fn credit_unit(
     raw: &str,
 ) -> Result<DomainUnit, Problem> {
     let raw = raw.trim();
-    let id = CreditUnitId::parse_uuid(raw).ok().or_else(|| {
-        raw.starts_with(CreditUnitId::PREFIX)
-            .then(|| CreditUnitId::parse_base62(raw).ok())
-            .flatten()
-    });
-    Ok(match id {
+    Ok(match crate::v2::ids::parse_id::<CreditUnitId>(raw) {
         Some(id) => state.store.get_credit_unit(tenant_id, id).await?,
         None => state.store.find_credit_unit_by_code(tenant_id, raw).await?,
     })

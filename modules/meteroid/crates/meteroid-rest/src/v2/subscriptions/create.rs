@@ -23,7 +23,7 @@ use crate::v2::problem::{FieldError, Problem, ProblemCode, store_message};
 use axum::Extension;
 use axum::extract::State;
 use axum::response::Response;
-use common_domain::ids::{AddOnId, CouponId, ManagedQuantityId, TenantId};
+use common_domain::ids::{AddOnId, CouponId, ManagedQuantityId, SubscriptionId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::{HeaderMap, StatusCode};
 use meteroid_app::features::{ensure_credit_pricing_allowed, gates};
@@ -71,11 +71,11 @@ async fn external_id(
             "An external id is 1 to 255 bytes",
         ));
     }
-    if ids::reads_as_subscription_id(asked) {
+    if ids::starts_like_id::<SubscriptionId>(asked) {
         return Err(Problem::field(
             "/external_id",
             "invalid",
-            "An external id never reads as a subscription id (a UUID or `sub_…`)",
+            "An external id never starts like a subscription id (`sub_`)",
         ));
     }
     match state
@@ -150,7 +150,7 @@ fn taken(external_id: &str) -> Problem {
 
 /// Create a subscription
 ///
-/// The customer (its id, or `ext:<alias>`) on a plan (by code or id): its option by alias, seat
+/// The customer (its id or its external id) on a plan (by code or id): its option by alias, seat
 /// counts by managed quantity code, usage levels by product code, price overrides, charges of its
 /// own, add-ons, its offer and trial, and coupons by id or code. It is sold in its customer's
 /// currency when the plan sells it, else in the plan's; a `currency` sent is checked against it.

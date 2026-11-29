@@ -9,10 +9,10 @@ compose up -d --wait kafka
 compose up -d meteroid connect
 compose exec -T kafka /opt/kafka/bin/kafka-console-producer.sh \
   --bootstrap-server localhost:9092 --topic usage-events <<'EVENTS'
-{"event_id":"e1","code":"completion","customer":"ext:northwind","properties":{"tokens":1832}}
-{"code":"completion","customer":"ext:northwind","timestamp":1795684364,"properties":{"tokens":412}}
-{"event_id":"e3","code":"completion","customer":"ext:unknown","properties":{}}
-{"event_id":"e4","code":"completion","customer":"ext:northwind","properties":{"tokens":7},"extra":"dropped"}
+{"event_id":"e1","code":"completion","customer":"northwind","properties":{"tokens":1832}}
+{"code":"completion","customer":"northwind","timestamp":1795684364,"properties":{"tokens":412}}
+{"event_id":"e3","code":"completion","customer":"unknown","properties":{}}
+{"event_id":"e4","code":"completion","customer":"northwind","properties":{"tokens":7},"extra":"dropped"}
 not json
 EVENTS
 

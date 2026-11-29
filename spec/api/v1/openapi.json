@@ -13816,7 +13816,7 @@
       "AddOnId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `add_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `add_` and base62.",
         "examples": [
           "add_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -14049,7 +14049,7 @@
       "AppliedCouponId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `sub_cou_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `sub_cou_` and base62.",
         "examples": [
           "sub_cou_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -14414,7 +14414,7 @@
       "BankAccountId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `ba_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `ba_` and base62.",
         "examples": [
           "ba_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -14446,7 +14446,7 @@
       "BatchJobChunkId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `bjch_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `bjch_` and base62.",
         "examples": [
           "bjch_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -14563,7 +14563,7 @@
       "BatchJobId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `bjob_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `bjob_` and base62.",
         "examples": [
           "bjob_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -14703,7 +14703,7 @@
       "BillableMetricId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `bm_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `bm_` and base62.",
         "examples": [
           "bm_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -15353,7 +15353,7 @@
       "CheckoutSessionId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `che_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `che_` and base62.",
         "examples": [
           "che_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -15807,7 +15807,7 @@
       "CouponId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `cou_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `cou_` and base62.",
         "examples": [
           "cou_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -17375,7 +17375,7 @@
       "CreditGrantId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `cgr_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `cgr_` and base62.",
         "examples": [
           "cgr_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -17831,7 +17831,7 @@
       "CreditNoteId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `crn_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `crn_` and base62.",
         "examples": [
           "crn_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -18450,7 +18450,7 @@
       "CustomPropertyDefinitionId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `cpd_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `cpd_` and base62.",
         "examples": [
           "cpd_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -18941,7 +18941,7 @@
       "CustomerId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `cus_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `cus_` and base62.",
         "examples": [
           "cus_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -19130,7 +19130,7 @@
       "CustomerPaymentMethodId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `pm_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `pm_` and base62.",
         "examples": [
           "pm_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -20216,7 +20216,7 @@
       "EntitlementId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `ent_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `ent_` and base62.",
         "examples": [
           "ent_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -20572,7 +20572,7 @@
       "EventId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `evt_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `evt_` and base62.",
         "examples": [
           "evt_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -20930,7 +20930,7 @@
       "FeatureId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `feat_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `feat_` and base62.",
         "examples": [
           "feat_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -21789,7 +21789,7 @@
       "InvoiceId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `inv_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `inv_` and base62.",
         "examples": [
           "inv_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -22037,7 +22037,7 @@
       "InvoicingEntityId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `ive_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `ive_` and base62.",
         "examples": [
           "ive_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -22191,7 +22191,7 @@
       "LedgerEntryId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `wle_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `wle_` and base62.",
         "examples": [
           "wle_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -23481,7 +23481,7 @@
       "OfferGrantId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `ofg_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `ofg_` and base62.",
         "examples": [
           "ofg_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -23499,7 +23499,7 @@
       "OfferId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `ofr_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `ofr_` and base62.",
         "examples": [
           "ofr_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -23938,7 +23938,7 @@
       "PaymentTransactionId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `pay_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `pay_` and base62.",
         "examples": [
           "pay_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -24353,7 +24353,7 @@
       "PlanId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `plan_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `plan_` and base62.",
         "examples": [
           "plan_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -24404,7 +24404,7 @@
       "PlanOptionId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `opt_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `opt_` and base62.",
         "examples": [
           "opt_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -24487,7 +24487,7 @@
       "PlanVersionId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `plv_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `plv_` and base62.",
         "examples": [
           "plv_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -24613,7 +24613,7 @@
       "PriceComponentId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `price_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `price_` and base62.",
         "examples": [
           "price_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -24663,7 +24663,7 @@
       "PriceId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `pri_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `pri_` and base62.",
         "examples": [
           "pri_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -24886,7 +24886,7 @@
       "ProductFamilyId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `pf_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `pf_` and base62.",
         "examples": [
           "pf_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -24962,7 +24962,7 @@
       "ProductId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `prd_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `prd_` and base62.",
         "examples": [
           "prd_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -25119,7 +25119,7 @@
       "QuoteId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `quo_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `quo_` and base62.",
         "examples": [
           "quo_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -26147,7 +26147,7 @@
       "ResourceId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `res_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `res_` and base62.",
         "examples": [
           "res_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -26285,7 +26285,7 @@
       "ResourceTypeId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `rty_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `rty_` and base62.",
         "examples": [
           "rty_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -26448,7 +26448,7 @@
       "ScheduledEventId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `sev_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `sev_` and base62.",
         "examples": [
           "sev_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -27115,7 +27115,7 @@
       "SubscriptionAddOnId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `sub_add_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `sub_add_` and base62.",
         "examples": [
           "sub_add_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -27983,7 +27983,7 @@
       "SubscriptionId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `sub_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `sub_` and base62.",
         "examples": [
           "sub_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -29420,7 +29420,7 @@
       "UsageLimitId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `ulim_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `ulim_` and base62.",
         "examples": [
           "ulim_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -30384,7 +30384,7 @@
       "WebhookDeliveryId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `whd_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `whd_` and base62.",
         "examples": [
           "whd_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -30539,7 +30539,7 @@
       "WebhookEndpointId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `whe_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `whe_` and base62.",
         "examples": [
           "whe_7n42DGM5Tflk9n8mt7Fhc7"
         ]

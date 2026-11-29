@@ -557,7 +557,7 @@ pub enum TrialListParam {
 #[derive(Deserialize, IntoParams, Debug, Clone, Default)]
 #[into_params(parameter_in = Query)]
 pub struct SubscriptionListQuery {
-    /// Only this customer's: its id, or `ext:<alias>`.
+    /// Only this customer's: its id or its external id.
     pub customer: Option<String>,
     /// Only those on this plan, by code or id.
     pub plan: Option<String>,
@@ -689,7 +689,7 @@ pub struct CreatePhase {
 #[derive(Deserialize, ToSchema, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct CreateSubscription {
-    /// The customer's id, or its alias as `ext:<alias>`.
+    /// The customer's id or external id.
     pub customer: String,
     /// The plan, by code or id.
     pub plan: String,

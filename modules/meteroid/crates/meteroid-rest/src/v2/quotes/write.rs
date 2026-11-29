@@ -523,7 +523,7 @@ fn optional<T: serde::de::DeserializeOwned + Default>(body: &[u8]) -> Result<T, 
 
 /// Create a quote
 ///
-/// A draft quote for the customer (its id, or `ext:<alias>`) on a published version of a plan
+/// A draft quote for the customer (its id or its external id) on a published version of a plan
 /// (by code or id), named as `POST /subscriptions` names a purchase: its option, seat counts,
 /// levels, price overrides, own charges, add-ons and coupons, and its price schedule (`phases`)
 /// and contract `term` (Enterprise). A quote is in its plan's currency.

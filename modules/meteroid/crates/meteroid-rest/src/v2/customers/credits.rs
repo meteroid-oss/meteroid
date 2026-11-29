@@ -444,8 +444,8 @@ async fn wallets(
 #[utoipa::path(
     get,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/wallets",
-    params(("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`")),
+    path = "/api/v2/customers/{id_or_external_id}/wallets",
+    params(("id_or_external_id" = String, Path, description = "Customer id, or its external id")),
     responses(
         (status = 200, description = "The customer's wallets", body = WalletList),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
@@ -455,9 +455,9 @@ async fn wallets(
 pub async fn list_wallets(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path(id_or_alias): Path<String>,
+    Path(id_or_external_id): Path<String>,
 ) -> Result<Json<WalletList>, Problem> {
-    let customer = ids::customer(&state, auth.tenant_id, &id_or_alias).await?;
+    let customer = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
     let wallets = wallets(&state, auth.tenant_id, &customer).await?;
     let refs = Refs::load(&state.store, auth.tenant_id, &wallet_ids(&wallets)).await?;
     let data = wallets
@@ -482,9 +482,9 @@ fn in_denomination(wallet: &v1::Wallet, denomination: &Denomination) -> bool {
 #[utoipa::path(
     get,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/wallets/{wallet}",
+    path = "/api/v2/customers/{id_or_external_id}/wallets/{wallet}",
     params(
-        ("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`"),
+        ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
         ("wallet" = String, Path, description = "An ISO 4217 currency, or a credit unit code"),
     ),
     responses(
@@ -496,10 +496,10 @@ fn in_denomination(wallet: &v1::Wallet, denomination: &Denomination) -> bool {
 pub async fn get_wallet(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path((id_or_alias, wallet)): Path<(String, String)>,
+    Path((id_or_external_id, wallet)): Path<(String, String)>,
 ) -> Result<Json<Wallet>, Problem> {
     let tenant_id = auth.tenant_id;
-    let customer = ids::customer(&state, tenant_id, &id_or_alias).await?;
+    let customer = ids::customer(&state, tenant_id, &id_or_external_id).await?;
     // A path naming no currency nor credit unit names no wallet.
     let code = wallet_code(&wallet, &customer)
         .map_err(|_| Problem::not_found(format!("No wallet in '{}'", wallet.trim())))?;
@@ -568,9 +568,9 @@ fn check_thresholds(thresholds: &[i64]) -> Result<(), Problem> {
 #[utoipa::path(
     patch,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/wallets/{wallet}",
+    path = "/api/v2/customers/{id_or_external_id}/wallets/{wallet}",
     params(
-        ("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`"),
+        ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
         ("wallet" = String, Path, description = "An ISO 4217 currency, or a credit unit code"),
     ),
     request_body(content = UpdateWallet, content_type = "application/merge-patch+json"),
@@ -585,11 +585,11 @@ fn check_thresholds(thresholds: &[i64]) -> Result<(), Problem> {
 pub async fn update_wallet(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path((id_or_alias, wallet)): Path<(String, String)>,
+    Path((id_or_external_id, wallet)): Path<(String, String)>,
     Body(body): Body<UpdateWallet>,
 ) -> Result<Response, Problem> {
     let tenant_id = auth.tenant_id;
-    let customer = ids::customer(&state, tenant_id, &id_or_alias).await?;
+    let customer = ids::customer(&state, tenant_id, &id_or_external_id).await?;
     let code = wallet_code(&wallet, &customer)?;
     let denomination = Denominations::load(&state.store, tenant_id, [code.as_str()])
         .await?
@@ -1145,9 +1145,9 @@ fn cut<T, K>(
 #[utoipa::path(
     get,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/credit-grants",
+    path = "/api/v2/customers/{id_or_external_id}/credit-grants",
     params(
-        ("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`"),
+        ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
         CustomerCreditGrantListQuery,
     ),
     responses(
@@ -1160,7 +1160,7 @@ fn cut<T, K>(
 pub async fn list_credit_grants(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path(id_or_alias): Path<String>,
+    Path(id_or_external_id): Path<String>,
     Query(query): Query<CustomerCreditGrantListQuery>,
 ) -> Result<Json<CustomerCreditGrantList>, Problem> {
     let tenant_id = auth.tenant_id;
@@ -1170,7 +1170,7 @@ pub async fn list_credit_grants(
     };
     let limit = page.limit()?;
     let after = grant_position(&page)?;
-    let customer = ids::customer(&state, tenant_id, &id_or_alias).await?;
+    let customer = ids::customer(&state, tenant_id, &id_or_external_id).await?;
     let currency = currency_at(query.currency.as_deref(), "currency")?;
     let code = match (&currency, &query.credit_unit) {
         (None, None) => None,
@@ -1243,9 +1243,9 @@ pub async fn list_credit_grants(
 #[utoipa::path(
     get,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/credit-grants/{grant_id}",
+    path = "/api/v2/customers/{id_or_external_id}/credit-grants/{grant_id}",
     params(
-        ("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`"),
+        ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
         ("grant_id" = String, Path, description = "Credit grant id"),
     ),
     responses(
@@ -1257,11 +1257,11 @@ pub async fn list_credit_grants(
 pub async fn get_credit_grant(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path((id_or_alias, grant_id)): Path<(String, String)>,
+    Path((id_or_external_id, grant_id)): Path<(String, String)>,
 ) -> Result<Json<CustomerCreditGrant>, Problem> {
     let tenant_id = auth.tenant_id;
     let grant_id: CreditGrantId = ids::plain_id(&grant_id, "credit grant")?;
-    let customer = ids::customer(&state, tenant_id, &id_or_alias).await?;
+    let customer = ids::customer(&state, tenant_id, &id_or_external_id).await?;
     Ok(Json(
         credit_grant(&state, tenant_id, customer.id, grant_id).await?,
     ))
@@ -1365,8 +1365,8 @@ fn required_key(headers: &HeaderMap, what: &str) -> Result<String, Problem> {
 #[utoipa::path(
     post,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/credit-grants",
-    params(("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`")),
+    path = "/api/v2/customers/{id_or_external_id}/credit-grants",
+    params(("id_or_external_id" = String, Path, description = "Customer id, or its external id")),
     request_body = CreateCreditGrant,
     responses(
         (status = 201, description = "Granted", body = CustomerCreditGrant),
@@ -1380,7 +1380,7 @@ pub async fn create_credit_grant(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
     headers: HeaderMap,
-    Path(id_or_alias): Path<String>,
+    Path(id_or_external_id): Path<String>,
     Body(body): Body<CreateCreditGrant>,
 ) -> Result<Response, Problem> {
     let key = required_key(&headers, "A credit grant")?;
@@ -1399,7 +1399,7 @@ pub async fn create_credit_grant(
             "Leave products out for credit paying every product",
         ));
     }
-    let customer = ids::customer(&state, tenant_id, &id_or_alias).await?;
+    let customer = ids::customer(&state, tenant_id, &id_or_external_id).await?;
     let currency = currency_at(body.currency.as_deref(), "/currency")?;
     let code = requested_code(
         currency.as_ref(),
@@ -1683,10 +1683,10 @@ pub struct LedgerQuery {
 #[utoipa::path(
     get,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/credit-ledger",
+    path = "/api/v2/customers/{id_or_external_id}/credit-ledger",
     operation_id = "list_credit_ledger",
     params(
-        ("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`"),
+        ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
         LedgerQuery,
     ),
     responses(
@@ -1699,7 +1699,7 @@ pub struct LedgerQuery {
 pub async fn list_ledger(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path(id_or_alias): Path<String>,
+    Path(id_or_external_id): Path<String>,
     Query(query): Query<LedgerQuery>,
 ) -> Result<Json<LedgerEntryList>, Problem> {
     let tenant_id = auth.tenant_id;
@@ -1709,7 +1709,7 @@ pub async fn list_ledger(
     };
     let limit = page.limit()?;
     let after = ledger_position(&page)?;
-    let customer = ids::customer(&state, tenant_id, &id_or_alias).await?;
+    let customer = ids::customer(&state, tenant_id, &id_or_external_id).await?;
     let currency = currency_at(query.currency.as_deref(), "currency")?;
     let code = requested_code(
         currency.as_ref(),
@@ -1943,8 +1943,8 @@ async fn charged(
 #[utoipa::path(
     post,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/top-ups",
-    params(("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`")),
+    path = "/api/v2/customers/{id_or_external_id}/top-ups",
+    params(("id_or_external_id" = String, Path, description = "Customer id, or its external id")),
     request_body = CreateTopUp,
     responses(
         (status = 201, description = "Paid, settling, or waiting for the customer", body = TopUp),
@@ -1959,7 +1959,7 @@ pub async fn create_top_up(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
     headers: HeaderMap,
-    Path(id_or_alias): Path<String>,
+    Path(id_or_external_id): Path<String>,
     Body(body): Body<CreateTopUp>,
 ) -> Result<Response, Problem> {
     let key = required_key(&headers, "A top-up")?;
@@ -2021,7 +2021,7 @@ pub async fn create_top_up(
             })
         })
         .transpose()?;
-    let customer = ids::customer(&state, tenant_id, &id_or_alias).await?;
+    let customer = ids::customer(&state, tenant_id, &id_or_external_id).await?;
     let identity = ApiIdempotency::new(
         "v2.top_up.create",
         &key,

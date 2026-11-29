@@ -606,7 +606,7 @@
           {
             "name": "customer",
             "in": "query",
-            "description": "The customer's id, or its alias as `ext:<alias>`.",
+            "description": "The customer's id or external id.",
             "required": false,
             "schema": {
               "type": "string"
@@ -693,7 +693,7 @@
           "Checkout sessions"
         ],
         "summary": "Create a checkout session",
-        "description": "A hosted checkout of a plan for a customer (its id, or `ext:<alias>`): the plan by code, its\noption by alias, seat counts by managed quantity code, usage levels by product code, price\noverrides, charges of its own, add-ons and coupons by code, resolved and checked as\n`POST /subscriptions` checks them. The customer pays on `url`; the subscription is created\nthen. Expires in an hour unless `expires_in_hours` says otherwise.",
+        "description": "A hosted checkout of a plan for a customer (its id or its external id): the plan by code, its\noption by alias, seat counts by managed quantity code, usage levels by product code, price\noverrides, charges of its own, add-ons and coupons by code, resolved and checked as\n`POST /subscriptions` checks them. The customer pays on `url`; the subscription is created\nthen. Expires in an hour unless `expires_in_hours` says otherwise.",
         "operationId": "create_checkout_session",
         "requestBody": {
           "content": {
@@ -1588,7 +1588,7 @@
                 "$ref": "#/components/schemas/CheckCoupon"
               },
               "example": {
-                "customer": "ext:northwind",
+                "customer": "northwind",
                 "plan": "growth"
               }
             }
@@ -1996,7 +1996,7 @@
           {
             "name": "customer",
             "in": "query",
-            "description": "Only this customer's: its id, or `ext:<alias>`.",
+            "description": "Only this customer's: its id or its external id.",
             "required": false,
             "schema": {
               "type": "string"
@@ -3363,7 +3363,7 @@
           {
             "name": "search",
             "in": "query",
-            "description": "Matched anywhere in the name, the alias or the email, ignoring case.",
+            "description": "Matched anywhere in the name, the external id or the email, ignoring case.",
             "required": false,
             "schema": {
               "type": "string"
@@ -3443,7 +3443,7 @@
                   "data": [
                     {
                       "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                      "alias": "northwind",
+                      "external_id": "northwind",
                       "type": "company",
                       "name": "Northwind Labs GmbH",
                       "email": "billing@northwind.example",
@@ -3534,7 +3534,7 @@
           "Customers"
         ],
         "summary": "Create a customer",
-        "description": "Answers the customer created. A company needs a `name`; an individual a `first_name`, a\n`last_name` and a billing country, its `name` made of them. `currency` is one of the\ntenant's; the invoicing entity is the tenant's default unless `invoicing.entity` names\nanother. An `alias` another customer has is refused (`409 already_exists` at `/alias`).",
+        "description": "Answers the customer created. A company needs a `name`; an individual a `first_name`, a\n`last_name` and a billing country, its `name` made of them. `currency` is one of the\ntenant's; the invoicing entity is the tenant's default unless `invoicing.entity` names\nanother. An `external_id` another customer has is refused (`409 already_exists` at\n`/external_id`).",
         "operationId": "create_customer",
         "requestBody": {
           "content": {
@@ -3543,7 +3543,7 @@
                 "$ref": "#/components/schemas/CreateCustomer"
               },
               "example": {
-                "alias": "northwind",
+                "external_id": "northwind",
                 "name": "Northwind Labs GmbH",
                 "email": "billing@northwind.example",
                 "currency": "EUR",
@@ -3576,7 +3576,7 @@
                 },
                 "example": {
                   "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                  "alias": "northwind",
+                  "external_id": "northwind",
                   "type": "company",
                   "name": "Northwind Labs GmbH",
                   "email": "billing@northwind.example",
@@ -3626,7 +3626,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "409": {
-            "description": "The alias names another customer",
+            "description": "The external id names another customer",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3680,19 +3680,19 @@
         "x-idempotency": "optional"
       }
     },
-    "/api/v2/customers/{id_or_alias}": {
+    "/api/v2/customers/{id_or_external_id}": {
       "get": {
         "tags": [
           "Customers"
         ],
         "summary": "Get a customer",
-        "description": "By id, or by its alias as `ext:<alias>`; an archived one too.",
+        "description": "By id or external id; an archived one too.",
         "operationId": "get_customer",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -3709,7 +3709,7 @@
                 },
                 "example": {
                   "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                  "alias": "northwind",
+                  "external_id": "northwind",
                   "type": "company",
                   "name": "Northwind Labs GmbH",
                   "email": "billing@northwind.example",
@@ -3793,9 +3793,9 @@
         "operationId": "update_customer",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -3828,7 +3828,7 @@
                 },
                 "example": {
                   "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                  "alias": "northwind",
+                  "external_id": "northwind",
                   "type": "company",
                   "name": "Northwind Labs GmbH",
                   "email": "billing@northwind.example",
@@ -3895,7 +3895,7 @@
             }
           },
           "409": {
-            "description": "The alias names another customer",
+            "description": "The external id names another customer",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3942,7 +3942,7 @@
         "x-meteroid-edition": "oss"
       }
     },
-    "/api/v2/customers/{id_or_alias}/archive": {
+    "/api/v2/customers/{id_or_external_id}/archive": {
       "post": {
         "tags": [
           "Customers"
@@ -3952,9 +3952,9 @@
         "operationId": "archive_customer",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -3971,7 +3971,7 @@
                 },
                 "example": {
                   "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                  "alias": "northwind",
+                  "external_id": "northwind",
                   "type": "company",
                   "name": "Northwind Labs GmbH",
                   "email": "billing@northwind.example",
@@ -4078,7 +4078,7 @@
         "x-idempotency": "optional"
       }
     },
-    "/api/v2/customers/{id_or_alias}/credit-grants": {
+    "/api/v2/customers/{id_or_external_id}/credit-grants": {
       "get": {
         "tags": [
           "Customers"
@@ -4088,9 +4088,9 @@
         "operationId": "list_credit_grants",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -4248,9 +4248,9 @@
         "operationId": "create_credit_grant",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -4371,7 +4371,7 @@
         "x-idempotency": "required"
       }
     },
-    "/api/v2/customers/{id_or_alias}/credit-grants/{grant_id}": {
+    "/api/v2/customers/{id_or_external_id}/credit-grants/{grant_id}": {
       "get": {
         "tags": [
           "Customers"
@@ -4381,9 +4381,9 @@
         "operationId": "get_credit_grant",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -4454,7 +4454,7 @@
         "x-meteroid-edition": "oss"
       }
     },
-    "/api/v2/customers/{id_or_alias}/credit-ledger": {
+    "/api/v2/customers/{id_or_external_id}/credit-ledger": {
       "get": {
         "tags": [
           "Customers"
@@ -4464,9 +4464,9 @@
         "operationId": "list_credit_ledger",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -4593,7 +4593,7 @@
         }
       }
     },
-    "/api/v2/customers/{id_or_alias}/entitlement-overrides": {
+    "/api/v2/customers/{id_or_external_id}/entitlement-overrides": {
       "get": {
         "tags": [
           "Customers"
@@ -4603,9 +4603,9 @@
         "operationId": "list_entitlement_overrides",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -4731,9 +4731,9 @@
         "operationId": "create_entitlement_override",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -4939,7 +4939,7 @@
         "x-idempotency": "optional"
       }
     },
-    "/api/v2/customers/{id_or_alias}/entitlement-overrides/{id}": {
+    "/api/v2/customers/{id_or_external_id}/entitlement-overrides/{id}": {
       "get": {
         "tags": [
           "Customers"
@@ -4948,9 +4948,9 @@
         "operationId": "get_entitlement_override",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -5029,9 +5029,9 @@
         "operationId": "delete_entitlement_override",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -5121,9 +5121,9 @@
         "operationId": "update_entitlement_override",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -5240,7 +5240,7 @@
         "x-meteroid-edition": "oss"
       }
     },
-    "/api/v2/customers/{id_or_alias}/entitlements": {
+    "/api/v2/customers/{id_or_external_id}/entitlements": {
       "get": {
         "tags": [
           "Customers"
@@ -5250,9 +5250,9 @@
         "operationId": "get_customer_entitlements",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -5526,7 +5526,7 @@
         "x-meteroid-edition": "oss"
       }
     },
-    "/api/v2/customers/{id_or_alias}/entitlements/check": {
+    "/api/v2/customers/{id_or_external_id}/entitlements/check": {
       "post": {
         "tags": [
           "Customers"
@@ -5536,9 +5536,9 @@
         "operationId": "check_entitlement",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -5777,7 +5777,7 @@
         "x-meteroid-edition": "oss"
       }
     },
-    "/api/v2/customers/{id_or_alias}/entitlements/{feature}": {
+    "/api/v2/customers/{id_or_external_id}/entitlements/{feature}": {
       "get": {
         "tags": [
           "Customers"
@@ -5787,9 +5787,9 @@
         "operationId": "get_customer_entitlement",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -5940,7 +5940,7 @@
         "x-meteroid-edition": "oss"
       }
     },
-    "/api/v2/customers/{id_or_alias}/entitlements/{feature}/check": {
+    "/api/v2/customers/{id_or_external_id}/entitlements/{feature}/check": {
       "get": {
         "tags": [
           "Customers"
@@ -5950,9 +5950,9 @@
         "operationId": "check_entitlement_by_query",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -6242,7 +6242,7 @@
         "x-meteroid-edition": "oss"
       }
     },
-    "/api/v2/customers/{id_or_alias}/entitlements/{feature}/usage": {
+    "/api/v2/customers/{id_or_external_id}/entitlements/{feature}/usage": {
       "post": {
         "tags": [
           "Customers"
@@ -6252,9 +6252,9 @@
         "operationId": "report_entitlement_usage",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -6419,7 +6419,7 @@
         "x-idempotency": "required"
       }
     },
-    "/api/v2/customers/{id_or_alias}/portal-token": {
+    "/api/v2/customers/{id_or_external_id}/portal-token": {
       "post": {
         "tags": [
           "Customers"
@@ -6429,9 +6429,9 @@
         "operationId": "create_portal_token",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -6531,7 +6531,7 @@
         "x-idempotency": "optional"
       }
     },
-    "/api/v2/customers/{id_or_alias}/resources": {
+    "/api/v2/customers/{id_or_external_id}/resources": {
       "get": {
         "tags": [
           "Customers"
@@ -6541,9 +6541,9 @@
         "operationId": "list_resources",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -6670,7 +6670,7 @@
         }
       }
     },
-    "/api/v2/customers/{id_or_alias}/resources/{type}/{key}": {
+    "/api/v2/customers/{id_or_external_id}/resources/{type}/{key}": {
       "get": {
         "tags": [
           "Customers"
@@ -6679,9 +6679,9 @@
         "operationId": "get_resource",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -6769,9 +6769,9 @@
         "operationId": "put_resource",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -6923,9 +6923,9 @@
         "operationId": "delete_resource",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -7016,7 +7016,7 @@
         "x-meteroid-edition": "oss"
       }
     },
-    "/api/v2/customers/{id_or_alias}/resources/{type}/{key}/archive": {
+    "/api/v2/customers/{id_or_external_id}/resources/{type}/{key}/archive": {
       "post": {
         "tags": [
           "Customers"
@@ -7026,9 +7026,9 @@
         "operationId": "archive_resource",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -7115,7 +7115,7 @@
         "x-idempotency": "optional"
       }
     },
-    "/api/v2/customers/{id_or_alias}/resources/{type}/{key}/unarchive": {
+    "/api/v2/customers/{id_or_external_id}/resources/{type}/{key}/unarchive": {
       "post": {
         "tags": [
           "Customers"
@@ -7124,9 +7124,9 @@
         "operationId": "unarchive_resource",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -7213,7 +7213,7 @@
         "x-idempotency": "optional"
       }
     },
-    "/api/v2/customers/{id_or_alias}/top-ups": {
+    "/api/v2/customers/{id_or_external_id}/top-ups": {
       "post": {
         "tags": [
           "Customers"
@@ -7223,9 +7223,9 @@
         "operationId": "create_top_up",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -7364,7 +7364,7 @@
         "x-idempotency": "required"
       }
     },
-    "/api/v2/customers/{id_or_alias}/unarchive": {
+    "/api/v2/customers/{id_or_external_id}/unarchive": {
       "post": {
         "tags": [
           "Customers"
@@ -7374,9 +7374,9 @@
         "operationId": "unarchive_customer",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -7393,7 +7393,7 @@
                 },
                 "example": {
                   "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                  "alias": "northwind",
+                  "external_id": "northwind",
                   "type": "company",
                   "name": "Northwind Labs GmbH",
                   "email": "billing@northwind.example",
@@ -7478,7 +7478,7 @@
         "x-idempotency": "optional"
       }
     },
-    "/api/v2/customers/{id_or_alias}/usage": {
+    "/api/v2/customers/{id_or_external_id}/usage": {
       "get": {
         "tags": [
           "Customers"
@@ -7488,9 +7488,9 @@
         "operationId": "get_customer_usage",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -7612,7 +7612,7 @@
         "x-meteroid-edition": "oss"
       }
     },
-    "/api/v2/customers/{id_or_alias}/usage/costs": {
+    "/api/v2/customers/{id_or_external_id}/usage/costs": {
       "get": {
         "tags": [
           "Customers"
@@ -7622,9 +7622,9 @@
         "operationId": "get_customer_usage_costs",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -7782,7 +7782,7 @@
         "x-meteroid-edition": "oss"
       }
     },
-    "/api/v2/customers/{id_or_alias}/usage/events": {
+    "/api/v2/customers/{id_or_external_id}/usage/events": {
       "get": {
         "tags": [
           "Customers"
@@ -7792,9 +7792,9 @@
         "operationId": "list_customer_usage_events",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -7963,7 +7963,7 @@
         }
       }
     },
-    "/api/v2/customers/{id_or_alias}/usage/unattributed": {
+    "/api/v2/customers/{id_or_external_id}/usage/unattributed": {
       "get": {
         "tags": [
           "Customers"
@@ -7973,9 +7973,9 @@
         "operationId": "get_unattributed_usage",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -8088,7 +8088,7 @@
         "x-meteroid-edition": "oss"
       }
     },
-    "/api/v2/customers/{id_or_alias}/wallets": {
+    "/api/v2/customers/{id_or_external_id}/wallets": {
       "get": {
         "tags": [
           "Customers"
@@ -8098,9 +8098,9 @@
         "operationId": "list_wallets",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -8162,7 +8162,7 @@
         "x-meteroid-edition": "oss"
       }
     },
-    "/api/v2/customers/{id_or_alias}/wallets/{wallet}": {
+    "/api/v2/customers/{id_or_external_id}/wallets/{wallet}": {
       "get": {
         "tags": [
           "Customers"
@@ -8172,9 +8172,9 @@
         "operationId": "get_wallet",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -8253,9 +8253,9 @@
         "operationId": "update_wallet",
         "parameters": [
           {
-            "name": "id_or_alias",
+            "name": "id_or_external_id",
             "in": "path",
-            "description": "Customer id, or its alias as `ext:<alias>`",
+            "description": "Customer id, or its external id",
             "required": true,
             "schema": {
               "type": "string"
@@ -8573,7 +8573,7 @@
           "Events"
         ],
         "summary": "Ingest events",
-        "description": "Ingests usage events for metering and billing, 1 to 500 a request (the body 1 MB at most).\nAn event names its `customer` by Meteroid id or as `ext:<alias>`; its `properties` are\nstrings, numbers or booleans, which metering keeps as text (`1048576`, `true`). Its\n`timestamp` (RFC 3339, the time it is received when left out) is between 24 hours ago and\n1 hour from now, or up to 13 months ago with `allow_backfilling`.\n\nEvents are deduplicated by `(event_id, customer)`: re-sending the same pair is not counted\ntwice. The first copy received is kept and later copies are ignored, whatever they change.\n\nBy default one rejected event refuses the whole batch: the answer is `422\nvalidation_failed`, each rejected event in `errors` at its pointer (`/events/3`,\n`/events/3/customer`); sending the batch again once fixed is safe. With\n`allow_partial_failures`, the accepted events are ingested and the `200` names the rejected\nones in `rejected`. Metering names a rejected event by its `event_id` only: an `event_id`\nsent twice in one batch is matched to its copies in the batch's order.",
+        "description": "Ingests usage events for metering and billing, 1 to 500 a request (the body 1 MB at most).\nAn event names its `customer` by Meteroid id or external id; its `properties` are\nstrings, numbers or booleans, which metering keeps as text (`1048576`, `true`). Its\n`timestamp` (RFC 3339, the time it is received when left out) is between 24 hours ago and\n1 hour from now, or up to 13 months ago with `allow_backfilling`.\n\nEvents are deduplicated by `(event_id, customer)`: re-sending the same pair is not counted\ntwice. The first copy received is kept and later copies are ignored, whatever they change.\n\nBy default one rejected event refuses the whole batch: the answer is `422\nvalidation_failed`, each rejected event in `errors` at its pointer (`/events/3`,\n`/events/3/customer`); sending the batch again once fixed is safe. With\n`allow_partial_failures`, the accepted events are ingested and the `200` names the rejected\nones in `rejected`. Metering names a rejected event by its `event_id` only: an `event_id`\nsent twice in one batch is matched to its copies in the batch's order.",
         "operationId": "ingest_events",
         "requestBody": {
           "content": {
@@ -8586,7 +8586,7 @@
                   {
                     "event_id": "01JDQ6K3W8Z4N2V7R5T9X1M3B6",
                     "code": "completion",
-                    "customer": "ext:northwind",
+                    "customer": "northwind",
                     "timestamp": "2026-11-26T09:12:44Z",
                     "properties": {
                       "model": "large",
@@ -8596,7 +8596,7 @@
                   {
                     "event_id": "01JDQ6K4A1C3E5G7J9L2N4Q6S8",
                     "code": "completion",
-                    "customer": "ext:northwind",
+                    "customer": "northwind",
                     "properties": {
                       "model": "small",
                       "tokens": 412
@@ -9855,7 +9855,7 @@
           {
             "name": "customer",
             "in": "query",
-            "description": "Only this customer's: its id, or `ext:<alias>`.",
+            "description": "Only this customer's: its id or its external id.",
             "required": false,
             "schema": {
               "type": "string"
@@ -9987,12 +9987,12 @@
                       "type": "recurring",
                       "customer": {
                         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                        "alias": "northwind",
+                        "external_id": "northwind",
                         "name": "Northwind Labs GmbH"
                       },
                       "customer_details": {
                         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                        "alias": "northwind",
+                        "external_id": "northwind",
                         "name": "Northwind Labs GmbH",
                         "email": "billing@northwind.example",
                         "billing_address": {
@@ -10041,12 +10041,12 @@
                       "type": "adjustment",
                       "customer": {
                         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                        "alias": "northwind",
+                        "external_id": "northwind",
                         "name": "Northwind Labs GmbH"
                       },
                       "customer_details": {
                         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                        "alias": "northwind",
+                        "external_id": "northwind",
                         "name": "Northwind Labs GmbH",
                         "email": "billing@northwind.example",
                         "billing_address": {
@@ -10160,7 +10160,7 @@
                 "$ref": "#/components/schemas/CreateInvoice"
               },
               "example": {
-                "customer": "ext:northwind",
+                "customer": "northwind",
                 "currency": "EUR",
                 "memo": "Onboarding workshop",
                 "purchase_order": "PO-2026-114",
@@ -10193,12 +10193,12 @@
                   "type": "one_off",
                   "customer": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH"
                   },
                   "customer_details": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH",
                     "email": "billing@northwind.example",
                     "billing_address": {
@@ -10372,12 +10372,12 @@
                   "type": "recurring",
                   "customer": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH"
                   },
                   "customer_details": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH",
                     "email": "billing@northwind.example",
                     "billing_address": {
@@ -10581,12 +10581,12 @@
                   "type": "one_off",
                   "customer": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH"
                   },
                   "customer_details": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH",
                     "email": "billing@northwind.example",
                     "billing_address": {
@@ -10768,12 +10768,12 @@
                   "type": "one_off",
                   "customer": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH"
                   },
                   "customer_details": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH",
                     "email": "billing@northwind.example",
                     "billing_address": {
@@ -10962,12 +10962,12 @@
                   "type": "recurring",
                   "customer": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH"
                   },
                   "customer_details": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH",
                     "email": "billing@northwind.example",
                     "billing_address": {
@@ -11231,12 +11231,12 @@
                   "type": "one_off",
                   "customer": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH"
                   },
                   "customer_details": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH",
                     "email": "billing@northwind.example",
                     "billing_address": {
@@ -11427,12 +11427,12 @@
                   "type": "recurring",
                   "customer": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH"
                   },
                   "customer_details": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH",
                     "email": "billing@northwind.example",
                     "billing_address": {
@@ -11704,12 +11704,12 @@
                   "type": "recurring",
                   "customer": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH"
                   },
                   "customer_details": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH",
                     "email": "billing@northwind.example",
                     "billing_address": {
@@ -12036,12 +12036,12 @@
                   "type": "one_off",
                   "customer": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH"
                   },
                   "customer_details": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH",
                     "email": "billing@northwind.example",
                     "billing_address": {
@@ -12215,12 +12215,12 @@
                   "type": "one_off",
                   "customer": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH"
                   },
                   "customer_details": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH",
                     "email": "billing@northwind.example",
                     "billing_address": {
@@ -17261,7 +17261,7 @@
           {
             "name": "customer",
             "in": "query",
-            "description": "Only this customer's: its id, or `ext:<alias>`.",
+            "description": "Only this customer's: its id or its external id.",
             "required": false,
             "schema": {
               "type": "string"
@@ -17370,7 +17370,7 @@
           "Quotes"
         ],
         "summary": "Create a quote",
-        "description": "A draft quote for the customer (its id, or `ext:<alias>`) on a published version of a plan\n(by code or id), named as `POST /subscriptions` names a purchase: its option, seat counts,\nlevels, price overrides, own charges, add-ons and coupons, and its price schedule (`phases`)\nand contract `term` (Enterprise). A quote is in its plan's currency.",
+        "description": "A draft quote for the customer (its id or its external id) on a published version of a plan\n(by code or id), named as `POST /subscriptions` names a purchase: its option, seat counts,\nlevels, price overrides, own charges, add-ons and coupons, and its price schedule (`phases`)\nand contract `term` (Enterprise). A quote is in its plan's currency.",
         "operationId": "create_quote",
         "requestBody": {
           "content": {
@@ -19352,7 +19352,7 @@
           {
             "name": "customer",
             "in": "query",
-            "description": "Only this customer's: its id, or `ext:<alias>`.",
+            "description": "Only this customer's: its id or its external id.",
             "required": false,
             "schema": {
               "type": "string"
@@ -19469,7 +19469,7 @@
                       "external_id": "northwind-growth",
                       "customer": {
                         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                        "alias": "northwind",
+                        "external_id": "northwind",
                         "name": "Northwind Labs GmbH"
                       },
                       "plan": {
@@ -19568,7 +19568,7 @@
           "Subscriptions"
         ],
         "summary": "Create a subscription",
-        "description": "The customer (its id, or `ext:<alias>`) on a plan (by code or id): its option by alias, seat\ncounts by managed quantity code, usage levels by product code, price overrides, charges of its\nown, add-ons, its offer and trial, and coupons by id or code. It is sold in its customer's\ncurrency when the plan sells it, else in the plan's; a `currency` sent is checked against it.\nA refused offer or code answers its field error code (`already_redeemed`, `not_redeemable`,\n`not_eligible`, `not_applicable`…) at `/offer` or `/coupons/<i>`. An `Idempotency-Key` is\nrequired: a retry never creates a second subscription.",
+        "description": "The customer (its id or its external id) on a plan (by code or id): its option by alias, seat\ncounts by managed quantity code, usage levels by product code, price overrides, charges of its\nown, add-ons, its offer and trial, and coupons by id or code. It is sold in its customer's\ncurrency when the plan sells it, else in the plan's; a `currency` sent is checked against it.\nA refused offer or code answers its field error code (`already_redeemed`, `not_redeemable`,\n`not_eligible`, `not_applicable`…) at `/offer` or `/coupons/<i>`. An `Idempotency-Key` is\nrequired: a retry never creates a second subscription.",
         "operationId": "create_subscription",
         "requestBody": {
           "content": {
@@ -19577,7 +19577,7 @@
                 "$ref": "#/components/schemas/CreateSubscription"
               },
               "example": {
-                "customer": "ext:northwind",
+                "customer": "northwind",
                 "plan": "growth",
                 "option": "monthly",
                 "external_id": "northwind-growth",
@@ -19621,7 +19621,7 @@
                   "external_id": "northwind-growth",
                   "customer": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH"
                   },
                   "plan": {
@@ -19975,7 +19975,7 @@
                   "external_id": "northwind-growth",
                   "customer": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH"
                   },
                   "plan": {
@@ -20218,7 +20218,7 @@
                   "external_id": "northwind-growth",
                   "customer": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH"
                   },
                   "plan": {
@@ -20499,7 +20499,7 @@
                     "external_id": "northwind-growth",
                     "customer": {
                       "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                      "alias": "northwind",
+                      "external_id": "northwind",
                       "name": "Northwind Labs GmbH"
                     },
                     "plan": {
@@ -20951,7 +20951,7 @@
                     "external_id": "northwind-growth",
                     "customer": {
                       "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                      "alias": "northwind",
+                      "external_id": "northwind",
                       "name": "Northwind Labs GmbH"
                     },
                     "plan": {
@@ -21243,7 +21243,7 @@
                     "external_id": "northwind-growth",
                     "customer": {
                       "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                      "alias": "northwind",
+                      "external_id": "northwind",
                       "name": "Northwind Labs GmbH"
                     },
                     "plan": {
@@ -21579,7 +21579,7 @@
                     "external_id": "northwind-growth",
                     "customer": {
                       "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                      "alias": "northwind",
+                      "external_id": "northwind",
                       "name": "Northwind Labs GmbH"
                     },
                     "plan": {
@@ -21884,7 +21884,7 @@
                   "external_id": "northwind-growth",
                   "customer": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH"
                   },
                   "plan": {
@@ -22172,7 +22172,7 @@
                   "external_id": "northwind-growth",
                   "customer": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH"
                   },
                   "plan": {
@@ -22631,7 +22631,7 @@
                   "external_id": "northwind-growth",
                   "customer": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH"
                   },
                   "plan": {
@@ -22970,7 +22970,7 @@
                     "external_id": "northwind-growth",
                     "customer": {
                       "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                      "alias": "northwind",
+                      "external_id": "northwind",
                       "name": "Northwind Labs GmbH"
                     },
                     "plan": {
@@ -23367,7 +23367,7 @@
                     "external_id": "northwind-growth",
                     "customer": {
                       "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                      "alias": "northwind",
+                      "external_id": "northwind",
                       "name": "Northwind Labs GmbH"
                     },
                     "plan": {
@@ -23625,7 +23625,7 @@
                     "external_id": "northwind-growth",
                     "customer": {
                       "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                      "alias": "northwind",
+                      "external_id": "northwind",
                       "name": "Northwind Labs GmbH"
                     },
                     "plan": {
@@ -24056,7 +24056,7 @@
                     "external_id": "northwind-growth",
                     "customer": {
                       "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                      "alias": "northwind",
+                      "external_id": "northwind",
                       "name": "Northwind Labs GmbH"
                     },
                     "plan": {
@@ -24358,7 +24358,7 @@
                     "external_id": "northwind-growth",
                     "customer": {
                       "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                      "alias": "northwind",
+                      "external_id": "northwind",
                       "name": "Northwind Labs GmbH"
                     },
                     "plan": {
@@ -24682,7 +24682,7 @@
                     "external_id": "northwind-growth",
                     "customer": {
                       "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                      "alias": "northwind",
+                      "external_id": "northwind",
                       "name": "Northwind Labs GmbH"
                     },
                     "plan": {
@@ -25003,7 +25003,7 @@
                   "external_id": "northwind-growth",
                   "customer": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH"
                   },
                   "plan": {
@@ -25119,7 +25119,7 @@
                   "external_id": "northwind-growth",
                   "customer": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH"
                   },
                   "plan": {
@@ -25451,7 +25451,7 @@
                     "external_id": "northwind-growth",
                     "customer": {
                       "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                      "alias": "northwind",
+                      "external_id": "northwind",
                       "name": "Northwind Labs GmbH"
                     },
                     "plan": {
@@ -25710,7 +25710,7 @@
                   "external_id": "northwind-growth",
                   "customer": {
                     "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-                    "alias": "northwind",
+                    "external_id": "northwind",
                     "name": "Northwind Labs GmbH"
                   },
                   "plan": {
@@ -28046,7 +28046,7 @@
       "AddOnId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `add_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `add_` and base62.",
         "examples": [
           "add_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -28336,7 +28336,7 @@
       "ApiTokenId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `tkn_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `tkn_` and base62.",
         "examples": [
           "tkn_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -28514,7 +28514,7 @@
       "AppliedCouponId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `sub_cou_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `sub_cou_` and base62.",
         "examples": [
           "sub_cou_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -28855,7 +28855,7 @@
       "BillableMetricId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `bm_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `bm_` and base62.",
         "examples": [
           "bm_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -29783,7 +29783,7 @@
               "string",
               "null"
             ],
-            "description": "The customer redeeming it, by id or `ext:<alias>`: its eligibility and its past\nredemptions are checked."
+            "description": "The customer redeeming it, by id or external id: its eligibility and its past\nredemptions are checked."
           },
           "option": {
             "type": [
@@ -30380,7 +30380,7 @@
       "CheckoutSessionId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `che_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `che_` and base62.",
         "examples": [
           "che_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -30427,7 +30427,7 @@
       "ConnectedAccountId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `cacc_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `cacc_` and base62.",
         "examples": [
           "cacc_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -30976,7 +30976,7 @@
       "CouponId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `cou_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `cou_` and base62.",
         "examples": [
           "cou_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -31246,7 +31246,7 @@
           },
           "customer": {
             "type": "string",
-            "description": "The customer's id, or its alias as `ext:<alias>`."
+            "description": "The customer's id or external id."
           },
           "end_date": {
             "type": [
@@ -31614,18 +31614,11 @@
       },
       "CreateCustomer": {
         "type": "object",
-        "description": "A customer as written: the body of `POST /customers`, and what a merge patch of\n`PATCH /customers/{id_or_alias}` applies to.",
+        "description": "A customer as written: the body of `POST /customers`, and what a merge patch of\n`PATCH /customers/{id_or_external_id}` applies to.",
         "required": [
           "currency"
         ],
         "properties": {
-          "alias": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The integrator's own id, unique per tenant (`409` when another customer has it); paths\nthen take `ext:<alias>`. Not blank."
-          },
           "billing_address": {
             "oneOf": [
               {
@@ -31658,6 +31651,13 @@
               "null"
             ],
             "description": "The billing email."
+          },
+          "external_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The integrator's own id, unique per tenant (`409` when another customer has it), which\npaths then take. 1 to 255 bytes, never starting like a customer id (`cus_`)."
           },
           "first_name": {
             "type": [
@@ -31901,7 +31901,7 @@
           },
           "customer": {
             "type": "string",
-            "description": "The customer's id, or `ext:<alias>`."
+            "description": "The customer's id or external id."
           },
           "due_date": {
             "type": [
@@ -32380,7 +32380,7 @@
           },
           "customer": {
             "type": "string",
-            "description": "The customer's id, or its alias as `ext:<alias>`."
+            "description": "The customer's id or external id."
           },
           "customer_actions": {
             "oneOf": [
@@ -32708,7 +32708,7 @@
           },
           "customer": {
             "type": "string",
-            "description": "The customer's id, or its alias as `ext:<alias>`."
+            "description": "The customer's id or external id."
           },
           "end_date": {
             "type": [
@@ -33118,7 +33118,7 @@
       "CreditGrantId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `cgr_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `cgr_` and base62.",
         "examples": [
           "cgr_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -33435,7 +33435,7 @@
       "CreditNoteId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `crn_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `crn_` and base62.",
         "examples": [
           "crn_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -33605,7 +33605,7 @@
       "CreditUnitId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `cun_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `cun_` and base62.",
         "examples": [
           "cun_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -33868,7 +33868,7 @@
       "CustomPropertyDefinitionId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `cpd_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `cpd_` and base62.",
         "examples": [
           "cpd_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -34054,13 +34054,6 @@
           "updated_at"
         ],
         "properties": {
-          "alias": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The integrator's own id, unique per tenant; paths take it as `ext:<alias>`."
-          },
           "archived": {
             "type": "boolean",
             "description": "Archived: kept, with what is linked to it, but left out of lists unless asked."
@@ -34108,6 +34101,13 @@
             ],
             "description": "The billing email."
           },
+          "external_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The integrator's own id, unique per tenant; paths take it as the id does."
+          },
           "first_name": {
             "type": [
               "string",
@@ -34117,7 +34117,7 @@
           },
           "id": {
             "$ref": "#/components/schemas/CustomerId",
-            "description": "The customer's id; paths take it, or the alias as `ext:<alias>`."
+            "description": "The customer's id; paths take it, or the external id."
           },
           "invoicing": {
             "$ref": "#/components/schemas/CustomerInvoicing",
@@ -34570,7 +34570,7 @@
       "CustomerId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `cus_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `cus_` and base62.",
         "examples": [
           "cus_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -34685,7 +34685,7 @@
       "CustomerPaymentMethodId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `pm_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `pm_` and base62.",
         "examples": [
           "pm_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -34698,12 +34698,12 @@
           "name"
         ],
         "properties": {
-          "alias": {
+          "external_id": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The integrator's own id of the customer; name it as `ext:<alias>` in requests."
+            "description": "The integrator's own id of the customer, which requests may name it by."
           },
           "id": {
             "$ref": "#/components/schemas/CustomerId",
@@ -35219,13 +35219,6 @@
           "name"
         ],
         "properties": {
-          "alias": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The integrator's own id of the customer; name it as `ext:<alias>` in requests."
-          },
           "billing_address": {
             "oneOf": [
               {
@@ -35243,6 +35236,13 @@
               "null"
             ],
             "description": "The billing email."
+          },
+          "external_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The integrator's own id of the customer, which requests may name it by."
           },
           "id": {
             "$ref": "#/components/schemas/CustomerId",
@@ -35498,7 +35498,7 @@
               "string",
               "null"
             ],
-            "description": "The new draft's customer (its id, or `ext:<alias>`); the quote's when left out. Another\ncustomer's draft has no recipients."
+            "description": "The new draft's customer (its id or its external id); the quote's when left out. Another\ncustomer's draft has no recipients."
           }
         },
         "additionalProperties": false
@@ -35893,7 +35893,7 @@
       "EntitlementId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `ent_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `ent_` and base62.",
         "examples": [
           "ent_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -36324,7 +36324,7 @@
       "EntityActivityId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `act_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `act_` and base62.",
         "examples": [
           "act_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -36431,7 +36431,7 @@
       "EventId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `evt_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `evt_` and base62.",
         "examples": [
           "evt_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -36689,7 +36689,7 @@
       "FeatureId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `feat_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `feat_` and base62.",
         "examples": [
           "feat_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -37192,8 +37192,8 @@
           },
           "customer": {
             "type": "string",
-            "description": "The customer: its Meteroid id, or its alias as `ext:<alias>`.",
-            "example": "ext:acme"
+            "description": "The customer: its Meteroid id, or its external id.",
+            "example": "acme"
           },
           "event_id": {
             "type": "string",
@@ -37651,7 +37651,7 @@
       "InvoiceId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `inv_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `inv_` and base62.",
         "examples": [
           "inv_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -37975,7 +37975,7 @@
       "InvoicingEntityId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `ive_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `ive_` and base62.",
         "examples": [
           "ive_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -38321,7 +38321,7 @@
       "LedgerEntryId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `wle_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `wle_` and base62.",
         "examples": [
           "wle_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -38790,7 +38790,7 @@
       "ManagedQuantityId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `mq_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `mq_` and base62.",
         "examples": [
           "mq_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -39572,7 +39572,7 @@
       "OAuthAppId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `app_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `app_` and base62.",
         "examples": [
           "app_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -40114,7 +40114,7 @@
       "OfferGrantId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `ofg_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `ofg_` and base62.",
         "examples": [
           "ofg_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -40219,7 +40219,7 @@
       "OfferId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `ofr_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `ofr_` and base62.",
         "examples": [
           "ofr_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -40434,7 +40434,7 @@
       "OrganizationId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `org_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `org_` and base62.",
         "examples": [
           "org_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -40724,7 +40724,7 @@
       "PaymentTransactionId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `pay_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `pay_` and base62.",
         "examples": [
           "pay_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -41684,7 +41684,7 @@
       "PlanId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `plan_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `plan_` and base62.",
         "examples": [
           "plan_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -42200,7 +42200,7 @@
       "PriceId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `pri_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `pri_` and base62.",
         "examples": [
           "pri_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -42652,7 +42652,7 @@
       "ProductFamilyId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `pf_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `pf_` and base62.",
         "examples": [
           "pf_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -42706,7 +42706,7 @@
       "ProductId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `prd_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `prd_` and base62.",
         "examples": [
           "prd_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -43323,7 +43323,7 @@
       "QuoteId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `quo_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `quo_` and base62.",
         "examples": [
           "quo_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -44015,7 +44015,7 @@
       "RateCardId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `rc_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `rc_` and base62.",
         "examples": [
           "rc_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -44398,7 +44398,7 @@
       "ResourceId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `res_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `res_` and base62.",
         "examples": [
           "res_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -44580,7 +44580,7 @@
       "ResourceTypeId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `rty_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `rty_` and base62.",
         "examples": [
           "rty_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -44782,7 +44782,7 @@
       "ScheduledEventId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `sev_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `sev_` and base62.",
         "examples": [
           "sev_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -45528,7 +45528,7 @@
       "SubscriptionAddOnId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `sub_add_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `sub_add_` and base62.",
         "examples": [
           "sub_add_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -46012,7 +46012,7 @@
       "SubscriptionId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `sub_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `sub_` and base62.",
         "examples": [
           "sub_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -46070,7 +46070,7 @@
       "SubscriptionPriceComponentId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `sub_price_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `sub_price_` and base62.",
         "examples": [
           "sub_price_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -46319,7 +46319,7 @@
       "TenantId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `ten_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `ten_` and base62.",
         "examples": [
           "ten_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -47609,13 +47609,6 @@
         "type": "object",
         "description": "A JSON merge patch of a customer (RFC 7396): a field left out is unchanged, `null` clears it,\nan object (an address, `tax`, `invoicing`, `custom_properties`) is merged field by field, a\nlist is replaced. Every field of the customer as written may be sent.",
         "properties": {
-          "alias": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The integrator's own id, unique per tenant; `null` removes it."
-          },
           "billing_address": {
             "oneOf": [
               {
@@ -47651,6 +47644,13 @@
               "null"
             ],
             "description": "The billing email."
+          },
+          "external_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The integrator's own id, unique per tenant; `null` removes it."
           },
           "first_name": {
             "type": [
@@ -49442,7 +49442,7 @@
       "WebhookDeliveryId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `whd_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `whd_` and base62.",
         "examples": [
           "whd_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -49614,7 +49614,7 @@
       "WebhookEndpointId": {
         "type": "string",
         "format": "MeteroidId",
-        "description": "An id in its prefixed form, `whe_` and base62; a request also reads its UUID form.",
+        "description": "An id in its prefixed form, `whe_` and base62.",
         "examples": [
           "whe_7n42DGM5Tflk9n8mt7Fhc7"
         ]
@@ -49950,7 +49950,7 @@
     },
     {
       "name": "Customers",
-      "description": "Who is billed: named by id or by alias (`ext:<alias>`), with their addresses, tax and invoicing settings and portal token, and what is theirs under the customer's path: what they may use (the snapshot, the check, usage counted by your app, overrides), their resources, credit per currency or credit unit (wallets, grants, the ledger, top-ups), usage, and budgets in the Enterprise edition."
+      "description": "Who is billed: named by id or by external id, with their addresses, tax and invoicing settings and portal token, and what is theirs under the customer's path: what they may use (the snapshot, the check, usage counted by your app, overrides), their resources, credit per currency or credit unit (wallets, grants, the ledger, top-ups), usage, and budgets in the Enterprise edition."
     },
     {
       "name": "Entitlements",
@@ -49958,7 +49958,7 @@
     },
     {
       "name": "Events",
-      "description": "Usage events, ingested for metering and billing: 1 to 500 a request, each naming its `customer` by id or `ext:<alias>`, its properties strings, numbers or booleans."
+      "description": "Usage events, ingested for metering and billing: 1 to 500 a request, each naming its `customer` by id or external id, its properties strings, numbers or booleans."
     },
     {
       "name": "Features",
@@ -50003,7 +50003,7 @@
     },
     {
       "name": "Resources",
-      "description": "What a customer has several of (sites, workspaces): types with identifying keys and attributes, one level below the customer. A customer's stored resources are under `/customers/{id_or_alias}/resources`."
+      "description": "What a customer has several of (sites, workspaces): types with identifying keys and attributes, one level below the customer. A customer's stored resources are under `/customers/{id_or_external_id}/resources`."
     },
     {
       "name": "Subscriptions",
@@ -50326,7 +50326,7 @@
     "customer.created": {
       "post": {
         "summary": "customer.created webhook",
-        "description": "A new customer was created\n\n`data` is the resource as `GET /api/v2/customers/{id_or_alias}` reads it, when the event is processed.",
+        "description": "A new customer was created\n\n`data` is the resource as `GET /api/v2/customers/{id_or_external_id}` reads it, when the event is processed.",
         "operationId": "webhook_customer_created",
         "tags": [
           "Webhooks"
@@ -50351,7 +50351,7 @@
     "customer.updated": {
       "post": {
         "summary": "customer.updated webhook",
-        "description": "A customer was updated (details, addresses, owner, custom properties, ...)\n\n`data` is the resource as `GET /api/v2/customers/{id_or_alias}` reads it, when the event is processed.",
+        "description": "A customer was updated (details, addresses, owner, custom properties, ...)\n\n`data` is the resource as `GET /api/v2/customers/{id_or_external_id}` reads it, when the event is processed.",
         "operationId": "webhook_customer_updated",
         "tags": [
           "Webhooks"

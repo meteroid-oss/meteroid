@@ -402,7 +402,7 @@ crate::v2_list!(InvoiceList, Invoice);
 #[derive(Deserialize, IntoParams, Debug, Clone, Default)]
 #[into_params(parameter_in = Query)]
 pub struct InvoiceListQuery {
-    /// Only this customer's: its id, or `ext:<alias>`.
+    /// Only this customer's: its id or its external id.
     pub customer: Option<String>,
     /// Only this subscription's, by id or external id; with the consolidated invoices its drafts
     /// were merged into.
@@ -528,7 +528,7 @@ pub enum NewInvoiceStatus {
 #[derive(Deserialize, Serialize, ToSchema, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct CreateInvoice {
-    /// The customer's id, or `ext:<alias>`.
+    /// The customer's id or external id.
     pub customer: String,
     /// ISO 4217; the customer's when left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]

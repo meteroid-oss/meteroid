@@ -125,11 +125,11 @@ async fn creation_refusals_name_their_field_and_code() {
     seed(&f).await;
     let id = discount_coupon(&f, "WINTER", Some(1)).await;
 
-    let first = create(&f, "refusal-1", "ext:spotify", json!({"coupons": [id]})).await;
+    let first = create(&f, "refusal-1", "spotify", json!({"coupons": [id]})).await;
     assert_eq!(first.status, StatusCode::CREATED, "{:#}", first.body);
     assert_eq!(redeemed(&first.body, "WINTER")["status"], "active");
 
-    let exhausted = create(&f, "refusal-2", "ext:uber", json!({"coupons": ["winter"]})).await;
+    let exhausted = create(&f, "refusal-2", "uber", json!({"coupons": ["winter"]})).await;
     assert_eq!(
         exhausted.status,
         StatusCode::UNPROCESSABLE_ENTITY,
@@ -140,7 +140,7 @@ async fn creation_refusals_name_their_field_and_code() {
     assert_eq!(exhausted.body["errors"][0]["path"], "/coupons/0");
     assert_eq!(exhausted.body["errors"][0]["code"], "not_redeemable");
 
-    let unknown = create(&f, "refusal-3", "ext:uber", json!({"coupons": ["NOPE"]})).await;
+    let unknown = create(&f, "refusal-3", "uber", json!({"coupons": ["NOPE"]})).await;
     assert_eq!(unknown.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(unknown.body["errors"][0]["path"], "/coupons/0");
     assert_eq!(unknown.body["errors"][0]["code"], "not_found");
@@ -149,7 +149,7 @@ async fn creation_refusals_name_their_field_and_code() {
     let twice = create(
         &f,
         "refusal-4",
-        "ext:uber",
+        "uber",
         json!({"coupons": ["SPRING", other]}),
     )
     .await;
@@ -167,7 +167,7 @@ async fn creation_refusals_name_their_field_and_code() {
     let given = create(
         &f,
         "refusal-5",
-        "ext:spotify",
+        "spotify",
         json!({"offer": {"type": "plan"}}),
     )
     .await;
@@ -176,7 +176,7 @@ async fn creation_refusals_name_their_field_and_code() {
     let asked = create(
         &f,
         "refusal-6",
-        "ext:spotify",
+        "spotify",
         json!({"offer": {"type": "plan"}}),
     )
     .await;
@@ -340,7 +340,7 @@ async fn subscription_grants_render_as_a_tagged_union_with_their_rows() {
         .await;
     assert_eq!(set.status, StatusCode::OK, "{:#}", set.body);
     let offer_id = set.body["offer"]["id"].as_str().unwrap().to_owned();
-    let created = create(&f, "grants-union", "ext:spotify", json!({})).await;
+    let created = create(&f, "grants-union", "spotify", json!({})).await;
     assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
     let sub = &created.body;
 
@@ -375,7 +375,7 @@ async fn subscription_grants_render_as_a_tagged_union_with_their_rows() {
     }
     // A grant's own coupon row is never listed as a code redeemed.
     assert_eq!(sub["coupons"], json!([]), "{sub:#}");
-    let listed = f.get("/api/v2/subscriptions?customer=ext:spotify").await;
+    let listed = f.get("/api/v2/subscriptions?customer=spotify").await;
     let item = &listed.body["data"][0];
     assert_eq!(item["grants"], sub["grants"], "{item:#}");
 }
@@ -392,7 +392,7 @@ async fn subscription_coupons_list_codes_redeemed_including_offer_coupons() {
     let created = create(
         &f,
         "coupons-listed",
-        "ext:spotify",
+        "spotify",
         json!({"coupons": ["WINTER", coupon_id.to_string()]}),
     )
     .await;
@@ -447,7 +447,7 @@ async fn end_grant_and_end_coupon_endpoints_are_idempotent() {
         .await;
     assert_eq!(set.status, StatusCode::OK, "{:#}", set.body);
     discount_coupon(&f, "WINTER", None).await;
-    let created = create(&f, "ending", "ext:spotify", json!({"coupons": ["WINTER"]})).await;
+    let created = create(&f, "ending", "spotify", json!({"coupons": ["WINTER"]})).await;
     assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
     let credit_id = grant(&created.body, "credit")["id"]
         .as_str()
@@ -567,7 +567,7 @@ async fn every_rest_redemption_path_writes_an_application_naming_the_code() {
         )
         .await;
     assert!(v1.status.is_success(), "{:#}", v1.body);
-    let v2 = create(&f, "path-v2", "ext:spotify", json!({"coupons": ["VTWO"]})).await;
+    let v2 = create(&f, "path-v2", "spotify", json!({"coupons": ["VTWO"]})).await;
     assert_eq!(v2.status, StatusCode::CREATED, "{:#}", v2.body);
 
     for (path, created, code) in [("v1", &v1.body, v1_code), ("v2", &v2.body, v2_code)] {

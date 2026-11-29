@@ -124,7 +124,7 @@ async fn authorized_check(
 /// Get entitlements
 ///
 /// What the customer may use, for the customer as a whole and for the resource the token
-/// claims, as the server API's `GET /api/v2/customers/{id_or_alias}/entitlements` answers it,
+/// claims, as the server API's `GET /api/v2/customers/{id_or_external_id}/entitlements` answers it,
 /// with its `ETag`.
 #[utoipa::path(
     get,
@@ -170,7 +170,7 @@ pub async fn get_entitlements(
 /// Check an entitlement
 ///
 /// Whether the customer may use `requested` more of a feature now, as the server API's `POST
-/// /api/v2/customers/{id_or_alias}/entitlements/check` answers; `explain` and `current_count`
+/// /api/v2/customers/{id_or_external_id}/entitlements/check` answers; `explain` and `current_count`
 /// are refused.
 #[utoipa::path(
     post,

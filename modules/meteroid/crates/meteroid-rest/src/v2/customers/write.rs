@@ -20,6 +20,7 @@ use common_domain::ids::{AliasOr, InvoicingEntityId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use error_stack::Report;
 use http::StatusCode;
+use meteroid_store::domain::customers::validate_customer_alias;
 use meteroid_store::domain::{self, CustomerNew, CustomerUpdate};
 use meteroid_store::errors::StoreError;
 use meteroid_store::jwt_claims::default_customer_portal_token_ttl;
@@ -62,12 +63,16 @@ struct Written {
 }
 
 fn checked(input: &CustomerInput) -> Result<Written, Problem> {
-    if input
-        .alias
-        .as_deref()
-        .is_some_and(|alias| alias.trim().is_empty())
-    {
-        return Err(Problem::field("/alias", "invalid", "An alias is not blank"));
+    if let Some(external_id) = input.external_id.as_deref() {
+        if external_id.trim().is_empty() || external_id.trim().len() > 255 {
+            return Err(Problem::field(
+                "/external_id",
+                "invalid",
+                "An external id is 1 to 255 bytes",
+            ));
+        }
+        validate_customer_alias(external_id)
+            .map_err(|error| Problem::field("/external_id", "invalid", error.to_string()))?;
     }
     let name = text(&input.name).unwrap_or_default();
     if input.kind == super::model::CustomerKind::Company && name.is_empty() {
@@ -127,7 +132,7 @@ fn checked(input: &CustomerInput) -> Result<Written, Problem> {
         ));
     }
     Ok(Written {
-        alias: input.alias.as_deref().map(|alias| alias.trim().to_owned()),
+        alias: input.external_id.as_deref().map(|id| id.trim().to_owned()),
         name,
         currency,
         invoicing_entity_id,
@@ -160,16 +165,16 @@ fn emails(input: &CustomerInput) -> Vec<String> {
         .collect()
 }
 
-/// A unique violation on write read as the alias being taken.
-fn alias_taken(alias: Option<String>) -> impl FnOnce(Report<StoreError>) -> Problem {
+/// A unique violation on write read as the external id being taken.
+fn external_id_taken(external_id: Option<String>) -> impl FnOnce(Report<StoreError>) -> Problem {
     move |error| {
         let problem = Problem::from(error);
-        match (problem.code, alias) {
-            (ProblemCode::AlreadyExists, Some(alias)) => {
-                let message = format!("The alias '{alias}' names another customer");
+        match (problem.code, external_id) {
+            (ProblemCode::AlreadyExists, Some(external_id)) => {
+                let message = format!("The external id '{external_id}' names another customer");
                 let mut taken = Problem::conflict(ProblemCode::AlreadyExists, message.clone());
                 taken.errors.push(FieldError {
-                    path: "/alias".to_owned(),
+                    path: "/external_id".to_owned(),
                     code: "duplicate".to_owned(),
                     message,
                 });
@@ -185,7 +190,8 @@ fn alias_taken(alias: Option<String>) -> impl FnOnce(Report<StoreError>) -> Prob
 /// Answers the customer created. A company needs a `name`; an individual a `first_name`, a
 /// `last_name` and a billing country, its `name` made of them. `currency` is one of the
 /// tenant's; the invoicing entity is the tenant's default unless `invoicing.entity` names
-/// another. An `alias` another customer has is refused (`409 already_exists` at `/alias`).
+/// another. An `external_id` another customer has is refused (`409 already_exists` at
+/// `/external_id`).
 #[utoipa::path(
     post,
     tag = "Customers",
@@ -193,7 +199,7 @@ fn alias_taken(alias: Option<String>) -> impl FnOnce(Report<StoreError>) -> Prob
     request_body(content = CustomerInput, example = json!(crate::v2::examples::request("create_customer"))),
     responses(
         (status = 201, description = "Created", body = Customer, example = json!(crate::v2::examples::response("create_customer"))),
-        (status = 409, description = "The alias names another customer", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The external id names another customer", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
@@ -235,7 +241,7 @@ pub async fn create_customer(
             auth.tenant_id,
         )
         .await
-        .map_err(alias_taken(written.alias))?;
+        .map_err(external_id_taken(written.alias))?;
     Ok(self::written(&state, auth.tenant_id, StatusCode::CREATED, created).await)
 }
 
@@ -270,13 +276,13 @@ fn merge_patch(target: &mut serde_json::Value, patch: &serde_json::Value) {
 #[utoipa::path(
     patch,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}",
-    params(("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`")),
+    path = "/api/v2/customers/{id_or_external_id}",
+    params(("id_or_external_id" = String, Path, description = "Customer id, or its external id")),
     request_body(content = UpdateCustomer, content_type = "application/merge-patch+json", example = json!(crate::v2::examples::request("update_customer"))),
     responses(
         (status = 200, description = "Updated", body = Customer, example = json!(crate::v2::examples::response("update_customer"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "The alias names another customer", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The external id names another customer", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
@@ -284,7 +290,7 @@ fn merge_patch(target: &mut serde_json::Value, patch: &serde_json::Value) {
 pub async fn update_customer(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path(id_or_alias): Path<String>,
+    Path(id_or_external_id): Path<String>,
     Body(patch): Body<serde_json::Value>,
 ) -> Result<Response, Problem> {
     if !patch.is_object() {
@@ -294,7 +300,7 @@ pub async fn update_customer(
     }
     // Refuses a field of the wrong type before anything is read.
     crate::v2::extract::from_value::<UpdateCustomer>(patch.clone())?;
-    let existing = ids::customer(&state, auth.tenant_id, &id_or_alias).await?;
+    let existing = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
     let mut target =
         serde_json::to_value(CustomerInput::of(&existing)).map_err(|_| Problem::internal())?;
     merge_patch(&mut target, &patch);
@@ -341,7 +347,7 @@ pub async fn update_customer(
             },
         )
         .await
-        .map_err(alias_taken(written.alias))?;
+        .map_err(external_id_taken(written.alias))?;
     Ok(self::written(&state, auth.tenant_id, StatusCode::OK, updated).await)
 }
 
@@ -362,8 +368,8 @@ fn state_refusal(error: Report<StoreError>) -> Problem {
 #[utoipa::path(
     post,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/archive",
-    params(("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`")),
+    path = "/api/v2/customers/{id_or_external_id}/archive",
+    params(("id_or_external_id" = String, Path, description = "Customer id, or its external id")),
     responses(
         (status = 200, description = "Archived", body = Customer, example = json!(crate::v2::examples::response("archive_customer"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
@@ -374,9 +380,9 @@ fn state_refusal(error: Report<StoreError>) -> Problem {
 pub async fn archive_customer(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path(id_or_alias): Path<String>,
+    Path(id_or_external_id): Path<String>,
 ) -> Result<Response, Problem> {
-    let mut customer = ids::customer(&state, auth.tenant_id, &id_or_alias).await?;
+    let mut customer = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
     if customer.archived_at.is_none() {
         state
             .store
@@ -395,8 +401,8 @@ pub async fn archive_customer(
 #[utoipa::path(
     post,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/unarchive",
-    params(("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`")),
+    path = "/api/v2/customers/{id_or_external_id}/unarchive",
+    params(("id_or_external_id" = String, Path, description = "Customer id, or its external id")),
     responses(
         (status = 200, description = "Restored", body = Customer, example = json!(crate::v2::examples::response("unarchive_customer"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
@@ -406,9 +412,9 @@ pub async fn archive_customer(
 pub async fn unarchive_customer(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path(id_or_alias): Path<String>,
+    Path(id_or_external_id): Path<String>,
 ) -> Result<Response, Problem> {
-    let mut customer = ids::customer(&state, auth.tenant_id, &id_or_alias).await?;
+    let mut customer = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
     if customer.archived_at.is_some() {
         state
             .store
@@ -427,8 +433,8 @@ pub async fn unarchive_customer(
 #[utoipa::path(
     post,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/portal-token",
-    params(("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`")),
+    path = "/api/v2/customers/{id_or_external_id}/portal-token",
+    params(("id_or_external_id" = String, Path, description = "Customer id, or its external id")),
     request_body(content = PortalTokenInput, content_type = "application/json"),
     responses(
         (status = 201, description = "Issued", body = PortalToken),
@@ -441,7 +447,7 @@ pub async fn create_portal_token(
     Extension(auth): Extension<AuthorizedAsTenant>,
     delegated: Option<Extension<DelegatedCredentials>>,
     State(state): State<AppState>,
-    Path(id_or_alias): Path<String>,
+    Path(id_or_external_id): Path<String>,
     body: axum::body::Bytes,
 ) -> Result<(StatusCode, Json<PortalToken>), Problem> {
     let input: PortalTokenInput = if body.iter().all(u8::is_ascii_whitespace) {
@@ -467,7 +473,7 @@ pub async fn create_portal_token(
             "A token has a scope at least; leave scopes out for every one",
         ));
     }
-    let customer = ids::customer(&state, auth.tenant_id, &id_or_alias).await?;
+    let customer = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
     let claims = resource_input(
         &state,
         auth.tenant_id,

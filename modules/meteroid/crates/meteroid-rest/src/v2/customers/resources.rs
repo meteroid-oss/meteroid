@@ -1,4 +1,4 @@
-//! `/api/v2/customers/{id_or_alias}/resources/{type}/{key}` (ADR-0013 §25, ADR-0011 §3.4): a
+//! `/api/v2/customers/{id_or_external_id}/resources/{type}/{key}` (ADR-0013 §25, ADR-0011 §3.4): a
 //! customer's stored resources, by their type and key value, listed by keyset in SQL. A resource
 //! is stored for an override of it alone, a subscription for it, attributes the caller must not
 //! assert, and listing; one named only in a check needs none. It stays with its customer.
@@ -368,11 +368,11 @@ fn to_api(resource: DomainResource, resource_type: &ResourceType) -> Resource {
 async fn located(
     state: &AppState,
     auth: &AuthorizedAsTenant,
-    id_or_alias: &str,
+    id_or_external_id: &str,
     resource_type: &str,
     key: &str,
 ) -> Result<(Customer, ResourceType, Option<DomainResource>), Problem> {
-    let customer = ids::customer(state, auth.tenant_id, id_or_alias).await?;
+    let customer = ids::customer(state, auth.tenant_id, id_or_external_id).await?;
     let resource_type = ids::resource_type(state, auth.tenant_id, resource_type).await?;
     let found = state
         .store
@@ -407,9 +407,9 @@ fn not_found(resource_type: &ResourceType, key: &str) -> Problem {
 #[utoipa::path(
     get,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/resources/{type}/{key}",
+    path = "/api/v2/customers/{id_or_external_id}/resources/{type}/{key}",
     params(
-        ("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`"),
+        ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
         ("type" = String, Path, description = "Resource type code or id"),
         ("key" = String, Path, description = "The resource's key value"),
     ),
@@ -422,10 +422,10 @@ fn not_found(resource_type: &ResourceType, key: &str) -> Problem {
 pub async fn get_resource(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path((id_or_alias, resource_type, key)): Path<(String, String, String)>,
+    Path((id_or_external_id, resource_type, key)): Path<(String, String, String)>,
 ) -> Result<Json<Resource>, Problem> {
     let (_, resource_type, found) =
-        located(&state, &auth, &id_or_alias, &resource_type, &key).await?;
+        located(&state, &auth, &id_or_external_id, &resource_type, &key).await?;
     let resource = found.ok_or_else(|| not_found(&resource_type, &key))?;
     Ok(Json(to_api(resource, &resource_type)))
 }
@@ -437,9 +437,9 @@ pub async fn get_resource(
 #[utoipa::path(
     put,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/resources/{type}/{key}",
+    path = "/api/v2/customers/{id_or_external_id}/resources/{type}/{key}",
     params(
-        ("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`"),
+        ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
         ("type" = String, Path, description = "Resource type code or id"),
         ("key" = String, Path, description = "The resource's key value"),
     ),
@@ -456,11 +456,11 @@ pub async fn get_resource(
 pub async fn put_resource(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path((id_or_alias, resource_type, key)): Path<(String, String, String)>,
+    Path((id_or_external_id, resource_type, key)): Path<(String, String, String)>,
     Body(body): Body<PutResource>,
 ) -> Result<(StatusCode, Json<Resource>), Problem> {
     let (customer, resource_type, found) =
-        located(&state, &auth, &id_or_alias, &resource_type, &key).await?;
+        located(&state, &auth, &id_or_external_id, &resource_type, &key).await?;
     let name = body
         .name
         .as_deref()
@@ -492,11 +492,11 @@ pub async fn put_resource(
 async fn set_archived(
     state: &AppState,
     auth: &AuthorizedAsTenant,
-    (id_or_alias, resource_type, key): (String, String, String),
+    (id_or_external_id, resource_type, key): (String, String, String),
     archived: bool,
 ) -> Result<Json<Resource>, Problem> {
     let (_, resource_type, found) =
-        located(state, auth, &id_or_alias, &resource_type, &key).await?;
+        located(state, auth, &id_or_external_id, &resource_type, &key).await?;
     let resource = found.ok_or_else(|| not_found(&resource_type, &key))?;
     let updated = state
         .store
@@ -511,9 +511,9 @@ async fn set_archived(
 #[utoipa::path(
     post,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/resources/{type}/{key}/archive",
+    path = "/api/v2/customers/{id_or_external_id}/resources/{type}/{key}/archive",
     params(
-        ("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`"),
+        ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
         ("type" = String, Path, description = "Resource type code or id"),
         ("key" = String, Path, description = "The resource's key value"),
     ),
@@ -535,9 +535,9 @@ pub async fn archive_resource(
 #[utoipa::path(
     post,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/resources/{type}/{key}/unarchive",
+    path = "/api/v2/customers/{id_or_external_id}/resources/{type}/{key}/unarchive",
     params(
-        ("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`"),
+        ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
         ("type" = String, Path, description = "Resource type code or id"),
         ("key" = String, Path, description = "The resource's key value"),
     ),
@@ -562,9 +562,9 @@ pub async fn unarchive_resource(
 #[utoipa::path(
     delete,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/resources/{type}/{key}",
+    path = "/api/v2/customers/{id_or_external_id}/resources/{type}/{key}",
     params(
-        ("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`"),
+        ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
         ("type" = String, Path, description = "Resource type code or id"),
         ("key" = String, Path, description = "The resource's key value"),
     ),
@@ -578,10 +578,10 @@ pub async fn unarchive_resource(
 pub async fn delete_resource(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path((id_or_alias, resource_type, key)): Path<(String, String, String)>,
+    Path((id_or_external_id, resource_type, key)): Path<(String, String, String)>,
 ) -> Result<StatusCode, Problem> {
     let (_, resource_type, found) =
-        located(&state, &auth, &id_or_alias, &resource_type, &key).await?;
+        located(&state, &auth, &id_or_external_id, &resource_type, &key).await?;
     let resource = found.ok_or_else(|| not_found(&resource_type, &key))?;
     state
         .store
@@ -613,9 +613,9 @@ pub struct ResourceListQuery {
 #[utoipa::path(
     get,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/resources",
+    path = "/api/v2/customers/{id_or_external_id}/resources",
     params(
-        ("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`"),
+        ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
         ResourceListQuery,
     ),
     responses(
@@ -628,7 +628,7 @@ pub struct ResourceListQuery {
 pub async fn list_resources(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path(id_or_alias): Path<String>,
+    Path(id_or_external_id): Path<String>,
     Query(query): Query<ResourceListQuery>,
 ) -> Result<Json<ResourceList>, Problem> {
     let paging = PageQuery {
@@ -637,7 +637,7 @@ pub async fn list_resources(
     };
     let limit = paging.limit()?;
     let cursor = paging.cursor()?;
-    let customer = ids::customer(&state, auth.tenant_id, &id_or_alias).await?;
+    let customer = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
     let types = state
         .store
         .list_resource_types(auth.tenant_id, true)

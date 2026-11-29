@@ -1,4 +1,4 @@
-//! `/api/v2/customers/{id_or_alias}/entitlement-overrides` (ADR-0013 §25): the rows on the
+//! `/api/v2/customers/{id_or_external_id}/entitlement-overrides` (ADR-0013 §25): the rows on the
 //! customer and on its stored resources, applied after every subscription's. Each is created,
 //! edited (a new version under the same id, its history kept) and revoked one at a time.
 use super::resources::{ResourceName, stored_resource_id};
@@ -136,9 +136,9 @@ async fn render(
 #[utoipa::path(
     get,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/entitlement-overrides",
+    path = "/api/v2/customers/{id_or_external_id}/entitlement-overrides",
     params(
-        ("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`"),
+        ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
         OverrideListQuery,
     ),
     responses(
@@ -151,7 +151,7 @@ async fn render(
 pub async fn list_entitlement_overrides(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path(id_or_alias): Path<String>,
+    Path(id_or_external_id): Path<String>,
     Query(query): Query<OverrideListQuery>,
 ) -> Result<Json<EntitlementOverrideList>, Problem> {
     let paging = PageQuery {
@@ -160,7 +160,7 @@ pub async fn list_entitlement_overrides(
     };
     let limit = paging.limit()?;
     let cursor = paging.cursor()?;
-    let customer = ids::customer(&state, auth.tenant_id, &id_or_alias).await?;
+    let customer = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
     let feature: Option<FeatureId> = match query.feature.as_deref() {
         Some(raw) => Some(ids::feature(&state, auth.tenant_id, raw).await?.id),
         None => None,
@@ -196,8 +196,8 @@ pub async fn list_entitlement_overrides(
 #[utoipa::path(
     post,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/entitlement-overrides",
-    params(("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`")),
+    path = "/api/v2/customers/{id_or_external_id}/entitlement-overrides",
+    params(("id_or_external_id" = String, Path, description = "Customer id, or its external id")),
     request_body(
         content = CreateEntitlementOverride,
         examples(
@@ -229,11 +229,11 @@ pub async fn list_entitlement_overrides(
 pub async fn create_entitlement_override(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path(id_or_alias): Path<String>,
+    Path(id_or_external_id): Path<String>,
     Body(body): Body<CreateEntitlementOverride>,
 ) -> Result<Response, Problem> {
     let tenant_id = auth.tenant_id;
-    let customer = ids::customer(&state, tenant_id, &id_or_alias).await?;
+    let customer = ids::customer(&state, tenant_id, &id_or_external_id).await?;
     let feature = granted_feature(&state, tenant_id, &body.feature, "/feature").await?;
     let types = state.store.list_resource_types(tenant_id, true).await?;
     let resource_id = match &body.resource {
@@ -305,9 +305,9 @@ pub async fn create_entitlement_override(
 #[utoipa::path(
     get,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/entitlement-overrides/{id}",
+    path = "/api/v2/customers/{id_or_external_id}/entitlement-overrides/{id}",
     params(
-        ("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`"),
+        ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
         ("id" = String, Path, description = "Entitlement id"),
     ),
     responses(
@@ -319,9 +319,9 @@ pub async fn create_entitlement_override(
 pub async fn get_entitlement_override(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path((id_or_alias, id)): Path<(String, String)>,
+    Path((id_or_external_id, id)): Path<(String, String)>,
 ) -> Result<Json<Entitlement>, Problem> {
-    let customer = ids::customer(&state, auth.tenant_id, &id_or_alias).await?;
+    let customer = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
     let row = customer_row(&state, auth.tenant_id, customer.id, &id).await?;
     Ok(Json(render(&state, auth.tenant_id, row).await?))
 }
@@ -333,9 +333,9 @@ pub async fn get_entitlement_override(
 #[utoipa::path(
     patch,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/entitlement-overrides/{id}",
+    path = "/api/v2/customers/{id_or_external_id}/entitlement-overrides/{id}",
     params(
-        ("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`"),
+        ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
         ("id" = String, Path, description = "Entitlement id"),
     ),
     request_body(content = UpdateEntitlementOverride, content_type = "application/merge-patch+json"),
@@ -350,11 +350,11 @@ pub async fn get_entitlement_override(
 pub async fn update_entitlement_override(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path((id_or_alias, id)): Path<(String, String)>,
+    Path((id_or_external_id, id)): Path<(String, String)>,
     Body(patch): Body<UpdateEntitlementOverride>,
 ) -> Result<Response, Problem> {
     let tenant_id = auth.tenant_id;
-    let customer = ids::customer(&state, tenant_id, &id_or_alias).await?;
+    let customer = ids::customer(&state, tenant_id, &id_or_external_id).await?;
     let row = customer_row(&state, tenant_id, customer.id, &id).await?;
     let feature = state.store.get_feature(row.feature_id, tenant_id).await?;
 
@@ -451,9 +451,9 @@ pub async fn update_entitlement_override(
 #[utoipa::path(
     delete,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/entitlement-overrides/{id}",
+    path = "/api/v2/customers/{id_or_external_id}/entitlement-overrides/{id}",
     params(
-        ("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`"),
+        ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
         ("id" = String, Path, description = "Entitlement id"),
     ),
     responses(
@@ -466,10 +466,10 @@ pub async fn update_entitlement_override(
 pub async fn delete_entitlement_override(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path((id_or_alias, id)): Path<(String, String)>,
+    Path((id_or_external_id, id)): Path<(String, String)>,
 ) -> Result<StatusCode, Problem> {
     let tenant_id = auth.tenant_id;
-    let customer = ids::customer(&state, tenant_id, &id_or_alias).await?;
+    let customer = ids::customer(&state, tenant_id, &id_or_external_id).await?;
     let id = entitlement_id(&id)?;
     let versions = state
         .store

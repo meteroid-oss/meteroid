@@ -1,4 +1,4 @@
-"""v2 ingest as the recipes see it: 429 once, `ext:unknown` rejected, accepted events appended to a file."""
+"""v2 ingest as the recipes see it: 429 once, `unknown` rejected, accepted events appended to a file."""
 import json
 import os
 import sys
@@ -36,7 +36,7 @@ class Handler(BaseHTTPRequestHandler):
         rejected = [
             {"index": i, "path": f"/events/{i}", "event_id": e["event_id"], "message": "Unknown customer alias"}
             for i, e in enumerate(events)
-            if e["customer"] == "ext:unknown"
+            if e["customer"] == "unknown"
         ]
         refused = {r["index"] for r in rejected}
         with open(ACCEPTED, "a") as out:

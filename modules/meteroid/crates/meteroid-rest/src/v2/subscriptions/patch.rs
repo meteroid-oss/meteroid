@@ -118,11 +118,11 @@ async fn external_id(
             "An external id is 1 to 255 bytes",
         ));
     }
-    if ids::reads_as_subscription_id(asked) {
+    if ids::starts_like_id::<SubscriptionId>(asked) {
         return Err(Problem::field(
             "/external_id",
             "invalid",
-            "An external id never reads as a subscription id (a UUID or `sub_…`)",
+            "An external id never starts like a subscription id (`sub_`)",
         ));
     }
     match state

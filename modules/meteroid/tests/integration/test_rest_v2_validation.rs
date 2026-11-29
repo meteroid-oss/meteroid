@@ -71,7 +71,7 @@ fn flat(price: Value) -> Value {
 
 async fn subscribe(f: &Fixture, key: &str, extra: Value) -> Answer {
     let mut body = json!({
-        "customer": "ext:spotify",
+        "customer": "spotify",
         "plan": "studio",
         "option": "monthly",
         "quantities": {"users": "3"}
@@ -370,7 +370,7 @@ async fn test_rest_v2_archived_plans_metric_codes_checkout_coupons_and_search() 
 
     // A checkout session expires within a year, or never.
     let session = |extra: Value| {
-        let mut body = json!({"customer": "ext:spotify", "plan": "studio", "option": "monthly"});
+        let mut body = json!({"customer": "spotify", "plan": "studio", "option": "monthly"});
         for (field, value) in extra.as_object().unwrap() {
             body[field] = value.clone();
         }
@@ -463,7 +463,7 @@ async fn test_rest_v2_archived_plans_metric_codes_checkout_coupons_and_search() 
             .as_array()
             .unwrap()
             .iter()
-            .filter_map(|customer| customer["alias"].as_str().map(str::to_owned))
+            .filter_map(|customer| customer["external_id"].as_str().map(str::to_owned))
             .collect()
     };
     let found = f.get("/api/v2/customers?search=potif").await;

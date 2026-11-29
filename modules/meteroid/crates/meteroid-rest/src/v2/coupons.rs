@@ -281,7 +281,7 @@ pub struct UpdateCoupon {
 #[derive(Deserialize, ToSchema, Debug, Clone, Default)]
 #[serde(deny_unknown_fields)]
 pub struct CheckCoupon {
-    /// The customer redeeming it, by id or `ext:<alias>`: its eligibility and its past
+    /// The customer redeeming it, by id or external id: its eligibility and its past
     /// redemptions are checked.
     #[serde(default)]
     pub customer: Option<String>,
@@ -544,11 +544,7 @@ async fn written(
 }
 
 fn parse_id(raw: &str) -> Option<CouponId> {
-    CouponId::parse_uuid(raw).ok().or_else(|| {
-        raw.starts_with(CouponId::PREFIX)
-            .then(|| CouponId::parse_base62(raw).ok())
-            .flatten()
-    })
+    ids::parse_id(raw)
 }
 
 /// The tenant's coupon of an id, else of a code: the live coupon redeemed by it, else the newest
@@ -1659,7 +1655,7 @@ mod examples {
     }
 
     pub fn check_request() -> Value {
-        json!({"customer": "ext:northwind", "plan": "growth"})
+        json!({"customer": "northwind", "plan": "growth"})
     }
 
     pub fn check_valid() -> Value {

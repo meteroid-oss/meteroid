@@ -227,7 +227,7 @@ crate::v2_list!(CreditNoteList, CreditNote);
 #[derive(Deserialize, IntoParams, Debug, Clone, Default)]
 #[into_params(parameter_in = Query)]
 pub struct CreditNoteListQuery {
-    /// Only this customer's: its id, or `ext:<alias>`.
+    /// Only this customer's: its id or its external id.
     pub customer: Option<String>,
     /// Only those crediting this invoice, by id.
     pub invoice: Option<String>,

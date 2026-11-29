@@ -19,7 +19,6 @@ use meteroid_store::domain::enums::{
 };
 use meteroid_store::repositories::CustomPropertyDefinitionsInterface;
 use serde::{Deserialize, Serialize};
-use std::str::FromStr;
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -372,12 +371,9 @@ pub fn key_taken(problem: Problem, key: &str) -> Problem {
     taken
 }
 
-/// The definition a path names, by id (`cpd_…` or its UUID); its tenant is checked by the read.
+/// The definition a path names, by id (`cpd_…`); its tenant is checked by the read.
 pub fn definition_id(raw: &str) -> Result<CustomPropertyDefinitionId, Problem> {
-    let raw = raw.trim();
-    CustomPropertyDefinitionId::parse_uuid(raw)
-        .or_else(|_| CustomPropertyDefinitionId::from_str(raw))
-        .map_err(|_| Problem::not_found(format!("custom property definition {raw}")))
+    crate::v2::ids::plain_id(raw, "custom property definition")
 }
 
 // ── Reads ───────────────────────────────────────────────────────────

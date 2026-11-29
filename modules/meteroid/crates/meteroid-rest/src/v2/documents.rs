@@ -448,9 +448,9 @@ pub struct DocumentCustomer {
     /// The customer's id.
     #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
     pub id: common_domain::ids::CustomerId,
-    /// The integrator's own id of the customer; name it as `ext:<alias>` in requests.
+    /// The integrator's own id of the customer, which requests may name it by.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub alias: Option<String>,
+    pub external_id: Option<String>,
     /// A company's name, or a person's full name.
     pub name: String,
     /// The billing email.
@@ -471,7 +471,7 @@ fn address(address: &DomainAddress) -> Address {
 pub fn customer(details: &InlineCustomer) -> DocumentCustomer {
     DocumentCustomer {
         id: details.id,
-        alias: details.alias.clone(),
+        external_id: details.alias.clone(),
         name: details.name.clone(),
         email: details.email.clone(),
         vat_number: details.vat_number.clone(),

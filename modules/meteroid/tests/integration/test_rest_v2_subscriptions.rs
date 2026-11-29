@@ -172,7 +172,7 @@ async fn test_rest_v2_subscription_created_read_and_listed() {
             "/api/v2/subscriptions",
             "create-spotify",
             json!({
-                "customer": "ext:spotify",
+                "customer": "spotify",
                 "plan": "studio",
                 "option": "monthly",
                 "currency": "EUR",
@@ -192,7 +192,7 @@ async fn test_rest_v2_subscription_created_read_and_listed() {
     let sub = &created.body;
     let id = sub["id"].as_str().unwrap().to_owned();
     assert_eq!(sub["external_id"], "crm-spotify-1");
-    assert_eq!(sub["customer"]["alias"], "spotify");
+    assert_eq!(sub["customer"]["external_id"], "spotify");
     assert_eq!(
         plan_named(&sub["plan"]),
         json!({"code": "studio", "version": 1, "option": "monthly"})
@@ -370,7 +370,7 @@ async fn test_rest_v2_subscription_created_read_and_listed() {
             "/api/v2/subscriptions",
             "create-1",
             json!({
-                "customer": "ext:uber",
+                "customer": "uber",
                 "plan": "studio",
                 "external_id": "crm-spotify-1",
                 "quantities": {"users": "1"},
@@ -386,7 +386,7 @@ async fn test_rest_v2_subscription_created_read_and_listed() {
     let unkeyed = f
         .post(
             "/api/v2/subscriptions",
-            json!({"customer": "ext:uber", "plan": "studio", "quantities": {"users": "1"}}),
+            json!({"customer": "uber", "plan": "studio", "quantities": {"users": "1"}}),
         )
         .await;
     assert_eq!(unkeyed.status, StatusCode::BAD_REQUEST);
@@ -399,7 +399,7 @@ async fn test_rest_v2_subscription_created_read_and_listed() {
             "/api/v2/subscriptions",
             "create-2",
             json!({
-                "customer": "ext:uber",
+                "customer": "uber",
                 "plan": "studio",
                 "option": "weekly",
                 "invoicing": {"charge_automatically": false}
@@ -414,7 +414,7 @@ async fn test_rest_v2_subscription_created_read_and_listed() {
             "/api/v2/subscriptions",
             "create-3",
             json!({
-                "customer": "ext:uber",
+                "customer": "uber",
                 "plan": "studio",
                 "quantities": {"licences": "3"},
                 "invoicing": {"charge_automatically": false}
@@ -431,7 +431,7 @@ async fn test_rest_v2_subscription_created_read_and_listed() {
             "/api/v2/subscriptions",
             "create-4",
             json!({
-                "customer": "ext:uber",
+                "customer": "uber",
                 "plan": "studio",
                 "quantities": {"users": "1"},
                 "levels": {"api": "5000"},
@@ -447,7 +447,7 @@ async fn test_rest_v2_subscription_created_read_and_listed() {
             "/api/v2/subscriptions",
             "create-5",
             json!({
-                "customer": "ext:uber",
+                "customer": "uber",
                 "plan": "studio",
                 "quantities": {"users": "1"},
                 "invoicing": {"charge_automatically": false}
@@ -509,7 +509,7 @@ async fn test_rest_v2_subscription_created_read_and_listed() {
     assert_eq!(unique.len(), seen.len(), "no subscription twice: {seen:?}");
     assert!(seen.contains(&id) && seen.contains(&uber_id), "{seen:?}");
 
-    let spotify_only = f.get("/api/v2/subscriptions?customer=ext:spotify").await;
+    let spotify_only = f.get("/api/v2/subscriptions?customer=spotify").await;
     assert_eq!(
         spotify_only.status,
         StatusCode::OK,
@@ -550,7 +550,7 @@ async fn test_rest_v2_subscription_created_read_and_listed() {
         .collect();
     let either = f
         .get(&format!(
-            "/api/v2/subscriptions?customer=ext:spotify&status={}&status={spotify_status}",
+            "/api/v2/subscriptions?customer=spotify&status={}&status={spotify_status}",
             others[0]
         ))
         .await;
@@ -558,7 +558,7 @@ async fn test_rest_v2_subscription_created_read_and_listed() {
     assert_eq!(listed_ids(&either), vec![id.clone()]);
     let neither = f
         .get(&format!(
-            "/api/v2/subscriptions?customer=ext:spotify&status={}&status={}",
+            "/api/v2/subscriptions?customer=spotify&status={}&status={}",
             others[0], others[1]
         ))
         .await;
@@ -599,7 +599,7 @@ async fn test_rest_v2_subscription_created_read_and_listed() {
     assert!(!listed_ids(&created_earlier).contains(&id));
     let within = f
         .get(&format!(
-            "/api/v2/subscriptions?customer=ext:spotify&created_after={since}&created_before={until}"
+            "/api/v2/subscriptions?customer=spotify&created_after={since}&created_before={until}"
         ))
         .await;
     assert_eq!(listed_ids(&within), vec![id.clone()]);
@@ -618,7 +618,7 @@ async fn test_rest_v2_subscription_changes() {
             "/api/v2/subscriptions",
             "create-6",
             json!({
-                "customer": "ext:comodo",
+                "customer": "comodo",
                 "plan": "studio",
                 "option": "monthly",
                 "external_id": "comodo-main",
@@ -891,7 +891,7 @@ async fn test_rest_v2_subscription_previews_in_full() {
             "/api/v2/subscriptions",
             "create-full",
             json!({
-                "customer": "ext:comodo",
+                "customer": "comodo",
                 "plan": "studio",
                 "option": "monthly",
                 "external_id": "comodo-full",
@@ -1101,7 +1101,7 @@ async fn test_rest_v2_subscription_write_kept_when_not_read_back() {
             "/api/v2/subscriptions",
             "create-legacy",
             json!({
-                "customer": "ext:comodo",
+                "customer": "comodo",
                 "plan": "studio",
                 "external_id": "comodo-legacy",
                 "quantities": {"users": "2"},
@@ -1166,7 +1166,7 @@ async fn test_rest_v2_subscription_updated_at_skips_bookkeeping() {
             "/api/v2/subscriptions",
             "create-quiet",
             json!({
-                "customer": "ext:spotify",
+                "customer": "spotify",
                 "plan": "studio",
                 "option": "monthly",
                 "external_id": "quiet",
@@ -1271,10 +1271,7 @@ async fn test_rest_v2_subscription_patched() {
     let f = fixture().await;
     seed(&f).await;
     let mut ids = Vec::new();
-    for (customer, key) in [
-        ("ext:spotify", "patch-create-1"),
-        ("ext:uber", "patch-create-2"),
-    ] {
+    for (customer, key) in [("spotify", "patch-create-1"), ("uber", "patch-create-2")] {
         let created = f
             .post_once(
                 "/api/v2/subscriptions",
@@ -1386,7 +1383,7 @@ async fn test_rest_v2_subscription_end_date_moved() {
             "/api/v2/subscriptions",
             "create-end-date",
             json!({
-                "customer": "ext:comodo",
+                "customer": "comodo",
                 "plan": "scale",
                 "option": "monthly",
                 "external_id": "comodo-term",
@@ -1545,7 +1542,7 @@ async fn test_rest_v2_seat_preview_mrr_counts_seat_add_ons() {
             "/api/v2/subscriptions",
             "create-seat-add-on",
             json!({
-                "customer": "ext:comodo",
+                "customer": "comodo",
                 "plan": "team",
                 "option": "monthly",
                 "external_id": "comodo-seat-add-on",
@@ -1633,7 +1630,7 @@ async fn test_rest_v2_cancellation_replaced_then_refused() {
             "/api/v2/subscriptions",
             "create-cancelled",
             json!({
-                "customer": "ext:comodo",
+                "customer": "comodo",
                 "plan": "studio",
                 "option": "monthly",
                 "external_id": "comodo-cancelled",
@@ -1744,7 +1741,7 @@ async fn test_rest_v2_seat_count_counts_the_seats_still_paying() {
             "/api/v2/subscriptions",
             "create-seat-count",
             json!({
-                "customer": "ext:comodo",
+                "customer": "comodo",
                 "plan": "studio",
                 "option": "monthly",
                 "external_id": "comodo-seat-count",
@@ -1834,7 +1831,7 @@ async fn test_rest_v2_plan_change_keeps_the_cadence_of_its_option() {
             "/api/v2/subscriptions",
             "create-annual",
             json!({
-                "customer": "ext:comodo",
+                "customer": "comodo",
                 "plan": "studio",
                 "option": "annual",
                 "external_id": "comodo-annual",
@@ -1883,7 +1880,7 @@ async fn test_rest_v2_subscription_patch_is_one_write() {
                 "/api/v2/subscriptions",
                 key,
                 json!({
-                    "customer": "ext:comodo",
+                    "customer": "comodo",
                     "plan": "scale",
                     "option": "monthly",
                     "external_id": external_id,
@@ -2058,7 +2055,7 @@ pub(crate) async fn seed_sites(f: &Fixture) {
     assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
 }
 
-/// A stored site of `customer` (`ext:<alias>`), by its id.
+/// A stored site of `customer` (its id or external id), by its id.
 pub(crate) async fn site(f: &Fixture, customer: &str, key: &str) -> String {
     let stored = f
         .put(
@@ -2074,7 +2071,7 @@ pub(crate) async fn site(f: &Fixture, customer: &str, key: &str) -> String {
 
 fn on_studio(extra: Value) -> Value {
     let mut body = json!({
-        "customer": "ext:spotify",
+        "customer": "spotify",
         "plan": "studio",
         "quantities": {"users": "1"},
         "invoicing": {"charge_automatically": false}
@@ -2101,12 +2098,12 @@ async fn test_rest_v2_subscription_for_a_resource() {
     let f = fixture().await;
     seed(&f).await;
     seed_sites(&f).await;
-    let s1 = site(&f, "ext:spotify", "s1").await;
-    let s2 = site(&f, "ext:spotify", "s2").await;
-    site(&f, "ext:spotify", "s3").await;
-    site(&f, "ext:spotify", "s4").await;
-    site(&f, "ext:spotify", "s5").await;
-    let theirs = site(&f, "ext:uber", "u1").await;
+    let s1 = site(&f, "spotify", "s1").await;
+    let s2 = site(&f, "spotify", "s2").await;
+    site(&f, "spotify", "s3").await;
+    site(&f, "spotify", "s4").await;
+    site(&f, "spotify", "s5").await;
+    let theirs = site(&f, "uber", "u1").await;
 
     // By id and by type and key, read back as `{id, type, key}`; studio is sold for the customer,
     // and prices `bandwidth`, attributed to the customer only: a subscription for a site is
@@ -2226,7 +2223,7 @@ async fn test_rest_v2_subscription_for_a_resource() {
     refused_at(&twice, "/resource");
     let archived = f
         .post(
-            "/api/v2/customers/ext:spotify/resources/site/s3/archive",
+            "/api/v2/customers/spotify/resources/site/s3/archive",
             json!({}),
         )
         .await;
@@ -2271,7 +2268,7 @@ async fn test_rest_v2_subscription_for_a_resource() {
 
     // A resource a subscription names is not deleted.
     let deleted = f
-        .delete("/api/v2/customers/ext:spotify/resources/site/s1")
+        .delete("/api/v2/customers/spotify/resources/site/s1")
         .await;
     assert_eq!(deleted.status, StatusCode::CONFLICT, "{:#}", deleted.body);
 }
@@ -2418,7 +2415,7 @@ async fn test_rest_v2_subscription_entitlement_overrides() {
     // The readout: the subscription's level with the count the app reported.
     let reported = f
         .post_once(
-            "/api/v2/customers/ext:spotify/entitlements/projects/usage",
+            "/api/v2/customers/spotify/entitlements/projects/usage",
             "projects-set-3",
             json!({"set": "3"}),
         )
@@ -2533,7 +2530,7 @@ async fn test_rest_v2_subscription_trial_is_the_offers_or_its_own() {
         }
     };
 
-    let by_offer = create("trial-offer", "ext:spotify", json!({})).await;
+    let by_offer = create("trial-offer", "spotify", json!({})).await;
     assert_eq!(by_offer.status, StatusCode::CREATED, "{:#}", by_offer.body);
     let read = f.get("/api/v2/subscriptions/trial-offer").await;
     let trial = &read.body["trial"];
@@ -2559,7 +2556,7 @@ async fn test_rest_v2_subscription_trial_is_the_offers_or_its_own() {
     // A trial is free: there is no freeness to send.
     let billed = create(
         "trial-billed",
-        "ext:uber",
+        "uber",
         json!({"trial": {"type": "custom", "days": 7, "free": false}}),
     )
     .await;
@@ -2568,7 +2565,7 @@ async fn test_rest_v2_subscription_trial_is_the_offers_or_its_own() {
 
     let by_days = create(
         "trial-days",
-        "ext:uber",
+        "uber",
         json!({"trial": {
             "type": "custom",
             "days": 7,
@@ -2590,7 +2587,7 @@ async fn test_rest_v2_subscription_trial_is_the_offers_or_its_own() {
         "a trial cancelling at its end charges nothing: {trial:#}"
     );
 
-    let none = create("trial-none", "ext:uber", json!({"trial": {"type": "none"}})).await;
+    let none = create("trial-none", "uber", json!({"trial": {"type": "none"}})).await;
     assert_eq!(none.status, StatusCode::CREATED, "{:#}", none.body);
     let read = f.get("/api/v2/subscriptions/trial-none").await;
     assert!(
@@ -2615,7 +2612,7 @@ async fn test_rest_v2_subscription_trial_is_the_offers_or_its_own() {
             json!({"type": "custom", "until": "2030-01-01"}),
         ),
     ] {
-        let refused = create(key, "ext:uber", json!({"trial": trial})).await;
+        let refused = create(key, "uber", json!({"trial": trial})).await;
         assert_eq!(
             refused.status,
             StatusCode::BAD_REQUEST,
@@ -2627,7 +2624,7 @@ async fn test_rest_v2_subscription_trial_is_the_offers_or_its_own() {
     // Enterprise: a catalog offer named, a trial switching to a paid plan.
     let named = create(
         "trial-catalog",
-        "ext:uber",
+        "uber",
         json!({"offer": {"type": "offer", "offer": plan_offer}}),
     )
     .await;
@@ -2636,7 +2633,7 @@ async fn test_rest_v2_subscription_trial_is_the_offers_or_its_own() {
     assert_eq!(named.body["detail"], "Offers are not included in your plan");
     let paid_switch = create(
         "trial-paid-switch",
-        "ext:uber",
+        "uber",
         json!({"trial": {"type": "custom", "days": 7, "at_end": {"type": "switch", "plan": "scale"}}}),
     )
     .await;
@@ -2663,7 +2660,7 @@ async fn list_items_carry_the_trials_dates_and_status() {
             "/api/v2/subscriptions",
             "listed-trial",
             json!({
-                "customer": "ext:spotify",
+                "customer": "spotify",
                 "plan": "studio",
                 "option": "monthly",
                 "external_id": "listed-trial",
@@ -2675,7 +2672,7 @@ async fn list_items_carry_the_trials_dates_and_status() {
         .await;
     assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
     let single = &created.body["trial"];
-    let listed = f.get("/api/v2/subscriptions?customer=ext:spotify").await;
+    let listed = f.get("/api/v2/subscriptions?customer=spotify").await;
     assert_eq!(listed.status, StatusCode::OK, "{:#}", listed.body);
     let item = listed.body["data"]
         .as_array()
@@ -2728,7 +2725,7 @@ async fn test_rest_v2_subscription_trial_actions_and_refusals() {
 
     let backwards = create(
         "until-past",
-        "ext:spotify",
+        "spotify",
         json!({"trial": {"type": "custom", "end_date": "2020-01-01"}}),
     )
     .await;
@@ -2756,7 +2753,7 @@ async fn test_rest_v2_subscription_trial_actions_and_refusals() {
     assert_eq!(offer["eligibility"], json!({"once_per": "product_family"}));
     assert_eq!(offer["catalog"], false);
     assert!(set.body.get("trial").is_none(), "{:#}", set.body);
-    let planned = create("plan-1", "ext:uber", json!({"offer": {"type": "plan"}})).await;
+    let planned = create("plan-1", "uber", json!({"offer": {"type": "plan"}})).await;
     assert_eq!(planned.status, StatusCode::CREATED, "{:#}", planned.body);
     assert_eq!(planned.body["trial"]["days"], 5, "{:#}", planned.body);
     assert_eq!(planned.body["trial"]["at_end"], json!({"type": "decide"}));
@@ -2765,7 +2762,7 @@ async fn test_rest_v2_subscription_trial_actions_and_refusals() {
         "an end awaiting a decision charges nothing: {:#}",
         planned.body
     );
-    let asked = create("plan-2", "ext:uber", json!({"offer": {"type": "plan"}})).await;
+    let asked = create("plan-2", "uber", json!({"offer": {"type": "plan"}})).await;
     assert_eq!(
         asked.status,
         StatusCode::UNPROCESSABLE_ENTITY,
@@ -2774,7 +2771,7 @@ async fn test_rest_v2_subscription_trial_actions_and_refusals() {
     );
     assert_eq!(asked.body["errors"][0]["path"], "/offer");
     assert_eq!(asked.body["errors"][0]["code"], "already_redeemed");
-    let by_default = create("plan-3", "ext:uber", json!({})).await;
+    let by_default = create("plan-3", "uber", json!({})).await;
     assert_eq!(
         by_default.status,
         StatusCode::CREATED,
@@ -2799,7 +2796,7 @@ async fn test_rest_v2_subscription_trial_actions_and_refusals() {
     // that it converts.
     let first = create(
         "once-1",
-        "ext:spotify",
+        "spotify",
         json!({
             "offer": {"type": "none"},
             "trial": {"type": "custom", "days": 10, "at_end": {"type": "convert"}}
@@ -2925,7 +2922,7 @@ async fn test_rest_v2_subscriptions_listed_by_their_trial() {
             "/api/v2/subscriptions",
             "listed-trial",
             json!({
-                "customer": "ext:spotify",
+                "customer": "spotify",
                 "plan": "studio",
                 "option": "monthly",
                 "quantities": {"users": "1"},

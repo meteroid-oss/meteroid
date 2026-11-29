@@ -1,5 +1,6 @@
 use crate::StoreResult;
 use crate::domain::custom_property_definitions::CustomPropertyMode;
+use crate::domain::customers::validate_customer_alias;
 use crate::domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
 use crate::domain::enums::CustomPropertyEntityType;
 use crate::domain::filters::Filter;
@@ -602,7 +603,9 @@ impl CustomersInterface for Store {
         tenant_id: TenantId,
         mut customer: CustomerPatch,
     ) -> StoreResult<Option<Customer>> {
-        // Validate currency if provided
+        if let Some(alias) = customer.alias.as_deref() {
+            validate_customer_alias(alias)?;
+        }
         if let Some(ref currency) = customer.currency {
             let mut conn = self.get_conn().await?;
             let tenant = TenantRow::find_by_id(&mut conn, tenant_id)
@@ -889,7 +892,7 @@ impl CustomersInterface for Store {
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
         validate_customer_currency(&customer.currency, &tenant.available_currencies)?;
-        customer.validate_b2c()?;
+        customer.validate()?;
 
         let by_id_or_alias =
             CustomerRow::find_by_id_or_alias(&mut conn, tenant_id, customer.id_or_alias.clone())
@@ -1389,7 +1392,7 @@ impl Store {
         // Validate all currencies + B2C rules upfront
         for customer in &batch {
             validate_customer_currency(&customer.currency, &tenant.available_currencies)?;
-            customer.validate_b2c()?;
+            customer.validate()?;
         }
 
         let invoicing_entities = self.list_invoicing_entities(tenant_id).await?;
@@ -1456,7 +1459,7 @@ impl Store {
                 continue;
             }
 
-            if let Err(e) = c.validate_b2c() {
+            if let Err(e) = c.validate() {
                 failures.push((idx, e.to_string()));
                 continue;
             }
@@ -1579,7 +1582,7 @@ impl Store {
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
         validate_customer_currency(&customer.currency, &tenant.available_currencies)?;
-        customer.validate_b2c()?;
+        customer.validate()?;
 
         if let Some(ref ca_id) = customer.connected_account_id {
             let ca_org_id = connected_account_platform_org(&mut conn, *ca_id)

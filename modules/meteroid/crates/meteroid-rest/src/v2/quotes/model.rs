@@ -481,7 +481,7 @@ crate::v2_list!(QuoteList, Quote);
 #[derive(Deserialize, IntoParams, Debug, Clone, Default)]
 #[into_params(parameter_in = Query)]
 pub struct QuoteListQuery {
-    /// Only this customer's: its id, or `ext:<alias>`.
+    /// Only this customer's: its id or its external id.
     pub customer: Option<String>,
     /// Only those in one of these statuses: repeat the parameter for several
     /// (`?status=draft&status=pending`).
@@ -528,7 +528,7 @@ pub struct QuoteMinimumInput {
 #[derive(Deserialize, ToSchema, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct CreateQuote {
-    /// The customer's id, or its alias as `ext:<alias>`.
+    /// The customer's id or external id.
     pub customer: String,
     /// The plan, by code or id.
     pub plan: String,
@@ -660,7 +660,7 @@ pub struct CancelQuote {
 #[derive(Deserialize, ToSchema, Debug, Clone, Default)]
 #[serde(deny_unknown_fields)]
 pub struct DuplicateQuote {
-    /// The new draft's customer (its id, or `ext:<alias>`); the quote's when left out. Another
+    /// The new draft's customer (its id or its external id); the quote's when left out. Another
     /// customer's draft has no recipients.
     #[serde(default)]
     pub customer: Option<String>,

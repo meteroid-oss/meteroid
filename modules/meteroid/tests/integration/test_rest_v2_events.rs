@@ -1,4 +1,4 @@
-//! `POST /api/v2/events/ingest` (ADR-0013 §13): v2's body (`customer` an id or `ext:<alias>`,
+//! `POST /api/v2/events/ingest` (ADR-0013 §13): v2's body (`customer` an id or an external id,
 //! properties JSON scalars) and result (`accepted`, `rejected` at their pointers), on v1's
 //! metering path; v1 unchanged.
 use crate::data::ids::CUST_UBER_ID;
@@ -6,7 +6,7 @@ use crate::meteroid_it;
 use crate::meteroid_it::clients::AllClients;
 use crate::meteroid_it::container::SeedLevel;
 use crate::test_rest_v2::Fixture;
-use common_domain::ids::{CustomerId, TenantId};
+use common_domain::ids::{BaseId, CustomerId, TenantId};
 use metering_grpc::meteroid::metering::v1::event::CustomerId as EventCustomer;
 use meteroid_grpc::meteroid::api;
 use meteroid_store::StoreResult;
@@ -193,7 +193,7 @@ fn event(id: &str) -> serde_json::Value {
     json!({
         "event_id": id,
         "code": "api_calls",
-        "customer": "ext:uber",
+        "customer": "uber",
         "properties": {"tokens": 12, "model": "large", "cached": false},
     })
 }
@@ -239,8 +239,8 @@ async fn test_rest_v2_ingests_events_in_v2s_shape() {
             json!({"events": [
                 event("evt-3"),
                 event("bad-1"),
-                {"event_id": "evt-null", "code": "api_calls", "customer": "ext:uber", "properties": {"tokens": null}},
-                {"event_id": "evt-bare", "code": "api_calls", "customer": "uber"}
+                {"event_id": "evt-null", "code": "api_calls", "customer": "uber", "properties": {"tokens": null}},
+                {"event_id": "evt-blank", "code": "api_calls", "customer": " "}
             ], "allow_partial_failures": true}),
         )
         .await;
@@ -262,7 +262,7 @@ async fn test_rest_v2_ingests_events_in_v2s_shape() {
         vec![
             ("bad-1", "/events/1", 1),
             ("evt-null", "/events/2/properties/tokens", 2),
-            ("evt-bare", "/events/3/customer", 3),
+            ("evt-blank", "/events/3/customer", 3),
         ]
     );
     assert_eq!(rejected[0]["message"], "refused");
@@ -315,7 +315,7 @@ async fn test_rest_v2_ingests_events_in_v2s_shape() {
     let object = f
         .post(
             path,
-            json!({"events": [event("evt-11"), {"event_id": "evt-12", "code": "api_calls", "customer": "ext:uber", "properties": {"tags": ["a"]}}]}),
+            json!({"events": [event("evt-11"), {"event_id": "evt-12", "code": "api_calls", "customer": "uber", "properties": {"tags": ["a"]}}]}),
         )
         .await;
     assert_eq!(
@@ -375,15 +375,16 @@ async fn test_rest_v2_ingests_events_in_v2s_shape() {
     );
     assert_eq!(unnamed.body["errors"][0]["path"], "/events/0/event_id");
 
-    // `ext:<alias>` is the alias whatever it looks like; an id is an id.
+    // A prefixed id is an id; anything else, a UUID too, is an external id.
     usage.customers.lock().unwrap().clear();
     let uber = CUST_UBER_ID.to_string();
+    let uuid = CUST_UBER_ID.as_uuid().to_string();
     let named = f
         .post(
             path,
             json!({"events": [
-                {"event_id": "evt-ext-1", "code": "api_calls", "customer": "ext:uber"},
-                {"event_id": "evt-ext-2", "code": "api_calls", "customer": format!("ext:{uber}")},
+                {"event_id": "evt-ext-1", "code": "api_calls", "customer": "uber"},
+                {"event_id": "evt-ext-2", "code": "api_calls", "customer": &uuid},
                 {"event_id": "evt-ext-3", "code": "api_calls", "customer": &uber}
             ]}),
         )
@@ -393,14 +394,14 @@ async fn test_rest_v2_ingests_events_in_v2s_shape() {
         *usage.customers.lock().unwrap(),
         vec![
             "alias:uber".to_owned(),
-            format!("alias:{uber}"),
+            format!("alias:{uuid}"),
             format!("id:{uber}"),
         ]
     );
     let aliasless = f
         .post(
             path,
-            json!({"events": [event("evt-7"), {"event_id": "evt-8", "code": "api_calls", "customer": "ext:"}]}),
+            json!({"events": [event("evt-7"), {"event_id": "evt-8", "code": "api_calls", "customer": " "}]}),
         )
         .await;
     assert_eq!(

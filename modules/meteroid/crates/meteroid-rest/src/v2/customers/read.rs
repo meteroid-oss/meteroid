@@ -1,4 +1,4 @@
-//! `GET /api/v2/customers` and `GET /api/v2/customers/{id_or_alias}`: lists page by keyset in
+//! `GET /api/v2/customers` and `GET /api/v2/customers/{id_or_external_id}`: lists page by keyset in
 //! SQL, customers being an unbounded collection (ADR-0013 §3).
 use super::model::{Customer, CustomerList, CustomerListQuery};
 use crate::AppState;
@@ -95,12 +95,12 @@ pub async fn list_customers(
 
 /// Get a customer
 ///
-/// By id, or by its alias as `ext:<alias>`; an archived one too.
+/// By id or external id; an archived one too.
 #[utoipa::path(
     get,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}",
-    params(("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`")),
+    path = "/api/v2/customers/{id_or_external_id}",
+    params(("id_or_external_id" = String, Path, description = "Customer id, or its external id")),
     responses(
         (status = 200, description = "The customer", body = Customer, example = json!(crate::v2::examples::response("get_customer"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
@@ -110,8 +110,8 @@ pub async fn list_customers(
 pub async fn get_customer(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path(id_or_alias): Path<String>,
+    Path(id_or_external_id): Path<String>,
 ) -> Result<Json<Customer>, Problem> {
-    let customer = ids::customer(&state, auth.tenant_id, &id_or_alias).await?;
+    let customer = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
     Ok(Json(render(&state, auth.tenant_id, customer.id).await?))
 }

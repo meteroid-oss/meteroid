@@ -22,9 +22,9 @@ pub struct CustomerRef {
     /// The customer's id.
     #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
     pub id: CustomerId,
-    /// The integrator's own id of the customer; name it as `ext:<alias>` in requests.
+    /// The integrator's own id of the customer, which requests may name it by.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub alias: Option<String>,
+    pub external_id: Option<String>,
     /// The customer's name.
     pub name: String,
 }
@@ -151,25 +151,30 @@ impl Refs {
         match self.0.customers.get(&id) {
             Some(keys) => CustomerRef {
                 id,
-                alias: keys.alias.clone(),
+                external_id: keys.alias.clone(),
                 name: keys.name.clone(),
             },
             None => CustomerRef {
                 id,
-                alias: None,
+                external_id: None,
                 name: id.to_string(),
             },
         }
     }
 
-    /// The customer of `id` as it reads now, else (not read) with the alias and name given, as
-    /// a document printed them.
-    pub fn customer_or(&self, id: CustomerId, alias: Option<&str>, name: &str) -> CustomerRef {
+    /// The customer of `id` as it reads now, else (not read) with the external id and name given,
+    /// as a document printed them.
+    pub fn customer_or(
+        &self,
+        id: CustomerId,
+        external_id: Option<&str>,
+        name: &str,
+    ) -> CustomerRef {
         match self.0.customers.contains_key(&id) {
             true => self.customer(id),
             false => CustomerRef {
                 id,
-                alias: alias.map(str::to_owned),
+                external_id: external_id.map(str::to_owned),
                 name: name.to_owned(),
             },
         }

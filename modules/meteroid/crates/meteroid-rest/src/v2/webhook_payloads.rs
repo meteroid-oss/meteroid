@@ -2052,7 +2052,7 @@ pub fn data_schema(event: WebhookOutEventTypeEnum) -> &'static str {
 /// The GET whose answer an event about a resource carries in `data`; none for a notification.
 pub fn read_as(event: WebhookOutEventTypeEnum) -> Option<&'static str> {
     match data_schema(event) {
-        "Customer" => Some("GET /api/v2/customers/{id_or_alias}"),
+        "Customer" => Some("GET /api/v2/customers/{id_or_external_id}"),
         "Subscription" => Some("GET /api/v2/subscriptions/{id_or_external_id}"),
         "Invoice" => Some("GET /api/v2/invoices/{id}"),
         "CreditNote" => Some("GET /api/v2/credit-notes/{id}"),
@@ -2185,7 +2185,7 @@ mod tests {
         use common_domain::ids::BaseId;
         let customer = CustomerRef {
             id: CustomerId::new(),
-            alias: Some("northwind".to_owned()),
+            external_id: Some("northwind".to_owned()),
             name: "Northwind".to_owned(),
         };
         let offer = offer_ref(OfferId::new(), "winter-2026", "Winter 2026");

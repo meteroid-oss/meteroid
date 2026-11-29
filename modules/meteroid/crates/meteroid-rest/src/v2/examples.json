@@ -1,7 +1,7 @@
 {
   "create_customer": {
     "request": {
-      "alias": "northwind",
+      "external_id": "northwind",
       "name": "Northwind Labs GmbH",
       "email": "billing@northwind.example",
       "currency": "EUR",
@@ -22,7 +22,7 @@
     },
     "response": {
       "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-      "alias": "northwind",
+      "external_id": "northwind",
       "type": "company",
       "name": "Northwind Labs GmbH",
       "email": "billing@northwind.example",
@@ -55,7 +55,7 @@
   "get_customer": {
     "response": {
       "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-      "alias": "northwind",
+      "external_id": "northwind",
       "type": "company",
       "name": "Northwind Labs GmbH",
       "email": "billing@northwind.example",
@@ -90,7 +90,7 @@
       "data": [
         {
           "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-          "alias": "northwind",
+          "external_id": "northwind",
           "type": "company",
           "name": "Northwind Labs GmbH",
           "email": "billing@northwind.example",
@@ -133,7 +133,7 @@
     },
     "response": {
       "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-      "alias": "northwind",
+      "external_id": "northwind",
       "type": "company",
       "name": "Northwind Labs GmbH",
       "email": "billing@northwind.example",
@@ -1497,7 +1497,7 @@
   },
   "create_subscription": {
     "request": {
-      "customer": "ext:northwind",
+      "customer": "northwind",
       "plan": "growth",
       "option": "monthly",
       "external_id": "northwind-growth",
@@ -1529,7 +1529,7 @@
       "external_id": "northwind-growth",
       "customer": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH"
       },
       "plan": {
@@ -1741,7 +1741,7 @@
       "external_id": "northwind-growth",
       "customer": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH"
       },
       "plan": {
@@ -1883,7 +1883,7 @@
           "external_id": "northwind-growth",
           "customer": {
             "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-            "alias": "northwind",
+            "external_id": "northwind",
             "name": "Northwind Labs GmbH"
           },
           "plan": {
@@ -1931,7 +1931,7 @@
       "external_id": "northwind-growth",
       "customer": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH"
       },
       "plan": {
@@ -1980,7 +1980,7 @@
       "external_id": "northwind-growth",
       "customer": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH"
       },
       "plan": {
@@ -2163,7 +2163,7 @@
         "external_id": "northwind-growth",
         "customer": {
           "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-          "alias": "northwind",
+          "external_id": "northwind",
           "name": "Northwind Labs GmbH"
         },
         "plan": {
@@ -2318,7 +2318,7 @@
         "external_id": "northwind-growth",
         "customer": {
           "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-          "alias": "northwind",
+          "external_id": "northwind",
           "name": "Northwind Labs GmbH"
         },
         "plan": {
@@ -2575,7 +2575,7 @@
         "external_id": "northwind-growth",
         "customer": {
           "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-          "alias": "northwind",
+          "external_id": "northwind",
           "name": "Northwind Labs GmbH"
         },
         "plan": {
@@ -2733,7 +2733,7 @@
         "external_id": "northwind-growth",
         "customer": {
           "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-          "alias": "northwind",
+          "external_id": "northwind",
           "name": "Northwind Labs GmbH"
         },
         "plan": {
@@ -3016,7 +3016,7 @@
         "external_id": "northwind-growth",
         "customer": {
           "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-          "alias": "northwind",
+          "external_id": "northwind",
           "name": "Northwind Labs GmbH"
         },
         "plan": {
@@ -3218,7 +3218,7 @@
         "external_id": "northwind-growth",
         "customer": {
           "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-          "alias": "northwind",
+          "external_id": "northwind",
           "name": "Northwind Labs GmbH"
         },
         "plan": {
@@ -3506,7 +3506,7 @@
         "external_id": "northwind-growth",
         "customer": {
           "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-          "alias": "northwind",
+          "external_id": "northwind",
           "name": "Northwind Labs GmbH"
         },
         "plan": {
@@ -3702,7 +3702,7 @@
         "external_id": "northwind-growth",
         "customer": {
           "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-          "alias": "northwind",
+          "external_id": "northwind",
           "name": "Northwind Labs GmbH"
         },
         "plan": {
@@ -3923,7 +3923,7 @@
         "external_id": "northwind-growth",
         "customer": {
           "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-          "alias": "northwind",
+          "external_id": "northwind",
           "name": "Northwind Labs GmbH"
         },
         "plan": {
@@ -4132,7 +4132,7 @@
         "external_id": "northwind-growth",
         "customer": {
           "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-          "alias": "northwind",
+          "external_id": "northwind",
           "name": "Northwind Labs GmbH"
         },
         "plan": {
@@ -4325,7 +4325,7 @@
       "external_id": "northwind-growth",
       "customer": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH"
       },
       "plan": {
@@ -4507,7 +4507,7 @@
       "external_id": "northwind-growth",
       "customer": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH"
       },
       "plan": {
@@ -4666,7 +4666,7 @@
       "external_id": "northwind-growth",
       "customer": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH"
       },
       "plan": {
@@ -4898,7 +4898,7 @@
         "external_id": "northwind-growth",
         "customer": {
           "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-          "alias": "northwind",
+          "external_id": "northwind",
           "name": "Northwind Labs GmbH"
         },
         "plan": {
@@ -5058,12 +5058,12 @@
           "type": "recurring",
           "customer": {
             "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-            "alias": "northwind",
+            "external_id": "northwind",
             "name": "Northwind Labs GmbH"
           },
           "customer_details": {
             "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-            "alias": "northwind",
+            "external_id": "northwind",
             "name": "Northwind Labs GmbH",
             "email": "billing@northwind.example",
             "billing_address": {
@@ -5112,12 +5112,12 @@
           "type": "adjustment",
           "customer": {
             "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-            "alias": "northwind",
+            "external_id": "northwind",
             "name": "Northwind Labs GmbH"
           },
           "customer_details": {
             "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-            "alias": "northwind",
+            "external_id": "northwind",
             "name": "Northwind Labs GmbH",
             "email": "billing@northwind.example",
             "billing_address": {
@@ -5173,12 +5173,12 @@
       "type": "recurring",
       "customer": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH"
       },
       "customer_details": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH",
         "email": "billing@northwind.example",
         "billing_address": {
@@ -5297,12 +5297,12 @@
       "type": "recurring",
       "customer": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH"
       },
       "customer_details": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH",
         "email": "billing@northwind.example",
         "billing_address": {
@@ -5434,12 +5434,12 @@
       "type": "recurring",
       "customer": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH"
       },
       "customer_details": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH",
         "email": "billing@northwind.example",
         "billing_address": {
@@ -5572,12 +5572,12 @@
       "type": "recurring",
       "customer": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH"
       },
       "customer_details": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH",
         "email": "billing@northwind.example",
         "billing_address": {
@@ -5714,7 +5714,7 @@
   },
   "create_invoice": {
     "request": {
-      "customer": "ext:northwind",
+      "customer": "northwind",
       "currency": "EUR",
       "memo": "Onboarding workshop",
       "purchase_order": "PO-2026-114",
@@ -5735,12 +5735,12 @@
       "type": "one_off",
       "customer": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH"
       },
       "customer_details": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH",
         "email": "billing@northwind.example",
         "billing_address": {
@@ -5823,12 +5823,12 @@
       "type": "one_off",
       "customer": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH"
       },
       "customer_details": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH",
         "email": "billing@northwind.example",
         "billing_address": {
@@ -5902,12 +5902,12 @@
       "type": "one_off",
       "customer": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH"
       },
       "customer_details": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH",
         "email": "billing@northwind.example",
         "billing_address": {
@@ -5983,12 +5983,12 @@
       "type": "one_off",
       "customer": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH"
       },
       "customer_details": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH",
         "email": "billing@northwind.example",
         "billing_address": {
@@ -6065,12 +6065,12 @@
       "type": "one_off",
       "customer": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH"
       },
       "customer_details": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH",
         "email": "billing@northwind.example",
         "billing_address": {
@@ -6147,7 +6147,7 @@
         {
           "event_id": "01JDQ6K3W8Z4N2V7R5T9X1M3B6",
           "code": "completion",
-          "customer": "ext:northwind",
+          "customer": "northwind",
           "timestamp": "2026-11-26T09:12:44Z",
           "properties": {
             "model": "large",
@@ -6157,7 +6157,7 @@
         {
           "event_id": "01JDQ6K4A1C3E5G7J9L2N4Q6S8",
           "code": "completion",
-          "customer": "ext:northwind",
+          "customer": "northwind",
           "properties": {
             "model": "small",
             "tokens": 412
@@ -6406,7 +6406,7 @@
   "archive_customer": {
     "response": {
       "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-      "alias": "northwind",
+      "external_id": "northwind",
       "type": "company",
       "name": "Northwind Labs GmbH",
       "email": "billing@northwind.example",
@@ -6442,7 +6442,7 @@
   "unarchive_customer": {
     "response": {
       "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-      "alias": "northwind",
+      "external_id": "northwind",
       "type": "company",
       "name": "Northwind Labs GmbH",
       "email": "billing@northwind.example",
@@ -6482,12 +6482,12 @@
       "type": "one_off",
       "customer": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH"
       },
       "customer_details": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH",
         "email": "billing@northwind.example",
         "billing_address": {
@@ -6762,7 +6762,7 @@
       "external_id": "northwind-growth",
       "customer": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH"
       },
       "plan": {
@@ -6969,7 +6969,7 @@
       "external_id": "northwind-growth",
       "customer": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH"
       },
       "plan": {
@@ -7162,7 +7162,7 @@
       "external_id": "northwind-growth",
       "customer": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH"
       },
       "plan": {
@@ -7366,7 +7366,7 @@
       "external_id": "northwind-growth",
       "customer": {
         "id": "cus_1GTSD5Q6GgoAp1oUntOgCT",
-        "alias": "northwind",
+        "external_id": "northwind",
         "name": "Northwind Labs GmbH"
       },
       "plan": {

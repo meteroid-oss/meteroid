@@ -683,9 +683,9 @@ fn api_key_of(auth: &AuthorizedAsTenant) -> Option<ApiTokenId> {
 #[utoipa::path(
     post,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/entitlements/check",
+    path = "/api/v2/customers/{id_or_external_id}/entitlements/check",
     operation_id = "check_entitlement",
-    params(("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`")),
+    params(("id_or_external_id" = String, Path, description = "Customer id, or its external id")),
     request_body(
         content = CheckEntitlement,
         examples(
@@ -707,10 +707,10 @@ fn api_key_of(auth: &AuthorizedAsTenant) -> Option<ApiTokenId> {
 pub async fn check_entitlement(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path(id_or_alias): Path<String>,
+    Path(id_or_external_id): Path<String>,
     Body(body): Body<CheckEntitlement>,
 ) -> Result<Json<EntitlementCheck>, Problem> {
-    let customer = ids::customer(&state, auth.tenant_id, &id_or_alias).await?;
+    let customer = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
     let request = asked(&state, auth.tenant_id, customer.id, body, "/").await?;
     let answer = check(
         &state,
@@ -732,10 +732,10 @@ pub async fn check_entitlement(
 #[utoipa::path(
     get,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/entitlements/{feature}/check",
+    path = "/api/v2/customers/{id_or_external_id}/entitlements/{feature}/check",
     operation_id = "check_entitlement_by_query",
     params(
-        ("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`"),
+        ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
         ("feature" = String, Path, description = "Feature code or id"),
         CheckQuery,
         ("resource" = Option<String>, Query, description = "A stored resource of the customer, by id"),
@@ -757,12 +757,12 @@ pub async fn check_entitlement(
 pub async fn check_entitlement_by_query(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path((id_or_alias, feature)): Path<(String, String)>,
+    Path((id_or_external_id, feature)): Path<(String, String)>,
     Query(query): Query<CheckQuery>,
     RawQuery(raw): RawQuery,
 ) -> Result<Json<EntitlementCheck>, Problem> {
     let request = request_of_query(feature, query, raw.as_deref())?;
-    let customer = ids::customer(&state, auth.tenant_id, &id_or_alias).await?;
+    let customer = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
     let request = asked(&state, auth.tenant_id, customer.id, request, "").await?;
     let answer = check(
         &state,

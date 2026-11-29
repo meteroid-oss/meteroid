@@ -4,7 +4,7 @@
 //! v1's `fetch_usage_for_metrics`, the current period's running total through v1's cache,
 //! `usage_costs`, `list_metric_events_with_cost`, `unattributed_usage`).
 //!
-//! Under the resource it is about: `/customers/{id_or_alias}/usage…`,
+//! Under the resource it is about: `/customers/{id_or_external_id}/usage…`,
 //! `/subscriptions/{id_or_external_id}/usage…`, and `/usage/summary` for the tenant. Metrics are
 //! named by code, quantities are decimal strings, costs are integers in minor units next to
 //! their currency or credit unit; an event's cost, a share of a minor unit, is a decimal string
@@ -808,9 +808,9 @@ async fn events(
 #[utoipa::path(
     get,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/usage",
+    path = "/api/v2/customers/{id_or_external_id}/usage",
     params(
-        ("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`"),
+        ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
         UsageQuery,
     ),
     responses(
@@ -824,11 +824,11 @@ async fn events(
 pub async fn get_customer_usage(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path(id_or_alias): Path<String>,
+    Path(id_or_external_id): Path<String>,
     Query(query): Query<UsageQuery>,
 ) -> Result<Json<Usage>, Problem> {
     crate::rate_limit::rate_limit_usage_costs(&state, &auth).await?;
-    let customer = ids::customer(&state, auth.tenant_id, &id_or_alias).await?;
+    let customer = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
     let (from, to) = usage_range(&query.from, &query.to)?;
     let metrics = metrics_read(&state, auth.tenant_id, query.metric.as_deref()).await?;
     Ok(Json(
@@ -853,9 +853,9 @@ pub async fn get_customer_usage(
 #[utoipa::path(
     get,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/usage/costs",
+    path = "/api/v2/customers/{id_or_external_id}/usage/costs",
     params(
-        ("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`"),
+        ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
         UsageCostQuery,
     ),
     responses(
@@ -870,11 +870,11 @@ pub async fn get_customer_usage(
 pub async fn get_customer_usage_costs(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path(id_or_alias): Path<String>,
+    Path(id_or_external_id): Path<String>,
     Query(query): Query<UsageCostQuery>,
 ) -> Result<Json<UsageCosts>, Problem> {
     open_costs(&state, &auth).await?;
-    let customer = ids::customer(&state, auth.tenant_id, &id_or_alias).await?;
+    let customer = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
     Ok(Json(
         costs(&state, &auth, UsageOwner::Customer(customer.id), query).await?,
     ))
@@ -887,9 +887,9 @@ pub async fn get_customer_usage_costs(
 #[utoipa::path(
     get,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/usage/events",
+    path = "/api/v2/customers/{id_or_external_id}/usage/events",
     params(
-        ("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`"),
+        ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
         UsageEventQuery,
     ),
     responses(
@@ -904,11 +904,11 @@ pub async fn get_customer_usage_costs(
 pub async fn list_customer_usage_events(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path(id_or_alias): Path<String>,
+    Path(id_or_external_id): Path<String>,
     Query(query): Query<UsageEventQuery>,
 ) -> Result<Json<UsageEventList>, Problem> {
     open_costs(&state, &auth).await?;
-    let customer = ids::customer(&state, auth.tenant_id, &id_or_alias).await?;
+    let customer = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
     Ok(Json(
         events(&state, &auth, UsageOwner::Customer(customer.id), query).await?,
     ))
@@ -921,9 +921,9 @@ pub async fn list_customer_usage_events(
 #[utoipa::path(
     get,
     tag = "Customers",
-    path = "/api/v2/customers/{id_or_alias}/usage/unattributed",
+    path = "/api/v2/customers/{id_or_external_id}/usage/unattributed",
     params(
-        ("id_or_alias" = String, Path, description = "Customer id, or its alias as `ext:<alias>`"),
+        ("id_or_external_id" = String, Path, description = "Customer id, or its external id"),
         UnattributedQuery,
     ),
     responses(
@@ -937,11 +937,11 @@ pub async fn list_customer_usage_events(
 pub async fn get_unattributed_usage(
     Extension(auth): Extension<AuthorizedAsTenant>,
     State(state): State<AppState>,
-    Path(id_or_alias): Path<String>,
+    Path(id_or_external_id): Path<String>,
     Query(query): Query<UnattributedQuery>,
 ) -> Result<Json<UnattributedUsage>, Problem> {
     crate::rate_limit::rate_limit_usage_costs(&state, &auth).await?;
-    let customer = ids::customer(&state, auth.tenant_id, &id_or_alias).await?;
+    let customer = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
     let (default_from, default_to) = unattributed_default_range(common_clock::now().date_naive());
     let from = match query.from.as_deref() {
         Some(raw) => moment(raw, "from")?,

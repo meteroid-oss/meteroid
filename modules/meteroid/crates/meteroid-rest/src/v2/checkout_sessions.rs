@@ -1,6 +1,6 @@
 //! `/api/v2/checkout-sessions` (ADR-0013 §15): a hosted checkout of a plan, its purchase named
 //! as `POST /subscriptions` names it (the plan by code, its option by alias, the customer by id or
-//! `ext:<alias>`, seats, levels, charges, add-ons, its offer and trial, and coupons by id or
+//! external id, seats, levels, charges, add-ons, its offer and trial, and coupons by id or
 //! code) and resolved by the same
 //! code (`subscriptions::create::resolve_purchase`), created, read, listed by keyset in SQL and
 //! cancelled on the store calls v1 uses. Completing it, on the hosted page, creates the
@@ -235,7 +235,7 @@ crate::v2_list!(CheckoutSessionList, CheckoutSession);
 #[schema(as = CreateCheckoutSession)]
 #[serde(deny_unknown_fields)]
 pub struct CreateCheckoutSessionBody {
-    /// The customer's id, or its alias as `ext:<alias>`.
+    /// The customer's id or external id.
     pub customer: String,
     /// The plan, by code or id.
     pub plan: String,
@@ -312,7 +312,7 @@ pub struct CheckoutSessionListQuery {
     pub limit: Option<u32>,
     /// The `next_cursor` of the previous page.
     pub after: Option<String>,
-    /// The customer's id, or its alias as `ext:<alias>`.
+    /// The customer's id or external id.
     pub customer: Option<String>,
     /// Only the sessions in one of these statuses: repeat the parameter for several
     /// (`?status=created&status=awaiting_payment`).
@@ -653,7 +653,7 @@ fn redirect(field: &'static str, url: Option<&str>) -> Result<(), Problem> {
 
 /// Create a checkout session
 ///
-/// A hosted checkout of a plan for a customer (its id, or `ext:<alias>`): the plan by code, its
+/// A hosted checkout of a plan for a customer (its id or its external id): the plan by code, its
 /// option by alias, seat counts by managed quantity code, usage levels by product code, price
 /// overrides, charges of its own, add-ons and coupons by code, resolved and checked as
 /// `POST /subscriptions` checks them. The customer pays on `url`; the subscription is created
