@@ -34,14 +34,10 @@ use tonic::transport::Channel;
 static POSTGRES_INSTANCE: OnceCell<SharedPostgres> = OnceCell::const_new();
 static TEST_DB_COUNTER: AtomicU32 = AtomicU32::new(0);
 
-/// Container ID for cleanup at process exit.
-/// Rust never drops statics, so ContainerAsync::Drop never fires.
-/// We register a C atexit handler to `docker rm -f` the container on normal exit.
-/// The testcontainers `watchdog` feature handles signal-based termination (SIGINT/SIGTERM).
-static CLEANUP_CONTAINER_ID: OnceLock<String> = OnceLock::new();
+const POSTGRES_IMAGE: &str = "ghcr.io/meteroid-oss/meteroid-postgres";
+const POSTGRES_TAG: &str = "18.3-standard";
 
 unsafe extern "C" {
-    fn atexit(cb: extern "C" fn()) -> std::ffi::c_int;
     fn kill(pid: i32, sig: i32) -> std::ffi::c_int;
 }
 
@@ -133,21 +129,80 @@ impl Drop for TestDatabase {
     }
 }
 
-extern "C" fn cleanup_postgres_container() {
-    if let Some(id) = CLEANUP_CONTAINER_ID.get() {
-        log::info!("Cleaning up test Postgres container {}", id);
-        let _ = std::process::Command::new("docker")
-            .args(["rm", "-f", id])
-            .output();
+struct SharedPostgres {
+    base_connection_string: String,
+}
+
+/// The Postgres container every test process of the machine shares. Nextest runs each test in
+/// its own process: one container each was thousands of containers per run, with their network
+/// setup. It outlives the run (`docker rm -f` it to stop it); its template is reused while the
+/// migrations are unchanged.
+fn shared_postgres_url() -> String {
+    let name = format!("meteroid-test-postgres-{POSTGRES_TAG}");
+    let lock = std::fs::File::create(std::env::temp_dir().join(format!("{name}.lock")))
+        .expect("Could not open the test Postgres lock file");
+    lock.lock()
+        .expect("Could not lock the test Postgres lock file");
+
+    if docker(&["inspect", "-f", "{{.State.Running}}", &name]).as_deref() != Some("true") {
+        let _ = docker(&["rm", "-f", &name]);
+        let image = format!("{POSTGRES_IMAGE}:{POSTGRES_TAG}");
+        #[rustfmt::skip]
+        let run = [
+            "run", "-d", "--name", &name, "--label", "meteroid.test=postgres",
+            "--tmpfs", "/var/lib/postgresql", "-p", "127.0.0.1::5432",
+            "-e", "POSTGRES_USER=postgres", "-e", "POSTGRES_PASSWORD=postgres",
+            "-e", "POSTGRES_DB=postgres", "-e", "POSTGRES_INITDB_ARGS=--no-sync",
+            &image,
+            "postgres", "-c", "fsync=off", "-c", "synchronous_commit=off",
+            "-c", "full_page_writes=off", "-c", "max_connections=1000",
+        ];
+        docker(&run).unwrap_or_else(|| {
+            panic!("Could not start {name}: is Docker running? Or set METEROID_TEST_PG_URL")
+        });
+        log::info!("Started the shared test Postgres {name}");
+    }
+
+    let port = docker(&["port", &name, "5432/tcp"])
+        .and_then(|mapping| {
+            mapping
+                .lines()
+                .next()?
+                .rsplit_once(':')?
+                .1
+                .parse::<u16>()
+                .ok()
+        })
+        .unwrap_or_else(|| panic!("Could not read the port of {name}"));
+    let url = format!("postgres://postgres:postgres@127.0.0.1:{port}/postgres");
+    wait_for_postgres(&url);
+    url
+}
+
+/// The entrypoint's first server, initializing the data directory, listens on no TCP port.
+fn wait_for_postgres(url: &str) {
+    use diesel::Connection;
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    while let Err(error) = diesel::PgConnection::establish(url) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "The test Postgres is not ready: {error}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
     }
 }
 
-struct SharedPostgres {
-    /// Held to keep the container alive; `None` when using an external Postgres
-    /// supplied via the `METEROID_TEST_PG_URL` env var.
-    #[allow(dead_code)]
-    container: Option<ContainerAsync<GenericImage>>,
-    base_connection_string: String,
+/// Trimmed stdout of a successful `docker` command.
+fn docker(args: &[&str]) -> Option<String> {
+    let output = std::process::Command::new("docker")
+        .args(args)
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
 /// The migrated template the test databases are cloned from: `METEROID_TEST_TEMPLATE`, else one
@@ -181,27 +236,22 @@ async fn get_shared_postgres() -> &'static SharedPostgres {
             use diesel::sql_query;
             use diesel_async::RunQueryDsl;
 
-            let (container, base_connection_string) =
-                if let Ok(url) = std::env::var("METEROID_TEST_PG_URL") {
+            let base_connection_string = match std::env::var("METEROID_TEST_PG_URL") {
+                Ok(url) => {
                     log::info!("Using external Postgres from METEROID_TEST_PG_URL");
-                    (None, url)
-                } else {
-                    let container = start_postgres_container().await;
-                    CLEANUP_CONTAINER_ID.set(container.id().to_string()).ok();
-                    unsafe { atexit(cleanup_postgres_container) };
-                    let port = container.get_host_port_ipv4(5432).await.unwrap();
-                    let url = format!("postgres://postgres:postgres@127.0.0.1:{}/postgres", port);
-                    (Some(container), url)
-                };
+                    url
+                }
+                Err(_) => tokio::task::spawn_blocking(shared_postgres_url)
+                    .await
+                    .expect("The test Postgres start panicked"),
+            };
 
             let pg_config = PgConfig::new(base_connection_string.clone());
             let pool = meteroid_store::store::diesel_make_pg_pool(pg_config)
                 .expect("Failed to create pool");
 
             let mut conn = pool.get().await.unwrap();
-            if container.is_none() {
-                warn_if_durable(&mut conn).await;
-            }
+            warn_if_durable(&mut conn).await;
 
             // Under nextest every test is its own process. The template is stamped with the
             // migration set once migrated, so only a process seeing a stale stamp takes the
@@ -257,7 +307,6 @@ async fn get_shared_postgres() -> &'static SharedPostgres {
             log::info!("Shared Postgres ready with migrations on template");
 
             SharedPostgres {
-                container,
                 base_connection_string,
             }
         })
@@ -893,7 +942,7 @@ async fn wait_for_tcp_ready(addr: std::net::SocketAddr, timeout: Duration) {
 /// Start the raw Postgres container (internal use).
 async fn start_postgres_container() -> ContainerAsync<GenericImage> {
     start_with_retry("start Postgres container", || async {
-        let postgres = GenericImage::new("ghcr.io/meteroid-oss/meteroid-postgres", "18.3-standard")
+        let postgres = GenericImage::new(POSTGRES_IMAGE, POSTGRES_TAG)
             .with_wait_for(WaitFor::log(LogWaitStrategy::stdout(
                 "database system is ready to accept connections",
             )))
