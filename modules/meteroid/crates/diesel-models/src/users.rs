@@ -6,7 +6,7 @@ use diesel::{AsChangeset, Insertable, Queryable, Selectable};
 
 #[derive(Queryable, Debug, Selectable)]
 #[diesel(table_name = crate::schema::user)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct UserRow {
     pub id: UserId,
     pub email: String,
@@ -27,7 +27,7 @@ pub struct UserRow {
 
 #[derive(Queryable, Debug, Selectable)]
 #[diesel(table_name = crate::schema::user)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct UserWithRoleRow {
     pub id: UserId,
     pub email: String,
@@ -49,7 +49,7 @@ pub struct UserWithRoleRow {
 
 #[derive(Debug, Insertable)]
 #[diesel(table_name = crate::schema::user)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct UserRowNew {
     pub id: UserId,
     pub email: String,
@@ -58,7 +58,7 @@ pub struct UserRowNew {
 
 #[derive(Debug, AsChangeset)]
 #[diesel(table_name = crate::schema::user)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct UserRowPatch {
     pub id: UserId,
     pub first_name: Option<String>,

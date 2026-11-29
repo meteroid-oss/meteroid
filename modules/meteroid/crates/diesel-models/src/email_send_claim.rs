@@ -7,7 +7,7 @@ use diesel::{Identifiable, Insertable, Queryable, Selectable};
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
 #[diesel(table_name = crate::schema::email_send_claim)]
 #[diesel(primary_key(dedupe_key))]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct EmailSendClaimRow {
     pub dedupe_key: String,
     pub tenant_id: TenantId,
@@ -19,7 +19,7 @@ pub struct EmailSendClaimRow {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::email_send_claim)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct EmailSendClaimRowNew {
     pub dedupe_key: String,
     pub tenant_id: TenantId,

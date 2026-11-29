@@ -8,7 +8,7 @@ use rust_decimal::Decimal;
 #[derive(Debug, Clone, Identifiable, Queryable, Selectable, Insertable, AsChangeset)]
 #[diesel(table_name = crate::schema::entitlement_app_count)]
 #[diesel(primary_key(tenant_id, customer_id, feature_id, path))]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct EntitlementAppCountRow {
     pub tenant_id: TenantId,
     pub customer_id: CustomerId,
@@ -24,7 +24,7 @@ pub struct EntitlementAppCountRow {
 
 #[derive(Debug, Clone, Queryable, Selectable, Insertable)]
 #[diesel(table_name = crate::schema::entitlement_app_count_op)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct EntitlementAppCountOpRow {
     pub tenant_id: TenantId,
     pub customer_id: CustomerId,

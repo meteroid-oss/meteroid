@@ -4,7 +4,7 @@ use diesel::{Insertable, Queryable, Selectable};
 
 #[derive(Debug, Clone, Queryable, Selectable, Insertable)]
 #[diesel(table_name = crate::schema::tenant_module)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct TenantModuleRow {
     pub tenant_id: TenantId,
     pub module: String,

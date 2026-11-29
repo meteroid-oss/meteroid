@@ -9,7 +9,7 @@ use uuid::Uuid;
 /// facts, which withdrawing it removes. It is applied once a Switch row names it.
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
 #[diesel(table_name = crate::schema::subscription_change)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SubscriptionChangeRow {
     pub id: ScheduledEventId,
     pub tenant_id: TenantId,
@@ -31,7 +31,7 @@ pub struct SubscriptionChangeRow {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::subscription_change)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SubscriptionChangeRowNew {
     pub id: ScheduledEventId,
     pub tenant_id: TenantId,

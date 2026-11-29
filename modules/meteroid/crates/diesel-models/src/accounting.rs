@@ -3,7 +3,7 @@ use diesel::{Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Clone, Debug, Identifiable, Queryable, Selectable, Insertable)]
 #[diesel(table_name = crate::schema::custom_tax)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CustomTaxRow {
     pub id: CustomTaxId,
     pub invoicing_entity_id: InvoicingEntityId,
@@ -20,7 +20,7 @@ pub struct CustomTaxRow {
 #[derive(Clone, Debug, Identifiable, Queryable, Selectable, Insertable)]
 #[diesel(primary_key(product_id, invoicing_entity_id))]
 #[diesel(table_name = crate::schema::product_accounting)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct ProductAccountingRow {
     pub product_id: ProductId,
     pub invoicing_entity_id: InvoicingEntityId,
@@ -31,7 +31,7 @@ pub struct ProductAccountingRow {
 #[derive(Clone, Debug, Identifiable, Queryable, Selectable, Insertable)]
 #[diesel(primary_key(product_id, invoicing_entity_id, custom_tax_id))]
 #[diesel(table_name = crate::schema::product_custom_tax)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct ProductCustomTaxRow {
     pub product_id: ProductId,
     pub invoicing_entity_id: InvoicingEntityId,
@@ -39,7 +39,7 @@ pub struct ProductCustomTaxRow {
 }
 
 #[derive(Debug, Queryable, Selectable)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct ProductAccountingWithTaxRow {
     #[diesel(embed)]
     pub product_accounting: ProductAccountingRow,

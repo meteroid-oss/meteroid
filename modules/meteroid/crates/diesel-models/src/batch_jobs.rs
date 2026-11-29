@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 #[derive(Debug, Clone, Queryable, QueryableByName, Selectable, Identifiable)]
 #[diesel(table_name = crate::schema::batch_job)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct BatchJobRow {
     pub id: BatchJobId,
     pub tenant_id: TenantId,
@@ -36,7 +36,7 @@ pub struct BatchJobRow {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::batch_job)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct BatchJobRowNew {
     pub id: BatchJobId,
     pub tenant_id: TenantId,
@@ -51,7 +51,7 @@ pub struct BatchJobRowNew {
 
 #[derive(Debug, Clone, AsChangeset)]
 #[diesel(table_name = crate::schema::batch_job)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct BatchJobRowUpdate {
     pub status: Option<BatchJobStatusEnum>,
     pub total_items: Option<i32>,
@@ -69,7 +69,7 @@ pub struct BatchJobRowUpdate {
 
 #[derive(Debug, Clone, Queryable, QueryableByName, Selectable, Identifiable)]
 #[diesel(table_name = crate::schema::batch_job_chunk)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct BatchJobChunkRow {
     pub id: BatchJobChunkId,
     pub job_id: BatchJobId,
@@ -91,7 +91,7 @@ pub struct BatchJobChunkRow {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::batch_job_chunk)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct BatchJobChunkRowNew {
     pub id: BatchJobChunkId,
     pub job_id: BatchJobId,
@@ -105,7 +105,7 @@ pub struct BatchJobChunkRowNew {
 
 #[derive(Debug, Clone, AsChangeset)]
 #[diesel(table_name = crate::schema::batch_job_chunk)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct BatchJobChunkRowUpdate {
     pub status: Option<BatchJobChunkStatusEnum>,
     pub processed_count: Option<i32>,
@@ -122,7 +122,7 @@ pub struct BatchJobChunkRowUpdate {
 
 #[derive(Debug, Clone, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::batch_job_item_failure)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct BatchJobItemFailureRow {
     pub id: Uuid,
     pub chunk_id: BatchJobChunkId,
@@ -136,7 +136,7 @@ pub struct BatchJobItemFailureRow {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::batch_job_item_failure)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct BatchJobItemFailureRowNew {
     pub chunk_id: BatchJobChunkId,
     pub job_id: BatchJobId,
@@ -152,7 +152,7 @@ pub struct BatchJobItemFailureRowNew {
 
 #[derive(Debug, Clone, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::batch_job_entity)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct BatchJobEntityRow {
     pub id: Uuid,
     pub batch_job_id: BatchJobId,
@@ -164,7 +164,7 @@ pub struct BatchJobEntityRow {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::batch_job_entity)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct BatchJobEntityRowNew {
     pub batch_job_id: BatchJobId,
     pub tenant_id: TenantId,

@@ -8,7 +8,7 @@ use crate::enums::{WebhookDeliveryStatusEnum, WebhookEndpointDisabledReasonEnum}
 
 #[derive(Queryable, Selectable, Identifiable, Debug, Clone)]
 #[diesel(table_name = crate::schema::webhook_out_endpoint)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct WebhookOutEndpointRow {
     pub id: WebhookEndpointId,
     pub tenant_id: TenantId,
@@ -43,7 +43,7 @@ pub struct WebhookOutEndpointRow {
 /// `expires_at`. Sealed with the store crypt key, as the endpoint's `secret` is.
 #[derive(Queryable, Selectable, Debug, Clone)]
 #[diesel(table_name = crate::schema::webhook_out_retired_secret)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct WebhookOutRetiredSecretRow {
     pub id: uuid::Uuid,
     pub tenant_id: TenantId,
@@ -85,7 +85,7 @@ pub struct WebhookOutEndpointRowNew {
 
 #[derive(AsChangeset, Debug, Default)]
 #[diesel(table_name = crate::schema::webhook_out_endpoint)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct WebhookOutEndpointRowPatch {
     pub url: Option<String>,
     pub description: Option<Option<String>>,
@@ -106,7 +106,7 @@ pub struct WebhookOutEndpointRowPatch {
 
 #[derive(Queryable, Selectable, Identifiable, Debug, Clone)]
 #[diesel(table_name = crate::schema::webhook_out_message)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct WebhookOutMessageRow {
     pub id: EventId,
     pub tenant_id: TenantId,
@@ -127,7 +127,7 @@ pub struct WebhookOutMessageRowNew {
 /// An event's payload rendered at an API version with payloads of its own (ADR-0013 §15).
 #[derive(Queryable, Selectable, Insertable, Debug, Clone)]
 #[diesel(table_name = crate::schema::webhook_out_message_version)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct WebhookOutMessageVersionRow {
     pub message_id: EventId,
     pub api_version: String,
@@ -136,7 +136,7 @@ pub struct WebhookOutMessageVersionRow {
 
 #[derive(Queryable, QueryableByName, Selectable, Identifiable, Debug, Clone)]
 #[diesel(table_name = crate::schema::webhook_out_delivery)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct WebhookOutDeliveryRow {
     pub id: WebhookDeliveryId,
     pub tenant_id: TenantId,
@@ -171,7 +171,7 @@ pub struct WebhookOutDeliveryRowNew {
 
 #[derive(Queryable, Selectable, Identifiable, Debug, Clone)]
 #[diesel(table_name = crate::schema::webhook_out_attempt)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct WebhookOutAttemptRow {
     pub id: WebhookAttemptId,
     pub delivery_id: WebhookDeliveryId,
@@ -200,7 +200,7 @@ pub struct WebhookOutAttemptRowNew {
 /// A delivery row joined with its message's `event_type`, for the tenant-facing list.
 #[derive(Queryable, Selectable, Debug, Clone)]
 #[diesel(table_name = crate::schema::webhook_out_delivery)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct WebhookOutDeliveryListRow {
     #[diesel(embed)]
     pub delivery: WebhookOutDeliveryRow,

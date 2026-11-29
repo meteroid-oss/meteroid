@@ -4,7 +4,7 @@ use diesel::{Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Clone, Debug, Identifiable, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::tax_category)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct TaxCategoryRow {
     pub id: TaxCategoryId,
     pub tenant_id: Option<TenantId>,
@@ -17,7 +17,7 @@ pub struct TaxCategoryRow {
 
 #[derive(Clone, Debug, Insertable)]
 #[diesel(table_name = crate::schema::tax_category)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct TaxCategoryRowNew {
     pub id: TaxCategoryId,
     pub tenant_id: Option<TenantId>,

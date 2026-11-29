@@ -6,7 +6,7 @@ use uuid::Uuid;
 /// A version of a subscription's usage filter; no property means no filter from `effective_from`.
 #[derive(Queryable, Debug, Clone, Identifiable, Selectable)]
 #[diesel(table_name = crate::schema::subscription_usage_filter)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SubscriptionUsageFilterRow {
     pub id: Uuid,
     pub tenant_id: TenantId,

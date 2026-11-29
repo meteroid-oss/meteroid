@@ -10,7 +10,7 @@ use serde_json::Value as JsonValue;
 
 #[derive(Queryable, Debug, Identifiable, Selectable, AsChangeset)]
 #[diesel(table_name = crate::schema::customer_payment_method)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CustomerPaymentMethodRow {
     pub id: CustomerPaymentMethodId,
     pub tenant_id: TenantId,
@@ -35,7 +35,7 @@ pub struct CustomerPaymentMethodRow {
 
 #[derive(Debug, Insertable, AsChangeset)]
 #[diesel(table_name = crate::schema::customer_payment_method)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 #[diesel(treat_none_as_null = true)]
 pub struct CustomerPaymentMethodRowNew {
     pub id: CustomerPaymentMethodId,
@@ -53,7 +53,7 @@ pub struct CustomerPaymentMethodRowNew {
 }
 
 #[derive(Debug, Queryable, Selectable)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SubscriptionForDisplayRow {
     #[diesel(embed)]
     pub subscription: SubscriptionRow,
@@ -81,7 +81,7 @@ pub struct SubscriptionForDisplayRow {
 }
 
 #[derive(Debug, Queryable, Selectable)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct ResolvedSubscriptionPaymentContext {
     #[diesel(select_expression = crate::schema::subscription::payment_methods_config)]
     #[diesel(select_expression_type = crate::schema::subscription::payment_methods_config)]
@@ -109,7 +109,7 @@ pub struct ResolvedSubscriptionPaymentContext {
 }
 
 #[derive(Debug, Queryable, Selectable)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CustomerPaymentMethodWithConnector {
     #[diesel(select_expression = crate::schema::customer_payment_method::id)]
     #[diesel(select_expression_type = crate::schema::customer_payment_method::id)]

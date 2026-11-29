@@ -9,7 +9,7 @@ use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Debug, Identifiable, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::credit_note)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CreditNoteRow {
     pub id: CreditNoteId,
     pub credit_note_number: String,
@@ -91,7 +91,7 @@ pub struct CreditNoteRowNew {
 
 #[derive(Debug, AsChangeset)]
 #[diesel(table_name = crate::schema::credit_note)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CreditNoteRowPatch {
     pub status: Option<CreditNoteStatus>,
     pub finalized_at: Option<NaiveDateTime>,

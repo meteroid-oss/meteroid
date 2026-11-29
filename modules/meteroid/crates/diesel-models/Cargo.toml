@@ -36,3 +36,8 @@ ignored = ["diesel-derive-newtype", "serde"]
 
 [package.metadata.cargo-shear]
 ignored = ["diesel-derive-newtype", "serde"]
+
+# `RUSTFLAGS="--cfg diesel_backend_check"` turns on diesel's check_for_backend: clearer errors for a
+# field whose type does not match its column, at ~1 s of type checking per model.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(diesel_backend_check)"] }

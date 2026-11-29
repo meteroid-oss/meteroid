@@ -14,7 +14,7 @@ use crate::enums::BillingPeriodEnum;
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable, Insertable, AsChangeset)]
 #[diesel(table_name = crate::schema::volume_agreement)]
 #[diesel(treat_none_as_null = true)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct VolumeAgreementRow {
     pub id: VolumeAgreementId,
     pub tenant_id: TenantId,
@@ -33,7 +33,7 @@ pub struct VolumeAgreementRow {
 
 #[derive(Debug, Clone, Queryable, Selectable, Insertable)]
 #[diesel(table_name = crate::schema::volume_agreement_metric)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct VolumeAgreementMetricRow {
     pub agreement_id: VolumeAgreementId,
     pub tenant_id: TenantId,
@@ -42,7 +42,7 @@ pub struct VolumeAgreementMetricRow {
 
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable, Insertable)]
 #[diesel(table_name = crate::schema::volume_agreement_member)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct VolumeAgreementMemberRow {
     pub id: VolumeAgreementMemberId,
     pub tenant_id: TenantId,
@@ -55,7 +55,7 @@ pub struct VolumeAgreementMemberRow {
 
 #[derive(Debug, Clone, PartialEq, Queryable, Selectable, Insertable)]
 #[diesel(table_name = crate::schema::volume_agreement_basis)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct VolumeAgreementBasisRow {
     pub tenant_id: TenantId,
     pub agreement_id: VolumeAgreementId,

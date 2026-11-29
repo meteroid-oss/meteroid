@@ -4,7 +4,7 @@ use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Queryable, Debug, Identifiable, Selectable)]
 #[diesel(table_name = crate::schema::add_on)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct AddOnRow {
     pub id: AddOnId,
     pub name: String,
@@ -25,7 +25,7 @@ pub struct AddOnRow {
 
 #[derive(Debug, Insertable)]
 #[diesel(table_name = crate::schema::add_on)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct AddOnRowNew {
     pub id: AddOnId,
     pub name: String,
@@ -40,7 +40,7 @@ pub struct AddOnRowNew {
 
 #[derive(AsChangeset)]
 #[diesel(table_name = crate::schema::add_on)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 #[diesel(primary_key(id, tenant_id))]
 pub struct AddOnRowPatch {
     pub id: AddOnId,
@@ -56,7 +56,7 @@ pub struct AddOnRowPatch {
 /// One price of an add-on: a currency on a billing period.
 #[derive(Queryable, Debug, Selectable, Insertable, Clone)]
 #[diesel(table_name = crate::schema::add_on_price)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct AddOnPriceRow {
     pub add_on_id: AddOnId,
     pub price_id: PriceId,

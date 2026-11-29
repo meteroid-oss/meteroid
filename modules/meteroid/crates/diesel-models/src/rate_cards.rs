@@ -7,7 +7,7 @@ use crate::enums::{RateCardPurposeEnum, RateCardUnmatchedEnum};
 
 #[derive(Debug, Clone, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::rate_card)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct RateCardRow {
     pub id: RateCardId,
     pub tenant_id: TenantId,
@@ -26,7 +26,7 @@ pub struct RateCardRow {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::rate_card)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct RateCardRowNew {
     pub id: RateCardId,
     pub tenant_id: TenantId,
@@ -42,7 +42,7 @@ pub struct RateCardRowNew {
 
 #[derive(Debug, Clone, Queryable, Selectable, Insertable)]
 #[diesel(table_name = crate::schema::rate_card_entry)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct RateCardEntryRow {
     pub id: RateCardEntryId,
     pub tenant_id: TenantId,

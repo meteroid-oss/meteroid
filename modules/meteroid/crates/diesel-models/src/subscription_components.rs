@@ -7,7 +7,7 @@ use diesel::{Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Queryable, Debug, Clone, Identifiable, Selectable)]
 #[diesel(table_name = crate::schema::subscription_component)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SubscriptionComponentRow {
     pub id: SubscriptionPriceComponentId,
     pub name: String,

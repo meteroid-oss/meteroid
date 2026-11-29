@@ -3,7 +3,7 @@ use diesel::Insertable;
 
 #[derive(Debug, Insertable)]
 #[diesel(table_name = crate::schema::outbox_event)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct OutboxEventRowNew {
     pub id: EventId,
     pub tenant_id: TenantId,

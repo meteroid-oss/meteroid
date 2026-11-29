@@ -7,7 +7,7 @@ use crate::enums::CreditExhaustedRuleEnum;
 
 #[derive(Queryable, Debug, Identifiable, Selectable)]
 #[diesel(table_name = crate::schema::plan_version)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct PlanVersionRow {
     pub id: PlanVersionId,
     pub is_draft_version: bool,
@@ -29,7 +29,7 @@ pub struct PlanVersionRow {
 
 #[derive(Debug, Insertable, Default)]
 #[diesel(table_name = crate::schema::plan_version)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct PlanVersionRowNew {
     pub id: PlanVersionId,
     pub is_draft_version: bool,
@@ -50,7 +50,7 @@ pub struct PlanVersionRowNew {
 
 #[derive(Debug, Queryable, Identifiable, Selectable)]
 #[diesel(table_name = crate::schema::plan_version)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct PlanVersionRowOverview {
     pub id: PlanVersionId,
     pub plan_id: PlanId,
@@ -71,7 +71,7 @@ pub struct PlanVersionRowOverview {
 
 #[derive(Debug, AsChangeset)]
 #[diesel(table_name = crate::schema::plan_version)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 #[diesel(primary_key(id, tenant_id))]
 pub struct PlanVersionRowPatch {
     pub id: PlanVersionId,

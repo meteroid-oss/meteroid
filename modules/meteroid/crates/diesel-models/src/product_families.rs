@@ -5,7 +5,7 @@ use diesel::{Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Queryable, Debug, Identifiable)]
 #[diesel(table_name = crate::schema::product_family)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct ProductFamilyRow {
     pub id: ProductFamilyId,
     pub name: String,
@@ -18,7 +18,7 @@ pub struct ProductFamilyRow {
 }
 
 #[derive(Debug, Queryable, Selectable)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct ProductFamilyOverviewRow {
     #[diesel(select_expression = crate::schema::product_family::id)]
     #[diesel(select_expression_type = crate::schema::product_family::id)]
@@ -30,7 +30,7 @@ pub struct ProductFamilyOverviewRow {
 
 #[derive(Insertable, Debug)]
 #[diesel(table_name = crate::schema::product_family)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct ProductFamilyRowNew {
     pub id: ProductFamilyId,
     pub name: String,

@@ -6,7 +6,7 @@ use diesel::{Insertable, Queryable};
 
 #[derive(Queryable, Debug, Insertable)]
 #[diesel(table_name = crate::schema::slot_transaction)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SlotTransactionRow {
     pub id: SlotTransactionId,
     pub subscription_id: SubscriptionId,

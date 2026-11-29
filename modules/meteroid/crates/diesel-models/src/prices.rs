@@ -7,7 +7,7 @@ use rust_decimal::Decimal;
 
 #[derive(Queryable, Debug, Clone, Identifiable, Selectable)]
 #[diesel(table_name = crate::schema::price)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct PriceRow {
     pub id: PriceId,
     pub product_id: ProductId,
@@ -30,7 +30,7 @@ pub struct PriceRow {
 
 #[derive(Debug, Insertable)]
 #[diesel(table_name = crate::schema::price)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct PriceRowNew {
     pub id: PriceId,
     pub product_id: ProductId,
@@ -46,7 +46,7 @@ pub struct PriceRowNew {
 /// A dated successor of a lineage's root: its rates from `effective_from` on (R-097).
 #[derive(Debug, Insertable)]
 #[diesel(table_name = crate::schema::price)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct PriceSuccessorRowNew {
     pub id: PriceId,
     pub product_id: ProductId,

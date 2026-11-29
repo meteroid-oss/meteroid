@@ -4,7 +4,7 @@ use diesel::{Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Queryable, Debug, Identifiable, Selectable)]
 #[diesel(table_name = crate::schema::plan_version_add_on)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct PlanVersionAddOnRow {
     pub id: PlanVersionAddOnId,
     pub plan_version_id: PlanVersionId,
@@ -18,7 +18,7 @@ pub struct PlanVersionAddOnRow {
 
 #[derive(Debug, Insertable)]
 #[diesel(table_name = crate::schema::plan_version_add_on)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct PlanVersionAddOnRowNew {
     pub id: PlanVersionAddOnId,
     pub plan_version_id: PlanVersionId,

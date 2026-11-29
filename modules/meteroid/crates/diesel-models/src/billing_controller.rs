@@ -5,7 +5,7 @@ use diesel::{Queryable, QueryableByName, Selectable};
 /// A customer's billing controller: when it runs next, whether an input changed, its lease.
 #[derive(Debug, Clone, Queryable, Selectable, QueryableByName)]
 #[diesel(table_name = crate::schema::billing_controller)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct BillingControllerRow {
     pub tenant_id: TenantId,
     pub customer_id: CustomerId,

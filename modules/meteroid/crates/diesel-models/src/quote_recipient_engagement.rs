@@ -4,7 +4,7 @@ use diesel::{Identifiable, Queryable, Selectable};
 
 #[derive(Debug, Clone, Identifiable, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::quote_recipient_engagement)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct QuoteRecipientEngagementRow {
     pub id: QuoteRecipientEngagementId,
     pub tenant_id: TenantId,

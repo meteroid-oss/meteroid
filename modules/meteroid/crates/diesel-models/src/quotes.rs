@@ -14,7 +14,7 @@ use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Debug, Identifiable, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::quote)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct QuoteRow {
     pub id: QuoteId,
     pub status: QuoteStatusEnum,
@@ -150,7 +150,7 @@ pub struct QuoteRowNew {
 
 #[derive(Debug, AsChangeset, Default)]
 #[diesel(table_name = crate::schema::quote)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct QuoteRowUpdate {
     pub status: Option<QuoteStatusEnum>,
     // Subscription-like fields
@@ -198,7 +198,7 @@ pub struct QuoteRowUpdate {
 /// Full replacement of the editable columns of a draft quote; `None` clears the column.
 #[derive(Debug, AsChangeset)]
 #[diesel(table_name = crate::schema::quote)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 #[diesel(treat_none_as_null = true)]
 pub struct QuoteRowReplace {
     pub customer_id: CustomerId,
@@ -299,7 +299,7 @@ impl From<QuoteRowNew> for QuoteRowReplace {
 }
 
 #[derive(Debug, Queryable, Selectable)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct QuoteWithCustomerRow {
     #[diesel(embed)]
     pub quote: QuoteRow,
@@ -309,7 +309,7 @@ pub struct QuoteWithCustomerRow {
 
 #[derive(Debug, Identifiable, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::quote_signature)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct QuoteSignatureRow {
     pub id: QuoteSignatureId,
     pub quote_id: QuoteId,
@@ -352,7 +352,7 @@ pub struct QuoteSignatureRowNew {
 
 #[derive(Queryable, Debug, Identifiable, Selectable)]
 #[diesel(table_name = crate::schema::quote_component)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct QuoteComponentRow {
     pub id: QuotePriceComponentId,
     pub name: String,

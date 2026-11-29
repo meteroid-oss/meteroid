@@ -9,7 +9,7 @@ use crate::enums::{ActorTypeEnum, BillingPeriodEnum};
 /// The plan version in force over `[from_date, to_date)`, and the grid its cadence bills on.
 #[derive(Debug, Clone, Queryable, Selectable, QueryableByName)]
 #[diesel(table_name = crate::schema::subscription_plan_window)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SubscriptionPlanWindowRow {
     pub id: Uuid,
     pub tenant_id: TenantId,
@@ -24,7 +24,7 @@ pub struct SubscriptionPlanWindowRow {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::subscription_plan_window)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SubscriptionPlanWindowRowNew {
     pub id: Uuid,
     pub tenant_id: TenantId,
@@ -37,7 +37,7 @@ pub struct SubscriptionPlanWindowRowNew {
 
 #[derive(Debug, Clone, Queryable, Selectable, Insertable)]
 #[diesel(table_name = crate::schema::subscription_trial)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SubscriptionTrialRow {
     pub subscription_id: SubscriptionId,
     pub tenant_id: TenantId,
@@ -84,7 +84,7 @@ impl StartSettledBy {
 
 #[derive(Debug, Clone, Queryable, Selectable, Insertable)]
 #[diesel(table_name = crate::schema::subscription_start_settled)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SubscriptionStartSettledRow {
     pub subscription_id: SubscriptionId,
     pub tenant_id: TenantId,
@@ -98,7 +98,7 @@ pub const ENDING_COMPLETE: &str = "COMPLETE";
 
 #[derive(Debug, Clone, Queryable, Selectable, Insertable)]
 #[diesel(table_name = crate::schema::subscription_ending)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SubscriptionEndingRow {
     pub subscription_id: SubscriptionId,
     pub tenant_id: TenantId,

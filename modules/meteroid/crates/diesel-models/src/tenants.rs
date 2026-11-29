@@ -8,7 +8,7 @@ use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Clone, Queryable, Debug, Identifiable, Selectable)]
 #[diesel(table_name = crate::schema::tenant)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct TenantRow {
     pub id: TenantId,
     pub name: String,
@@ -39,7 +39,7 @@ pub struct TenantRow {
 
 #[derive(Debug, Insertable)]
 #[diesel(table_name = crate::schema::tenant)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct TenantRowNew {
     pub id: TenantId,
     pub name: String,
@@ -56,7 +56,7 @@ pub struct TenantRowNew {
 
 #[derive(Debug, AsChangeset)]
 #[diesel(table_name = crate::schema::tenant)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct TenantRowPatch {
     pub name: Option<String>,
     pub slug: Option<String>,
@@ -73,7 +73,7 @@ pub struct TenantRowPatch {
 }
 
 #[derive(Debug, Queryable, Selectable)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct TenantWithOrganizationRow {
     #[diesel(embed)]
     pub tenant: TenantRow,

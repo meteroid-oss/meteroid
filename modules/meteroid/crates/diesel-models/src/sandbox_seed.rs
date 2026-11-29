@@ -6,7 +6,7 @@ use crate::enums::SandboxSeedStatusEnum;
 
 #[derive(Queryable, Selectable, Debug, Clone)]
 #[diesel(table_name = crate::schema::sandbox_seed)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SandboxSeedRow {
     pub tenant_id: TenantId,
     pub status: SandboxSeedStatusEnum,

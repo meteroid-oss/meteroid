@@ -6,7 +6,7 @@ use diesel::{Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Debug, Queryable, Identifiable, Selectable)]
 #[diesel(table_name = crate::schema::organization)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct OrganizationRow {
     pub id: OrganizationId,
     pub trade_name: String,
@@ -20,7 +20,7 @@ pub struct OrganizationRow {
 
 #[derive(Debug, Insertable)]
 #[diesel(table_name = crate::schema::organization)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct OrganizationRowNew {
     pub id: OrganizationId,
     pub slug: String,

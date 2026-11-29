@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 #[derive(Queryable, Identifiable, Debug, Selectable)]
 #[diesel(table_name = crate::schema::webhook_in_event)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct WebhookInEventRow {
     pub id: Uuid,
     pub received_at: NaiveDateTime,
@@ -20,7 +20,7 @@ pub struct WebhookInEventRow {
 
 #[derive(Insertable, Debug)]
 #[diesel(table_name = crate::schema::webhook_in_event)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct WebhookInEventRowNew {
     pub id: Uuid,
     pub received_at: NaiveDateTime,

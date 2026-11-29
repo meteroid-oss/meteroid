@@ -5,7 +5,7 @@ use diesel::{Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Queryable, Debug, Identifiable, Selectable, Clone)]
 #[diesel(table_name = crate::schema::invoice_annex_template)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct InvoiceAnnexTemplateRow {
     pub id: InvoiceAnnexTemplateId,
     pub tenant_id: TenantId,
@@ -18,7 +18,7 @@ pub struct InvoiceAnnexTemplateRow {
 
 #[derive(Debug, Insertable)]
 #[diesel(table_name = crate::schema::plan_version_annex_template)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct PlanVersionAnnexTemplateRowNew {
     pub plan_version_id: PlanVersionId,
     pub annex_template_id: InvoiceAnnexTemplateId,

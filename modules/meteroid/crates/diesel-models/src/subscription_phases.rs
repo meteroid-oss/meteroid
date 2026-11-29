@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable, Insertable)]
 #[diesel(table_name = crate::schema::subscription_phase)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SubscriptionPhaseRow {
     pub id: SubscriptionPhaseId,
     pub tenant_id: TenantId,
@@ -28,7 +28,7 @@ pub struct SubscriptionPhaseRow {
 
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable, Insertable)]
 #[diesel(table_name = crate::schema::subscription_timeline_item)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SubscriptionTimelineItemRow {
     pub id: Uuid,
     pub tenant_id: TenantId,
@@ -54,7 +54,7 @@ pub struct SubscriptionTimelineItemRow {
 #[diesel(table_name = crate::schema::subscription_term)]
 #[diesel(primary_key(subscription_id))]
 #[diesel(treat_none_as_null = true)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SubscriptionTermRow {
     pub subscription_id: SubscriptionId,
     pub tenant_id: TenantId,

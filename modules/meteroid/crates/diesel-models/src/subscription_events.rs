@@ -7,7 +7,7 @@ use diesel::{Insertable, Queryable, Selectable};
 
 #[derive(Queryable, Debug, Insertable, Selectable)]
 #[diesel(table_name = crate::schema::subscription_event)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SubscriptionEventRow {
     pub id: Uuid,
     pub mrr_delta: Option<i64>,

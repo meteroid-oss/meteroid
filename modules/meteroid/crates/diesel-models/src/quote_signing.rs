@@ -6,7 +6,7 @@ use diesel::{Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Debug, Clone, Identifiable, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::quote_evidence_event)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct QuoteEvidenceEventRow {
     pub id: QuoteEvidenceEventId,
     pub tenant_id: TenantId,
@@ -45,7 +45,7 @@ pub struct QuoteEvidenceEventRowNew {
 
 #[derive(Debug, Clone, Identifiable, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::quote_signature_otp)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct QuoteSignatureOtpRow {
     pub id: QuoteSignatureOtpId,
     pub tenant_id: TenantId,
@@ -72,7 +72,7 @@ pub struct QuoteSignatureOtpRowNew {
 
 #[derive(Debug, Clone, Queryable, Selectable, Insertable)]
 #[diesel(table_name = crate::schema::quote_signature_certificate)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct QuoteSignatureCertificateRow {
     pub quote_id: QuoteId,
     pub tenant_id: TenantId,

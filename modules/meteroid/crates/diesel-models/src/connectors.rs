@@ -9,7 +9,7 @@ use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Queryable, Selectable, Debug, Identifiable)]
 #[diesel(table_name = crate::schema::connector)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct ConnectorRow {
     pub id: ConnectorId,
     pub created_at: NaiveDateTime,
@@ -44,7 +44,7 @@ pub struct ConnectorRowNew {
 
 #[derive(Debug, AsChangeset)]
 #[diesel(table_name = crate::schema::connector)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct ConnectorRowPatch {
     pub id: ConnectorId,
     pub alias: Option<String>,

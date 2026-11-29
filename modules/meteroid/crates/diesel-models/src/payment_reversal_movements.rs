@@ -7,7 +7,7 @@ use uuid::Uuid;
 /// One applied reversal (positive) or reinstatement (negative) of a payment.
 #[derive(Debug, Clone, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::payment_reversal_movement)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct PaymentReversalMovementRow {
     pub id: Uuid,
     pub tenant_id: TenantId,
@@ -28,7 +28,7 @@ pub struct PaymentReversalMovementRow {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::payment_reversal_movement)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct PaymentReversalMovementRowNew {
     pub id: Uuid,
     pub tenant_id: TenantId,

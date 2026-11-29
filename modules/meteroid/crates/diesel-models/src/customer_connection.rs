@@ -8,7 +8,7 @@ use diesel::{Insertable, Queryable, Selectable};
 
 #[derive(Queryable, Insertable, Debug, Selectable)]
 #[diesel(table_name = customer_connection)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CustomerConnectionRow {
     pub id: CustomerConnectionId,
     pub customer_id: CustomerId,
@@ -19,7 +19,7 @@ pub struct CustomerConnectionRow {
 
 #[derive(Queryable, Debug, Selectable)]
 #[diesel(table_name = customer_connection)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CustomerConnectionDetailsRow {
     #[diesel(select_expression = customer_connection::id)]
     #[diesel(select_expression_type = customer_connection::id)]

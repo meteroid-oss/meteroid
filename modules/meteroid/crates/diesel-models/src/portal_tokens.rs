@@ -7,7 +7,7 @@ use crate::enums::PortalResourceKindEnum;
 
 #[derive(Queryable, Selectable, Debug, Identifiable, Clone)]
 #[diesel(table_name = crate::schema::portal_token)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct PortalTokenRow {
     pub id: PortalTokenId,
     pub tenant_id: TenantId,

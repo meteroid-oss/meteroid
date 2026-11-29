@@ -3,7 +3,7 @@ use diesel::{Insertable, Queryable, Selectable};
 
 #[derive(Queryable, Debug, Selectable)]
 #[diesel(table_name = crate::schema::coupon_plan)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CouponPlanRow {
     pub coupon_id: CouponId,
     pub plan_id: PlanId,
@@ -11,7 +11,7 @@ pub struct CouponPlanRow {
 
 #[derive(Insertable, Debug)]
 #[diesel(table_name = crate::schema::coupon_plan)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CouponPlanRowNew {
     pub coupon_id: CouponId,
     pub plan_id: PlanId,

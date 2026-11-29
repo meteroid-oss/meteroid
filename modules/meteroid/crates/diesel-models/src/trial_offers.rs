@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable, Insertable)]
 #[diesel(table_name = crate::schema::trial_offer)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct TrialOfferRow {
     pub id: OfferId,
     pub tenant_id: TenantId,
@@ -38,7 +38,7 @@ pub struct TrialOfferRow {
 /// A trial given at a subscription's creation, with the plan and family it started on (R-159).
 #[derive(Debug, Clone, Queryable, Selectable, Insertable)]
 #[diesel(table_name = crate::schema::trial_redemption)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct TrialRedemptionRow {
     pub subscription_id: SubscriptionId,
     pub tenant_id: TenantId,
@@ -51,7 +51,7 @@ pub struct TrialRedemptionRow {
 
 #[derive(Debug, Clone, Queryable, Selectable, Insertable)]
 #[diesel(table_name = crate::schema::plan_version_phase)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct PlanVersionPhaseRow {
     pub id: Uuid,
     pub tenant_id: TenantId,
@@ -65,7 +65,7 @@ pub struct PlanVersionPhaseRow {
 
 #[derive(Debug, Clone, Queryable, Selectable, Insertable)]
 #[diesel(table_name = crate::schema::quote_phase)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct QuotePhaseRow {
     pub id: Uuid,
     pub tenant_id: TenantId,
@@ -82,7 +82,7 @@ pub struct QuotePhaseRow {
 #[diesel(table_name = crate::schema::quote_term)]
 #[diesel(primary_key(quote_id))]
 #[diesel(treat_none_as_null = true)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct QuoteTermRow {
     pub quote_id: common_domain::ids::QuoteId,
     pub tenant_id: TenantId,

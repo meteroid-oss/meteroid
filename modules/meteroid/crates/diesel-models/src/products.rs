@@ -6,7 +6,7 @@ use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Queryable, Debug, Identifiable, Selectable)]
 #[diesel(table_name = crate::schema::product)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct ProductRow {
     pub id: ProductId,
     pub name: String,
@@ -31,7 +31,7 @@ pub struct ProductRow {
 
 #[derive(Debug, Insertable)]
 #[diesel(table_name = crate::schema::product)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct ProductRowNew {
     pub id: ProductId,
     pub name: String,
@@ -46,7 +46,7 @@ pub struct ProductRowNew {
 
 #[derive(Debug, AsChangeset)]
 #[diesel(table_name = crate::schema::product)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 #[diesel(primary_key(id, tenant_id))]
 pub struct ProductRowPatch {
     pub id: ProductId,

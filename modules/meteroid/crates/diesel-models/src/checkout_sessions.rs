@@ -10,7 +10,7 @@ use crate::enums::{CheckoutSessionStatusEnum, CheckoutTypeEnum};
 
 #[derive(Queryable, Debug, Identifiable, Selectable)]
 #[diesel(table_name = crate::schema::checkout_session)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CheckoutSessionRow {
     pub id: CheckoutSessionId,
     pub tenant_id: TenantId,
@@ -70,7 +70,7 @@ pub struct CheckoutSessionRow {
 
 #[derive(Debug, Insertable)]
 #[diesel(table_name = crate::schema::checkout_session)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CheckoutSessionRowNew {
     pub id: CheckoutSessionId,
     pub tenant_id: TenantId,

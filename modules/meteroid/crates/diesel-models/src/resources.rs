@@ -4,7 +4,7 @@ use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Debug, Clone, Identifiable, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::resource_type)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct ResourceTypeRow {
     pub id: ResourceTypeId,
     pub tenant_id: TenantId,
@@ -21,7 +21,7 @@ pub struct ResourceTypeRow {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::resource_type)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct ResourceTypeRowNew {
     pub id: ResourceTypeId,
     pub tenant_id: TenantId,
@@ -33,7 +33,7 @@ pub struct ResourceTypeRowNew {
 
 #[derive(Debug, Clone, AsChangeset)]
 #[diesel(table_name = crate::schema::resource_type)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct ResourceTypeRowPatch {
     pub name: Option<String>,
     pub plural_name: Option<String>,
@@ -45,7 +45,7 @@ pub struct ResourceTypeRowPatch {
 /// Position 0 is the canonical key, the others are aliases.
 #[derive(Debug, Clone, PartialEq, Eq, Queryable, Selectable, Insertable)]
 #[diesel(table_name = crate::schema::resource_type_key)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct ResourceTypeKeyRow {
     pub tenant_id: TenantId,
     pub resource_type_id: ResourceTypeId,
@@ -55,7 +55,7 @@ pub struct ResourceTypeKeyRow {
 
 #[derive(Debug, Clone, Identifiable, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::resource)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct ResourceRow {
     pub id: ResourceId,
     pub tenant_id: TenantId,
@@ -71,7 +71,7 @@ pub struct ResourceRow {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::resource)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct ResourceRowNew {
     pub id: ResourceId,
     pub tenant_id: TenantId,

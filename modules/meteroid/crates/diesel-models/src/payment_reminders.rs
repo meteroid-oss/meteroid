@@ -10,7 +10,7 @@ use diesel::{Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
 #[diesel(table_name = crate::schema::payment_reminder_sequence)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct PaymentReminderSequenceRow {
     pub id: PaymentReminderSequenceId,
     pub tenant_id: TenantId,
@@ -28,7 +28,7 @@ pub struct PaymentReminderSequenceRow {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::payment_reminder_sequence)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct PaymentReminderSequenceRowNew {
     pub id: PaymentReminderSequenceId,
     pub tenant_id: TenantId,
@@ -41,7 +41,7 @@ pub struct PaymentReminderSequenceRowNew {
 
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
 #[diesel(table_name = crate::schema::payment_reminder_step)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct PaymentReminderStepRow {
     pub id: PaymentReminderStepId,
     pub tenant_id: TenantId,
@@ -54,7 +54,7 @@ pub struct PaymentReminderStepRow {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::payment_reminder_step)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct PaymentReminderStepRowNew {
     pub id: PaymentReminderStepId,
     pub tenant_id: TenantId,
@@ -68,7 +68,7 @@ pub struct PaymentReminderStepRowNew {
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
 #[diesel(table_name = crate::schema::invoice_payment_reminder)]
 #[diesel(primary_key(invoice_id))]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct InvoicePaymentReminderRow {
     pub invoice_id: InvoiceId,
     pub tenant_id: TenantId,
@@ -93,7 +93,7 @@ pub struct InvoicePaymentReminderRow {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::invoice_payment_reminder)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct InvoicePaymentReminderRowNew {
     pub invoice_id: InvoiceId,
     pub tenant_id: TenantId,

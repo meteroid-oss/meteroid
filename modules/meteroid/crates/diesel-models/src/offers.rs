@@ -12,7 +12,7 @@ use crate::enums::ActorTypeEnum;
 
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable, Insertable)]
 #[diesel(table_name = crate::schema::offer_grant)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct OfferGrantRow {
     pub id: OfferGrantId,
     pub tenant_id: TenantId,
@@ -35,7 +35,7 @@ pub struct OfferGrantRow {
 
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable, Insertable)]
 #[diesel(table_name = crate::schema::offer_application)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct OfferApplicationRow {
     pub id: OfferApplicationId,
     pub tenant_id: TenantId,
@@ -61,7 +61,7 @@ pub struct OfferApplicationRow {
 
 #[derive(Debug, Clone, Queryable, QueryableByName, Selectable, Insertable)]
 #[diesel(table_name = crate::schema::offer_application_item)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct OfferApplicationItemRow {
     pub application_id: OfferApplicationId,
     pub grant_id: OfferGrantId,

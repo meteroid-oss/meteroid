@@ -7,7 +7,7 @@ use crate::enums::ActorTypeEnum;
 
 #[derive(Debug, Clone, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::org_security_audit_log)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct OrgSecurityAuditLogRow {
     pub id: OrgSecurityAuditLogId,
     pub organization_id: OrganizationId,

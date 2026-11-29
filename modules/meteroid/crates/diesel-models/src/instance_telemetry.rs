@@ -5,7 +5,7 @@ use diesel::{Queryable, QueryableByName, Selectable};
 /// This instance's anonymous telemetry identity. At most one row.
 #[derive(Debug, Clone, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::instance_telemetry)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct InstanceTelemetryRow {
     pub id: bool,
     pub instance_id: uuid::Uuid,

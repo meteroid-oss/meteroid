@@ -9,7 +9,7 @@ use diesel::{Insertable, Queryable, QueryableByName, Selectable};
 
 #[derive(Debug, Clone, Queryable, Selectable, Insertable)]
 #[diesel(table_name = crate::schema::renewal_settings)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct RenewalSettingsRow {
     pub tenant_id: TenantId,
     pub checkpoints: Vec<Option<i32>>,
@@ -65,7 +65,7 @@ pub struct RenewalCandidateRow {
 
 #[derive(Debug, Clone, Queryable, Selectable, Insertable)]
 #[diesel(table_name = crate::schema::subscription_renewal_notice)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct RenewalNoticeRow {
     pub subscription_id: SubscriptionId,
     pub tenant_id: TenantId,

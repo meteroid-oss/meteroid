@@ -4,7 +4,7 @@ use diesel::{Identifiable, Queryable, Selectable};
 
 #[derive(Debug, Clone, Queryable, Identifiable, Selectable)]
 #[diesel(table_name = crate::schema::role)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct RoleRow {
     pub id: RoleId,
     pub organization_id: OrganizationId,

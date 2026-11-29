@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 #[derive(Queryable, Debug, Identifiable, Insertable, Selectable)]
 #[diesel(table_name = crate::schema::oauth_verifier)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct OauthVerifierRow {
     pub id: Uuid,
     pub csrf_token: String,

@@ -6,7 +6,7 @@ use diesel::{Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Queryable, Debug, Clone, Identifiable, Selectable)]
 #[diesel(table_name = crate::schema::subscription_add_on)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SubscriptionAddOnRow {
     pub id: SubscriptionAddOnId,
     pub name: String,
@@ -33,7 +33,7 @@ pub struct SubscriptionAddOnRow {
 
 #[derive(Insertable, Debug, Clone)]
 #[diesel(table_name = crate::schema::subscription_add_on)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SubscriptionAddOnRowNew {
     pub id: SubscriptionAddOnId,
     pub name: String,

@@ -7,7 +7,7 @@ use diesel::{Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Debug, Identifiable, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::billable_metric)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct BillableMetricRow {
     pub id: BillableMetricId,
     pub name: String,
@@ -40,7 +40,7 @@ pub struct BillableMetricRow {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::billable_metric)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct BillableMetricRowNew {
     pub id: BillableMetricId,
     pub name: String,
@@ -67,7 +67,7 @@ pub struct BillableMetricRowNew {
 
 #[derive(Debug, Identifiable, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::billable_metric)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct BillableMetricMetaRow {
     pub id: BillableMetricId,
     pub name: String,
@@ -88,7 +88,7 @@ pub struct BillableMetricMetaRow {
 
 #[derive(Debug, Clone, diesel::AsChangeset)]
 #[diesel(table_name = crate::schema::billable_metric)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct BillableMetricRowPatch {
     pub name: Option<String>,
     pub description: Option<Option<String>>,

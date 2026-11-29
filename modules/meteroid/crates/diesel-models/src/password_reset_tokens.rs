@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 #[derive(Queryable, Selectable, Debug, Clone)]
 #[diesel(table_name = crate::schema::password_reset_token)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct PasswordResetTokenRow {
     pub id: Uuid,
     pub user_id: UserId,

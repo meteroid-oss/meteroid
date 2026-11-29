@@ -4,7 +4,7 @@ use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Queryable, Debug, Identifiable, Selectable)]
 #[diesel(table_name = crate::schema::coupon)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CouponRow {
     pub id: CouponId,
     /// `None` only from release 2 of offers (ADR 0019): a grant's definition or an offer's code.
@@ -38,7 +38,7 @@ pub struct CouponRow {
 
 #[derive(Debug, Default, Insertable)]
 #[diesel(table_name = crate::schema::coupon)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CouponRowNew {
     pub id: CouponId,
     pub code: String,
@@ -59,7 +59,7 @@ pub struct CouponRowNew {
 
 #[derive(AsChangeset)]
 #[diesel(table_name = crate::schema::coupon)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 #[diesel(primary_key(id, tenant_id))]
 pub struct CouponRowPatch {
     pub id: CouponId,
@@ -79,7 +79,7 @@ pub struct CouponRowPatch {
 
 #[derive(AsChangeset)]
 #[diesel(table_name = crate::schema::coupon)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 #[diesel(primary_key(id, tenant_id))]
 pub struct CouponStatusRowPatch {
     pub id: CouponId,

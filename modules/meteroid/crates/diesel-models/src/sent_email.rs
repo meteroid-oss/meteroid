@@ -4,7 +4,7 @@ use diesel::{Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
 #[diesel(table_name = crate::schema::sent_email)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SentEmailRow {
     pub id: EntityActivityId,
     pub tenant_id: TenantId,
@@ -51,7 +51,7 @@ pub struct SentEmailRowNew {
 /// A `sent_email` row with the entity its `entity.email_sent` activity twin was recorded against.
 #[derive(Debug, Clone, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::sent_email)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SentEmailWithEntityRow {
     #[diesel(embed)]
     pub email: SentEmailRow,

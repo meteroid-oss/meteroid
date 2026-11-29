@@ -12,7 +12,7 @@ use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Debug, Identifiable, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::invoice)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct InvoiceRow {
     pub id: InvoiceId,
     pub status: InvoiceStatusEnum,
@@ -115,7 +115,7 @@ impl InvoiceRow {
 /// what was rendered rather than continuing to track the live records.
 #[derive(Debug, AsChangeset)]
 #[diesel(table_name = crate::schema::invoice)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct InvoiceRowIdentityPatch {
     pub customer_details: serde_json::Value,
     pub seller_details: serde_json::Value,
@@ -123,7 +123,7 @@ pub struct InvoiceRowIdentityPatch {
 
 #[derive(Debug, AsChangeset)]
 #[diesel(table_name = crate::schema::invoice)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct InvoiceRowLinesPatch {
     pub line_items: serde_json::Value,
     pub amount_due: i64,
@@ -139,7 +139,7 @@ pub struct InvoiceRowLinesPatch {
 
 #[derive(Debug, AsChangeset)]
 #[diesel(table_name = crate::schema::invoice)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct InvoiceRowPatch {
     pub line_items: serde_json::Value,
     pub customer_details: serde_json::Value,
@@ -223,7 +223,7 @@ pub struct InvoiceRowNew {
 /// An issued invoice still owed, with only what receivables and pending pack credit read.
 #[derive(Debug, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::invoice)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct UnsettledInvoiceRow {
     pub id: InvoiceId,
     pub invoice_number: String,
@@ -238,14 +238,14 @@ pub struct UnsettledInvoiceRow {
 /// The lines a subscription contributed to the consolidated invoice they were merged into.
 #[derive(Debug, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::invoice)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct ConsolidatedMemberLinesRow {
     pub consolidated_into_invoice_id: Option<InvoiceId>,
     pub line_items: serde_json::Value,
 }
 
 #[derive(Debug, Queryable, Selectable)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct InvoiceWithCustomerRow {
     #[diesel(embed)]
     pub invoice: InvoiceRow,
@@ -260,7 +260,7 @@ pub struct InvoiceLockRow {
 }
 
 #[derive(Debug, Queryable, Selectable)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct DetailedInvoiceRow {
     #[diesel(embed)]
     pub invoice: InvoiceRow,

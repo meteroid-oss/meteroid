@@ -5,7 +5,7 @@ use diesel::{Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Queryable, Debug, Identifiable, Selectable, Clone)]
 #[diesel(table_name = crate::schema::custom_property_definition)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CustomPropertyDefinitionRow {
     pub id: CustomPropertyDefinitionId,
     pub tenant_id: TenantId,
@@ -27,7 +27,7 @@ pub struct CustomPropertyDefinitionRow {
 /// custom-properties module.
 #[derive(Debug, Insertable)]
 #[diesel(table_name = crate::schema::custom_property_definition)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CustomPropertyDefinitionRowNew {
     pub id: CustomPropertyDefinitionId,
     pub tenant_id: TenantId,

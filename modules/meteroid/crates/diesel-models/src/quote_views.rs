@@ -4,7 +4,7 @@ use diesel::{Identifiable, Queryable, QueryableByName, Selectable};
 
 #[derive(Debug, Clone, Identifiable, Queryable, QueryableByName, Selectable)]
 #[diesel(table_name = crate::schema::quote_view)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct QuoteViewRow {
     pub id: QuoteViewId,
     pub tenant_id: TenantId,

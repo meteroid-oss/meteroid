@@ -4,7 +4,7 @@ use diesel::{Insertable, Queryable, Selectable};
 
 #[derive(Debug, Clone, Queryable, Selectable, Insertable)]
 #[diesel(table_name = crate::schema::product_family_journey)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct ProductFamilyJourneyRow {
     pub product_family_id: ProductFamilyId,
     pub tenant_id: TenantId,

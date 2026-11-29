@@ -9,7 +9,7 @@ use diesel::{AsChangeset, Identifiable, Insertable, Queryable, QueryableByName, 
 
 #[derive(Clone, Debug, Identifiable, Queryable, QueryableByName, Selectable)]
 #[diesel(table_name = crate::schema::customer)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CustomerRow {
     pub id: CustomerId,
     pub name: String,
@@ -108,7 +108,7 @@ pub struct CustomerLifecycleSignalRow {
 
 #[derive(Clone, Debug, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::customer)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CustomerBriefRow {
     pub id: CustomerId,
     pub name: String,
@@ -117,7 +117,7 @@ pub struct CustomerBriefRow {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::customer)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CustomerRowNew {
     pub id: CustomerId,
     pub name: String,
@@ -152,7 +152,7 @@ pub struct CustomerRowNew {
 
 #[derive(Debug, AsChangeset)]
 #[diesel(table_name = crate::schema::customer)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CustomerRowPatch {
     pub id: CustomerId,
     pub name: Option<String>,
@@ -189,7 +189,7 @@ pub struct CustomerRowPatch {
 
 #[derive(Debug, AsChangeset)]
 #[diesel(table_name = crate::schema::customer)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 #[diesel(treat_none_as_null = true)]
 pub struct CustomerRowUpdate {
     pub id: CustomerId,

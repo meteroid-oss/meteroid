@@ -6,7 +6,7 @@ use diesel::{Identifiable, Insertable, Queryable, Selectable};
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
 #[diesel(table_name = crate::schema::invoicing_entity_email_settings)]
 #[diesel(primary_key(invoicing_entity_id))]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct InvoicingEntityEmailSettingsRow {
     pub invoicing_entity_id: InvoicingEntityId,
     pub tenant_id: TenantId,
@@ -25,7 +25,7 @@ pub struct InvoicingEntityEmailSettingsRow {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::invoicing_entity_email_settings)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct InvoicingEntityEmailSettingsRowNew {
     pub invoicing_entity_id: InvoicingEntityId,
     pub tenant_id: TenantId,

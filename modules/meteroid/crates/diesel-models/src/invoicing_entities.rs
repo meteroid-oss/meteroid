@@ -9,7 +9,7 @@ use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Debug, Clone, Insertable, Queryable, Identifiable, Selectable)]
 #[diesel(table_name = crate::schema::invoicing_entity)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct InvoicingEntityRow {
     pub id: InvoicingEntityId,
     pub is_default: bool,
@@ -66,7 +66,7 @@ pub struct InvoicingEntityRow {
 
 #[derive(Debug, AsChangeset)]
 #[diesel(table_name = crate::schema::invoicing_entity)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct InvoicingEntityRowPatch {
     pub id: InvoicingEntityId,
     pub legal_name: Option<String>,
@@ -111,7 +111,7 @@ pub struct InvoicingEntityRowPatch {
 
 #[derive(Debug, AsChangeset)]
 #[diesel(table_name = crate::schema::invoicing_entity)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct InvoicingEntityRowProvidersPatch {
     pub id: InvoicingEntityId,
     pub card_provider_id: Option<Option<ConnectorId>>,
@@ -128,7 +128,7 @@ pub struct InvoicingEntityProvidersRow {
 }
 #[derive(Debug, AsChangeset)]
 #[diesel(table_name = crate::schema::invoicing_entity)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct InvoicingEntityTaxPatch {
     pub id: InvoicingEntityId,
     pub tax_resolver: Option<TaxResolverEnum>,

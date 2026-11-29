@@ -3,7 +3,7 @@ use diesel::{AsChangeset, Associations, Identifiable, Insertable, Queryable, Sel
 
 #[derive(Queryable, Debug, Identifiable, AsChangeset, Selectable, Associations, Clone)]
 #[diesel(table_name = crate::schema::price_component)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 #[diesel(belongs_to(crate::plan_versions::PlanVersionRow, foreign_key=plan_version_id))]
 pub struct PriceComponentRow {
     pub id: PriceComponentId,
@@ -19,7 +19,7 @@ pub struct PriceComponentRow {
 
 #[derive(Debug, Insertable)]
 #[diesel(table_name = crate::schema::price_component)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct PriceComponentRowNew {
     pub id: PriceComponentId,
     pub name: String,

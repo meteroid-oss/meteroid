@@ -9,7 +9,7 @@ use crate::enums::{CustomerTypeEnum, TaxIdCollectionEnum};
 
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
 #[diesel(table_name = crate::schema::purchase_link)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct PurchaseLinkRow {
     pub id: PurchaseLinkId,
     pub tenant_id: TenantId,
@@ -66,7 +66,7 @@ pub struct PurchaseLinkRowUpdate {
 
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
 #[diesel(table_name = crate::schema::purchase_link_session)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct PurchaseLinkSessionRow {
     pub id: PurchaseLinkSessionId,
     pub tenant_id: TenantId,

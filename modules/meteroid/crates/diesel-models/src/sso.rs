@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 #[derive(Queryable, Selectable, Debug, Clone, Identifiable)]
 #[diesel(table_name = crate::schema::organization_sso_connection)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct OrganizationSsoConnectionRow {
     pub id: SsoConnectionId,
     pub organization_id: OrganizationId,

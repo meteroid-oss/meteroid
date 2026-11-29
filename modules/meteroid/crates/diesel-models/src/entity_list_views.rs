@@ -6,7 +6,7 @@ use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Queryable, Selectable, Debug, Clone, Identifiable)]
 #[diesel(table_name = crate::schema::entity_list_view)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct EntityListViewRow {
     pub id: EntityListViewId,
     pub tenant_id: TenantId,
@@ -34,7 +34,7 @@ pub struct EntityListViewRowNew {
 /// Partial update. `None` fields are left untouched.
 #[derive(Debug, Default, AsChangeset)]
 #[diesel(table_name = crate::schema::entity_list_view)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct EntityListViewRowPatch {
     pub name: Option<String>,
     pub config: Option<serde_json::Value>,
@@ -44,7 +44,7 @@ pub struct EntityListViewRowPatch {
 
 #[derive(Queryable, Selectable, Insertable, Debug, Clone)]
 #[diesel(table_name = crate::schema::entity_list_view_default)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct EntityListViewDefaultRow {
     pub tenant_id: TenantId,
     pub user_id: UserId,

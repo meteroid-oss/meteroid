@@ -7,7 +7,7 @@ use diesel::{Identifiable, Insertable, Queryable, Selectable};
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable, Insertable)]
 #[diesel(table_name = crate::schema::email_kind_audience)]
 #[diesel(primary_key(invoicing_entity_id, kind))]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct EmailKindAudienceRow {
     pub invoicing_entity_id: InvoicingEntityId,
     pub tenant_id: TenantId,

@@ -11,7 +11,7 @@ use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Queryable, Debug, Identifiable, Selectable)]
 #[diesel(table_name = crate::schema::plan)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct PlanRow {
     pub id: PlanId,
     pub name: String,
@@ -54,7 +54,7 @@ pub struct PlanRow {
 
 #[derive(Debug, Default, Insertable)]
 #[diesel(table_name = crate::schema::plan)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct PlanRowNew {
     pub id: PlanId,
     pub name: String,
@@ -116,7 +116,7 @@ pub struct PlanVersionRowInfo {
 }
 
 #[derive(Debug, Queryable, Selectable)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct PlanWithVersionRow {
     #[diesel(embed)]
     pub plan: PlanRow,
@@ -126,7 +126,7 @@ pub struct PlanWithVersionRow {
 
 // used to build FullPlanRow
 #[derive(Debug, Queryable, Selectable)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub(super) struct _FullPlanRowEmbed {
     #[diesel(embed)]
     pub plan: PlanRow,
@@ -145,7 +145,7 @@ pub struct FullPlanRow {
 
 #[derive(Debug, AsChangeset)]
 #[diesel(table_name = crate::schema::plan)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 #[diesel(primary_key(id, tenant_id))]
 pub struct PlanRowPatch {
     pub id: PlanId,

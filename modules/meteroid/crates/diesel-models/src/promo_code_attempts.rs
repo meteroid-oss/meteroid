@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::promo_code_attempt)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct PromoCodeAttemptRowNew {
     pub id: Uuid,
     pub tenant_id: TenantId,

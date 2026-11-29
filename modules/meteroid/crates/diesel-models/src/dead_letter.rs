@@ -4,7 +4,7 @@ use diesel::Insertable;
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::dead_letter_message)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct DeadLetterMessageRowNew {
     pub tenant_id: Option<TenantId>,
     pub queue: String,

@@ -5,7 +5,7 @@ use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Debug, Clone, Identifiable, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::quote_approval_rule)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct QuoteApprovalRuleRow {
     pub id: QuoteApprovalRuleId,
     pub tenant_id: TenantId,
@@ -48,7 +48,7 @@ pub struct QuoteApprovalRuleRowPatch {
 
 #[derive(Debug, Clone, Identifiable, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::quote_approval)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct QuoteApprovalRow {
     pub id: QuoteApprovalId,
     pub tenant_id: TenantId,

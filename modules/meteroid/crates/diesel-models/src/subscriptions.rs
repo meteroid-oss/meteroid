@@ -38,7 +38,7 @@ macro_rules! trial_column {
 
 #[derive(Queryable, Debug, Identifiable, Selectable)]
 #[diesel(table_name = crate::schema::subscription)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SubscriptionRow {
     pub id: SubscriptionId,
     pub customer_id: CustomerId,
@@ -162,7 +162,7 @@ pub struct CancelSubscriptionParams {
 }
 
 #[derive(Debug, Queryable, Selectable)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SubscriptionForDisplayRow {
     #[diesel(embed)]
     pub subscription: SubscriptionRow,
@@ -201,7 +201,7 @@ pub struct SubscriptionForDisplayRow {
 
 #[derive(AsChangeset)]
 #[diesel(table_name = crate::schema::subscription)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SubscriptionCycleRowPatch {
     pub id: SubscriptionId,
     pub tenant_id: TenantId,
@@ -217,7 +217,7 @@ pub struct SubscriptionCycleRowPatch {
 /// The cadence a subscription renews on, and its current period on that cadence's grid.
 #[derive(AsChangeset)]
 #[diesel(table_name = crate::schema::subscription)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SubscriptionCadenceRowPatch {
     pub id: SubscriptionId,
     pub tenant_id: TenantId,
@@ -228,7 +228,7 @@ pub struct SubscriptionCadenceRowPatch {
 
 #[derive(AsChangeset, Debug, Clone)]
 #[diesel(table_name = crate::schema::subscription)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SubscriptionRowPatch {
     pub charge_automatically: Option<bool>,
     pub auto_advance_invoices: Option<bool>,

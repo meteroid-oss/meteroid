@@ -6,7 +6,7 @@ use crate::enums::{QuantityDecreaseEnum, QuantityIncreaseEnum};
 
 #[derive(Debug, Clone, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::managed_quantity)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct ManagedQuantityRow {
     pub id: ManagedQuantityId,
     pub tenant_id: TenantId,
@@ -21,7 +21,7 @@ pub struct ManagedQuantityRow {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::managed_quantity)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct ManagedQuantityRowNew {
     pub id: ManagedQuantityId,
     pub tenant_id: TenantId,
@@ -32,7 +32,7 @@ pub struct ManagedQuantityRowNew {
 /// `None` leaves a column alone. The code is immutable: seats are keyed by it.
 #[derive(Debug, Clone, Default, AsChangeset)]
 #[diesel(table_name = crate::schema::managed_quantity)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct ManagedQuantityRowPatch {
     pub name: Option<String>,
     pub on_increase: Option<QuantityIncreaseEnum>,

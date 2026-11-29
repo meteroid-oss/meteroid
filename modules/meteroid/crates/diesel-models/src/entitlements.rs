@@ -37,7 +37,7 @@ pub struct FeatureWithProductRow {
 
 #[derive(Debug, Identifiable, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::feature)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct FeatureRow {
     pub id: FeatureId,
     pub tenant_id: TenantId,
@@ -69,7 +69,7 @@ pub struct FeatureRow {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::feature)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct FeatureRowNew {
     pub id: FeatureId,
     pub tenant_id: TenantId,
@@ -95,7 +95,7 @@ pub struct FeatureRowNew {
 
 #[derive(Debug, Clone, AsChangeset)]
 #[diesel(table_name = crate::schema::feature)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct FeatureRowPatch {
     // `code` intentionally omitted — it is an immutable addressing key.
     pub name: Option<String>,
@@ -114,7 +114,7 @@ pub struct FeatureRowPatch {
 
 #[derive(Debug, Identifiable, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::entitlement)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct EntitlementRow {
     pub id: EntitlementId,
     pub tenant_id: TenantId,
@@ -149,7 +149,7 @@ pub struct EntitlementRow {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::entitlement)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct EntitlementRowNew {
     pub id: EntitlementId,
     pub tenant_id: TenantId,

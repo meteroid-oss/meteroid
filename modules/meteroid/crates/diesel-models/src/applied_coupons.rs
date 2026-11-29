@@ -5,7 +5,7 @@ use rust_decimal::Decimal;
 
 #[derive(Debug, Queryable, Identifiable, Selectable)]
 #[diesel(table_name = crate::schema::applied_coupon)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct AppliedCouponRow {
     pub id: AppliedCouponId,
     pub coupon_id: CouponId,
@@ -35,7 +35,7 @@ pub struct AppliedCouponRow {
 
 #[derive(Debug, Queryable, Identifiable, Selectable)]
 #[diesel(table_name = crate::schema::applied_coupon)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct AppliedCouponForDisplayRow {
     pub id: AppliedCouponId,
     pub coupon_id: CouponId,
@@ -62,7 +62,7 @@ pub struct AppliedCouponForDisplayRow {
 
 #[derive(Debug, Insertable)]
 #[diesel(table_name = crate::schema::applied_coupon)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct AppliedCouponRowNew {
     pub id: AppliedCouponId,
     pub coupon_id: CouponId,
@@ -78,7 +78,7 @@ pub struct AppliedCouponRowNew {
 }
 
 #[derive(Debug, Queryable, Selectable)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct AppliedCouponDetailedRow {
     #[diesel(embed)]
     pub coupon: CouponRow,

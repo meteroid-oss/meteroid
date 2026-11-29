@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
 #[diesel(table_name = crate::schema::customer_credit_account)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CustomerCreditAccountRow {
     pub id: WalletId,
     pub tenant_id: TenantId,
@@ -34,7 +34,7 @@ pub struct CustomerCreditAccountRow {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::customer_credit_account)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CustomerCreditAccountRowNew {
     pub id: WalletId,
     pub tenant_id: TenantId,
@@ -46,7 +46,7 @@ pub struct CustomerCreditAccountRowNew {
 /// A product a grant pays for; a grant without any pays for every product.
 #[derive(Debug, Clone, PartialEq, Eq, Queryable, Selectable, Insertable)]
 #[diesel(table_name = crate::schema::customer_credit_grant_product)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CustomerCreditGrantProductRow {
     pub tenant_id: TenantId,
     pub grant_id: CreditGrantId,
@@ -55,7 +55,7 @@ pub struct CustomerCreditGrantProductRow {
 
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable, diesel::QueryableByName)]
 #[diesel(table_name = crate::schema::customer_credit_grant)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CustomerCreditGrantRow {
     pub id: CreditGrantId,
     pub tenant_id: TenantId,
@@ -135,7 +135,7 @@ pub enum GrantSubscriptionFilter {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::customer_credit_grant)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CustomerCreditGrantRowNew {
     pub id: CreditGrantId,
     pub tenant_id: TenantId,
@@ -167,7 +167,7 @@ pub struct CustomerCreditGrantRowNew {
 
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
 #[diesel(table_name = crate::schema::customer_credit_entry)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CustomerCreditEntryRow {
     pub id: LedgerEntryId,
     pub tenant_id: TenantId,
@@ -189,7 +189,7 @@ pub struct CustomerCreditEntryRow {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::customer_credit_entry)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CustomerCreditEntryRowNew {
     pub id: LedgerEntryId,
     pub tenant_id: TenantId,
@@ -213,7 +213,7 @@ pub struct CustomerCreditEntryRowNew {
 /// credit note (`credit_note_id`) gave it back.
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::customer_credit_line_allocation)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CreditLineAllocationRowNew {
     pub id: Uuid,
     pub tenant_id: TenantId,
@@ -227,7 +227,7 @@ pub struct CreditLineAllocationRowNew {
 /// A credit purchase awaiting payment of its invoice; the grant it funds cites this row.
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
 #[diesel(table_name = crate::schema::customer_credit_purchase)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CreditPurchaseRow {
     pub expires_at: Option<DateTime<Utc>>,
     pub id: Uuid,
@@ -249,7 +249,7 @@ pub struct CreditPurchaseRow {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::customer_credit_purchase)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CreditPurchaseRowNew {
     pub expires_at: Option<DateTime<Utc>>,
     pub id: Uuid,
@@ -270,7 +270,7 @@ pub struct CreditPurchaseRowNew {
 /// The loss the unrecovered-credit notices of one wallet have reported on one money flow so far.
 #[derive(Debug, Clone, PartialEq, Eq, Queryable, Selectable, Insertable)]
 #[diesel(table_name = crate::schema::customer_credit_unrecovered)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CreditUnrecoveredRow {
     pub tenant_id: TenantId,
     pub account_id: WalletId,
@@ -283,7 +283,7 @@ pub struct CreditUnrecoveredRow {
 
 #[derive(Debug, Clone, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::customer_balance_tx)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct HistoricalBalanceTxRow {
     pub id: Uuid,
     pub amount_cents: i64,
@@ -381,7 +381,7 @@ pub enum CustomerCreditGrantStateFilter {
 /// A top-up purchase: the anchor that pins one payment and one purchase document per attempt.
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
 #[diesel(table_name = crate::schema::customer_credit_operation)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CustomerCreditOperationRow {
     pub id: CreditOperationId,
     pub tenant_id: TenantId,
@@ -405,7 +405,7 @@ pub struct CustomerCreditOperationRow {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::customer_credit_operation)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CustomerCreditOperationRowNew {
     pub id: CreditOperationId,
     pub tenant_id: TenantId,
@@ -502,7 +502,7 @@ pub fn usage_settlement_give_back_source(settlement_id: Uuid) -> Uuid {
 /// Usage paid from credit ahead of the invoice that will finalize its period.
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
 #[diesel(table_name = crate::schema::credit_usage_settlement)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CreditUsageSettlementRow {
     pub id: UsageSettlementId,
     pub tenant_id: TenantId,
@@ -522,7 +522,7 @@ pub struct CreditUsageSettlementRow {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::credit_usage_settlement)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CreditUsageSettlementRowNew {
     pub id: UsageSettlementId,
     pub tenant_id: TenantId,
@@ -539,7 +539,7 @@ pub struct CreditUsageSettlementRowNew {
 /// A customer whose live credit projection went stale, as of `marked_at`.
 #[derive(Debug, Clone, Queryable, Selectable)]
 #[diesel(table_name = crate::schema::credit_recompute_mark)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CreditRecomputeMarkRow {
     pub tenant_id: TenantId,
     pub customer_id: CustomerId,
@@ -548,7 +548,7 @@ pub struct CreditRecomputeMarkRow {
 
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = crate::schema::credit_recompute_mark)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct CreditRecomputeMarkRowNew {
     pub tenant_id: TenantId,
     pub customer_id: CustomerId,

@@ -6,7 +6,7 @@ use diesel::{Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Debug, Queryable, Identifiable)]
 #[diesel(table_name = crate::schema::api_token)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct ApiTokenRow {
     pub id: ApiTokenId,
     pub name: String,
@@ -28,7 +28,7 @@ pub struct ApiTokenRow {
 
 #[derive(Debug, Insertable)]
 #[diesel(table_name = crate::schema::api_token)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct ApiTokenRowNew {
     pub id: ApiTokenId,
     pub name: String,
@@ -47,7 +47,7 @@ pub struct ApiTokenRowNew {
 // ApiTokenValidationRow: secret keys only (`find_by_id` filters on the kind).
 #[derive(Debug, Queryable, Identifiable, Selectable)]
 #[diesel(table_name = crate::schema::api_token)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct ApiTokenValidationRow {
     pub id: ApiTokenId,
     pub tenant_id: TenantId,
@@ -68,7 +68,7 @@ pub struct ApiTokenValidationRow {
 /// A publishable key as the client API's public routes authenticate it.
 #[derive(Debug, Queryable, Identifiable, Selectable)]
 #[diesel(table_name = crate::schema::api_token)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct PublishableKeyRow {
     pub id: ApiTokenId,
     pub tenant_id: TenantId,

@@ -7,7 +7,7 @@ use crate::enums::AdjustmentKindEnum;
 #[derive(Queryable, Debug, Identifiable, Selectable, Clone)]
 #[diesel(table_name = crate::schema::subscription_adjustment)]
 #[diesel(primary_key(subscription_id, kind, effective_from))]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SubscriptionAdjustmentRow {
     pub subscription_id: SubscriptionId,
     pub kind: AdjustmentKindEnum,
@@ -37,7 +37,7 @@ pub struct SubscriptionAdjustmentRowNew {
 #[derive(Queryable, Debug, Identifiable, Selectable, Clone)]
 #[diesel(table_name = crate::schema::subscription_adjustment_component)]
 #[diesel(primary_key(subscription_id, kind, effective_from, product_id))]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct SubscriptionAdjustmentComponentRow {
     pub subscription_id: SubscriptionId,
     pub kind: AdjustmentKindEnum,

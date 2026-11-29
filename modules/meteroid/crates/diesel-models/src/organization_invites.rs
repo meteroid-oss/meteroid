@@ -8,7 +8,7 @@ use crate::enums::OrganizationUserRole;
 
 #[derive(Debug, Queryable, Identifiable, Selectable)]
 #[diesel(table_name = crate::schema::organization_invite)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct OrganizationInviteRow {
     pub id: OrganizationInviteId,
     pub organization_id: OrganizationId,
@@ -25,7 +25,7 @@ pub struct OrganizationInviteRow {
 
 #[derive(Debug, Insertable)]
 #[diesel(table_name = crate::schema::organization_invite)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
 pub struct OrganizationInviteRowNew {
     pub id: OrganizationInviteId,
     pub organization_id: OrganizationId,
