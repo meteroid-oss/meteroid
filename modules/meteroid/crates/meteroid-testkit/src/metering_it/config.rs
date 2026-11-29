@@ -65,6 +65,8 @@ pub(super) fn config(meteroid_port: u16, metering_port: u16, infra: Infra) -> Co
             insert_quorum: "auto".to_string(),
             insert_quorum_timeout_ms: 30_000,
             insert_retry_budget_ms: 240_000,
+            // A test waits for each batch it sends: production's 500 ms is most of its time.
+            flush_interval_ms: 50,
             tables: EventTablesConfig {
                 raw_events_local_table: "raw_events_local_v2".to_string(),
                 event_ids_local_table: "event_ids_local".to_string(),

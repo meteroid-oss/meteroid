@@ -18,7 +18,6 @@ use tokio::time::{self, Instant};
 use uuid::Uuid;
 
 const BATCH_MAX_ROWS: usize = 2000;
-const BATCH_PERIOD: Duration = Duration::from_millis(500);
 const RESTART_DELAY: Duration = Duration::from_secs(5);
 /// Keeps each id lookup well under ClickHouse's 256 KiB `max_query_size`.
 const LOOKUP_QUERY_BYTES: usize = 64 * 1024;
@@ -182,7 +181,9 @@ async fn run_inner(
         Ok(())
     };
 
-    let mut interval = time::interval(BATCH_PERIOD);
+    let mut interval = time::interval(Duration::from_millis(
+        consumer_config.flush_interval_ms.max(1),
+    ));
     interval.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
 
     loop {
@@ -675,6 +676,7 @@ mod tests {
             insert_quorum: "auto".to_string(),
             insert_quorum_timeout_ms: 30_000,
             insert_retry_budget_ms: 0,
+            flush_interval_ms: 500,
             tables: crate::config::EventTablesConfig {
                 raw_events_local_table: "raw_events_local_v2".to_string(),
                 event_ids_local_table: "event_ids_local".to_string(),

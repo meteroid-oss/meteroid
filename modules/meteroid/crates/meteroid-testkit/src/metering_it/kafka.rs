@@ -103,8 +103,8 @@ pub async fn wait_until_consumed_by(
     })
     .retry(
         backon::ConstantBuilder::default()
-            .with_delay(Duration::from_millis(200))
-            .with_max_times(100),
+            .with_delay(Duration::from_millis(50))
+            .with_max_times(400),
     )
     .await
 }

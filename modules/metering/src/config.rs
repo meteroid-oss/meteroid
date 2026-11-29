@@ -58,6 +58,10 @@ pub struct ConsumerConfig {
     )]
     pub insert_retry_budget_ms: u64,
 
+    /// How long a batch fills before it is flushed, unless it fills up first.
+    #[envconfig(from = "CLICKHOUSE_CONSUMER_FLUSH_INTERVAL_MS", default = "500")]
+    pub flush_interval_ms: u64,
+
     /// Also the connector's (`ClickhouseConnector::init`).
     #[envconfig(nested)]
     pub tables: EventTablesConfig,
