@@ -18,7 +18,6 @@ import { useSearchParams } from 'react-router'
 
 import { SectionEmptyState } from '@/components/empty-state/SectionEmptyState'
 import { DetailSection } from '@/components/layouts/DetailLayout'
-import { SectionAddButton } from '@/features/customers/cards/ContainedTableSection'
 import { ChargeRow } from '@/features/plans/canvas/ChargeRow'
 import { OptionBar } from '@/features/plans/canvas/PlanOptions'
 import { ProductBlock, groupByProduct } from '@/features/plans/canvas/ProductBlock'
@@ -269,7 +268,11 @@ export const PriceComponentSection = () => {
       title="Products & pricing"
       description="What subscribers on this plan pay, per option and currency."
       actions={
-        isDraft && <SectionAddButton label="Add a product" onClick={() => setAdding(true)} />
+        isDraft && (
+          <Button size="sm" variant="secondary" hasIcon onClick={() => setAdding(true)}>
+            <PlusIcon size={14} /> Add a product
+          </Button>
+        )
       }
     >
       {loading || !selected ? (
@@ -403,6 +406,17 @@ export const PriceComponentSection = () => {
                   </ProductBlock>
                 )
               })}
+
+              {isDraft && components.length > 0 && (
+                <Button
+                  variant="outline"
+                  hasIcon
+                  className="h-11 w-full border-dashed text-muted-foreground hover:text-foreground"
+                  onClick={() => setAdding(true)}
+                >
+                  <PlusIcon size={14} /> Add a product
+                </Button>
+              )}
 
               {list && components.length === 0 && (
                 <SectionEmptyState

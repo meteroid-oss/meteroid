@@ -1393,13 +1393,27 @@ impl PriceComponentInterface for Store {
                     PlanVersionRow::get_product_family_id(conn, plan_version_id, tenant_id)
                         .await
                         .map_err(Into::<Report<StoreError>>::into)?;
+                // A charge starts priced in any currency the version sells, not only its own.
+                let currency = internal
+                    .prices
+                    .iter()
+                    .find_map(|entry| match entry {
+                        PriceEntry::New(input) => Some(input.currency.clone()),
+                        PriceEntry::Existing(_) => None,
+                    })
+                    .unwrap_or_else(|| plan_version.currency.clone());
+                if crate::constants::Currencies::resolve_currency(&currency).is_none() {
+                    return Err(Report::new(StoreError::InvalidArgument(format!(
+                        "unknown currency '{currency}'"
+                    ))));
+                }
 
                 let charge = resolve_component_internal(
                     conn,
                     &internal,
                     tenant_id,
                     product_family_id,
-                    &plan_version.currency,
+                    &currency,
                     true,
                 )
                 .await?;

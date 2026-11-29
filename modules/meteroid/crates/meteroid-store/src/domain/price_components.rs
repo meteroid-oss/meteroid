@@ -402,12 +402,23 @@ impl PriceComponent {
         match candidates.len() {
             1 => Ok(candidates[0]),
             0 => Err(StoreError::InvalidArgument(format!(
-                "No matching price found for component {}",
-                self.id
+                "{}: no price matches the billing period or commitment asked",
+                self.name
             ))),
+            _ if candidates.iter().all(|price| {
+                price.cadence == candidates[0].cadence
+                    && !matches!(price.pricing, super::prices::Pricing::Capacity { .. })
+            }) =>
+            {
+                Err(StoreError::InvalidArgument(format!(
+                    "{} has {} prices in this option and currency: keep one of them in the plan",
+                    self.name,
+                    candidates.len()
+                )))
+            }
             _ => Err(StoreError::InvalidArgument(format!(
-                "Multiple prices match for component {} — provide billing_period or committed_capacity to disambiguate",
-                self.id
+                "Multiple prices match for {}: pick its billing period or commitment",
+                self.name
             ))),
         }
     }

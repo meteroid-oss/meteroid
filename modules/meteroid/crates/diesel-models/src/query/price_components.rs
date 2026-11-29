@@ -6,8 +6,8 @@ use crate::{DbResult, PgConn};
 
 use common_domain::ids::{BaseId, PlanId, PlanVersionId, PriceComponentId, ProductId, TenantId};
 use diesel::{
-    ExpressionMethods, Insertable, IntoSql, JoinOnDsl, NullableExpressionMethods,
-    OptionalExtension, QueryDsl, SelectableHelper,
+    ExpressionMethods, JoinOnDsl, NullableExpressionMethods, OptionalExtension, QueryDsl,
+    SelectableHelper,
 };
 use error_stack::ResultExt;
 use itertools::Itertools;
@@ -481,49 +481,6 @@ impl PriceComponentRow {
             .get_results(conn)
             .await
             .attach("Error while listing all price components by tenant")
-            .into_db_result()
-    }
-
-    pub async fn clone_all(
-        conn: &mut PgConn,
-        src_plan_version_id: PlanVersionId,
-        dst_plan_version_id: PlanVersionId,
-    ) -> DbResult<usize> {
-        use crate::schema::price_component::dsl as pc_dsl;
-        use diesel_async::RunQueryDsl;
-
-        diesel::define_sql_function! {
-            fn gen_random_uuid() -> Uuid;
-        }
-
-        let query = pc_dsl::price_component
-            .filter(pc_dsl::plan_version_id.eq(src_plan_version_id))
-            .select((
-                gen_random_uuid(),
-                pc_dsl::name,
-                pc_dsl::legacy_fee,
-                dst_plan_version_id.into_sql::<diesel::sql_types::Uuid>(),
-                pc_dsl::product_id,
-                pc_dsl::billable_metric_id,
-                pc_dsl::fee_structure,
-            ))
-            .insert_into(pc_dsl::price_component)
-            .into_columns((
-                pc_dsl::id,
-                pc_dsl::name,
-                pc_dsl::legacy_fee,
-                pc_dsl::plan_version_id,
-                pc_dsl::product_id,
-                pc_dsl::billable_metric_id,
-                pc_dsl::fee_structure,
-            ));
-
-        crate::debug_sql(&query);
-
-        query
-            .execute(conn)
-            .await
-            .attach("Error while cloning price components")
             .into_db_result()
     }
 }

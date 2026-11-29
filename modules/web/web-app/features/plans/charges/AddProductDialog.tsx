@@ -63,7 +63,7 @@ export const AddProductDialog = ({
         <DialogHeader>
           <DialogTitle>Add a product</DialogTitle>
           <DialogDescription>
-            Type a name: reuse one of the products it finds, or price a new one.
+            Name a new product, or pick one from the catalog to reuse it.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">

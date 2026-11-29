@@ -393,15 +393,44 @@ async fn convert_full_plan_row(
     })
 }
 
-/// Copy the phase template (R-154) of `src_id` to `dst_id`, its fees named by the copied
-/// components, matched by (name, product) as the prices are.
+/// Copies the components of a version into `dst_id` with new ids: the copy of each, by its id.
+async fn clone_components(
+    conn: &mut PgConn,
+    src_components: &[PriceComponentRow],
+    dst_id: PlanVersionId,
+) -> StoreResult<HashMap<PriceComponentId, PriceComponentId>> {
+    let copies: Vec<diesel_models::price_components::PriceComponentRowNew> = src_components
+        .iter()
+        .map(|c| diesel_models::price_components::PriceComponentRowNew {
+            id: PriceComponentId::new(),
+            name: c.name.clone(),
+            legacy_fee: c.legacy_fee.clone(),
+            plan_version_id: dst_id,
+            product_id: c.product_id,
+            billable_metric_id: c.billable_metric_id,
+            fee_structure: c.fee_structure.clone(),
+        })
+        .collect();
+    let copied = src_components
+        .iter()
+        .zip(&copies)
+        .map(|(src, dst)| (src.id, dst.id))
+        .collect();
+    if !copies.is_empty() {
+        PriceComponentRow::insert_batch(conn, copies)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+    }
+    Ok(copied)
+}
+
+/// Copy the phase template (R-154) of `src_id` to `dst_id`, its fees naming the copied components.
 async fn clone_plan_phases(
     conn: &mut PgConn,
     tenant_id: TenantId,
     src_id: PlanVersionId,
     dst_id: PlanVersionId,
-    src_components: &[PriceComponentRow],
-    dst_components: &[PriceComponentRow],
+    copied: &HashMap<PriceComponentId, PriceComponentId>,
 ) -> StoreResult<()> {
     use crate::domain::subscription_phases::PhaseTerms;
     use diesel_models::trial_offers::PlanVersionPhaseRow;
@@ -412,14 +441,6 @@ async fn clone_plan_phases(
     if rows.is_empty() {
         return Ok(());
     }
-    let dst_by_key: HashMap<_, _> = dst_components
-        .iter()
-        .map(|c| ((c.name.as_str(), c.product_id), c.id))
-        .collect();
-    let copied: HashMap<PriceComponentId, PriceComponentId> = src_components
-        .iter()
-        .filter_map(|c| Some((c.id, *dst_by_key.get(&(c.name.as_str(), c.product_id))?)))
-        .collect();
     let serde = |error| StoreError::SerdeError("phase terms".into(), error);
     let now = common_clock::now().naive_utc();
     let mut copies = Vec::with_capacity(rows.len());
@@ -457,8 +478,7 @@ pub(crate) async fn clone_plan_minimum(
     conn: &mut PgConn,
     src_id: PlanVersionId,
     dst_id: PlanVersionId,
-    _src_components: &[diesel_models::price_components::PriceComponentRow],
-    dst_components: &[diesel_models::price_components::PriceComponentRow],
+    components: &[diesel_models::price_components::PriceComponentRow],
 ) -> StoreResult<()> {
     use diesel_models::plan_version_adjustments::{
         PlanVersionAdjustmentComponentRow, PlanVersionAdjustmentComponentRowNew,
@@ -474,7 +494,7 @@ pub(crate) async fn clone_plan_minimum(
         crate::domain::plan_minimums::MinimumScope::Products(ids) => {
             // Keep the scoped products the destination version still has a component for.
             let dst_products: std::collections::HashSet<_> =
-                dst_components.iter().filter_map(|c| c.product_id).collect();
+                components.iter().filter_map(|c| c.product_id).collect();
             let mapped: Vec<_> = ids
                 .iter()
                 .copied()
@@ -1199,60 +1219,33 @@ impl PlansInterface for Store {
                 .await
                 .map_err(Into::<Report<StoreError>>::into)?;
 
-                // Fetch source components before cloning (need the ID mapping)
                 let src_components =
                     PriceComponentRow::list_by_plan_version_id(conn, auth_tenant_id, original.id)
                         .await
                         .map_err(Into::<Report<StoreError>>::into)?;
-
-                PriceComponentRow::clone_all(conn, original.id, new.id)
-                    .await
-                    .map_err(Into::<Report<StoreError>>::into)?;
-
-                // Fetch destination components once for reuse below
-                let dst_components =
-                    PriceComponentRow::list_by_plan_version_id(conn, auth_tenant_id, new.id)
-                        .await
-                        .map_err(Into::<Report<StoreError>>::into)?;
+                let copied = clone_components(conn, &src_components, new.id).await?;
 
                 // The options keep their name, alias and position: plan + alias stays valid.
                 let option_copies = copy_options(conn, auth_tenant_id, original.id, new.id).await?;
 
-                // Clone plan_component_price entries: map old→new component IDs by matching on (name, product_id)
                 let src_component_ids: Vec<_> = src_components.iter().map(|c| c.id).collect();
-                let src_pcp_rows =
+                let new_pcp_rows: Vec<PlanComponentPriceRowNew> =
                     PlanComponentPriceRow::list_by_component_ids(conn, &src_component_ids)
                         .await
-                        .map_err(Into::<Report<StoreError>>::into)?;
-
-                if !src_pcp_rows.is_empty() {
-                    // Build mapping: (name, product_id) → new component id
-                    let dst_map: std::collections::HashMap<_, _> = dst_components
-                        .iter()
-                        .map(|c| ((c.name.clone(), c.product_id), c.id))
-                        .collect();
-
-                    let new_pcp_rows: Vec<PlanComponentPriceRowNew> = src_pcp_rows
+                        .map_err(Into::<Report<StoreError>>::into)?
                         .iter()
                         .filter_map(|pcp| {
-                            let src_comp = src_components
-                                .iter()
-                                .find(|c| c.id == pcp.plan_component_id)?;
-                            let dst_id =
-                                dst_map.get(&(src_comp.name.clone(), src_comp.product_id))?;
                             Some(PlanComponentPriceRowNew {
-                                plan_component_id: *dst_id,
+                                plan_component_id: *copied.get(&pcp.plan_component_id)?,
                                 price_id: pcp.price_id,
                                 option_id: *option_copies.get(&pcp.option_id)?,
                             })
                         })
                         .collect();
-
-                    if !new_pcp_rows.is_empty() {
-                        PlanComponentPriceRowNew::insert_batch(conn, &new_pcp_rows)
-                            .await
-                            .map_err(Into::<Report<StoreError>>::into)?;
-                    }
+                if !new_pcp_rows.is_empty() {
+                    PlanComponentPriceRowNew::insert_batch(conn, &new_pcp_rows)
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
                 }
 
                 if !original_uses_product_pricing {
@@ -1301,19 +1294,9 @@ impl PlansInterface for Store {
                 .await
                 .map_err(Into::<Report<StoreError>>::into)?;
 
-                // Carry the plan minimum forward, remapping component IDs by (name, product_id)
-                // — same mapping strategy used above for plan_component_price.
-                clone_plan_minimum(conn, original.id, new.id, &src_components, &dst_components)
-                    .await?;
-                clone_plan_phases(
-                    conn,
-                    auth_tenant_id,
-                    original.id,
-                    new.id,
-                    &src_components,
-                    &dst_components,
-                )
-                .await?;
+                // The copies carry the same products as their sources.
+                clone_plan_minimum(conn, original.id, new.id, &src_components).await?;
+                clone_plan_phases(conn, auth_tenant_id, original.id, new.id, &copied).await?;
 
                 PlanRowPatch {
                     id: original.plan_id,

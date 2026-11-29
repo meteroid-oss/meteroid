@@ -67,6 +67,13 @@ const dec = (value: unknown) => {
 const grouped = (value: Decimal.Value) => new Decimal(value).toNumber().toLocaleString('en-US')
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
 
+/** The seats billed for `asked`: at least the charge's minimum, at most its maximum. */
+export const billedSeats = (asked: number, values: ChargeValues) => {
+  const min = Number(values.minSlots) || 0
+  const max = Number(values.maxSlots) || Infinity
+  return Math.min(Math.max(asked, min), max)
+}
+
 /** Whether the charge bills once: a one-time fee, a credit pack granted once. */
 export const billsOnce = (shape: ChargeShape) => normalizeShape(shape).recurrence === 'one_time'
 
@@ -176,11 +183,14 @@ export function invoicePreview(
       }
     }
     case 'seats': {
-      const n = q.floor().toNumber()
+      // Billed within the charge's bounds, as the subscription's seats are.
+      const asked = q.floor().toNumber()
+      const n = billedSeats(asked, values)
+      const bound = n > asked ? ' (the minimum)' : n < asked ? ' (the maximum)' : ''
       switch (s.model) {
         case 'per_unit':
           return result([
-            main(`${seats(n)} × ${m(values.unitPrice)}`, dec(values.unitPrice).mul(n)),
+            main(`${seats(n)}${bound} × ${m(values.unitPrice)}`, dec(values.unitPrice).mul(n)),
           ])
         case 'tiered':
         case 'volume': {
@@ -189,7 +199,7 @@ export function invoicePreview(
             x => seats(new Decimal(x).toNumber()),
             m
           )
-          return result([main(seats(n), total), ...parts])
+          return result([main(`${seats(n)}${bound}`, total), ...parts])
         }
         case 'package': {
           const size = dec(values.blockSize)
@@ -197,7 +207,7 @@ export function invoicePreview(
           const packs = new Decimal(n).div(size).ceil()
           return result([
             main(
-              `${seats(n)}: ${grouped(packs)} ${plural(packs.toNumber(), 'package', 'packages')} × ${m(values.packagePrice)}`,
+              `${seats(n)}${bound}: ${grouped(packs)} ${plural(packs.toNumber(), 'package', 'packages')} × ${m(values.packagePrice)}`,
               packs.mul(dec(values.packagePrice))
             ),
           ])
@@ -323,7 +333,13 @@ export function sampleRange(
   unit?: MetricUnit
 ): { initial: number; max: number } {
   const s = normalizeShape(shape)
-  if (s.source === 'seats') return { initial: 10, max: 100 }
+  if (s.source === 'seats') {
+    const max = Number(values.maxSlots) || 0
+    return {
+      initial: billedSeats(10, values),
+      max: Math.max(100, nice(billedSeats(0, values) * 2), nice(max * 1.5)),
+    }
+  }
   if (s.model === 'included') {
     const levels = sortedLevels((values.thresholds as LevelRow[] | undefined) ?? [])
     const first = Number(levels[0]?.included ?? 0)

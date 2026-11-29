@@ -65,7 +65,7 @@ export const AmendSubscriptionWizard = () => {
     <Fragment>
       <PageHeading>Amend Subscription</PageHeading>
       <div className="flex flex-col pt-8">
-        <Wizard>
+        <Wizard onStepChange={() => window.scrollTo({ top: 0 })}>
           <StepEditChanges />
           <StepReviewApply />
         </Wizard>

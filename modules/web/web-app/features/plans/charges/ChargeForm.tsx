@@ -17,6 +17,7 @@ import { useDebounceValue } from '@/hooks/useDebounce'
 import { useQuery } from '@/lib/connectrpc'
 import { listProductsWithPrices } from '@/rpc/api/products/v1/products-ProductsService_connectquery'
 
+import { CatalogProductPicker } from './CatalogProductPicker'
 import {
   ChargeBody,
   ChargeLayout,
@@ -364,12 +365,19 @@ export const NewChargeForm = ({
             </span>
           </div>
         ) : (
-          <ChargeNameInput
-            value={name}
-            onChange={setName}
-            placeholder="e.g. API calls, Seats"
-            autoFocus
-          />
+          <>
+            <ChargeNameInput
+              value={name}
+              onChange={setName}
+              placeholder="e.g. API calls, Seats"
+              autoFocus
+            />
+            <CatalogProductPicker
+              currency={currency}
+              familyLocalId={anyFamily ? undefined : familyLocalId}
+              onPick={setPicked}
+            />
+          </>
         )}
         <ContextChip>{context}</ContextChip>
       </div>
@@ -440,7 +448,7 @@ export const NewChargeForm = ({
             </FormFooter>
           }
         >
-          <p className="text-xs text-muted-foreground">Name it, or reuse a product, to price it.</p>
+          <p className="text-xs text-muted-foreground">Name a new product, or pick one from the catalog, to price it.</p>
         </ChargeLayout>
       )}
     </>

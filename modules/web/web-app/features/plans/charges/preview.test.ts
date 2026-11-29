@@ -55,6 +55,16 @@ describe('invoicePreview', () => {
     expect(preview?.lines[0].detail).toMatch(/^10 seats × /)
   })
 
+  it('bills seats within the minimum and maximum', () => {
+    const values = { unitPrice: '12', minSlots: 15, maxSlots: 50 }
+    const below = invoicePreview(seats, values, { ...sample, quantity: 10 }, ctx)
+    expect(below?.total.toString()).toBe('180')
+    expect(below?.lines[0].detail).toMatch(/^15 seats \(the minimum\) × /)
+    const above = invoicePreview(seats, values, { ...sample, quantity: 80 }, ctx)
+    expect(above?.total.toString()).toBe('600')
+    expect(above?.lines[0].detail).toMatch(/^50 seats \(the maximum\) × /)
+  })
+
   it('bills usage above what is included, the included part a line of its own', () => {
     const values = { rows: allowanceRows(1000, '0.01') }
     const preview = invoicePreview(tiers, values, sample, ctx)
@@ -113,6 +123,7 @@ describe('timingCaption', () => {
 describe('sampleRange', () => {
   it('starts around what the price sets', () => {
     expect(sampleRange(seats, {}).initial).toBe(10)
+    expect(sampleRange(seats, { minSlots: 25 })).toEqual({ initial: 25, max: 100 })
     expect(sampleRange(tiers, { rows: allowanceRows(1_000_000, '0.01') })).toEqual({
       initial: 2_400_000,
       max: 4_000_000,

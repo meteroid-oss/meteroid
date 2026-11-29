@@ -42,6 +42,7 @@ import {
   discardDraftVersion,
   getPlanOverview,
   getPlanWithVersion,
+  listPlanVersionById,
   listPlans,
   publishPlanVersion,
   unarchivePlan,
@@ -184,6 +185,12 @@ export const PlanActions = ({ onHistory }: { onHistory?: () => void }) => {
       queryClient.invalidateQueries({
         queryKey: createConnectQueryKey({
           schema: listPlans.parent,
+          cardinality: undefined,
+        }),
+      })
+      queryClient.invalidateQueries({
+        queryKey: createConnectQueryKey({
+          schema: listPlanVersionById.parent,
           cardinality: undefined,
         }),
       })

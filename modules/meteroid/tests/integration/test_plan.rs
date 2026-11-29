@@ -887,3 +887,79 @@ async fn test_plan_subscription_counts() {
         }
     }
 }
+
+/// Two charges of one product under one name each keep their own prices in the next draft.
+#[tokio::test]
+async fn a_draft_copies_each_charge_with_its_own_prices() {
+    use crate::data::ids::{PLAN_VERSION_NOTION_ID, TENANT_ID};
+    use common_domain::actor::Actor;
+    use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
+    use meteroid_store::repositories::PlansInterface;
+    use meteroid_store::repositories::price_components::PriceComponentInterface;
+    use meteroid_store::repositories::price_components::PriceComponentInterfaceAuto;
+
+    helpers::init::logging();
+    let postgres_connection_string =
+        meteroid_it::container::create_seeded_test_database(SeedLevel::PLANS).await;
+    let setup =
+        meteroid_it::container::start_meteroid(postgres_connection_string, SeedLevel::PLANS).await;
+    let store = &setup.store;
+
+    let draft = store
+        .copy_plan_version_to_draft(PLAN_VERSION_NOTION_ID, TENANT_ID)
+        .await
+        .expect("a draft");
+    let seats = store
+        .list_price_components(draft.id, TENANT_ID)
+        .await
+        .expect("components")
+        .into_iter()
+        .find(|c| c.name == "Seats")
+        .expect("the draft's seats");
+    let price = seats.prices.first().expect("a seat price");
+    let twin = store
+        .create_charge_from_ref(
+            seats.name.clone(),
+            ProductRef::Existing(seats.product_id.expect("a product")),
+            seats.fee_structure.clone(),
+            vec![PriceEntry::New(PriceInput {
+                cadence: price.cadence,
+                currency: price.currency.clone(),
+                pricing: price.pricing.clone(),
+                credit_unit: None,
+            })],
+            draft.id,
+            TENANT_ID,
+        )
+        .await
+        .expect("a second charge of the product, under the same name");
+    store
+        .publish_plan_version(Actor::System, draft.id, TENANT_ID)
+        .await
+        .expect("published");
+
+    let next = store
+        .copy_plan_version_to_draft(draft.id, TENANT_ID)
+        .await
+        .expect("the next draft");
+    let mut copied: Vec<_> = store
+        .list_price_components(next.id, TENANT_ID)
+        .await
+        .expect("components")
+        .into_iter()
+        .filter(|c| c.name == "Seats")
+        .map(|c| {
+            let mut prices: Vec<_> = c.prices.iter().map(|p| p.id).collect();
+            prices.sort();
+            prices
+        })
+        .collect();
+    copied.sort();
+    let mut expected = vec![
+        seats.prices.iter().map(|p| p.id).collect::<Vec<_>>(),
+        twin.prices.iter().map(|p| p.id).collect::<Vec<_>>(),
+    ];
+    expected.iter_mut().for_each(|prices| prices.sort());
+    expected.sort();
+    assert_eq!(copied, expected);
+}

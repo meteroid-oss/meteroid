@@ -21,7 +21,7 @@ export const SubscriptionCreate = () => {
     <Fragment>
       <PageHeading>Create a new subscription</PageHeading>
       <div className="flex flex-col pt-8">
-        <Wizard>
+        <Wizard onStepChange={() => window.scrollTo({ top: 0 })}>
           <StepPlanAndCustomer />
           <StepSettings />
           <StepReviewAndCreate />
