@@ -348,7 +348,7 @@ fn row(label: impl ToString, value: impl Into<String>) -> (String, String) {
     (label.to_string(), value.into())
 }
 
-fn button(cta: Cta, default_label: impl ToString, color: &str) -> ButtonTemplate {
+fn button(cta: Cta, default_label: impl ToString, color: &str, lang: &str) -> ButtonTemplate {
     let label = if cta.label.trim().is_empty() {
         default_label.to_string()
     } else {
@@ -358,23 +358,33 @@ fn button(cta: Cta, default_label: impl ToString, color: &str) -> ButtonTemplate
         label,
         url: cta.url,
         color: color.to_string(),
+        font_family: crate::template::font_family(lang),
     }
 }
 
-fn hero(label: impl ToString, amount_minor: i64, currency: &str) -> SummaryHero {
+fn sentences(lang: &str, first: &str, second: &str) -> String {
+    format!("{first}{}{second}", common_domain::l10n::sentence_gap(lang))
+}
+
+fn hero(label: impl ToString, amount_minor: i64, currency: &str, lang: &str) -> SummaryHero {
     SummaryHero {
         label: label.to_string(),
-        amount: format_currency(amount_minor, currency),
+        amount: format_currency(amount_minor, currency, lang),
         caption: None,
         status: None,
     }
 }
 
 /// A money amount, or an amount of a credit unit when one is given.
-fn format_amount(amount_minor: i64, currency: &str, unit: Option<&EmailCreditUnit>) -> String {
+fn format_amount(
+    amount_minor: i64,
+    currency: &str,
+    unit: Option<&EmailCreditUnit>,
+    lang: &str,
+) -> String {
     match unit {
         Some(unit) => crate::template::format_credit_units(amount_minor, unit),
-        None => format_currency(amount_minor, currency),
+        None => format_currency(amount_minor, currency, lang),
     }
 }
 
@@ -382,7 +392,7 @@ fn format_amount(amount_minor: i64, currency: &str, unit: Option<&EmailCreditUni
 fn amount_due_hero(l10n: &EmailL10N, lang: &str, s: &InvoiceSummary) -> SummaryHero {
     SummaryHero {
         caption: Some(l10n.due_on(long_date(lang, &s.due_date)).to_string()),
-        ..hero(l10n.amount_due(), s.amount_minor, &s.currency)
+        ..hero(l10n.amount_due(), s.amount_minor, &s.currency, lang)
     }
 }
 
@@ -429,6 +439,7 @@ pub fn team_notice(
             label: "View the workflow".to_string(),
             url,
             color: "#111318".to_string(),
+            font_family: crate::template::font_family("en-US"),
         }),
         hedge: Some("A workflow of your Meteroid workspace sent this email.".to_string()),
     };
@@ -485,7 +496,7 @@ pub fn render(
                 heading: l10n.invoice_ready_heading().to_string(),
                 label: non_blank(&summary.label),
                 summary: summary_box,
-                cta: button(cta, l10n.view_and_pay(), &color),
+                cta: button(cta, l10n.view_and_pay(), &color, lang),
             };
             let subject = l10n.invoice_ready_subject(company).to_string();
             (
@@ -500,6 +511,7 @@ pub fn render(
                     l10n.amount_carried(),
                     summary.amount_minor,
                     &summary.currency,
+                    lang,
                 )
             };
             let summary_box = invoice_box(&l10n, lang, &summary, carried);
@@ -508,7 +520,7 @@ pub fn render(
                 heading: l10n.invoice_ready_heading().to_string(),
                 label: non_blank(&summary.label),
                 summary: summary_box,
-                cta: button(cta, l10n.view_invoice(), &color),
+                cta: button(cta, l10n.view_invoice(), &color, lang),
             };
             let subject = l10n.invoice_ready_subject(company).to_string();
             (
@@ -519,7 +531,12 @@ pub fn render(
         Body::InvoicePaid { summary } => {
             let paid = SummaryHero {
                 status: Some(StatusBadge::success(l10n.status_paid().to_string())),
-                ..hero(l10n.amount_paid(), summary.amount_minor, &summary.currency)
+                ..hero(
+                    l10n.amount_paid(),
+                    summary.amount_minor,
+                    &summary.currency,
+                    lang,
+                )
             };
             let summary_box = invoice_box(&l10n, lang, &summary, paid);
             let preheader = preview_line(&summary_box, &summary.number);
@@ -548,7 +565,7 @@ pub fn render(
                 heading: l10n.quote_ready_heading().to_string(),
                 summary: SummaryBoxTemplate { hero: None, rows },
                 custom_message: non_blank(&custom_message),
-                cta: button(cta, l10n.view_and_sign_quote(), &color),
+                cta: button(cta, l10n.view_and_sign_quote(), &color, lang),
             };
             let subject = l10n.quote_ready_subject(&quote_number, company).to_string();
             (
@@ -585,7 +602,7 @@ pub fn render(
                     ],
                 },
                 custom_message: non_blank(&Some(body)),
-                cta: button(cta, l10n.view_quote(), &color),
+                cta: button(cta, l10n.view_quote(), &color, lang),
             };
             let subject = subject.to_string();
             (
@@ -632,7 +649,7 @@ pub fn render(
                     ],
                 },
                 custom_message: None,
-                cta: button(cta, l10n.view_signed_quote(), &color),
+                cta: button(cta, l10n.view_signed_quote(), &color, lang),
             };
             let subject = l10n
                 .quote_accepted_subject(&quote_number, company)
@@ -665,7 +682,7 @@ pub fn render(
                     ],
                 },
                 custom_message: non_blank(&reason),
-                cta: button(cta, l10n.view_quote(), &color),
+                cta: button(cta, l10n.view_quote(), &color, lang),
             };
             (
                 subject.clone(),
@@ -684,14 +701,14 @@ pub fn render(
                 rows.push(row(l10n.invoice_number(), invoice_number));
             }
             let summary_box = SummaryBoxTemplate {
-                hero: Some(hero(l10n.amount_credited(), amount_minor, &currency)),
+                hero: Some(hero(l10n.amount_credited(), amount_minor, &currency, lang)),
                 rows,
             };
             let preheader = preview_line(&summary_box, &credit_note_number);
             let content = CreditNoteIssuedContent {
                 heading: l10n.credit_note_issued_heading().to_string(),
                 summary: summary_box,
-                cta: cta.map(|cta| button(cta, l10n.view_credit_note(), &color)),
+                cta: cta.map(|cta| button(cta, l10n.view_credit_note(), &color, lang)),
             };
             let subject = l10n
                 .credit_note_issued_subject(company, &credit_note_number)
@@ -715,7 +732,7 @@ pub fn render(
                 label: non_blank(&summary.label),
                 intro: l10n.payment_failed_intro().to_string(),
                 summary: summary_box,
-                cta: button(cta, l10n.update_payment_method(), &color),
+                cta: button(cta, l10n.update_payment_method(), &color, lang),
             };
             let subject = l10n.payment_failed_subject(&summary.number).to_string();
             (
@@ -724,7 +741,7 @@ pub fn render(
             )
         }
         Body::AuthenticationRequired { summary, cta } => {
-            let amount = format_currency(summary.amount_minor, &summary.currency);
+            let amount = format_currency(summary.amount_minor, &summary.currency, lang);
             let pending = SummaryHero {
                 status: Some(StatusBadge::warning(
                     l10n.status_action_required().to_string(),
@@ -738,7 +755,7 @@ pub fn render(
                 label: non_blank(&summary.label),
                 summary: summary_box,
                 intro: l10n.authentication_required_intro(&amount).to_string(),
-                cta: button(cta, l10n.confirm_payment(), &color),
+                cta: button(cta, l10n.confirm_payment(), &color, lang),
                 hedge: l10n.already_paid_disregard().to_string(),
             };
             let subject = l10n
@@ -802,7 +819,7 @@ pub fn render(
                 heading,
                 intro,
                 ask: ask.clone(),
-                cta: button(cta, l10n.add_payment_method(), &color),
+                cta: button(cta, l10n.add_payment_method(), &color, lang),
                 hedge: l10n.payment_method_link_hedge(company).to_string(),
                 stop: stop_url.map(|url| (url, l10n.payment_method_stop().to_string())),
             };
@@ -819,12 +836,12 @@ pub fn render(
             credit_unit,
             actions,
         } => {
-            let threshold = format_amount(threshold_minor, &currency, credit_unit.as_ref());
+            let threshold = format_amount(threshold_minor, &currency, credit_unit.as_ref(), lang);
             let summary_box = SummaryBoxTemplate {
                 hero: Some(SummaryHero {
                     status: Some(StatusBadge::warning(l10n.status_low_balance().to_string())),
-                    amount: format_amount(available_minor, &currency, credit_unit.as_ref()),
-                    ..hero(l10n.available_balance(), available_minor, &currency)
+                    amount: format_amount(available_minor, &currency, credit_unit.as_ref(), lang),
+                    ..hero(l10n.available_balance(), available_minor, &currency, lang)
                 }),
                 rows: vec![row(l10n.alert_threshold(), threshold.clone())],
             };
@@ -856,7 +873,7 @@ pub fn render(
             stops_usage,
         } => {
             let reached = level_pct >= 100;
-            let budget = format_amount(amount_minor, &currency, credit_unit.as_ref());
+            let budget = format_amount(amount_minor, &currency, credit_unit.as_ref(), lang);
             let level = format!("{level_pct}%");
             let badge = if reached {
                 StatusBadge::danger(l10n.status_budget_reached().to_string())
@@ -874,8 +891,8 @@ pub fn render(
             let summary_box = SummaryBoxTemplate {
                 hero: Some(SummaryHero {
                     status: Some(badge),
-                    amount: format_amount(used_minor, &currency, credit_unit.as_ref()),
-                    ..hero(l10n.budget_spend(), used_minor, &currency)
+                    amount: format_amount(used_minor, &currency, credit_unit.as_ref(), lang),
+                    ..hero(l10n.budget_spend(), used_minor, &currency, lang)
                 }),
                 rows,
             };
@@ -919,7 +936,7 @@ pub fn render(
             actions,
         } => {
             let reversed = suspended && payment_reversed;
-            let amount = format_amount(amount_minor, &currency, credit_unit.as_ref());
+            let amount = format_amount(amount_minor, &currency, credit_unit.as_ref(), lang);
             let status = if suspended {
                 StatusBadge::danger(l10n.status_paused().to_string())
             } else {
@@ -937,6 +954,7 @@ pub fn render(
                         },
                         amount_minor,
                         &currency,
+                        lang,
                     )
                 }),
                 rows: vec![],
@@ -998,7 +1016,7 @@ pub fn render(
                         row(l10n.payment_method_expires(), date.clone()),
                     ],
                 },
-                cta: button(cta, l10n.update_card(), &color),
+                cta: button(cta, l10n.update_card(), &color, lang),
             };
             let subject = l10n.payment_method_expiring_subject(company).to_string();
             (
@@ -1107,7 +1125,7 @@ pub fn render(
             ];
             let charge_hero = |label: String, caption: String, charge: &TrialCharge| SummaryHero {
                 caption: Some(caption),
-                ..hero(label, charge.amount_minor, &charge.currency)
+                ..hero(label, charge.amount_minor, &charge.currency, lang)
             };
             let (intro, hero) = match follow_up {
                 TrialFollowUp::NoPaymentMethod(without_card) => {
@@ -1122,9 +1140,10 @@ pub fn render(
                             l10n.trial_ending_no_method_switch(&next, &date).to_string()
                         }
                     };
-                    let intro = format!(
-                        "{} {consequence}",
-                        l10n.trial_ending_no_method_intro(&plan_name, &date)
+                    let intro = sentences(
+                        lang,
+                        &l10n.trial_ending_no_method_intro(&plan_name, &date),
+                        &consequence,
                     );
                     let content = PaymentMethodRequestContent {
                         heading: l10n.trial_ending_no_method_heading().to_string(),
@@ -1132,7 +1151,7 @@ pub fn render(
                         ask: l10n
                             .trial_ending_no_method_ask(&date, &plan_name)
                             .to_string(),
-                        cta: button(cta, l10n.add_payment_method(), &color),
+                        cta: button(cta, l10n.add_payment_method(), &color, lang),
                         hedge: l10n.payment_method_link_hedge(company).to_string(),
                         stop: None,
                     };
@@ -1159,7 +1178,8 @@ pub fn render(
                     }
                     match charge {
                         Some(charge) => {
-                            let amount = format_currency(charge.amount_minor, &charge.currency);
+                            let amount =
+                                format_currency(charge.amount_minor, &charge.currency, lang);
                             (
                                 l10n.trial_ending_charged_intro(&plan_name, &date, &amount)
                                     .to_string(),
@@ -1179,7 +1199,7 @@ pub fn render(
                 }
                 TrialFollowUp::Invoiced { charge } => match charge {
                     Some(charge) => {
-                        let amount = format_currency(charge.amount_minor, &charge.currency);
+                        let amount = format_currency(charge.amount_minor, &charge.currency, lang);
                         (
                             l10n.trial_ending_invoiced_intro(&plan_name, &date, &amount)
                                 .to_string(),
@@ -1215,13 +1235,13 @@ pub fn render(
                 intro: if ends {
                     intro.clone()
                 } else {
-                    format!("{intro} {}", l10n.trial_manage_before(&date))
+                    sentences(lang, &intro, &l10n.trial_manage_before(&date))
                 },
                 summary: SummaryBoxTemplate { hero, rows },
                 cta: if ends {
-                    button(cta, l10n.view_plans(), &color)
+                    button(cta, l10n.view_plans(), &color, lang)
                 } else {
-                    button(cta, l10n.manage_subscription(), &color)
+                    button(cta, l10n.manage_subscription(), &color, lang)
                 },
             };
             (
@@ -1247,7 +1267,7 @@ pub fn render(
             .to_string();
             let (intro, hero) = match after_trial {
                 Some(charge) => {
-                    let amount = format_currency(charge.amount_minor, &charge.currency);
+                    let amount = format_currency(charge.amount_minor, &charge.currency, lang);
                     (
                         l10n.trial_started_intro(&plan_name, &date, &amount, &every)
                             .to_string(),
@@ -1257,6 +1277,7 @@ pub fn render(
                                 l10n.trial_after_trial(),
                                 charge.amount_minor,
                                 &charge.currency,
+                                lang,
                             )
                         }),
                     )
@@ -1270,7 +1291,7 @@ pub fn render(
             let content = PaymentFailedContent {
                 heading: l10n.trial_started_heading().to_string(),
                 label: None,
-                intro: format!("{intro} {}", l10n.trial_manage_before(&date)),
+                intro: sentences(lang, &intro, &l10n.trial_manage_before(&date)),
                 summary: SummaryBoxTemplate {
                     hero,
                     rows: vec![
@@ -1279,7 +1300,7 @@ pub fn render(
                         row(l10n.trial_ends_on(), date.clone()),
                     ],
                 },
-                cta: button(cta, l10n.manage_subscription(), &color),
+                cta: button(cta, l10n.manage_subscription(), &color, lang),
             };
             let subject = l10n.trial_started_subject(company).to_string();
             (
@@ -1320,7 +1341,7 @@ pub fn render(
                         row(l10n.trial_ended_on(), date.clone()),
                     ],
                 },
-                cta: button(cta, button_label, &color),
+                cta: button(cta, button_label, &color, lang),
             };
             let subject = l10n.trial_ended_subject(company).to_string();
             (
@@ -1340,7 +1361,7 @@ pub fn render(
             let later = then.map(|(date, minor)| {
                 row(
                     l10n.price_change_notice_from(long_date(lang, &date)),
-                    format_currency(minor, &currency),
+                    format_currency(minor, &currency, lang),
                 )
             });
             let content = PriceChangeNoticeContent {
@@ -1354,11 +1375,11 @@ pub fn render(
                     rows: vec![
                         row(
                             l10n.price_change_notice_today(),
-                            format_currency(current_monthly_minor, &currency),
+                            format_currency(current_monthly_minor, &currency, lang),
                         ),
                         row(
                             l10n.price_change_notice_from(&when),
-                            format_currency(new_monthly_minor, &currency),
+                            format_currency(new_monthly_minor, &currency, lang),
                         ),
                     ]
                     .into_iter()
@@ -1391,7 +1412,7 @@ pub fn render(
                     hero: Some(amount_due_hero(&l10n, lang, &s)),
                     rows: vec![row(l10n.invoice_number(), s.number)],
                 }),
-                cta: cta.map(|cta| button(cta, l10n.pay_invoice(), &color)),
+                cta: cta.map(|cta| button(cta, l10n.pay_invoice(), &color, lang)),
                 hedge: non_blank(&hedge),
             };
             return Ok(Rendered {
@@ -1851,7 +1872,7 @@ mod tests {
     fn every_kind_renders_in_every_locale() {
         for lang in SUPPORTED {
             let l10n = email_l10n(lang);
-            let html_lang = format!("<html lang=\"{}\">", &lang[..2]);
+            let html_lang = format!("<html lang=\"{}\">", crate::template::html_lang(lang));
             for (kind, body) in bodies() {
                 let rendered = render(&layout(lang), Subject::Fixed, body).unwrap();
                 let ctx = format!("{lang}/{kind}");
@@ -1979,7 +2000,11 @@ mod tests {
                 match button {
                     Some(label) => assert!(
                         html.contains("bgcolor=\"#1a2b3c\"")
-                            && html.contains(&format!(">{}</a>", esc(&label))),
+                            && html.contains(&format!(">{}</a>", esc(&label)))
+                            && html.contains(&format!(
+                                "font-family:{};font-size:15px",
+                                crate::template::font_family(lang)
+                            )),
                         "{ctx}: button"
                     ),
                     None => assert!(!html.contains("class=\"button\""), "{ctx}: no button"),
@@ -2035,6 +2060,15 @@ mod tests {
         });
         assert!(switches.contains("moves to the Free plan"), "{switches}");
         assert!(switches.contains(">Next plan</td>"), "{switches}");
+
+        let ja = render(
+            &layout("ja-JP"),
+            Subject::Fixed,
+            trial_ending(TrialFollowUp::NoPaymentMethod(TrialWithoutCard::Cancel)),
+        )
+        .unwrap()
+        .body_html;
+        assert!(ja.contains("登録されていません。ご登録がない場合"), "{ja}");
     }
 
     #[test]
@@ -2071,9 +2105,15 @@ mod tests {
         );
         assert!(html.contains(">Based on your recent usage, per month before tax</td>"));
         assert!(html.contains(">Today</td>"));
-        assert!(html.contains(&format!(">{}</td>", esc(&format_currency(120_000, "EUR")))));
+        assert!(html.contains(&format!(
+            ">{}</td>",
+            esc(&format_currency(120_000, "EUR", "en-US"))
+        )));
         assert!(html.contains(">From January 1, 2027</td>"));
-        assert!(html.contains(&format!(">{}</td>", esc(&format_currency(132_500, "EUR")))));
+        assert!(html.contains(&format!(
+            ">{}</td>",
+            esc(&format_currency(132_500, "EUR", "en-US"))
+        )));
         assert!(html.contains("Reply to this email and we will help."));
         assert!(!html.contains("class=\"button\""));
 
@@ -2109,9 +2149,15 @@ mod tests {
             .unwrap()
             .body_html;
         assert!(html.contains(">From January 1, 2027</td>"));
-        assert!(html.contains(&format!(">{}</td>", esc(&format_currency(126_250, "EUR")))));
+        assert!(html.contains(&format!(
+            ">{}</td>",
+            esc(&format_currency(126_250, "EUR", "en-US"))
+        )));
         assert!(html.contains(">From April 1, 2027</td>"));
-        assert!(html.contains(&format!(">{}</td>", esc(&format_currency(132_500, "EUR")))));
+        assert!(html.contains(&format!(
+            ">{}</td>",
+            esc(&format_currency(132_500, "EUR", "en-US"))
+        )));
     }
 
     #[test]
@@ -2203,6 +2249,46 @@ mod tests {
         assert!(html.contains("500 Halyard credits"), "{html}");
         assert!(!html.contains("HALYARD_CREDITS"), "{html}");
         assert!(!rendered.subject.contains("HALYARD_CREDITS"));
+    }
+
+    #[test]
+    fn chinese_and_japanese_emails_read_in_their_language() {
+        let inv = |lang, currency: &str| {
+            render(
+                &layout(lang),
+                Subject::Fixed,
+                Body::InvoiceReady {
+                    summary: InvoiceSummary {
+                        currency: currency.into(),
+                        ..summary()
+                    },
+                    cta: Cta::new("https://pay.example/inv"),
+                },
+            )
+            .unwrap()
+        };
+        let zh = inv("zh-CN", "CNY");
+        assert_eq!(zh.subject, "您的Acme发票已开具");
+        assert!(zh.body_html.starts_with("<html lang=\"zh-CN\">"));
+        assert!(zh.body_html.contains("2026年3月31日"), "{}", zh.body_html);
+        assert!(zh.body_html.contains(">¥1,200.00</td>"), "{}", zh.body_html);
+        assert!(zh.body_html.contains("'PingFang SC'"));
+        assert!(
+            zh.body_html
+                .contains("'Microsoft YaHei',sans-serif !important")
+        );
+
+        let ja = inv("ja-JP", "JPY");
+        assert_eq!(ja.subject, "Acmeより請求書をお送りします");
+        assert!(ja.body_html.starts_with("<html lang=\"ja\">"));
+        assert!(ja.body_html.contains(">¥120,000</td>"), "{}", ja.body_html);
+        assert!(ja.body_html.contains("'Hiragino Sans'"));
+        assert!(inv("ja-JP", "CNY").body_html.contains(">CN¥1,200.00</td>"));
+        assert!(inv("zh-CN", "JPY").body_html.contains(">JP¥120,000</td>"));
+        assert!(inv("en-US", "CNY").body_html.contains(">CN¥1,200.00</td>"));
+
+        let en = inv("en-US", "EUR");
+        assert!(!en.body_html.contains("PingFang"));
     }
 
     #[test]

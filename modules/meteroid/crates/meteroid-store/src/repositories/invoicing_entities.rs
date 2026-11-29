@@ -852,7 +852,8 @@ mod tests {
             err.current_context().to_string().contains("pl-PL"),
             "{err:?}"
         );
-        assert!(normalize_customer_extra_locales(&strings(&["de-DE"; 9]), "fr-FR").is_err());
+        let too_many = vec!["de-DE"; common_domain::lang::SUPPORTED.len() + 1];
+        assert!(normalize_customer_extra_locales(&strings(&too_many), "fr-FR").is_err());
         assert!(
             normalize_customer_extra_locales(&[], "fr-FR")
                 .unwrap()

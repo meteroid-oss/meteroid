@@ -12,8 +12,7 @@ description = Omschrijving
 quantity = Aantal
 unit-price = Stukprijs (netto)
 prorated = naar rato
-credits-used = gebruikt
-credits-covered = gedekt door tegoed
+credits-usage = { $used } gebruikt · { $covered } gedekt door tegoed
 usage-breakdown-others = Overige
 usage-breakdown-by = Per
 tax-rate = Tarief
@@ -43,6 +42,8 @@ payment-terms-text = Te betalen binnen {$days} dagen
 tax-info-title = Fiscale gegevens
 tax-included-text = Alle prijzen zijn in {$currency} en inclusief btw, tenzij anders vermeld.
 tax-included-generic = Alle prijzen zijn in {$currency} en inclusief belastingen, tenzij anders vermeld.
+tax-excluded-text = Alle prijzen zijn in {$currency} en exclusief btw, tenzij anders vermeld.
+tax-excluded-generic = Alle prijzen zijn in {$currency} en exclusief belastingen, tenzij anders vermeld.
 tax-reverse-charge = Btw verlegd
 pay-online = Online betalen
 seller-vat-id = Btw-nummer leverancier
@@ -69,6 +70,7 @@ export-notice-pt = Art. 6, lid 6, onder a), van het Portugese btw-wetboek (CIVA)
 export-notice-pt-b2c = Art. 6, lid 9, onder h), van het Portugese btw-wetboek (CIVA): langs elektronische weg verrichte dienst aan een niet-belastingplichtige afnemer gevestigd buiten de Europese Unie (art. 58 van Richtlijn 2006/112/EG).
 seller-vat-id-pt = Btw-nr. leverancier (NIF)
 seller-tax-id-br = CNPJ leverancier
+seller-tax-id-jp = Registratienummer leverancier
 reverse-charge-notice-generic = De afnemer is de belasting verschuldigd.
 credit-note-reverse-charge-notice-generic = De afnemer van de oorspronkelijke factuur is de belasting verschuldigd.
 tax-not-applicable = Belasting niet van toepassing
@@ -106,10 +108,11 @@ related-invoice-value = {$invoice_number} van {$invoice_date}
 credit-note-reverse-charge-notice = De afnemer van de oorspronkelijke factuur is de btw verschuldigd (art. 196 van Richtlijn 2006/112/EG).
 
 # Tax breakdown row names. The engine records what a resolved rate is (VAT, GST, ...);
-# these word it in this language. tax-name-vat-ch is the Swiss-regime override,
-# selected by the seller's jurisdiction like the other -ch keys, not by language.
+# these word it in this language. tax-name-vat-ch and -jp are the Swiss and Japanese
+# overrides, selected by the seller's jurisdiction like the other -ch keys, not by language.
 tax-name-vat = btw
 tax-name-vat-ch = btw
+tax-name-vat-jp = Verbruiksbelasting
 tax-name-gst = GST
 tax-name-hst = HST
 tax-name-pst = PST
@@ -130,3 +133,7 @@ credit-purchase = Aankoop van tegoed
 credit-purchase-currency-wallet = Vooruitbetaald tegoed toegevoegd aan de {$currency}-portemonnee
 credit-purchase-valid-months = Tegoed geldig gedurende {$months} maanden na betaling
 credit-purchase-units-valid-months = {$credits} {$unit}, geldig gedurende {$months} maanden na betaling
+
+# Running page footer.
+page-x-of-y = Pagina {$page} van {$total}
+footer-tagline = Facturatieautomatisering voor SaaS

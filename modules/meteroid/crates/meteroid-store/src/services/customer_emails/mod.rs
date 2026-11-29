@@ -402,7 +402,7 @@ pub fn reminder_vars(
         .with("invoice_number", number)
         .with("invoice_date", long_date(lang, &invoice_date))
         .with("due_date", long_date(lang, &due_date))
-        .with("amount_due", format_currency(amount_minor, currency))
+        .with("amount_due", format_currency(amount_minor, currency, lang))
         .with("currency", currency)
         .with("days_overdue", days_overdue.to_string())
         .with("plan_name", plan_name.unwrap_or(""))

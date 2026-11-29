@@ -8,7 +8,7 @@
 <meta name="supported-color-schemes" content="light">
 <title><%= title %></title>
 <style><% include!("styles.css"); %></style>
-<!--[if mso]><style>table,td,h1,p,a,span,li{font-family:'Segoe UI',Arial,sans-serif !important;}</style><![endif]-->
+<!--[if mso]><style>table,td,h1,p,a,span,li{font-family:<%- mso_font_family %> !important;}</style><![endif]-->
 </head>
 <body id="body" style="margin:0;padding:0;width:100%;background-color:#f2f3f5;">
 <% if let Some(preheader) = preheader { %>
@@ -16,7 +16,7 @@
 <% } %>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f2f3f5" style="width:100%;background-color:#f2f3f5;">
   <tr>
-    <td align="center" class="shell" style="padding:40px 16px 48px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#414651;">
+    <td align="center" class="shell" style="padding:40px 16px 48px;font-family:<%- font_family %>;color:#414651;">
       <!--[if mso]><table role="presentation" width="600" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;margin:0 auto;">
         <tr>

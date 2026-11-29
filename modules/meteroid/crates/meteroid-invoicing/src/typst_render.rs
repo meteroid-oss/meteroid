@@ -7,7 +7,6 @@ use crate::model::{
 };
 use crate::typst_value::typst_dict_struct;
 use chrono::prelude::*;
-use fluent_static::MessageBundle;
 use meteroid_money::{FormattableCurrency, iso};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
@@ -31,13 +30,14 @@ static NOTO_SANS_BENGALI: &[u8] = include_bytes!("../assets/fonts/NotoSansBengal
 static NOTO_SANS_THAI: &[u8] = include_bytes!("../assets/fonts/NotoSansThai-Regular.ttf");
 static NOTO_SANS_TAMIL: &[u8] = include_bytes!("../assets/fonts/NotoSansTamil-Regular.ttf");
 static NOTO_SANS_CJK: &[u8] = include_bytes!("../assets/fonts/NotoSansCJKsc-Regular.otf");
+static NOTO_SANS_CJK_BOLD: &[u8] = include_bytes!("../assets/fonts/NotoSansCJK-Bold-Subset.otf");
 static WORDMARK_LOGO: &[u8] = include_bytes!("../assets/wordmark.svg");
 static LOGO: &[u8] = include_bytes!("../assets/logo.png");
 
 // Define message bundle for localization
 #[allow(clippy::all)]
 mod l10n {
-    use fluent_static::message_bundle;
+    use fluent_static::{MessageBundle, message_bundle};
 
     #[message_bundle(
         resources = [
@@ -49,9 +49,17 @@ mod l10n {
             ("l10n/nl-NL/invoice.ftl", "nl-NL"),
             ("l10n/pt-PT/invoice.ftl", "pt-PT"),
             ("l10n/pt-BR/invoice.ftl", "pt-BR"),
+            ("l10n/zh-CN/invoice.ftl", "zh-CN"),
+            ("l10n/ja-JP/invoice.ftl", "ja-JP"),
         ],
         default_language = "en-US")]
     pub struct InvoiceL10n;
+
+    pub fn bundle(lang: &str) -> InvoiceL10N {
+        let mut bundle = InvoiceL10N::get(lang).unwrap_or_default();
+        bundle.set_use_isolating(crate::format::isolates_placeables(lang));
+        bundle
+    }
 
     include!(concat!(env!("OUT_DIR"), "/i18n_data.rs"));
 
@@ -199,8 +207,7 @@ typst_dict_struct! {
 typst_dict_struct! {
     #[derive(Debug, Clone)]
     pub struct TypstLineCredit {
-        pub consumed: String,
-        pub covered: String,
+        pub usage: String,
         pub sub_lines: Vec<TypstCreditSubLine>,
     }
 }
@@ -216,7 +223,7 @@ typst_dict_struct! {
 }
 
 impl TypstInvoiceLine {
-    fn new(line: &InvoiceLine, lang: &str) -> InvoicingResult<Self> {
+    fn new(line: &InvoiceLine, lang: &str, l10n: &l10n::InvoiceL10N) -> InvoicingResult<Self> {
         let start_date = line.start_date.format("%Y-%m-%d").to_string();
         let end_date = line.end_date.format("%Y-%m-%d").to_string();
 
@@ -250,8 +257,9 @@ impl TypstInvoiceLine {
                     format!("{number} {}", credit.unit_name(amount))
                 };
                 TypstLineCredit {
-                    consumed: quantity(credit.consumed),
-                    covered: quantity(credit.covered),
+                    usage: l10n
+                        .credits_usage(quantity(credit.consumed), quantity(credit.covered))
+                        .to_string(),
                     sub_lines: credit
                         .sub_lines
                         .iter()
@@ -602,7 +610,7 @@ pub enum CreditPurchaseDetail<'a> {
 
 pub fn credit_purchase_name(lang: &str, name: CreditPurchaseName) -> String {
     let lang = crate::lang::template_lang(lang);
-    let l10n = l10n::InvoiceL10N::get(lang).unwrap_or(l10n::InvoiceL10N::default());
+    let l10n = l10n::bundle(lang);
     match name {
         CreditPurchaseName::WalletTopUp => l10n.credit_purchase_wallet_top_up(),
         CreditPurchaseName::AutomaticTopUp => l10n.credit_purchase_automatic_top_up(),
@@ -614,7 +622,7 @@ pub fn credit_purchase_name(lang: &str, name: CreditPurchaseName) -> String {
 /// Without Fluent's bidi isolation marks: the text is also the e-invoice line's (BT-127).
 pub fn credit_purchase_description(lang: &str, detail: CreditPurchaseDetail<'_>) -> String {
     let lang = crate::lang::template_lang(lang);
-    let l10n = l10n::InvoiceL10N::get(lang).unwrap_or(l10n::InvoiceL10N::default());
+    let l10n = l10n::bundle(lang);
     let text = match detail {
         CreditPurchaseDetail::CurrencyWallet { currency } => {
             l10n.credit_purchase_currency_wallet(currency).to_string()
@@ -646,7 +654,7 @@ pub fn credit_purchase_description(lang: &str, detail: CreditPurchaseDetail<'_>)
 /// document, so the two must not state the tax position differently.
 pub(crate) fn resolve_legal_mentions(invoice: &Invoice) -> crate::legal::LegalMentions {
     let lang = crate::lang::template_lang(&invoice.lang);
-    let invoice_l10n = &l10n::InvoiceL10N::get(lang).unwrap_or(l10n::InvoiceL10N::default());
+    let invoice_l10n = &l10n::bundle(lang);
     let seller_jur = common_domain::country::TaxJurisdiction::of(
         invoice
             .organization
@@ -728,6 +736,11 @@ pub(crate) fn resolve_legal_mentions(invoice: &Invoice) -> crate::legal::LegalMe
                     seller_tax_label: Some(invoice_l10n.seller_tax_id_br().to_string()),
                     ..Default::default()
                 },
+                japan: crate::legal::NationalCitations {
+                    domestic_vat_name: Some(invoice_l10n.tax_name_vat_jp().to_string()),
+                    seller_tax_label: Some(invoice_l10n.seller_tax_id_jp().to_string()),
+                    ..Default::default()
+                },
             },
             vat_not_applicable: invoice_l10n.vat_not_applicable().to_string(),
             tax_not_applicable: invoice_l10n.tax_not_applicable().to_string(),
@@ -751,6 +764,12 @@ pub(crate) fn resolve_legal_mentions(invoice: &Invoice) -> crate::legal::LegalMe
             tax_included_generic: invoice_l10n
                 .tax_included_generic(invoice.metadata.currency.code())
                 .to_string(),
+            tax_excluded_text: invoice_l10n
+                .tax_excluded_text(invoice.metadata.currency.code())
+                .to_string(),
+            tax_excluded_generic: invoice_l10n
+                .tax_excluded_generic(invoice.metadata.currency.code())
+                .to_string(),
             reverse_charge_notice: invoice_l10n.reverse_charge_notice().to_string(),
             reverse_charge_headline: invoice_l10n.tax_reverse_charge().to_string(),
             reverse_charge_headline_generic: invoice_l10n.tax_reverse_charge_generic().to_string(),
@@ -765,7 +784,7 @@ impl TryFrom<&Invoice> for TypstInvoiceContent {
     fn try_from(invoice: &Invoice) -> InvoicingResult<Self> {
         let lang = crate::lang::template_lang(&invoice.lang);
 
-        let invoice_l10n = &l10n::InvoiceL10N::get(lang).unwrap_or(l10n::InvoiceL10N::default());
+        let invoice_l10n = &l10n::bundle(lang);
 
         let legal = resolve_legal_mentions(invoice);
         // Taken before the translations dict moves `legal` field-by-field.
@@ -786,8 +805,6 @@ impl TryFrom<&Invoice> for TypstInvoiceContent {
             "quantity" => invoice_l10n.quantity().into_value(),
             "unit_price" => invoice_l10n.unit_price().into_value(),
             "prorated" => invoice_l10n.prorated().into_value(),
-            "credits_used" => invoice_l10n.credits_used().into_value(),
-            "credits_covered" => invoice_l10n.credits_covered().into_value(),
             "usage_breakdown_others" => invoice_l10n.usage_breakdown_others().into_value(),
             "usage_breakdown_by" => invoice_l10n.usage_breakdown_by().into_value(),
             "tax_rate" => invoice_l10n.tax_rate().into_value(),
@@ -828,6 +845,7 @@ impl TryFrom<&Invoice> for TypstInvoiceContent {
             "seller_tax_label" => legal.seller_tax_label.into_value(),
             "customer_tax_label" => legal.customer_tax_label.into_value(),
             "tax_included_resolved" => legal.tax_included_resolved.into_value(),
+            "tax_excluded_resolved" => legal.tax_excluded_resolved.into_value(),
             "reverse_charge_notice" => legal.reverse_charge_notice_resolved.into_value(),
             "company_registration" => invoice_l10n.company_registration().into_value(),
             "customer_registration" => invoice_l10n.customer_registration().into_value(),
@@ -837,7 +855,12 @@ impl TryFrom<&Invoice> for TypstInvoiceContent {
             "tax_included_text" => invoice_l10n.tax_included_text(invoice.metadata.currency.code()).into_value(),
             "no_tax_applied" => invoice_l10n.no_tax_applied().into_value(),
             "total_excl_tax" => invoice_l10n.total_excl_tax().into_value(),
-            "tax_row_included" => invoice_l10n.tax_row_included().into_value()
+            "tax_row_included" => invoice_l10n.tax_row_included().into_value(),
+            "footer_tagline" => invoice_l10n.footer_tagline().into_value(),
+            "page_x_of_y" => invoice_l10n.page_x_of_y("{page}", "{total}").into_value(),
+            "note_open" => common_domain::l10n::note_brackets(lang).0.into_value(),
+            "note_close" => common_domain::l10n::note_brackets(lang).1.into_value(),
+            "label_colon" => common_domain::l10n::label_colon(lang).into_value()
         };
 
         if let (Some(parent_number), Some(parent_date)) = (
@@ -879,7 +902,7 @@ impl TryFrom<&Invoice> for TypstInvoiceContent {
             );
         }
 
-        let currency_symbol = invoice.metadata.currency.symbol();
+        let currency_symbol = format::document_symbol(invoice.metadata.currency, lang);
 
         let formatted_issue_date = format_date(lang, &invoice.metadata.issue_date)
             .unwrap_or_else(|_| invoice.metadata.issue_date.format("%Y-%m-%d").to_string());
@@ -897,9 +920,10 @@ impl TryFrom<&Invoice> for TypstInvoiceContent {
             None
         };
 
+        let line_l10n = l10n::bundle(lang);
         let mut lines = Vec::with_capacity(invoice.lines.len());
         for line in &invoice.lines {
-            lines.push(TypstInvoiceLine::new(line, lang)?);
+            lines.push(TypstInvoiceLine::new(line, lang, &line_l10n)?);
         }
 
         let mut transactions = Vec::with_capacity(invoice.transactions.len());
@@ -1066,6 +1090,7 @@ pub fn load_fonts() -> Result<Vec<Font>, InvoicingError> {
         load(NOTO_SANS_THAI, "Noto Sans Thai")?,
         load(NOTO_SANS_TAMIL, "Noto Sans Tamil")?,
         load(NOTO_SANS_CJK, "Noto Sans CJK")?,
+        load(NOTO_SANS_CJK_BOLD, "Noto Sans CJK Bold")?,
     ])
 }
 

@@ -325,6 +325,9 @@ pub enum LegalRegime {
     /// municipal system. This document is the commercial *fatura* that accompanies
     /// it.
     Brazil,
+    /// Japan levies a consumption tax (消費税) the engine resolves as VAT but documents
+    /// name as itself; Japan otherwise reads as a non-VAT jurisdiction.
+    Japan,
 }
 
 /// How a seller's country is presented on tax documents. Resolved once from the
@@ -363,6 +366,7 @@ impl TaxJurisdiction {
                 "AT" => LegalRegime::Austria,
                 "PT" => LegalRegime::Portugal,
                 "BR" => LegalRegime::Brazil,
+                "JP" => LegalRegime::Japan,
                 _ => LegalRegime::Generic,
             },
         }

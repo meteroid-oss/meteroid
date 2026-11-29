@@ -87,6 +87,9 @@ pub struct NationalCitations {
     /// registration-number labels above. Unlike those labels this *is* a VAT concept,
     /// so it sits behind the `uses_vat` gate: a non-VAT regime has no VAT to name.
     pub vat_name: Option<String>,
+    /// Row label for an engine-resolved VAT in a regime outside the `uses_vat` gate that
+    /// names that tax itself: Japan's consumption tax.
+    pub domestic_vat_name: Option<String>,
     /// Headline above the citation, where the national statutory category is not the
     /// generic "VAT not applicable". Swiss law distinguishes *nicht steuerbar* (place
     /// abroad, art. 8), *ausgenommen* (art. 21) and *befreit* (art. 23); only the first
@@ -104,6 +107,7 @@ pub struct NationalCandidates {
     pub austria: NationalCitations,
     pub portugal: NationalCitations,
     pub brazil: NationalCitations,
+    pub japan: NationalCitations,
 }
 
 impl NationalCandidates {
@@ -117,6 +121,7 @@ impl NationalCandidates {
             LegalRegime::Austria => Some(self.austria),
             LegalRegime::Portugal => Some(self.portugal),
             LegalRegime::Brazil => Some(self.brazil),
+            LegalRegime::Japan => Some(self.japan),
         }
     }
 }
@@ -171,6 +176,9 @@ pub struct LegalCandidates {
     pub tax_included_text: String,
     /// "prices include tax" line (non-VAT systems).
     pub tax_included_generic: String,
+    /// "prices exclude VAT" line, under a tax-exclusive breakdown.
+    pub tax_excluded_text: String,
+    pub tax_excluded_generic: String,
     /// Reverse charge under the EU VAT Directive (arts 44 and 196).
     pub reverse_charge_notice: String,
     /// Reverse charge outside the EU, carrying no directive citation.
@@ -204,6 +212,7 @@ pub struct LegalMentions {
     /// row label that is jurisdiction-sensitive on top of language-sensitive.
     pub vat_name_resolved: String,
     pub tax_included_resolved: String,
+    pub tax_excluded_resolved: String,
     pub reverse_charge_notice_resolved: String,
     /// Headline above the reverse-charge citation. Resolved rather than read straight
     /// from the bundle: it is a tax-treatment statement like every other headline, and
@@ -244,10 +253,16 @@ impl LegalMentions {
                     n.seller_tax_label,
                     n.customer_tax_label,
                     n.vat_not_applicable,
-                    n.vat_name,
+                    n.vat_name.or(n.domestic_vat_name),
                 )
             }
-            Some(n) => (None, n.seller_tax_label, n.customer_tax_label, None, None),
+            Some(n) => (
+                None,
+                n.seller_tax_label,
+                n.customer_tax_label,
+                None,
+                n.domestic_vat_name,
+            ),
             None => (None, None, None, None, None),
         };
 
@@ -302,6 +317,11 @@ impl LegalMentions {
                 c.tax_included_text
             } else {
                 c.tax_included_generic
+            },
+            tax_excluded_resolved: if jurisdiction.uses_vat {
+                c.tax_excluded_text
+            } else {
+                c.tax_excluded_generic
             },
             reverse_charge_headline_resolved: if jurisdiction.uses_vat {
                 c.reverse_charge_headline
@@ -377,6 +397,10 @@ mod tests {
                 // citation and a headline too, so the tests can prove the VAT gate
                 // holds even if a bundle were to hand a non-VAT regime one.
                 brazil: national_with_labels("br"),
+                japan: NationalCitations {
+                    domestic_vat_name: Some("domestic_vat_name_jp".into()),
+                    ..national_with_labels("jp")
+                },
             },
             vat_not_applicable: "vat_not_applicable".into(),
             tax_not_applicable: "tax_not_applicable".into(),
@@ -396,6 +420,8 @@ mod tests {
             vat_name: "vat_name".into(),
             tax_included_text: "tax_included_text".into(),
             tax_included_generic: "tax_included_generic".into(),
+            tax_excluded_text: "tax_excluded_text".into(),
+            tax_excluded_generic: "tax_excluded_generic".into(),
             reverse_charge_notice: format!("{EU_ONLY}reverse_charge_notice"),
             reverse_charge_notice_generic: "reverse_charge_notice_generic".into(),
             // Not EU-only: the mandated reverse-charge word is a VAT concept, not a
@@ -646,6 +672,19 @@ mod tests {
                 "reverse_charge_headline_generic"
             );
         }
+    }
+
+    /// A Japanese seller names the consumption tax on its VAT rows, and nothing else about
+    /// its documents turns VAT-worded.
+    #[test]
+    fn japan_names_its_consumption_tax_and_nothing_else_of_vat() {
+        let m = b2b("JP");
+        assert_eq!(m.vat_name_resolved, "domestic_vat_name_jp");
+        assert_eq!(m.tax_included_resolved, "tax_included_generic");
+        assert_eq!(m.vat_not_applicable_legal, "tax_not_applicable");
+        assert_eq!(m.export_notice_resolved, "export_notice_no_vat");
+        assert_eq!(m.seller_tax_label, "seller_tax_label_jp");
+        assert_eq!(b2b("KR").vat_name_resolved, "vat_name");
     }
 
     /// The headline and the citation under it must speak one tax vocabulary even for a

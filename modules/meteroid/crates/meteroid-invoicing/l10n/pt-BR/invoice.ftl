@@ -12,8 +12,7 @@ description = Descrição
 quantity = Quantidade
 unit-price = Preço unitário
 prorated = proporcional
-credits-used = usados
-credits-covered = cobertos pelo saldo de créditos
+credits-usage = { $used } usados · { $covered } cobertos pelo saldo de créditos
 usage-breakdown-others = Outros
 usage-breakdown-by = Por
 tax-rate = Alíquota
@@ -43,6 +42,8 @@ payment-terms-text = Pagamento a ser efetuado em até {$days} dias
 tax-info-title = Informações fiscais
 tax-included-text = Todos os preços estão em {$currency} e incluem IVA, salvo indicação em contrário.
 tax-included-generic = Todos os preços estão em {$currency} e incluem impostos, salvo indicação em contrário.
+tax-excluded-text = Todos os preços estão em {$currency} e não incluem IVA, salvo indicação em contrário.
+tax-excluded-generic = Todos os preços estão em {$currency} e não incluem impostos, salvo indicação em contrário.
 tax-reverse-charge = IVA - autoliquidação
 pay-online = Pagar online
 seller-vat-id = Nº de IVA do emitente
@@ -69,6 +70,7 @@ export-notice-pt = Art. 6º, nº 6, alínea a), do Código do IVA português (CI
 export-notice-pt-b2c = Art. 6º, nº 9, alínea h), do Código do IVA português (CIVA): serviços prestados por via eletrônica a pessoa que não seja sujeito passivo, estabelecida ou domiciliada fora da União Europeia (art. 58 da Diretiva 2006/112/CE).
 seller-vat-id-pt = NIF do emitente
 seller-tax-id-br = CNPJ do emitente
+seller-tax-id-jp = Nº de registro do emitente
 reverse-charge-notice-generic = Imposto devido pelo tomador.
 credit-note-reverse-charge-notice-generic = Imposto devido pelo tomador da fatura original.
 tax-not-applicable = Imposto não aplicável
@@ -106,10 +108,11 @@ related-invoice-value = {$invoice_number} de {$invoice_date}
 credit-note-reverse-charge-notice = IVA devido pelo tomador da fatura original (art. 196 da Diretiva 2006/112/CE).
 
 # Tax breakdown row names. The engine records what a resolved rate is (VAT, GST, ...);
-# these word it in this language. tax-name-vat-ch is the Swiss-regime override,
-# selected by the seller's jurisdiction like the other -ch keys, not by language.
+# these word it in this language. tax-name-vat-ch and -jp are the Swiss and Japanese
+# overrides, selected by the seller's jurisdiction like the other -ch keys, not by language.
 tax-name-vat = IVA
 tax-name-vat-ch = IVA
+tax-name-vat-jp = Imposto sobre o consumo
 tax-name-gst = GST
 tax-name-hst = HST
 tax-name-pst = PST
@@ -130,3 +133,7 @@ credit-purchase = Compra de créditos
 credit-purchase-currency-wallet = Crédito pré-pago adicionado à carteira em {$currency}
 credit-purchase-valid-months = Crédito válido por {$months} meses após o pagamento
 credit-purchase-units-valid-months = {$credits} {$unit}, válidos por {$months} meses após o pagamento
+
+# Running page footer.
+page-x-of-y = Página {$page} de {$total}
+footer-tagline = Automação de faturamento para SaaS

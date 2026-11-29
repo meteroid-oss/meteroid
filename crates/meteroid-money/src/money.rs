@@ -525,6 +525,13 @@ const POSITIONS_SYMBOL_LAST: &[Position] = &[Position::Sign, Position::Amount, P
 
 impl<'a, T: FormattableCurrency> fmt::Display for Money<'a, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.format_with_symbol(self.currency.symbol()))
+    }
+}
+
+impl<'a, T: FormattableCurrency> Money<'a, T> {
+    /// Formatted like `Display`, with `symbol` printed in place of the currency's own.
+    pub fn format_with_symbol(&self, symbol: &'static str) -> String {
         let currency = self.currency;
         let format = LocalFormat::from_locale(currency.locale());
 
@@ -540,11 +547,11 @@ impl<'a, T: FormattableCurrency> fmt::Display for Money<'a, T> {
             separator_pattern: format.digit_separator_pattern,
             positions,
             rounding: Some(currency.exponent()),
-            symbol: Some(currency.symbol()),
+            symbol: Some(symbol),
             code: Some(currency.code()),
         };
 
-        write!(f, "{}", Formatter::money(self, format_params))
+        Formatter::money(self, format_params)
     }
 }
 
@@ -642,6 +649,13 @@ mod tests {
                 "from_minor and from_major should format identically"
             );
             assert_eq!("$100.00", format!("{}", from_major));
+        }
+
+        #[test]
+        fn a_symbol_override_changes_nothing_but_the_symbol() {
+            let money = Money::from_minor(-123456, test::USD);
+            assert_eq!(money.format_with_symbol("US$"), "-US$1,234.56");
+            assert_eq!(money.format_with_symbol("$"), format!("{money}"));
         }
 
         #[test]

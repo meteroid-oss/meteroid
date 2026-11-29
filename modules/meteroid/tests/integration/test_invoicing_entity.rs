@@ -249,10 +249,11 @@ async fn test_patch_invoicing_entity_customer_locales(#[future] test_env: TestEn
             meteroid_store::errors::StoreError::InvalidArgument(_)
         )
     };
+    let too_many = vec!["de-DE"; common_domain::lang::SUPPORTED.len() + 1];
     for (label, p) in [
         ("unsupported customer_locale", patch(Some("pl-PL"), None)),
         ("unsupported extra", patch(None, Some(&["de-DE", "pl-PL"]))),
-        ("too many extras", patch(None, Some(&["de-DE"; 9]))),
+        ("too many extras", patch(None, Some(too_many.as_slice()))),
     ] {
         let err = save(p).await.expect_err(label);
         assert!(invalid(err), "{label}");

@@ -1,66 +1,70 @@
-//! Document language support.
-//!
-//! The renderer only has message bundles for the languages listed here; anything
-//! else still renders, in `en-US`. That fallback is deliberate — a document must
-//! never fail to render over a language tag — but it is silent, so callers that
-//! resolved an *explicit* operator choice should log it via
-//! [`unsupported_override`].
-//!
-//! A bundle covers a language, not a country: regional tags collapse onto it
-//! (`de-AT`, `de-CH` and `de-BE` all read `de-DE`). Country-specific *statutory*
-//! wording is not a language concern — `meteroid_invoicing::legal` selects it from the seller's
-//! jurisdiction, so a Swiss seller invoicing in German gets Swiss citations out of
-//! the `de-DE` bundle.
-//!
-//! Portuguese is the one language shipped as two bundles. European and Brazilian
-//! Portuguese diverge on the vocabulary a document is made of — *montante*/*valor*,
-//! *taxa*/*alíquota*, *registo*/*registro*, *eletrónica*/*eletrônica* — so a Brazilian
-//! seller handed the `pt-PT` bundle would issue a document that reads as foreign.
-//! `pt-BR` keeps its own bundle; every other Portuguese tag reads `pt-PT`.
+//! Which message bundles ship and the bundle a requested tag reads; anything else renders in
+//! `en-US`, silently, so explicit choices are logged via [`unsupported_override`]. Regions collapse
+//! onto their language except `pt-BR`; Chinese splits on script, and Traditional has no bundle.
 
 /// Template locales we ship message bundles for.
-pub const SUPPORTED: [&str; 8] = [
-    "en-US", "fr-FR", "de-DE", "es-ES", "it-IT", "nl-NL", "pt-PT", "pt-BR",
+pub const SUPPORTED: [&str; 10] = [
+    "en-US", "fr-FR", "de-DE", "es-ES", "it-IT", "nl-NL", "pt-PT", "pt-BR", "zh-CN", "ja-JP",
 ];
 
-/// The language and region subtags of a BCP-47-ish tag, lowercased: `de-CH` ->
-/// (`de`, Some(`ch`)). Tolerates the underscore form and stray casing, both of which
-/// reach us from customer data.
-fn subtags(requested: &str) -> (String, Option<String>) {
-    let mut parts = requested.trim().split(['-', '_']);
-    let primary = parts.next().unwrap_or_default().to_ascii_lowercase();
-    let region = parts
+/// The lowercased language, script and region subtags: `zh-Hant-TW` -> (`zh`, `hant`, `tw`).
+/// Tolerates `_`, POSIX `.charset`/`@modifier` suffixes, extlangs and legacy `zh-CHS`/`zh-CHT`.
+fn subtags(requested: &str) -> (String, Option<String>, Option<String>) {
+    let tag = requested
+        .trim()
+        .split(['.', '@'])
         .next()
-        .filter(|r| !r.is_empty())
-        .map(str::to_ascii_lowercase);
-    (primary, region)
+        .unwrap_or_default();
+    let mut parts = tag
+        .split(['-', '_'])
+        .map(str::to_ascii_lowercase)
+        .peekable();
+    let primary = parts.next().unwrap_or_default();
+    let legacy_script = parts
+        .next_if(|s| s == "chs" || s == "cht")
+        .map(|s| if s == "chs" { "hans" } else { "hant" }.to_string());
+    let is_alpha =
+        |s: &str, len: usize| s.len() == len && s.chars().all(|c| c.is_ascii_alphabetic());
+    parts.next_if(|extlang| is_alpha(extlang, 3));
+    let script = legacy_script.or_else(|| parts.next_if(|s| is_alpha(s, 4)));
+    let region = parts
+        .next_if(|r| is_alpha(r, 2) || (r.len() == 3 && r.chars().all(|c| c.is_ascii_digit())));
+    (primary, script, region)
+}
+
+/// The bundle `requested` reads, if we ship one for it.
+fn bundle_for(requested: &str) -> Option<&'static str> {
+    let (primary, script, region) = subtags(requested);
+    match (primary.as_str(), script.as_deref(), region.as_deref()) {
+        ("en", _, _) => Some("en-US"),
+        ("fr", _, _) => Some("fr-FR"),
+        ("de", _, _) => Some("de-DE"),
+        ("es", _, _) => Some("es-ES"),
+        ("it", _, _) => Some("it-IT"),
+        ("nl", _, _) => Some("nl-NL"),
+        // Brazil has its own bundle; every other Portuguese-speaking region (Portugal,
+        // Angola, Mozambique, Cabo Verde, …) writes European Portuguese.
+        ("pt", _, Some("br")) => Some("pt-BR"),
+        ("pt", _, _) => Some("pt-PT"),
+        ("zh", Some("hans"), _) => Some("zh-CN"),
+        // Traditional Chinese, by script or by the regions that write it.
+        ("zh", Some(_), _) | ("zh", None, Some("tw" | "hk" | "mo")) => None,
+        ("zh", None, _) => Some("zh-CN"),
+        ("ja", _, _) => Some("ja-JP"),
+        _ => None,
+    }
 }
 
 /// Maps a requested language onto the template locale used for translations and
 /// date formatting. Accepts the bare subtag (`fr`) as well as regional tags
 /// (`fr-BE`). Anything unknown falls back to `en-US`.
 pub fn template_lang(requested: &str) -> &'static str {
-    let (primary, region) = subtags(requested);
-    match (primary.as_str(), region.as_deref()) {
-        ("fr", _) => "fr-FR",
-        ("de", _) => "de-DE",
-        ("es", _) => "es-ES",
-        ("it", _) => "it-IT",
-        ("nl", _) => "nl-NL",
-        // Brazil has its own bundle; every other Portuguese-speaking region (Portugal,
-        // Angola, Mozambique, Cabo Verde, …) writes European Portuguese.
-        ("pt", Some("br")) => "pt-BR",
-        ("pt", _) => "pt-PT",
-        _ => "en-US",
-    }
+    bundle_for(requested).unwrap_or("en-US")
 }
 
 /// Whether a message bundle exists for `requested`.
 pub fn is_supported(requested: &str) -> bool {
-    matches!(
-        subtags(requested).0.as_str(),
-        "en" | "fr" | "de" | "es" | "it" | "nl" | "pt"
-    )
+    bundle_for(requested).is_some()
 }
 
 /// Reject an operator-supplied language tag we ship no bundle for.
@@ -199,6 +203,86 @@ mod tests {
         assert_eq!(template_lang("FR"), "fr-FR");
         assert_eq!(template_lang("fr_FR"), "fr-FR");
         assert_eq!(template_lang("DE_de"), "de-DE");
+    }
+
+    #[test]
+    fn simplified_chinese_tags_read_the_zh_cn_bundle() {
+        for tag in [
+            "zh",
+            "zh-CN",
+            "zh_CN",
+            "ZH-cn",
+            "zh-SG",
+            "zh-MY",
+            "zh-Hans",
+            "zh-Hans-CN",
+            "zh-Hans-SG",
+            "zh-Hans-MO",
+            "zh-hans-hk",
+        ] {
+            assert_eq!(template_lang(tag), "zh-CN", "tag: {tag}");
+            assert!(is_supported(tag), "tag: {tag}");
+        }
+    }
+
+    /// No Traditional bundle ships yet, and a document in Simplified is a worse answer
+    /// to a Taiwanese or Hong Kong reader than one in English.
+    #[test]
+    fn traditional_chinese_tags_are_not_served_simplified() {
+        for tag in [
+            "zh-TW",
+            "zh_TW",
+            "zh-HK",
+            "zh-MO",
+            "zh-Hant",
+            "zh-Hant-TW",
+            "zh-Hant-HK",
+            "zh-hant-cn",
+        ] {
+            assert_eq!(template_lang(tag), "en-US", "tag: {tag}");
+            assert!(!is_supported(tag), "tag: {tag}");
+        }
+        assert_eq!(
+            first_supported(&prefs(&["zh-Hant-TW", "ja"])),
+            Some("ja"),
+            "the next preference wins"
+        );
+    }
+
+    #[test]
+    fn posix_extlang_and_legacy_chinese_tags_are_read() {
+        for (tag, bundle) in [
+            ("zh_CN.UTF-8", "zh-CN"),
+            ("ja_JP.eucJP", "ja-JP"),
+            ("de_DE@euro", "de-DE"),
+            ("pt_BR.UTF-8@latin", "pt-BR"),
+            ("zh-cmn-Hans-CN", "zh-CN"),
+            ("zh-yue-HK", "en-US"),
+            ("zh-cmn-Hant-TW", "en-US"),
+            ("zh-CHS", "zh-CN"),
+            ("zh-CHT", "en-US"),
+            ("zh_TW.Big5", "en-US"),
+        ] {
+            assert_eq!(template_lang(tag), bundle, "tag: {tag}");
+        }
+    }
+
+    #[test]
+    fn japanese_tags_read_the_ja_jp_bundle() {
+        for tag in ["ja", "ja-JP", "ja_JP", "JA-jp", "ja-Jpan-JP"] {
+            assert_eq!(template_lang(tag), "ja-JP", "tag: {tag}");
+            assert!(is_supported(tag), "tag: {tag}");
+        }
+    }
+
+    /// A script subtag sits between language and region, so the region must still be
+    /// read past it.
+    #[test]
+    fn a_script_subtag_does_not_hide_the_region() {
+        assert_eq!(template_lang("pt-Latn-BR"), "pt-BR");
+        assert_eq!(template_lang("pt-Latn-PT"), "pt-PT");
+        assert_eq!(template_lang("de-Latn-CH"), "de-DE");
+        assert_eq!(template_lang("fr-FR-x-private"), "fr-FR");
     }
 
     #[test]

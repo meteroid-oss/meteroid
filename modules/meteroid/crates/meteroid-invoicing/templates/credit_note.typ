@@ -69,6 +69,11 @@
   // Import custom font
   let inter = "inter"
 
+  // Shaping picks the regional glyph forms from it: Japanese kanji are not Chinese hanzi.
+  set text(lang: lang.split("-").at(0), region: lang.split("-").at(1, default: none))
+  // Japanese `locl` narrows the katakana middle dot to half its advance; keep the full one.
+  show "・": set text(lang: "zh", region: "CN")
+
   // Set page size and margins
   set page(
     paper: "a4",
@@ -86,7 +91,7 @@
             ]) •
             #show link: underline
             #link("https://meteroid.com?utm_source=credit_note", [
-              #text(font: inter, size: 8pt, fill: color.heading, [Billing automation for SaaS])
+              #text(font: inter, size: 8pt, fill: color.heading, translations.footer_tagline)
             ]) • #number • #format_amount(total_amount)
           ])
         } else {
@@ -97,7 +102,7 @@
 
         // Page number (right)
         align(right, text(font: inter, size: 8pt, fill: color.footer_text, [
-          Page #counter(page).display() of #counter(page).final().first()
+          #translations.page_x_of_y.replace("{page}", str(counter(page).get().first())).replace("{total}", str(counter(page).final().first()))
         ]))
       )
       v(30pt)
@@ -247,8 +252,7 @@
       radius: 4pt,
       inset: (x: 12pt, y: 8pt),
       [
-        #text(fill: color.accent, weight: "medium", size: 9pt, translations.reason + ": ")
-        #text(fill: color.text, reason)
+        #text(fill: color.accent, weight: "medium", size: 9pt, translations.reason + translations.at("label_colon", default: ": "))#text(fill: color.text, reason)
       ]
     )
   }
@@ -281,7 +285,7 @@
       [
         #text(weight: "medium", fill: color.heading, item.name)
         #if item.at("is_prorated", default: false) [
-          #text(size: 8pt, style: "italic", fill: color.accent, " (" + translations.prorated + ")")
+          #text(size: 8pt, style: "italic", fill: color.accent, translations.at("note_open", default: " (") + translations.prorated + translations.at("note_close", default: ")"))
         ]
         #if item.description != none [
           #text(size: 9pt, fill: color.accent, item.description)
@@ -474,7 +478,7 @@
               text(size: 9pt, translations.at("vat_exempt_legal", default: "Tax exempt"))
               citation(translations.at("vat_exempt_notice_resolved", default: ""))
             } else if calc.abs(tax_amount) > 0 {
-              text(size: 9pt, translations.at("tax_included_resolved", default: "All prices include tax"))
+              text(size: 9pt, translations.at("tax_excluded_resolved", default: "All prices exclude tax"))
             } else {
               text(size: 9pt, translations.at("no_tax_applied", default: "No tax applied"))
             }
@@ -510,7 +514,7 @@
         #if has_legal_number {
           v(4pt)
           text(size: 8pt, fill: color.footer_text, [
-            #translations.at("company_registration", default: "Registration"): #organization.legal_number
+            #translations.at("company_registration", default: "Registration")#translations.at("label_colon", default: ": ")#organization.legal_number
           ])
         }
       ]

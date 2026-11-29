@@ -372,6 +372,7 @@ fn a_tax_inclusive_invoice_shows_quoted_prices_and_marks_the_tax_as_included() {
         text.contains("(included)"),
         "tax row marked as included: {text}"
     );
+    assert!(text.contains("and include tax"), "{text}");
     let quoted = text.matches("120.00").count();
     let net = text.matches("100.00").count();
     assert!(
@@ -461,11 +462,12 @@ fn usage_priced_in_a_credit_unit_prints_the_units_name_at_its_precision() {
         sub_lines: vec![],
     });
     let text = render_text(&invoice)
+        .replace(['\u{2068}', '\u{2069}'], "")
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
-    assert!(text.contains("480.00 Halyard credits"), "{text}");
-    assert!(text.contains("1.00 Halyard credit "), "{text}");
+    assert!(text.contains("480.00 Halyard credits used"), "{text}");
+    assert!(text.contains("1.00 Halyard credit covered"), "{text}");
 
     invoice.lines[0].credit.as_mut().unwrap().consumed = Decimal::new(1_234_550, 2);
     invoice.lang = "fr-FR".to_string();
@@ -616,6 +618,8 @@ fn requested_language_selects_the_message_bundle() {
         ("es-ES", "Factura"),
         ("it-IT", "Fattura"),
         ("nl-NL", "Factuur"),
+        ("zh-CN", "发票"),
+        ("ja-JP", "請求書"),
     ] {
         invoice.lang = tag.to_string();
         let rendered = render_text(&invoice);
@@ -636,6 +640,9 @@ fn regional_tags_render_in_their_language() {
         ("nl-BE", "Factuur"),
         ("de-CH", "Rechnung"),
         ("it-CH", "Fattura"),
+        ("zh-SG", "发票"),
+        ("zh-Hans-CN", "发票"),
+        ("ja", "請求書"),
     ] {
         invoice.lang = tag.to_string();
         let rendered = render_text(&invoice);
@@ -943,6 +950,289 @@ fn unsupported_language_falls_back_to_english() {
     let rendered = render_text(&invoice);
     assert!(rendered.contains("Invoice"), "expected the en-US bundle");
     assert!(!rendered.contains("Facture"));
+}
+
+/// No Traditional Chinese bundle ships yet, and Simplified is the wrong script for a
+/// reader in Taiwan or Hong Kong.
+#[test]
+fn traditional_chinese_is_not_served_the_simplified_bundle() {
+    let mut invoice = create_minimal_invoice();
+    for tag in ["zh-TW", "zh-Hant-HK", "zh-HK"] {
+        invoice.lang = tag.to_string();
+        let rendered = render_text(&invoice);
+        assert!(rendered.contains("Invoice"), "{tag}: {rendered}");
+        assert!(!rendered.contains("发票"), "{tag}: {rendered}");
+    }
+}
+
+fn cjk_invoice(lang: &str, currency: &str) -> Invoice {
+    let currency = iso::find(currency).unwrap();
+    let mut invoice = create_minimal_invoice();
+    invoice.lang = lang.to_string();
+    invoice.metadata.issue_date = NaiveDate::from_ymd_opt(2026, 11, 22).unwrap();
+    invoice.metadata.currency = currency;
+    invoice.metadata.total_amount =
+        Money::from_decimal(Decimal::from_str("1234.56").unwrap(), currency);
+    invoice.lines[0].quantity = Some(Decimal::from_str("1234.5").unwrap());
+    invoice
+}
+
+#[test]
+fn a_chinese_invoice_reads_in_chinese_conventions() {
+    let text = render_text(&cjk_invoice("zh-CN", "CNY"));
+    for expected in [
+        "发票",
+        "应付总额",
+        "2026年11月22日",
+        "¥1,234.56",
+        "1,234.5",
+        "第1页，共1页",
+        "面向SaaS的计费自动化",
+    ] {
+        assert!(
+            text.contains(expected),
+            "{expected:?} missing from:\n{text}"
+        );
+    }
+    for unexpected in ["CN¥", "Invoice", "Page 1", "\u{2068}"] {
+        assert!(!text.contains(unexpected), "{unexpected:?} in:\n{text}");
+    }
+}
+
+#[test]
+fn a_japanese_invoice_reads_in_japanese_conventions() {
+    let text = render_text(&cjk_invoice("ja-JP", "JPY"));
+    for expected in [
+        "請求書",
+        "ご請求金額",
+        "2026年11月22日",
+        "¥1,235",
+        "1/1ページ",
+    ] {
+        assert!(
+            text.contains(expected),
+            "{expected:?} missing from:\n{text}"
+        );
+    }
+    assert!(!text.contains("JP¥"), "{text}");
+}
+
+/// Japan's consumption tax is a VAT to the engine, but a Japanese seller's documents name it.
+#[test]
+fn a_japanese_sellers_tax_row_names_the_consumption_tax() {
+    let mut invoice = cjk_invoice("ja-JP", "JPY");
+    invoice.organization.address.country = CountryCode::parse_as_opt("JP");
+    invoice.tax_breakdown[0].name = "VAT".to_string();
+    invoice.tax_breakdown[0].tax_kind = Some(TaxKind::Vat);
+    invoice.tax_breakdown[0].rate = Decimal::from_str("0.1").unwrap();
+
+    invoice.organization.tax_id = Some("T1234567890123".to_string());
+    invoice.lines[0].is_prorated = true;
+
+    let japanese = render_text(&invoice).replace(['\u{2068}', '\u{2069}'], "");
+    assert!(japanese.contains("消費税 10"), "{japanese}");
+    assert!(!japanese.contains("付加価値税"), "{japanese}");
+    assert!(japanese.contains("登録番号T1234567890123"), "{japanese}");
+    assert!(japanese.contains("JPY建て・税抜きです"), "{japanese}");
+    assert!(japanese.contains("（日割り）"), "{japanese}");
+
+    invoice.lang = "en-US".to_string();
+    let english = render_text(&invoice);
+    assert!(english.contains("Consumption tax 10"), "{english}");
+
+    invoice.lang = "ja-JP".to_string();
+    invoice.organization.address.country = CountryCode::parse_as_opt("FR");
+    let eu_seller = render_text(&invoice);
+    assert!(eu_seller.contains("付加価値税 10"), "{eu_seller}");
+}
+
+#[test]
+fn chinese_and_japanese_labels_take_a_full_width_colon() {
+    let mut note = create_minimal_credit_note();
+    note.organization.legal_number = Some("91110000".to_string());
+    note.metadata.flags.show_legal_info = Some(true);
+    for (lang, reason, registration) in [
+        ("zh-CN", "原因：Billing error", "公司注册号：91110000"),
+        ("ja-JP", "理由：Billing error", "法人番号：91110000"),
+        (
+            "en-US",
+            "Reason: Billing error",
+            "Company Registration Number: 91110000",
+        ),
+    ] {
+        note.lang = lang.to_string();
+        let text = render_credit_note_text(&note);
+        assert!(text.contains(reason), "{lang}: {text}");
+        assert!(text.contains(registration), "{lang}: {text}");
+    }
+}
+
+fn cjk_credit_note(lang: &str, currency: &str) -> CreditNote {
+    let currency = iso::find(currency).unwrap();
+    let money = |s: &str| Money::from_decimal(Decimal::from_str(s).unwrap(), currency);
+    let mut note = create_minimal_credit_note();
+    note.lang = lang.to_string();
+    note.metadata.currency = currency;
+    note.metadata.subtotal = money("-1234");
+    note.metadata.tax_amount = money("0");
+    note.metadata.total_amount = money("-1234");
+    note.metadata.credited_amount = money("1234");
+    note.lines[0].subtotal = money("-1234");
+    note.lines[0].taxable_amount = money("-1234");
+    note.lines[0].unit_price = Some(money("1234"));
+    note.lines[0].tax_rate = Decimal::ZERO;
+    note.tax_breakdown[0].rate = Decimal::ZERO;
+    note.tax_breakdown[0].amount = money("0");
+    note.tax_breakdown[0].taxable_amount = money("-1234");
+    note
+}
+
+/// A symbol set against the digits goes after the minus sign, as CLDR writes it.
+#[test]
+fn chinese_and_japanese_credit_notes_print_negative_amounts_sign_first() {
+    for (lang, currency, expected) in [
+        ("ja-JP", "JPY", "\u{2212}¥1,234"),
+        ("zh-CN", "CNY", "\u{2212}¥1,234.00"),
+        ("ja-JP", "CNY", "\u{2212}CN¥1,234.00"),
+        ("zh-CN", "JPY", "\u{2212}JP¥1,234"),
+    ] {
+        let text = render_credit_note_text(&cjk_credit_note(lang, currency));
+        assert!(text.contains(expected), "{lang}/{currency}: {text}");
+        assert!(!text.contains("¥\u{2212}"), "{lang}/{currency}: {text}");
+    }
+}
+
+/// A symbol no bundled font draws falls back to the ISO code, which keeps its gap.
+#[test]
+fn a_chinese_document_falls_back_to_the_iso_code_with_a_gap() {
+    let text = render_text(&cjk_invoice("zh-CN", "KHR"));
+    assert!(text.contains("KHR\u{a0}1,234"), "{text}");
+}
+
+#[test]
+fn a_sub_yen_unit_price_keeps_its_decimals() {
+    let jpy = iso::find("JPY").unwrap();
+    let mut invoice = cjk_invoice("ja-JP", "JPY");
+    invoice.lines[0].unit_price = Some(Money::from_decimal(Decimal::from_str("0.5").unwrap(), jpy));
+    let text = render_text(&invoice);
+    assert!(text.contains("¥0.5"), "{text}");
+}
+
+/// The yuan and the yen share a glyph; a document names the one its reader does not mean.
+#[test]
+fn the_yuan_and_the_yen_are_told_apart() {
+    assert!(render_text(&cjk_invoice("en-US", "CNY")).contains("CN¥\u{a0}1,234.56"));
+    assert!(render_text(&cjk_invoice("fr-FR", "CNY")).contains("1\u{a0}234,56\u{a0}CN¥"));
+    assert!(render_text(&cjk_invoice("ja-JP", "CNY")).contains("CN¥1,234.56"));
+    assert!(render_text(&cjk_invoice("zh-CN", "JPY")).contains("JP¥1,235"));
+    assert!(render_text(&cjk_invoice("en-US", "JPY")).contains("¥\u{a0}1,235"));
+}
+
+#[test]
+fn every_language_words_the_running_footer() {
+    let mut invoice = create_minimal_invoice();
+    for (tag, page, tagline) in [
+        ("en-US", "Page 1 of 1", "Billing automation for SaaS"),
+        (
+            "fr-FR",
+            "Page 1 sur 1",
+            "Automatisation de la facturation pour le SaaS",
+        ),
+        (
+            "de-DE",
+            "Seite 1 von 1",
+            "Abrechnungsautomatisierung für SaaS",
+        ),
+        ("ja-JP", "1/1ページ", "SaaS向け請求業務の自動化"),
+    ] {
+        invoice.lang = tag.to_string();
+        let text = render_text(&invoice).replace(['\u{2068}', '\u{2069}'], "");
+        assert!(text.contains(page), "{tag}: {text}");
+        assert!(text.contains(tagline), "{tag}: {text}");
+    }
+    let mut note = create_minimal_credit_note();
+    note.lang = "zh-CN".to_string();
+    let text = render_credit_note_text(&note);
+    assert!(text.contains("贷项通知单"), "{text}");
+    assert!(text.contains("第1页，共1页"), "{text}");
+}
+
+/// Typst receives the document's language, which selects the regional glyph forms of the
+/// shared CJK font and is recorded in the PDF.
+#[tokio::test]
+async fn the_pdf_records_the_document_language() {
+    let generator = TypstPdfGenerator::new().unwrap();
+    for (tag, recorded) in [("ja-JP", "ja-JP"), ("zh-CN", "zh-CN"), ("de-CH", "de-DE")] {
+        let mut invoice = create_minimal_invoice();
+        invoice.lang = tag.to_string();
+        let pdf = generator.generate_pdf(&invoice, None).await.unwrap();
+        let needle = format!("/Lang({recorded})");
+        assert!(
+            pdf.windows(needle.len()).any(|w| w == needle.as_bytes()),
+            "{tag}: no {needle}"
+        );
+    }
+}
+
+#[test]
+fn annex_months_read_year_first_in_chinese_and_japanese() {
+    use meteroid_invoicing::model::{Annex, AnnexCell, AnnexGroup, AnnexRow, AnnexTable};
+
+    let ts = NaiveDate::from_ymd_opt(2026, 1, 15)
+        .unwrap()
+        .and_hms_opt(0, 0, 0)
+        .unwrap();
+    for lang in ["zh-CN", "ja-JP"] {
+        let mut invoice = create_minimal_invoice();
+        invoice.lang = lang.to_string();
+        invoice.annexes = vec![Annex {
+            title: "Annex".to_string(),
+            description: None,
+            table: AnnexTable {
+                columns: vec!["Month".to_string()],
+                groups: vec![AnnexGroup {
+                    heading: None,
+                    rows: vec![AnnexRow {
+                        cells: vec![AnnexCell::Date {
+                            ts,
+                            fmt: "%b %Y".to_string(),
+                        }],
+                        emphasis: false,
+                    }],
+                }],
+            },
+        }];
+        let text = render_text(&invoice);
+        assert!(text.contains("2026年1月"), "{lang}: {text}");
+        assert!(!text.contains("1月 2026"), "{lang}: {text}");
+    }
+}
+
+fn message_ids(locale: &str) -> std::collections::BTreeSet<String> {
+    let path = format!("{}/l10n/{locale}/invoice.ftl", env!("CARGO_MANIFEST_DIR"));
+    std::fs::read_to_string(&path)
+        .unwrap()
+        .lines()
+        .filter(|line| line.starts_with(|c: char| c.is_ascii_lowercase()))
+        .filter_map(|line| line.split_once(" =").map(|(id, _)| id.to_string()))
+        .collect()
+}
+
+/// Key parity with en-US: fluent-static already refuses to build a bundle lacking a key, and
+/// this also catches keys en-US does not have.
+#[test]
+fn every_bundle_has_every_message() {
+    let reference = message_ids("en-US");
+    assert!(reference.contains("page-x-of-y"));
+    for locale in common_domain::lang::SUPPORTED {
+        let ids = message_ids(locale);
+        let missing: Vec<_> = reference.difference(&ids).collect();
+        let extra: Vec<_> = ids.difference(&reference).collect();
+        assert!(
+            missing.is_empty() && extra.is_empty(),
+            "{locale}: missing {missing:?}, extra {extra:?}"
+        );
+    }
 }
 
 /// Swiss Standard German has no "ß" — it is always "ss". The `de` bundle is shared with

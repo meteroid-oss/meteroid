@@ -330,6 +330,20 @@ mod document_language_tests {
         assert_eq!(resolve(None, None, "DE"), "de-DE");
     }
 
+    /// CN and JP entities with nothing set read their country's bundle; Macau writes
+    /// Traditional Chinese, which has none, so it stays on English.
+    #[test]
+    fn cjk_country_defaults_resolve_to_their_bundle_or_english() {
+        for (country, expected) in [("CN", "zh-CN"), ("JP", "ja-JP"), ("MO", "en-US")] {
+            assert_eq!(
+                Countries::resolve_template_lang(&[], None, country, "test"),
+                expected,
+                "{country}"
+            );
+        }
+        assert_eq!(resolve(None, None, "MO"), "zh-Hant-MO");
+    }
+
     #[test]
     fn unknown_country_lands_on_english() {
         assert_eq!(resolve(None, None, "ZZ"), "en-US");

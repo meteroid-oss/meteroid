@@ -12,8 +12,7 @@ description = Désignation
 quantity = Quantité
 unit-price = Prix unitaire HT
 prorated = au prorata
-credits-used = utilisés
-credits-covered = couverts par le solde de crédits
+credits-usage = { $used } utilisés · { $covered } couverts par le solde de crédits
 usage-breakdown-others = Autres
 usage-breakdown-by = Par
 tax-rate = Taux
@@ -44,6 +43,8 @@ payment-terms-text = Paiement à effectuer sous {$days} jours
 tax-info-title = Informations fiscales
 tax-included-text = Tous les prix sont en {$currency} et incluent la TVA, sauf indication contraire
 tax-included-generic = Tous les prix sont en {$currency} et incluent la taxe, sauf indication contraire
+tax-excluded-text = Tous les prix sont en {$currency} hors TVA, sauf indication contraire
+tax-excluded-generic = Tous les prix sont en {$currency} hors taxes, sauf indication contraire
 tax-reverse-charge = Autoliquidation
 pay-online = Payer en ligne
 seller-vat-id = N° TVA vendeur
@@ -70,6 +71,7 @@ export-notice-pt = Art. 6, n° 6, a), du Code de la TVA portugais (CIVA), a cont
 export-notice-pt-b2c = Art. 6, n° 9, h), du Code de la TVA portugais (CIVA) : service fourni par voie électronique à un preneur non assujetti établi hors de l'Union européenne (art. 58 de la directive 2006/112/CE).
 seller-vat-id-pt = N° TVA vendeur (NIF)
 seller-tax-id-br = CNPJ vendeur
+seller-tax-id-jp = Numéro d'enregistrement vendeur
 reverse-charge-notice-generic = Taxe due par le destinataire.
 credit-note-reverse-charge-notice-generic = Taxe due par le destinataire figurant sur la facture d'origine.
 tax-not-applicable = Taxe non applicable
@@ -107,10 +109,11 @@ related-invoice-value = {$invoice_number} du {$invoice_date}
 credit-note-reverse-charge-notice = TVA due par le preneur figurant sur la facture d'origine (art. 196 de la directive 2006/112/CE).
 
 # Tax breakdown row names. The engine records what a resolved rate is (VAT, GST, ...);
-# these word it in this language. tax-name-vat-ch is the Swiss-regime override,
-# selected by the seller's jurisdiction like the other -ch keys, not by language.
+# these word it in this language. tax-name-vat-ch and -jp are the Swiss and Japanese
+# overrides, selected by the seller's jurisdiction like the other -ch keys, not by language.
 tax-name-vat = TVA
 tax-name-vat-ch = TVA
+tax-name-vat-jp = Taxe sur la consommation
 tax-name-gst = TPS
 tax-name-hst = TVH
 tax-name-pst = TVP
@@ -131,3 +134,7 @@ credit-purchase = Achat de crédits
 credit-purchase-currency-wallet = Crédit prépayé ajouté au portefeuille {$currency}
 credit-purchase-valid-months = Crédit valable {$months} mois après paiement
 credit-purchase-units-valid-months = {$credits} {$unit}, valables {$months} mois après paiement
+
+# Running page footer.
+page-x-of-y = Page {$page} sur {$total}
+footer-tagline = Automatisation de la facturation pour le SaaS

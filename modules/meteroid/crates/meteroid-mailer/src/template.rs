@@ -77,10 +77,13 @@ fn format_date(date: chrono::NaiveDate) -> String {
     date.format("%Y-%m-%d").to_string()
 }
 
-pub fn format_currency(amount: i64, currency: &str) -> String {
+/// `amount` minor units of `currency`, with the symbol a reader of `lang` tells apart
+/// (`CN¥`, `JP¥`, see `common_domain::l10n::document_currency_symbol`).
+pub fn format_currency(amount: i64, currency: &str, lang: &str) -> String {
+    use meteroid_money::FormattableCurrency;
     let cur = meteroid_money::iso::find(currency).unwrap_or(meteroid_money::iso::USD);
-    let amount = meteroid_money::Money::from_minor(amount, cur);
-    format!("{amount}")
+    let symbol = common_domain::l10n::document_currency_symbol(cur.code(), cur.symbol(), lang);
+    meteroid_money::Money::from_minor(amount, cur).format_with_symbol(symbol)
 }
 
 /// `amount` minor units of `unit` at its precision, grouped by thousands and named, e.g.
@@ -197,19 +200,50 @@ impl EmailColors {
     }
 }
 
-/// The `lang` attribute: primary subtag of a template locale (`fr-FR` → `fr`).
+/// The `lang` attribute: primary subtag of a template locale (`fr-FR` → `fr`). Chinese
+/// keeps its region, which is what tells a mail client Simplified from Traditional fonts.
 pub fn html_lang(lang: &str) -> String {
-    lang.split(['-', '_'])
+    let mut parts = lang.split(['-', '_']);
+    let primary = parts
         .next()
         .filter(|s| !s.is_empty())
         .unwrap_or("en")
-        .to_ascii_lowercase()
+        .to_ascii_lowercase();
+    match (primary.as_str(), parts.next().filter(|s| !s.is_empty())) {
+        ("zh", Some(region)) => format!("zh-{}", region.to_ascii_uppercase()),
+        _ => primary,
+    }
+}
+
+/// The inline font stack. Latin faces come first, so digits and Latin text look the same
+/// in every language; then each platform's face for the language's script.
+pub fn font_family(lang: &str) -> &'static str {
+    match lang {
+        "zh-CN" => {
+            "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC',sans-serif"
+        }
+        "ja-JP" => {
+            "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Hiragino Sans','Hiragino Kaku Gothic ProN','Yu Gothic',Meiryo,'Noto Sans CJK JP',sans-serif"
+        }
+        _ => "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif",
+    }
+}
+
+/// The stack Outlook for Windows is forced onto, in place of the inline one.
+pub fn mso_font_family(lang: &str) -> &'static str {
+    match lang {
+        "zh-CN" => "'Segoe UI',Arial,'Microsoft YaHei',sans-serif",
+        "ja-JP" => "'Segoe UI',Arial,'Yu Gothic',Meiryo,sans-serif",
+        _ => "'Segoe UI',Arial,sans-serif",
+    }
 }
 
 #[derive(TemplateSimple)]
 #[template(path = "layout.stpl")]
 pub struct LayoutTemplate<C: TemplateSimple, F: TemplateSimple> {
     pub lang: String,
+    pub font_family: &'static str,
+    pub mso_font_family: &'static str,
     pub title: String,
     /// Inbox preview line, hidden in the body.
     pub preheader: Option<String>,
@@ -223,6 +257,8 @@ impl<C: TemplateSimple> LayoutTemplate<C, FooterTemplate> {
     pub fn meteroid(title: String, content: C) -> Self {
         LayoutTemplate {
             lang: "en".to_string(),
+            font_family: font_family("en-US"),
+            mso_font_family: mso_font_family("en-US"),
             title,
             preheader: None,
             header: HeaderTemplate {
@@ -315,10 +351,13 @@ pub fn render_layout<C: TemplateSimple>(
     l10n: &crate::l10n::EmailL10N,
     content: C,
 ) -> Result<String, sailfish::RenderError> {
+    let (font_family, mso_font_family) = (font_family(lang), mso_font_family(lang));
     let lang = html_lang(lang);
     match footer {
         FooterCtx::Meteroid => LayoutTemplate {
             lang,
+            font_family,
+            mso_font_family,
             title,
             preheader,
             header,
@@ -328,6 +367,8 @@ pub fn render_layout<C: TemplateSimple>(
         .render_once(),
         FooterCtx::Entity(entity) => LayoutTemplate {
             lang,
+            font_family,
+            mso_font_family,
             title,
             preheader,
             header,
@@ -394,6 +435,7 @@ pub struct ButtonTemplate {
     pub label: String,
     pub url: String,
     pub color: String,
+    pub font_family: &'static str,
 }
 
 #[derive(TemplateSimple)]
@@ -621,8 +663,8 @@ impl From<OrgInvite> for OrgInviteTemplate {
 #[cfg(test)]
 mod tests {
     use super::{
-        EmailColors, FooterTemplate, contrast_ratio, hex_color, html_lang, is_legible_on_white,
-        on_color,
+        EmailColors, FooterTemplate, contrast_ratio, font_family, hex_color, html_lang,
+        is_legible_on_white, mso_font_family, on_color,
     };
     use crate::render::BrandCtx;
     use chrono::Datelike;
@@ -705,9 +747,29 @@ mod tests {
     #[test]
     fn html_lang_is_the_primary_subtag() {
         assert_eq!(html_lang("fr-FR"), "fr");
+        assert_eq!(html_lang("ja-JP"), "ja");
         assert_eq!(html_lang("pt-BR"), "pt");
         assert_eq!(html_lang("en-US"), "en");
         assert_eq!(html_lang(""), "en");
+    }
+
+    #[test]
+    fn chinese_keeps_its_region_so_clients_pick_the_right_script() {
+        assert_eq!(html_lang("zh-CN"), "zh-CN");
+        assert_eq!(html_lang("zh_tw"), "zh-TW");
+        assert_eq!(html_lang("zh"), "zh");
+    }
+
+    #[test]
+    fn cjk_stacks_keep_the_latin_faces_first() {
+        for lang in ["zh-CN", "ja-JP"] {
+            assert!(
+                font_family(lang).starts_with(font_family("en-US").trim_end_matches("sans-serif"))
+            );
+            assert_ne!(font_family(lang), font_family("en-US"));
+            assert!(mso_font_family(lang).starts_with("'Segoe UI',Arial,"));
+        }
+        assert_eq!(font_family("fr-FR"), font_family("en-US"));
     }
 }
 

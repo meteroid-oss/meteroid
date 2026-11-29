@@ -6,7 +6,6 @@ use crate::errors::{InvoicingError, InvoicingResult};
 use crate::format;
 use crate::glyphs::FontCoverage;
 use crate::typst_value::typst_dict_struct;
-use fluent_static::MessageBundle;
 use meteroid_money::{FormattableCurrency, iso};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
@@ -25,7 +24,7 @@ static LOGO: &[u8] = include_bytes!("../assets/logo.png");
 // Use same localization as invoices
 #[allow(clippy::all)]
 mod l10n {
-    use fluent_static::message_bundle;
+    use fluent_static::{MessageBundle, message_bundle};
 
     #[message_bundle(
         resources = [
@@ -37,9 +36,17 @@ mod l10n {
             ("l10n/nl-NL/invoice.ftl", "nl-NL"),
             ("l10n/pt-PT/invoice.ftl", "pt-PT"),
             ("l10n/pt-BR/invoice.ftl", "pt-BR"),
+            ("l10n/zh-CN/invoice.ftl", "zh-CN"),
+            ("l10n/ja-JP/invoice.ftl", "ja-JP"),
         ],
         default_language = "en-US")]
     pub struct CreditNoteL10n;
+
+    pub fn bundle(lang: &str) -> CreditNoteL10N {
+        let mut bundle = CreditNoteL10N::get(lang).unwrap_or_default();
+        bundle.set_use_isolating(crate::format::isolates_placeables(lang));
+        bundle
+    }
 
     include!(concat!(env!("OUT_DIR"), "/i18n_data.rs"));
 
@@ -315,8 +322,7 @@ typst_dict_struct! {
 /// must derive BT-120 from the decision the document itself prints.
 pub(crate) fn resolve_legal_mentions(credit_note: &CreditNote) -> crate::legal::LegalMentions {
     let lang = crate::lang::template_lang(&credit_note.lang);
-    let credit_note_l10n =
-        &l10n::CreditNoteL10N::get(lang).unwrap_or(l10n::CreditNoteL10N::default());
+    let credit_note_l10n = &l10n::bundle(lang);
     let seller_jur = common_domain::country::TaxJurisdiction::of(
         credit_note
             .organization
@@ -402,6 +408,11 @@ pub(crate) fn resolve_legal_mentions(credit_note: &CreditNote) -> crate::legal::
                     seller_tax_label: Some(credit_note_l10n.seller_tax_id_br().to_string()),
                     ..Default::default()
                 },
+                japan: crate::legal::NationalCitations {
+                    domestic_vat_name: Some(credit_note_l10n.tax_name_vat_jp().to_string()),
+                    seller_tax_label: Some(credit_note_l10n.seller_tax_id_jp().to_string()),
+                    ..Default::default()
+                },
             },
             vat_not_applicable: credit_note_l10n.vat_not_applicable().to_string(),
             tax_not_applicable: credit_note_l10n.tax_not_applicable().to_string(),
@@ -425,6 +436,12 @@ pub(crate) fn resolve_legal_mentions(credit_note: &CreditNote) -> crate::legal::
             tax_included_generic: credit_note_l10n
                 .tax_included_generic(credit_note.metadata.currency.code())
                 .to_string(),
+            tax_excluded_text: credit_note_l10n
+                .tax_excluded_text(credit_note.metadata.currency.code())
+                .to_string(),
+            tax_excluded_generic: credit_note_l10n
+                .tax_excluded_generic(credit_note.metadata.currency.code())
+                .to_string(),
             reverse_charge_notice: credit_note_l10n
                 .credit_note_reverse_charge_notice()
                 .to_string(),
@@ -445,8 +462,7 @@ impl TryFrom<&CreditNote> for TypstCreditNoteContent {
     fn try_from(credit_note: &CreditNote) -> InvoicingResult<Self> {
         let lang = crate::lang::template_lang(&credit_note.lang);
 
-        let credit_note_l10n =
-            &l10n::CreditNoteL10N::get(lang).unwrap_or(l10n::CreditNoteL10N::default());
+        let credit_note_l10n = &l10n::bundle(lang);
 
         let legal = resolve_legal_mentions(credit_note);
         // Taken before the translations dict moves `legal` field-by-field.
@@ -503,11 +519,17 @@ impl TryFrom<&CreditNote> for TypstCreditNoteContent {
             "seller_tax_label" => legal.seller_tax_label.into_value(),
             "customer_tax_label" => legal.customer_tax_label.into_value(),
             "tax_included_resolved" => legal.tax_included_resolved.into_value(),
+            "tax_excluded_resolved" => legal.tax_excluded_resolved.into_value(),
             "no_tax_applied" => credit_note_l10n.no_tax_applied().into_value(),
             "tax_included_text" => credit_note_l10n.tax_included_text(credit_note.metadata.currency.code()).into_value(),
             "company_registration" => credit_note_l10n.company_registration().into_value(),
             "customer_registration" => credit_note_l10n.customer_registration().into_value(),
             "reverse_charge_notice" => legal.reverse_charge_notice_resolved.into_value(),
+            "footer_tagline" => credit_note_l10n.footer_tagline().into_value(),
+            "page_x_of_y" => credit_note_l10n.page_x_of_y("{page}", "{total}").into_value(),
+            "note_open" => common_domain::l10n::note_brackets(lang).0.into_value(),
+            "note_close" => common_domain::l10n::note_brackets(lang).1.into_value(),
+            "label_colon" => common_domain::l10n::label_colon(lang).into_value(),
         };
 
         if let Some(exchange_rate) = credit_note.organization.exchange_rate {
@@ -540,7 +562,7 @@ impl TryFrom<&CreditNote> for TypstCreditNoteContent {
             );
         }
 
-        let currency_symbol = credit_note.metadata.currency.symbol();
+        let currency_symbol = format::document_symbol(credit_note.metadata.currency, lang);
 
         let formatted_issue_date = format_date(lang, &credit_note.metadata.issue_date)
             .unwrap_or_else(|_| {

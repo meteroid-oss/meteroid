@@ -12,8 +12,7 @@ description = Descripción
 quantity = Cantidad
 unit-price = Precio unitario
 prorated = prorrateado
-credits-used = usados
-credits-covered = cubiertos por el saldo de créditos
+credits-usage = { $used } usados · { $covered } cubiertos por el saldo de créditos
 usage-breakdown-others = Otros
 usage-breakdown-by = Por
 tax-rate = Tipo
@@ -43,6 +42,8 @@ payment-terms-text = Pago a realizar en un plazo de {$days} días
 tax-info-title = Información fiscal
 tax-included-text = Todos los precios están en {$currency} e incluyen el IVA, salvo indicación en contrario.
 tax-included-generic = Todos los precios están en {$currency} e incluyen los impuestos, salvo indicación en contrario.
+tax-excluded-text = Todos los precios están en {$currency} y no incluyen el IVA, salvo indicación en contrario.
+tax-excluded-generic = Todos los precios están en {$currency} y no incluyen los impuestos, salvo indicación en contrario.
 tax-reverse-charge = Inversión del sujeto pasivo
 pay-online = Pagar en línea
 seller-vat-id = N.º de IVA del emisor
@@ -69,6 +70,7 @@ export-notice-pt = Art. 6, apdo. 6, letra a), del Código del IVA portugués (CI
 export-notice-pt-b2c = Art. 6, apdo. 9, letra h), del Código del IVA portugués (CIVA): servicio prestado por vía electrónica a un destinatario que no tenga la condición de empresario o profesional, establecido fuera de la Unión Europea (art. 58 de la Directiva 2006/112/CE).
 seller-vat-id-pt = N.º de IVA del emisor (NIF)
 seller-tax-id-br = CNPJ del emisor
+seller-tax-id-jp = N.º de registro del emisor
 reverse-charge-notice-generic = El destinatario es el deudor del impuesto.
 credit-note-reverse-charge-notice-generic = El destinatario de la factura rectificada es el deudor del impuesto.
 tax-not-applicable = Impuesto no aplicable
@@ -106,10 +108,11 @@ related-invoice-value = {$invoice_number} de fecha {$invoice_date}
 credit-note-reverse-charge-notice = El destinatario de la factura rectificada es el deudor del IVA (art. 196 de la Directiva 2006/112/CE).
 
 # Tax breakdown row names. The engine records what a resolved rate is (VAT, GST, ...);
-# these word it in this language. tax-name-vat-ch is the Swiss-regime override,
-# selected by the seller's jurisdiction like the other -ch keys, not by language.
+# these word it in this language. tax-name-vat-ch and -jp are the Swiss and Japanese
+# overrides, selected by the seller's jurisdiction like the other -ch keys, not by language.
 tax-name-vat = IVA
 tax-name-vat-ch = IVA
+tax-name-vat-jp = Impuesto sobre el consumo
 tax-name-gst = GST
 tax-name-hst = HST
 tax-name-pst = PST
@@ -130,3 +133,7 @@ credit-purchase = Compra de créditos
 credit-purchase-currency-wallet = Crédito prepago añadido al monedero en {$currency}
 credit-purchase-valid-months = Crédito válido durante {$months} meses tras el pago
 credit-purchase-units-valid-months = {$credits} {$unit}, válidos durante {$months} meses tras el pago
+
+# Running page footer.
+page-x-of-y = Página {$page} de {$total}
+footer-tagline = Automatización de la facturación para SaaS

@@ -12,8 +12,7 @@ description = Beschreibung
 quantity = Menge
 unit-price = Einzelpreis (netto)
 prorated = anteilig
-credits-used = verbraucht
-credits-covered = durch Guthaben gedeckt
+credits-usage = { $used } verbraucht · { $covered } durch Guthaben gedeckt
 usage-breakdown-others = Sonstige
 usage-breakdown-by = Nach
 tax-rate = Steuersatz
@@ -43,6 +42,8 @@ payment-terms-text = Zahlbar innerhalb von {$days} Tagen
 tax-info-title = Steuerliche Angaben
 tax-included-text = Alle Preise verstehen sich in {$currency} inklusive Mehrwertsteuer, sofern nicht anders angegeben.
 tax-included-generic = Alle Preise verstehen sich in {$currency} inklusive Steuern, sofern nicht anders angegeben.
+tax-excluded-text = Alle Preise verstehen sich in {$currency} zuzüglich Mehrwertsteuer, sofern nicht anders angegeben.
+tax-excluded-generic = Alle Preise verstehen sich in {$currency} zuzüglich Steuern, sofern nicht anders angegeben.
 tax-reverse-charge = Steuerschuldnerschaft des Leistungsempfängers
 pay-online = Online bezahlen
 seller-vat-id = USt-IdNr. Verkäufer
@@ -69,6 +70,7 @@ export-notice-pt = Art. 6 Abs. 6 Buchst. a) des portugiesischen Mehrwertsteuerge
 export-notice-pt-b2c = Art. 6 Abs. 9 Buchst. h) des portugiesischen Mehrwertsteuergesetzbuchs (CIVA): elektronisch erbrachte sonstige Leistung an einen außerhalb der Europäischen Union ansässigen Nichtunternehmer (Art. 58 der Richtlinie 2006/112/EG).
 seller-vat-id-pt = USt-IdNr. Verkäufer (NIF)
 seller-tax-id-br = CNPJ Verkäufer
+seller-tax-id-jp = Registrierungsnummer Verkäufer
 reverse-charge-notice-generic = Der Leistungsempfänger schuldet die Steuer.
 credit-note-reverse-charge-notice-generic = Der Empfänger der ursprünglichen Rechnung schuldet die Steuer.
 tax-not-applicable = Keine Steuer
@@ -106,10 +108,11 @@ related-invoice-value = {$invoice_number} vom {$invoice_date}
 credit-note-reverse-charge-notice = Der Empfänger der ursprünglichen Rechnung schuldet die Umsatzsteuer (Art. 196 der Richtlinie 2006/112/EG).
 
 # Tax breakdown row names. The engine records what a resolved rate is (VAT, GST, ...);
-# these word it in this language. tax-name-vat-ch is the Swiss-regime override,
-# selected by the seller's jurisdiction like the other -ch keys, not by language.
+# these word it in this language. tax-name-vat-ch and -jp are the Swiss and Japanese
+# overrides, selected by the seller's jurisdiction like the other -ch keys, not by language.
 tax-name-vat = USt.
 tax-name-vat-ch = MWST
+tax-name-vat-jp = Verbrauchsteuer
 tax-name-gst = GST
 tax-name-hst = HST
 tax-name-pst = PST
@@ -130,3 +133,7 @@ credit-purchase = Guthabenkauf
 credit-purchase-currency-wallet = Vorausbezahltes Guthaben für das {$currency}-Guthabenkonto
 credit-purchase-valid-months = Guthaben gültig für {$months} Monate nach Zahlung
 credit-purchase-units-valid-months = {$credits} {$unit}, gültig für {$months} Monate nach Zahlung
+
+# Running page footer.
+page-x-of-y = Seite {$page} von {$total}
+footer-tagline = Abrechnungsautomatisierung für SaaS

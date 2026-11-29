@@ -1594,7 +1594,7 @@ async fn prepaid_balance_notices_render_and_follow_the_kind_toggle(#[future] tes
             .all(|e| e.to.iter().map(|r| r.email.as_str()).eq([RECIPIENT]))
     );
     assert!(emails.iter().all(|e| e.attachments.is_empty()));
-    let threshold = meteroid_mailer::render::format_currency(10_000, "EUR");
+    let threshold = meteroid_mailer::render::format_currency(10_000, "EUR", "en-US");
     assert!(
         emails[1].body_html.contains(&threshold),
         "the threshold is shown"
