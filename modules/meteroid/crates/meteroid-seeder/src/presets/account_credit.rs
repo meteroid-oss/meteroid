@@ -253,6 +253,7 @@ pub(super) async fn seed_account_credit(seed: &AccountCredit<'_>) -> StoreResult
                 customer_id,
                 wallet_id,
                 denomination,
+                &seed.scenario.customers[index].currency,
                 &low_balance_thresholds,
                 usage_at_zero,
                 auto_top_up.as_ref(),

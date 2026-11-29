@@ -17,7 +17,7 @@ use meteroid_store::domain::enums::{
     BillingMetricAggregateEnum, CreditNoteStatus, InvoicePaymentStatus, InvoiceStatusEnum,
     TenantStatusEnum,
 };
-use meteroid_store::domain::rate_cards::rates_at;
+use meteroid_store::domain::rate_cards::{RateCardPurpose, rates_at};
 use meteroid_store::domain::sandbox_seeds::SandboxSeedStatus;
 use meteroid_store::domain::{BillableMetricMeta, PaginationRequest, Tenant};
 use meteroid_store::hooks::AnalyticsHook;
@@ -45,6 +45,8 @@ const PAGE_SIZE: u32 = 100;
 const COLLECTED_AFTER_DAYS: i64 = 5;
 /// Roughly one aged invoice in this many is left unpaid, for AR-aging buckets.
 const OVERDUE_EVERY: u64 = 12;
+/// Past this, every invoice was collected: an aged receivable is months old, never a year.
+const OVERDUE_AT_MOST_DAYS: i64 = 120;
 /// Only sandboxes a user has loaded within this many days get usage top-ups.
 const FRESH_ACTIVE_DAYS: i64 = 7;
 /// Usage top-up regenerates the trailing few days so recent charts stay live.
@@ -333,14 +335,17 @@ async fn freshen(
     .await)
 }
 
-/// The event properties of each metric a rate card rates, from the first card rating it.
+/// The event properties of each metric a price card rates, from the first card rating it.
 async fn rated_dimensions(
     store: &Store,
     tenant_id: TenantId,
     today: NaiveDate,
 ) -> StoreResult<HashMap<BillableMetricId, Vec<usage::Dimension>>> {
     let mut rated = HashMap::new();
-    for card in store.list_rate_cards(tenant_id, None, None).await? {
+    for card in store
+        .list_rate_cards(tenant_id, None, Some(RateCardPurpose::Price))
+        .await?
+    {
         if rated.contains_key(&card.metric_id) {
             continue;
         }
@@ -572,7 +577,10 @@ async fn settle_tenant(
                 continue; // recent: keep it as an open receivable
             }
             match collection {
-                Collection::All if leave_overdue(&inv.id) => {
+                Collection::All
+                    if leave_overdue(&inv.id)
+                        && due > today - ChronoDuration::days(OVERDUE_AT_MOST_DAYS) =>
+                {
                     continue; // aged: leave a slice unpaid for AR aging
                 }
                 Collection::All => {}

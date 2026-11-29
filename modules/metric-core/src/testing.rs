@@ -446,6 +446,7 @@ fn cohort_predicates() -> Vec<(&'static str, CohortPredicate)> {
                 ],
             },
         ),
+        ("tenure", CohortPredicate::Tenure { min_days: 60 }),
     ];
     for (name, op, value_type, values) in [
         (

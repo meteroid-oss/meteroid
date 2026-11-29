@@ -140,6 +140,26 @@ impl SubscriptionRow {
         Ok(())
     }
 
+    pub async fn set_backdate_invoices(
+        conn: &mut PgConn,
+        tenant_id_param: TenantId,
+        subscription_id: SubscriptionId,
+        backdate: bool,
+    ) -> DbResult<()> {
+        use crate::schema::subscription::dsl::{backdate_invoices, id, subscription, tenant_id};
+
+        diesel::update(subscription)
+            .filter(id.eq(subscription_id))
+            .filter(tenant_id.eq(tenant_id_param))
+            .set(backdate_invoices.eq(backdate))
+            .execute(conn)
+            .await
+            .attach("Error while updating the subscription's backdate flag")
+            .into_db_result()?;
+
+        Ok(())
+    }
+
     /// The subscription's end date, as its fixed term records it (`subscription_ending`).
     pub async fn set_end_date(
         conn: &mut PgConn,

@@ -783,6 +783,7 @@ impl<'r, 'a> Replayer<'r, 'a> {
                 customer_id,
                 wallet_id,
                 denomination,
+                &self.replay.scenario.customers[index].currency,
                 &low_balance_thresholds,
                 usage_at_zero,
                 auto_top_up.as_ref(),
@@ -1333,10 +1334,11 @@ pub(super) async fn set_default_payment_method(
 }
 
 /// The automatic top-up rule as authored; `None` charges the customer's default card, so a later
-/// default-card switch moves the rule to the new card.
+/// default-card switch moves the rule to the new card. Its caps are money, in `currency`.
 pub(super) fn auto_top_up_config(
     spec: &AutoTopUpSpec,
     denomination: &str,
+    currency: &str,
     units: &HashMap<String, CreditUnit>,
 ) -> StoreResult<AutomaticTopUpConfig> {
     let (method, amount, target) = match spec.amount {
@@ -1360,11 +1362,11 @@ pub(super) fn auto_top_up_config(
     );
     config.daily_cap_minor = spec
         .daily_cap
-        .map(|cap| minor(cap, denomination, units))
+        .map(|cap| minor(cap, currency, units))
         .transpose()?;
     config.monthly_cap_minor = spec
         .monthly_cap
-        .map(|cap| minor(cap, denomination, units))
+        .map(|cap| minor(cap, currency, units))
         .transpose()?;
     Ok(config)
 }
@@ -1375,6 +1377,7 @@ pub(super) fn configure_wallet(
     customer_id: CustomerId,
     wallet_id: WalletId,
     denomination: &str,
+    currency: &str,
     low_balance_thresholds: &[Decimal],
     usage_at_zero: meteroid_store::domain::credit_exhausted::UsageAtZero,
     auto_top_up: Option<&AutoTopUpSpec>,
@@ -1385,7 +1388,9 @@ pub(super) fn configure_wallet(
         customer_id,
         wallet_id,
         auto_top_up: match auto_top_up {
-            Some(spec) => AutoTopUpChange::Set(auto_top_up_config(spec, denomination, units)?),
+            Some(spec) => {
+                AutoTopUpChange::Set(auto_top_up_config(spec, denomination, currency, units)?)
+            }
             None => AutoTopUpChange::Remove,
         },
         low_balance_thresholds_minor: Some(

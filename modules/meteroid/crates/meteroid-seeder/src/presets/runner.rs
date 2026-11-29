@@ -19,7 +19,10 @@ use meteroid_store::Store;
 use chrono::Utc;
 
 use crate::presets::scenarios;
-use crate::presets::scenarios::domain::{FeatureKind, HighlightSpec, MinimumSpec, UsageProfile};
+use crate::presets::scenarios::domain::{
+    FeatureKind, HighlightSpec, MinimumSpec, OfferSpec, PhaseSpec, QuoteTemplateDraft,
+    QuoteTemplateSpec, QuoteTemplateWriter, UsageProfile,
+};
 use crate::presets::scenarios::timeline::Clock;
 use crate::presets::{account_credit, credit_traffic, credits, preconditions, replay, usage_wait};
 use crate::usage;
@@ -28,7 +31,7 @@ use chrono::{Datelike, NaiveDate, NaiveTime};
 use common_domain::actor::Actor;
 use common_domain::ids::{
     AddOnId, BaseId, CouponId, CustomerId, FeatureId, OrganizationId, PlanVersionId,
-    ProductFamilyId, ProductId, QuoteId, RateCardId, TenantId,
+    ProductFamilyId, ProductId, QuoteId, QuoteTemplateId, RateCardId, TenantId,
 };
 use common_utils::decimals::ToSubunit;
 use metering_grpc::meteroid::metering::v1::Event;
@@ -579,6 +582,15 @@ async fn seed_sandbox_data(
                 .set_plan_eligibility(Actor::System, tenant.id, created.plan.id, rule)
                 .await?;
         }
+        if !plan.phases.is_empty() {
+            services
+                .set_plan_version_phases(
+                    tenant.id,
+                    created.version.id,
+                    phase_templates(&plan.phases, &created)?,
+                )
+                .await?;
+        }
 
         if let Some(rank) = plan.self_service_rank {
             store
@@ -697,6 +709,7 @@ async fn seed_sandbox_data(
         log::info!("Created {} add-on catalog entries", add_on_ids.len());
     }
     let coupon_ids = create_coupons(store, tenant.id, &scenario.coupons, &plan_map).await?;
+    create_offers(services, tenant.id, &scenario.offers).await?;
 
     *stage = SeedStage::Customers;
     define_customer_properties(store, tenant.id, &scenario.customer_properties).await?;
@@ -767,7 +780,7 @@ async fn seed_sandbox_data(
     );
     // Capture each customer's active window before `scenario.customers` is consumed below. A
     // customer starting later has no usage yet.
-    let customer_windows: HashMap<String, (NaiveDate, NaiveDate)> = scenario
+    let mut customer_windows: HashMap<String, (NaiveDate, NaiveDate)> = scenario
         .customers
         .iter()
         .map(|c| (c.name.clone(), customer_active_window(c, now)))
@@ -775,6 +788,19 @@ async fn seed_sandbox_data(
         .collect();
 
     let quote_specs = scenario.quotes.clone();
+    // A converted quote's subscription is used from its start, like any other.
+    for spec in quote_specs.iter().filter(|q| q.convert) {
+        let Some(start) = spec.starts_on.filter(|start| *start <= now) else {
+            continue;
+        };
+        customer_windows
+            .entry(spec.customer.clone())
+            .and_modify(|(from, to)| {
+                *from = (*from).min(start);
+                *to = now;
+            })
+            .or_insert((start, now));
+    }
 
     *stage = SeedStage::Usage;
     // Ingest synthetic usage BEFORE creating subscriptions: the backdated
@@ -1050,11 +1076,26 @@ async fn seed_sandbox_data(
 
     // Quotes and the edition's demo extras are best effort: a failure must not fail
     // tenant creation.
+    let template_ids = match &scenario.quote_template_writer {
+        Some(writer) => {
+            seed_quote_templates(
+                store,
+                writer.as_ref(),
+                tenant.id,
+                &scenario.quote_templates,
+                &plan_map,
+            )
+            .await
+        }
+        None => HashMap::new(),
+    };
     if let Err(e) = seed_quotes(
         store,
         services,
         tenant.id,
         &quote_specs,
+        &scenario.quote_templates,
+        &template_ids,
         &scenario.customers,
         &customer_map,
         &plan_map,
@@ -1106,7 +1147,7 @@ async fn seed_sandbox_data(
     Ok(())
 }
 
-/// Creates the scenario's rate cards with their rates, by code.
+/// Creates the scenario's rate cards with their rates: the price cards by code.
 async fn create_rate_cards(
     store: &Store,
     tenant_id: TenantId,
@@ -1130,8 +1171,12 @@ async fn create_rate_cards(
                     dimensions: card.dimensions.iter().map(|d| d.to_string()).collect(),
                     denomination: RateCardDenomination::Money,
                     unit_size: card.unit_size,
-                    on_unmatched: RateCardUnmatched::Hold,
-                    purpose: RateCardPurpose::Price,
+                    // Usage a price card cannot rate is held; a cost card leaves it uncosted.
+                    on_unmatched: match card.purpose {
+                        RateCardPurpose::Price => RateCardUnmatched::Hold,
+                        RateCardPurpose::Cost => RateCardUnmatched::Ignore,
+                    },
+                    purpose: card.purpose,
                 },
             )
             .await?;
@@ -1164,7 +1209,9 @@ async fn create_rate_cards(
             )
             .await?;
         log::info!("Created rate card '{}'", card.name);
-        ids.insert(card.code.to_string(), created.id);
+        if card.purpose == RateCardPurpose::Price {
+            ids.insert(card.code.to_string(), created.id);
+        }
     }
     Ok(ids)
 }
@@ -1315,6 +1362,61 @@ async fn create_coupons(
 
 /// Fills the cells of `prices.currency` of a draft plan's components, matched by name.
 /// Whether `pricing` bills on a cadence of its own, as options by cadence split it.
+async fn create_offers(
+    services: &Services,
+    tenant_id: TenantId,
+    offers: &[OfferSpec],
+) -> StoreResult<()> {
+    use meteroid_store::domain::offers::{
+        GrantAnchor, GrantCredit, GrantDefinition, GrantDiscount, GrantDuration, GrantWindow,
+        OfferGrantNew, OfferNew, OfferTrial,
+    };
+    use meteroid_store::domain::trials::{TrialEligibility, TrialEndAction, TrialWithoutCard};
+    for offer in offers {
+        let window = |duration| GrantWindow {
+            anchor: GrantAnchor::BillingStart,
+            duration,
+        };
+        let discount = offer.percent_off.map(|(percent, months)| OfferGrantNew {
+            window: window(GrantDuration::Months(months)),
+            definition: GrantDefinition::Discount(GrantDiscount {
+                discount: CouponDiscount::Percentage(percent),
+                fixed_amounts: Default::default(),
+                add_on_ids: vec![],
+            }),
+        });
+        let credit = offer.credit.map(|(currency, amount)| OfferGrantNew {
+            window: window(GrantDuration::Forever),
+            definition: GrantDefinition::Credit(GrantCredit {
+                currency: currency.to_string(),
+                amount,
+                scope: Default::default(),
+            }),
+        });
+        services
+            .create_offer(
+                tenant_id,
+                OfferNew {
+                    name: offer.name.to_string(),
+                    description: Some(offer.description.to_string()),
+                    trial: offer.trial_days.map(|days| OfferTrial {
+                        days,
+                        free: true,
+                        trial_plan_id: None,
+                        card_required: false,
+                        end_action: TrialEndAction::Convert,
+                        without_card: TrialWithoutCard::default(),
+                    }),
+                    grants: discount.into_iter().chain(credit).collect(),
+                    eligibility: TrialEligibility::Offer,
+                },
+            )
+            .await?;
+        log::info!("Created offer '{}'", offer.name);
+    }
+    Ok(())
+}
+
 fn has_cadence(pricing: &Pricing) -> bool {
     !matches!(pricing, Pricing::Usage(_) | Pricing::OneTime { .. })
 }
@@ -2087,6 +2189,8 @@ async fn seed_quotes(
     services: &Services,
     tenant_id: TenantId,
     quotes: &[scenarios::domain::QuoteSpec],
+    templates: &[QuoteTemplateSpec],
+    template_ids: &HashMap<&'static str, QuoteTemplateId>,
     customers: &[scenarios::domain::Customer],
     customer_map: &HashMap<String, CustomerId>,
     plan_map: &HashMap<String, FullPlan>,
@@ -2138,6 +2242,9 @@ async fn seed_quotes(
                     .collect(),
             )
             .await?;
+        let template = spec
+            .template
+            .and_then(|name| templates.iter().find(|t| t.name == name));
         let quote_id = QuoteId::new();
         let components: Vec<QuotePriceComponentNew> = full
             .price_components
@@ -2174,17 +2281,21 @@ async fn seed_quotes(
             trial_free: None,
             trial_plan_id: None,
             trial_end_action: Default::default(),
-            billing_start_date: None,
+            billing_start_date: spec.starts_on,
             billing_end_date: None,
             billing_day_anchor: None,
             activation_condition: SubscriptionActivationCondition::OnStart,
             valid_until: None,
-            expires_at: None,
+            expires_at: template.and_then(|t| {
+                Utc::now()
+                    .naive_utc()
+                    .checked_add_days(Days::new(u64::from(t.expires_after_days)))
+            }),
             internal_notes: None,
             cover_image: None,
             overview: None,
             terms_and_services: None,
-            net_terms: 30,
+            net_terms: template.map_or(30, |t| t.net_terms as i32),
             attachments: vec![],
             pdf_document_id: None,
             sharing_key: Some(uuid::Uuid::new_v4().to_string()),
@@ -2199,9 +2310,9 @@ async fn seed_quotes(
             resource_id: None,
             entitlements: vec![],
             owner_id: None,
-            template_id: None,
+            template_id: template.and_then(|t| template_ids.get(t.name).copied()),
             display_options: Default::default(),
-            sections: vec![],
+            sections: template.map(quote_sections).unwrap_or_default(),
             signature_level: Default::default(),
             consent_text: None,
             countersigners: vec![],
@@ -2235,12 +2346,144 @@ async fn seed_quotes(
             store
                 .accept_quote(Actor::System, quote_id, tenant_id)
                 .await?;
-            services
+            let converted = services
                 .convert_quote_to_subscription(Actor::System, tenant_id, quote_id)
                 .await?;
+            if spec.starts_on.is_some() {
+                store
+                    .backdate_seeded_invoices(tenant_id, converted.subscription.id)
+                    .await?;
+            }
         }
     }
     Ok(())
+}
+
+/// The plan's phases as a template of its version, each price set on the component it names.
+fn phase_templates(
+    phases: &[PhaseSpec],
+    plan: &FullPlan,
+) -> StoreResult<Vec<store_domain::trial_offers::PlanPhaseTemplate>> {
+    use store_domain::subscription_phases::{PhaseComponent, PhaseTerms};
+    phases
+        .iter()
+        .map(|phase| {
+            let components = phase
+                .prices
+                .iter()
+                .map(|(name, price)| {
+                    let component = plan
+                        .price_components
+                        .iter()
+                        .find(|c| c.name == *name)
+                        .ok_or_else(|| {
+                            StoreError::ValueNotFound(format!(
+                                "Phase {} prices an unknown component {name}",
+                                phase.label
+                            ))
+                        })?;
+                    Ok(PhaseComponent {
+                        plan_component: Some(component.id),
+                        price: Some(*price),
+                        ..Default::default()
+                    })
+                })
+                .collect::<StoreResult<Vec<_>>>()?;
+            Ok(store_domain::trial_offers::PlanPhaseTemplate {
+                offset_months: phase.offset_months,
+                label: Some(phase.label.to_string()),
+                terms: PhaseTerms {
+                    components,
+                    ..Default::default()
+                },
+            })
+        })
+        .collect()
+}
+
+fn quote_sections(template: &QuoteTemplateSpec) -> Vec<store_domain::quotes::QuoteSection> {
+    use store_domain::quotes::{QuoteSection, QuoteSectionPlacement};
+    template
+        .sections
+        .iter()
+        .enumerate()
+        .map(|(i, (title, body))| QuoteSection {
+            title: title.to_string(),
+            body: body.to_string(),
+            placement: if i == 0 {
+                QuoteSectionPlacement::BeforePricing
+            } else {
+                QuoteSectionPlacement::AfterPricing
+            },
+        })
+        .collect()
+}
+
+/// The editor state a template restores, as the quote editor saves it: its plan, terms and
+/// sections (placements as their proto numbers), never one deal's customer or dates.
+fn quote_template_payload(template: &QuoteTemplateSpec, plan: &FullPlan) -> serde_json::Value {
+    let sections: Vec<serde_json::Value> = quote_sections(template)
+        .into_iter()
+        .map(|section| {
+            serde_json::json!({
+                "title": section.title,
+                "body": section.body,
+                "placement": match section.placement {
+                    store_domain::quotes::QuoteSectionPlacement::BeforePricing => 0,
+                    store_domain::quotes::QuoteSectionPlacement::AfterPricing => 1,
+                },
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "values": {
+            "plan_version_id": plan.version.id.as_base62(),
+            "net_terms": template.net_terms,
+            "activation_condition": "ON_START",
+            "payment_methods_type": "bankTransfer",
+            "auto_advance_invoices": true,
+            "charge_automatically": false,
+            "create_subscription_on_acceptance": true,
+            "offer": "plan",
+        },
+        "v2": { "sections": sections },
+    })
+}
+
+/// Best effort, as quotes are: a template that fails is left out, and its quotes made without it.
+async fn seed_quote_templates(
+    store: &Store,
+    writer: &dyn QuoteTemplateWriter,
+    tenant_id: TenantId,
+    templates: &[QuoteTemplateSpec],
+    plan_map: &HashMap<String, FullPlan>,
+) -> HashMap<&'static str, QuoteTemplateId> {
+    let mut ids = HashMap::new();
+    for template in templates {
+        let Some(plan) = plan_map.get(template.plan_name) else {
+            log::warn!(
+                "sandbox seed: quote template {} names an unknown plan",
+                template.name
+            );
+            continue;
+        };
+        let draft = QuoteTemplateDraft {
+            name: template.name.to_string(),
+            description: Some(template.description.to_string()),
+            payload: quote_template_payload(template, plan),
+            expires_after_days: Some(template.expires_after_days as i32),
+        };
+        match writer.insert(store, tenant_id, draft).await {
+            Ok(id) => {
+                ids.insert(template.name, id);
+            }
+            Err(e) => log::warn!(
+                "sandbox seed: quote template {} failed for tenant {tenant_id}: {e:?}",
+                template.name
+            ),
+        }
+    }
+    ids
 }
 
 #[cfg(test)]

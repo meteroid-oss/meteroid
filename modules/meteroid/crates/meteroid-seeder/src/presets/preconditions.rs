@@ -6,7 +6,9 @@ use std::collections::{HashMap, HashSet};
 use chrono::NaiveDateTime;
 use common_domain::ids::{BaseId, CustomerId};
 use meteroid_store::StoreResult;
+use meteroid_store::domain::credit_units::CreditUnitCode;
 use meteroid_store::domain::eligibility::{CustomerFacts, check};
+use meteroid_store::domain::rate_cards::RateCardPurpose;
 use meteroid_store::errors::StoreError;
 
 use crate::presets::scenarios::domain::{Customer, FeeType, HighlightSpec, Scenario, UnitPricing};
@@ -21,10 +23,31 @@ fn ensure(holds: bool, message: impl FnOnce() -> String) -> StoreResult<()> {
     }
 }
 
-pub(super) fn check_scenario(scenario: &Scenario, now: NaiveDateTime) -> StoreResult<()> {
+pub fn check_scenario(scenario: &Scenario, now: NaiveDateTime) -> StoreResult<()> {
     let metrics: HashSet<&str> = scenario.metrics.iter().map(|m| m.code.as_str()).collect();
     let units: HashSet<&str> = scenario.credit_units.iter().map(|u| u.code).collect();
     let features: HashSet<&str> = scenario.features.iter().map(|f| f.code.as_str()).collect();
+
+    for unit in &scenario.credit_units {
+        CreditUnitCode::new(unit.code)?;
+    }
+    for quote in &scenario.quotes {
+        let Some(name) = quote.template else {
+            continue;
+        };
+        ensure(
+            scenario
+                .quote_templates
+                .iter()
+                .any(|t| t.name == name && t.plan_name == quote.plan_name),
+            || {
+                format!(
+                    "the quote to {} names no template {name} on plan {}",
+                    quote.customer, quote.plan_name
+                )
+            },
+        )?;
+    }
 
     for feature in &scenario.features {
         if let Some(code) = feature.metric_code() {
@@ -93,15 +116,27 @@ pub(super) fn check_scenario(scenario: &Scenario, now: NaiveDateTime) -> StoreRe
             {
                 ensure(
                     scenario.rate_cards.iter().any(|card| {
-                        card.code == rate_card.as_str() && card.metric_code == metric_code.as_str()
+                        card.code == rate_card.as_str()
+                            && card.metric_code == metric_code.as_str()
+                            && card.purpose == RateCardPurpose::Price
                     }),
                     || {
                         format!(
-                            "{} of plan {} is rated by no rate card {rate_card} on {metric_code}",
+                            "{} of plan {} is rated by no price card {rate_card} on {metric_code}",
                             component.name, plan.name
                         )
                     },
                 )?;
+            }
+        }
+        for phase in &plan.phases {
+            for (name, _) in &phase.prices {
+                ensure(plan.components.iter().any(|c| c.name == *name), || {
+                    format!(
+                        "phase {} of plan {} prices {name}, not one of its components",
+                        phase.label, plan.name
+                    )
+                })?;
             }
         }
         for component in plan.components.iter().chain(plan.revision.iter().flatten()) {

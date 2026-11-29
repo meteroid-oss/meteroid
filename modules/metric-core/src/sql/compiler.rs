@@ -1586,6 +1586,60 @@ fn customers_not_in(query: &MetricQuery, excluded: Query) -> Query {
     .query()
 }
 
+/// [`CohortPredicate::Tenure`]: a running active-subscription count per customer, ordered with
+/// activations before deactivations at the same instant so a swap never breaks the stretch.
+fn tenure_members(query: &MetricQuery, min_days: u32) -> Query {
+    let tenant = Ident::trusted("tenant_id");
+    let to = query.to.unwrap_or_else(Utc::now).timestamp();
+    let cutoff = to - i64::from(min_days) * 86_400;
+    let delta = || Expr::col("lifecycle_delta");
+    let running = Expr::call("sum", [delta()]).over(Window {
+        partition_by: vec![Expr::col("customer_id")],
+        order_by: vec![Expr::col("at"), Expr::Neg(Box::new(delta()))],
+        frame: Some(Frame {
+            start: FrameBound::UnboundedPreceding,
+            end: FrameBound::CurrentRow,
+        }),
+    });
+    let events = Select::new(
+        vec![
+            Item::new(Expr::col("customer_id")),
+            Item::new(Expr::col("at")),
+            Item::new(delta()),
+            Item::as_(running, "_active"),
+        ],
+        Relation::final_table(Table::tenant(
+            Ident::trusted("fact_subscription_event"),
+            tenant.clone(),
+        )),
+    )
+    .filter(vec![
+        Expr::ident(&tenant).eq(tenant_bind(query)),
+        delta().ne(Expr::Int(0)),
+        Expr::col("at").le(Expr::datetime(to)),
+    ]);
+    let stretch_start = Expr::call(
+        "maxIf",
+        [
+            Expr::col("at"),
+            Expr::And(vec![
+                delta().gt(Expr::Int(0)),
+                Expr::col("_active").eq(Expr::Int(1)),
+            ]),
+        ],
+    );
+    Select::new(
+        vec![Item::new(Expr::col("customer_id"))],
+        Relation::subquery(events.query()),
+    )
+    .group_by(vec![Expr::col("customer_id")])
+    .having(vec![
+        Expr::call("sum", [delta()]).gt(Expr::Int(0)),
+        stretch_start.le(Expr::datetime(cutoff)),
+    ])
+    .query()
+}
+
 fn compile_cohort_predicate(
     registry: &MetricRegistry,
     predicate: &CohortPredicate,
@@ -1687,6 +1741,7 @@ fn compile_cohort_predicate(
             ])
             .query())
         }
+        CohortPredicate::Tenure { min_days } => Ok(tenure_members(query, *min_days)),
         CohortPredicate::MetricThreshold {
             metric,
             op,

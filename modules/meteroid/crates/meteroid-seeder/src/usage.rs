@@ -13,8 +13,11 @@ use metering_grpc::meteroid::metering::v1::event::CustomerId as EventCustomerId;
 use meteroid_store::clients::usage::{IngestEventsRequest, UsageClient};
 use std::sync::Arc;
 
-/// Safety bound so a mis-specified stream can never flood ClickHouse.
+/// Safety bound so a mis-specified stream can never flood ClickHouse: a busier history is thinned
+/// evenly to it, each kept counter event carrying the value of those it stands for.
 const MAX_EVENTS_PER_CUSTOMER: usize = 8_000;
+/// What is generated before thinning, at most.
+const GENERATED_EVENTS_PER_CUSTOMER: usize = 16 * MAX_EVENTS_PER_CUSTOMER;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct GeneratedEvent {
@@ -141,6 +144,41 @@ pub fn generate_stream(stream: &UsageStream, customers: &[UsageCustomer]) -> Vec
 }
 
 fn generate_for_customer(stream: &UsageStream, c: &UsageCustomer, out: &mut Vec<GeneratedEvent>) {
+    let mut events = Vec::new();
+    generate_window(stream, c, &mut events);
+    out.extend(thinned(stream, events));
+}
+
+/// Every `stride`-th event when there are more than the bound, scaled to the total of the
+/// events it stands for, so the history keeps reaching today.
+fn thinned(stream: &UsageStream, events: Vec<GeneratedEvent>) -> Vec<GeneratedEvent> {
+    if events.len() <= MAX_EVENTS_PER_CUSTOMER {
+        return events;
+    }
+    let stride = events.len().div_ceil(MAX_EVENTS_PER_CUSTOMER);
+    let UsageShape::Counter { value_key, .. } = &stream.shape else {
+        return events.into_iter().step_by(stride).collect();
+    };
+    events
+        .into_iter()
+        .step_by(stride)
+        .map(|mut event| {
+            if let Some((_, value)) = event.properties.iter_mut().find(|(k, _)| k == value_key)
+                && let Ok(parsed) = value.parse::<f64>()
+            {
+                let scaled = parsed * stride as f64;
+                *value = if stream.whole_values {
+                    format!("{:.0}", scaled.round())
+                } else {
+                    format!("{scaled:.4}")
+                };
+            }
+            event
+        })
+        .collect()
+}
+
+fn generate_window(stream: &UsageStream, c: &UsageCustomer, out: &mut Vec<GeneratedEvent>) {
     if c.end < c.start {
         return;
     }
@@ -149,7 +187,7 @@ fn generate_for_customer(stream: &UsageStream, c: &UsageCustomer, out: &mut Vec<
     let mut day = c.start;
     let mut day_idx: i64 = 0;
 
-    while day <= c.end && produced < MAX_EVENTS_PER_CUSTOMER {
+    while day <= c.end && produced < GENERATED_EVENTS_PER_CUSTOMER {
         let months = day_idx as f64 / 30.0;
         // Per-customer growth variance so accounts ramp at different rates; the
         // aggregate usage curve is then bumpy rather than one smooth exponential.
@@ -181,7 +219,7 @@ fn generate_for_customer(stream: &UsageStream, c: &UsageCustomer, out: &mut Vec<
                 };
                 let count = (expected * spike * rng.range(0.7, 1.3)).round().max(0.0) as i64;
                 for i in 0..count {
-                    if produced >= MAX_EVENTS_PER_CUSTOMER {
+                    if produced >= GENERATED_EVENTS_PER_CUSTOMER {
                         break;
                     }
                     let ts = at_time(day, &mut rng);
@@ -446,6 +484,34 @@ mod tests {
             }],
             whole_values: false,
         }
+    }
+
+    /// A history past the bound is thinned across its whole window, its total kept.
+    #[test]
+    fn a_busy_history_is_thinned_to_the_bound_and_still_reaches_its_end() {
+        let mut stream = counter_stream();
+        stream.base_daily_volume = 60;
+        stream.whole_values = true;
+        let c = cust(7, (2025, 1, 1), (2025, 12, 31));
+        let mut all = Vec::new();
+        generate_window(&stream, &c, &mut all);
+        assert!(all.len() > MAX_EVENTS_PER_CUSTOMER);
+        let total = |events: &[GeneratedEvent]| -> f64 {
+            events
+                .iter()
+                .map(|e| e.properties[0].1.parse::<f64>().unwrap())
+                .sum()
+        };
+        let kept = generate_stream(&stream, std::slice::from_ref(&c));
+        assert!(kept.len() <= MAX_EVENTS_PER_CUSTOMER);
+        assert!(
+            kept.last().unwrap().timestamp.date() >= NaiveDate::from_ymd_opt(2025, 12, 1).unwrap()
+        );
+        let (before, after) = (total(&all), total(&kept));
+        assert!(
+            (after - before).abs() / before < 0.05,
+            "{before} vs {after}"
+        );
     }
 
     #[test]

@@ -19,7 +19,7 @@ use crate::repositories::org_security_audit_log::SecurityAuditInterface;
 use crate::store::{PgConn, PgPool, Store, StoreInternal, pool_conn};
 use crate::{StoreResult, domain};
 use common_domain::country::CountryCode;
-use common_domain::ids::{BaseId, OrganizationId, TenantId, UserId};
+use common_domain::ids::{BaseId, OrganizationId, SubscriptionId, TenantId, UserId};
 use diesel_models::organizations::OrganizationRow;
 use diesel_models::tenants::{TenantRow, TenantRowNew, TenantRowPatch};
 use diesel_models::users::UserRow;
@@ -105,6 +105,14 @@ pub trait TenantInterface {
     /// Number of subscriptions whose billing has not yet caught up to today —
     /// non-zero means a seeded sandbox is still generating historical data.
     async fn count_subscriptions_pending_catchup(&self, tenant_id: TenantId) -> StoreResult<u64>;
+
+    /// A seeded subscription's invoices keep their period dates when issued, as the rest of a
+    /// sandbox's history does.
+    async fn backdate_seeded_invoices(
+        &self,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+    ) -> StoreResult<()>;
 
     /// Non-Production tenants the lifecycle worker manages (ACTIVE or PAUSED).
     async fn list_lifecycle_managed_tenants(&self) -> StoreResult<Vec<Tenant>>;
@@ -547,6 +555,22 @@ impl TenantInterface for Store {
         .await
         .map_err(Into::into)
         .map(|n| n.max(0) as u64)
+    }
+
+    async fn backdate_seeded_invoices(
+        &self,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+    ) -> StoreResult<()> {
+        let mut conn = self.get_conn().await?;
+        diesel_models::subscriptions::SubscriptionRow::set_backdate_invoices(
+            &mut conn,
+            tenant_id,
+            subscription_id,
+            true,
+        )
+        .await
+        .map_err(Into::into)
     }
 
     async fn list_lifecycle_managed_tenants(&self) -> StoreResult<Vec<Tenant>> {

@@ -1,14 +1,16 @@
 use meteroid_store::domain::credit_exhausted::CreditExhaustedRule;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use chrono::NaiveDate;
-use common_domain::ids::{CreditUnitId, RateCardId};
+use common_domain::ids::{CreditUnitId, QuoteTemplateId, RateCardId, TenantId};
 use educe::Educe;
 use meteroid_store::StoreResult;
 use meteroid_store::domain::credit_units::PriceCreditUnit;
 use meteroid_store::domain::eligibility::Eligibility;
 use meteroid_store::domain::enums::TaxResolverEnum;
 use meteroid_store::domain::price_components::{CreditExpiry, CreditRollover};
+use meteroid_store::domain::rate_cards::RateCardPurpose;
 use meteroid_store::domain::{
     Address, BillingMetricAggregateEnum, BillingPeriodEnum, BillingType, CapacityThreshold,
     CustomerTaxRate, DowngradePolicy, PlanTypeEnum, Pricing, RatingModel, SegmentationMatrix,
@@ -45,10 +47,47 @@ pub struct Scenario {
     pub promo_codes: Vec<PromoCodeSpec>,
     /// Discounts on plans, applied to the subscriptions that name them by code.
     pub coupons: Vec<CouponSpec>,
+    /// Offers in the catalog, for sales to give.
+    pub offers: Vec<OfferSpec>,
     /// The customer custom properties customers hold, defined before them.
     pub customer_properties: Vec<CustomerPropertySpec>,
     /// Currency the tenant reports in; `None` keeps the tenant's default.
     pub reporting_currency: Option<String>,
+    /// Quote templates, referenced by name from the quotes; saved by `quote_template_writer`.
+    pub quote_templates: Vec<QuoteTemplateSpec>,
+    /// The edition's writer of quote templates; without one, none are seeded.
+    pub quote_template_writer: Option<Arc<dyn QuoteTemplateWriter>>,
+}
+
+/// A quote template on `plan_name`, prefilling a new quote's terms and sections.
+#[derive(Clone, Debug, PartialEq)]
+pub struct QuoteTemplateSpec {
+    pub name: &'static str,
+    pub description: &'static str,
+    pub plan_name: &'static str,
+    pub net_terms: u32,
+    pub expires_after_days: u32,
+    /// Titled sections of the quote document, as (title, body).
+    pub sections: Vec<(&'static str, &'static str)>,
+}
+
+/// A quote template as saved: what the quote editor reads back from `payload`.
+pub struct QuoteTemplateDraft {
+    pub name: String,
+    pub description: Option<String>,
+    pub payload: serde_json::Value,
+    pub expires_after_days: Option<i32>,
+}
+
+/// Saves quote templates, which the edition owns.
+#[async_trait::async_trait]
+pub trait QuoteTemplateWriter: Send + Sync {
+    async fn insert(
+        &self,
+        store: &meteroid_store::Store,
+        tenant_id: TenantId,
+        template: QuoteTemplateDraft,
+    ) -> StoreResult<QuoteTemplateId>;
 }
 
 /// A plan's prices in another currency than its own, each component matched to the plan's by
@@ -80,11 +119,12 @@ pub enum HighlightSpec {
 }
 
 /// A money rate card on one of the scenario's metrics, each key's rates in force from
-/// `effective_from`.
+/// `effective_from`: what usage is priced at, or what it costs the tenant.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RateCardSpec {
     pub code: &'static str,
     pub name: &'static str,
+    pub purpose: RateCardPurpose,
     pub metric_code: &'static str,
     pub dimensions: Vec<&'static str>,
     /// Rates are per this many units of the metric.
@@ -152,6 +192,18 @@ pub struct CouponSpec {
     pub redemption_limit: Option<u32>,
 }
 
+/// A catalog offer: a free trial, a percentage off its first months, promotional credit.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OfferSpec {
+    pub name: &'static str,
+    pub description: &'static str,
+    pub trial_days: Option<u32>,
+    /// Percent off, for this many months from billing start.
+    pub percent_off: Option<(Decimal, u32)>,
+    /// Credit in a currency, funded when the subscription starts.
+    pub credit: Option<(&'static str, Decimal)>,
+}
+
 /// How a saved card behaves on the mock payment gateway.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CardBehavior {
@@ -198,6 +250,7 @@ pub struct AutoTopUpSpec {
     /// Tops up once the balance falls to this or below.
     pub threshold: Decimal,
     pub amount: AutoTopUpAmount,
+    /// Caps are money, in the customer's currency: a unit wallet's top-ups count their price.
     pub daily_cap: Option<Decimal>,
     pub monthly_cap: Option<Decimal>,
 }
@@ -225,6 +278,10 @@ pub struct QuoteSpec {
     pub customer: String,
     pub plan_name: String,
     pub convert: bool,
+    /// The scenario quote template it is made from, by name; its terms and sections apply.
+    pub template: Option<&'static str>,
+    /// When its subscription starts; usage is generated from then. Today when unset.
+    pub starts_on: Option<NaiveDate>,
 }
 
 #[derive(Clone)]
@@ -251,6 +308,17 @@ pub struct Plan {
     pub cadence_options: Vec<BillingPeriodEnum>,
     /// Who may get it; `None`: anyone.
     pub eligibility: Option<Eligibility>,
+    /// The phases every subscription to it goes through, the first from its start.
+    pub phases: Vec<PhaseSpec>,
+}
+
+/// A phase `offset_months` into a subscription, pricing the plan's components by name. Terms
+/// are absolute: every phase prices the components the first one does.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PhaseSpec {
+    pub offset_months: u32,
+    pub label: &'static str,
+    pub prices: Vec<(&'static str, Decimal)>,
 }
 
 /// How a plan's invoices are collected.
@@ -302,7 +370,13 @@ impl Plan {
             pricing_page: None,
             cadence_options: vec![],
             eligibility: None,
+            phases: vec![],
         }
+    }
+
+    pub fn with_phases(mut self, phases: Vec<PhaseSpec>) -> Self {
+        self.phases = phases;
+        self
     }
 
     pub fn with_currency_prices(

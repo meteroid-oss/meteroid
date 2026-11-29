@@ -8,9 +8,21 @@ mod runner;
 pub mod scenarios;
 mod usage_wait;
 
+pub use preconditions::check_scenario;
 pub use runner::{run_preset, run_preset_at};
 pub use scenarios::domain::Scenario;
-pub use scenarios::pulse::STAGED_USAGE_CUSTOMERS;
+
+/// Customers whose current-cycle usage a template stages for a detector: Pulse's, then the
+/// hybrid SaaS template's (an account past its AI limit, one gone dark). Sandbox maintenance
+/// leaves their usage alone.
+pub const STAGED_USAGE_CUSTOMERS: &[&str] = &[
+    "Cedar Foundry",
+    "Batchline GmbH",
+    "Pinewood Interactive",
+    "Northwind Collective",
+    "Parcelpoint Logistics",
+    "Harborview Hotels",
+];
 
 /// The single default sandbox business seeded for every new sandbox tenant:
 /// "Pulse", a Slack-style team-collaboration SaaS. Kept as one coherent business

@@ -21,6 +21,7 @@ log = { workspace = true }
 tokio = { workspace = true, features = ["rt", "time"] }
 educe = { workspace = true, default-features = false, features = ["Default"] }
 futures = { workspace = true }
+async-trait = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../../../crates/workspace-hack" }
 
 [dev-dependencies]

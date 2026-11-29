@@ -61,12 +61,7 @@ const WELCOME_CODE: &str = "WELCOME250";
 
 /// Customers whose current-cycle usage is staged for a detector; regenerating their
 /// usage would erase the staged outcome.
-pub const STAGED_USAGE_CUSTOMERS: &[&str] = &[
-    "Cedar Foundry",
-    "Batchline GmbH",
-    "Pinewood Interactive",
-    "Northwind Collective",
-];
+pub const STAGED_USAGE_CUSTOMERS: &[&str] = crate::presets::STAGED_USAGE_CUSTOMERS.split_at(4).0;
 
 fn plan(name: &str, components: Vec<PriceComponent>) -> Plan {
     Plan::new(name, CURRENCY, PlanTypeEnum::Standard, components)
@@ -153,11 +148,15 @@ pub fn pulse_scenario(now: NaiveDate) -> Scenario {
                 customer: "Harbor Digital".to_string(),
                 plan_name: SCALE.to_string(),
                 convert: true,
+                template: None,
+                starts_on: None,
             },
             QuoteSpec {
                 customer: "Batchline GmbH".to_string(),
                 plan_name: ENTERPRISE.to_string(),
                 convert: false,
+                template: None,
+                starts_on: None,
             },
         ],
         credits: None,
@@ -178,8 +177,11 @@ pub fn pulse_scenario(now: NaiveDate) -> Scenario {
             expires_after_days: 90,
         }],
         coupons: vec![],
+        offers: vec![],
         customer_properties: vec![],
         reporting_currency: None,
+        quote_templates: vec![],
+        quote_template_writer: None,
     }
 }
 
@@ -462,7 +464,7 @@ fn fjord_ai_credits(switched_days_ago: i64) -> Vec<Event> {
                     threshold: dec!(10000),
                     amount: AutoTopUpAmount::Fixed(dec!(25000)),
                     daily_cap: None,
-                    monthly_cap: Some(dec!(50000)),
+                    monthly_cap: Some(dec!(500)),
                 }),
             },
         ),

@@ -681,6 +681,10 @@ pub enum CohortPredicate {
     /// latest state-changing subscription event is an activation. Derived from
     /// `fact_subscription_event`; `plan_ids` are bound.
     ActivePlan { plan_ids: Vec<String> },
+    /// Customers active at the window's end whose current unbroken active stretch (since
+    /// their active-subscription count last went from 0 to 1) began at least `min_days`
+    /// before it. Plan changes and same-instant swaps keep the stretch; a win-back starts a new one.
+    Tenure { min_days: u32 },
     /// Customers that are NOT active on `metric` over the query window: the tenant
     /// customer universe (`dim_customer`) ANTI JOIN the set with qualifying activity.
     /// The one shape the positive predicates can't express — a metric a customer never

@@ -281,8 +281,11 @@ pub fn ai_credits_scenario() -> Scenario {
             expires_after_days: 25,
         }],
         coupons: vec![],
+        offers: vec![],
         customer_properties: vec![],
         reporting_currency: Some(USD.to_string()),
+        quote_templates: vec![],
+        quote_template_writer: None,
     }
 }
 

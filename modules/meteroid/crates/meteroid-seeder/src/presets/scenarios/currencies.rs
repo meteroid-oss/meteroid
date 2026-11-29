@@ -23,6 +23,7 @@ use HighlightSpec::{Feature, Text};
 use chrono::{Days, Months, NaiveDate};
 use meteroid_store::domain::eligibility::{Eligibility, PropertyMatch};
 use meteroid_store::domain::enums::TaxResolverEnum;
+use meteroid_store::domain::rate_cards::RateCardPurpose;
 use meteroid_store::domain::{
     BillingMetricAggregateEnum, BillingPeriodEnum, DowngradePolicy, PlanTypeEnum, TermRate,
     TierRow, UpgradePolicy, UsagePricingModel,
@@ -201,6 +202,7 @@ fn llm_rate_card(effective_from: NaiveDate) -> RateCardSpec {
     RateCardSpec {
         code: LLM_CARD,
         name: "LLM tokens",
+        purpose: RateCardPurpose::Price,
         metric_code: LLM_METRIC,
         dimensions: vec![MODEL, TOKEN_TYPE],
         unit_size: PER_MILLION,
@@ -599,12 +601,15 @@ pub fn currencies_scenario(now: NaiveDate) -> Scenario {
         credit_units: vec![],
         promo_codes: vec![],
         coupons: coupons(now),
+        offers: vec![],
         customer_properties: vec![CustomerPropertySpec {
             key: STUDENT_PROPERTY,
             name: "Student",
             options: vec![VERIFIED, PENDING],
         }],
         reporting_currency: Some(USD.to_string()),
+        quote_templates: vec![],
+        quote_template_writer: None,
     }
 }
 
