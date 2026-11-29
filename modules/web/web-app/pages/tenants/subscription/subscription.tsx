@@ -499,19 +499,25 @@ export const Subscription = () => {
       label: 'Outstanding',
       value: receivablesQuery.isLoading ? (
         <Skeleton height={19} width={90} />
+      ) : !receivables ? (
+        '—'
       ) : overdue ? (
         money(receivables.overdueAmount)
       ) : outstanding ? (
-        money(receivables?.openAmount ?? 0n)
+        money(receivables.openAmount)
       ) : (
         'All paid'
       ),
       tone: overdue ? 'destructive' : 'default',
-      meta: overdue
-        ? (overdueDetails(receivables, new Date())[0] ?? 'Overdue')
-        : outstanding
-          ? outstanding.text.split(' · ').slice(1).join(' · ') || 'Open'
-          : 'No open invoices',
+      meta: !receivables
+        ? receivablesQuery.isError
+          ? 'Could not be loaded'
+          : undefined
+        : overdue
+          ? (overdueDetails(receivables, new Date())[0] ?? 'Overdue')
+          : outstanding
+            ? outstanding.text.split(' · ').slice(1).join(' · ') || 'Open'
+            : 'No open invoices',
       to: overdue ? `${invoicesLink}&overdue=true` : invoicesLink,
       actionLabel: overdue ? 'View the overdue invoices' : "View this subscription's invoices",
     })
