@@ -10,7 +10,14 @@ RUN rustup toolchain install
 
 FROM chef AS planner
 COPY . .
-RUN cargo chef prepare --recipe-path recipe.json
+# The Enterprise edition when ee/ is present, the open-source edition otherwise.
+# EDITION=oss|enterprise overrides.
+ARG EDITION=auto
+RUN edition="$EDITION"; \
+    if [ "$edition" = auto ]; then [ -d ee ] && edition=enterprise || edition=oss; fi; \
+    mkdir -p /opt/chef && echo "$edition" > /opt/chef/edition && \
+    cargo chef prepare --recipe-path /opt/chef/recipe.json && \
+    if [ "$edition" = enterprise ]; then (cd ee && cargo chef prepare --recipe-path /opt/chef/recipe-ee.json); fi
 
 FROM chef AS builder
 ARG PROTO_VERSION=21.8
@@ -29,12 +36,18 @@ RUN apt-get update && \
     apt-get clean; \
     rm -rf /var/lib/apt/lists/*
 
-COPY --from=planner /opt/src/recipe.json recipe.json
+COPY --from=planner /opt/chef /opt/chef
 
 ARG PROFILE
 ARG CI
-# Build dependencies & cache
-RUN cargo chef cook --recipe-path recipe.json --profile $PROFILE --package meteroid-oss-workers
+# Build dependencies & cache. ee/ is its own workspace: its recipe is cooked over the root
+# skeleton, which holds the path dependencies it reaches outside ee/.
+RUN if [ "$(cat /opt/chef/edition)" = enterprise ]; then \
+      cargo chef cook --recipe-path /opt/chef/recipe.json --no-build && mkdir -p ee && \
+      cd ee && CARGO_TARGET_DIR=/opt/src/target cargo chef cook --recipe-path /opt/chef/recipe-ee.json --profile $PROFILE --package meteroid-enterprise-workers; \
+    else \
+      cargo chef cook --recipe-path /opt/chef/recipe.json --profile $PROFILE --package meteroid-oss-workers; \
+    fi
 # Build application
 COPY . .
 
@@ -47,12 +60,8 @@ RUN if [ -n "$LICENSE_PUBLIC_KEY_PEM" ] && [ -d ee/crates/enterprise-license ]; 
 # Reported by the anonymous instance report; a release build passes its tag.
 ARG METEROID_VERSION
 
-# The Enterprise edition when ee/ is present, the open-source edition otherwise.
-# EDITION=oss|enterprise overrides.
-ARG EDITION=auto
-RUN edition="$EDITION"; \
-    if [ "$edition" = auto ]; then [ -d ee ] && edition=enterprise || edition=oss; fi; \
-    if [ "$edition" = enterprise ]; then \
+# The edition the planner chose.
+RUN if [ "$(cat /opt/chef/edition)" = enterprise ]; then \
       cd ee && CARGO_TARGET_DIR=/opt/src/target cargo build --locked -p meteroid-enterprise-workers --bin meteroid-worker --profile $PROFILE; \
     else \
       cargo build --locked -p meteroid-oss-workers --bin meteroid-worker --profile $PROFILE; \

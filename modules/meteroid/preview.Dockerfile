@@ -9,10 +9,20 @@ FROM lukemathwalker/cargo-chef:latest-rust-1.96.0-trixie AS chef
 ARG CARGO_REGISTRIES_CRATES_IO_PROTOCOL=sparse
 ENV CARGO_NET_GIT_FETCH_WITH_CLI=true
 WORKDIR /opt/src
+# The pinned toolchain, before the cook: else `COPY . .` switches compilers and every cooked
+# dependency is compiled again.
+COPY rust-toolchain.toml .
+RUN rustup toolchain install
 
 FROM chef AS planner
 COPY . .
-RUN cargo chef prepare --recipe-path recipe.json
+# The Enterprise edition when ee/ is present, the OSS edition otherwise. EDITION overrides.
+ARG EDITION=auto
+RUN edition="$EDITION"; \
+    if [ "$edition" = auto ]; then [ -d ee ] && edition=enterprise || edition=oss; fi; \
+    mkdir -p /opt/chef && echo "$edition" > /opt/chef/edition && \
+    cargo chef prepare --recipe-path /opt/chef/recipe.json && \
+    if [ "$edition" = enterprise ]; then (cd ee && cargo chef prepare --recipe-path /opt/chef/recipe-ee.json); fi
 
 FROM chef AS builder
 ARG PROTO_VERSION=21.8
@@ -44,19 +54,22 @@ RUN apt-get update && \
     chmod +x /bin/grpc_health_probe; \
     apt-get clean && rm -rf /var/lib/apt/lists/*
 
-COPY --from=planner /opt/src/recipe.json recipe.json
-# Slow, rarely-invalidated layer: compile & cache all dependencies.
-RUN cargo chef cook --recipe-path recipe.json --profile ${PROFILE} --package meteroid-oss-standalone ${FEATURES:+--features $FEATURES}
+COPY --from=planner /opt/chef /opt/chef
+# Slow, rarely-invalidated layer: compile & cache all dependencies. ee/ is its own workspace: its
+# recipe is cooked over the root skeleton, which holds the path dependencies it reaches outside ee/.
+RUN if [ "$(cat /opt/chef/edition)" = enterprise ]; then \
+      cargo chef cook --recipe-path /opt/chef/recipe.json --no-build && mkdir -p ee && \
+      cd ee && CARGO_TARGET_DIR=/opt/src/target cargo chef cook --recipe-path /opt/chef/recipe-ee.json --profile ${PROFILE} --package meteroid-enterprise-standalone ${FEATURES:+--features $FEATURES}; \
+    else \
+      cargo chef cook --recipe-path /opt/chef/recipe.json --profile ${PROFILE} --package meteroid-oss-standalone ${FEATURES:+--features $FEATURES}; \
+    fi
 
 COPY . .
 
 # Build the all-in-one binary. `--profile dev` emits to target/debug (cargo's
 # special-case name), any other profile emits to target/<profile>.
-# The Enterprise edition when ee/ is present, the OSS edition otherwise. EDITION overrides.
-ARG EDITION=auto
-RUN edition="$EDITION"; \
-    if [ "$edition" = auto ]; then [ -d ee ] && edition=enterprise || edition=oss; fi; \
-    if [ "$edition" = enterprise ]; then \
+# The edition the planner chose.
+RUN if [ "$(cat /opt/chef/edition)" = enterprise ]; then \
       (cd ee && CARGO_TARGET_DIR=/opt/src/target cargo build --locked -p meteroid-enterprise-standalone --bin standalone --profile ${PROFILE} ${FEATURES:+--features $FEATURES}); \
     else \
       cargo build --locked -p meteroid-oss-standalone --bin standalone --profile ${PROFILE} ${FEATURES:+--features $FEATURES}; \
