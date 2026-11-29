@@ -398,7 +398,8 @@ impl CreditLapses {
 #[derive(Debug, Clone, Default, QueryableByName)]
 pub struct DueTimes {
     /// A live subscription to evaluate: its wake (`next_wake_at`), at once when never evaluated;
-    /// none for one past its start awaiting its checkout or activation, which marks the customer.
+    /// none for one past its start awaiting its checkout or activation, or for a trial awaiting a
+    /// decision: what ends the wait marks the customer.
     #[diesel(sql_type = sql_types::Nullable<sql_types::Timestamptz>)]
     pub derive: Option<DateTime<Utc>>,
     /// A draft's finalization once its grace ends.
@@ -439,7 +440,14 @@ impl DueTimes {
                   AND NOT (s.next_wake_at IS NULL AND s.status = 'PENDING_ACTIVATION'
                            AND s.activation_condition IN ('ON_CHECKOUT', 'MANUAL')
                            AND s.current_period_end IS NULL
-                           AND s.start_date <= ($3::timestamptz AT TIME ZONE 'UTC')::date)) AS derive,
+                           AND s.start_date <= ($3::timestamptz AT TIME ZONE 'UTC')::date)
+                  -- A trial awaiting a decision (R-167): only the decision, which marks the
+                  -- customer, wakes it.
+                  AND NOT (s.next_wake_at IS NULL AND s.status = 'TRIAL_ACTIVE'
+                           AND s.current_period_end IS NULL
+                           AND EXISTS (SELECT 1 FROM subscription_trial t
+                                       WHERE t.subscription_id = s.id
+                                         AND t.outcome = 'AWAITING_DECISION'))) AS derive,
                (SELECT MIN(i.finalize_after AT TIME ZONE 'UTC') FROM invoice i
                 WHERE i.tenant_id = $1 AND i.customer_id = $2
                   AND i.status = 'DRAFT' AND i.finalize_after IS NOT NULL) AS finalize,

@@ -2454,15 +2454,22 @@ impl InvoiceRow {
 
         use crate::schema::invoice_dunning_cancel::dsl as d_dsl;
 
+        // Only a draft is finalized: another invoice's `finalize_after` is a deadline nothing
+        // takes, which the controller would wake for at once, forever.
+        let draft = || i_dsl::status.eq(InvoiceStatusEnum::Draft);
         let mut deadlines: Vec<(Option<NaiveDateTime>, Option<NaiveDateTime>)> = i_dsl::invoice
             .filter(i_dsl::tenant_id.eq(tenant_id))
             .filter(i_dsl::subscription_id.eq(subscription_id))
             .filter(
-                i_dsl::finalize_after
-                    .is_not_null()
+                draft()
+                    .and(i_dsl::finalize_after.is_not_null())
                     .or(i_dsl::next_payment_attempt_at.is_not_null()),
             )
-            .select((i_dsl::finalize_after, i_dsl::next_payment_attempt_at))
+            .select((
+                diesel::dsl::case_when(draft(), i_dsl::finalize_after)
+                    .otherwise(None::<NaiveDateTime>),
+                i_dsl::next_payment_attempt_at,
+            ))
             .load(conn)
             .await
             .attach("Error while reading a subscription's invoice deadlines")

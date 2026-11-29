@@ -127,13 +127,19 @@ impl TestEnv {
         while day < until {
             day = day.succ_opt().expect("a next day");
             self.set_now(day.and_hms_opt(1, 0, 0).expect("1:00").and_utc());
+            let mut settled = false;
             for _ in 0..50 {
                 let customers = self.run_billing_controller().await;
                 self.run_outbox_and_orchestration().await;
                 if customers == 0 {
+                    settled = true;
                     break;
                 }
             }
+            assert!(
+                settled,
+                "billing on {day} never settled: a customer was still due after 50 passes"
+            );
         }
     }
 

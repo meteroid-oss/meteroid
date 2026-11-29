@@ -244,8 +244,13 @@ async fn leave_invoices(
             .expect("the period's invoice");
         match state {
             Some(status) => {
+                // As finalizing, voiding or closing does: a non-draft has no deadline left.
                 diesel::update(i::invoice.filter(i::id.eq(invoice.id)))
-                    .set(i::status.eq(status.clone()))
+                    .set((
+                        i::status.eq(status.clone()),
+                        i::finalize_after.eq(None::<chrono::NaiveDateTime>),
+                        i::next_payment_attempt_at.eq(None::<chrono::NaiveDateTime>),
+                    ))
                     .execute(&mut conn)
                     .await
                     .expect("status set");
