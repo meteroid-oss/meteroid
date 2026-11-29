@@ -131,7 +131,12 @@ impl Services {
             let Some(period_end) = sub.current_period_end else {
                 return Ok(None);
             };
-            if !refunds_on_cancellation(conn, sub, termination_date).await? {
+            if !refunds_on_cancellation(conn, sub, termination_date).await?
+                || Box::pin(crate::services::facts::cancellation_keeps_advance(
+                    conn, sub.id,
+                ))
+                .await?
+            {
                 return Ok(None);
             }
 

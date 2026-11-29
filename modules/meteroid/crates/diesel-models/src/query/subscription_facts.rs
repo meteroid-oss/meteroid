@@ -478,6 +478,7 @@ impl SubscriptionEndingRow {
                 e::actor_alias.eq(row.actor_alias.clone()),
                 e::created_at.eq(row.created_at),
                 e::requested_at.eq(row.requested_at),
+                e::keeps_advance.eq(row.keeps_advance),
             ))
             .execute(conn)
             .await

@@ -19,8 +19,8 @@ use crate::domain::renewals::NoticeWaiver;
 use crate::domain::scheduled_events::PhaseSeats;
 use crate::domain::subscription_components::SubscriptionFee;
 use crate::domain::subscription_phases::{
-    PhaseComponent, PhaseTerms, SubscriptionPhaseInput, SubscriptionTerm, SubscriptionTermInput,
-    price_of,
+    Cancellation, PhaseComponent, PhaseTerms, SubscriptionPhaseInput, SubscriptionTerm,
+    SubscriptionTermInput, price_of,
 };
 use crate::errors::StoreError;
 use crate::services::Services;
@@ -76,7 +76,16 @@ pub(crate) fn to_domain(
         notice_days,
         notice_cutoff: term_end - chrono::Duration::days(i64::from(notice_days)),
         renewal_phase_id: row.renewal_phase_id,
+        cancellation: policy_of(row),
     }
+}
+
+pub(crate) fn policy_of(row: &SubscriptionTermRow) -> Cancellation {
+    Cancellation::from_columns(
+        &row.cancellation,
+        row.termination_fee_subunit,
+        row.termination_fee_percent,
+    )
 }
 
 fn uplifted(row: &SubscriptionTermRow) -> Option<Decimal> {
@@ -245,6 +254,11 @@ pub(in crate::services) async fn set_term_waiving_tx(
             late.start_date
         )));
     }
+    let cancellation = input
+        .cancellation
+        .or_else(|| existing.as_ref().map(policy_of))
+        .unwrap_or_default();
+    let (kind, fee_subunit, fee_percent) = cancellation.columns();
     let row = SubscriptionTermRow {
         subscription_id,
         tenant_id,
@@ -256,6 +270,9 @@ pub(in crate::services) async fn set_term_waiving_tx(
         renewal_phase_id: None,
         created_by: actor.as_uuid(),
         updated_at: common_clock::now().naive_utc(),
+        cancellation: kind,
+        termination_fee_subunit: fee_subunit,
+        termination_fee_percent: fee_percent,
     };
     let row = attach_renewal_tx(services, conn, actor, row).await?;
     audit_term_tx(
@@ -300,6 +317,7 @@ async fn audit_term_tx(
         ("renewal_months", |r| serde_json::json!(r.renewal_months)),
         ("uplift_percent", |r| serde_json::json!(r.uplift_percent)),
         ("notice_days", |r| serde_json::json!(r.notice_days)),
+        ("cancellation", |r| serde_json::json!(policy_of(r))),
     ]
     .into_iter()
     .filter_map(|(name, pick)| field(name, value(before, pick), value(Some(after), pick)))
@@ -346,6 +364,9 @@ fn validate(input: &SubscriptionTermInput, today: NaiveDate) -> StoreResult<()> 
         && (percent.is_sign_negative() || percent > Decimal::ONE_HUNDRED)
     {
         return Err(invalid("an uplift is 0 to 100 percent"));
+    }
+    if let Some(cancellation) = &input.cancellation {
+        cancellation.validate().map_err(invalid)?;
     }
     Ok(())
 }
@@ -580,6 +601,7 @@ pub(in crate::services) async fn write_quote_term_tx(
             renewal_months: term.renewal_months,
             uplift_percent: term.uplift_percent,
             notice_days: term.notice_days,
+            cancellation: Some(term.cancellation),
         },
     )
     .await

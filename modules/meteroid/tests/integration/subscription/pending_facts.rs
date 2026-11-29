@@ -627,6 +627,7 @@ async fn break_it(env: &TestEnv, sub_id: SubscriptionId, breakage: Breakage) -> 
                     actor_alias: None,
                     created_at: at,
                     requested_at: at,
+                    keeps_advance: false,
                 }],
             )
             .await

@@ -64,4 +64,8 @@ pub struct SubscriptionTermRow {
     pub renewal_phase_id: Option<SubscriptionPhaseId>,
     pub created_by: Option<Uuid>,
     pub updated_at: NaiveDateTime,
+    /// `ANYTIME`, `AT_TERM_END` or `WITH_FEE` (R-195).
+    pub cancellation: String,
+    pub termination_fee_subunit: Option<i64>,
+    pub termination_fee_percent: Option<rust_decimal::Decimal>,
 }

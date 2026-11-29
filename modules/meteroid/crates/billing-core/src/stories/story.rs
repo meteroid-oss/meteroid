@@ -947,6 +947,8 @@ pub fn build(story: &Story) -> Built {
             arrears_from: None,
             ending_recorded: None,
             ending_day_invoiced: false,
+            ending_keeps_advance: false,
+            ending_rows: Vec::new(),
         },
         next: 1_000,
         names: BTreeMap::new(),

@@ -51,6 +51,7 @@ message QuotePortalDetails {
   optional api.quotes.v1.QuoteContractTerm contract_term = 33;
   // The offer the quote gives, as its document reads it; unset: none.
   optional api.quotes.v1.QuoteCouponOffer offer = 34;
+  repeated api.quotes.v1.QuoteMilestone milestones = 35;
 }
 
 message QuoteCountersignerStatus {

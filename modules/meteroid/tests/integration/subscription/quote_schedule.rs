@@ -130,6 +130,7 @@ fn term(months: u32) -> QuoteTerm {
         renewal_months: 12,
         notice_days: 0,
         uplift_percent: None,
+        cancellation: Default::default(),
     }
 }
 

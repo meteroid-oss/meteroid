@@ -19,6 +19,7 @@ import { startLabel } from '@/features/quotes/editor/quoteLabels'
 import { documentOfferChips } from '@/features/quotes/quoteTerms'
 import { quoteTrialLabel } from '@/features/quotes/quoteTrial'
 import { env } from '@/lib/env'
+import { formatCurrency } from '@/lib/utils/numbers'
 import { Customer } from '@/rpc/api/customers/v1/models_pb'
 import { InvoicingEntity, InvoicingEntityPublic } from '@/rpc/api/invoicingentities/v1/models_pb'
 import { MinimumCommitment } from '@/rpc/api/plans/v1/models_pb'
@@ -30,6 +31,7 @@ import {
   QuoteCouponTerms,
   QuotePriceStep,
   QuoteContractTerm,
+  QuoteMilestone,
   QuoteSectionPlacement,
   QuoteSignature,
   QuoteTotals,
@@ -48,6 +50,7 @@ export interface QuoteViewProps {
     priceSchedule?: QuotePriceStep[]
     signatures?: QuoteSignature[]
     contractTerm?: QuoteContractTerm
+    milestones?: QuoteMilestone[]
   }
   mode?: 'preview' | 'detailed' | 'portal'
   className?: string
@@ -299,7 +302,7 @@ export const QuoteView: FC<QuoteViewProps> = ({
     return (
       <Section title="Contract terms">
         <div className="flex flex-col gap-3 rounded-lg bg-muted/50 p-4">
-          {term && <ContractTermRows term={term} />}
+          {term && <ContractTermRows term={term} currency={q?.currency ?? ''} />}
           {minimumCommitment && q?.currency && (
             <MinimumCommitmentDisplay
               commitment={minimumCommitment}
@@ -307,6 +310,29 @@ export const QuoteView: FC<QuoteViewProps> = ({
               components={componentOptions}
             />
           )}
+        </div>
+      </Section>
+    )
+  }
+
+  const renderPaymentSchedule = () => {
+    const milestones = quote.milestones ?? []
+    if (milestones.length === 0 || !q?.currency) return null
+    const currency = q.currency
+    return (
+      <Section title="Payment Schedule">
+        <div className="flex flex-col gap-2 rounded-lg bg-muted/50 p-4 text-sm">
+          {milestones.map((milestone, i) => (
+            <div key={i} className="flex justify-between gap-4">
+              <span>
+                {milestone.label}
+                <span className="text-muted-foreground"> · {milestoneDue(milestone)}</span>
+              </span>
+              <span className="tabular-nums">
+                {formatCurrency(milestone.amountSubunit, currency)}
+              </span>
+            </div>
+          ))}
         </div>
       </Section>
     )
@@ -339,6 +365,7 @@ export const QuoteView: FC<QuoteViewProps> = ({
         <QuoteSections sections={q?.sections} placement={QuoteSectionPlacement.AFTER_PRICING} />
         {renderSubscriptionDetails()}
         {renderContractTerms()}
+        {renderPaymentSchedule()}
         {q?.termsAndServices && (
           <section className="mb-8">
             <h3 className="mb-2 font-semibold text-foreground">Terms and services</h3>
@@ -357,8 +384,23 @@ export const QuoteView: FC<QuoteViewProps> = ({
 const months = (n: number) =>
   n % 12 === 0 ? `${n / 12} year${n === 12 ? '' : 's'}` : `${n} months`
 
+const milestoneDue = (milestone: QuoteMilestone) =>
+  milestone.due === 'DATE' && milestone.dueDate
+    ? parseAndFormatDate(milestone.dueDate)
+    : milestone.due === 'EVENT'
+      ? 'On an event, dated later'
+      : 'On signature'
+
+const cancellationText = (term: QuoteContractTerm, currency: string) => {
+  if (term.cancellation === 'AT_TERM_END') return 'Locked until the term ends'
+  if (term.cancellation !== 'WITH_FEE') return undefined
+  if (term.terminationFeeSubunit !== undefined)
+    return `Early termination fee: ${formatCurrency(term.terminationFeeSubunit, currency)}`
+  return `Early termination fee: ${term.terminationFeePercent}% of the remaining fees`
+}
+
 /** The term the quote signs, as its subscription will renew (ADR-0022 §2). */
-const ContractTermRows = ({ term }: { term: QuoteContractTerm }) => (
+const ContractTermRows = ({ term, currency }: { term: QuoteContractTerm; currency: string }) => (
   <div className="grid gap-x-8 gap-y-2 lg:grid-cols-2">
     <DetailRow label="Term" value={`${months(term.termMonths)} from the start`} />
     <DetailRow
@@ -376,6 +418,9 @@ const ContractTermRows = ({ term }: { term: QuoteContractTerm }) => (
         label="Notice"
         value={`Cancel at least ${term.noticeDays} days before a term ends`}
       />
+    )}
+    {cancellationText(term, currency) && (
+      <DetailRow label="Cancellation:" value={cancellationText(term, currency)} />
     )}
   </div>
 )

@@ -170,6 +170,11 @@ pub mod gates {
     /// Subscription phases and the trial offer catalog (the phases module); core checks it on a
     /// plan's trial switching to a paid plan.
     pub const SUBSCRIPTION_PHASES: FeatureCode = FeatureCode::new("subscription_phases");
+    /// A contract term on a quote or a subscription: its length, renewal, notice and uplift (the
+    /// phases module, core on quotes).
+    pub const CONTRACT_TERMS: FeatureCode = FeatureCode::new("contract_terms");
+    /// What a term enforces past its dates: a lock-in, an early-termination fee, milestones.
+    pub const CONTRACT_TERMS_FULL: FeatureCode = FeatureCode::new("contract_terms_full");
 }
 
 pub const ALERT_DEFINITIONS_CODE: &str = "alert_definitions";
@@ -726,6 +731,45 @@ pub async fn ensure_change_allowed(
         return Ok(());
     }
     Err(tonic::Status::permission_denied(refusal))
+}
+
+/// A quote's schedule against its gates: phases `subscription_phases`, a term `contract_terms`,
+/// a lock-in or termination fee `contract_terms_full`.
+pub async fn ensure_schedule_allowed(
+    resolver: &dyn Entitlements,
+    org_id: OrganizationId,
+    schedule: Option<&meteroid_store::domain::quotes::QuoteSchedule>,
+) -> Result<(), tonic::Status> {
+    let Some(schedule) = schedule else {
+        return Ok(());
+    };
+    ensure_change_allowed(
+        resolver,
+        org_id,
+        gates::SUBSCRIPTION_PHASES,
+        !schedule.phases.is_empty(),
+        "Quote phases are not available for your plan",
+    )
+    .await?;
+    ensure_change_allowed(
+        resolver,
+        org_id,
+        gates::CONTRACT_TERMS,
+        schedule.term.is_some(),
+        "Contract terms are not available for your plan",
+    )
+    .await?;
+    ensure_change_allowed(
+        resolver,
+        org_id,
+        gates::CONTRACT_TERMS_FULL,
+        schedule
+            .term
+            .as_ref()
+            .is_some_and(|term| !term.cancellation.is_anytime()),
+        "Lock-ins and early-termination fees are not available for your plan",
+    )
+    .await
 }
 
 /// [`gates::WHITELABEL`] hides "Powered by Meteroid" from customer emails, portals, checkout and

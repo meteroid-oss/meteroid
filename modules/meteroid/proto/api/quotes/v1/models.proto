@@ -279,6 +279,8 @@ message DetailedQuote {
   optional QuoteOfferView offer = 20;
   // The schedule as it is edited: its phases and term.
   QuoteSchedule schedule = 21;
+  // The payment schedule it signs (R-197); empty without one.
+  repeated QuoteMilestone milestones = 22;
 }
 
 // A quote's price schedule and contract term, saved with the quote (R-155, ADR-0022 §2).
@@ -294,6 +296,20 @@ message QuoteContractTerm {
   uint32 renewal_months = 3;
   uint32 notice_days = 4;
   optional string uplift_percent = 5;
+  // ANYTIME, AT_TERM_END or WITH_FEE (R-195).
+  string cancellation = 6;
+  // With a fee: a fixed amount in minor units, or a percent of the fixed fees left to the end.
+  optional int64 termination_fee_subunit = 7;
+  optional string termination_fee_percent = 8;
+}
+
+// A charge of the payment schedule a quote signs (R-197).
+message QuoteMilestone {
+  string label = 1;
+  int64 amount_subunit = 2;
+  // SIGNATURE, DATE or EVENT.
+  string due = 3;
+  optional string due_date = 4;
 }
 
 // The offer a quote states (R-187).

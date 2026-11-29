@@ -92,4 +92,7 @@ pub struct QuoteTermRow {
     pub notice_days: i32,
     pub uplift_percent: Option<rust_decimal::Decimal>,
     pub updated_at: NaiveDateTime,
+    pub cancellation: String,
+    pub termination_fee_subunit: Option<i64>,
+    pub termination_fee_percent: Option<rust_decimal::Decimal>,
 }

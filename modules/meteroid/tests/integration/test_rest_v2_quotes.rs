@@ -275,7 +275,7 @@ async fn test_rest_v2_quote_written_with_its_schedule_read_and_sent() {
     assert_eq!(replaced.body["term"]["renewal_months"], 24);
 }
 
-/// Rules: ADR-0022 §7 (the schedule is authored with `subscription_phases`)
+/// Rules: ADR-0022 §7 (phases with `subscription_phases`, a term with `contract_terms`)
 #[tokio::test]
 async fn test_rest_v2_quote_schedule_needs_subscription_phases() {
     let f = fixture().await;
@@ -285,7 +285,7 @@ async fn test_rest_v2_quote_schedule_needs_subscription_phases() {
     assert_eq!(refused.body["code"], "feature_not_available");
     assert_eq!(
         refused.body["detail"],
-        "Quote phases and contract terms are not available for your plan"
+        "Quote phases are not available for your plan"
     );
     let unscheduled = f.post("/api/v2/quotes", plain()).await;
     assert_eq!(

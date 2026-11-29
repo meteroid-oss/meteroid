@@ -670,6 +670,7 @@ async fn an_uplift_scales_a_tiered_price(#[future] test_env: TestEnv) {
                 renewal_months: 2,
                 uplift_percent: Some(dec!(10)),
                 notice_days: 0,
+                cancellation: None,
             },
         )
         .await

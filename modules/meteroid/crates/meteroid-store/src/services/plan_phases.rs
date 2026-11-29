@@ -303,6 +303,9 @@ pub(crate) async fn write_quote_schedule_tx(
         notice_days: i32::try_from(term.notice_days).unwrap_or(i32::MAX),
         uplift_percent: term.uplift_percent,
         updated_at: now,
+        cancellation: term.cancellation.columns().0,
+        termination_fee_subunit: term.cancellation.columns().1,
+        termination_fee_percent: term.cancellation.columns().2,
     });
     db(QuoteTermRow::replace(conn, tenant_id, quote_id, row.as_ref()).await)?;
     Ok(QuoteSchedule { phases, term })
@@ -459,6 +462,7 @@ pub(crate) fn check_quote_term(quote: &DetailedQuote, sending: bool) -> StoreRes
     if u64::from(term.notice_days) >= u64::from(term.term_months) * 28 {
         return Err(invalid("the notice is shorter than the term"));
     }
+    term.cancellation.validate().map_err(invalid)?;
     if sending
         && let Some(start) = q.billing_start_date
         && start

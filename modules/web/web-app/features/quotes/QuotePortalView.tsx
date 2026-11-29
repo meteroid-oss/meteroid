@@ -329,6 +329,7 @@ const QuotePortalView: FC<QuotePortalViewProps> = ({ quoteData, preview = false 
                 couponTerms: quoteData.couponTerms,
                 priceSchedule: quoteData.priceSchedule,
                 contractTerm: quoteData.contractTerm,
+                milestones: quoteData.milestones,
                 quote,
                 customer,
                 invoicingEntity: quoteData.entity,

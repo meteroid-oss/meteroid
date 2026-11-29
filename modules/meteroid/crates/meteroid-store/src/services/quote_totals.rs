@@ -223,6 +223,7 @@ impl ServicesEdge {
             term: schedule.term,
             conversion_failure: None,
             feature_names,
+            milestones: Vec::new(),
             offer,
         };
         let totals = self.totals(tenant_id, &quote, true).await?;

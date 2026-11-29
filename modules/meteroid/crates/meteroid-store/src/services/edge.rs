@@ -1354,6 +1354,15 @@ impl ServicesEdge {
                         )
                         .await?;
                     }
+                    crate::services::contract_milestones::write_quote_milestones_tx(
+                        &self.services,
+                        conn,
+                        actor,
+                        tenant_id,
+                        quote_id,
+                        inserted.id,
+                    )
+                    .await?;
 
                     let quote_converted_event = QuoteConvertedEvent::new(
                         quote_id,
@@ -1906,6 +1915,113 @@ impl ServicesEdge {
     ) -> StoreResult<Option<crate::domain::subscription_phases::QuoteTerm>> {
         self.services
             .set_quote_term(tenant_id, quote_id, term)
+            .await
+    }
+
+    pub async fn get_quote_milestones(
+        &self,
+        tenant_id: TenantId,
+        quote_id: common_domain::ids::QuoteId,
+    ) -> StoreResult<Vec<crate::domain::subscription_phases::QuoteMilestone>> {
+        self.services
+            .get_quote_milestones(tenant_id, quote_id)
+            .await
+    }
+
+    /// Replaces a draft quote's payment schedule (R-197), revaluing the quote: the contract value
+    /// counts its milestones.
+    pub async fn set_quote_milestones(
+        &self,
+        tenant_id: TenantId,
+        quote_id: common_domain::ids::QuoteId,
+        milestones: Vec<crate::domain::subscription_phases::QuoteMilestone>,
+    ) -> StoreResult<Vec<crate::domain::subscription_phases::QuoteMilestone>> {
+        let milestones = self
+            .services
+            .set_quote_milestones(tenant_id, quote_id, milestones)
+            .await?;
+        self.refresh_quote_contract_value(tenant_id, quote_id)
+            .await?;
+        Ok(milestones)
+    }
+
+    pub async fn list_subscription_milestones(
+        &self,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+    ) -> StoreResult<Vec<crate::domain::subscription_phases::SubscriptionMilestone>> {
+        self.services
+            .list_subscription_milestones(tenant_id, subscription_id)
+            .await
+    }
+
+    pub async fn date_subscription_milestone(
+        &self,
+        actor: Actor,
+        tenant_id: TenantId,
+        milestone_id: uuid::Uuid,
+        date: chrono::NaiveDate,
+    ) -> StoreResult<crate::domain::subscription_phases::SubscriptionMilestone> {
+        self.services
+            .date_subscription_milestone(actor, tenant_id, milestone_id, date)
+            .await
+    }
+
+    pub async fn waive_subscription_milestone(
+        &self,
+        actor: Actor,
+        tenant_id: TenantId,
+        milestone_id: uuid::Uuid,
+        reason: String,
+    ) -> StoreResult<crate::domain::subscription_phases::SubscriptionMilestone> {
+        self.services
+            .waive_subscription_milestone(actor, tenant_id, milestone_id, reason)
+            .await
+    }
+
+    /// The term end a customer's cancellation takes while the contract locks the period's end.
+    pub async fn contract_ends_on(
+        &self,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+    ) -> StoreResult<Option<chrono::NaiveDate>> {
+        self.services
+            .contract_ends_on(tenant_id, subscription_id)
+            .await
+    }
+
+    /// What the term says of cancelling `effective_at` (R-195, R-196); `None` when it may end
+    /// then as any subscription does.
+    pub async fn preview_early_termination(
+        &self,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+        effective_at: crate::repositories::subscriptions::CancellationEffectiveAt,
+    ) -> StoreResult<Option<crate::domain::subscription_phases::EarlyTerminationPreview>> {
+        self.services
+            .preview_early_termination(tenant_id, subscription_id, effective_at)
+            .await
+    }
+
+    /// An operator ending a term early, or waiving what it costs, with a reason (R-195).
+    pub async fn cancel_subscription_overriding_lock_in(
+        &self,
+        actor: Actor,
+        subscription_id: SubscriptionId,
+        tenant_id: TenantId,
+        reason: Option<String>,
+        effective_at: crate::repositories::subscriptions::CancellationEffectiveAt,
+        over: crate::domain::subscription_phases::LockInOverride,
+    ) -> StoreResult<crate::domain::subscription_changes::CancellationOutcome> {
+        self.services
+            .cancel_subscription_overriding_lock_in(
+                actor,
+                subscription_id,
+                tenant_id,
+                reason,
+                effective_at,
+                over,
+            )
             .await
     }
 

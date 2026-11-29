@@ -608,6 +608,8 @@ pub struct DetailedQuote {
     pub conversion_failure: Option<QuoteConversionFailure>,
     /// The names of the features its phases' promotions give.
     pub feature_names: std::collections::BTreeMap<common_domain::ids::FeatureId, String>,
+    /// The signed payment schedule (R-197).
+    pub milestones: Vec<crate::domain::subscription_phases::QuoteMilestone>,
     /// The offer it states; none on a quote saved before quotes stated one (R-187).
     pub offer: Option<QuoteOfferView>,
 }

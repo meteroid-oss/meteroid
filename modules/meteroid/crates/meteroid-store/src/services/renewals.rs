@@ -47,6 +47,9 @@ fn term_of(row: &RenewalCandidateRow) -> Option<SubscriptionTermRow> {
         renewal_phase_id: row.term_renewal_phase_id,
         created_by: None,
         updated_at: chrono::NaiveDateTime::MIN,
+        cancellation: String::new(),
+        termination_fee_subunit: None,
+        termination_fee_percent: None,
     })
 }
 

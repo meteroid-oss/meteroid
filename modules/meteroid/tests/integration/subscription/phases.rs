@@ -1868,6 +1868,7 @@ async fn set_term(
                 renewal_months: 2,
                 uplift_percent: uplift,
                 notice_days,
+                cancellation: None,
             },
         )
         .await
@@ -2025,6 +2026,7 @@ fn term_input(
         renewal_months: 2,
         uplift_percent: None,
         notice_days: 0,
+        cancellation: None,
     }
 }
 

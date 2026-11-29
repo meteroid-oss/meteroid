@@ -1025,6 +1025,7 @@ export const CreateQuote = ({
                                 value={schedule ?? emptySchedule()}
                                 onChange={setSchedule}
                                 suggestedMonths={wholeMonthsBetween(startDate, endDate)}
+                                currency={planCurrency}
                               />
                             )
                           }

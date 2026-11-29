@@ -365,6 +365,7 @@ impl Services {
             common_clock::now(),
             Some(invoice_id),
             false,
+            None,
         ))
         .await?;
         if cancelled.is_some() {

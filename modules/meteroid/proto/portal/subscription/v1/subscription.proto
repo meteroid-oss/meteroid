@@ -78,6 +78,8 @@ message SubscriptionDetails {
   optional string option_name = 13;
   // Its trial while it runs, or awaits a payment or a decision.
   optional PortalTrial trial = 14;
+  // Its contract locks the end of the period: a cancellation takes effect on this term end.
+  optional string contract_ends_on = 15;
 }
 
 message PortalTrial {
@@ -449,6 +451,8 @@ message CancelSubscriptionRequest {
   // When true, cancel immediately; otherwise cancel at the end of the current
   // billing period (the safe default for self-service).
   bool immediate = 3;
+  // Cancel on the term end the contract allows (`contract_ends_on`), not the period's end.
+  bool at_contract_end = 4;
 }
 
 message CancelSubscriptionResponse {

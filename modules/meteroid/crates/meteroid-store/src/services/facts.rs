@@ -163,6 +163,7 @@ pub(crate) async fn record_inserted_tx(
                 actor_alias: actor.actor_alias(),
                 created_at: now,
                 requested_at: now,
+                keeps_advance: false,
             });
         }
     }
@@ -183,6 +184,7 @@ pub(crate) async fn record_cancellation_tx(
     requested_at: NaiveDateTime,
     reason: Option<String>,
     actor: &Actor,
+    keeps_advance: bool,
 ) -> StoreResult<()> {
     let recorded = cancellation_at(conn, subscription_id).await?;
     let moved_from = recorded.map_or(at, |(_, before)| before.min(at));
@@ -215,6 +217,7 @@ pub(crate) async fn record_cancellation_tx(
             actor_alias: actor.actor_alias(),
             created_at: common_clock::now().naive_utc(),
             requested_at,
+            keeps_advance,
         },
     )
     .await)
@@ -266,6 +269,7 @@ pub(crate) async fn record_end_date_tx(
         actor_alias: actor.actor_alias(),
         created_at: now,
         requested_at: now,
+        keeps_advance: false,
     });
     db(SubscriptionEndingRow::record_completion(conn, subscription_id, row.as_ref()).await)?;
     db(SubscriptionRow::set_end_date(conn, tenant_id, subscription_id, end_date).await)?;
@@ -300,7 +304,33 @@ pub(crate) async fn withdraw_cancellation_tx(
         usage_attribution::claims_moved(conn, tenant_id, subscription_id).await?;
     }
     db(SubscriptionEventRow::withdraw_pending_cancellation(conn, subscription_id).await)?;
+    Box::pin(crate::services::subscriptions::lock_in::release_ending_tx(
+        conn,
+        subscription_id,
+    ))
+    .await?;
     db(SubscriptionEndingRow::withdraw_cancellation(conn, subscription_id).await)
+}
+
+/// Whether the subscription's cancellation keeps the advance billed for the period it falls in
+/// (R-196).
+pub(crate) async fn cancellation_keeps_advance(
+    conn: &mut PgConn,
+    subscription_id: SubscriptionId,
+) -> StoreResult<bool> {
+    use diesel::{ExpressionMethods, OptionalExtension, QueryDsl};
+    use diesel_async::RunQueryDsl;
+    use diesel_models::errors::IntoDbResult;
+    use diesel_models::schema::subscription_ending::dsl as e;
+    Ok(db(e::subscription_ending
+        .filter(e::subscription_id.eq(subscription_id))
+        .filter(e::kind.eq(ENDING_CANCEL))
+        .select(e::keeps_advance)
+        .first::<bool>(conn)
+        .await
+        .optional()
+        .into_db_result())?
+    .unwrap_or(false))
 }
 
 /// The cancellation recorded for the subscription, with its tenant.

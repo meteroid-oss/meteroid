@@ -18,11 +18,14 @@ interface CancelSubscriptionProps {
   subscriptionId: string
   planName: string
   periodEnd?: string
+  /** Set when the contract locks the period's end: the cancellation takes this term end. */
+  contractEndsOn?: string
 }
 
 /** The module's cancel flow when one is installed, else the plain confirmation. */
 export const CancelSubscription = (props: CancelSubscriptionProps) => {
   const [Flow] = slotItems('portal.subscription.cancelFlow')
+  if (props.contractEndsOn) return <ContractCancel {...props} endsOn={props.contractEndsOn} />
   const fallback = <PlainCancel {...props} />
   return Flow ? <Flow {...props} fallback={fallback} /> : fallback
 }
@@ -69,6 +72,54 @@ const PlainCancel = ({
           </PButton>
           <PButton variant="danger" onClick={confirm} loading={cancel.isPending}>
             Cancel subscription
+          </PButton>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+/** A contract running past the period: the cancellation is taken for its term end. */
+const ContractCancel = ({
+  open,
+  onClose,
+  onDone,
+  subscriptionId,
+  planName,
+  endsOn,
+}: CancelSubscriptionProps & { endsOn: string }) => {
+  const cancel = useMutation(cancelSubscription)
+  const invalidatePortal = useInvalidatePortal()
+  const confirm = async () => {
+    try {
+      const res = await cancel.mutateAsync({ subscriptionId, atContractEnd: true })
+      await invalidatePortal()
+      toast.success(`Your subscription ends on ${date(res.effectiveDate)}.`)
+      onDone('cancelled', res.effectiveDate)
+    } catch (e) {
+      toast.error(customerError(e, 'Unable to cancel'))
+    }
+  }
+  return (
+    <Modal open={open} onClose={onClose} maxWidth={420}>
+      <div style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <span style={{ fontSize: 16, fontWeight: 600 }}>
+            Cancel your {planName} subscription?
+          </span>
+          <ModalCloseButton onClose={onClose} />
+        </div>
+        <p style={{ fontSize: 13, color: 'var(--mtp-text-2)', lineHeight: 1.5, margin: 0 }}>
+          Your contract runs until {date(endsOn)}. You can cancel now for that date: the
+          subscription stays active until then, and you can undo this until then. To end it earlier,
+          contact your account manager.
+        </p>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 9, marginTop: 4 }}>
+          <PButton variant="secondary" onClick={onClose}>
+            Keep subscription
+          </PButton>
+          <PButton variant="danger" onClick={confirm} loading={cancel.isPending}>
+            Cancel on {date(endsOn)}
           </PButton>
         </div>
       </div>

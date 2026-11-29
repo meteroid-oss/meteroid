@@ -603,7 +603,15 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             .map_err(Into::<PortalSubscriptionApiError>::into)?
             .map(portal_trial_to_proto);
 
+        let contract_ends_on = self
+            .services
+            .contract_ends_on(tenant_id, subscription_id)
+            .await
+            .map_err(Into::<PortalSubscriptionApiError>::into)?
+            .map(|date| date.as_proto());
+
         let subscription = SubscriptionDetails {
+            contract_ends_on,
             trial,
             id: details.subscription.id.as_proto(),
             plan_name: details.subscription.plan_name.clone(),
@@ -1070,7 +1078,19 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             return Err(PortalSubscriptionApiError::Unauthorized.into());
         }
 
-        let effective_at = if inner.immediate {
+        let effective_at = if inner.at_contract_end {
+            let ends_on = self
+                .services
+                .contract_ends_on(tenant_id, subscription_id)
+                .await
+                .map_err(Into::<PortalSubscriptionApiError>::into)?
+                .ok_or_else(|| {
+                    Status::failed_precondition(
+                        "The subscription can be cancelled at the end of its billing period",
+                    )
+                })?;
+            CancellationEffectiveAt::Date(ends_on)
+        } else if inner.immediate {
             CancellationEffectiveAt::Immediate
         } else {
             CancellationEffectiveAt::EndOfBillingPeriod

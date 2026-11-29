@@ -11,6 +11,7 @@ mod mrr;
 pub(in crate::services) mod insert;
 mod late_pack;
 pub(in crate::services) mod levels;
+pub(crate) mod lock_in;
 pub mod payment_resolution;
 pub(crate) mod phases;
 pub(in crate::services) mod plan_change;

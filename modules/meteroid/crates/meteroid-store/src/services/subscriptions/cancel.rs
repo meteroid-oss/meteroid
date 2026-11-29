@@ -124,6 +124,38 @@ impl Services {
             requested_at,
             None,
             true,
+            None,
+        ))
+        .await?
+        .ok_or_else(|| Report::new(StoreError::CancellationError))
+    }
+
+    /// An operator's cancellation of a subscription its term locks, or waiving what ending it
+    /// early costs (R-195): recorded with the reason on its activity.
+    pub(in crate::services) async fn cancel_subscription_overriding_lock_in(
+        &self,
+        actor: Actor,
+        subscription_id: SubscriptionId,
+        tenant_id: TenantId,
+        reason: Option<String>,
+        effective_at: CancellationEffectiveAt,
+        over: crate::domain::subscription_phases::LockInOverride,
+    ) -> StoreResult<CancellationOutcome> {
+        if actor.is_customer() {
+            return Err(Report::new(StoreError::InvalidArgument(
+                "only the team ends a contract term early".to_string(),
+            )));
+        }
+        Box::pin(self.cancel_subscription_unless(
+            actor,
+            subscription_id,
+            tenant_id,
+            reason,
+            effective_at,
+            common_clock::now(),
+            None,
+            true,
+            Some(over),
         ))
         .await?
         .ok_or_else(|| Report::new(StoreError::CancellationError))
@@ -148,6 +180,7 @@ impl Services {
             common_clock::now(),
             None,
             false,
+            None,
         ))
         .await?
         .map(|outcome| outcome.subscription)
@@ -167,6 +200,7 @@ impl Services {
         requested_at: chrono::DateTime<chrono::Utc>,
         still_unpaid: Option<InvoiceId>,
         confirm_to_customer: bool,
+        over: Option<crate::domain::subscription_phases::LockInOverride>,
     ) -> StoreResult<Option<CancellationOutcome>> {
         if requested_at > common_clock::now() {
             return Err(Report::new(StoreError::InvalidArgument(
@@ -178,6 +212,7 @@ impl Services {
             .transaction(|conn| {
                 let actor = &actor;
                 let reason = reason.clone();
+                let over = over.clone();
                 async move {
                     // Customer first, as every transaction writing the subscription or its events.
                     let lock =
@@ -367,6 +402,24 @@ impl Services {
                     let ends_at =
                         usage_cutoff.unwrap_or_else(|| billing_end_date.and_time(NaiveTime::MIN));
 
+                    // What the term says of ending on this date, the last cancellation's taken back
+                    // first; dunning and a migration's rollback end it whatever the term says.
+                    use crate::services::subscriptions::lock_in;
+                    Box::pin(lock_in::release_ending_tx(conn, subscription_id)).await?;
+                    let early = if still_unpaid.is_none() && confirm_to_customer {
+                        Box::pin(lock_in::early_ending_tx(
+                            conn,
+                            &subscription,
+                            billing_end_date,
+                            now.date(),
+                            actor.is_customer(),
+                            over.as_ref(),
+                        ))
+                        .await?
+                    } else {
+                        None
+                    };
+
                     crate::services::facts::record_cancellation_tx(
                         conn,
                         tenant_id,
@@ -375,8 +428,13 @@ impl Services {
                         now,
                         reason,
                         actor,
+                        early.as_ref().is_some_and(|early| early.keeps_advance),
                     )
                     .await?;
+                    if let Some(early) = &early {
+                        Box::pin(lock_in::write_early_ending_tx(conn, &subscription, billing_end_date, early))
+                            .await?;
+                    }
 
                     // Dunning ends the subscription for the merchant: no cancellation was received.
                     if still_unpaid.is_none() && confirm_to_customer {
@@ -420,8 +478,21 @@ impl Services {
                             subscription_id.as_uuid(),
                         )
                         .agg_customer(customer_id);
+                        let mut metadata = serde_json::json!({});
                         if let Some(reason) = reason_for_audit {
-                            a = a.with_metadata(serde_json::json!({ "reason": reason }));
+                            metadata["reason"] = serde_json::json!(reason);
+                        }
+                        if let Some(early) = &early {
+                            metadata["early_termination"] = serde_json::json!({
+                                "term_free_on": early.free_on,
+                                "fee_subunit": early.fee_subunit,
+                                "refund_unused": !early.keeps_advance,
+                                "milestones_billed": early.bills_milestones,
+                                "override_reason": early.override_reason,
+                            });
+                        }
+                        if metadata.as_object().is_some_and(|m| !m.is_empty()) {
+                            a = a.with_metadata(metadata);
                         }
                         a
                     };
@@ -592,7 +663,18 @@ impl Services {
                 .filter(|cutoff| cutoff.date() == on)
                 .unwrap_or_else(|| on.and_time(NaiveTime::MIN))
                 .and_utc();
-            let overlay = Overlay::of_cancellation(tenant_id, subscription_id, now.date(), at);
+            let early = crate::services::subscriptions::lock_in::early_ending_tx(
+                &mut conn,
+                &details,
+                on,
+                now.date(),
+                false,
+                None,
+            )
+            .await?;
+            let keeps_advance = early.as_ref().is_some_and(|early| early.keeps_advance);
+            let overlay = Overlay::of_cancellation(tenant_id, subscription_id, now.date(), at)
+                .keeping_advance(keeps_advance);
 
             let final_on_its_own = diesel_models::invoices::InvoiceRow::find_existing_recurring_invoice(
                 &mut conn,
@@ -641,6 +723,7 @@ impl Services {
                 .preview_cancellation_note(&mut conn, &details, &overlay, on, at)
                 .await
             {
+                _ if keeps_advance => None,
                 Ok(note) => note.filter(|note| !note.invoice_lines.is_empty()),
                 Err(error) => {
                     log::warn!(
@@ -659,6 +742,89 @@ impl Services {
             })
         })
         .await
+    }
+}
+
+impl Services {
+    /// The term end a customer's cancellation takes when its contract locks the end of its
+    /// billing period (R-195); `None` when that end is free.
+    pub(in crate::services) async fn contract_ends_on(
+        &self,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+    ) -> StoreResult<Option<NaiveDate>> {
+        let requested_at = common_clock::now();
+        let mut conn = self.store.get_conn().await?;
+        let details: SubscriptionDetails = self
+            .store
+            .get_subscription_details_with_conn(&mut conn, tenant_id, subscription_id)
+            .await?;
+        if details.subscription.status.is_terminal() {
+            return Ok(None);
+        }
+        let Some(mut on) = period_end_in_force(&mut conn, &details, requested_at)
+            .await?
+            .or_else(|| {
+                details.calculate_cancellable_end_of_period_date(requested_at.date_naive())
+            })
+        else {
+            return Ok(None);
+        };
+        if let Some(end_date) = details.subscription.end_date {
+            on = on.min(end_date);
+        }
+        Ok(crate::services::subscriptions::lock_in::assess_priced_tx(
+            &mut conn,
+            &details,
+            on,
+            requested_at.date_naive(),
+            false,
+        )
+        .await?
+        .map(|assessed| assessed.free_on))
+    }
+
+    /// What the subscription's term says of a cancellation `effective_at`, dated as cancelling
+    /// would date it: `None` when it may end then as any subscription does (R-195, R-196).
+    pub(in crate::services) async fn preview_early_termination(
+        &self,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+        effective_at: CancellationEffectiveAt,
+    ) -> StoreResult<Option<crate::domain::subscription_phases::EarlyTerminationPreview>> {
+        let requested_at = common_clock::now();
+        let now = requested_at.naive_utc();
+        let mut conn = self.store.get_conn().await?;
+        let details: SubscriptionDetails = self
+            .store
+            .get_subscription_details_with_conn(&mut conn, tenant_id, subscription_id)
+            .await?;
+        refuse_ended(&details)?;
+        let mut on = match effective_at {
+            CancellationEffectiveAt::EndOfBillingPeriod => {
+                period_end_in_force(&mut conn, &details, requested_at)
+                    .await?
+                    .or_else(|| details.calculate_cancellable_end_of_period_date(now.date()))
+                    .ok_or(Report::from(StoreError::CancellationError))?
+            }
+            CancellationEffectiveAt::Date(date) => date,
+            CancellationEffectiveAt::Immediate => now.date(),
+        };
+        if let Some(end_date) = details.subscription.end_date {
+            on = on.min(end_date);
+        }
+        let assessed =
+            crate::services::subscriptions::lock_in::assess_tx(&mut conn, &details, on, now.date())
+                .await?;
+        Ok(assessed.map(
+            |assessed| crate::domain::subscription_phases::EarlyTerminationPreview {
+                effective_date: on,
+                free_on: assessed.free_on,
+                cancellation: assessed.cancellation,
+                fee_subunit: assessed.fee_subunit,
+                milestones_subunit: assessed.milestones_subunit,
+            },
+        ))
     }
 }
 

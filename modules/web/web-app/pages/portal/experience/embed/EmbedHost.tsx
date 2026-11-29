@@ -186,7 +186,11 @@ const PlanEmbed = ({ overview }: { overview: CustomerPortalOverview }) => {
         <CenterState
           title="No active plan"
           hint="There's no active subscription on this account yet."
-          action={<PButton size="sm" onClick={() => requestNavigate('subscriptions')}>Manage billing</PButton>}
+          action={
+            <PButton size="sm" onClick={() => requestNavigate('subscriptions')}>
+              Manage billing
+            </PButton>
+          }
         />
       </Card>
     )
@@ -194,7 +198,14 @@ const PlanEmbed = ({ overview }: { overview: CustomerPortalOverview }) => {
 
   return (
     <Card pad={20} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'flex-start',
+          justifyContent: 'space-between',
+          gap: 12,
+        }}
+      >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
           <Eyebrow>Current plan</Eyebrow>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -340,7 +351,11 @@ const SubscriptionEmbed = () => {
 
   const sub = query.data?.subscription
   if (!sub) {
-    return <Card><CenterState title="Subscription not found" hint="It may have been removed." /></Card>
+    return (
+      <Card>
+        <CenterState title="Subscription not found" hint="It may have been removed." />
+      </Card>
+    )
   }
 
   const headline = feeLabel(sub.headlineFee, sub.currency)
@@ -349,7 +364,14 @@ const SubscriptionEmbed = () => {
 
   return (
     <Card pad={20} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'flex-start',
+          justifyContent: 'space-between',
+          gap: 12,
+        }}
+      >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
           <Eyebrow>Subscription</Eyebrow>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -439,6 +461,7 @@ const CancelEmbed = () => {
       subscriptionId={subscriptionId}
       planName={sub.planName}
       periodEnd={sub.currentPeriodEnd}
+      contractEndsOn={sub.contractEndsOn}
     />
   )
 }
@@ -712,7 +735,12 @@ const PoweredBy = () => (
       href="https://meteroid.com/?utm_source=portal-embed"
       target="_blank"
       rel="noopener noreferrer"
-      style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--mtp-text-2)', textDecoration: 'none' }}
+      style={{
+        fontSize: 11.5,
+        fontWeight: 600,
+        color: 'var(--mtp-text-2)',
+        textDecoration: 'none',
+      }}
     >
       Meteroid
     </a>

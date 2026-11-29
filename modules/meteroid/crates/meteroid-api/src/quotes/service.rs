@@ -407,13 +407,10 @@ impl QuotesService for QuoteServiceComponents {
             _ => None,
         };
         let copy = source.copy_as(QuoteId::new(), customer_id, owner_id);
-        let schedules = !copy.schedule.phases.is_empty() || copy.schedule.term.is_some();
-        meteroid_app::features::ensure_change_allowed(
+        meteroid_app::features::ensure_schedule_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
-            gates::SUBSCRIPTION_PHASES,
-            schedules,
-            "Quote phases and contract terms are not available for your plan",
+            Some(&copy.schedule),
         )
         .await?;
         let created = self
@@ -1243,15 +1240,6 @@ struct PreparedQuote {
     creates_credit_product: bool,
 }
 
-impl PreparedQuote {
-    /// Whether it sets phases or a term, which are Enterprise's (`subscription_phases`).
-    fn schedules(&self) -> bool {
-        self.schedule
-            .as_ref()
-            .is_some_and(|schedule| !schedule.phases.is_empty() || schedule.term.is_some())
-    }
-}
-
 impl QuoteServiceComponents {
     async fn prepare_quote(
         &self,
@@ -1546,12 +1534,10 @@ impl QuoteServiceComponents {
         organization_id: common_domain::ids::OrganizationId,
         prepared: &PreparedQuote,
     ) -> Result<(), Status> {
-        meteroid_app::features::ensure_change_allowed(
+        meteroid_app::features::ensure_schedule_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
-            gates::SUBSCRIPTION_PHASES,
-            prepared.schedules(),
-            "Quote phases and contract terms are not available for your plan",
+            prepared.schedule.as_ref(),
         )
         .await
     }

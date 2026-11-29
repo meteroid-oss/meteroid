@@ -38,6 +38,12 @@ pub struct Facts<F> {
     /// going on a final invoice: written before the cancellation was requested, or, for a backdated
     /// one, kept (a draft it closes hands its charges to the final invoice).
     pub ending_day_invoiced: bool,
+    /// The cancellation keeps what was billed in advance for the period it falls in: it gives
+    /// none of it back (R-196).
+    pub ending_keeps_advance: bool,
+    /// The one-time rows the cancellation wrote on its day (a termination fee, milestones it
+    /// bills): billed at the ending, where any other row opening that day bills nothing (R-016).
+    pub ending_rows: Vec<Uuid>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

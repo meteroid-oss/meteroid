@@ -60,6 +60,7 @@ fn three_years() -> QuoteTerm {
         renewal_months: 12,
         notice_days: 60,
         uplift_percent: Some(dec!(5)),
+        cancellation: Default::default(),
     }
 }
 
@@ -191,4 +192,165 @@ async fn a_term_is_refused_when_it_cannot_convert_as_signed() {
         .await
         .unwrap();
     assert!(stored.term.is_none());
+}
+
+/// A payment schedule signed with the quote (R-197): the kick-off billed at conversion as the
+/// subscription starts that day, go-live pending until dated, then billed on its day; a dated one
+/// waived is never billed.
+#[tokio::test]
+async fn a_signed_payment_schedule_bills_each_milestone_once() {
+    use meteroid_store::domain::subscription_phases::{
+        MilestoneDue, MilestoneState, QuoteMilestone,
+    };
+    let (env, clients) = setup().await;
+    let setup = &env.setup;
+    let today = common_clock::now().date_naive();
+    let quote_id = quote_starting(&clients, today, None).await;
+    let later = today.checked_add_days(chrono::Days::new(40)).unwrap();
+    setup
+        .services
+        .set_quote_milestones(
+            ids::TENANT_ID,
+            quote_id,
+            vec![
+                QuoteMilestone {
+                    label: "Kick-off".to_string(),
+                    amount_subunit: 100_000,
+                    due: MilestoneDue::Signature,
+                },
+                QuoteMilestone {
+                    label: "Go-live".to_string(),
+                    amount_subunit: 50_000,
+                    due: MilestoneDue::Event,
+                },
+                QuoteMilestone {
+                    label: "Training".to_string(),
+                    amount_subunit: 30_000,
+                    due: MilestoneDue::Date { date: later },
+                },
+            ],
+        )
+        .await
+        .expect("set the schedule");
+    let refused = setup
+        .services
+        .set_quote_milestones(
+            ids::TENANT_ID,
+            quote_id,
+            vec![QuoteMilestone {
+                label: "Late".to_string(),
+                amount_subunit: 1,
+                due: MilestoneDue::Date { date: today },
+            }],
+        )
+        .await
+        .expect_err("a date after today");
+    assert!(format!("{refused:?}").contains("a date after today"));
+    let detailed = clients
+        .quotes
+        .clone()
+        .get_quote(api::quotes::v1::GetQuoteRequest {
+            id: quote_id.as_proto(),
+        })
+        .await
+        .expect("get quote")
+        .into_inner()
+        .quote
+        .expect("quote");
+    assert_eq!(detailed.milestones.len(), 3, "the document states them");
+
+    clients
+        .quotes
+        .clone()
+        .publish_quote(api::quotes::v1::PublishQuoteRequest {
+            id: quote_id.as_proto(),
+        })
+        .await
+        .expect("publish");
+    setup
+        .store
+        .accept_quote(Actor::System, quote_id, ids::TENANT_ID)
+        .await
+        .expect("accept");
+    let converted = clients
+        .quotes
+        .clone()
+        .convert_quote_to_subscription(api::quotes::v1::ConvertQuoteToSubscriptionRequest {
+            quote_id: quote_id.as_proto(),
+        })
+        .await
+        .expect("convert")
+        .into_inner();
+    let subscription_id =
+        SubscriptionId::from_proto(&converted.subscription.expect("subscription").id).unwrap();
+    env.process_due_events().await;
+
+    let billed = |label: &'static str| {
+        let env = &env;
+        async move {
+            env.get_invoices(subscription_id)
+                .await
+                .iter()
+                .filter(|invoice| {
+                    invoice.status != meteroid_store::domain::enums::InvoiceStatusEnum::Void
+                })
+                .flat_map(|invoice| &invoice.line_items)
+                .filter(|line| line.name.starts_with(label))
+                .map(|line| line.amount_subtotal)
+                .collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(billed("Kick-off").await, vec![100_000]);
+    assert!(billed("Go-live").await.is_empty());
+
+    let milestones = setup
+        .services
+        .list_subscription_milestones(ids::TENANT_ID, subscription_id)
+        .await
+        .expect("milestones");
+    let id_of = |label: &str| milestones.iter().find(|m| m.label == label).unwrap().id;
+    assert!(matches!(
+        milestones[0].state,
+        MilestoneState::Billed {
+            on_ending: false,
+            ..
+        }
+    ));
+
+    let dated = setup
+        .services
+        .date_subscription_milestone(Actor::System, ids::TENANT_ID, id_of("Go-live"), today)
+        .await
+        .expect("go-live reached today");
+    assert!(matches!(dated.state, MilestoneState::Billed { .. }));
+    assert_eq!(billed("Go-live").await, vec![50_000]);
+    assert!(
+        setup
+            .services
+            .date_subscription_milestone(Actor::System, ids::TENANT_ID, id_of("Go-live"), today)
+            .await
+            .is_err(),
+        "billed once"
+    );
+
+    let waived = setup
+        .services
+        .waive_subscription_milestone(
+            Actor::System,
+            ids::TENANT_ID,
+            id_of("Training"),
+            "Delivered remotely, included".to_string(),
+        )
+        .await
+        .expect("waived");
+    assert!(matches!(waived.state, MilestoneState::Waived { .. }));
+    assert_eq!(
+        setup
+            .services
+            .bill_due_milestones(later)
+            .await
+            .expect("sweep"),
+        0
+    );
+    assert!(billed("Training").await.is_empty());
 }

@@ -120,6 +120,12 @@ const COLUMNS_THE_CONVERSION_READS: &str = "
             ALTER TABLE offer_application ADD COLUMN IF NOT EXISTS ends_on DATE,
                 ADD COLUMN IF NOT EXISTS phase_id UUID;
         END IF;
+    END $$;
+    DO $$ BEGIN
+        IF to_regclass('subscription_ending') IS NOT NULL THEN
+            ALTER TABLE subscription_ending
+                ADD COLUMN IF NOT EXISTS keeps_advance BOOLEAN NOT NULL DEFAULT FALSE;
+        END IF;
     END $$;";
 const RELEASE_ATTEMPTS: u32 = 120;
 const RELEASE_RETRY: Duration = Duration::from_secs(5);

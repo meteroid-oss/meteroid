@@ -7,7 +7,10 @@ import { levelSize, levelWords } from '@/features/subscriptions/capacityLevels'
 import { useQuery } from '@/lib/connectrpc'
 import { AddPaymentMethodDialog } from '@/pages/portal/customer/AddPaymentMethodDialog'
 import { FeeType } from '@/rpc/api/prices/v1/models_pb'
-import { SubscriptionFeeBillingPeriod, TrialConfig_Status } from '@/rpc/api/subscriptions/v1/models_pb'
+import {
+  SubscriptionFeeBillingPeriod,
+  TrialConfig_Status,
+} from '@/rpc/api/subscriptions/v1/models_pb'
 import {
   previewAddOnQuantity,
   previewLevelChange,
@@ -111,7 +114,14 @@ export const SubscriptionDetailScreen = ({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       <LinkButton style={{ color: 'var(--mtp-text-2)', alignSelf: 'flex-start' }} onClick={onBack}>
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <svg
+          width="13"
+          height="13"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+        >
           <path d="M15 18l-6-6 6-6" />
         </svg>
         All subscriptions
@@ -132,7 +142,14 @@ export const SubscriptionDetailScreen = ({
             flex: '0 0 46px',
           }}
         >
-          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+          <svg
+            width="21"
+            height="21"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.9"
+          >
             <path d="M4 7h16M4 12h16M4 17h10" />
           </svg>
         </div>
@@ -148,7 +165,9 @@ export const SubscriptionDetailScreen = ({
             {isCancelScheduled && pending?.scheduledDate ? (
               <>
                 {' · '}
-                <span style={{ color: 'var(--mtp-danger)' }}>cancels {date(pending.scheduledDate)}</span>
+                <span style={{ color: 'var(--mtp-danger)' }}>
+                  cancels {date(pending.scheduledDate)}
+                </span>
               </>
             ) : sub.currentPeriodEnd ? (
               ` · renews ${date(sub.currentPeriodEnd)}`
@@ -182,7 +201,14 @@ export const SubscriptionDetailScreen = ({
             background: 'var(--mtp-surface-2)',
           }}
         >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--mtp-text-2)" strokeWidth="1.9">
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="var(--mtp-text-2)"
+            strokeWidth="1.9"
+          >
             <circle cx="12" cy="12" r="9" />
             <path d="M12 7v5l3 2" />
           </svg>
@@ -197,7 +223,9 @@ export const SubscriptionDetailScreen = ({
               onClick={async () => {
                 try {
                   await sm.cancelScheduled(pending.id)
-                  toast.success(isCancelScheduled ? 'Cancellation undone' : 'Scheduled change canceled')
+                  toast.success(
+                    isCancelScheduled ? 'Cancellation undone' : 'Scheduled change canceled'
+                  )
                 } catch (e) {
                   toast.error(e instanceof Error ? e.message : 'Unable to cancel')
                 }
@@ -254,6 +282,7 @@ export const SubscriptionDetailScreen = ({
         subscriptionId={subscriptionId}
         planName={sub.planName}
         periodEnd={sub.currentPeriodEnd}
+        contractEndsOn={sub.contractEndsOn}
       />
     </div>
   )
@@ -365,71 +394,80 @@ const OverviewTab = ({
   const approx = inv?.creditEstimateShared ? '≈ ' : ''
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }} className="mtp-two-col">
-      <Card>
-        <span style={{ fontSize: 13.5, fontWeight: 600 }}>Plan summary</span>
-        <div style={{ marginTop: 10 }}>
-          <Row label="Plan" value={sub.planName} />
-          <Row label="Price" value={feeLabel(sub.headlineFee, currency)} />
-          <Row
-            label="Status"
-            value={(sub.trial ? trialBadge(sub.trial) : subStatusBadge(sub.status)).label}
-          />
-          <Row
-            label="Renews"
-            value={sub.currentPeriodEnd ? date(sub.currentPeriodEnd) : '—'}
-            last
-          />
-        </div>
-      </Card>
-      <Card>
-        <span style={{ fontSize: 13.5, fontWeight: 600 }}>Next invoice</span>
-        {sm.isUpcomingLoading ? (
-          <div style={{ padding: 16 }}>
-            <Spinner size={16} />
-          </div>
-        ) : sm.isUpcomingError ? (
-          <p style={{ fontSize: 12.5, color: 'var(--mtp-text-3)', marginTop: 12 }}>
-            The next invoice is unavailable right now.
-          </p>
-        ) : inv ? (
+      <div
+        style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}
+        className="mtp-two-col"
+      >
+        <Card>
+          <span style={{ fontSize: 13.5, fontWeight: 600 }}>Plan summary</span>
           <div style={{ marginTop: 10 }}>
-            <Row label="Period" value={`${date(inv.periodStart)} – ${date(inv.periodEnd)}`} />
-            <Row label="Subtotal" value={money(inv.subtotal, inv.currency)} />
-            {inv.discount > 0n && <Row label="Discount" value={`−${money(inv.discount, inv.currency)}`} />}
-            {inv.promotionalCredits > 0n && (
-              <Row
-                label="Free credit"
-                value={`${approx}−${money(inv.promotionalCredits, inv.currency)}`}
-              />
-            )}
-            <Row label="Tax" value={money(inv.taxAmount, inv.currency)} />
-            {/* The amount due is the total less the credit applied, never below zero. */}
-            {inv.total > inv.amountDue && (
-              <Row
-                label="Paid with credit"
-                value={`${approx}−${money(inv.total - inv.amountDue, inv.currency)}`}
-              />
-            )}
-            <Row label="Total due" value={`${approx}${money(inv.amountDue, inv.currency)}`} last />
-            {inv.creditEstimateShared && inv.billedFirst.length > 0 && (
-              <p style={{ fontSize: 12, color: 'var(--mtp-text-3)', margin: '10px 0 0' }}>
-                Your credit is shared:{' '}
-                {inv.billedFirst
-                  .map(
-                    first =>
-                      `${first.planName ?? 'an earlier invoice'} bills first, on ${boundaryDay(first.invoiceDate)}`
-                  )
-                  .join(' · ')}
-              </p>
-            )}
+            <Row label="Plan" value={sub.planName} />
+            <Row label="Price" value={feeLabel(sub.headlineFee, currency)} />
+            <Row
+              label="Status"
+              value={(sub.trial ? trialBadge(sub.trial) : subStatusBadge(sub.status)).label}
+            />
+            <Row
+              label="Renews"
+              value={sub.currentPeriodEnd ? date(sub.currentPeriodEnd) : '—'}
+              last
+            />
           </div>
-        ) : (
-          <p style={{ fontSize: 12.5, color: 'var(--mtp-text-3)', marginTop: 12 }}>
-            No upcoming invoice.
-          </p>
-        )}
-      </Card>
+        </Card>
+        <Card>
+          <span style={{ fontSize: 13.5, fontWeight: 600 }}>Next invoice</span>
+          {sm.isUpcomingLoading ? (
+            <div style={{ padding: 16 }}>
+              <Spinner size={16} />
+            </div>
+          ) : sm.isUpcomingError ? (
+            <p style={{ fontSize: 12.5, color: 'var(--mtp-text-3)', marginTop: 12 }}>
+              The next invoice is unavailable right now.
+            </p>
+          ) : inv ? (
+            <div style={{ marginTop: 10 }}>
+              <Row label="Period" value={`${date(inv.periodStart)} – ${date(inv.periodEnd)}`} />
+              <Row label="Subtotal" value={money(inv.subtotal, inv.currency)} />
+              {inv.discount > 0n && (
+                <Row label="Discount" value={`−${money(inv.discount, inv.currency)}`} />
+              )}
+              {inv.promotionalCredits > 0n && (
+                <Row
+                  label="Free credit"
+                  value={`${approx}−${money(inv.promotionalCredits, inv.currency)}`}
+                />
+              )}
+              <Row label="Tax" value={money(inv.taxAmount, inv.currency)} />
+              {/* The amount due is the total less the credit applied, never below zero. */}
+              {inv.total > inv.amountDue && (
+                <Row
+                  label="Paid with credit"
+                  value={`${approx}−${money(inv.total - inv.amountDue, inv.currency)}`}
+                />
+              )}
+              <Row
+                label="Total due"
+                value={`${approx}${money(inv.amountDue, inv.currency)}`}
+                last
+              />
+              {inv.creditEstimateShared && inv.billedFirst.length > 0 && (
+                <p style={{ fontSize: 12, color: 'var(--mtp-text-3)', margin: '10px 0 0' }}>
+                  Your credit is shared:{' '}
+                  {inv.billedFirst
+                    .map(
+                      first =>
+                        `${first.planName ?? 'an earlier invoice'} bills first, on ${boundaryDay(first.invoiceDate)}`
+                    )
+                    .join(' · ')}
+                </p>
+              )}
+            </div>
+          ) : (
+            <p style={{ fontSize: 12.5, color: 'var(--mtp-text-3)', marginTop: 12 }}>
+              No upcoming invoice.
+            </p>
+          )}
+        </Card>
       </div>
       <CommitmentsCard sm={sm} currency={currency} />
     </div>
@@ -548,7 +586,9 @@ const AddOnsTab = ({
                 <span style={{ fontSize: 12, color: 'var(--mtp-text-3)' }}>{a.description}</span>
               )}
             </div>
-            <Mono style={{ fontSize: 13, color: 'var(--mtp-text)' }}>{feeLabel(a.fee, currency)}</Mono>
+            <Mono style={{ fontSize: 13, color: 'var(--mtp-text)' }}>
+              {feeLabel(a.fee, currency)}
+            </Mono>
             {a.currentQuantity > 0 ? (
               <Stepper
                 value={a.currentQuantity}
@@ -559,12 +599,7 @@ const AddOnsTab = ({
                 onChange={next => setConfirm({ a, target: next })}
               />
             ) : (
-              <PButton
-                size="sm"
-                disabled={!canEdit}
-                loading={busy}
-                onClick={() => addAddOn(a)}
-              >
+              <PButton size="sm" disabled={!canEdit} loading={busy} onClick={() => addAddOn(a)}>
                 Add
               </PButton>
             )}
@@ -888,7 +923,11 @@ const LevelChangeModal = ({
               <SummaryLine
                 label="Due today"
                 value={
-                  preview.isLoading ? 'Calculating…' : p ? money(p.immediateTotalCents, currency) : '—'
+                  preview.isLoading
+                    ? 'Calculating…'
+                    : p
+                      ? money(p.immediateTotalCents, currency)
+                      : '—'
                 }
                 accent
               />
@@ -914,7 +953,9 @@ const LevelChangeModal = ({
         )}
         {preview.isError && (
           <p style={{ fontSize: 12.5, color: 'var(--mtp-danger)', margin: 0 }}>
-            {preview.error instanceof Error ? preview.error.message : 'Unable to preview this change'}
+            {preview.error instanceof Error
+              ? preview.error.message
+              : 'Unable to preview this change'}
           </p>
         )}
 
@@ -960,7 +1001,9 @@ const PreviewLineRow = ({
         borderBottom: last ? 'none' : '1px solid var(--mtp-border)',
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+      <div
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
+      >
         <span style={{ fontSize: 13, color: 'var(--mtp-text)' }}>{item.name}</span>
         <Mono style={{ fontSize: 12.5, color: 'var(--mtp-text-2)', whiteSpace: 'nowrap' }}>
           {money(item.subtotal, currency)}
@@ -987,7 +1030,10 @@ const PreviewLineRow = ({
           >
             <ChevronDown
               size={13}
-              style={{ transition: 'transform 0.15s', transform: showUsage ? 'none' : 'rotate(-90deg)' }}
+              style={{
+                transition: 'transform 0.15s',
+                transform: showUsage ? 'none' : 'rotate(-90deg)',
+              }}
             />
             {showUsage ? 'Hide daily usage' : 'Show daily usage'}
           </button>
@@ -999,7 +1045,9 @@ const PreviewLineRow = ({
                 startDate={item.startDate || undefined}
                 endDate={item.endDate || undefined}
                 groupByDimensions={
-                  Object.keys(item.groupByDimensions).length > 0 ? item.groupByDimensions : undefined
+                  Object.keys(item.groupByDimensions).length > 0
+                    ? item.groupByDimensions
+                    : undefined
                 }
               />
             </div>
@@ -1264,4 +1312,3 @@ const QuantityChangeModal = ({
     </Modal>
   )
 }
-

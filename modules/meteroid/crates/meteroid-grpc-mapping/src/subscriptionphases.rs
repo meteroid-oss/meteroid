@@ -351,6 +351,7 @@ pub fn quote_term_to_proto(
         renewal_months: term.renewal_months,
         notice_days: term.notice_days,
         uplift_percent: term.uplift_percent.map(|p| p.normalize().to_string()),
+        cancellation: Some(cancellation_to_proto(term.cancellation)),
     }
 }
 
@@ -371,5 +372,72 @@ pub fn quote_term_from_proto(
         renewal_months: term.renewal_months,
         notice_days: term.notice_days,
         uplift_percent,
+        cancellation: term
+            .cancellation
+            .map(cancellation_from_proto)
+            .transpose()?
+            .unwrap_or_default(),
+    })
+}
+
+pub fn cancellation_to_proto(
+    cancellation: meteroid_store::domain::subscription_phases::Cancellation,
+) -> proto::Cancellation {
+    use proto::cancellation::{AtTermEnd, Policy, WithFee, with_fee::Fee};
+    let policy = match cancellation {
+        meteroid_store::domain::subscription_phases::Cancellation::Anytime => {
+            Policy::Anytime(proto::cancellation::Anytime {})
+        }
+        meteroid_store::domain::subscription_phases::Cancellation::AtTermEnd => {
+            Policy::AtTermEnd(AtTermEnd {})
+        }
+        meteroid_store::domain::subscription_phases::Cancellation::WithFee { fee } => {
+            Policy::WithFee(WithFee {
+                fee: Some(match fee {
+                    meteroid_store::domain::subscription_phases::TerminationFee::Fixed {
+                        amount_subunit,
+                    } => Fee::FixedSubunit(amount_subunit),
+                    meteroid_store::domain::subscription_phases::TerminationFee::Remaining {
+                        percent,
+                    } => Fee::RemainingPercent(percent.normalize().to_string()),
+                }),
+            })
+        }
+    };
+    proto::Cancellation {
+        policy: Some(policy),
+    }
+}
+
+pub fn cancellation_from_proto(
+    cancellation: proto::Cancellation,
+) -> Result<meteroid_store::domain::subscription_phases::Cancellation, Status> {
+    use proto::cancellation::{Policy, with_fee::Fee};
+    Ok(match cancellation.policy {
+        None | Some(Policy::Anytime(_)) => {
+            meteroid_store::domain::subscription_phases::Cancellation::Anytime
+        }
+        Some(Policy::AtTermEnd(_)) => {
+            meteroid_store::domain::subscription_phases::Cancellation::AtTermEnd
+        }
+        Some(Policy::WithFee(with_fee)) => {
+            meteroid_store::domain::subscription_phases::Cancellation::WithFee {
+                fee: match with_fee.fee {
+                    Some(Fee::FixedSubunit(amount_subunit)) => {
+                        meteroid_store::domain::subscription_phases::TerminationFee::Fixed {
+                            amount_subunit,
+                        }
+                    }
+                    Some(Fee::RemainingPercent(percent)) => {
+                        meteroid_store::domain::subscription_phases::TerminationFee::Remaining {
+                            percent: Decimal::from_str(&percent).map_err(|_| {
+                                Status::invalid_argument(format!("invalid percent {percent}"))
+                            })?,
+                        }
+                    }
+                    None => return Err(Status::invalid_argument("a termination fee is required")),
+                },
+            }
+        }
     })
 }

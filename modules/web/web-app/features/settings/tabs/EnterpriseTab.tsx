@@ -84,6 +84,18 @@ const ENTERPRISE_FEATURES: EnterpriseArea[] = [
         availability: 'licensed',
       },
       {
+        name: 'Contract terms',
+        description:
+          'Sign a term on the quote: its length, automatic renewal, notice and uplift, carried to the subscription.',
+        availability: 'licensed',
+      },
+      {
+        name: 'Lock-ins and payment schedules',
+        description:
+          'Lock a term until it ends or bill an early-termination fee, and sign milestone payments billed on their day.',
+        availability: 'licensed',
+      },
+      {
         name: 'Multiple invoicing entities',
         description:
           'Invoice from several legal entities, each with its own details and numbering.',

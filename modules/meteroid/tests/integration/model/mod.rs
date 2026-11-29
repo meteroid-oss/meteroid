@@ -6,7 +6,7 @@
 //! `LIFECYCLE_MODEL_SHARDS`; every failure prints its seed, `MODEL_PROFILE=1` each phase's time.
 mod engine;
 mod generator;
-mod harness;
+pub(crate) mod harness;
 mod invoice;
 mod lifecycle;
 mod reference;

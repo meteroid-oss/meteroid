@@ -176,7 +176,7 @@ impl ServicesEdge {
                 }),
             })
             .collect();
-        Ok(contract_value(
+        let mut value = contract_value(
             &projection,
             start,
             until,
@@ -184,8 +184,47 @@ impl ServicesEdge {
             months,
             &step_starts,
             precision,
-        ))
+        );
+        with_milestones(&mut value, &quote.milestones, start, precision);
+        Ok(value)
     }
+}
+
+/// Every milestone counted in the value, in the contract year it is due (the first for one on
+/// signature or an event), its first invoice billing those due on signature (R-165, R-197).
+fn with_milestones(
+    value: &mut QuoteContractValue,
+    milestones: &[crate::domain::subscription_phases::QuoteMilestone],
+    start: NaiveDate,
+    precision: u8,
+) {
+    use crate::domain::subscription_phases::MilestoneDue;
+    if milestones.is_empty() {
+        return;
+    }
+    let major = |cents: i64| Decimal::new(cents, u32::from(precision));
+    for milestone in milestones {
+        let amount = major(milestone.amount_subunit);
+        value.total += amount;
+        value.committed_total += amount;
+        let year = match milestone.due {
+            MilestoneDue::Date { date } => (full_months(start, date) / 12) as usize,
+            MilestoneDue::Signature | MilestoneDue::Event => 0,
+        };
+        let last = value.years.len().saturating_sub(1);
+        if let Some(slot) = value.years.get_mut(year.min(last)) {
+            *slot += amount;
+        }
+        if milestone.due == MilestoneDue::Signature {
+            value.first_invoice = Some(value.first_invoice.unwrap_or_default() + amount);
+        }
+    }
+    value.annual = if value.months >= 12 {
+        (value.total * Decimal::from(12) / Decimal::from(value.months))
+            .round_dp(u32::from(precision))
+    } else {
+        value.total
+    };
 }
 
 /// The whole months from `from` to `to`.

@@ -92,6 +92,8 @@ fn subscription(start: NaiveDate, anchor: u32, cadence: u32) -> Facts<TestFee> {
         arrears_from: None,
         ending_recorded: None,
         ending_day_invoiced: false,
+        ending_keeps_advance: false,
+        ending_rows: Vec::new(),
     }
 }
 

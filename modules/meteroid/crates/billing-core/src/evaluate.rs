@@ -1000,6 +1000,16 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
         self.end == Some(window.until) && window.until < window.period.1
     }
 
+    /// Whether `window`, cut by a cancellation keeping the advance it falls in, owes its whole
+    /// period (R-196).
+    fn keeps_advance(&self, window: &Window) -> bool {
+        self.facts.ending_keeps_advance
+            && self
+                .ending
+                .is_some_and(|ending| ending.kind == EndingKind::Cancel)
+            && self.cut_by_ending(window)
+    }
+
     fn lineage(
         &self,
         lineage: &Fee,
@@ -1010,6 +1020,7 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
         let intervals = self.intervals(lineage);
         if intervals.is_empty() {
             self.one_time_in_trial(lineage, out)?;
+            self.one_time_at_ending(lineage, out)?;
         }
         let mut one_time_billed = false;
         let mut last_run: Option<(NaiveDate, &FeeFact<F>)> = None;
@@ -1316,8 +1327,11 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
                 }
                 _ => {
                     // Ended inside its period by its rows, a cancellation or a fixed term, or a first
-                    // partial period: what it used is prorated, a fixed amount too (R-002, R-077).
-                    let cut_short = window.until < window.period.1 || self.first_partial(billed);
+                    // partial period: what it used is prorated, a fixed amount too (R-002, R-077),
+                    // unless the cancellation keeps the advance it falls in (R-196).
+                    let kept = self.keeps_advance(&window);
+                    let until = if kept { window.period.1 } else { window.until };
+                    let cut_short = until < window.period.1 || self.first_partial(billed);
                     for (i, (from, _, rate)) in terms.iter().enumerate() {
                         let previous = i.checked_sub(1).and_then(|p| terms[p].2);
                         // A change mid-period prorates a fixed amount too (R15); a pack is bought
@@ -1336,13 +1350,13 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
                         let pack = charge.0 == ChargeKind::Credit;
                         let (now_in, before) = (changing(*rate), changing(previous));
                         let before = before.filter(|_| !pack);
-                        let amount = part(now_in.as_ref(), *from, window.until)
-                            - part(before.as_ref(), *from, window.until);
-                        let grant_amount = granted(*rate, *from, window.until)
+                        let amount = part(now_in.as_ref(), *from, until)
+                            - part(before.as_ref(), *from, until);
+                        let grant_amount = granted(*rate, *from, until)
                             - if pack {
                                 0
                             } else {
-                                granted(previous, *from, window.until)
+                                granted(previous, *from, until)
                             };
                         if ((i == 0 || pack) && rate.is_none())
                             || (i > 0 && amount == 0 && grant_amount == 0)
@@ -1357,7 +1371,7 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
                         let on_grid = i == 0 && window.from == window.period.0;
                         let priced = rate.or(previous);
                         let mut key = key(charge.clone());
-                        let mut days = (*from, window.until);
+                        let mut days = (*from, until);
                         if changed
                             && priced.is_some_and(|r| r.kind == ChargeKind::Credit && !r.prorated)
                         {
@@ -1378,7 +1392,7 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
                             once_per_product: priced.and_then(|r| r.once_per_product),
                             shown: priced.map(|r| r.shown.clone()).unwrap_or_default(),
                             share: prorated
-                                .then(|| share_of((*from, window.until), billed.nominal))
+                                .then(|| share_of((*from, until), billed.nominal))
                                 .flatten(),
                             nominal: billed.nominal,
                         });
@@ -1438,6 +1452,61 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
         // A row a change ended that day is no longer in force on it: its line names it.
         for charge in &mut out.charges[before..] {
             charge.trace.push(row.reference());
+            charge.trace.sort();
+            charge.trace.dedup();
+        }
+        Ok(())
+    }
+
+    /// A one-time fee row opening on the ending's day (a termination fee, a milestone billed by
+    /// the ending) bills at the ending, on its last document (R-196, R-197). A plan's setup is left
+    /// out.
+    fn one_time_at_ending(&self, lineage: &Fee, out: &mut Out) -> Result<(), PricingError> {
+        let (Some(start), Some(end)) = (self.billing_start, self.end) else {
+            return Ok(());
+        };
+        if end < start {
+            return Ok(());
+        }
+        let Some(row) = self.facts.fees.iter().find(|row| {
+            row.lineage == *lineage
+                && row.billing == Billing::OneTime
+                && !row.plan_component
+                && row.from == end
+                && self.facts.ending_rows.contains(&row.id)
+        }) else {
+            return Ok(());
+        };
+        let period = (end, end.succ_opt().unwrap_or(end));
+        let billed = Billed {
+            window: Window {
+                period,
+                from: end,
+                until: end,
+            },
+            nominal: period,
+            plan: self.span_on(end).plan,
+            months: 1,
+            cadence: 1,
+            own: period,
+        };
+        let rates = || {
+            let segment = Segment {
+                from: end,
+                until: Some(end),
+                fees: vec![self.in_force(row, end)],
+            };
+            self.pricer.rates(&segment)
+        };
+        let before = out.charges.len();
+        self.one_time(lineage, &billed, rates, out)?;
+        let slot = self.ending_slot();
+        for charge in &mut out.charges[before..] {
+            charge.document = slot;
+            charge.trace.push(row.reference());
+            if let Some(ending) = self.facts.ending_ref() {
+                charge.trace.push(ending);
+            }
             charge.trace.sort();
             charge.trace.dedup();
         }

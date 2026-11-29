@@ -863,6 +863,8 @@ fn the_reference_bills_a_cancelled_month_by_its_days() {
         arrears_from: None,
         ending_recorded: None,
         ending_day_invoiced: false,
+        ending_keeps_advance: false,
+        ending_rows: Vec::new(),
     };
     let events = Events::new(midnight(start), midnight(start) + Duration::days(90));
     let totals = Reference::new(&facts).totals(&events);

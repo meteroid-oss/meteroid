@@ -1,0 +1,280 @@
+//! A term's lock-in and early termination (ADR-0022 §3). Starter bills 29.00 and its seats each
+//! month in advance from Jan 1, 2024.
+
+use common_domain::actor::Actor;
+use common_domain::ids::{BaseId, SubscriptionId};
+use diesel::QueryableByName;
+use diesel::sql_types::{BigInt, Text, Uuid as SqlUuid};
+use diesel_async::RunQueryDsl;
+use meteroid_store::domain::enums::{CreditNoteStatus, InvoiceStatusEnum};
+use meteroid_store::domain::subscription_phases::{
+    Cancellation, LockInOverride, SubscriptionTermInput, TerminationFee,
+};
+use meteroid_store::errors::StoreError;
+use meteroid_store::repositories::credit_notes::CreditNoteInterface;
+use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
+use rstest::rstest;
+use rust_decimal_macros::dec;
+
+use super::phases::{at, day};
+use crate::data::ids::*;
+use crate::harness::{TestEnv, subscription, test_env};
+
+async fn starter(env: &TestEnv) -> SubscriptionId {
+    subscription()
+        .plan_version(PLAN_VERSION_STARTER_ID)
+        .start_date(day(1, 1))
+        .on_start()
+        .no_trial()
+        .create(env.services())
+        .await
+}
+
+async fn locked(
+    env: &TestEnv,
+    sub_id: SubscriptionId,
+    term_end: chrono::NaiveDate,
+    cancellation: Cancellation,
+) {
+    env.services()
+        .set_subscription_term(
+            Actor::System,
+            TENANT_ID,
+            sub_id,
+            SubscriptionTermInput {
+                term_end,
+                auto_renew: true,
+                renewal_months: 2,
+                uplift_percent: None,
+                notice_days: 10,
+                cancellation: Some(cancellation),
+            },
+        )
+        .await
+        .expect("a locked term");
+}
+
+async fn cancel(
+    env: &TestEnv,
+    sub_id: SubscriptionId,
+    actor: Actor,
+    at: CancellationEffectiveAt,
+) -> meteroid_store::StoreResult<()> {
+    Box::pin(
+        env.services()
+            .cancel_subscription(actor, sub_id, TENANT_ID, None, at),
+    )
+    .await
+    .map(drop)
+}
+
+#[derive(QueryableByName)]
+struct Count {
+    #[diesel(sql_type = BigInt)]
+    n: i64,
+}
+
+/// Locked until May 1 (10 days' notice, renewing every 2 months): a cancellation before is
+/// refused naming May 1, one on May 1 is an opt-out taken until April 21, the customer never
+/// ends it early, and an operator does with a reason, recorded on the activity.
+/// Rules: R-195
+#[rstest]
+#[tokio::test]
+async fn a_lock_in_refuses_an_early_cancellation(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 15, 12));
+    let sub_id = starter(&env).await;
+    locked(&env, sub_id, day(5, 1), Cancellation::AtTermEnd).await;
+
+    let refused = cancel(
+        &env,
+        sub_id,
+        Actor::System,
+        CancellationEffectiveAt::Date(day(3, 1)),
+    )
+    .await
+    .expect_err("locked until May 1");
+    assert!(
+        matches!(refused.current_context(), StoreError::Conflict(m) if m.contains("2024-05-01"))
+    );
+    let customer = env.get_subscription(sub_id).await.customer_id;
+    let refused = cancel(
+        &env,
+        sub_id,
+        Actor::Customer { id: customer },
+        CancellationEffectiveAt::Date(day(3, 1)),
+    )
+    .await
+    .expect_err("never by the customer");
+    assert!(format!("{refused:?}").contains("Your contract runs until 2024-05-01"));
+
+    cancel(
+        &env,
+        sub_id,
+        Actor::System,
+        CancellationEffectiveAt::Date(day(5, 1)),
+    )
+    .await
+    .expect("an opt-out on the term's end");
+
+    env.set_now(at(4, 25, 12));
+    let refused = cancel(
+        &env,
+        sub_id,
+        Actor::System,
+        CancellationEffectiveAt::Date(day(5, 1)),
+    )
+    .await
+    .expect_err("past the April 21 cutoff, the term renews to July 1");
+    assert!(format!("{refused:?}").contains("2024-07-01"), "{refused:?}");
+
+    env.services()
+        .cancel_subscription_overriding_lock_in(
+            Actor::System,
+            sub_id,
+            TENANT_ID,
+            None,
+            CancellationEffectiveAt::Date(day(5, 1)),
+            LockInOverride {
+                reason: "Acquired by a customer of ours".to_string(),
+                refund_unused: false,
+                waive_charges: false,
+            },
+        )
+        .await
+        .expect("ended early by the operator");
+    let recorded = diesel::sql_query(
+        "SELECT count(*) AS n FROM entity_activity
+         WHERE entity_id = $1 AND metadata->'early_termination'->>'override_reason' = $2",
+    )
+    .bind::<SqlUuid, _>(sub_id.as_uuid())
+    .bind::<Text, _>("Acquired by a customer of ours")
+    .get_result::<Count>(&mut env.conn().await)
+    .await
+    .expect("activity");
+    assert_eq!(recorded.n, 1);
+}
+
+/// Ended on Feb 10 with a 500.00 fee: February's advance is kept (no credit note), and the fee is
+/// billed on the ending's invoice. The same ending of a term cancellable any day gives February's
+/// unused days back.
+/// Rules: R-196
+#[test]
+fn an_early_termination_bills_its_fee_and_keeps_the_period() {
+    crate::model::harness::on_large_stacks(early_termination_with_a_fee);
+}
+
+async fn early_termination_with_a_fee() {
+    let env = crate::harness::test_env().await;
+    env.set_consolidate_and_grace(false, -1).await;
+    env.set_now(at(1, 15, 12));
+    let with_fee = starter(&env).await;
+    let anytime = starter(&env).await;
+    locked(
+        &env,
+        with_fee,
+        day(7, 1),
+        Cancellation::WithFee {
+            fee: TerminationFee::Fixed {
+                amount_subunit: 50_000,
+            },
+        },
+    )
+    .await;
+    locked(&env, anytime, day(7, 1), Cancellation::Anytime).await;
+    Box::pin(env.run_until(day(2, 10))).await;
+
+    for sub_id in [with_fee, anytime] {
+        cancel(
+            &env,
+            sub_id,
+            Actor::System,
+            CancellationEffectiveAt::Immediate,
+        )
+        .await
+        .expect("cancelled");
+    }
+    Box::pin(env.process_due_events()).await;
+
+    let credited = |sub_id: SubscriptionId| {
+        let env = &env;
+        async move {
+            let mut total = 0;
+            for invoice in env.get_invoices(sub_id).await {
+                total += env
+                    .store()
+                    .list_credit_notes_by_invoice_id(TENANT_ID, invoice.id)
+                    .await
+                    .expect("notes")
+                    .iter()
+                    .filter(|note| note.status == CreditNoteStatus::Finalized)
+                    .map(|note| note.total.abs())
+                    .sum::<i64>();
+            }
+            total
+        }
+    };
+    assert_eq!(credited(with_fee).await, 0, "February kept");
+    assert!(credited(anytime).await > 0, "February's unused days back");
+
+    let fees: Vec<i64> = env
+        .get_invoices(with_fee)
+        .await
+        .iter()
+        .filter(|invoice| invoice.status != InvoiceStatusEnum::Void)
+        .flat_map(|invoice| &invoice.line_items)
+        .filter(|line| line.name == "Early termination fee")
+        .map(|line| line.amount_subtotal)
+        .collect();
+    assert_eq!(fees, vec![50_000]);
+    assert!(
+        env.get_invoices(anytime)
+            .await
+            .iter()
+            .flat_map(|invoice| &invoice.line_items)
+            .all(|line| line.name != "Early termination fee")
+    );
+}
+
+/// 50% of the fees left: ending on April 1 a term running to July 1 leaves April, May and June,
+/// three months of what January billed; previewed, nothing written.
+/// Rules: R-196
+#[rstest]
+#[tokio::test]
+async fn a_fee_on_the_fees_left_counts_the_months_to_the_term_end(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 15, 12));
+    let sub_id = starter(&env).await;
+    locked(
+        &env,
+        sub_id,
+        day(7, 1),
+        Cancellation::WithFee {
+            fee: TerminationFee::Remaining { percent: dec!(50) },
+        },
+    )
+    .await;
+    let january = env
+        .get_invoices(sub_id)
+        .await
+        .into_iter()
+        .find(|invoice| invoice.billing_period_start == day(1, 1))
+        .expect("January's invoice")
+        .subtotal;
+    let early = env
+        .services()
+        .preview_early_termination(TENANT_ID, sub_id, CancellationEffectiveAt::Date(day(4, 1)))
+        .await
+        .expect("preview")
+        .expect("early");
+    assert_eq!(early.free_on, day(7, 1));
+    assert_eq!(early.fee_subunit, Some(january * 3 / 2));
+    assert!(
+        env.services()
+            .preview_early_termination(TENANT_ID, sub_id, CancellationEffectiveAt::Date(day(7, 1)))
+            .await
+            .expect("preview")
+            .is_none(),
+        "the term's end is free"
+    );
+}

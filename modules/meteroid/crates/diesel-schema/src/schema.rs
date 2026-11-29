@@ -3792,6 +3792,20 @@ diesel::table! {
 }
 
 diesel::table! {
+    quote_milestone (id) {
+        id -> Uuid,
+        tenant_id -> Uuid,
+        quote_id -> Uuid,
+        position -> Int4,
+        label -> Text,
+        amount_subunit -> Int8,
+        due -> Text,
+        due_date -> Nullable<Date>,
+        created_at -> Timestamp,
+    }
+}
+
+diesel::table! {
     quote_phase (id) {
         id -> Uuid,
         tenant_id -> Uuid,
@@ -3916,6 +3930,9 @@ diesel::table! {
         notice_days -> Int4,
         uplift_percent -> Nullable<Numeric>,
         updated_at -> Timestamp,
+        cancellation -> Text,
+        termination_fee_subunit -> Nullable<Int8>,
+        termination_fee_percent -> Nullable<Numeric>,
     }
 }
 
@@ -4485,6 +4502,7 @@ diesel::table! {
         created_at -> Timestamp,
         requested_at -> Timestamp,
         id -> Uuid,
+        keeps_advance -> Bool,
     }
 }
 
@@ -4510,6 +4528,26 @@ diesel::table! {
     subscription_excluded_component (subscription_id, price_component_id) {
         subscription_id -> Uuid,
         price_component_id -> Uuid,
+    }
+}
+
+diesel::table! {
+    subscription_milestone (id) {
+        id -> Uuid,
+        tenant_id -> Uuid,
+        subscription_id -> Uuid,
+        quote_milestone_id -> Nullable<Uuid>,
+        position -> Int4,
+        label -> Text,
+        amount_subunit -> Int8,
+        due -> Text,
+        due_date -> Nullable<Date>,
+        component_id -> Nullable<Uuid>,
+        on_ending -> Bool,
+        billed_at -> Nullable<Timestamp>,
+        waived_at -> Nullable<Timestamp>,
+        waived_reason -> Nullable<Text>,
+        created_at -> Timestamp,
     }
 }
 
@@ -4599,6 +4637,9 @@ diesel::table! {
         renewal_phase_id -> Nullable<Uuid>,
         created_by -> Nullable<Uuid>,
         updated_at -> Timestamp,
+        cancellation -> Text,
+        termination_fee_subunit -> Nullable<Int8>,
+        termination_fee_percent -> Nullable<Numeric>,
     }
 }
 
@@ -5490,6 +5531,8 @@ diesel::joinable!(quote_signature_certificate -> tenant (tenant_id));
 diesel::joinable!(quote_signature_otp -> quote (quote_id));
 diesel::joinable!(quote_signature_otp -> tenant (tenant_id));
 diesel::joinable!(quote_template -> tenant (tenant_id));
+diesel::joinable!(quote_milestone -> quote (quote_id));
+diesel::joinable!(quote_milestone -> tenant (tenant_id));
 diesel::joinable!(quote_term -> quote (quote_id));
 diesel::joinable!(quote_conversion_failure -> quote (quote_id));
 diesel::joinable!(quote_conversion_failure -> tenant (tenant_id));
@@ -5585,6 +5628,8 @@ diesel::joinable!(subscription_settlement_due -> subscription (subscription_id))
 diesel::joinable!(subscription_settlement_due -> tenant (tenant_id));
 diesel::joinable!(subscription_start_settled -> subscription (subscription_id));
 diesel::joinable!(subscription_start_settled -> tenant (tenant_id));
+diesel::joinable!(subscription_milestone -> subscription (subscription_id));
+diesel::joinable!(subscription_milestone -> tenant (tenant_id));
 diesel::joinable!(subscription_term -> subscription (subscription_id));
 diesel::joinable!(subscription_term -> subscription_phase (renewal_phase_id));
 diesel::joinable!(subscription_term -> tenant (tenant_id));

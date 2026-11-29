@@ -20,6 +20,7 @@ mod checkout_completion;
 pub use checkout_completion::{MAX_DECLINED_CHECKOUT_ATTEMPTS, is_payment_method_unusable};
 mod checkout_preview;
 pub mod clients;
+pub mod contract_milestones;
 pub(crate) mod credit;
 mod credit_paid_features;
 pub mod customer_emails;

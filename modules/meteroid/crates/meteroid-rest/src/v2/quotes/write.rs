@@ -39,8 +39,8 @@ use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 use meteroid_store::repositories::quote_signing::QuoteSigningInterface;
 use meteroid_store::services::quote_lines::{QuoteLines, QuoteLinesAsked, changes_quotes_full};
 
-const SCHEDULE_NOT_IN_PLAN: &str =
-    "Quote phases and contract terms are not available for your plan";
+const PHASES_NOT_IN_PLAN: &str = "Quote phases are not available for your plan";
+const TERMS_NOT_IN_PLAN: &str = "Contract terms are not available for your plan";
 
 /// A quote prepared like the dashboard's, nothing written.
 struct Prepared {
@@ -124,17 +124,22 @@ async fn prepare(
         billing_day_anchor: body.billing_day_anchor,
         net_terms: body.invoicing.net_terms,
     })?;
-    let schedules = body
-        .phases
-        .as_ref()
-        .is_some_and(|phases| !phases.is_empty())
-        || body.term.is_some();
     gated(
         state,
         auth,
         gates::SUBSCRIPTION_PHASES,
-        schedules,
-        SCHEDULE_NOT_IN_PLAN,
+        body.phases
+            .as_ref()
+            .is_some_and(|phases| !phases.is_empty()),
+        PHASES_NOT_IN_PLAN,
+    )
+    .await?;
+    gated(
+        state,
+        auth,
+        gates::CONTRACT_TERMS,
+        body.term.is_some(),
+        TERMS_NOT_IN_PLAN,
     )
     .await?;
     if body.term.is_some() && body.end_date.is_some() {
@@ -208,6 +213,7 @@ async fn prepare(
         renewal_months: term.renewal_months.unwrap_or(term.term_months),
         notice_days: term.notice_days,
         uplift_percent: term.uplift_percent,
+        cancellation: Default::default(),
     });
 
     let minimum = match &body.minimum {
@@ -618,6 +624,11 @@ pub async fn update_quote(
     )
     .await?;
     prepared.quote.owner_id = stored.quote.owner_id;
+    // The API sets no cancellation policy: a term written again keeps the stored one.
+    if let (Some(term), Some(stored_term)) = (prepared.schedule.term.as_mut(), stored.term.as_ref())
+    {
+        term.cancellation = stored_term.cancellation;
+    }
     gates_on(&state, &auth, &prepared, Some(&stored)).await?;
     let revisions = gate_open(&state, &auth, gates::QUOTES_FULL).await;
     let actor = auth.as_actor();
@@ -867,14 +878,13 @@ pub async fn duplicate_quote(
         .await?;
     let actor = auth.as_actor();
     let copy = source.copy_as(QuoteId::new(), customer_id, owner(&actor));
-    gated(
-        &state,
-        &auth,
-        gates::SUBSCRIPTION_PHASES,
-        !copy.schedule.phases.is_empty() || copy.schedule.term.is_some(),
-        SCHEDULE_NOT_IN_PLAN,
+    meteroid_app::features::ensure_schedule_allowed(
+        state.feature_resolver.as_ref(),
+        auth.organization_id,
+        Some(&copy.schedule),
     )
-    .await?;
+    .await
+    .map_err(Problem::gated)?;
     let created = state
         .store
         .insert_quote_with_details(

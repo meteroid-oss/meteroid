@@ -70,6 +70,10 @@ pub struct QuoteDocument {
     // The contract term signed; skipped when unset so a document without one keeps its hash.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub term: Option<crate::domain::subscription_phases::QuoteTerm>,
+    // The payment schedule signed (R-197); skipped when empty so a document without one keeps its
+    // hash.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub milestones: Vec<crate::domain::subscription_phases::QuoteMilestone>,
     pub recipients: Vec<RecipientDetails>,
     pub countersigners: Vec<QuoteCountersigner>,
     /// Their content's hash is part of the document's: a signature covers the files it was given.
@@ -599,6 +603,7 @@ impl QuoteDocument {
                 .and_then(|offer| offer.document.clone()),
             phases: named_phases(quote),
             term: quote.term.clone(),
+            milestones: quote.milestones.clone(),
             minimum: quote.minimum.as_ref().map(|m| QuoteDocumentMinimum {
                 amount_subunit: m.amount_subunit,
                 product_ids: match &m.scope {
@@ -842,6 +847,7 @@ mod tests {
             minimum: None,
             phases: vec![],
             term: None,
+            milestones: Vec::new(),
             recipients: vec![],
             countersigners: vec![],
             attachments: vec![],

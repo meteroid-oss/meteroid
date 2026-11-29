@@ -85,6 +85,8 @@ export interface QuoteTermFieldContext {
   onChange: (value: QuoteScheduleState) => void
   /** Whole months between the start and end dates set, to start a new term from. */
   suggestedMonths?: number
+  /** The quote's currency: a fixed termination fee is typed in it. */
+  currency?: string
 }
 
 /** The catalog offer a subscription being created is given in place of its plan's start offer. */

@@ -194,6 +194,8 @@ fn subscription(start: NaiveDate, anchor: u32, cadence: u32) -> Facts<TestFee> {
         arrears_from: None,
         ending_recorded: None,
         ending_day_invoiced: false,
+        ending_keeps_advance: false,
+        ending_rows: Vec::new(),
     }
 }
 
@@ -3476,4 +3478,70 @@ fn money_and_credits_are_charged_apart() {
         .find(|e| e.key.denomination == Denomination::CreditUnit(id(600)))
         .unwrap();
     assert_eq!(in_credits.amount, 1_600);
+}
+
+/// A yearly 120000 billed Jan 1, cancelled on Apr 1: given back its unused 275 days, unless the
+/// cancellation keeps the advance (an early termination under a fee, R-196), when the year is
+/// owed whole and nothing comes back.
+/// Rules: R-077, R-196
+#[test]
+fn an_ending_keeping_the_advance_owes_its_period_whole() {
+    let mut facts = subscription(d(2025, 1, 1), 1, 12);
+    facts.fees.push(fixed(10, 1, d(2025, 1, 1), 12, 120_000));
+    facts.ending = Some(Ending {
+        at: at(2025, 4, 1, 0),
+        kind: EndingKind::Cancel,
+    });
+    let given_back = run(&facts, at(2025, 4, 2, 0));
+    let yearly = of(&given_back, 1);
+    assert_eq!(periods(&yearly), vec![(d(2025, 1, 1), d(2026, 1, 1))]);
+    assert_eq!(yearly[0].amount, 120_000 * 90 / 365);
+
+    facts.ending_keeps_advance = true;
+    let kept = run(&facts, at(2025, 4, 2, 0));
+    let yearly = of(&kept, 1);
+    assert_eq!(periods(&yearly), vec![(d(2025, 1, 1), d(2026, 1, 1))]);
+    assert_eq!(yearly[0].amount, 120_000);
+}
+
+/// A one-time row the cancellation wrote on its day (a termination fee) bills at the ending, on the
+/// ending's document; one opening the day after, or one an amendment opened that day, bills
+/// nothing.
+/// Rules: R-196, R-197
+#[test]
+fn a_one_time_row_opening_on_the_ending_bills_with_it() {
+    let mut facts = subscription(d(2025, 1, 1), 1, 1);
+    facts.fees.push(fixed(10, 1, d(2025, 1, 1), 1, 3_100));
+    let mut fee = fixed(20, 2, d(2025, 3, 10), 1, 50_000);
+    fee.billing = Billing::OneTime;
+    fee.plan_component = false;
+    fee.fee.whole = true;
+    facts.fees.push(fee);
+    let mut after = fixed(30, 3, d(2025, 3, 11), 1, 7_000);
+    after.billing = Billing::OneTime;
+    after.plan_component = false;
+    after.fee.whole = true;
+    facts.fees.push(after);
+    facts.ending = Some(Ending {
+        at: at(2025, 3, 10, 0),
+        kind: EndingKind::Cancel,
+    });
+    facts.ending_rows = vec![id(20), id(30)];
+    let mut amended = fixed(40, 4, d(2025, 3, 10), 1, 9_900);
+    amended.billing = Billing::OneTime;
+    amended.plan_component = false;
+    amended.fee.whole = true;
+    facts.fees.push(amended);
+    let before = run(&facts, at(2025, 3, 5, 0));
+    assert!(of(&before, 2).is_empty());
+    let evaluation = run(&facts, at(2025, 3, 10, 1));
+    let fee = of(&evaluation, 2);
+    assert_eq!(periods(&fee), vec![(d(2025, 3, 10), d(2025, 3, 10))]);
+    assert_eq!(fee[0].amount, 50_000);
+    assert_eq!(fee[0].document, recurring(d(2025, 3, 10)));
+    assert!(of(&evaluation, 3).is_empty());
+    assert!(
+        of(&evaluation, 4).is_empty(),
+        "a row the ending did not write lived no day (R-016)"
+    );
 }

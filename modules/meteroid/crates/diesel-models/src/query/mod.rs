@@ -15,6 +15,7 @@ pub mod catalog_codes;
 pub mod checkout_sessions;
 pub mod connector_sync_issues;
 pub mod connectors;
+pub mod contract_milestones;
 pub mod coupon_add_ons;
 pub mod coupon_plans;
 pub mod coupons;

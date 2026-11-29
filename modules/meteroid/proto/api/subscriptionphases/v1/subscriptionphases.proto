@@ -261,7 +261,133 @@ message SubscriptionTerm {
   // Input only: turning renewal off after the notice cutoff waives the notice, for this reason;
   // refused when nothing needs waiving (R-152).
   optional string waive_notice_reason = 8;
+  // How the term may be cancelled before it ends (R-195). Unset on input keeps the term's.
+  optional Cancellation cancellation = 9;
 }
+
+// How a contract term may be cancelled before it ends (R-195, R-196).
+message Cancellation {
+  message Anytime {}
+  message AtTermEnd {}
+  message WithFee {
+    oneof fee {
+      // In the currency's minor units.
+      int64 fixed_subunit = 1;
+      // Decimal percent of the fixed fees projected from the ending to the term's end.
+      string remaining_percent = 2;
+    }
+  }
+  oneof policy {
+    Anytime anytime = 1;
+    AtTermEnd at_term_end = 2;
+    WithFee with_fee = 3;
+  }
+}
+
+// A charge of a signed payment schedule (R-197).
+message Milestone {
+  message Signature {}
+  message Event {}
+  string label = 1;
+  int64 amount_subunit = 2;
+  oneof due {
+    Signature on_signature = 3;
+    string on_date = 4;
+    Event on_event = 5;
+  }
+}
+
+message GetQuoteMilestonesRequest {
+  string quote_id = 1;
+}
+message GetQuoteMilestonesResponse {
+  repeated Milestone milestones = 1;
+}
+message SetQuoteMilestonesRequest {
+  string quote_id = 1;
+  repeated Milestone milestones = 2;
+}
+message SetQuoteMilestonesResponse {
+  repeated Milestone milestones = 1;
+}
+
+message SubscriptionMilestone {
+  enum State {
+    PENDING = 0;
+    BILLED = 1;
+    WAIVED = 2;
+  }
+  string id = 1;
+  Milestone milestone = 2;
+  State state = 3;
+  // Signed on an event: `milestone.on_date` is the date the operator gave it, when given.
+  bool on_event = 4;
+  optional string billed_at = 5;
+  // Billed by the subscription's early ending.
+  bool billed_on_ending = 6;
+  optional string waived_at = 7;
+  optional string waived_reason = 8;
+}
+message ListSubscriptionMilestonesRequest {
+  string subscription_id = 1;
+}
+message ListSubscriptionMilestonesResponse {
+  repeated SubscriptionMilestone milestones = 1;
+}
+message DateSubscriptionMilestoneRequest {
+  string milestone_id = 1;
+  // Today or past bills it now.
+  string date = 2;
+}
+message DateSubscriptionMilestoneResponse {
+  SubscriptionMilestone milestone = 1;
+}
+message WaiveSubscriptionMilestoneRequest {
+  string milestone_id = 1;
+  string reason = 2;
+}
+message WaiveSubscriptionMilestoneResponse {
+  SubscriptionMilestone milestone = 1;
+}
+
+// When a cancellation takes effect, as CancelSubscription dates it.
+message CancellationTiming {
+  message Immediate {}
+  message BillingPeriodEnd {}
+  oneof at {
+    Immediate immediate = 1;
+    BillingPeriodEnd billing_period_end = 2;
+    string date = 3;
+  }
+}
+message PreviewEarlyTerminationRequest {
+  string subscription_id = 1;
+  CancellationTiming timing = 2;
+}
+message EarlyTermination {
+  string effective_date = 1;
+  // The first term end it could take instead.
+  string free_on = 2;
+  Cancellation cancellation = 3;
+  // The termination fee its policy bills, unless waived.
+  optional int64 fee_subunit = 4;
+  // The milestones not billed yet, billed on the ending unless waived.
+  int64 milestones_subunit = 5;
+}
+message PreviewEarlyTerminationResponse {
+  // Unset when the subscription may end then as any does.
+  optional EarlyTermination early = 1;
+}
+message EndTermEarlyRequest {
+  string subscription_id = 1;
+  CancellationTiming timing = 2;
+  string reason = 3;
+  // The advance billed for the period the ending falls in comes back.
+  bool refund_unused = 4;
+  // No termination fee, and the milestones not billed yet are waived.
+  bool waive_charges = 5;
+}
+message EndTermEarlyResponse {}
 
 message GetSubscriptionTermRequest {
   string subscription_id = 1;
@@ -391,6 +517,8 @@ message QuoteTerm {
   uint32 notice_days = 4;
   // Decimal percent added at each renewal to each fee priced by one amount.
   optional string uplift_percent = 5;
+  // Unset reads as anytime.
+  optional Cancellation cancellation = 6;
 }
 message GetQuoteTermRequest {
   string quote_id = 1;
@@ -455,6 +583,13 @@ service SubscriptionPhasesService {
   rpc SetQuoteTerm(SetQuoteTermRequest) returns (SetQuoteTermResponse) {}
   rpc GeneratePhases(GeneratePhasesRequest) returns (GeneratePhasesResponse) {}
   rpc PreviewSchedule(PreviewScheduleRequest) returns (PreviewScheduleResponse) {}
+  rpc GetQuoteMilestones(GetQuoteMilestonesRequest) returns (GetQuoteMilestonesResponse) {}
+  rpc SetQuoteMilestones(SetQuoteMilestonesRequest) returns (SetQuoteMilestonesResponse) {}
+  rpc ListSubscriptionMilestones(ListSubscriptionMilestonesRequest) returns (ListSubscriptionMilestonesResponse) {}
+  rpc DateSubscriptionMilestone(DateSubscriptionMilestoneRequest) returns (DateSubscriptionMilestoneResponse) {}
+  rpc WaiveSubscriptionMilestone(WaiveSubscriptionMilestoneRequest) returns (WaiveSubscriptionMilestoneResponse) {}
+  rpc PreviewEarlyTermination(PreviewEarlyTerminationRequest) returns (PreviewEarlyTerminationResponse) {}
+  rpc EndTermEarly(EndTermEarlyRequest) returns (EndTermEarlyResponse) {}
 }
 
 // What a schedule bills, phase by phase: a subscription to the plan version created with these

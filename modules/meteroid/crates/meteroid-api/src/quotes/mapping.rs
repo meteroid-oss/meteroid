@@ -516,6 +516,7 @@ pub mod quotes {
                 .collect(),
             price_schedule: price_schedule_to_proto(detailed_quote),
             contract_term: detailed_quote.term.as_ref().map(contract_term_to_proto),
+            milestones: milestones_to_proto(&detailed_quote.milestones),
             signatures: signatures.iter().map(quote_signature_to_proto).collect(),
             minimum_commitment: detailed_quote
                 .minimum
@@ -740,13 +741,35 @@ pub mod quotes {
     pub fn contract_term_to_proto(
         term: &meteroid_store::domain::subscription_phases::QuoteTerm,
     ) -> v1::QuoteContractTerm {
+        let (cancellation, termination_fee_subunit, termination_fee_percent) =
+            term.cancellation.columns();
         v1::QuoteContractTerm {
             term_months: term.term_months,
             auto_renew: term.auto_renew,
             renewal_months: term.renewal_months,
             notice_days: term.notice_days,
             uplift_percent: term.uplift_percent.map(|p| p.normalize().to_string()),
+            cancellation,
+            termination_fee_subunit,
+            termination_fee_percent: termination_fee_percent.map(|p| p.normalize().to_string()),
         }
+    }
+
+    pub fn milestones_to_proto(
+        milestones: &[meteroid_store::domain::subscription_phases::QuoteMilestone],
+    ) -> Vec<v1::QuoteMilestone> {
+        milestones
+            .iter()
+            .map(|milestone| {
+                let (due, due_date) = milestone.due.columns();
+                v1::QuoteMilestone {
+                    label: milestone.label.clone(),
+                    amount_subunit: milestone.amount_subunit,
+                    due,
+                    due_date: due_date.map(|date| date.to_string()),
+                }
+            })
+            .collect()
     }
 
     pub fn price_schedule_to_proto(

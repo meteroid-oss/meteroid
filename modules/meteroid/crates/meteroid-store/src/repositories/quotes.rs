@@ -2091,6 +2091,10 @@ async fn schedule_converts_tx(
 ) -> StoreResult<()> {
     let detailed = detailed_quote_tx(conn, tenant_id, quote_id).await?;
     crate::services::plan_phases::check_quote_schedule(&detailed, &detailed.phases)?;
+    crate::services::contract_milestones::check_quote_milestones(
+        &detailed.milestones,
+        common_clock::now().date_naive(),
+    )?;
     crate::services::plan_phases::check_quote_term(&detailed, true)
 }
 
@@ -2341,6 +2345,10 @@ pub(crate) async fn detailed_quote_tx(
             error: row.error,
             failed_at: row.failed_at,
         }),
+        milestones: crate::services::contract_milestones::quote_milestones_tx(
+            conn, tenant_id, quote_id,
+        )
+        .await?,
         offer,
     })
 }

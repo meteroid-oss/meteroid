@@ -111,6 +111,8 @@ pub struct SubscriptionEndingRow {
     pub created_at: NaiveDateTime,
     /// When the ending was decided, which its row's writing need not be.
     pub requested_at: NaiveDateTime,
+    /// What was billed in advance for the period it falls in is kept: no unused time comes back.
+    pub keeps_advance: bool,
 }
 
 impl SubscriptionEndingRow {

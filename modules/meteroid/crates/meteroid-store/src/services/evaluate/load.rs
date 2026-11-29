@@ -212,6 +212,8 @@ pub struct Overlay {
     pub billing_day_anchor: Option<u32>,
     /// A cancellation not recorded yet, requested on `rows.on`: the ending a preview lays over.
     pub ending: Option<Ending>,
+    /// Whether that cancellation keeps the advance billed (R-196).
+    pub ending_keeps_advance: bool,
 }
 
 impl Overlay {
@@ -220,6 +222,7 @@ impl Overlay {
             rows,
             billing_day_anchor: None,
             ending: None,
+            ending_keeps_advance: false,
         }
     }
 
@@ -251,6 +254,15 @@ impl Overlay {
                 at,
                 kind: EndingKind::Cancel,
             }),
+            ending_keeps_advance: false,
+        }
+    }
+
+    /// The same, keeping the advance billed for the period it falls in (R-196).
+    pub fn keeping_advance(self, keeps: bool) -> Self {
+        Self {
+            ending_keeps_advance: keeps,
+            ..self
         }
     }
 }
@@ -411,11 +423,25 @@ async fn load_facts_of(
         &ending_rows,
     )
     .await?;
+    let mut ending_keeps_advance = ending_rows
+        .iter()
+        .any(|row| row.kind == ENDING_CANCEL && row.keeps_advance);
+    let ending_fee_rows = if ending_rows.iter().any(|row| row.kind == ENDING_CANCEL) {
+        Box::pin(crate::services::subscriptions::lock_in::rows_of_ending_tx(
+            conn,
+            tenant_id,
+            subscription_id,
+        ))
+        .await?
+    } else {
+        Vec::new()
+    };
     let (mut ending, end_date, mut ending_recorded) = endings(ending_rows);
     let mut ending_day_invoiced = ending_day_invoiced;
     // A cancellation previewed: requested now, after any invoice of its day already written.
     if let Some(cancel) = overlay.and_then(|overlay| overlay.ending) {
         ending = Some(cancel);
+        ending_keeps_advance = overlay.is_some_and(|overlay| overlay.ending_keeps_advance);
         ending_recorded = overlay.map(|overlay| overlay.rows.on);
         ending_day_invoiced = db(
             diesel_models::invoices::InvoiceRow::find_existing_recurring_invoice(
@@ -513,6 +539,8 @@ async fn load_facts_of(
             arrears_from,
             ending_recorded,
             ending_day_invoiced,
+            ending_keeps_advance,
+            ending_rows: ending_fee_rows,
         },
         tenant_id,
         customer_id: subscription.customer_id,
@@ -681,6 +709,8 @@ pub(crate) async fn facts_of_details(
             arrears_from: None,
             ending_recorded: None,
             ending_day_invoiced: false,
+            ending_keeps_advance: false,
+            ending_rows: Vec::new(),
         },
         tenant_id: subscription.tenant_id,
         customer_id: subscription.customer_id,

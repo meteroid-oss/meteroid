@@ -286,6 +286,13 @@ pub async fn spawn_workers(
     }
 
     {
+        let services = services.clone();
+        join_set.spawn(async move {
+            misc::contract_milestones::run_contract_milestones_worker(services).await;
+        });
+    }
+
+    {
         use meteroid_store::leader_lock::LeaderLock;
         use meteroid_store::leader_lock::PgLeaderElection;
 

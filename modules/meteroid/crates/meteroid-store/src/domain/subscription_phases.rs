@@ -483,6 +483,115 @@ pub struct SubscriptionTermInput {
     /// Percent added to each fee priced by one amount at each renewal.
     pub uplift_percent: Option<rust_decimal::Decimal>,
     pub notice_days: u32,
+    /// `None` keeps the term's policy, anytime for a new term.
+    pub cancellation: Option<Cancellation>,
+}
+
+/// How a term may be cancelled before it ends (R-195).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Cancellation {
+    /// Billed as any cancellation: the unused advance given back (R-077).
+    #[default]
+    Anytime,
+    /// On a term's end only; earlier, the operator ends it with a reason.
+    AtTermEnd,
+    /// Earlier with the fee, the advance billed kept (R-196).
+    WithFee { fee: TerminationFee },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TerminationFee {
+    Fixed {
+        amount_subunit: i64,
+    },
+    /// A percent of the fixed fees projected from the ending to the term's end (R-164).
+    Remaining {
+        percent: rust_decimal::Decimal,
+    },
+}
+
+pub const CANCELLATION_ANYTIME: &str = "ANYTIME";
+pub const CANCELLATION_AT_TERM_END: &str = "AT_TERM_END";
+pub const CANCELLATION_WITH_FEE: &str = "WITH_FEE";
+
+impl Cancellation {
+    pub fn is_anytime(&self) -> bool {
+        *self == Cancellation::Anytime
+    }
+
+    /// The `cancellation`, `termination_fee_subunit` and `termination_fee_percent` columns.
+    pub fn columns(&self) -> (String, Option<i64>, Option<rust_decimal::Decimal>) {
+        match self {
+            Cancellation::Anytime => (CANCELLATION_ANYTIME.to_string(), None, None),
+            Cancellation::AtTermEnd => (CANCELLATION_AT_TERM_END.to_string(), None, None),
+            Cancellation::WithFee {
+                fee: TerminationFee::Fixed { amount_subunit },
+            } => (
+                CANCELLATION_WITH_FEE.to_string(),
+                Some(*amount_subunit),
+                None,
+            ),
+            Cancellation::WithFee {
+                fee: TerminationFee::Remaining { percent },
+            } => (CANCELLATION_WITH_FEE.to_string(), None, Some(*percent)),
+        }
+    }
+
+    pub fn from_columns(
+        kind: &str,
+        subunit: Option<i64>,
+        percent: Option<rust_decimal::Decimal>,
+    ) -> Self {
+        match (kind, subunit, percent) {
+            (CANCELLATION_AT_TERM_END, _, _) => Cancellation::AtTermEnd,
+            (CANCELLATION_WITH_FEE, Some(amount_subunit), _) => Cancellation::WithFee {
+                fee: TerminationFee::Fixed { amount_subunit },
+            },
+            (CANCELLATION_WITH_FEE, None, Some(percent)) => Cancellation::WithFee {
+                fee: TerminationFee::Remaining { percent },
+            },
+            _ => Cancellation::Anytime,
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        match self {
+            Cancellation::WithFee {
+                fee: TerminationFee::Fixed { amount_subunit },
+            } if *amount_subunit < 0 => Err("a termination fee is at least zero".to_string()),
+            Cancellation::WithFee {
+                fee: TerminationFee::Remaining { percent },
+            } if percent.is_sign_negative() || *percent > rust_decimal::Decimal::ONE_HUNDRED => {
+                Err("a termination fee is 0 to 100 percent of the fees left".to_string())
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+/// A cancellation dated before the term end it may take, as its term prices it (R-195, R-196).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EarlyTerminationPreview {
+    pub effective_date: NaiveDate,
+    /// The first term end it could take instead.
+    pub free_on: NaiveDate,
+    pub cancellation: Cancellation,
+    /// Billed on the ending unless waived; `None` when the policy bills none.
+    pub fee_subunit: Option<i64>,
+    /// The milestones not billed yet, billed on the ending unless waived.
+    pub milestones_subunit: i64,
+}
+
+/// An operator ending a term early its policy refuses, or waiving what it costs (R-195).
+#[derive(Debug, Clone)]
+pub struct LockInOverride {
+    pub reason: String,
+    /// The advance billed for the period the ending falls in comes back.
+    pub refund_unused: bool,
+    /// No termination fee, and the milestones not billed yet are not billed.
+    pub waive_charges: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -497,6 +606,7 @@ pub struct SubscriptionTerm {
     /// The last day an opt-out of the renewal is taken.
     pub notice_cutoff: NaiveDate,
     pub renewal_phase_id: Option<SubscriptionPhaseId>,
+    pub cancellation: Cancellation,
 }
 
 /// One edit of a batch applied to a subscription's timeline in one transaction (R-156).
@@ -595,6 +705,9 @@ pub struct QuoteTerm {
     pub renewal_months: u32,
     pub notice_days: u32,
     pub uplift_percent: Option<rust_decimal::Decimal>,
+    // Skipped when anytime so a document recorded before keeps its hash.
+    #[serde(default, skip_serializing_if = "Cancellation::is_anytime")]
+    pub cancellation: Cancellation,
 }
 
 impl QuoteTerm {
@@ -606,6 +719,95 @@ impl QuoteTerm {
             renewal_months: months(row.renewal_months),
             notice_days: months(row.notice_days),
             uplift_percent: row.uplift_percent,
+            cancellation: Cancellation::from_columns(
+                &row.cancellation,
+                row.termination_fee_subunit,
+                row.termination_fee_percent,
+            ),
         }
     }
+}
+
+/// When a milestone of a payment schedule is billed (R-197).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum MilestoneDue {
+    /// With the subscription's first invoice: its billing start.
+    Signature,
+    Date {
+        date: NaiveDate,
+    },
+    /// Pending until the operator dates it ("at go-live").
+    Event,
+}
+
+pub const MILESTONE_SIGNATURE: &str = "SIGNATURE";
+pub const MILESTONE_DATE: &str = "DATE";
+pub const MILESTONE_EVENT: &str = "EVENT";
+
+impl MilestoneDue {
+    pub fn columns(&self) -> (String, Option<NaiveDate>) {
+        match self {
+            MilestoneDue::Signature => (MILESTONE_SIGNATURE.to_string(), None),
+            MilestoneDue::Date { date } => (MILESTONE_DATE.to_string(), Some(*date)),
+            MilestoneDue::Event => (MILESTONE_EVENT.to_string(), None),
+        }
+    }
+
+    /// An event dated by the operator reads as a date.
+    pub fn from_columns(kind: &str, date: Option<NaiveDate>) -> Self {
+        match (kind, date) {
+            (MILESTONE_SIGNATURE, _) => MilestoneDue::Signature,
+            (_, Some(date)) => MilestoneDue::Date { date },
+            _ => MilestoneDue::Event,
+        }
+    }
+}
+
+/// A charge of the signed payment schedule, in the quote's currency.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuoteMilestone {
+    pub label: String,
+    pub amount_subunit: i64,
+    pub due: MilestoneDue,
+}
+
+impl QuoteMilestone {
+    pub fn validate(&self) -> Result<(), String> {
+        let label = self.label.trim();
+        if label.is_empty() || label.chars().count() > 200 {
+            return Err("a milestone is named, in at most 200 characters".to_string());
+        }
+        if self.amount_subunit <= 0 {
+            return Err(format!("the milestone {label} bills more than zero"));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MilestoneState {
+    /// Not billed yet: on its date, or once the operator dates its event.
+    Pending,
+    /// Its fee row written: billed on its day, or on the subscription's early ending.
+    Billed {
+        at: NaiveDateTime,
+        on_ending: bool,
+    },
+    Waived {
+        at: NaiveDateTime,
+        reason: String,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct SubscriptionMilestone {
+    pub id: uuid::Uuid,
+    pub subscription_id: SubscriptionId,
+    pub label: String,
+    pub amount_subunit: i64,
+    /// As signed: an event stays an event once dated.
+    pub due_kind: String,
+    pub due: MilestoneDue,
+    pub state: MilestoneState,
 }

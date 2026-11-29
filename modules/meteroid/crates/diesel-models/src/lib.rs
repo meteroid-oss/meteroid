@@ -82,6 +82,7 @@ pub mod add_ons;
 pub mod applied_coupons;
 pub mod bank_accounts;
 pub mod checkout_sessions;
+pub mod contract_milestones;
 pub mod coupon_add_ons;
 pub mod coupon_plans;
 pub mod coupons;

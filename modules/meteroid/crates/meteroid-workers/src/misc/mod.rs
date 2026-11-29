@@ -1,5 +1,6 @@
 pub mod abandoned_purchase_cleanup;
 pub mod checkout_session_cleanup;
+pub mod contract_milestones;
 pub mod credit_input_feed;
 pub mod currency_rates_worker;
 pub mod customer_credit;

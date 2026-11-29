@@ -48,6 +48,7 @@ fn term(term_end: NaiveDate, auto_renew: bool, notice_days: u32) -> Subscription
         renewal_months: 2,
         uplift_percent: None,
         notice_days,
+        cancellation: None,
     }
 }
 

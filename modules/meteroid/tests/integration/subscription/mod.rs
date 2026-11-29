@@ -12,6 +12,7 @@ mod checkout_session;
 mod checkout_terminal_invoice;
 mod checkout_with_credit;
 mod consolidation;
+mod contract_lock_in;
 mod controller_on_facts;
 mod coupon_terms;
 mod coupons;
