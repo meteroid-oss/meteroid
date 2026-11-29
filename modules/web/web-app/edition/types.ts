@@ -68,6 +68,8 @@ export interface PlanRolloutLinks {
   migrate?: { href: string; subscriptions?: number }
   /** Moves the plan's subscriptions to another plan, archiving it once scheduled. */
   retire: string
+  /** Moves the subscriptions on other versions to the version given: a version just published. */
+  migrateTo: (versionId: string) => string
 }
 
 /** Carrying a plan's prices to its live subscriptions; unset links: no rollout can be planned. */

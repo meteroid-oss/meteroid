@@ -1,6 +1,7 @@
 import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query'
 import {
   Button,
+  Checkbox,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -92,6 +93,7 @@ export const PlanActions = ({ onHistory }: { onHistory?: () => void }) => {
   const [isBusy, setIsBusy] = useState(false)
   const [isConfirmOpen, setConfirmOpen] = useState(false)
   const [isPublishOpen, setPublishOpen] = useState(false)
+  const [migrateAfter, setMigrateAfter] = useState(true)
   const queryClient = useQueryClient()
 
   const wip = editedComponents.length > 0
@@ -148,6 +150,17 @@ export const PlanActions = ({ onHistory }: { onHistory?: () => void }) => {
     }
   }
 
+  const usePlanRollouts = slotItems('planDetail.rollouts')[0]?.useLinks ?? useNoPlanRollouts
+  const rollouts = usePlanRollouts({
+    planId: planWithVersion.plan?.id,
+    activeVersionId: overview?.activeVersion?.id,
+    activeVersion: overview?.activeVersion?.version,
+  })
+  const live = overview?.activeVersion
+  const subscriptions = overview?.subscriptionCount ?? 0
+  // Publishing over a version with subscriptions: their migration planned next, unless unticked.
+  const migrating = !!rollouts && !!live && subscriptions > 0 && migrateAfter
+
   const publishPlanMutation = useMutation(publishPlanVersion, {
     onSuccess: async res => {
       queryClient.invalidateQueries({
@@ -178,6 +191,10 @@ export const PlanActions = ({ onHistory }: { onHistory?: () => void }) => {
       const version = res.planVersion?.version
       setIsBusy(false)
 
+      if (migrating && rollouts && res.planVersion) {
+        navigate(rollouts.migrateTo(res.planVersion.id))
+        return
+      }
       navigate(`${basePath}/plans/${planWithVersion.plan?.id}/${version}`)
     },
   })
@@ -261,20 +278,11 @@ export const PlanActions = ({ onHistory }: { onHistory?: () => void }) => {
     }
   }
 
-  const usePlanRollouts = slotItems('planDetail.rollouts')[0]?.useLinks ?? useNoPlanRollouts
-  const rollouts = usePlanRollouts({
-    planId: planWithVersion.plan?.id,
-    activeVersionId: overview?.activeVersion?.id,
-    activeVersion: overview?.activeVersion?.version,
-  })
-
   const isOutdatedDraft = isDraft && planWithVersion.version?.usesProductPricing === false
 
   if (isExpress || !canManage) return null
 
   const number = planWithVersion.version?.version
-  const live = overview?.activeVersion
-  const subscriptions = overview?.subscriptionCount ?? 0
 
   return isDraft ? (
     <>
@@ -308,7 +316,7 @@ export const PlanActions = ({ onHistory }: { onHistory?: () => void }) => {
       <ConfirmationModal
         visible={isPublishOpen}
         header={`Publish${number ? ` v${number}` : ' this version'}`}
-        buttonLabel="Publish"
+        buttonLabel={migrating ? 'Publish and plan the migration' : 'Publish'}
         onSelectCancel={() => setPublishOpen(false)}
         onSelectConfirm={() => {
           setPublishOpen(false)
@@ -319,13 +327,25 @@ export const PlanActions = ({ onHistory }: { onHistory?: () => void }) => {
           <p className="py-4 text-sm text-muted-foreground">
             New subscriptions get{number ? ` v${number}` : ' this version'} and its prices.
             {live && subscriptions > 0
-              ? ` The ${subscriptions} ${subscriptions === 1 ? 'subscription' : 'subscriptions'} on v${live.version} stay on it until you migrate them${
-                  rollouts
-                    ? `: once published, Migrate subscriptions in the plan’s header moves them, each on its renewal and told ahead.`
-                    : '.'
-                }`
+              ? ` The ${subscriptions} ${subscriptions === 1 ? 'subscription' : 'subscriptions'} on v${live.version} stay on it until you migrate them.`
               : ''}
           </p>
+          {rollouts && live && subscriptions > 0 && (
+            <label className="flex items-start gap-2 pb-4 text-sm">
+              <Checkbox
+                className="mt-0.5"
+                checked={migrateAfter}
+                onCheckedChange={checked => setMigrateAfter(checked === true)}
+              />
+              <span>
+                Then plan their migration
+                <span className="block text-xs text-muted-foreground">
+                  Each moves on its renewal and is told ahead; nothing is written before it is
+                  approved.
+                </span>
+              </span>
+            </label>
+          )}
         </Modal.Content>
       </ConfirmationModal>
       <ConfirmationModal
