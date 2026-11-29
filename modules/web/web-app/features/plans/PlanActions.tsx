@@ -51,6 +51,17 @@ import type { PlanRolloutLinks, PlanRolloutsContext } from '@/edition/types'
 
 const useNoPlanRollouts = (_ctx: PlanRolloutsContext): PlanRolloutLinks | undefined => undefined
 
+/** The plan's rollout links, from the edition: unset without rollouts or the right to plan one. */
+export const usePlanRolloutLinks = () => {
+  const overview = usePlanOverview()
+  const usePlanRollouts = slotItems('planDetail.rollouts')[0]?.useLinks ?? useNoPlanRollouts
+  return usePlanRollouts({
+    planId: overview?.id,
+    activeVersionId: overview?.activeVersion?.id,
+    activeVersion: overview?.activeVersion?.version,
+  })
+}
+
 /** A published version is edited through the draft: open it, or copy this version into a new one. */
 export const useEditInDraft = () => {
   const overview = usePlanOverview()
@@ -150,12 +161,7 @@ export const PlanActions = ({ onHistory }: { onHistory?: () => void }) => {
     }
   }
 
-  const usePlanRollouts = slotItems('planDetail.rollouts')[0]?.useLinks ?? useNoPlanRollouts
-  const rollouts = usePlanRollouts({
-    planId: planWithVersion.plan?.id,
-    activeVersionId: overview?.activeVersion?.id,
-    activeVersion: overview?.activeVersion?.version,
-  })
+  const rollouts = usePlanRolloutLinks()
   const live = overview?.activeVersion
   const subscriptions = overview?.subscriptionCount ?? 0
   // Publishing over a version with subscriptions: their migration planned next, unless unticked.

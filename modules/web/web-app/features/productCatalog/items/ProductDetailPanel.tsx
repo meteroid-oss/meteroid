@@ -19,12 +19,13 @@ import {
   Skeleton,
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArchiveIcon, ArchiveRestoreIcon, CopyIcon, MoreHorizontal } from 'lucide-react'
+import { ArchiveIcon, ArchiveRestoreIcon, MoreHorizontal } from 'lucide-react'
 import { Fragment, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 
 import { Gate } from '@/components/Gate'
+import { LocalId } from '@/components/LocalId'
 import { ProductAppearancePicker } from '@/features/productCatalog/items/ProductAppearancePicker'
 import { ProductEntitlementsSection } from '@/features/productCatalog/items/ProductEntitlementsSection'
 import { ProductIcon } from '@/features/productCatalog/items/ProductIcon'
@@ -34,7 +35,6 @@ import { useProductArchive } from '@/features/productCatalog/items/useProductArc
 import { useBasePath } from '@/hooks/useBasePath'
 import { useQuery } from '@/lib/connectrpc'
 import { env } from '@/lib/env'
-import { copyToClipboard } from '@/lib/helpers'
 import { FeeStructure_UsageModel } from '@/rpc/api/prices/v1/models_pb'
 import {
   getProduct,
@@ -245,17 +245,7 @@ export const ProductDetailPanel = ({ productId, onClose }: ProductDetailPanelPro
                 </Gate>
               </Property>
               <Property label="API handle">
-                <button
-                  type="button"
-                  title="Copy"
-                  onClick={() =>
-                    copyToClipboard(product.localId, () => toast.success('Copied to clipboard'))
-                  }
-                  className="group inline-flex max-w-full items-center gap-1.5 font-mono text-xs text-muted-foreground hover:text-foreground"
-                >
-                  <span className="truncate">{product.localId}</span>
-                  <CopyIcon size={11} className="shrink-0 opacity-60 group-hover:opacity-100" />
-                </button>
+                <LocalId localId={product.localId} className="max-w-40" />
               </Property>
               {product.createdAt && (
                 <Property label="Created">{parseAndFormatDate(product.createdAt)}</Property>

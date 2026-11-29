@@ -13,7 +13,7 @@ import {
   TabsList,
   TabsTrigger,
 } from '@md/ui'
-import { AlertCircleIcon, ArrowLeftIcon, MoreHorizontalIcon } from 'lucide-react'
+import { AlertCircleIcon, MoreHorizontalIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
@@ -38,7 +38,6 @@ export type EndpointTab = 'overview' | 'testing' | 'advanced'
 interface Props {
   endpoint: WebhookEndpoint
   initialTab?: EndpointTab
-  onBack: () => void
   onEdit: () => void
   onSetUp: () => void
   onRevealSecret: () => void
@@ -52,7 +51,6 @@ interface Props {
 export const EndpointPage = ({
   endpoint,
   initialTab = 'overview',
-  onBack,
   onEdit,
   onSetUp,
   onRevealSecret,
@@ -66,10 +64,7 @@ export const EndpointPage = ({
 
   return (
     <div className="flex max-w-4xl flex-col gap-5">
-      <div className="space-y-3">
-        <Button variant="ghost" size="sm" hasIcon className="-ml-2" onClick={onBack}>
-          <ArrowLeftIcon size={14} /> Webhooks
-        </Button>
+      <div>
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-2">

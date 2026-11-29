@@ -17,6 +17,7 @@ import {
   TimerIcon,
   TrendingUpIcon,
   UserCheckIcon,
+  Waypoints,
 } from 'lucide-react'
 import { ReactNode, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
@@ -37,7 +38,7 @@ import { useGrantNames } from '@/features/offers/GrantChips'
 import { grantChip, grantsFromProto } from '@/features/offers/grants'
 import { ListPlanVersionTab } from '@/features/plans/ListPlanVersion'
 import { AddRow, MoreForPlan } from '@/features/plans/MoreForPlan'
-import { PlanActions } from '@/features/plans/PlanActions'
+import { PlanActions, usePlanRolloutLinks } from '@/features/plans/PlanActions'
 import { PlanEntitlementsSection } from '@/features/plans/PlanEntitlementsSection'
 import { PlanStatusBadge } from '@/features/plans/PlanStatusBadge'
 import { AddOnSection } from '@/features/plans/addons/AddOnSection'
@@ -293,6 +294,7 @@ const SubscriptionsTab = () => {
 
   const navigate = useNavigate()
   const basePath = useBasePath()
+  const migrate = usePlanRolloutLinks()?.migrate
 
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
@@ -320,6 +322,16 @@ const SubscriptionsTab = () => {
   return (
     <ContainedTableSection
       title="Subscriptions"
+      headerExtra={
+        migrate && (
+          <Button asChild variant="secondary" size="sm" hasIcon>
+            <Link to={migrate.href}>
+              <Waypoints size={14} className="text-muted-foreground" />
+              Migrate {migrate.subscriptions} to v{overview?.activeVersion?.version}
+            </Link>
+          </Button>
+        )
+      }
       actionLabel="New subscription"
       onAction={
         !isExpress

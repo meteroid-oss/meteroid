@@ -56,7 +56,11 @@ export const CouponsTable: FunctionComponent<CouponsTableProps> = ({
         enableSorting: true,
         cell: ({ row }) => (
           <div className="min-w-0">
-            <span className="font-mono font-medium">{row.original.code}</span>
+            <LocalId
+              localId={row.original.code}
+              className="max-w-48 font-medium"
+              buttonClassName="h-6 px-2 py-0 text-[12px]"
+            />
             {row.original.description && (
               <span className="block max-w-xs truncate text-xs text-muted-foreground">
                 {row.original.description}
@@ -119,12 +123,6 @@ export const CouponsTable: FunctionComponent<CouponsTableProps> = ({
                   {parseAndFormatDate(row.original.createdAt)}
                 </span>
               ),
-            },
-            {
-              header: 'API Handle',
-              id: 'localId',
-              cell: ({ row }) => <LocalId localId={row.original.localId} className="max-w-16" />,
-              enableSorting: false,
             },
           ]) as ColumnDef<Coupon>[]),
     ],

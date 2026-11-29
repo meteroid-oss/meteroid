@@ -386,7 +386,7 @@ export const CouponDetails: FunctionComponent<{ couponLocalId: string; onClose: 
         </dd>
         <dt className="text-muted-foreground">Per customer</dt>
         <dd>{isCreditCoupon ? 'Once' : coupon.reusable ? 'Reusable' : 'Once'}</dd>
-        <dt className="text-muted-foreground">API handle</dt>
+        <dt className="text-muted-foreground">ID</dt>
         <dd>
           <LocalId localId={coupon.localId} className="max-w-24" />
         </dd>

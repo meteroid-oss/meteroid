@@ -1,7 +1,5 @@
 import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query'
 import {
-  Alert,
-  AlertDescription,
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -10,7 +8,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertTitle,
   Badge,
   Button,
   Collapsible,
@@ -47,18 +44,13 @@ import {
   cn,
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
-import {
-  CheckIcon,
-  ChevronRightIcon,
-  CopyIcon,
-  KeyRoundIcon,
-  PlusIcon,
-  RefreshCwIcon,
-  Trash2Icon,
-} from 'lucide-react'
+import { ChevronRightIcon, CopyIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from 'lucide-react'
 import { FunctionComponent, useState } from 'react'
 import { toast } from 'sonner'
 
+import { EmptyState } from '@/components/empty-state/EmptyState'
+import { ListPageLayout } from '@/components/layouts'
+import { DEVELOPERS_CRUMB, DeveloperTabs } from '@/features/developers/DeveloperTabs'
 import {
   AccessLevel,
   ApiKeyKind,
@@ -73,7 +65,6 @@ import {
   noAccess,
   parseOrigins,
 } from '@/features/settings/apiKeys/apiKeyForm'
-import { SettingsEmptyState, SettingsSection } from '@/features/settings/components/SettingsSection'
 import { useQuery } from '@/lib/connectrpc'
 import { copyToClipboard } from '@/lib/helpers'
 import {
@@ -280,196 +271,200 @@ export const ApiKeysTab: FunctionComponent = () => {
   const copy = (value: string) => copyToClipboard(value, () => toast.success('Copied !'))
 
   return (
-    <div className="flex max-w-3xl flex-col gap-6">
-      <SettingsSection
-        divided={false}
-        description="Secret keys call the API from your servers. Publishable keys read your pricing pages from your website."
-        action={
-          <Button hasIcon onClick={() => setIsCreateDialogOpen(true)} size="sm">
-            <PlusIcon size={12} /> Create API key
+    <>
+      <ListPageLayout
+        title="API keys"
+        breadcrumbs={[DEVELOPERS_CRUMB]}
+        tabs={<DeveloperTabs />}
+        actions={
+          <Button variant="primary" size="sm" hasIcon onClick={() => setIsCreateDialogOpen(true)}>
+            <PlusIcon size={14} /> Create API key
           </Button>
         }
+        toolbar={
+          <span className="truncate pl-2 text-[13px] text-muted-foreground">
+            Secret keys call the API from your servers. Publishable keys read your pricing pages
+            from your website.
+          </span>
+        }
       >
-        <div className="space-y-4">
-          {loading && (
-            <Alert variant="default">
-              <Skeleton height={20} width="100%" />
-            </Alert>
-          )}
-          {!loading && displayed && (
-            <Alert variant="success">
-              <CheckIcon size={16} />
-              <AlertTitle className="pb-2 pt-1">Success !</AlertTitle>
-              <AlertDescription className="text-foreground">
-                <div className="pb-2">
-                  {displayed.kind === 'secret'
-                    ? 'This is your API key. Copy it and store it securely, it will not be displayed again'
-                    : 'This is your publishable key. It is not a secret: you can copy it again from the list.'}
-                </div>
-                <InputWithIcon
-                  value={displayed.apiKey}
-                  readOnly
-                  icon={<CopyIcon className="group-hover:text-success" />}
-                  className="cursor-pointer"
-                  containerClassName="group"
-                  onClick={() => copy(displayed.apiKey)}
-                />
-              </AlertDescription>
-            </Alert>
-          )}
-
-          {sortedTokens.length === 0 ? (
-            <SettingsEmptyState
-              icon={<KeyRoundIcon />}
-              title="No API keys yet"
-              action={
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  hasIcon
-                  onClick={() => setIsCreateDialogOpen(true)}
-                >
-                  <PlusIcon size={14} /> Create API key
-                </Button>
-              }
-            >
-              Create a secret key for your servers, or a publishable key for your website.
-            </SettingsEmptyState>
-          ) : (
-            <div className="overflow-hidden rounded-lg border border-border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead className="whitespace-nowrap">Key</TableHead>
-                    <TableHead className="w-px whitespace-nowrap">Created</TableHead>
-                    <TableHead className="w-px whitespace-nowrap">Last used</TableHead>
-                    <TableHead className="w-px"></TableHead>
+        {tokens.isLoading ? (
+          <div className="space-y-2 p-4">
+            <Skeleton height={20} width="100%" />
+            <Skeleton height={20} width="100%" />
+          </div>
+        ) : sortedTokens.length === 0 ? (
+          <EmptyState
+            title="No API keys yet"
+            description="Create a secret key for your servers, or a publishable key for your website."
+            actions={
+              <Button
+                size="sm"
+                variant="secondary"
+                hasIcon
+                onClick={() => setIsCreateDialogOpen(true)}
+              >
+                <PlusIcon size={14} /> Create API key
+              </Button>
+            }
+          />
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Name</TableHead>
+                <TableHead className="whitespace-nowrap">Key</TableHead>
+                <TableHead className="w-px whitespace-nowrap">Created</TableHead>
+                <TableHead className="w-px whitespace-nowrap">Last used</TableHead>
+                <TableHead className="w-px"></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {sortedTokens.map(token => {
+                const publishable = token.kind === ApiTokenKind.PUBLISHABLE
+                const expiry = describeExpiry(token.expiresAt, now)
+                const rollable = !publishable && !token.replacedById && expiry?.tone !== 'expired'
+                return (
+                  <TableRow key={token.id}>
+                    <TableCell className="max-w-[240px]">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate font-medium" title={token.name}>
+                          {token.name}
+                        </span>
+                        {publishable && (
+                          <Badge variant="secondary" size="sm">
+                            Publishable
+                          </Badge>
+                        )}
+                        {token.permissions && (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span>
+                                <Badge variant="outline" size="sm">
+                                  Restricted
+                                </Badge>
+                              </span>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              {grantsSummary(token.permissions).map(g => (
+                                <div key={g.label}>
+                                  {g.label}: {LEVEL_LABEL[g.level]}
+                                </div>
+                              ))}
+                            </TooltipContent>
+                          </Tooltip>
+                        )}
+                        {token.replacedById && (
+                          <Badge variant="secondary" size="sm">
+                            Rolled
+                          </Badge>
+                        )}
+                      </div>
+                      {expiry && (
+                        <div
+                          className={cn(
+                            'text-xs',
+                            expiry.tone === 'muted' && 'text-muted-foreground',
+                            expiry.tone === 'warning' && 'text-warning',
+                            expiry.tone === 'expired' && 'text-destructive'
+                          )}
+                        >
+                          {expiry.label}
+                          {token.lifetimeDays && !token.replacedById
+                            ? ` · roll every ${token.lifetimeDays} days`
+                            : ''}
+                        </div>
+                      )}
+                      {publishable && (
+                        <div
+                          className="truncate text-xs text-muted-foreground"
+                          title={token.allowedOrigins.join(', ')}
+                        >
+                          {token.allowedOrigins.length > 0
+                            ? token.allowedOrigins.join(', ')
+                            : 'Any origin'}
+                        </div>
+                      )}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap font-mono text-xs text-muted-foreground">
+                      {publishable && token.publishableKey ? (
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-1 hover:text-foreground"
+                          onClick={() => copy(token.publishableKey!)}
+                          title="Copy the key"
+                        >
+                          {token.hint}
+                          <CopyIcon size={12} />
+                        </button>
+                      ) : (
+                        token.hint
+                      )}
+                    </TableCell>
+                    <TableCell className="w-px whitespace-nowrap text-sm text-muted-foreground">
+                      {parseAndFormatDateTime(token.createdAt)}
+                    </TableCell>
+                    <TableCell className="w-px whitespace-nowrap text-sm text-muted-foreground">
+                      {token.lastUsedAt ? parseAndFormatDateTime(token.lastUsedAt) : 'Never'}
+                    </TableCell>
+                    <TableCell className="w-px whitespace-nowrap">
+                      {rollable && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          title="Roll the key"
+                          onClick={() => {
+                            setRollGrace('24')
+                            setTokenToRoll({ id: token.id, name: token.name })
+                          }}
+                          className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
+                        >
+                          <RefreshCwIcon size={16} />
+                        </Button>
+                      )}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        title="Revoke the key"
+                        onClick={() => setTokenToDelete({ id: token.id, name: token.name })}
+                        className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+                      >
+                        <Trash2Icon size={16} />
+                      </Button>
+                    </TableCell>
                   </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {sortedTokens.map(token => {
-                    const publishable = token.kind === ApiTokenKind.PUBLISHABLE
-                    const expiry = describeExpiry(token.expiresAt, now)
-                    const rollable =
-                      !publishable && !token.replacedById && expiry?.tone !== 'expired'
-                    return (
-                      <TableRow key={token.id}>
-                        <TableCell className="max-w-[240px]">
-                          <div className="flex items-center gap-2">
-                            <span className="truncate font-medium" title={token.name}>
-                              {token.name}
-                            </span>
-                            {publishable && (
-                              <Badge variant="secondary" size="sm">
-                                Publishable
-                              </Badge>
-                            )}
-                            {token.permissions && (
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <span>
-                                    <Badge variant="outline" size="sm">
-                                      Restricted
-                                    </Badge>
-                                  </span>
-                                </TooltipTrigger>
-                                <TooltipContent>
-                                  {grantsSummary(token.permissions).map(g => (
-                                    <div key={g.label}>
-                                      {g.label}: {LEVEL_LABEL[g.level]}
-                                    </div>
-                                  ))}
-                                </TooltipContent>
-                              </Tooltip>
-                            )}
-                            {token.replacedById && (
-                              <Badge variant="secondary" size="sm">
-                                Rolled
-                              </Badge>
-                            )}
-                          </div>
-                          {expiry && (
-                            <div
-                              className={cn(
-                                'text-xs',
-                                expiry.tone === 'muted' && 'text-muted-foreground',
-                                expiry.tone === 'warning' && 'text-warning',
-                                expiry.tone === 'expired' && 'text-destructive'
-                              )}
-                            >
-                              {expiry.label}
-                              {token.lifetimeDays && !token.replacedById
-                                ? ` · roll every ${token.lifetimeDays} days`
-                                : ''}
-                            </div>
-                          )}
-                          {publishable && (
-                            <div
-                              className="truncate text-xs text-muted-foreground"
-                              title={token.allowedOrigins.join(', ')}
-                            >
-                              {token.allowedOrigins.length > 0
-                                ? token.allowedOrigins.join(', ')
-                                : 'Any origin'}
-                            </div>
-                          )}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap font-mono text-xs text-muted-foreground">
-                          {publishable && token.publishableKey ? (
-                            <button
-                              type="button"
-                              className="inline-flex items-center gap-1 hover:text-foreground"
-                              onClick={() => copy(token.publishableKey!)}
-                              title="Copy the key"
-                            >
-                              {token.hint}
-                              <CopyIcon size={12} />
-                            </button>
-                          ) : (
-                            token.hint
-                          )}
-                        </TableCell>
-                        <TableCell className="w-px whitespace-nowrap text-sm text-muted-foreground">
-                          {parseAndFormatDateTime(token.createdAt)}
-                        </TableCell>
-                        <TableCell className="w-px whitespace-nowrap text-sm text-muted-foreground">
-                          {token.lastUsedAt ? parseAndFormatDateTime(token.lastUsedAt) : 'Never'}
-                        </TableCell>
-                        <TableCell className="w-px whitespace-nowrap">
-                          {rollable && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              title="Roll the key"
-                              onClick={() => {
-                                setRollGrace('24')
-                                setTokenToRoll({ id: token.id, name: token.name })
-                              }}
-                              className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
-                            >
-                              <RefreshCwIcon size={16} />
-                            </Button>
-                          )}
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            title="Revoke the key"
-                            onClick={() => setTokenToDelete({ id: token.id, name: token.name })}
-                            className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
-                          >
-                            <Trash2Icon size={16} />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </div>
-      </SettingsSection>
+                )
+              })}
+            </TableBody>
+          </Table>
+        )}
+      </ListPageLayout>
+
+      <Dialog open={!!displayed} onOpenChange={open => !open && setDisplayed(undefined)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {displayed?.kind === 'publishable' ? 'Publishable key created' : 'API key created'}
+            </DialogTitle>
+            <DialogDescription>
+              {displayed?.kind === 'publishable'
+                ? 'It is not a secret: you can copy it again from the list.'
+                : 'Copy it and store it securely: it is not shown again.'}
+            </DialogDescription>
+          </DialogHeader>
+          <InputWithIcon
+            value={displayed?.apiKey ?? ''}
+            readOnly
+            icon={<CopyIcon className="group-hover:text-success" />}
+            className="cursor-pointer font-mono text-xs"
+            containerClassName="group"
+            onClick={() => displayed && copy(displayed.apiKey)}
+          />
+          <DialogFooter>
+            <Button onClick={() => setDisplayed(undefined)}>Done</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={isCreateDialogOpen}
@@ -720,6 +715,6 @@ export const ApiKeysTab: FunctionComponent = () => {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </>
   )
 }

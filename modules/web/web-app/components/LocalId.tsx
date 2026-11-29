@@ -20,8 +20,8 @@ export const LocalId = ({
         'bg-foreground/[0.072] text-secondary-foreground hover:bg-foreground/[0.1] dark:bg-foreground/[0.072] dark:hover:bg-foreground/[0.1]',
         buttonClassName
       )}
-      // An identifier: mono, in capitals (shown so; the copy keeps it as it is).
-      className={cn('font-mono uppercase tracking-wide', className)}
+      // Shown exactly as the API takes it: base62 ids and codes are case-sensitive.
+      className={cn('font-mono', className)}
     />
   )
 }

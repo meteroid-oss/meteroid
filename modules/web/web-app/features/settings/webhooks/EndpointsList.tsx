@@ -13,10 +13,10 @@ import {
   TableHeader,
   TableRow,
 } from '@md/ui'
-import { BracesIcon, MoreVerticalIcon, PlusIcon } from 'lucide-react'
+import { MoreVerticalIcon, PlusIcon } from 'lucide-react'
 import { useMemo } from 'react'
 
-import { SettingsEmptyState } from '@/features/settings/components/SettingsSection'
+import { EmptyState } from '@/components/empty-state/EmptyState'
 import { EndpointStatusBadge, EventTypesSummary } from '@/features/settings/webhooks/badges'
 import {
   lastDeliveryAt,
@@ -68,26 +68,22 @@ export const EndpointsList = ({
     [endpoints]
   )
   return (
-    <div className="overflow-hidden rounded-lg border border-border">
+    <>
       {isLoading ? (
         <div className="space-y-2 p-4">
           <Skeleton height={20} width="100%" />
           <Skeleton height={20} width="100%" />
         </div>
       ) : endpoints.length === 0 ? (
-        <SettingsEmptyState
-          framed={false}
-          icon={<BracesIcon />}
+        <EmptyState
           title="No endpoints yet"
-          action={
+          description="Add a URL and we'll POST a signed JSON event to it each time something happens in billing, like an invoice being paid."
+          actions={
             <Button size="sm" variant="secondary" hasIcon onClick={onAdd}>
               <PlusIcon size={14} /> Add endpoint
             </Button>
           }
-        >
-          Add a URL and we&apos;ll POST a signed JSON event to it each time something happens in
-          billing, like an invoice being paid.
-        </SettingsEmptyState>
+        />
       ) : (
         <Table>
           <TableHeader>
@@ -110,7 +106,7 @@ export const EndpointsList = ({
                   className="cursor-pointer"
                   onClick={() => onOpen(endpoint)}
                 >
-                  <TableCell className="max-w-[300px]">
+                  <TableCell className="max-w-[480px]">
                     <div className="truncate font-mono text-xs" title={endpoint.url}>
                       {endpoint.url}
                     </div>
@@ -180,6 +176,6 @@ export const EndpointsList = ({
           </TableBody>
         </Table>
       )}
-    </div>
+    </>
   )
 }

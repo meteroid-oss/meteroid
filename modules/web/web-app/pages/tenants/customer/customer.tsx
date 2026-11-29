@@ -433,7 +433,7 @@ export const Customer = () => {
                         <LocalId
                           localId={data.localId}
                           buttonClassName="h-6 max-w-full px-2 py-0 gap-1.5 bg-transparent text-muted-foreground hover:text-foreground dark:bg-transparent"
-                          className="min-w-0 text-[11px] tracking-normal"
+                          className="min-w-0 text-[11px]"
                         />
                       </span>
                     }

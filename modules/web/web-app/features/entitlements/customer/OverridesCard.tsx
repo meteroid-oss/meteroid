@@ -1,5 +1,5 @@
 import { Badge, Button, Card, Skeleton, cn } from '@md/ui'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { PanelEmptyState } from '@/components/empty-state/PanelEmptyState'
 import { useMembers } from '@/features/accounts/hooks/useMembers'
@@ -34,10 +34,17 @@ export const OverridesCard = ({ customerId }: { customerId: string }) => {
   const query = useQuery(listEntitlementsByEntity, { entity: { EntityId: owner } })
   const [editing, setEditing] = useState<Editing>()
   const [showEnded, setShowEnded] = useState(false)
-  // `?override=temporary` opens a temporary override, as links from the customer's overview do.
+  // `?override=temporary` opens a temporary override, once per navigation: closing the sheet
+  // must not reopen it while the param is still in the URL.
   const [requested, setRequested] = useQueryState('override', '', { replace: true })
+  const consumed = useRef(false)
   useEffect(() => {
-    if (requested !== 'temporary' || !canEdit) return
+    if (requested !== 'temporary') {
+      consumed.current = false
+      return
+    }
+    if (!canEdit || consumed.current) return
+    consumed.current = true
     setEditing({ temporary: true })
     setRequested('')
   }, [requested, canEdit, setRequested])
