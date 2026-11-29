@@ -47,7 +47,20 @@ fn is_orphan(db_name: &str) -> bool {
         .split('_')
         .nth(2)
         .and_then(|pid| pid.parse::<i32>().ok())
-        .is_some_and(|pid| unsafe { kill(pid, 0) } != 0)
+        .is_some_and(|pid| !process_alive(pid))
+}
+
+pub(crate) fn process_alive(pid: i32) -> bool {
+    unsafe { kill(pid, 0) == 0 }
+}
+
+/// Held while a container every test process of the machine shares is looked up or started.
+pub(crate) fn machine_lock(name: &str) -> std::fs::File {
+    let lock = std::fs::File::create(std::env::temp_dir().join(format!("{name}.lock")))
+        .unwrap_or_else(|e| panic!("Could not open the {name} lock file: {e}"));
+    lock.lock()
+        .unwrap_or_else(|e| panic!("Could not lock the {name} lock file: {e}"));
+    lock
 }
 
 /// A database cloned from the template. Dropping the handle drops the database,
@@ -139,10 +152,7 @@ struct SharedPostgres {
 /// migrations are unchanged.
 fn shared_postgres_url() -> String {
     let name = format!("meteroid-test-postgres-{POSTGRES_TAG}");
-    let lock = std::fs::File::create(std::env::temp_dir().join(format!("{name}.lock")))
-        .expect("Could not open the test Postgres lock file");
-    lock.lock()
-        .expect("Could not lock the test Postgres lock file");
+    let _lock = machine_lock(&name);
 
     if docker(&["inspect", "-f", "{{.State.Running}}", &name]).as_deref() != Some("true") {
         let _ = docker(&["rm", "-f", &name]);
@@ -194,7 +204,7 @@ fn wait_for_postgres(url: &str) {
 }
 
 /// Trimmed stdout of a successful `docker` command.
-fn docker(args: &[&str]) -> Option<String> {
+pub(crate) fn docker(args: &[&str]) -> Option<String> {
     let output = std::process::Command::new("docker")
         .args(args)
         .output()

@@ -92,6 +92,10 @@ pub struct KafkaConfig {
     #[envconfig(from = "KAFKA_RAW_TOPIC", default = "meteroid-events-raw")]
     pub kafka_raw_topic: String,
 
+    /// The group the ClickHouse sink consumes the raw topic as.
+    #[envconfig(from = "KAFKA_CONSUMER_GROUP", default = "clickhouse-events-raw")]
+    pub kafka_consumer_group: String,
+
     #[envconfig(from = "KAFKA_PRODUCER_LINGER_MS", default = "20")]
     pub kafka_producer_linger_ms: u32, // Maximum time between producer batches during low traffic
 

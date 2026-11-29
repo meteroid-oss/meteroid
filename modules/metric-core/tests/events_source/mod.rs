@@ -35,7 +35,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("metering/src/migrations/legacy.rs", "copy_base62_events"),
     (
         "meteroid/crates/meteroid-testkit/src/metering_it/config.rs",
-        "mocked_config",
+        "config",
     ),
 ];
 

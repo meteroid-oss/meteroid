@@ -61,14 +61,7 @@ async fn test_metering_e2e() {
     )
     .await;
 
-    let (
-        (_kafka_container, kafka_port),
-        (_clickhouse_container, clickhouse_http_port, clickhouse_tcp_port),
-    ) = metering_it::container::start_kafka_and_clickhouse().await;
-
-    metering_it::kafka::create_topic(kafka_port, "meteroid-events-raw")
-        .await
-        .expect("Could not create topic");
+    let metering_data = metering_it::shared::shared_metering().await;
 
     // we start meteroid and metering
 
@@ -83,14 +76,7 @@ async fn test_metering_e2e() {
     let metering_listener = metering_it::container::bind_metering_grpc().await;
     let metering_port = metering_listener.local_addr().unwrap().port();
 
-    let metering_config = metering_it::config::mocked_config(
-        meteroid_port,
-        metering_port,
-        clickhouse_http_port,
-        clickhouse_tcp_port,
-        kafka_port,
-        "meteroid-events-raw".to_string(),
-    );
+    let metering_config = metering_data.config(meteroid_port, metering_port);
 
     let metering_setup =
         metering_it::container::start_metering(metering_config.clone(), metering_listener).await;
@@ -361,7 +347,7 @@ async fn test_metering_e2e() {
 
     let _metric_id = created_metric.billable_metric.as_ref().unwrap().id.clone();
 
-    let clickhouse_client = metering_it::clickhouse::get_client(clickhouse_http_port);
+    let clickhouse_client = metering_data.clickhouse();
 
     // check that events were ingested
     let _events = clickhouse_client

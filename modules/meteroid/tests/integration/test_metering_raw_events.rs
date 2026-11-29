@@ -12,16 +12,8 @@ use uuid::Uuid;
 async fn test_raw_events_listing_survives_small_limits() {
     helpers::init::logging();
 
-    let (_clickhouse_container, ch_http_port, ch_tcp_port) =
-        metering_it::container::start_clickhouse().await;
-    let config = metering_it::config::mocked_config(
-        0,
-        0,
-        ch_http_port,
-        ch_tcp_port,
-        0,
-        "unused".to_string(),
-    );
+    let metering_data = metering_it::shared::shared_metering().await;
+    let config = metering_data.config(0, 0);
     let connector = ClickhouseConnector::init(
         &config.clickhouse,
         &config.consumer.tables,
@@ -32,7 +24,7 @@ async fn test_raw_events_listing_survives_small_limits() {
     .expect("connector init");
 
     let tenant_id = Uuid::now_v7();
-    let ch = metering_it::clickhouse::get_client(ch_http_port);
+    let ch = metering_data.clickhouse();
     ch.query(
         "INSERT INTO raw_events_local_v2 (id, code, customer_id, tenant_id, timestamp, ingested_at, properties) \
          SELECT toString(number), 'api_calls', generateUUIDv4(), ?, now64(9) - number * 60, \

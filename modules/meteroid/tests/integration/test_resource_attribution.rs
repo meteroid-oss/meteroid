@@ -13,6 +13,7 @@ use crate::helpers::credit_recompute::metric_component;
 use crate::helpers::resources::{API_KEY, API_KEY_ALIAS, api_key_resource, attribute, keyed_type};
 use crate::metering_it::clients::AllClients as MeteringClients;
 use crate::metering_it::container::MeteringSetup;
+use crate::metering_it::shared::SharedMetering;
 use crate::{helpers, metering_it, meteroid_it};
 use backon::Retryable;
 use chrono::{DateTime, Datelike, Days, Months, NaiveDate, NaiveTime, Utc};
@@ -65,7 +66,6 @@ use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use std::sync::Arc;
 use std::time::Duration;
-use testcontainers::{ContainerAsync, GenericImage};
 use tonic::Request;
 use uuid::Uuid;
 
@@ -76,10 +76,9 @@ struct Stack {
     usage: Arc<MeteringUsageClient>,
     metric: BillableMetric,
     ingest: MeteringClients,
-    _clickhouse: ContainerAsync<GenericImage>,
     _metering: MeteringSetup,
-    _kafka: ContainerAsync<GenericImage>,
-    kafka_port: u16,
+    /// Last: the metering server stops before its database and topic go.
+    metering_data: SharedMetering,
 }
 
 /// One of the customer's events: `tokens` of a `model`, with an `api_key` when it has one.
@@ -98,24 +97,13 @@ impl Stack {
             meteroid_it::container::SeedLevel::PLANS,
         )
         .await;
-        let ((kafka, kafka_port), (clickhouse, ch_http_port, ch_tcp_port)) =
-            metering_it::container::start_kafka_and_clickhouse().await;
-        metering_it::kafka::create_topic(kafka_port, "meteroid-events-raw")
-            .await
-            .expect("Could not create topic");
+        let metering_data = metering_it::shared::shared_metering().await;
 
         let meteroid_listener = meteroid_it::container::bind_meteroid_grpc().await;
         let meteroid_port = meteroid_listener.local_addr().unwrap().port();
         let metering_listener = metering_it::container::bind_metering_grpc().await;
         let metering_port = metering_listener.local_addr().unwrap().port();
-        let metering_config = metering_it::config::mocked_config(
-            meteroid_port,
-            metering_port,
-            ch_http_port,
-            ch_tcp_port,
-            kafka_port,
-            "meteroid-events-raw".to_owned(),
-        );
+        let metering_config = metering_data.config(meteroid_port, metering_port);
         let metering =
             metering_it::container::start_metering(metering_config.clone(), metering_listener)
                 .await;
@@ -175,10 +163,8 @@ impl Stack {
             usage,
             metric,
             ingest,
-            _clickhouse: clickhouse,
             _metering: metering,
-            _kafka: kafka,
-            kafka_port,
+            metering_data,
         }
     }
 
@@ -1563,7 +1549,8 @@ impl Stack {
                 }))
                 .await
                 .expect("ingest");
-            metering_it::kafka::wait_until_consumed(self.kafka_port, "meteroid-events-raw")
+            self.metering_data
+                .wait_until_consumed()
                 .await
                 .expect("consumed");
         }

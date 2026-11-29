@@ -4,3 +4,4 @@ pub mod config;
 pub mod container;
 
 pub mod kafka;
+pub mod shared;

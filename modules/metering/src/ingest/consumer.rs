@@ -17,7 +17,6 @@ use std::time::Duration;
 use tokio::time::{self, Instant};
 use uuid::Uuid;
 
-const CONSUMER_GROUP_ID: &str = "clickhouse-events-raw";
 const BATCH_MAX_ROWS: usize = 2000;
 const BATCH_PERIOD: Duration = Duration::from_millis(500);
 const RESTART_DELAY: Duration = Duration::from_secs(5);
@@ -150,7 +149,7 @@ async fn run_inner(
     let consumer = create_kafka_consumer_with_context(
         &kafka_config.kafka_connection,
         &[&kafka_config.kafka_raw_topic],
-        CONSUMER_GROUP_ID,
+        &kafka_config.kafka_consumer_group,
         RebalanceFlag(rebalanced.clone()),
     );
 

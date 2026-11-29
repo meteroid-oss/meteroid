@@ -101,7 +101,7 @@ impl Drop for MeteringSetup {
 
 /// Minimal ClickHouse cluster config for integration tests.
 /// Enables embedded Keeper, a single-node `meteroid` cluster
-const CLICKHOUSE_CLUSTER_CONFIG: &str = r#"<clickhouse>
+pub(super) const CLICKHOUSE_CLUSTER_CONFIG: &str = r#"<clickhouse>
   <keeper_server>
     <enable_ipv6>false</enable_ipv6>
     <tcp_port>9181</tcp_port>
@@ -147,7 +147,7 @@ const CLICKHOUSE_CLUSTER_CONFIG: &str = r#"<clickhouse>
 /// Grants the `default` user `named_collection_control` so the analytics V11
 /// migration's `CREATE NAMED COLLECTION` is permitted (a per-user flag that must
 /// live in users.d, mirroring deploy/dev and the managed Altinity cluster).
-const CLICKHOUSE_NAMED_COLLECTION_USERS: &str = r#"<clickhouse>
+pub(super) const CLICKHOUSE_NAMED_COLLECTION_USERS: &str = r#"<clickhouse>
   <users>
     <default>
       <named_collection_control>1</named_collection_control>
@@ -168,7 +168,7 @@ pub fn redpanda_name(kafka_port: u16) -> String {
     container_name("it_redpanda", kafka_port)
 }
 
-const NETWORK: &str = "meteroid_net";
+pub(super) const NETWORK: &str = "meteroid_net";
 
 /// Created here rather than by testcontainers, whose exists-then-create races across parallel test
 /// processes; an existing network is also left alone by testcontainers, never removed while in use.

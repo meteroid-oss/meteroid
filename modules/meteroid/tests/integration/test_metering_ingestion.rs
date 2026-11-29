@@ -41,12 +41,7 @@ async fn test_metering_ingestion() {
     )
     .await;
 
-    let ((_kafka_container, kafka_port), (_clickhouse_container, ch_http_port, ch_tcp_port)) =
-        metering_it::container::start_kafka_and_clickhouse().await;
-
-    metering_it::kafka::create_topic(kafka_port, "meteroid-events-raw")
-        .await
-        .expect("Could not create topic");
+    let metering_data = metering_it::shared::shared_metering().await;
 
     // we start meteroid and metering
 
@@ -61,14 +56,7 @@ async fn test_metering_ingestion() {
     let metering_listener = metering_it::container::bind_metering_grpc().await;
     let metering_port = metering_listener.local_addr().unwrap().port();
 
-    let metering_config = metering_it::config::mocked_config(
-        meteroid_port,
-        metering_port,
-        ch_http_port,
-        ch_tcp_port,
-        kafka_port,
-        "meteroid-events-raw".to_string(),
-    );
+    let metering_config = metering_data.config(meteroid_port, metering_port);
 
     let metering_setup =
         metering_it::container::start_metering(metering_config.clone(), metering_listener).await;
@@ -573,24 +561,21 @@ async fn test_metering_ingestion() {
     log::info!("Clickhouse filtered usage data validated!");
 
     // ---- The first copy of an id wins, keep-last tenants store every copy ----
-    let topic = "meteroid-events-raw";
     let mut moved = unique_events[0].clone();
     moved.timestamp = (period_2_start + chrono::Duration::hours(1)).to_rfc3339();
     moved
         .properties
         .insert("tokens".to_string(), "1".to_string());
     ingest(&mut metering_clients, vec![moved.clone()]).await;
-    metering_it::kafka::wait_until_consumed(kafka_port, topic)
-        .await
-        .unwrap();
+    metering_data.wait_until_consumed().await.unwrap();
 
     assert_eq!(
-        stored_copies(ch_http_port, Some(&moved.id)).await,
+        stored_copies(&metering_data, Some(&moved.id)).await,
         1,
         "a re-send with a moved timestamp is not stored again"
     );
     assert_eq!(
-        stored_copies(ch_http_port, None).await,
+        stored_copies(&metering_data, None).await,
         unique_events.len() as u64,
         "copies sent in one request are stored once"
     );
@@ -605,15 +590,11 @@ async fn test_metering_ingestion() {
         })
         .collect();
     ingest(&mut metering_clients, long_ids.clone()).await;
-    metering_it::kafka::wait_until_consumed(kafka_port, topic)
-        .await
-        .unwrap();
+    metering_data.wait_until_consumed().await.unwrap();
     ingest(&mut metering_clients, long_ids).await;
-    metering_it::kafka::wait_until_consumed(kafka_port, topic)
-        .await
-        .unwrap();
+    metering_data.wait_until_consumed().await.unwrap();
     assert_eq!(
-        stored_with_code(ch_http_port, "long_ids").await,
+        stored_with_code(&metering_data, "long_ids").await,
         500,
         "long ids are looked up and their re-sends dropped"
     );
@@ -646,9 +627,7 @@ async fn test_metering_ingestion() {
         ],
     )
     .await;
-    metering_it::kafka::wait_until_consumed(kafka_port, topic)
-        .await
-        .unwrap();
+    metering_data.wait_until_consumed().await.unwrap();
     assert_eq!(customer_2_usage().await, base_usage + Decimal::from(140));
     let original = lookup(&mut metering_clients, &customer_2.to_string(), "amend-me").await;
     assert_eq!(original.len(), 1);
@@ -705,9 +684,7 @@ async fn test_metering_ingestion() {
         .enqueue_event_change(amend("amend-in-batch", "6"))
         .await
         .unwrap();
-    metering_it::kafka::wait_until_consumed(kafka_port, topic)
-        .await
-        .unwrap();
+    metering_data.wait_until_consumed().await.unwrap();
 
     assert_eq!(
         customer_2_usage().await,
@@ -727,18 +704,18 @@ async fn test_metering_ingestion() {
             .is_empty()
     );
     assert_eq!(
-        stored_rows(ch_http_port, "amend-me").await,
+        stored_rows(&metering_data, "amend-me").await,
         (3, 1),
         "row, tombstone, new row"
     );
     assert_eq!(
-        stored_rows(ch_http_port, "void-me").await,
+        stored_rows(&metering_data, "void-me").await,
         (2, 1),
         "row, tombstone"
     );
-    assert_eq!(stored_rows(ch_http_port, "amend-in-batch").await, (3, 1));
+    assert_eq!(stored_rows(&metering_data, "amend-in-batch").await, (3, 1));
     assert_eq!(
-        stored_rows(ch_http_port, "never-sent").await,
+        stored_rows(&metering_data, "never-sent").await,
         (0, 0),
         "nothing to amend"
     );
@@ -765,10 +742,8 @@ async fn test_metering_ingestion() {
         .enqueue_event_change(void)
         .await
         .unwrap();
-    metering_it::kafka::wait_until_consumed(kafka_port, topic)
-        .await
-        .unwrap();
-    assert_eq!(stored_rows(ch_http_port, "void-me").await, (2, 1));
+    metering_data.wait_until_consumed().await.unwrap();
+    assert_eq!(stored_rows(&metering_data, "void-me").await, (2, 1));
 
     // No longer offered over the API: a tenant that had it keeps it.
     meteroid_setup
@@ -815,12 +790,10 @@ async fn test_metering_ingestion() {
     let mut moved_copy = copy("3");
     moved_copy.timestamp = (period_2_start + chrono::Duration::hours(1)).to_rfc3339();
     ingest(&mut keep_last_clients, vec![moved_copy]).await;
-    metering_it::kafka::wait_until_consumed(kafka_port, topic)
-        .await
-        .unwrap();
+    metering_data.wait_until_consumed().await.unwrap();
 
     assert_eq!(
-        stored_copies(ch_http_port, Some("keep-last-id")).await,
+        stored_copies(&metering_data, Some("keep-last-id")).await,
         3,
         "a keep-last tenant stores every copy"
     );
@@ -850,11 +823,9 @@ async fn test_metering_ingestion() {
         .await
         .unwrap();
     assert_eq!(response.status(), reqwest::StatusCode::OK);
-    metering_it::kafka::wait_until_consumed(kafka_port, topic)
-        .await
-        .unwrap();
+    metering_data.wait_until_consumed().await.unwrap();
     assert_eq!(
-        stored_copies(ch_http_port, Some("keep-last-rest-id")).await,
+        stored_copies(&metering_data, Some("keep-last-rest-id")).await,
         2,
         "the REST API carries the tenant's keep-last flag"
     );
@@ -1052,8 +1023,9 @@ async fn meter_sum(
 }
 
 /// `(rows, tombstones)` stored for an id, whatever their state.
-async fn stored_rows(port: metering_it::clickhouse::HttpPort, id: &str) -> (u64, u64) {
-    metering_it::clickhouse::get_client(port)
+async fn stored_rows(metering: &metering_it::shared::SharedMetering, id: &str) -> (u64, u64) {
+    metering
+        .clickhouse()
         .query(
             "SELECT count(), sum(is_tombstone) FROM raw_events_v2 WHERE tenant_id = ? AND id = ?",
         )
@@ -1064,8 +1036,9 @@ async fn stored_rows(port: metering_it::clickhouse::HttpPort, id: &str) -> (u64,
         .unwrap()
 }
 
-async fn stored_copies(port: metering_it::clickhouse::HttpPort, id: Option<&str>) -> u64 {
-    metering_it::clickhouse::get_client(port)
+async fn stored_copies(metering: &metering_it::shared::SharedMetering, id: Option<&str>) -> u64 {
+    metering
+        .clickhouse()
         .query("SELECT count() FROM raw_events_v2 WHERE tenant_id = ? AND (? = '' OR id = ?)")
         .bind((*ids::TENANT_ID).to_string())
         .bind(id.unwrap_or_default())
@@ -1075,8 +1048,9 @@ async fn stored_copies(port: metering_it::clickhouse::HttpPort, id: Option<&str>
         .unwrap()
 }
 
-async fn stored_with_code(port: metering_it::clickhouse::HttpPort, code: &str) -> u64 {
-    metering_it::clickhouse::get_client(port)
+async fn stored_with_code(metering: &metering_it::shared::SharedMetering, code: &str) -> u64 {
+    metering
+        .clickhouse()
         .query("SELECT count() FROM raw_events_v2 WHERE tenant_id = ? AND code = ?")
         .bind((*ids::TENANT_ID).to_string())
         .bind(code)

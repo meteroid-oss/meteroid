@@ -62,7 +62,7 @@ pub fn get_client(port: HttpPort) -> Client {
 }
 
 /// A client of the server's `default` database, which exists before `meteroid` is created.
-fn server_client(port: HttpPort) -> Client {
+pub(super) fn server_client(port: HttpPort) -> Client {
     Client::default()
         .with_url(format!("http://localhost:{port}"))
         .with_user("default")

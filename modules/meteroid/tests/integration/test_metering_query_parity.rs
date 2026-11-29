@@ -17,11 +17,10 @@ use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use std::str::FromStr;
 use std::sync::Arc;
-use testcontainers::{ContainerAsync, GenericImage};
 use uuid::Uuid;
 
 struct Env {
-    _container: ContainerAsync<GenericImage>,
+    _metering_data: metering_it::shared::SharedMetering,
     client: clickhouse::Client,
     connector: Arc<ClickhouseConnector>,
     tenant_id: TenantId,
@@ -61,9 +60,8 @@ fn ch_time(t: DateTime<Utc>) -> String {
 
 async fn setup() -> Env {
     helpers::init::logging();
-    let (container, http_port, tcp_port) = metering_it::container::start_clickhouse().await;
-    let config =
-        metering_it::config::mocked_config(0, 0, http_port, tcp_port, 0, "unused".to_string());
+    let metering_data = metering_it::shared::shared_metering().await;
+    let config = metering_data.config(0, 0);
     let connector = ClickhouseConnector::init(
         &config.clickhouse,
         &config.consumer.tables,
@@ -78,7 +76,7 @@ async fn setup() -> Env {
         .with_password(&config.clickhouse.password)
         .with_database(&config.clickhouse.database);
     Env {
-        _container: container,
+        _metering_data: metering_data,
         client,
         connector: Arc::new(connector),
         tenant_id: TenantId::from(Uuid::now_v7()),

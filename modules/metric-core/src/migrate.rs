@@ -167,6 +167,7 @@ fn split_sql_statements(sql: &str) -> Vec<String> {
 
 pub struct ClusterMigration<T: ClusterName> {
     client: Client,
+    database_rename: Option<(String, String)>,
     _t: PhantomData<T>,
 }
 
@@ -174,7 +175,25 @@ impl<T: ClusterName> ClusterMigration<T> {
     pub fn new(client: Client) -> Self {
         Self {
             client,
+            database_rename: None,
             _t: Default::default(),
+        }
+    }
+
+    /// Runs migrations that name the database `from` (`from.table`, and `Distributed`'s database
+    /// argument `, 'from',`) against `to`, as test servers holding a database per test do. A
+    /// cluster of the same name is left alone. Checksums are of the migrations as written.
+    pub fn renaming_database(mut self, from: &str, to: &str) -> Self {
+        self.database_rename = (from != to).then(|| (from.to_owned(), to.to_owned()));
+        self
+    }
+
+    fn statement(&self, statement: String) -> String {
+        match &self.database_rename {
+            None => statement,
+            Some((from, to)) => statement
+                .replace(&format!("{from}."), &format!("{to}."))
+                .replace(&format!(", '{from}',"), &format!(", '{to}',")),
         }
     }
 }
@@ -196,6 +215,7 @@ impl<TR: ClusterName> AsyncTransaction for ClusterMigration<TR> {
             }
             count += 1;
             for statement in split_sql_statements(query) {
+                let statement = self.statement(statement);
                 self.client.query(&statement).execute().await.map_err(|e| {
                     MigrationError::Execution(format!("Failed to execute query: {}", e))
                 })?;
@@ -352,7 +372,8 @@ impl Drop for ClickhouseLockHandle {
 
 #[cfg(test)]
 mod tests {
-    use super::split_sql_statements;
+    use super::{ClusterMigration, ClusterName, split_sql_statements};
+    use clickhouse::Client;
     use rstest::rstest;
 
     #[rstest]
@@ -393,5 +414,31 @@ mod tests {
         let out = split_sql_statements(sql);
         assert_eq!(out.len(), 1);
         assert!(out[0].contains("/clickhouse/tables/{cluster}/{database}/t"));
+    }
+
+    struct Meteroid;
+    impl ClusterName for Meteroid {
+        fn cluster_name() -> String {
+            "meteroid".to_owned()
+        }
+    }
+
+    fn renamed(statement: &str, to: &str) -> String {
+        let client = Client::default();
+        ClusterMigration::<Meteroid>::new(client)
+            .renaming_database("meteroid", to)
+            .statement(statement.to_owned())
+    }
+
+    #[test]
+    fn a_renamed_database_keeps_the_cluster_of_its_name() {
+        let sql = "CREATE TABLE IF NOT EXISTS meteroid.raw_events ON CLUSTER 'meteroid' (x Int64) \
+                   ENGINE = Distributed('meteroid', 'meteroid', 'raw_events_local', rand())";
+        assert_eq!(
+            renamed(sql, "it_1_0"),
+            "CREATE TABLE IF NOT EXISTS it_1_0.raw_events ON CLUSTER 'meteroid' (x Int64) \
+             ENGINE = Distributed('meteroid', 'it_1_0', 'raw_events_local', rand())"
+        );
+        assert_eq!(renamed(sql, "meteroid"), sql);
     }
 }

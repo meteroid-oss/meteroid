@@ -7,6 +7,7 @@ use common_config::telemetry::TelemetryConfig;
 use kafka::config::KafkaConnectionConfig;
 use metering::config::{ClickhouseConfig, Config, ConsumerConfig, EventTablesConfig, KafkaConfig};
 
+/// A metering server on its own Kafka and ClickHouse containers.
 pub fn mocked_config(
     meteroid_port: u16,
     metering_port: u16,
@@ -15,9 +16,44 @@ pub fn mocked_config(
     kafka_port: u16,
     kafka_raw_topic: String,
 ) -> Config {
+    config(
+        meteroid_port,
+        metering_port,
+        Infra {
+            clickhouse_http_port,
+            clickhouse_tcp_port,
+            database: "meteroid".to_string(),
+            kafka_port,
+            kafka_internal_addr: format!("{}:29092", super::container::redpanda_name(kafka_port)),
+            kafka_raw_topic,
+            kafka_consumer_group: "clickhouse-events-raw".to_string(),
+        },
+    )
+}
+
+pub(super) struct Infra {
+    pub clickhouse_http_port: HttpPort,
+    pub clickhouse_tcp_port: TcpPort,
+    pub database: String,
+    pub kafka_port: u16,
+    pub kafka_internal_addr: String,
+    pub kafka_raw_topic: String,
+    pub kafka_consumer_group: String,
+}
+
+pub(super) fn config(meteroid_port: u16, metering_port: u16, infra: Infra) -> Config {
+    let Infra {
+        clickhouse_http_port,
+        clickhouse_tcp_port,
+        database,
+        kafka_port,
+        kafka_internal_addr,
+        kafka_raw_topic,
+        kafka_consumer_group,
+    } = infra;
     Config {
         clickhouse: ClickhouseConfig {
-            database: "meteroid".to_string(),
+            database,
             http_address: format!("http://127.0.0.1:{clickhouse_http_port}"),
             tcp_address: format!("127.0.0.1:{clickhouse_tcp_port}"),
             username: "default".to_string(),
@@ -50,8 +86,9 @@ pub fn mocked_config(
                 sasl_username: None,
                 sasl_password: None,
             },
-            kafka_internal_addr: format!("{}:29092", super::container::redpanda_name(kafka_port)),
+            kafka_internal_addr,
             kafka_raw_topic,
+            kafka_consumer_group,
             kafka_producer_linger_ms: 5,
             kafka_producer_queue_mib: 400,
             kafka_message_timeout_ms: 20000,

@@ -50,21 +50,33 @@ pub async fn create_topic(port: u16, topic: &str) -> anyhow::Result<()> {
 /// The consumer commits an offset only once its batch is stored or dropped, so a group
 /// caught up with the topic has handled every event sent so far.
 pub async fn wait_until_consumed(kafka_port: u16, topic: &'static str) -> anyhow::Result<()> {
+    wait_until_consumed_by(kafka_port, topic, "clickhouse-events-raw").await
+}
+
+/// [`wait_until_consumed`], for the consumer `group`.
+pub async fn wait_until_consumed_by(
+    kafka_port: u16,
+    topic: &str,
+    group: &str,
+) -> anyhow::Result<()> {
     use rdkafka::consumer::{BaseConsumer, Consumer};
     use rdkafka::{ClientConfig, Offset, TopicPartitionList};
 
+    let topic: Arc<str> = topic.into();
     let consumer: Arc<BaseConsumer> = Arc::new(
         ClientConfig::new()
             .set("bootstrap.servers", format!("127.0.0.1:{kafka_port}"))
-            .set("group.id", "clickhouse-events-raw")
+            .set("group.id", group)
             .create()?,
     );
     let timeout = Duration::from_secs(5);
 
     (|| {
         let consumer = consumer.clone();
+        let topic = topic.clone();
         async move {
             tokio::task::spawn_blocking(move || {
+                let topic = &*topic;
                 let metadata = consumer.fetch_metadata(Some(topic), timeout)?;
                 let mut partitions = TopicPartitionList::new();
                 for partition in metadata.topics()[0].partitions() {

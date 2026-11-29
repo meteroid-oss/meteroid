@@ -91,24 +91,13 @@ async fn test_event_insights_read_usage_like_billing() {
         meteroid_it::container::SeedLevel::PRODUCT,
     )
     .await;
-    let ((_kafka, kafka_port), (_clickhouse, ch_http_port, ch_tcp_port)) =
-        metering_it::container::start_kafka_and_clickhouse().await;
-    metering_it::kafka::create_topic(kafka_port, "meteroid-events-raw")
-        .await
-        .expect("Could not create topic");
+    let metering_data = metering_it::shared::shared_metering().await;
 
     let meteroid_listener = meteroid_it::container::bind_meteroid_grpc().await;
     let meteroid_port = meteroid_listener.local_addr().unwrap().port();
     let metering_listener = metering_it::container::bind_metering_grpc().await;
     let metering_port = metering_listener.local_addr().unwrap().port();
-    let metering_config = metering_it::config::mocked_config(
-        meteroid_port,
-        metering_port,
-        ch_http_port,
-        ch_tcp_port,
-        kafka_port,
-        "meteroid-events-raw".to_owned(),
-    );
+    let metering_config = metering_data.config(meteroid_port, metering_port);
     let metering =
         metering_it::container::start_metering(metering_config.clone(), metering_listener).await;
     let mut ingest_clients = metering_it::clients::AllClients::from_channel(

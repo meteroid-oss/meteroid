@@ -70,6 +70,8 @@ pub async fn run(
 }
 
 const HISTORY_TABLE: &str = "refinery_schema_history";
+/// The database the migrations name.
+const MIGRATIONS_DATABASE: &str = "meteroid";
 
 fn runner(target: Target) -> refinery::Runner {
     let mut runner = migrations::runner();
@@ -93,7 +95,8 @@ async fn apply(clickhouse_config: &ClickhouseConfig) -> Result<(), Report<Migrat
         }
     }
     let cluster = MeteroidCluster::cluster_name();
-    let mut cluster_client = ClusterMigration::<MeteroidCluster>::new(client.clone());
+    let mut cluster_client = ClusterMigration::<MeteroidCluster>::new(client.clone())
+        .renaming_database(MIGRATIONS_DATABASE, &clickhouse_config.database);
 
     legacy::accept_checksums_before_rc4(&client, &runner(Target::Latest), HISTORY_TABLE, &cluster)
         .await?;
