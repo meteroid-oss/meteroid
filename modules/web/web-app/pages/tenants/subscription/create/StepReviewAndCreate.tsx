@@ -1,5 +1,5 @@
-import { create } from '@bufbuild/protobuf';
-import { createConnectQueryKey, skipToken, useMutation } from '@connectrpc/connect-query';
+import { create } from '@bufbuild/protobuf'
+import { createConnectQueryKey, skipToken, useMutation } from '@connectrpc/connect-query'
 import { Alert, AlertDescription, Skeleton } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from '@ui/components'
@@ -11,10 +11,7 @@ import { useWizard } from 'react-use-wizard'
 import { toast } from 'sonner'
 
 import { PageSection } from '@/components/layouts/shared/PageSection'
-import {
-  MinimumCommitmentDisplay,
-  productScopeOptions,
-} from '@/features/billing/minimumCommitment'
+import { MinimumCommitmentDisplay, productScopeOptions } from '@/features/billing/minimumCommitment'
 import { serializeCustomProperties } from '@/features/customproperties/CustomPropertiesFields'
 import { productGroups } from '@/features/entitlements/productGroups'
 import { grantValueText } from '@/features/entitlements/rows/grantDisplay'
@@ -62,15 +59,17 @@ import {
   ExternalSchema,
   OnlinePaymentSchema,
   PaymentMethodsConfigSchema,
-} from '@/rpc/api/subscriptions/v1/models_pb';
+} from '@/rpc/api/subscriptions/v1/models_pb'
 import {
   createSubscription,
   listSubscriptions,
   previewCreateSubscription,
 } from '@/rpc/api/subscriptions/v1/subscriptions-SubscriptionsService_connectquery'
 
-import type { PaymentMethodsConfig } from '@/rpc/api/subscriptions/v1/models_pb';
+import { StepActions } from './StepActions'
+import { leaveOnPurpose } from './leaveGuard'
 
+import type { PaymentMethodsConfig } from '@/rpc/api/subscriptions/v1/models_pb'
 
 // Build PaymentMethodsConfig from state (simple: just the type, no overrides)
 const buildProtoPaymentMethodsConfig = (
@@ -156,9 +155,7 @@ const buildCreateSubscriptionMessage = (
         )
         return {
           name: c.name,
-          product: c.productId
-            ? buildExistingProductRef(c.productId)
-            : buildNewProductRef(c.name),
+          product: c.productId ? buildExistingProductRef(c.productId) : buildNewProductRef(c.name),
           price: priceEntries[0],
           feeStructure: buildFeeStructure(c.feeType, c.formData),
         }
@@ -237,10 +234,12 @@ export const StepReviewAndCreate = () => {
 
   const createSubscriptionMutation = useMutation(createSubscription, {
     onSuccess: async () => {
-      queryClient.invalidateQueries({ queryKey: createConnectQueryKey({
-        schema: listSubscriptions.parent,
-        cardinality: undefined
-      }) })
+      queryClient.invalidateQueries({
+        queryKey: createConnectQueryKey({
+          schema: listSubscriptions.parent,
+          cardinality: undefined,
+        }),
+      })
     },
   })
 
@@ -291,8 +290,7 @@ export const StepReviewAndCreate = () => {
     previewInput ? { subscription: previewInput } : skipToken
   )
 
-  const refusal =
-    trialRefusal(createSubscriptionMutation.error) ?? trialRefusal(previewQuery.error)
+  const refusal = trialRefusal(createSubscriptionMutation.error) ?? trialRefusal(previewQuery.error)
 
   if (!currency) {
     return <div>Loading plan...</div>
@@ -309,6 +307,8 @@ export const StepReviewAndCreate = () => {
       toast.success('Subscription created successfully')
       if (created.subscription?.warnings.includes('plan_sold_for_mismatch'))
         toast.warning('Created for another target than the plan is sold for.')
+      // Created: on to the subscription, without the leave guard asking.
+      leaveOnPurpose()
       navigate(`${basePath}/subscriptions/${created.subscription?.id}`)
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Failed to create subscription'
@@ -472,9 +472,7 @@ export const StepReviewAndCreate = () => {
                   )}
                 </div>
 
-                {(state.invoiceMemo ||
-                  state.invoiceThreshold ||
-                  state.purchaseOrder) && (
+                {(state.invoiceMemo || state.invoiceThreshold || state.purchaseOrder) && (
                   <div className="mt-4 pt-4 border-t space-y-2">
                     {state.purchaseOrder && (
                       <div>
@@ -503,8 +501,11 @@ export const StepReviewAndCreate = () => {
                       {previewQuery
                         .data!.unfilteredOverlaps.map(overlap => overlap.planName)
                         .join(', ')}{' '}
-                      are for the same {state.resourceId ? 'resource' : 'customer'} and share metrics:
-                      {state.resourceId ? ' the older one bills them.' : ' both bill the same events.'}
+                      are for the same {state.resourceId ? 'resource' : 'customer'} and share
+                      metrics:
+                      {state.resourceId
+                        ? ' the older one bills them.'
+                        : ' both bill the same events.'}
                     </AlertDescription>
                   </Alert>
                 )}
@@ -599,7 +600,8 @@ export const StepReviewAndCreate = () => {
             {currency &&
               (() => {
                 const planMinimum = planQuery.data?.plan?.version?.minimumCommitment
-                const effectiveMinimum = state.minimumOverride ?? (state.dropMinimum ? undefined : planMinimum)
+                const effectiveMinimum =
+                  state.minimumOverride ?? (state.dropMinimum ? undefined : planMinimum)
                 // Only surface the card when there's something to say.
                 if (!effectiveMinimum && !state.dropMinimum) return null
                 const scopeOptions = productScopeOptions([
@@ -664,21 +666,17 @@ export const StepReviewAndCreate = () => {
         </div>
       </PageSection>
 
-      <div className="flex gap-2 justify-end">
-        <Button variant="secondary" onClick={previousStep}>
-          Back
-        </Button>
+      <StepActions onBack={previousStep}>
         <Button
           onClick={handleCreate}
           disabled={createSubscriptionMutation.isPending}
           className="min-w-[120px]"
-          variant="brand"
+          variant="primary"
+          size="sm"
         >
-          {createSubscriptionMutation.isPending
-            ? 'Creating...'
-            : 'Create subscription'}
+          {createSubscriptionMutation.isPending ? 'Creating...' : 'Create subscription'}
         </Button>
-      </div>
+      </StepActions>
     </div>
   )
 }

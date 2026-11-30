@@ -1,8 +1,44 @@
-import { Badge, Button, Checkbox, Input, cn } from '@md/ui'
-import { Gift, Minus, Plus, Search, Tag } from 'lucide-react'
+import {
+  Badge,
+  Button,
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  cn,
+} from '@md/ui'
+import { Minus, MoreHorizontalIcon, Plus, Tag, X } from 'lucide-react'
 import { useState } from 'react'
 
-import { billedWords, chipParts, countsWords, priceWords } from '@/features/plans/canvas/billingWords'
+import { raisedList, raisedListRow } from '@/components/RaisedList'
+import { RowActionButton } from '@/components/RowActionButton'
+import {
+  AddMenuButton,
+  FrameEmpty,
+  FrameFooter,
+  framedTable,
+} from '@/features/customers/cards/ContainedTableSection'
+import {
+  billedWords,
+  chipParts,
+  countsWords,
+  priceWords,
+} from '@/features/plans/canvas/billingWords'
 import { couponGivesLabel } from '@/features/productCatalog/coupons/discountLabel'
 import { ProductIcon } from '@/features/productCatalog/items/ProductIcon'
 
@@ -11,288 +47,503 @@ import { addOnPriceIn } from './addOnPrice'
 import type { ChargeContext } from '@/features/plans/canvas/billingWords'
 import type { AddOn } from '@/rpc/api/addons/v1/models_pb'
 import type { Coupon } from '@/rpc/api/coupons/v1/models_pb'
+import type { ReactNode } from 'react'
 
-interface AddOnCouponSelectorProps {
+interface AddOnsTableProps {
   selectedAddOns: { addOnId: string; quantity?: number }[]
   onAddOnAdd: (addOnId: string) => void
   onAddOnRemove: (addOnId: string) => void
   onAddOnQuantityChange?: (addOnId: string, quantity: number) => void
   availableAddOns: AddOn[]
-  selectedCoupons: { couponId: string }[]
-  onCouponAdd: (couponId: string) => void
-  onCouponRemove: (couponId: string) => void
-  availableCoupons: Coupon[]
-  isCouponAvailable?: (coupon: Coupon) => boolean
   currency?: string
+  /** What the add-ons are added to, in the empty state. */
+  subject?: string
 }
 
-export const AddOnCouponSelector = ({
+// Line · Quantity · Price · Amount · actions: the pricing table's columns, so the two line up.
+
+const NONE = <span className="text-muted-foreground">—</span>
+
+/** An add-on's price in the subscription's currency, in the plan editor's words. */
+const addOnWords = (addOn: AddOn, currency?: string) => {
+  const price = addOnPriceIn(addOn, currency)
+  if (!price) return undefined
+  const ctx: ChargeContext = { product: { feeStructure: addOn.feeStructure } }
+  return {
+    what: [countsWords(price, ctx), billedWords(price, ctx)].filter(Boolean).join(' · '),
+    amount: chipParts(priceWords(price, ctx)).strong,
+  }
+}
+
+/**
+ * The add-ons picked for the subscription, in a contained table with the pricing's columns; added
+ * from the app's searchable add menu under the rows.
+ */
+export const AddOnsTable = ({
   selectedAddOns,
   onAddOnAdd,
   onAddOnRemove,
   onAddOnQuantityChange,
   availableAddOns,
+  currency,
+  subject = 'subscription',
+}: AddOnsTableProps) => {
+  const [adding, setAdding] = useState(false)
+
+  const addOnRows = selectedAddOns.flatMap(entry => {
+    const addOn = availableAddOns.find(a => a.id === entry.addOnId)
+    return addOn ? [{ addOn, quantity: entry.quantity ?? 1 }] : []
+  })
+  const addOnChoices = availableAddOns.filter(a => !selectedAddOns.some(s => s.addOnId === a.id))
+
+  const add = (
+    <FrameFooter>
+      <AddMenuButton
+        label="Add an add-on"
+        open={adding}
+        onOpenChange={setAdding}
+        disabled={!addOnChoices.length}
+      >
+        <AddOnMenu
+          choices={addOnChoices}
+          currency={currency}
+          onPick={id => {
+            setAdding(false)
+            onAddOnAdd(id)
+          }}
+        />
+      </AddMenuButton>
+    </FrameFooter>
+  )
+
+  if (!addOnRows.length) {
+    return (
+      <EmptyBox footer={add}>
+        {availableAddOns.length
+          ? `No add-ons on this ${subject} yet.`
+          : 'This plan has no add-ons.'}
+      </EmptyBox>
+    )
+  }
+
+  return (
+    <>
+      <div className={framedTable}>
+        <Table className="table-fixed">
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>Line</TableHead>
+              <TableHead className="w-36">Quantity</TableHead>
+              <TableHead className="w-28 text-right">Price</TableHead>
+              <TableHead className="w-28 text-right">Amount</TableHead>
+              <TableHead className="w-20">
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {addOnRows.map(({ addOn, quantity }) => {
+              const words = addOnWords(addOn, currency)
+              // Several of it when it allows more than one (none set: any number).
+              const maxInstances = addOn.maxInstancesPerSubscription ?? null
+              const supportsMultiple = maxInstances === null || maxInstances > 1
+              return (
+                <LineRow
+                  key={addOn.id}
+                  name={addOn.name}
+                  badge="Add-on"
+                  description={words?.what ?? `No price in ${currency}`}
+                  warn={!words && Boolean(currency)}
+                  quantity={
+                    supportsMultiple && onAddOnQuantityChange ? (
+                      <Stepper
+                        name={addOn.name}
+                        value={quantity}
+                        max={maxInstances}
+                        onChange={qty => onAddOnQuantityChange(addOn.id, qty)}
+                      />
+                    ) : (
+                      <span className="tabular-nums">{quantity}</span>
+                    )
+                  }
+                  price={
+                    words ? (
+                      <span
+                        className="truncate whitespace-nowrap tabular-nums"
+                        title={words.amount}
+                      >
+                        {words.amount}
+                      </span>
+                    ) : (
+                      NONE
+                    )
+                  }
+                  // A quantity above one reads as "3 × €10", as the quote editor shows it.
+                  amount={
+                    !words ? (
+                      NONE
+                    ) : quantity > 1 ? (
+                      <span className="text-muted-foreground">
+                        {quantity} × {words.amount}
+                      </span>
+                    ) : (
+                      <span className="font-medium text-foreground">{words.amount}</span>
+                    )
+                  }
+                  removeLabel="Remove add-on"
+                  onRemove={() => onAddOnRemove(addOn.id)}
+                />
+              )
+            })}
+          </TableBody>
+        </Table>
+        {add}
+      </div>
+    </>
+  )
+}
+
+/** A contained empty state: a frame with a line of centred text in it, its add under it. */
+const EmptyBox = ({ footer, children }: { footer?: ReactNode; children: ReactNode }) => (
+  <div className="overflow-hidden rounded-lg border border-foreground/12 bg-card">
+    <FrameEmpty>{children}</FrameEmpty>
+    {footer}
+  </div>
+)
+
+/** The plan's add-ons not yet added, searchable: those without a price in the currency greyed. */
+export const AddOnMenu = ({
+  choices,
+  currency,
+  onPick,
+}: {
+  choices: AddOn[]
+  currency?: string
+  onPick: (addOnId: string) => void
+}) => (
+  <Command>
+    <CommandInput placeholder="Search add-ons…" />
+    <CommandList>
+      <CommandEmpty>No add-on matches.</CommandEmpty>
+      <AddOnGroup choices={choices} currency={currency} onPick={onPick} />
+    </CommandList>
+  </Command>
+)
+
+/** The add-ons as a group of a Command, e.g. above the products in the quote's add menu. */
+export const AddOnGroup = ({
+  choices,
+  currency,
+  onPick,
+  search,
+}: {
+  choices: AddOn[]
+  currency?: string
+  onPick: (addOnId: string) => void
+  /** Filtered here, for a Command that doesn't filter itself. */
+  search?: string
+}) => {
+  const shown = search
+    ? choices.filter(a => a.name.toLowerCase().includes(search.toLowerCase()))
+    : choices
+  if (!shown.length) return null
+  return (
+    <CommandGroup heading="Add-ons for this plan">
+      {shown.map(addOn => {
+        const words = addOnWords(addOn, currency)
+        // Sold at its price in the currency only.
+        const unpriced = !words && Boolean(currency)
+        return (
+          <CommandItem
+            key={addOn.id}
+            value={`addon ${addOn.name} ${addOn.id}`}
+            disabled={unpriced}
+            onSelect={() => onPick(addOn.id)}
+          >
+            <ProductIcon icon={addOn.productIcon} color={addOn.productColor} size="sm" />
+            <span className="min-w-0 flex-1 truncate">{addOn.name}</span>
+            <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+              {words ? words.amount : `No price in ${currency}`}
+            </span>
+          </CommandItem>
+        )
+      })}
+    </CommandGroup>
+  )
+}
+
+interface CouponsListProps {
+  selectedCoupons: { couponId: string }[]
+  onCouponAdd: (couponId: string) => void
+  onCouponRemove: (couponId: string) => void
+  availableCoupons: Coupon[]
+  isCouponAvailable?: (coupon: Coupon) => boolean
+  /** What the coupons apply to, in the empty state. */
+  subject?: string
+}
+
+/**
+ * The coupons applied to the subscription: a raised list, each its code, what it gives and a
+ * remove; added from the app's searchable add menu under them.
+ */
+export const CouponsList = ({
   selectedCoupons,
   onCouponAdd,
   onCouponRemove,
   availableCoupons,
   isCouponAvailable,
-  currency,
-}: AddOnCouponSelectorProps) => {
-  const [addOnSearch, setAddOnSearch] = useState('')
-  const [couponSearch, setCouponSearch] = useState('')
+  subject = 'subscription',
+}: CouponsListProps) => {
+  const [adding, setAdding] = useState(false)
 
-  const filteredAddOns = addOnSearch
-    ? availableAddOns.filter(a => a.name.toLowerCase().includes(addOnSearch.toLowerCase()))
-    : availableAddOns
+  const couponRows = selectedCoupons.flatMap(entry => {
+    const coupon = availableCoupons.find(c => c.id === entry.couponId)
+    return coupon ? [coupon] : []
+  })
+  const couponChoices = availableCoupons.filter(
+    c => !selectedCoupons.some(s => s.couponId === c.id)
+  )
 
-  const filteredCoupons = couponSearch
-    ? availableCoupons.filter(c => c.code.toLowerCase().includes(couponSearch.toLowerCase()))
-    : availableCoupons
+  const add = (
+    <FrameFooter>
+      <AddMenuButton
+        label="Add a coupon"
+        open={adding}
+        onOpenChange={setAdding}
+        disabled={!couponChoices.length}
+      >
+        <CouponMenu
+          choices={couponChoices}
+          isCouponAvailable={isCouponAvailable}
+          onPick={id => {
+            setAdding(false)
+            onCouponAdd(id)
+          }}
+        />
+      </AddMenuButton>
+    </FrameFooter>
+  )
+
+  if (!couponRows.length) {
+    return (
+      <EmptyBox footer={add}>
+        {availableCoupons.length
+          ? `No coupons on this ${subject} yet.`
+          : 'There are no active coupons.'}
+      </EmptyBox>
+    )
+  }
 
   return (
-    <div className="space-y-4">
-      {/* Add-ons Section */}
-      <div>
-        <h3 className="text-sm font-medium mb-3 flex items-center gap-2">
-          <Plus className="h-4 w-4 text-success" />
-          Add-ons
-          {selectedAddOns.length > 0 && (
-            <Badge variant="outline" size="sm">
-              {selectedAddOns.length} selected
-            </Badge>
-          )}
-        </h3>
-
-        {availableAddOns.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No add-ons available for this plan.
-          </p>
-        ) : (
-          <>
-            {availableAddOns.length > 5 && (
-              <div className="relative mb-2">
-                <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
-                <Input
-                  type="search"
-                  placeholder="Filter add-ons..."
-                  value={addOnSearch}
-                  onChange={e => setAddOnSearch(e.target.value)}
-                  className="pl-8 h-9"
-                />
-              </div>
-            )}
-            <div className="space-y-1 max-h-64 overflow-y-auto">
-              {filteredAddOns.map(addOn => {
-                const selectedEntry = selectedAddOns.find(a => a.addOnId === addOn.id)
-                return (
-                  <AddOnOption
-                    key={addOn.id}
-                    addOn={addOn}
-                    currency={currency}
-                    quantity={selectedEntry ? (selectedEntry.quantity ?? 1) : undefined}
-                    onAdd={() => onAddOnAdd(addOn.id)}
-                    onRemove={() => onAddOnRemove(addOn.id)}
-                    onQuantityChange={
-                      onAddOnQuantityChange && (qty => onAddOnQuantityChange(addOn.id, qty))
-                    }
-                  />
-                )
-              })}
-              {addOnSearch && filteredAddOns.length === 0 && (
-                <p className="text-sm text-muted-foreground py-2 text-center">No matching add-ons</p>
-              )}
-            </div>
-          </>
+    <>
+      <div
+        className={cn(
+          raisedList,
+          'border-foreground/12 divide-foreground/12 [&>[data-frame-footer]]:border-t-0'
         )}
-      </div>
-
-      {/* Coupons Section */}
-      <div className="border-t pt-4">
-        <h3 className="text-sm font-medium mb-3 flex items-center gap-2">
-          <Tag className="h-4 w-4 text-brand" />
-          Discount Coupons
-          {selectedCoupons.length > 0 && (
-            <Badge variant="outline" size="sm">
-              {selectedCoupons.length} applied
-            </Badge>
-          )}
-        </h3>
-
-        {availableCoupons.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No active coupons available.</p>
-        ) : (
-          <>
-            {availableCoupons.length > 5 && (
-              <div className="relative mb-2">
-                <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
-                <Input
-                  type="search"
-                  placeholder="Filter coupons..."
-                  value={couponSearch}
-                  onChange={e => setCouponSearch(e.target.value)}
-                  className="pl-8 h-9"
-                />
-              </div>
-            )}
-            <div className="space-y-1 max-h-48 overflow-y-auto">
-              {filteredCoupons.map(coupon => {
-                const isSelected = selectedCoupons.some(c => c.couponId === coupon.id)
-                const isAvailable = isCouponAvailable ? isCouponAvailable(coupon) : true
-                const discountLabel = couponGivesLabel(coupon)
-
-                const disabled = !isAvailable && !isSelected
-
-                return (
-                  <label
-                    key={coupon.id}
-                    className={`w-full flex items-center gap-3 px-3 py-2 rounded-md transition-colors ${
-                      isSelected
-                        ? 'bg-brand/10 border border-brand/30 cursor-pointer'
-                        : disabled
-                          ? 'opacity-50 cursor-not-allowed border border-transparent'
-                          : 'hover:bg-muted/50 border border-transparent cursor-pointer'
-                    }`}
-                  >
-                    <Checkbox
-                      checked={isSelected}
-                      disabled={disabled}
-                      onCheckedChange={checked =>
-                        checked ? onCouponAdd(coupon.id) : onCouponRemove(coupon.id)
-                      }
-                      className="shrink-0"
-                    />
-                    <div className="flex-1 min-w-0 flex items-center gap-2">
-                      <Gift className="h-3 w-3 text-muted-foreground shrink-0" />
-                      <span className="text-sm font-medium font-mono">{coupon.code}</span>
-                    </div>
-                    <Badge variant="secondary" size="sm" className="shrink-0">
-                      {discountLabel}
+      >
+        {couponRows.map(coupon => {
+          const available = isCouponAvailable ? isCouponAvailable(coupon) : true
+          return (
+            <div
+              key={coupon.id}
+              className={cn(raisedListRow, 'flex items-center gap-3', !available && 'bg-warning/5')}
+            >
+              {/* In its tile, as a product's icon: neutral, lighter than the row. */}
+              <span
+                aria-hidden
+                className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-foreground/[0.04] text-muted-foreground"
+              >
+                <Tag size={14} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="truncate text-sm font-medium text-foreground">
+                    {coupon.code}
+                  </span>
+                  {!available && (
+                    <Badge variant="secondary" size="sm" className="shrink-0 font-normal">
+                      Not for this plan
                     </Badge>
-                    {disabled && (
-                      <span className="text-xs text-muted-foreground shrink-0">
-                        Not for this plan
-                      </span>
-                    )}
-                  </label>
-                )
-              })}
-              {couponSearch && filteredCoupons.length === 0 && (
-                <p className="text-sm text-muted-foreground py-2 text-center">
-                  No matching coupons
-                </p>
-              )}
+                  )}
+                </div>
+                {coupon.description && (
+                  <p className="truncate text-xs text-muted-foreground" title={coupon.description}>
+                    {coupon.description}
+                  </p>
+                )}
+              </div>
+              <span className="shrink-0 text-sm font-medium text-foreground">
+                {couponGivesLabel(coupon)}
+              </span>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <RowActionButton
+                    aria-label={`Remove ${coupon.code}`}
+                    onClick={() => onCouponRemove(coupon.id)}
+                  >
+                    <X />
+                  </RowActionButton>
+                </TooltipTrigger>
+                <TooltipContent>Remove coupon</TooltipContent>
+              </Tooltip>
             </div>
-          </>
-        )}
+          )
+        })}
+        {add}
       </div>
-    </div>
+    </>
   )
 }
 
-/**
- * An add-on as the plan editor reads it: its name, what it charges and how it bills, its price
- * in the subscription's currency; once picked, how many when it can be taken several times.
- */
-const AddOnOption = ({
-  addOn,
-  currency,
-  quantity,
-  onAdd,
-  onRemove,
-  onQuantityChange,
+/** The active coupons not yet added, searchable: those not for this plan greyed. */
+export const CouponMenu = ({
+  choices,
+  isCouponAvailable,
+  onPick,
 }: {
-  addOn: AddOn
-  currency?: string
-  /** Picked: how many. */
-  quantity?: number
-  onAdd: () => void
-  onRemove: () => void
-  onQuantityChange?: (quantity: number) => void
-}) => {
-  const isSelected = quantity !== undefined
-  // Sold at its price in the subscription's currency only.
-  const price = addOnPriceIn(addOn, currency)
-  const unpriced = !price && Boolean(currency)
-  const ctx: ChargeContext = { product: { feeStructure: addOn.feeStructure } }
-  const what = price ? [countsWords(price, ctx), billedWords(price, ctx)].join(' · ') : undefined
-  const amount = price && chipParts(priceWords(price, ctx))
-  // Several of it when it allows more than one (none set: any number).
-  const maxInstances = addOn.maxInstancesPerSubscription ?? null
-  const supportsMultiple = maxInstances === null || maxInstances > 1
-  const showQtyControls = isSelected && supportsMultiple && Boolean(onQuantityChange)
-  const currentQty = quantity ?? 1
+  choices: Coupon[]
+  isCouponAvailable?: (coupon: Coupon) => boolean
+  onPick: (couponId: string) => void
+}) => (
+  <Command>
+    <CommandInput placeholder="Search coupons…" />
+    <CommandList>
+      <CommandEmpty>No coupon matches.</CommandEmpty>
+      <CommandGroup heading="Active coupons">
+        {choices.map(coupon => {
+          const available = isCouponAvailable ? isCouponAvailable(coupon) : true
+          return (
+            <CommandItem
+              key={coupon.id}
+              value={`${coupon.code} ${coupon.description} ${coupon.id}`}
+              disabled={!available}
+              onSelect={() => onPick(coupon.id)}
+            >
+              <Tag className="text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate">{coupon.code}</span>
+              <span className="shrink-0 text-xs text-muted-foreground">
+                {available ? couponGivesLabel(coupon) : 'Not for this plan'}
+              </span>
+            </CommandItem>
+          )
+        })}
+      </CommandGroup>
+    </CommandList>
+  </Command>
+)
 
-  return (
-    <label
-      className={cn(
-        'flex items-center gap-3 rounded-md border px-3 py-2 transition-colors',
-        isSelected
-          ? 'border-success/30 bg-success/10'
-          : unpriced
-            ? 'cursor-not-allowed border-transparent opacity-60'
-            : 'cursor-pointer border-transparent hover:bg-muted/50'
-      )}
+// Every cell's first line is this tall, so text and inputs share a baseline across the row.
+const FirstLine = ({ className, children }: { className?: string; children: ReactNode }) => (
+  <div className={cn('flex min-h-7 items-center', className)}>{children}</div>
+)
+
+/** The pricing table's row: the name and a badge, what it is under it; its figures; its menu. */
+const LineRow = ({
+  name,
+  badge,
+  description,
+  warn,
+  quantity,
+  price,
+  amount,
+  removeLabel,
+  onRemove,
+}: {
+  name: string
+  badge: string
+  description: string
+  /** Can't be billed as it is, e.g. no price in the currency or not for this plan. */
+  warn?: boolean
+  quantity: ReactNode
+  price: ReactNode
+  amount: ReactNode
+  removeLabel: string
+  onRemove: () => void
+}) => (
+  <TableRow className={cn('group', warn && 'bg-warning/5')}>
+    <TableCell className="py-2 align-top">
+      <FirstLine className="min-w-0 gap-2">
+        <span className="truncate font-medium text-foreground" title={name}>
+          {name}
+        </span>
+        <Badge variant="secondary" size="sm" className="shrink-0 font-normal">
+          {badge}
+        </Badge>
+      </FirstLine>
+      <p className="truncate text-xs text-muted-foreground" title={description}>
+        {description}
+      </p>
+    </TableCell>
+    <TableCell className="py-2 align-top">
+      <FirstLine>{quantity}</FirstLine>
+    </TableCell>
+    <TableCell className="py-2 text-right align-top">
+      <FirstLine className="justify-end">{price}</FirstLine>
+    </TableCell>
+    <TableCell className="py-2 text-right align-top">
+      <FirstLine className="justify-end whitespace-nowrap tabular-nums">{amount}</FirstLine>
+    </TableCell>
+    <TableCell className="py-2 align-top">
+      <FirstLine className="justify-end gap-1">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <RowActionButton aria-label={`${name} actions`}>
+              <MoreHorizontalIcon />
+            </RowActionButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem
+              className="text-destructive focus:text-destructive"
+              onSelect={onRemove}
+            >
+              {removeLabel}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </FirstLine>
+    </TableCell>
+  </TableRow>
+)
+
+/** How many of an add-on, as the quote editor's: one less, the count, one more. */
+const Stepper = ({
+  name,
+  value,
+  max,
+  onChange,
+}: {
+  name: string
+  value: number
+  /** None: any number. */
+  max: number | null
+  onChange: (value: number) => void
+}) => (
+  <div className="flex items-center">
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="h-7 w-7"
+      disabled={value <= 1}
+      onClick={() => onChange(value - 1)}
+      aria-label={`Fewer ${name}`}
     >
-      <Checkbox
-        checked={isSelected}
-        disabled={unpriced && !isSelected}
-        onCheckedChange={checked => (checked ? onAdd() : onRemove())}
-        className="shrink-0"
-      />
-      <ProductIcon icon={addOn.productIcon} color={addOn.productColor} size="sm" />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium">{addOn.name}</span>
-        <span className="block truncate text-xs text-muted-foreground">
-          {what ?? `No price in ${currency}`}
-        </span>
-      </span>
-      {showQtyControls && (
-        <span className="flex shrink-0 items-center gap-1">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-6 w-6 p-0"
-            aria-label="One less"
-            onClick={e => {
-              e.preventDefault()
-              if (currentQty > 1) onQuantityChange!(currentQty - 1)
-            }}
-            disabled={currentQty <= 1}
-          >
-            <Minus className="h-3 w-3" />
-          </Button>
-          <span className="w-5 text-center text-sm tabular-nums">{currentQty}</span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-6 w-6 p-0"
-            aria-label="One more"
-            onClick={e => {
-              e.preventDefault()
-              if (maxInstances === null || currentQty < maxInstances) {
-                onQuantityChange!(currentQty + 1)
-              }
-            }}
-            disabled={maxInstances !== null && currentQty >= maxInstances}
-          >
-            <Plus className="h-3 w-3" />
-          </Button>
-        </span>
-      )}
-      {amount && (
-        <span className="shrink-0 text-right">
-          {isSelected && currentQty > 1 && (
-            <span className="text-xs text-muted-foreground">{currentQty} × </span>
-          )}
-          <span className="text-sm font-semibold tabular-nums">{amount.strong}</span>
-          {amount.quiet && (
-            <span className="ml-1 text-xs text-muted-foreground">{amount.quiet}</span>
-          )}
-        </span>
-      )}
-    </label>
-  )
-}
+      <Minus className="h-3 w-3" />
+    </Button>
+    <span className="w-6 text-center tabular-nums" aria-live="polite">
+      {value}
+    </span>
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="h-7 w-7"
+      disabled={max !== null && value >= max}
+      onClick={() => onChange(value + 1)}
+      aria-label={`More ${name}`}
+    >
+      <Plus className="h-3 w-3" />
+    </Button>
+  </div>
+)

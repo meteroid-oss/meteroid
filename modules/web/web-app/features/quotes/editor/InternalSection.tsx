@@ -1,7 +1,8 @@
-import { Input, Label, TextareaFormField } from '@md/ui'
+import { Input, Label, TextareaFormField, cn } from '@md/ui'
 import { EyeOff } from 'lucide-react'
 import { useFormContext } from 'react-hook-form'
 
+import { FIELD_LABEL } from '@/components/form/fieldStyles'
 import { CustomPropertiesFields } from '@/features/customproperties/CustomPropertiesFields'
 import { EditorSection } from '@/features/quotes/editor/EditorSection'
 import { PlanLockChip } from '@/features/settings/components/PlanLockChip'
@@ -33,11 +34,8 @@ export const InternalSection = ({ hubspotDealId, setV2, allowHubspot }: Internal
         </span>
       }
     >
-      <div className="flex flex-col @lg:max-w-[50%]">
-        <Label
-          htmlFor="quoteHubspotDeal"
-          className="my-2 flex items-center gap-2 text-xs font-normal"
-        >
+      <div className="flex flex-col gap-1 @lg:max-w-[50%]">
+        <Label htmlFor="quoteHubspotDeal" className={cn(FIELD_LABEL, 'flex items-center gap-2')}>
           HubSpot deal ID or link
           {!allowHubspot && <PlanLockChip />}
         </Label>

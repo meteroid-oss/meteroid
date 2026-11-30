@@ -14,14 +14,20 @@ import {
 } from '@md/ui'
 import { Pencil, Pin, PinOff, PlusIcon, Power, PowerOff, Trash2 } from 'lucide-react'
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 
+import { SectionEmptyState } from '@/components/empty-state/SectionEmptyState'
 import {
   type SelectionInput,
   useResolvedEntitlementsForEntity,
   useResolvedEntitlementsForSelection,
 } from '@/features/entitlements/resolved/useResolvedEntitlements'
-import { type GrantAction, GrantsTable, type GrantsTableRow } from '@/features/entitlements/rows/GrantsTable'
+import {
+  type GrantAction,
+  GrantsTable,
+  type GrantsTableRow,
+} from '@/features/entitlements/rows/GrantsTable'
 import { type DraftScope, RowSheet } from '@/features/entitlements/rows/RowSheet'
 import { GrantValue, GrantWhen } from '@/features/entitlements/rows/grantDisplay'
 import {
@@ -52,6 +58,8 @@ type Props = DraftScope & {
   pending?: boolean
   title?: string
   emptyText?: string
+  /** Where Pin all and Add go instead of a row of their own, e.g. beside a section's title. */
+  actionsTarget?: HTMLElement | null
 }
 
 type Row = {
@@ -76,6 +84,7 @@ const DraftGrantsEditor = ({
   pending = false,
   title = '',
   emptyText = 'No entitlements',
+  actionsTarget,
   ...scope
 }: Props) => {
   const [editing, setEditing] = useState<Editing>()
@@ -125,7 +134,8 @@ const DraftGrantsEditor = ({
   const switchedOn = (row: Row) =>
     row.draft ? isEnabled(row.draft.spec.value) : row.inherited ? inheritedOn(row.inherited) : true
   const toggle = (row: Row) => {
-    const base = row.draft ?? (row.inherited && inheritedDraft(row.inherited, features.get(row.featureId)))
+    const base =
+      row.draft ?? (row.inherited && inheritedDraft(row.inherited, features.get(row.featureId)))
     if (base) upsert(withEnabled(base, !switchedOn(row)))
   }
 
@@ -159,7 +169,12 @@ const DraftGrantsEditor = ({
           : { label: 'Enable', icon: Power, onSelect: () => toggle(row) }
       )
     if (row.draft && !row.inherited)
-      actions.push({ label: 'Remove', icon: Trash2, destructive: true, onSelect: () => remove(row.featureId) })
+      actions.push({
+        label: 'Remove',
+        icon: Trash2,
+        destructive: true,
+        onSelect: () => remove(row.featureId),
+      })
     return actions
   }
 
@@ -215,32 +230,38 @@ const DraftGrantsEditor = ({
   const canAdd = pending
   const canPinAll = inheritedRows.length > 0
 
+  const actionButtons = (
+    <div className="flex items-center gap-2">
+      {canPinAll && (
+        <Button type="button" size="sm" variant="outline" hasIcon onClick={requestPinAll}>
+          <Pin size={14} /> Pin all
+        </Button>
+      )}
+      {canAdd && (
+        <Button type="button" size="sm" variant="outline" hasIcon onClick={() => setEditing({})}>
+          <PlusIcon size={14} /> Add entitlement
+        </Button>
+      )}
+    </div>
+  )
+
   return (
     <section className="flex flex-col gap-3">
-      {(title || canAdd || canPinAll) && (
-        <div className={cn('flex items-center gap-2', title ? 'justify-between' : 'justify-end')}>
-          {title && <h3 className="text-sm font-semibold">{title}</h3>}
-          <div className="flex items-center gap-2">
-            {canPinAll && (
-              <Button type="button" size="sm" variant="outline" hasIcon onClick={requestPinAll}>
-                <Pin size={14} /> Pin all
-              </Button>
-            )}
-            {canAdd && (
-              <Button type="button" size="sm" variant="outline" hasIcon onClick={() => setEditing({})}>
-                <PlusIcon size={14} /> Add entitlement
-              </Button>
-            )}
-          </div>
-        </div>
-      )}
+      {actionsTarget
+        ? (canAdd || canPinAll) && createPortal(actionButtons, actionsTarget)
+        : (title || canAdd || canPinAll) && (
+            <div
+              className={cn('flex items-center gap-2', title ? 'justify-between' : 'justify-end')}
+            >
+              {title && <h3 className="text-sm font-semibold">{title}</h3>}
+              {actionButtons}
+            </div>
+          )}
 
       {inherited.isLoading ? (
         <Skeleton className="h-24 w-full" />
       ) : rows.length === 0 ? (
-        <p className="rounded-lg border border-border px-4 py-6 text-center text-sm text-muted-foreground">
-          {emptyText}
-        </p>
+        <SectionEmptyState>{emptyText}</SectionEmptyState>
       ) : (
         <GrantsTable rows={rows.map(tableRow)} />
       )}
@@ -280,13 +301,29 @@ const DraftGrantsEditor = ({
 type InheritingProps = Omit<Props, 'source' | 'inherited' | 'pending'>
 
 /** A new subscription's or quote's changes over its plan and add-ons. */
-export const SelectionGrantsEditor = ({ selection, ...props }: InheritingProps & { selection: SelectionInput }) => {
+export const SelectionGrantsEditor = ({
+  selection,
+  ...props
+}: InheritingProps & { selection: SelectionInput }) => {
   const { entitlements, isLoading } = useResolvedEntitlementsForSelection(selection)
-  return <DraftGrantsEditor {...props} source="subscription" pending inherited={{ entitlements, isLoading }} />
+  return (
+    <DraftGrantsEditor
+      {...props}
+      source="subscription"
+      pending
+      inherited={{ entitlements, isLoading }}
+    />
+  )
 }
 
 /** A new add-on's entitlements over its product's. */
-export const ProductGrantsEditor = ({ productId, ...props }: InheritingProps & { productId: string }) => {
-  const { entitlements, isLoading } = useResolvedEntitlementsForEntity({ type: 'product', id: productId })
+export const ProductGrantsEditor = ({
+  productId,
+  ...props
+}: InheritingProps & { productId: string }) => {
+  const { entitlements, isLoading } = useResolvedEntitlementsForEntity({
+    type: 'product',
+    id: productId,
+  })
   return <DraftGrantsEditor {...props} source="addOn" inherited={{ entitlements, isLoading }} />
 }

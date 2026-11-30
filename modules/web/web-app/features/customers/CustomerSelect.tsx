@@ -1,4 +1,5 @@
 import { keepPreviousData } from '@tanstack/react-query'
+import SelectChevrons from '@ui/assets/select-chevrons.svg?react'
 import {
   Command,
   CommandEmpty,
@@ -11,7 +12,7 @@ import {
   PopoverTrigger,
 } from '@ui/components'
 import { cn } from '@ui/lib'
-import { Check, ChevronsUpDown } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { useState } from 'react'
 
 import { InitialAvatar } from '@/components/icons/AppIcons'
@@ -109,7 +110,8 @@ export const CustomerSelect = ({
               {chosen?.name ?? placeholder ?? 'Choose one'}
             </span>
           )}
-          <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-field-placeholder" aria-hidden />
+          {/* The select fields' own chevrons, as the plan field shows them. */}
+          <SelectChevrons aria-hidden className="shrink-0" />
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] min-w-60 p-0">

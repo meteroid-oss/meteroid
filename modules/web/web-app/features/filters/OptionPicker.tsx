@@ -19,6 +19,7 @@ import {
 import { listPlans } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 import { listTenantCurrencies } from '@/rpc/api/tenants/v1/tenants-TenantsService_connectquery'
 
+import { CheckMark, SelectionSummary } from './FilterPanel'
 import { FieldWidget, MEMBER_ME } from './filterTypes'
 
 /** Widgets whose values are picked from a (searchable) list rather than typed. */
@@ -46,12 +47,16 @@ interface PickerOption {
 interface Source {
   /** Options for the current search; with no search, suggestions (in-use values first). */
   options: PickerOption[]
+  /** With no search: how many of `options` lead as the selection and the values in use. */
+  pinned?: number
   /** Label for any value, including selected ones outside `options`. */
   labelOf: (value: string) => string
   isLoading: boolean
 }
 
 const MAX_SUGGESTED = 10
+// Rows are 30px; the list shows this many, then scrolls by whole rows.
+const VISIBLE_ROWS = 7
 const MAX_RESULTS = 30
 
 const matches = (q: string, ...texts: (string | undefined)[]) =>
@@ -59,6 +64,15 @@ const matches = (q: string, ...texts: (string | undefined)[]) =>
 
 /** Selected values first, then suggestions, then the rest of `all`, capped. */
 function suggest(all: PickerOption[], selected: string[], inUse: string[]): PickerOption[] {
+  return suggestPinned(all, selected, inUse).options
+}
+
+/** {@link suggest}, with how many lead as the selection and the values in use. */
+function suggestPinned(
+  all: PickerOption[],
+  selected: string[],
+  inUse: string[]
+): { options: PickerOption[]; pinned: number } {
   const byValue = new Map(all.map(o => [o.value, o]))
   const seen = new Set<string>()
   const out: PickerOption[] = []
@@ -70,11 +84,12 @@ function suggest(all: PickerOption[], selected: string[], inUse: string[]): Pick
   }
   selected.forEach(v => push(byValue.get(v) ?? { value: v, label: v }))
   inUse.forEach(v => push(byValue.get(v)))
+  const pinned = out.length
   for (const o of all) {
     if (out.length >= Math.max(MAX_SUGGESTED, selected.length)) break
     push(o)
   }
-  return out
+  return { options: out, pinned }
 }
 
 function useCountrySource(search: string, selected: string[]): Source {
@@ -90,11 +105,17 @@ function useCountrySource(search: string, selected: string[]): Source {
     [countries.data]
   )
   const q = search.trim().toLowerCase()
+  const suggested = suggestPinned(all, selected, inUse)
   const options = q
     ? all.filter(o => matches(q, o.label, o.value)).slice(0, MAX_RESULTS)
-    : suggest(all, selected, inUse)
+    : suggested.options
   const byValue = new Map(all.map(o => [o.value, o.label]))
-  return { options, labelOf: v => byValue.get(v) ?? v, isLoading: countries.isLoading }
+  return {
+    options,
+    pinned: q ? undefined : suggested.pinned,
+    labelOf: v => byValue.get(v) ?? v,
+    isLoading: countries.isLoading,
+  }
 }
 
 function useCurrencySource(search: string, selected: string[]): Source {
@@ -110,10 +131,16 @@ function useCurrencySource(search: string, selected: string[]): Source {
     [currencies.data]
   )
   const q = search.trim().toLowerCase()
+  const suggested = suggestPinned(all, selected, inUse)
   const options = q
     ? all.filter(o => matches(q, o.value, o.hint)).slice(0, MAX_RESULTS)
-    : suggest(all, selected, inUse)
-  return { options, labelOf: v => v, isLoading: currencies.isLoading }
+    : suggested.options
+  return {
+    options,
+    pinned: q ? undefined : suggested.pinned,
+    labelOf: v => v,
+    isLoading: currencies.isLoading,
+  }
 }
 
 function usePlanSource(search: string, selected: string[]): Source {
@@ -225,40 +252,63 @@ const OptionPickerInner = ({ widget, values, multi, onChange }: PickerProps) => 
   const selected = new Set(values)
 
   const pick = (value: string) => {
-    if (!multi) return onChange(selected.has(value) ? [] : [value])
+    // One value: picking chooses it; Remove or × drops the filter.
+    if (!multi) return onChange([value])
     onChange(selected.has(value) ? values.filter(v => v !== value) : [...values, value])
   }
 
+  // The selection and the values in use lead; a rule (drawn over the row, so rows keep their
+  // height and the list scrolls by whole rows) sets them off from the rest.
+  const split =
+    source.pinned !== undefined && source.pinned > 0 && source.pinned < source.options.length
+      ? source.pinned
+      : undefined
+
   return (
-    <Command shouldFilter={false} className="rounded-md border">
-      <CommandInput
-        autoFocus
-        placeholder={PLACEHOLDER[widget]}
-        value={search}
-        onValueChange={setSearch}
-      />
-      <CommandList className="max-h-56">
-        <CommandEmpty>{source.isLoading ? 'Loading…' : 'Nothing found.'}</CommandEmpty>
-        {source.options.map(o => (
-          <CommandItem
-            key={o.value}
-            value={o.value}
-            onSelect={() => pick(o.value)}
-            className="gap-2 text-xs"
-          >
-            <Check
+    <div className="flex flex-col gap-1.5">
+      {/* In a field's frame: the input tokens' border and fill, as the app's other inputs. */}
+      <Command
+        shouldFilter={false}
+        className="rounded-md border border-field-border bg-field focus-within:border-foreground/25"
+      >
+        <CommandInput
+          autoFocus
+          placeholder={PLACEHOLDER[widget]}
+          value={search}
+          onValueChange={setSearch}
+        />
+        <CommandList className="p-1" style={{ maxHeight: `calc(${VISIBLE_ROWS} * 30px + 8px)` }}>
+          <CommandEmpty>{source.isLoading ? 'Loading…' : 'Nothing found.'}</CommandEmpty>
+          {source.options.map((o, i) => (
+            <CommandItem
+              key={o.value}
+              value={o.value}
+              onSelect={() => pick(o.value)}
               className={cn(
-                'h-3.5 w-3.5 shrink-0',
-                selected.has(o.value) ? 'opacity-100' : 'opacity-0'
+                'gap-2 font-normal',
+                i === split &&
+                  'after:pointer-events-none after:absolute after:inset-x-1 after:-top-px after:h-px after:bg-foreground/12'
               )}
-            />
-            {o.icon}
-            <span className="truncate">{o.label}</span>
-            {o.hint && <span className="ml-auto truncate text-muted-foreground">{o.hint}</span>}
-          </CommandItem>
-        ))}
-      </CommandList>
-    </Command>
+            >
+              {multi && <CheckMark checked={selected.has(o.value)} />}
+              {o.icon}
+              <span className="truncate">{o.label}</span>
+              {o.hint && (
+                <span className="ml-auto truncate text-xs text-muted-foreground">{o.hint}</span>
+              )}
+              {!multi && selected.has(o.value) && (
+                <Check
+                  className={cn('size-3.5 shrink-0 text-foreground', !o.hint && 'ml-auto')}
+                  aria-hidden
+                />
+              )}
+              {selected.has(o.value) && <span className="sr-only">, selected</span>}
+            </CommandItem>
+          ))}
+        </CommandList>
+      </Command>
+      {multi && <SelectionSummary count={values.length} onClear={() => onChange([])} />}
+    </div>
   )
 }
 

@@ -1,7 +1,8 @@
-import { Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@md/ui'
+import { DatePicker, Input } from '@md/ui'
 import { cn } from '@ui/lib'
-import { Check, Minus } from 'lucide-react'
+import { format, isValid, parse } from 'date-fns'
 
+import { FilterChecklist } from './FilterChecklist'
 import { OPTION_WIDGETS, OptionPicker, OptionWidget } from './OptionPicker'
 import { FilterOp, MULTI_VALUE_OPS, VALUELESS_OPS } from './filterTypes'
 import { ResolvedField } from './useFilterFields'
@@ -14,13 +15,30 @@ interface Props {
   autoFocus?: boolean
 }
 
+// A date filter's value as the request sends it: the calendar day, `yyyy-MM-dd`.
+const DAY = 'yyyy-MM-dd'
+
+/** A filter value's day, or none for an empty or malformed one. */
+export const parseDay = (value: string | undefined): Date | undefined => {
+  if (!value) return undefined
+  const date = parse(value, DAY, new Date())
+  return isValid(date) ? date : undefined
+}
+
+/** A day as a chip reads it ("Nov 30, 2026"); the raw value when it isn't one. */
+export const formatDay = (value: string) => {
+  const date = parseDay(value)
+  return date ? format(date, 'MMM d, yyyy') : value
+}
+
+// A native field that stays (date and time) follows the theme: its icon and picker light or dark.
+const NATIVE_THEMED = '[color-scheme:light] dark:[color-scheme:dark]'
+
 const inputType = (widget: ResolvedField['widget']): string => {
   switch (widget) {
     case 'number':
     case 'money':
       return 'number'
-    case 'date':
-      return 'date'
     case 'datetime':
       return 'datetime-local'
     default:
@@ -28,11 +46,33 @@ const inputType = (widget: ResolvedField['widget']): string => {
   }
 }
 
+/** The app's date picker for one bound, sending the day as the request expects it. */
+const DayField = ({
+  value,
+  onChange,
+  placeholder,
+  label,
+}: {
+  value: string | undefined
+  onChange: (value: string) => void
+  placeholder: string
+  label: string
+}) => (
+  <DatePicker
+    mode="single"
+    captionLayout="dropdown"
+    date={parseDay(value)}
+    onSelect={date => onChange(date ? format(date, DAY) : '')}
+    placeholder={placeholder}
+    aria-label={label}
+  />
+)
+
 /** Type-aware value editor for a single filter. Renders nothing for valueless operators. */
 export const FilterValueInput = ({ field, op, values, onChange, autoFocus }: Props) => {
   if (VALUELESS_OPS.has(op)) return null
 
-  // List-backed values (country, currency, plan, customer): searchable picker.
+  // List-backed values (country, currency, plan, customer, member): a searchable checklist.
   if (OPTION_WIDGETS.has(field.widget)) {
     return (
       <OptionPicker
@@ -44,77 +84,54 @@ export const FilterValueInput = ({ field, op, values, onChange, autoFocus }: Pro
     )
   }
 
+  // A fixed set of options, right in the panel: checkboxes for several, radios for one.
+  if (field.widget === 'select') {
+    return (
+      <FilterChecklist
+        label={field.label}
+        options={field.options ?? []}
+        values={values}
+        multi={op === 'in' || op === 'contains'}
+        onChange={onChange}
+        autoFocus={autoFocus}
+      />
+    )
+  }
+
   const isBetween = op === 'between'
   const isMulti = MULTI_VALUE_OPS.has(op)
 
-  // Multi-select over defined options (SINGLE_SELECT / MULTI_SELECT with `in`).
-  if (field.widget === 'select' && (op === 'in' || op === 'contains')) {
-    const selected = new Set(values)
-    const toggle = (v: string) =>
-      onChange(selected.has(v) ? values.filter(x => x !== v) : [...values, v])
-    // A checklist, as the searchable pickers show theirs; grouped options get a row per group
-    // that toggles the whole group.
-    const options = field.options ?? []
-    const groups = Array.from(new Set(options.map(o => o.group)))
-    const setGroup = (members: string[], on: boolean) =>
-      onChange(
-        on
-          ? [...values, ...members.filter(v => !selected.has(v))]
-          : values.filter(v => !members.includes(v))
+  // Days: the app's date picker, one per bound.
+  if (field.widget === 'date') {
+    if (isBetween) {
+      return (
+        <div className="flex flex-col gap-1.5">
+          <DayField
+            value={values[0]}
+            onChange={v => onChange([v, values[1] ?? ''])}
+            placeholder="From"
+            label={`${field.label} from`}
+          />
+          <DayField
+            value={values[1]}
+            onChange={v => onChange([values[0] ?? '', v])}
+            placeholder="To"
+            label={`${field.label} to`}
+          />
+        </div>
       )
+    }
     return (
-      <div role="group" aria-label={field.label} className="-mx-1 flex flex-col gap-px">
-        {groups.map(group => {
-          const members = options.filter(o => o.group === group)
-          const count = members.filter(o => selected.has(o.value)).length
-          return (
-            <div key={group ?? ''} className="flex flex-col gap-px">
-              {group && (
-                <CheckRow
-                  label={group}
-                  checked={count === 0 ? false : count === members.length ? true : 'mixed'}
-                  onToggle={() =>
-                    setGroup(
-                      members.map(o => o.value),
-                      count < members.length
-                    )
-                  }
-                  strong
-                />
-              )}
-              {members.map(o => (
-                <CheckRow
-                  key={o.value}
-                  label={o.label}
-                  checked={selected.has(o.value)}
-                  onToggle={() => toggle(o.value)}
-                  inset={Boolean(group)}
-                />
-              ))}
-            </div>
-          )
-        })}
-      </div>
+      <DayField
+        value={values[0]}
+        onChange={v => onChange(v ? [v] : [])}
+        placeholder="Pick a date"
+        label={field.label}
+      />
     )
   }
 
-  // Single-select over defined options.
-  if (field.widget === 'select') {
-    return (
-      <Select value={values[0] ?? ''} onValueChange={v => onChange([v])}>
-        <SelectTrigger className="h-8">
-          <SelectValue placeholder="Select…" />
-        </SelectTrigger>
-        <SelectContent>
-          {(field.options ?? []).map(o => (
-            <SelectItem key={o.value} value={o.value}>
-              {o.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    )
-  }
+  const themed = field.widget === 'datetime' && NATIVE_THEMED
 
   // Range: two bounds.
   if (isBetween) {
@@ -122,17 +139,19 @@ export const FilterValueInput = ({ field, op, values, onChange, autoFocus }: Pro
       <div className="flex items-center gap-2">
         <Input
           type={inputType(field.widget)}
-          className="h-8"
+          className={cn(themed)}
           autoFocus={autoFocus}
           value={values[0] ?? ''}
           onChange={e => onChange([e.target.value, values[1] ?? ''])}
+          aria-label={`${field.label} from`}
         />
-        <span className="text-muted-foreground text-xs">and</span>
+        <span className="shrink-0 text-xs text-muted-foreground">and</span>
         <Input
           type={inputType(field.widget)}
-          className="h-8"
+          className={cn(themed)}
           value={values[1] ?? ''}
           onChange={e => onChange([values[0] ?? '', e.target.value])}
+          aria-label={`${field.label} to`}
         />
       </div>
     )
@@ -142,10 +161,10 @@ export const FilterValueInput = ({ field, op, values, onChange, autoFocus }: Pro
   if (isMulti) {
     return (
       <Input
-        className={cn('h-8')}
         autoFocus={autoFocus}
         placeholder="value, value, …"
         value={values.join(', ')}
+        aria-label={field.label}
         onChange={e =>
           onChange(
             e.target.value
@@ -162,49 +181,18 @@ export const FilterValueInput = ({ field, op, values, onChange, autoFocus }: Pro
   return (
     <Input
       type={inputType(field.widget)}
-      className="h-8"
+      className={cn(themed)}
       autoFocus={autoFocus}
       value={values[0] ?? ''}
+      aria-label={field.label}
       onChange={e => onChange(e.target.value === '' ? [] : [e.target.value])}
     />
   )
 }
 
-/** One option of a checklist: a small box (ticked, dashed for a part of a group) and its label. */
-const CheckRow = ({
-  label,
-  checked,
-  onToggle,
-  inset = false,
-  strong = false,
-}: {
-  label: string
-  checked: boolean | 'mixed'
-  onToggle: () => void
-  inset?: boolean
-  strong?: boolean
-}) => (
-  <button
-    type="button"
-    role="checkbox"
-    aria-checked={checked}
-    onClick={onToggle}
-    className={cn(
-      'flex h-[30px] items-center gap-2 rounded-[5px] px-2 text-left text-[13px] transition-colors hover:bg-foreground/[0.06] focus-visible:outline-none focus-visible:bg-foreground/[0.08]',
-      inset && 'pl-7',
-      strong ? 'font-medium text-foreground' : 'text-foreground/90'
-    )}
-  >
-    <span
-      aria-hidden
-      className={cn(
-        'flex size-3.5 shrink-0 items-center justify-center rounded-[3px] border-[0.5px]',
-        checked ? 'border-foreground bg-foreground text-background' : 'border-foreground/30'
-      )}
-    >
-      {checked === true && <Check className="size-2.5" strokeWidth={3} />}
-      {checked === 'mixed' && <Minus className="size-2.5" strokeWidth={3} />}
-    </span>
-    {label}
-  </button>
-)
+/** Whether the values make a filter that can be applied: one for most, both bounds for between. */
+export const hasValidValues = (op: FilterOp, values: string[]) => {
+  if (VALUELESS_OPS.has(op)) return true
+  if (op === 'between') return values.length === 2 && values.every(v => v.trim() !== '')
+  return values.some(v => v.trim() !== '')
+}

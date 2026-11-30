@@ -15,7 +15,9 @@ import { useState } from 'react'
 import { FilterIcon } from '@/components/icons/AppIcons'
 
 import { FilterEditor } from './FilterEditor'
-import { AppFilter, FilterOp, VALUELESS_OPS, carryValues } from './filterTypes'
+import { FilterPanel } from './FilterPanel'
+import { hasValidValues } from './FilterValueInput'
+import { AppFilter, FilterOp, carryValues } from './filterTypes'
 import { ResolvedField } from './useFilterFields'
 
 interface Props {
@@ -42,10 +44,10 @@ export const AddFilterPopover = ({ fields, onAdd }: Props) => {
     setValues([])
   }
 
-  const canApply = picked && (VALUELESS_OPS.has(op) || values.length > 0)
+  const canApply = Boolean(picked) && hasValidValues(op, values)
 
   const apply = () => {
-    if (!picked) return
+    if (!picked || !canApply) return
     onAdd({ field: picked.field, op, values })
     reset()
     setOpen(false)
@@ -94,8 +96,26 @@ export const AddFilterPopover = ({ fields, onAdd }: Props) => {
             </CommandList>
           </Command>
         ) : (
-          <div className="flex flex-col gap-3 p-3">
-            <div className="text-sm font-medium">{picked.label}</div>
+          <FilterPanel
+            title={picked.label}
+            onSubmit={apply}
+            footer={
+              <>
+                <Button type="button" variant="secondary" size="sm" onClick={reset}>
+                  Back
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  disabled={!canApply}
+                  onClick={apply}
+                >
+                  Add filter
+                </Button>
+              </>
+            }
+          >
             <FilterEditor
               field={picked}
               op={op}
@@ -106,15 +126,7 @@ export const AddFilterPopover = ({ fields, onAdd }: Props) => {
               }}
               onValuesChange={setValues}
             />
-            <div className="flex justify-between gap-2">
-              <Button variant="ghost" size="sm" onClick={reset}>
-                Back
-              </Button>
-              <Button size="sm" disabled={!canApply} onClick={apply}>
-                Add filter
-              </Button>
-            </div>
-          </div>
+          </FilterPanel>
         )}
       </PopoverContent>
     </Popover>

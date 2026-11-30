@@ -532,6 +532,15 @@ export interface QuoteDetailRailContext extends QuoteDetailContext {
 }
 
 /** What the page shows of the discussion inside the document. */
+/**
+ * Whether the organization pays for its plan, for the environment banner: a subscribed one sees a
+ * quiet tab, the others the bar with Integrate and Go live. Undefined while unknown, or where the
+ * edition has no billing (the banner then reads a production tenant as gone live).
+ */
+export interface OrganizationSubscription {
+  useSubscribed: () => boolean | undefined
+}
+
 export interface QuoteLineComments {
   useLineComments: (quote: DetailedQuote) => {
     /** Messages per line, keyed by the line's name. */
@@ -760,6 +769,8 @@ export type Slots = {
   'quoteDetail.tabs': DetailTab<QuoteDetailContext>
   /** Comment counts on the document's lines; the first one is used. */
   'quoteDetail.lineComments': QuoteLineComments
+  /** Whether the organization is subscribed, for the environment banner; the first one is used. */
+  'layout.subscription': OrganizationSubscription
   /** Tabs of the quotes page, after Quotes; without one, the page has no tabs. */
   'quoteList.tabs': QuoteListTab
   /** Tabs of the Offers page, after Offers and Coupons. */

@@ -5,11 +5,18 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
   Input,
+  Label,
   Textarea,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from '@md/ui'
 import { ArrowDown, ArrowUp, ChevronRight, Lock, Plus, Trash2 } from 'lucide-react'
 
+import { RowActionButton } from '@/components/RowActionButton'
+import { FIELD_LABEL } from '@/components/form/fieldStyles'
 import { Slot } from '@/edition'
+import { FrameFooter, framedList } from '@/features/customers/cards/ContainedTableSection'
 import { EditorSection } from '@/features/quotes/editor/EditorSection'
 import {
   canMoveSection,
@@ -37,27 +44,58 @@ interface BlockProps {
   children: ReactNode
 }
 
+// A section of the document as a row of the framed list: its title, kind and a preview; opened,
+// its fields under it.
 const Block = ({ title, kind, preview, defaultOpen, controls, children }: BlockProps) => (
-  <Collapsible defaultOpen={defaultOpen} className="rounded-lg border border-border">
-    <div className="flex items-center gap-2 p-2 pl-3">
+  <Collapsible defaultOpen={defaultOpen}>
+    <div className="flex items-center gap-2 px-4 py-2.5">
       <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-2 text-left">
         <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90" />
-        <span className="truncate text-sm font-semibold">{title}</span>
+        <span className="truncate text-sm font-medium text-foreground">{title}</span>
         {kind && (
-          <Badge variant="outline" size="sm" className="font-normal text-muted-foreground">
+          <Badge variant="secondary" size="sm" className="shrink-0 font-normal">
             {kind}
           </Badge>
         )}
-        <span className="truncate text-xs text-muted-foreground group-data-[state=open]:hidden">
+        <span className="truncate text-[13px] text-muted-foreground group-data-[state=open]:hidden">
           {preview}
         </span>
       </CollapsibleTrigger>
       {controls}
     </div>
-    <CollapsibleContent className="flex flex-col gap-3 border-t border-border p-3">
+    <CollapsibleContent className="flex flex-col gap-3 border-t border-foreground/12 px-4 py-3">
       {children}
     </CollapsibleContent>
   </Collapsible>
+)
+
+/** A row action with its name in a tooltip. */
+const RowAction = ({
+  label,
+  onClick,
+  disabled,
+  destructive,
+  children,
+}: {
+  label: string
+  onClick: () => void
+  disabled?: boolean
+  destructive?: boolean
+  children: ReactNode
+}) => (
+  <Tooltip>
+    <TooltipTrigger asChild>
+      <RowActionButton
+        aria-label={label}
+        onClick={onClick}
+        disabled={disabled}
+        destructive={destructive}
+      >
+        {children}
+      </RowActionButton>
+    </TooltipTrigger>
+    <TooltipContent>{label}</TooltipContent>
+  </Tooltip>
 )
 
 interface DocumentSectionProps {
@@ -85,86 +123,97 @@ export const DocumentSection = ({ sections, attachments, setV2 }: DocumentSectio
       preview={summary(section.body)}
       defaultOpen={!section.body.trim()}
       controls={
-        <div className="flex shrink-0 items-center">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7"
+        <div className="flex shrink-0 items-center gap-1">
+          <RowAction
+            label="Move up"
             disabled={!canMoveSection(sections, index, -1)}
             onClick={() => setSections(list => moveSection(list, index, -1))}
-            aria-label={`Move ${section.title || 'section'} up`}
           >
-            <ArrowUp className="h-3.5 w-3.5" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7"
+            <ArrowUp />
+          </RowAction>
+          <RowAction
+            label="Move down"
             disabled={!canMoveSection(sections, index, 1)}
             onClick={() => setSections(list => moveSection(list, index, 1))}
-            aria-label={`Move ${section.title || 'section'} down`}
           >
-            <ArrowDown className="h-3.5 w-3.5" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7"
+            <ArrowDown />
+          </RowAction>
+          <RowAction
+            label="Remove section"
+            destructive
             onClick={() => setSections(list => readingOrder(list).filter((_, i) => i !== index))}
-            aria-label={`Remove ${section.title || 'section'}`}
           >
-            <Trash2 className="h-3.5 w-3.5" />
-          </Button>
+            <Trash2 />
+          </RowAction>
         </div>
       }
     >
-      <Input
-        value={section.title}
-        onChange={e => updateAt(index, { title: e.target.value })}
-        placeholder="Title"
-        aria-label="Section title"
-      />
-      <Textarea
-        value={section.body}
-        onChange={e => updateAt(index, { body: e.target.value })}
-        placeholder="Markdown"
-        aria-label="Section content"
-        rows={5}
-      />
+      <div className="flex flex-col gap-1">
+        <Label htmlFor={`quoteSection-${index}-title`} className={FIELD_LABEL}>
+          Title
+        </Label>
+        <Input
+          id={`quoteSection-${index}-title`}
+          value={section.title}
+          onChange={e => updateAt(index, { title: e.target.value })}
+          placeholder="e.g. Scope of work"
+        />
+      </div>
+      <div className="flex flex-col gap-1">
+        <Label htmlFor={`quoteSection-${index}-body`} className={FIELD_LABEL}>
+          Content
+        </Label>
+        <Textarea
+          id={`quoteSection-${index}-body`}
+          value={section.body}
+          onChange={e => updateAt(index, { body: e.target.value })}
+          placeholder="Write in Markdown"
+          rows={5}
+        />
+      </div>
     </Block>
   )
 
   return (
     <EditorSection id="quote-document" title="Document">
-      <div className="flex flex-col gap-2">
-        {ordered.slice(0, beforeCount).map((section, i) => sectionBlock(section, i))}
+      <div className="flex flex-col gap-4">
+        {/* The document's sections in reading order, pricing where it sits among them. */}
+        <div className={framedList}>
+          {ordered.slice(0, beforeCount).map((section, i) => sectionBlock(section, i))}
 
-        <div className="flex items-center gap-2 rounded-lg border border-dashed border-border bg-muted/40 p-3">
-          <Lock className="h-4 w-4 text-muted-foreground" aria-hidden />
-          <span className="text-sm font-semibold">Pricing</span>
+          <div className="flex items-center gap-2 px-4 py-2.5">
+            <span
+              aria-hidden
+              className="inline-flex size-6 shrink-0 items-center justify-center rounded-md border border-foreground/12 bg-foreground/[0.06] text-muted-foreground [&_svg]:size-3.5"
+            >
+              <Lock />
+            </span>
+            <span className="text-sm font-medium text-foreground">Pricing</span>
+            <span className="truncate text-[13px] text-muted-foreground">
+              The line items and totals. Sections sit before or after it.
+            </span>
+          </div>
+
+          {ordered.slice(beforeCount).map((section, i) => sectionBlock(section, beforeCount + i))}
+
+          <FrameFooter>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              hasIcon
+              onClick={() =>
+                setSections(list => [
+                  ...readingOrder(list),
+                  { title: '', body: '', placement: QuoteSectionPlacement.AFTER_PRICING },
+                ])
+              }
+            >
+              <Plus size={14} />
+              Add section
+            </Button>
+          </FrameFooter>
         </div>
-
-        {ordered.slice(beforeCount).map((section, i) => sectionBlock(section, beforeCount + i))}
-
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          hasIcon
-          className="self-start"
-          onClick={() =>
-            setSections(list => [
-              ...readingOrder(list),
-              { title: '', body: '', placement: QuoteSectionPlacement.AFTER_PRICING },
-            ])
-          }
-        >
-          <Plus className="h-4 w-4" />
-          Add section
-        </Button>
 
         <Slot
           name="quoteCreate.attachments"

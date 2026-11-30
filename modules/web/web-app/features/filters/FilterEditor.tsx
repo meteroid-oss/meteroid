@@ -18,7 +18,7 @@ export const FilterEditor = ({ field, op, values, onOpChange, onValuesChange }: 
     {/* One operator is no choice: only the values. */}
     {field.ops.length > 1 && (
       <Select value={op} onValueChange={v => onOpChange(v as FilterOp)}>
-        <SelectTrigger className="h-8">
+        <SelectTrigger aria-label="Operator">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

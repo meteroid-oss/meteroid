@@ -1,22 +1,21 @@
 import { skipToken } from '@connectrpc/connect-query'
 import { Button, Form, GenericFormField, Label } from '@ui/components'
-import { useAtom } from 'jotai'
+import { useAtom, useSetAtom } from 'jotai'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useWizard } from 'react-use-wizard'
 import { z } from 'zod'
 
-import { PageSection } from '@/components/layouts/shared/PageSection'
-import { AddOnCouponSelector } from '@/features/addons/AddOnCouponSelector'
+import { FIELD_LABEL } from '@/components/form/fieldStyles'
+import { AddOnsTable, CouponsList } from '@/features/addons/AddOnCouponSelector'
 import { CustomerSelect } from '@/features/customers/CustomerSelect'
 import { SelectionGrantsEditor } from '@/features/entitlements/rows/DraftGrantsEditor'
 import { SubscribablePlanVersionSelect } from '@/features/plans/SubscribablePlanVersionSelect'
 import { TypeFilter } from '@/features/resources/TypeSelect'
-import {
-  CreateSubscriptionPriceComponents
-} from '@/features/subscriptions/pricecomponents/CreateSubscriptionPriceComponents'
+import { CreateSubscriptionPriceComponents } from '@/features/subscriptions/pricecomponents/CreateSubscriptionPriceComponents'
 import { OptionSelect } from '@/features/subscriptions/pricecomponents/OptionSelect'
 import { pricingTransitions } from '@/features/subscriptions/pricecomponents/PriceComponentsLogic'
+import { useBasePath } from '@/hooks/useBasePath'
 import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
 import { env } from '@/lib/env'
@@ -28,9 +27,14 @@ import { ListCouponRequest_CouponFilter } from '@/rpc/api/coupons/v1/coupons_pb'
 import { getPlanWithVersionByVersionId } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 import { listPriceComponents } from '@/rpc/api/pricecomponents/v1/pricecomponents-PriceComponentsService_connectquery'
 
+import { StepActions } from './StepActions'
+import { StepSection, StepSections } from './StepSection'
+import { subscriptionStartedAtom } from './leaveGuard'
+
 // TODO confirm & reset form on leave
 export const StepPlanAndCustomer = () => {
   const { nextStep } = useWizard()
+  const basePath = useBasePath()
   const [state, setState] = useAtom(createSubscriptionAtom)
   const [searchParams] = useSearchParams()
   const [isValid, setIsValid] = useState(true)
@@ -49,6 +53,13 @@ export const StepPlanAndCustomer = () => {
 
   const [customerId, planVersionId] = methods.watch(['customerId', 'planVersionId'])
   const [soldFor, setSoldFor] = useState<string>()
+  const [entitlementActions, setEntitlementActions] = useState<HTMLDivElement | null>(null)
+
+  // Picking a customer or a plan starts the subscription: leaving then asks first.
+  const setStarted = useSetAtom(subscriptionStartedAtom)
+  useEffect(() => {
+    if (customerId || planVersionId) setStarted(true)
+  }, [customerId, planVersionId, setStarted])
 
   // Reset component configs when switching plans to avoid stale component IDs
   const prevPlanVersionId = useRef(planVersionId)
@@ -69,12 +80,12 @@ export const StepPlanAndCustomer = () => {
     listAddOns,
     planVersionId
       ? {
-        planVersionId,
-        pagination: {
-          perPage: 100,
-          page: 0,
-        },
-      }
+          planVersionId,
+          pagination: {
+            perPage: 100,
+            page: 0,
+          },
+        }
       : skipToken
   )
   const couponsQuery = useQuery(listCoupons, {
@@ -127,16 +138,19 @@ export const StepPlanAndCustomer = () => {
 
   const removedProductIds = useMemo(() => {
     const removedSet = new Set(state.components.removed)
-    return planComponents
-      .filter(c => removedSet.has(c.id) && c.productId)
-      .map(c => c.productId!)
+    return planComponents.filter(c => removedSet.has(c.id) && c.productId).map(c => c.productId!)
   }, [state.components.removed, planComponents])
 
   const onSubmit = async (data: z.infer<typeof schema>) => {
     setState({
       ...state,
       ...data,
-      resourceId: resourceFor(data.customerId, state, customerIdFromUrl, searchParams.get('resourceId')),
+      resourceId: resourceFor(
+        data.customerId,
+        state,
+        customerIdFromUrl,
+        searchParams.get('resourceId')
+      ),
     })
     nextStep()
   }
@@ -146,95 +160,94 @@ export const StepPlanAndCustomer = () => {
   return (
     <Form {...methods}>
       <form onSubmit={methods.handleSubmit(onSubmit)}>
-        <PageSection
-          className="fadeIn"
-          header={{
-            title: 'Plan & Customer',
-            subtitle: 'Choose the owner of the subscription',
-          }}
-        >
-          <div className="flex flex-col gap-4 max-w-xl">
-            <GenericFormField
-              control={methods.control}
-              layout="horizontal"
-              label="Plan"
-              name="planVersionId"
-              render={({ field }) => (
-                <div className="flex items-center gap-2">
-                  <SubscribablePlanVersionSelect value={field.value} onChange={field.onChange} soldFor={soldFor}/>
-                  <TypeFilter value={soldFor} onChange={setSoldFor} anyLabel="Sold for: any" />
-                </div>
-              )}
-            />
-            {planVersionId && sale.options.length > 1 && (
-              <div className="grid gap-2 md:grid-cols-12 items-center">
-                <Label className="col-span-4 text-xs font-normal text-muted-foreground">
-                  Option
-                </Label>
-                <div className="col-span-8">
+        <StepSections>
+          <StepSection
+            title="Create a subscription"
+            description="Choose the customer, then the plan they'll be billed on."
+          >
+            {/* The quote builder's fields: one per row, the customer first. */}
+            <div className="grid grid-cols-1 gap-4">
+              <GenericFormField
+                control={methods.control}
+                layout="vertical"
+                label="Customer"
+                name="customerId"
+                render={({ field }) => (
+                  <CustomerSelect
+                    value={field.value}
+                    onChange={field.onChange}
+                    variant="card"
+                    placeholder="Select a customer…"
+                  />
+                )}
+              />
+              <GenericFormField
+                control={methods.control}
+                layout="vertical"
+                label="Plan"
+                name="planVersionId"
+                description={sale.currency ? `Priced in ${sale.currency}` : undefined}
+                render={({ field }) => (
+                  <div className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <SubscribablePlanVersionSelect
+                        value={field.value}
+                        onChange={field.onChange}
+                        soldFor={soldFor}
+                        triggerClassName="w-full"
+                        placeholder="Select a plan…"
+                        createPlanHref={`${basePath}/plans/add-plan`}
+                      />
+                    </div>
+                    <TypeFilter value={soldFor} onChange={setSoldFor} anyLabel="Sold for: any" />
+                  </div>
+                )}
+              />
+              {planVersionId && sale.options.length > 1 && (
+                <div className="space-y-1">
+                  <Label className={FIELD_LABEL}>Option</Label>
                   <OptionSelect
                     options={sale.options}
                     value={sale.option}
                     onChange={handle =>
                       setState(prev => pricingTransitions.changeOption(prev, handle))
                     }
+                    className="w-full"
                   />
                 </div>
-              </div>
-            )}
-            <GenericFormField
-              control={methods.control}
-              layout="horizontal"
-              label="Customer"
-              name="customerId"
-              render={({ field }) => (
-                <CustomerSelect value={field.value} onChange={field.onChange}/>
               )}
-            />
-          </div>
-        </PageSection>
-        {planVersionId && customerId && (
-          <>
-            <PageSection
-              className="fadeIn"
-              header={{
-                title: 'Pricing',
-                subtitle: 'Configure the price components attached to this subscription',
-                actions: null,
-              }}
-            >
-              {/* <div>
-                <Alert variant="destructive">
-                  <AlertDescription>
-                    !! WIP !! This UI only works for non-parametrized price component in this
-                    iteration
-                  </AlertDescription>
-                </Alert>
-              </div> */}
-              {sale.currency && sale.components && (
-                <CreateSubscriptionPriceComponents
-                  planComponents={sale.components}
-                  currency={sale.currency}
-                  planVersionId={planVersionId}
-                  onValidationChange={(valid, errors) => {
-                    setIsValid(valid)
-                    setValidationErrors(errors)
-                  }}
-                />
-              )}
-            </PageSection>
+            </div>
+          </StepSection>
 
-            <PageSection
-              className="fadeIn"
-              header={{
-                title: 'Add-ons & Discounts',
-                subtitle: 'Optional enhancements and promotional offers',
-              }}
+          {planVersionId && customerId && sale.currency && sale.components && (
+            <StepSection
+              title="Pricing"
+              description="The price components this subscription is billed on."
             >
-              <AddOnCouponSelector
+              <CreateSubscriptionPriceComponents
+                planComponents={sale.components}
+                currency={sale.currency}
+                planVersionId={planVersionId}
+                onValidationChange={(valid, errors) => {
+                  setIsValid(valid)
+                  setValidationErrors(errors)
+                }}
+              />
+            </StepSection>
+          )}
+
+          {planVersionId && customerId && (
+            <StepSection
+              title="Add-ons"
+              description="Extras on top of the plan, billed with this subscription."
+            >
+              <AddOnsTable
                 selectedAddOns={state.addOns}
                 onAddOnAdd={id =>
-                  setState(prev => ({ ...prev, addOns: [...prev.addOns, { addOnId: id, quantity: 1 }] }))
+                  setState(prev => ({
+                    ...prev,
+                    addOns: [...prev.addOns, { addOnId: id, quantity: 1 }],
+                  }))
                 }
                 onAddOnRemove={id =>
                   setState(prev => ({
@@ -245,10 +258,21 @@ export const StepPlanAndCustomer = () => {
                 onAddOnQuantityChange={(id, qty) =>
                   setState(prev => ({
                     ...prev,
-                    addOns: prev.addOns.map(a => a.addOnId === id ? { ...a, quantity: qty } : a),
+                    addOns: prev.addOns.map(a => (a.addOnId === id ? { ...a, quantity: qty } : a)),
                   }))
                 }
                 availableAddOns={availableAddOns}
+                currency={sale.currency}
+              />
+            </StepSection>
+          )}
+
+          {planVersionId && customerId && (
+            <StepSection
+              title="Discounts"
+              description="Coupons that take money off this subscription."
+            >
+              <CouponsList
                 selectedCoupons={state.coupons}
                 onCouponAdd={id =>
                   setState(prev => ({
@@ -264,43 +288,43 @@ export const StepPlanAndCustomer = () => {
                 }
                 availableCoupons={availableCoupons}
                 isCouponAvailable={isCouponAvailableForPlan}
-                currency={sale.currency}
               />
-            </PageSection>
+            </StepSection>
+          )}
 
-            {env.entitlementsEnabled && planVersionId && (
-              <PageSection
-                className="fadeIn"
-                header={{
-                  title: 'Entitlements',
-                  subtitle: 'Grant feature access to subscribers of this subscription',
+          {planVersionId && customerId && env.entitlementsEnabled && (
+            <StepSection
+              title="Entitlements"
+              description="The feature access this subscription grants."
+              // The editor's Pin all and Add sit beside the title, not on a row of their own.
+              actions={<div ref={setEntitlementActions} className="contents" />}
+            >
+              <SelectionGrantsEditor
+                selection={{
+                  planVersionId,
+                  addOnIds: state.addOns.map(a => a.addOnId),
+                  extraProductIds,
+                  removedProductIds,
                 }}
-              >
-                <SelectionGrantsEditor
-                  selection={{
-                    planVersionId,
-                    addOnIds: state.addOns.map(a => a.addOnId),
-                    extraProductIds,
-                    removedProductIds,
-                  }}
-                  drafts={state.entitlements}
-                  onChange={next => setState(prev => ({ ...prev, entitlements: next }))}
-                />
-              </PageSection>
-            )}
+                drafts={state.entitlements}
+                onChange={next => setState(prev => ({ ...prev, entitlements: next }))}
+                actionsTarget={entitlementActions}
+              />
+            </StepSection>
+          )}
+        </StepSections>
 
-            <div className="flex gap-2 justify-end">
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={!isValid}
-                title={!isValid ? validationErrors.join(', ') : undefined}
-              >
-                Next
-              </Button>
-            </div>
-          </>
-        )}
+        <StepActions>
+          <Button
+            type="submit"
+            variant="primary"
+            size="sm"
+            disabled={!planVersionId || !customerId || !isValid}
+            title={!isValid ? validationErrors.join(', ') : undefined}
+          >
+            Next
+          </Button>
+        </StepActions>
       </form>
     </Form>
   )

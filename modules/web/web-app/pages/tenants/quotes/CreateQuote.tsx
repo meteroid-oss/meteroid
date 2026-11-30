@@ -19,6 +19,7 @@ import {
 } from '@/features/quotes/editor/AutosaveBanners'
 import { DetailsSection } from '@/features/quotes/editor/DetailsSection'
 import { DocumentSection } from '@/features/quotes/editor/DocumentSection'
+import { EditorSection } from '@/features/quotes/editor/EditorSection'
 import { EntitlementsBlock } from '@/features/quotes/editor/EntitlementsBlock'
 import { InternalSection } from '@/features/quotes/editor/InternalSection'
 import { LinesSection } from '@/features/quotes/editor/LinesSection'
@@ -1217,10 +1218,16 @@ const StepFooter = ({
   const first = stepIssues[0]
 
   return (
-    // Over the last section's bottom rule (-mt-px), so the two lines read as one.
-    <div className="sticky bottom-0 z-[5] -mx-6 -mt-px flex items-center gap-3 border-t border-border bg-background px-6 py-3 @3xl:-mx-10 @3xl:px-10">
+    // Over the last section's bottom rule (-mt-px), so the two lines read as one; above what
+    // sticks inside the sections (the phases table's first column is z-10).
+    <div className="sticky bottom-0 z-20 -mx-6 -mt-px flex items-center gap-3 border-t-[0.5px] border-foreground/[0.102] bg-background px-6 py-3 @3xl:-mx-10 @3xl:px-10">
       {previous ? (
-        <Button type="button" variant="secondary" onClick={() => onStepChange(previous.id)}>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => onStepChange(previous.id)}
+        >
           Back
         </Button>
       ) : (
@@ -1244,11 +1251,11 @@ const StepFooter = ({
         )}
       </div>
       {next ? (
-        <Button type="button" variant="primary" onClick={() => onStepChange(next.id)}>
+        <Button type="button" variant="primary" size="sm" onClick={() => onStepChange(next.id)}>
           Next
         </Button>
       ) : (
-        <Button type="button" variant="primary" onClick={onSave} disabled={saveDisabled}>
+        <Button type="button" variant="primary" size="sm" onClick={onSave} disabled={saveDisabled}>
           {saveLabel}
         </Button>
       )}
@@ -1266,15 +1273,13 @@ const BeforeSaving = ({
 }) => {
   const issues = useEditorIssues(editorIssues, false)
   return (
-    <section aria-labelledby="quote-before-saving" className="flex flex-col gap-3 py-8">
-      <h2 id="quote-before-saving" className="text-[18px] font-medium leading-5">
-        Before saving
-      </h2>
+    // A section as the others, its title and rule included.
+    <EditorSection id="quote-before-saving" title="Before saving">
       {issues.length === 0 ? (
         <p className="text-[13px] text-success">Everything is in place: ready to save.</p>
       ) : (
         <IssueList issues={issues} onSelect={onSelect} />
       )}
-    </section>
+    </EditorSection>
   )
 }

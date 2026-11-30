@@ -251,8 +251,8 @@ html.mtp-embed body {
   src: url('/fonts/DancingScript/dancing-script-latin-ext-400-normal.woff2') format('woff2');
   unicode-range:
     U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
-    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113,
-    U+2C60-2C7F, U+A720-A7FF;
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
 }
 
 @font-face {
@@ -458,7 +458,13 @@ div[data-radix-portal]:not(.portal--toast) {
   -webkit-mask-image: linear-gradient(to left, transparent, black 20px);
 }
 .scroll-fade-x-left.scroll-fade-x-right {
-  mask-image: linear-gradient(to right, transparent, black 16px, black calc(100% - 20px), transparent);
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black 16px,
+    black calc(100% - 20px),
+    transparent
+  );
   -webkit-mask-image: linear-gradient(
     to right,
     transparent,
@@ -646,8 +652,32 @@ div[data-radix-portal]:not(.portal--toast) {
   }
 }
 
+/* A section unfolding into place, as an accordion opens: revealed top to bottom while it settles. */
+@keyframes mt-unfold {
+  from {
+    opacity: 0;
+    clip-path: inset(0 0 100% 0);
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+    transform: none;
+  }
+}
+
 /* In the components layer, so a utility class on a single use can still override a property. */
 @layer components {
+  /* Sections appearing in a flow (a form's next part): see mt-unfold. */
+  .mt-unfold {
+    animation: mt-unfold 220ms var(--motion-ease-out) both;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .mt-unfold {
+      animation: mt-fade-in 150ms linear both;
+    }
+  }
+
   /* Modals */
   .mt-modal[data-state='open'] {
     animation: mt-modal-in var(--motion-modal-in) var(--motion-ease-out);
@@ -1339,7 +1369,8 @@ div[data-radix-portal]:not(.portal--toast) {
 .chart-dotted-bg {
   mask-image: radial-gradient(rgb(0, 0, 0), transparent 62%);
   @apply absolute w-full h-full top-0 left-0 p-[70px] opacity-90;
-  background: radial-gradient(hsl(var(--border)) 1px, transparent 0px) 10px 0px / 8px 8px transparent;
+  background: radial-gradient(hsl(var(--border)) 1px, transparent 0px) 10px 0px / 8px 8px
+    transparent;
 }
 
 /* ── Experimental dark themes ─────────────────────────────────────────────────────────────
@@ -1496,5 +1527,7 @@ textarea:-webkit-autofill,
 select:-webkit-autofill {
   -webkit-text-fill-color: hsl(var(--field-foreground));
   caret-color: hsl(var(--field-foreground));
-  transition: background-color 600000s 0s, color 600000s 0s;
+  transition:
+    background-color 600000s 0s,
+    color 600000s 0s;
 }

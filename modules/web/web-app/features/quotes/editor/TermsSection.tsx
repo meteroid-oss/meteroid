@@ -6,24 +6,25 @@ import {
   Input,
   InputFormField,
   Label,
-  RadioGroup,
-  RadioGroupItem,
   Select,
   SelectContent,
   SelectFormField,
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Switch,
   TextareaFormField,
 } from '@md/ui'
 import { addYears } from 'date-fns'
 import { useMemo, useState } from 'react'
 import { useFormContext, useWatch } from 'react-hook-form'
 
+import { ToggleRow } from '@/components/ToggleRow'
+import { FIELD_HINT, FIELD_LABEL } from '@/components/form/fieldStyles'
 import { Slot, hasSlot } from '@/edition'
+import { framedList } from '@/features/customers/cards/ContainedTableSection'
 import { GrantChips, useGrantNames } from '@/features/offers/GrantChips'
 import { grantChip, grantsFromProto } from '@/features/offers/grants'
+import { Segmented } from '@/features/plans/charges/ChargeComposer'
 import { useTrialPlans } from '@/features/plans/trial/TrialTermsFields'
 import { THIS_PLAN } from '@/features/plans/trial/trialTerms'
 import { EditorSection } from '@/features/quotes/editor/EditorSection'
@@ -69,11 +70,14 @@ interface TermsSectionProps {
 /** How far after a fixed start the quick end dates fall. */
 const END_PRESET_YEARS = [1, 2, 3]
 
-/** A label and a control side by side under one heading: a choice, then its date if it has one. */
+/**
+ * One column of the form under its label, as the form's own fields label theirs: a choice, then
+ * its date under it when it has one. Starts and Ends sit side by side, each a column.
+ */
 const ChoiceRow = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div className="flex flex-col @md:col-span-2">
-    <span className="my-2 text-xs text-muted-foreground">{label}</span>
-    <div className="grid grid-cols-1 gap-2 @md:grid-cols-2">{children}</div>
+  <div className="flex flex-col gap-1">
+    <Label className={FIELD_LABEL}>{label}</Label>
+    <div className="flex flex-col gap-2">{children}</div>
   </div>
 )
 
@@ -164,7 +168,7 @@ export const TermsSection = ({
 
   return (
     <EditorSection id="quote-terms" title="Subscription terms">
-      <div className="grid grid-cols-1 gap-x-4 gap-y-2 @md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-4 gap-y-4 @md:grid-cols-2">
         <GenericFormField
           control={control}
           layout="vertical"
@@ -226,7 +230,7 @@ export const TermsSection = ({
 
             {rules.endsWithTerm ? (
               <ChoiceRow label="Ends">
-                <p className="flex h-8 items-center text-sm text-muted-foreground">
+                <p className="flex h-9 items-center text-sm text-muted-foreground">
                   With the contract term
                 </p>
               </ChoiceRow>
@@ -292,25 +296,45 @@ export const TermsSection = ({
               </Select>
             )}
           />
-          {offerMode === 'plan' && planId && (
+          {offerMode === 'plan' && planId && planOfferGrants.length > 0 && (
             <GrantChips chips={planOfferGrants.map(grant => grantChip(grant, grantNames))} />
           )}
+          {/* The catalog offer picked under the choice, in the same column. */}
+          {offerMode === 'catalog' && planId && catalogAvailable && (
+            <div className="flex flex-col gap-1 pt-1">
+              <Slot
+                name="quoteCreate.offer"
+                planId={planId}
+                value={offerId}
+                onChange={chooseCatalogOffer}
+              />
+              {formState.errors.offer_id && (
+                <p className="text-xs text-destructive">{formState.errors.offer_id.message}</p>
+              )}
+            </div>
+          )}
         </div>
-        {offerMode === 'catalog' && planId && catalogAvailable ? (
-          <div className="flex flex-col gap-1 pt-2">
-            <Slot
-              name="quoteCreate.offer"
-              planId={planId}
-              value={offerId}
-              onChange={chooseCatalogOffer}
-            />
-            {formState.errors.offer_id && (
-              <p className="text-xs text-destructive">{formState.errors.offer_id.message}</p>
-            )}
-          </div>
-        ) : (
-          <div className="hidden @md:block" />
-        )}
+        {/* Beside the start offer: both say how the subscription begins. */}
+        <SelectFormField
+          name="activation_condition"
+          label="Becomes active"
+          placeholder="Select when it becomes active"
+          control={control}
+          layout="vertical"
+          labelTooltip={
+            <Hint>
+              When the subscription starts billing: on its start date, once the customer completes
+              checkout, or when you activate it.
+            </Hint>
+          }
+        >
+          <SelectItem value="ON_START">{ACTIVATION_LABELS.ON_START}</SelectItem>
+          <SelectItem value="ON_CHECKOUT" disabled={noProvider}>
+            {ACTIVATION_LABELS.ON_CHECKOUT}
+            {noProvider && ' (needs a payment provider)'}
+          </SelectItem>
+          <SelectItem value="MANUAL">{ACTIVATION_LABELS.MANUAL}</SelectItem>
+        </SelectFormField>
 
         <div className="flex flex-col gap-1">
           <InputFormField
@@ -373,37 +397,28 @@ export const TermsSection = ({
               name="trial_end_action"
               containerClassName="@md:col-span-2"
               render={({ field }) => (
-                <RadioGroup
-                  value={field.value ?? 'convert'}
-                  onValueChange={field.onChange}
-                  className="flex h-8 items-center gap-4"
-                >
-                  <div className="flex items-center space-x-2">
-                    <RadioGroupItem value="convert" id="quote-trial-end-convert" />
-                    <Label htmlFor="quote-trial-end-convert" className="cursor-pointer font-normal">
-                      Convert
-                    </Label>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <RadioGroupItem value="manual" id="quote-trial-end-manual" />
-                    <Label htmlFor="quote-trial-end-manual" className="cursor-pointer font-normal">
-                      {DECIDE_AT_THE_END}
-                    </Label>
-                  </div>
-                </RadioGroup>
+                <div>
+                  <Segmented<'convert' | 'manual'>
+                    label="At the end"
+                    value={(field.value ?? 'convert') as 'convert' | 'manual'}
+                    onChange={field.onChange}
+                    options={[
+                      { value: 'convert', label: 'Convert' },
+                      { value: 'manual', label: DECIDE_AT_THE_END },
+                    ]}
+                  />
+                </div>
               )}
             />
           </>
         )}
         {rules.renewsOnStartDay ? (
-          <div className="flex flex-col">
-            <Label htmlFor="quoteBillingDayLocked" className="my-2 text-xs font-normal">
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="quoteBillingDayLocked" className={FIELD_LABEL}>
               Billing day
             </Label>
             <Input id="quoteBillingDayLocked" disabled placeholder="On the start day" />
-            <span className="mt-1 text-xs text-muted-foreground">
-              A contract term or a ramp renews on the start day.
-            </span>
+            <span className={FIELD_HINT}>A contract term or a ramp renews on the start day.</span>
           </div>
         ) : (
           <InputFormField
@@ -417,26 +432,6 @@ export const TermsSection = ({
             layout="vertical"
           />
         )}
-        <SelectFormField
-          name="activation_condition"
-          label="Becomes active"
-          placeholder="Select when it becomes active"
-          control={control}
-          layout="vertical"
-          labelTooltip={
-            <Hint>
-              When the subscription starts billing: on its start date, once the customer completes
-              checkout, or when you activate it.
-            </Hint>
-          }
-        >
-          <SelectItem value="ON_START">{ACTIVATION_LABELS.ON_START}</SelectItem>
-          <SelectItem value="ON_CHECKOUT" disabled={noProvider}>
-            {ACTIVATION_LABELS.ON_CHECKOUT}
-            {noProvider && ' (needs a payment provider)'}
-          </SelectItem>
-          <SelectItem value="MANUAL">{ACTIVATION_LABELS.MANUAL}</SelectItem>
-        </SelectFormField>
       </div>
     </EditorSection>
   )
@@ -466,7 +461,7 @@ export const PaymentSection = ({
 
   return (
     <EditorSection id="quote-payment" title="Payment & invoicing">
-      <div className="grid grid-cols-1 gap-x-4 gap-y-2 @md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-4 gap-y-4 @md:grid-cols-2">
         <SelectFormField
           name="payment_methods_type"
           label="Payment methods"
@@ -505,52 +500,39 @@ export const PaymentSection = ({
         />
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+      {/* Settings' toggle rows in a frame: the name and what it does, the switch on the right. */}
+      <div className={framedList}>
         <GenericFormField
           control={control}
           name="auto_advance_invoices"
           render={({ field }) => (
-            <div className="flex items-center gap-2">
-              <Switch
-                id="autoAdvanceInvoices"
-                checked={field.value}
-                onCheckedChange={field.onChange}
-              />
-              <Label htmlFor="autoAdvanceInvoices" className="text-sm font-normal">
-                {PAYMENT_SWITCH_LABELS.auto_advance_invoices}
-              </Label>
-              <Hint>
-                Each invoice is finalized and sent once generated. Off: you review and finalize each
-                draft.
-              </Hint>
-            </div>
+            <ToggleRow
+              id="autoAdvanceInvoices"
+              label={PAYMENT_SWITCH_LABELS.auto_advance_invoices}
+              description="Each invoice is finalized and sent once generated. Off: you review and finalize each draft."
+              checked={field.value}
+              onCheckedChange={field.onChange}
+            />
           )}
         />
         <GenericFormField
           control={control}
           name="charge_automatically"
           render={({ field }) => (
-            <div className="flex items-center gap-2">
-              <Switch
-                id="chargeAutomatically"
-                checked={field.value}
-                onCheckedChange={field.onChange}
-                disabled={chargeDisabled}
-              />
-              <Label
-                htmlFor="chargeAutomatically"
-                className={`text-sm font-normal ${chargeDisabled ? 'text-muted-foreground' : ''}`}
-              >
-                {PAYMENT_SWITCH_LABELS.charge_automatically}
-              </Label>
-              <Hint>
-                {!hasOnlinePaymentProvider
+            <ToggleRow
+              id="chargeAutomatically"
+              label={PAYMENT_SWITCH_LABELS.charge_automatically}
+              description={
+                !hasOnlinePaymentProvider
                   ? 'Requires a card or direct debit payment provider on the invoicing entity.'
                   : offlinePayment
                     ? 'Not available with Bank transfer or External payment methods. Switch to Online to enable.'
-                    : 'The customer’s payment method is charged when an invoice is finalized.'}
-              </Hint>
-            </div>
+                    : 'The customer’s payment method is charged when an invoice is finalized.'
+              }
+              checked={field.value}
+              onCheckedChange={field.onChange}
+              disabled={chargeDisabled}
+            />
           )}
         />
       </div>

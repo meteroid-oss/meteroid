@@ -1,8 +1,5 @@
 import {
   Button,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
   Input,
   InputFormField,
   Label,
@@ -10,13 +7,21 @@ import {
   Textarea,
   Tooltip,
   TooltipContent,
-  TooltipProvider,
   TooltipTrigger,
   cn,
 } from '@md/ui'
-import { ChevronRight, InfoIcon, Plus, Trash2 } from 'lucide-react'
+import { Plus, Trash2 } from 'lucide-react'
 import { useFieldArray, useFormContext } from 'react-hook-form'
 
+import { RowActionButton } from '@/components/RowActionButton'
+import { ToggleRow } from '@/components/ToggleRow'
+import { FIELD_HINT, FIELD_LABEL } from '@/components/form/fieldStyles'
+import {
+  FrameEmpty,
+  FrameFooter,
+  framedList,
+} from '@/features/customers/cards/ContainedTableSection'
+import { Segmented } from '@/features/plans/charges/ChargeComposer'
 import { defaultConsentText } from '@/features/quotes/detail/signers'
 import { EditorSection } from '@/features/quotes/editor/EditorSection'
 import { PlanLockChip } from '@/features/settings/components/PlanLockChip'
@@ -28,7 +33,7 @@ import type {
   CustomerActionsState,
   QuoteV2State,
 } from '@/features/quotes/editor/quoteV2'
-import type { Dispatch, SetStateAction } from 'react'
+import type { Dispatch, ReactNode, SetStateAction } from 'react'
 
 const LEVEL_HELP: Record<QuoteSignatureLevel, string> = {
   [QuoteSignatureLevel.SIMPLE]:
@@ -78,123 +83,113 @@ export const SignersSection = ({
 
   return (
     <EditorSection id="quote-signers" title={dealFields ? 'Who signs' : 'Signing'}>
-      <div className="flex flex-col divide-y divide-border">
-        <div className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0">
-          {dealFields && (
-            <>
-              <h3 className="text-sm font-medium">Recipients</h3>
-              <div className="flex flex-col gap-2">
-                {recipients.fields.map((field, index) => (
-                  <div key={field.id} className="flex items-start gap-2">
-                    <div className="grid flex-1 grid-cols-1 gap-2 @md:grid-cols-2">
-                      <InputFormField
-                        name={`recipients.${index}.name`}
-                        control={control}
-                        placeholder="Name"
-                        aria-label={`Recipient ${index + 1} name`}
-                      />
-                      <InputFormField
-                        name={`recipients.${index}.email`}
-                        control={control}
-                        type="email"
-                        placeholder="email@company.com"
-                        aria-label={`Recipient ${index + 1} email`}
-                      />
-                    </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      disabled={recipients.fields.length === 1}
-                      onClick={() => {
-                        recipients.remove(index)
-                        onRecipientsChange()
-                      }}
-                      aria-label={`Remove recipient ${index + 1}`}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
+      <div className="flex flex-col gap-8">
+        {dealFields && (
+          <SignerGroup
+            title="Recipients"
+            description="The customer's signers. Each gets the quote by email."
+          >
+            <div className={framedList}>
+              {recipients.fields.map((field, index) => (
+                <div key={field.id} className="flex items-start gap-2 px-4 py-3">
+                  <div className="grid flex-1 grid-cols-1 gap-2 @md:grid-cols-2">
+                    <InputFormField
+                      name={`recipients.${index}.name`}
+                      control={control}
+                      placeholder="Name"
+                      aria-label={`Recipient ${index + 1} name`}
+                    />
+                    <InputFormField
+                      name={`recipients.${index}.email`}
+                      control={control}
+                      type="email"
+                      placeholder="email@company.com"
+                      aria-label={`Recipient ${index + 1} email`}
+                    />
                   </div>
-                ))}
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    hasIcon
-                    disabled={!allowMultipleRecipients}
+                  <RowAction
+                    label="Remove recipient"
+                    disabled={recipients.fields.length === 1}
                     onClick={() => {
-                      recipients.append({ name: '', email: '' })
+                      recipients.remove(index)
                       onRecipientsChange()
                     }}
-                  >
-                    <Plus className="h-4 w-4" />
-                    Add recipient
-                  </Button>
-                  {!allowMultipleRecipients && <PlanLockChip />}
+                  />
                 </div>
-              </div>
-            </>
-          )}
+              ))}
+              <FrameFooter>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  hasIcon
+                  disabled={!allowMultipleRecipients}
+                  onClick={() => {
+                    recipients.append({ name: '', email: '' })
+                    onRecipientsChange()
+                  }}
+                >
+                  <Plus size={14} />
+                  Add recipient
+                </Button>
+                {!allowMultipleRecipients && <PlanLockChip />}
+              </FrameFooter>
+            </div>
+          </SignerGroup>
+        )}
 
-          <div className="flex flex-col gap-2">
-            {v2.countersigners.length > 0 && (
-              <h4 className="text-sm font-medium">Countersigners</h4>
-            )}
+        <SignerGroup
+          title="Countersigners"
+          description="Who signs for your side, after the customer."
+        >
+          <div className={framedList}>
+            {v2.countersigners.length === 0 && <FrameEmpty>No countersigners.</FrameEmpty>}
             {v2.countersigners.map((signer, index) => (
-              <div
-                key={index}
-                className="flex flex-wrap items-center gap-2 rounded-md border border-border p-2"
-              >
-                <div className="grid min-w-0 flex-1 grid-cols-1 gap-2 @lg:grid-cols-3">
-                  <Input
-                    value={signer.name}
-                    onChange={e => updateCountersigner(index, { name: e.target.value })}
-                    placeholder="Name"
-                    aria-label={`Countersigner ${index + 1} name`}
-                  />
-                  <Input
-                    type="email"
-                    value={signer.email}
-                    onChange={e => updateCountersigner(index, { email: e.target.value })}
-                    placeholder="Email"
-                    aria-label={`Countersigner ${index + 1} email`}
-                  />
-                  <Input
-                    value={signer.title}
-                    onChange={e => updateCountersigner(index, { title: e.target.value })}
-                    placeholder="Title (optional)"
-                    aria-label={`Countersigner ${index + 1} title`}
+              <div key={index} className="flex flex-col gap-2 px-4 py-3">
+                <div className="flex items-start gap-2">
+                  <div className="grid min-w-0 flex-1 grid-cols-1 gap-2 @lg:grid-cols-3">
+                    <Input
+                      value={signer.name}
+                      onChange={e => updateCountersigner(index, { name: e.target.value })}
+                      placeholder="Name"
+                      aria-label={`Countersigner ${index + 1} name`}
+                    />
+                    <Input
+                      type="email"
+                      value={signer.email}
+                      onChange={e => updateCountersigner(index, { email: e.target.value })}
+                      placeholder="Email"
+                      aria-label={`Countersigner ${index + 1} email`}
+                    />
+                    <Input
+                      value={signer.title}
+                      onChange={e => updateCountersigner(index, { title: e.target.value })}
+                      placeholder="Title (optional)"
+                      aria-label={`Countersigner ${index + 1} title`}
+                    />
+                  </div>
+                  <RowAction
+                    label="Remove countersigner"
+                    onClick={() => setCountersigners(list => list.filter((_, i) => i !== index))}
                   />
                 </div>
-                <div className="flex items-center gap-2">
+                <label
+                  htmlFor={`countersignerAutomatic${index}`}
+                  className="flex cursor-pointer items-center gap-2 text-[13px] text-muted-foreground"
+                >
                   <Switch
                     id={`countersignerAutomatic${index}`}
                     checked={signer.automatic}
                     onCheckedChange={checked => updateCountersigner(index, { automatic: checked })}
                   />
-                  <Label
-                    htmlFor={`countersignerAutomatic${index}`}
-                    className="whitespace-nowrap text-sm font-normal"
-                  >
-                    Sign automatically
-                  </Label>
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => setCountersigners(list => list.filter((_, i) => i !== index))}
-                  aria-label={`Remove countersigner ${index + 1}`}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
+                  Signs automatically once the customer has signed
+                </label>
               </div>
             ))}
-            <div className="flex items-center gap-2">
+            <FrameFooter>
               <Button
                 type="button"
-                variant="ghost"
+                variant="secondary"
                 size="sm"
                 hasIcon
                 disabled={!allowCountersigners}
@@ -205,72 +200,44 @@ export const SignersSection = ({
                   ])
                 }
               >
-                <Plus className="h-4 w-4" />
+                <Plus size={14} />
                 Add countersigner
               </Button>
               {!allowCountersigners && <PlanLockChip />}
-            </div>
+            </FrameFooter>
           </div>
-        </div>
+        </SignerGroup>
 
-        <div className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="flex items-center gap-1">
-              <span id="quoteSignatureLevel" className="text-sm font-medium">
-                Signature
-              </span>
-              <TooltipProvider>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <InfoIcon
-                      className="h-4 w-4 cursor-help text-muted-foreground"
-                      aria-label="About signature levels"
-                    />
-                  </TooltipTrigger>
-                  <TooltipContent multiline className="max-w-xs">
-                    Simple: {LEVEL_HELP[QuoteSignatureLevel.SIMPLE]}
-                    <br />
-                    Verified: {LEVEL_HELP[QuoteSignatureLevel.VERIFIED]}
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-            </span>
-            <div
-              role="group"
-              aria-labelledby="quoteSignatureLevel"
-              className="inline-flex overflow-hidden rounded-md border border-border"
-            >
-              {[
-                { level: QuoteSignatureLevel.SIMPLE, label: 'Simple' },
-                { level: QuoteSignatureLevel.VERIFIED, label: 'Verified' },
-              ].map(({ level, label }) => (
-                <button
-                  key={level}
-                  type="button"
-                  disabled={!allowVerified && level === QuoteSignatureLevel.VERIFIED}
-                  aria-pressed={v2.signatureLevel === level}
-                  onClick={() => setV2(prev => ({ ...prev, signatureLevel: level }))}
-                  className={cn(
-                    'h-8 px-3 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-                    v2.signatureLevel === level
-                      ? 'bg-primary text-primary-foreground'
-                      : 'bg-background text-muted-foreground hover:bg-muted hover:text-foreground'
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
+        <SignerGroup title="Signature" description="How the signers sign, and what they agree to.">
+          <div className="grid grid-cols-1 gap-4 @md:grid-cols-2">
+            <div className="space-y-1">
+              <Label className={cn(FIELD_LABEL, 'flex items-center gap-2')}>
+                Level
+                {!allowVerified && <PlanLockChip />}
+              </Label>
+              <div>
+                <Segmented<'simple' | 'verified'>
+                  label="Signature level"
+                  value={v2.signatureLevel === QuoteSignatureLevel.VERIFIED ? 'verified' : 'simple'}
+                  onChange={level =>
+                    setV2(prev => ({
+                      ...prev,
+                      signatureLevel:
+                        level === 'verified'
+                          ? QuoteSignatureLevel.VERIFIED
+                          : QuoteSignatureLevel.SIMPLE,
+                    }))
+                  }
+                  options={[
+                    { value: 'simple', label: 'Simple' },
+                    { value: 'verified', label: 'Verified', disabled: !allowVerified },
+                  ]}
+                />
+              </div>
+              <p className={FIELD_HINT}>{LEVEL_HELP[v2.signatureLevel]}</p>
             </div>
-            {!allowVerified && <PlanLockChip />}
-          </div>
-
-          <Collapsible defaultOpen={v2.consentText.trim() !== ''}>
-            <CollapsibleTrigger className="group flex items-center gap-1 text-sm text-brand hover:underline">
-              <ChevronRight className="h-4 w-4 transition-transform group-data-[state=open]:rotate-90" />
-              Acceptance statement{v2.consentText.trim() ? ' (custom)' : ''}
-            </CollapsibleTrigger>
-            <CollapsibleContent className="flex flex-col gap-1.5 pt-2">
-              <Label htmlFor="quoteConsentText" className="sr-only">
+            <div className="space-y-1 @md:col-span-2">
+              <Label htmlFor="quoteConsentText" className={FIELD_LABEL}>
                 Acceptance statement
               </Label>
               <Textarea
@@ -280,19 +247,18 @@ export const SignersSection = ({
                 placeholder={defaultConsentText(v2.attachments.length > 0)}
                 rows={2}
               />
-            </CollapsibleContent>
-          </Collapsible>
-        </div>
+              <p className={FIELD_HINT}>What the signer agrees to. Empty: the text shown.</p>
+            </div>
+          </div>
+        </SignerGroup>
 
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 py-4 first:pt-0 last:pb-0">
-          <span className="flex items-center gap-2 text-sm font-medium">
-            Customer can
-            {!allowCustomerActions && <PlanLockChip />}
-          </span>
-          {CUSTOMER_ACTIONS.map(({ key, label }) => (
-            <div key={key} className="flex items-center gap-2">
-              <Switch
+        <SignerGroup title="Customer can" aside={!allowCustomerActions && <PlanLockChip />}>
+          <div className={framedList}>
+            {CUSTOMER_ACTIONS.map(({ key, label }) => (
+              <ToggleRow
+                key={key}
                 id={`quoteCustomerAction-${key}`}
+                label={label}
                 disabled={!allowCustomerActions}
                 checked={v2.customerActions[key]}
                 onCheckedChange={checked =>
@@ -302,13 +268,59 @@ export const SignersSection = ({
                   }))
                 }
               />
-              <Label htmlFor={`quoteCustomerAction-${key}`} className="text-sm font-normal">
-                {label}
-              </Label>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        </SignerGroup>
       </div>
     </EditorSection>
   )
 }
+
+/** A group of the section: its name and what it is for, then its rows. */
+const SignerGroup = ({
+  title,
+  description,
+  aside,
+  children,
+}: {
+  title: string
+  description?: string
+  aside?: ReactNode
+  children: ReactNode
+}) => (
+  <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-0.5">
+      <h3 className="flex items-center gap-2 text-sm font-medium text-foreground">
+        {title}
+        {aside}
+      </h3>
+      {description && <p className="text-[13px] text-muted-foreground">{description}</p>}
+    </div>
+    {children}
+  </div>
+)
+
+/** A row's remove action, named by its tooltip. */
+const RowAction = ({
+  label,
+  onClick,
+  disabled,
+}: {
+  label: string
+  onClick: () => void
+  disabled?: boolean
+}) => (
+  <Tooltip>
+    <TooltipTrigger asChild>
+      <RowActionButton
+        aria-label={label}
+        onClick={onClick}
+        disabled={disabled}
+        className="mt-1 shrink-0"
+      >
+        <Trash2 />
+      </RowActionButton>
+    </TooltipTrigger>
+    <TooltipContent>{label}</TooltipContent>
+  </Tooltip>
+)

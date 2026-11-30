@@ -1,7 +1,6 @@
 import {
   Badge,
   Button,
-  Checkbox,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -13,18 +12,36 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
   cn,
 } from '@md/ui'
-import { MoreHorizontalIcon, PlusIcon } from 'lucide-react'
+import { MoreHorizontalIcon, Pencil } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
+import { RowActionButton } from '@/components/RowActionButton'
+import { QuantityField } from '@/components/table/QuantityField'
+import {
+  AddMenuButton,
+  FrameFooter,
+  framedTable,
+} from '@/features/customers/cards/ContainedTableSection'
 import { useChargeContext } from '@/features/plans/canvas/ChargeRow'
 import { billedWords, countsWords, priceWords } from '@/features/plans/canvas/billingWords'
 import { type ComponentFeeType, feeTypeFromPrice, formDataToPrice } from '@/features/pricing'
 import { useCreditUnits } from '@/features/pricing/CreditUnitPriceFields'
 import {
   FeeForm,
-  InlinePanel,
+  ChargeSheet,
+  FeeProductMenu,
+  feeFromProduct,
   PlanChargePriceForm,
   salesCadence,
 } from '@/features/subscriptions/pricecomponents/ChargeDialogs'
@@ -52,6 +69,7 @@ import { Price } from '@/rpc/api/prices/v1/models_pb'
 
 import type { ChargeContext } from '@/features/plans/canvas/billingWords'
 import type { ChargeFigures } from '@/features/subscriptions/pricecomponents/chargeFigures'
+import type { ProductWithPrice } from '@/rpc/api/products/v1/models_pb'
 import type { ReactNode } from 'react'
 
 // --- State types ---
@@ -317,7 +335,7 @@ interface PriceComponentsLogicProps {
 type Editing =
   | { what: 'price'; componentId: string }
   | { what: 'fee'; index: number }
-  | { what: 'newFee' }
+  | { what: 'newFee'; product?: ProductWithPrice; name?: string }
 
 export const PriceComponentsLogic = ({
   planComponents,
@@ -330,6 +348,7 @@ export const PriceComponentsLogic = ({
   exampleAmountByKey,
 }: PriceComponentsLogicProps) => {
   const [editing, setEditing] = useState<Editing>()
+  const [addingFee, setAddingFee] = useState(false)
 
   const onValidationChangeRef = useRef(onValidationChange)
   onValidationChangeRef.current = onValidationChange
@@ -371,84 +390,70 @@ export const PriceComponentsLogic = ({
     currency
   )
   const close = () => setEditing(undefined)
+  const editingPrice =
+    editing?.what === 'price' ? lines.find(l => l.component.id === editing.componentId) : undefined
 
   return (
-    <div className="overflow-hidden rounded-lg border border-border bg-card">
-      <div className="divide-y divide-border">
-        {lines.map(({ component, configuration, override, price, seats }) => {
-          if (editing?.what === 'price' && editing.componentId === component.id) {
+    // The app's contained, compact table, as the quote editor's lines: Line · Quantity · Price ·
+    // Amount · actions. A row opened up (a price, a fee) spans the five.
+    <div className={framedTable}>
+      <Table className="table-fixed">
+        <TableHeader>
+          <TableRow className="hover:bg-transparent">
+            <TableHead>Line</TableHead>
+            <TableHead className="w-36">Quantity</TableHead>
+            <TableHead className="w-28 text-right">Price</TableHead>
+            <TableHead className="w-28 text-right">Amount</TableHead>
+            <TableHead className="w-20">
+              <span className="sr-only">Actions</span>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {lines.map(({ component, configuration, override, price, seats }) => {
+            const excluded = state.components.removed.includes(component.id)
             return (
-              <InlinePanel key={component.id}>
-                <PlanChargePriceForm
-                  component={component}
-                  price={planPrice(component, configuration, currency)}
-                  override={override}
-                  currency={currency}
-                  onClose={close}
-                  onSave={next => {
-                    setState(prev => pricingTransitions.addOverride(prev, component.id, next))
-                    close()
-                  }}
-                />
-              </InlinePanel>
-            )
-          }
-          const excluded = state.components.removed.includes(component.id)
-          return (
-            <PlanChargeLine
-              key={component.id}
-              component={component}
-              price={price}
-              configuration={configuration}
-              override={override}
-              seats={seats}
-              amounts={amounts}
-              currency={currency}
-              excluded={excluded}
-              needsConfiguration={
-                !excluded &&
-                requiresConfiguration(component, state) &&
-                !isComponentConfigured(component, state)
-              }
-              onOverride={() => setEditing({ what: 'price', componentId: component.id })}
-              onResetOverride={() =>
-                setState(prev => pricingTransitions.removeOverride(prev, component.id))
-              }
-              onToggleExclude={() =>
-                setState(prev => pricingTransitions.toggleRemoval(prev, component.id))
-              }
-              onConfigure={config =>
-                setState(prev => pricingTransitions.updateConfiguration(prev, component.id, config))
-              }
-              example={
-                showUsageExamples
-                  ? {
-                      quantity: getExampleQuantity(state, { componentId: component.id }),
-                      amount: getExampleAmount({ componentId: component.id }),
-                      onChange: v => setExampleQuantity({ componentId: component.id }, v),
-                    }
-                  : undefined
-              }
-            />
-          )
-        })}
-
-        {extras.map(({ extra, price }, index) =>
-          editing?.what === 'fee' && editing.index === index ? (
-            <InlinePanel key={`extra-${index}`}>
-              <FeeForm
-                fee={extra}
+              <PlanChargeLine
+                key={component.id}
+                component={component}
+                price={price}
+                configuration={configuration}
+                override={override}
+                seats={seats}
+                amounts={amounts}
                 currency={currency}
-                cadence={cadence}
-                familyLocalId={familyLocalId}
-                onClose={close}
-                onSave={fee => {
-                  setState(prev => pricingTransitions.updateExtra(prev, index, fee))
-                  close()
-                }}
+                excluded={excluded}
+                needsConfiguration={
+                  !excluded &&
+                  requiresConfiguration(component, state) &&
+                  !isComponentConfigured(component, state)
+                }
+                onOverride={() => setEditing({ what: 'price', componentId: component.id })}
+                onResetOverride={() =>
+                  setState(prev => pricingTransitions.removeOverride(prev, component.id))
+                }
+                onToggleExclude={() =>
+                  setState(prev => pricingTransitions.toggleRemoval(prev, component.id))
+                }
+                onConfigure={config =>
+                  setState(prev =>
+                    pricingTransitions.updateConfiguration(prev, component.id, config)
+                  )
+                }
+                example={
+                  showUsageExamples
+                    ? {
+                        quantity: getExampleQuantity(state, { componentId: component.id }),
+                        amount: getExampleAmount({ componentId: component.id }),
+                        onChange: v => setExampleQuantity({ componentId: component.id }, v),
+                      }
+                    : undefined
+                }
               />
-            </InlinePanel>
-          ) : (
+            )
+          })}
+
+          {extras.map(({ extra, price }, index) => (
             <ExtraChargeLine
               key={`extra-${index}`}
               extra={extra}
@@ -467,36 +472,101 @@ export const PriceComponentsLogic = ({
                   : undefined
               }
             />
-          )
-        )}
+          ))}
 
-        {!planComponents.length && !state.components.extra.length && (
-          <p className="px-4 py-3 text-sm text-muted-foreground">No charges on this plan.</p>
-        )}
+          {!planComponents.length && !state.components.extra.length && (
+            <TableRow className="hover:bg-transparent">
+              <TableCell colSpan={COLUMNS} className="py-6 text-center text-muted-foreground">
+                No charges on this plan.
+              </TableCell>
+            </TableRow>
+          )}
+        </TableBody>
+      </Table>
 
-        {editing?.what === 'newFee' ? (
-          <InlinePanel>
-            <FeeForm
-              currency={currency}
-              cadence={cadence}
-              familyLocalId={familyLocalId}
-              onClose={close}
-              onSave={fee => {
-                setState(prev => pricingTransitions.addExtra(prev, fee))
-                close()
-              }}
-            />
-          </InlinePanel>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setEditing({ what: 'newFee' })}
-            className="flex w-full items-center gap-1.5 px-4 py-2.5 text-sm text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
-          >
-            <PlusIcon size={14} /> Add a fee
-          </button>
-        )}
-      </div>
+      {/* Under the rows, inside the frame: your products first, a new charge under them. A product
+          goes straight in as it stands; a new charge opens in the slide-out. */}
+      <FrameFooter>
+        <AddMenuButton label="Add a fee" open={addingFee} onOpenChange={setAddingFee}>
+          <FeeProductMenu
+            currency={currency}
+            familyLocalId={familyLocalId}
+            onPick={product => {
+              setAddingFee(false)
+              const fee = feeFromProduct(product, cadence)
+              if (fee) setState(prev => pricingTransitions.addExtra(prev, fee))
+              else setEditing({ what: 'newFee', product })
+            }}
+            onNew={name => {
+              setAddingFee(false)
+              setEditing({ what: 'newFee', name })
+            }}
+          />
+        </AddMenuButton>
+      </FrameFooter>
+
+      {/* A price or a fee opens in the slide-out, as the plan editor's Add a charge: the table stays put. */}
+      {editingPrice && (
+        <ChargeSheet
+          title={editingPrice.override ? 'Edit the custom price' : 'Set a custom price'}
+          description={`What ${editingPrice.component.name} costs on this subscription, in place of the plan's price.`}
+          onClose={close}
+        >
+          <PlanChargePriceForm
+            component={editingPrice.component}
+            price={planPrice(editingPrice.component, editingPrice.configuration, currency)}
+            override={editingPrice.override}
+            currency={currency}
+            onClose={close}
+            onSave={next => {
+              setState(prev =>
+                pricingTransitions.addOverride(prev, editingPrice.component.id, next)
+              )
+              close()
+            }}
+          />
+        </ChargeSheet>
+      )}
+      {editing?.what === 'fee' && state.components.extra[editing.index] && (
+        <ChargeSheet
+          title="Edit the fee"
+          description="A fee on top of the plan, billed with this subscription."
+          onClose={close}
+        >
+          <FeeForm
+            fee={state.components.extra[editing.index]}
+            currency={currency}
+            cadence={cadence}
+            familyLocalId={familyLocalId}
+            onClose={close}
+            onSave={fee => {
+              const index = editing.index
+              setState(prev => pricingTransitions.updateExtra(prev, index, fee))
+              close()
+            }}
+          />
+        </ChargeSheet>
+      )}
+      {editing?.what === 'newFee' && (
+        <ChargeSheet
+          title="Add a fee"
+          description="A charge on top of the plan, billed with this subscription."
+          onClose={close}
+        >
+          <FeeForm
+            currency={currency}
+            cadence={cadence}
+            familyLocalId={familyLocalId}
+            startProduct={editing.product}
+            startName={editing.name}
+            onClose={close}
+            onSave={fee => {
+              setState(prev => pricingTransitions.addExtra(prev, fee))
+              close()
+            }}
+          />
+        </ChargeSheet>
+      )}
     </div>
   )
 }
@@ -511,80 +581,140 @@ interface Example {
 
 /** "Per seat · billed monthly, upfront": what a price is and when it bills, in plan words. */
 const describe = (price: Price | undefined, ctx: ChargeContext) =>
-  price ? [countsWords(price, ctx), billedWords(price, ctx)].filter(Boolean).join(' · ') : 'Included without a price'
+  price
+    ? [countsWords(price, ctx), billedWords(price, ctx)].filter(Boolean).join(' · ')
+    : 'Included without a price'
 
-const LineShell = ({
+// Line · Quantity · Price · Amount · actions.
+const COLUMNS = 5
+
+const NONE = <span className="text-muted-foreground">—</span>
+
+// Every cell's first line is this tall, so text and inputs share a baseline across the row.
+const FirstLine = ({ className, children }: { className?: string; children: ReactNode }) => (
+  <div className={cn('flex min-h-7 items-center', className)}>{children}</div>
+)
+
+/** A charge's quantity, unit price and amount, each in its column. */
+const figureCells = (figures: ChargeFigures | undefined, fallback?: ReactNode) => ({
+  quantity:
+    figures?.quantity !== undefined ? (
+      <span className="tabular-nums">{formatUsage(figures.quantity)}</span>
+    ) : (
+      NONE
+    ),
+  price: figures ? (
+    <span
+      className={cn(
+        figures.inWords
+          ? 'text-right text-xs text-muted-foreground'
+          : 'whitespace-nowrap tabular-nums'
+      )}
+    >
+      {figures.unitPrice}
+    </span>
+  ) : (
+    (fallback ?? NONE)
+  ),
+  amount: figures?.amount ? (
+    <span className="font-medium text-foreground">{figures.amount}</span>
+  ) : (
+    NONE
+  ),
+})
+
+/** The name on one line, what it is on the next; its quantity, price, amount and actions. */
+const ChargeRow = ({
   name,
   description,
   badge,
   muted,
-  figures,
+  warn,
+  quantity,
+  price,
+  amount,
   actions,
-  children,
 }: {
   name: string
   description: string
   badge?: string
+  /** Excluded: struck through, its figures left out. */
   muted?: boolean
-  figures: ReactNode
+  /** Missing what it needs to be billed, e.g. its seats. */
+  warn?: boolean
+  quantity: ReactNode
+  price: ReactNode
+  amount: ReactNode
   actions: ReactNode
-  children?: ReactNode
 }) => (
-  <div className={cn('group px-4 py-3', muted && 'text-muted-foreground')}>
-    <div className="flex min-h-7 items-start gap-3">
-      <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+  <TableRow className={cn('group', warn && 'bg-warning/5', muted && 'text-muted-foreground')}>
+    <TableCell className="py-2 align-top">
+      <FirstLine className="min-w-0 gap-2">
         <span
-          className={cn(
-            'truncate text-sm font-semibold',
-            muted ? 'line-through' : 'text-foreground'
-          )}
+          className={cn('truncate font-medium', muted ? 'line-through' : 'text-foreground')}
+          title={name}
         >
           {name}
         </span>
-        {!muted && <span className="text-xs text-muted-foreground">{description}</span>}
         {badge && !muted && (
-          <Badge variant="outline" size="sm" className="font-normal text-muted-foreground">
+          <Badge variant="secondary" size="sm" className="shrink-0 font-normal">
             {badge}
           </Badge>
         )}
-      </div>
-      {!muted && <div className="max-w-[50%] text-right text-sm">{figures}</div>}
-      <div className="flex shrink-0 items-center gap-0.5">{actions}</div>
-    </div>
-    {children}
-  </div>
+      </FirstLine>
+      {!muted && (
+        <p className="truncate text-xs text-muted-foreground" title={description}>
+          {description}
+        </p>
+      )}
+    </TableCell>
+    <TableCell className="py-2 align-top">
+      <FirstLine>{!muted && quantity}</FirstLine>
+    </TableCell>
+    <TableCell className="py-2 text-right align-top">
+      <FirstLine className="justify-end">{!muted && price}</FirstLine>
+    </TableCell>
+    <TableCell className="py-2 text-right align-top">
+      <FirstLine className="justify-end whitespace-nowrap tabular-nums">
+        {!muted && amount}
+      </FirstLine>
+    </TableCell>
+    <TableCell className="py-2 align-top">
+      <FirstLine className="justify-end gap-1">{actions}</FirstLine>
+    </TableCell>
+  </TableRow>
 )
 
-/** "10 × $12.00 per seat  $120.00", or the price in words and the server's amount. */
-const Figures = ({ figures, fallback }: { figures?: ChargeFigures; fallback?: ReactNode }) => {
-  if (!figures) return <>{fallback}</>
-  const { quantity, unitPrice, inWords, amount } = figures
-  // One unit at its own price reads as the amount alone; seats always read as a count.
-  const counted = quantity !== undefined && (quantity > 1 || unitPrice !== amount)
-  return (
-    <div>
-      {inWords ? (
-        <div className="text-xs text-muted-foreground">
-          {quantity !== undefined && `${formatUsage(quantity)} · `}
-          {unitPrice}
-        </div>
-      ) : counted ? (
-        <span className="text-xs text-muted-foreground">
-          {formatUsage(quantity!)} × {unitPrice}
-          {amount && ' = '}
-        </span>
-      ) : null}
-      {amount ? (
-        <span className="font-medium tabular-nums text-foreground">{amount}</span>
-      ) : (
-        !inWords && !counted && <span className="tabular-nums text-foreground">{unitPrice}</span>
-      )}
-    </div>
+/** A usage charge's example quantity, as the quote editor's: "est." and the count. */
+const EstimateQuantity = ({ name, quantity, onChange }: Example & { name: string }) => (
+  <QuantityField
+    value={quantity}
+    onChange={onChange}
+    unit="est."
+    placeholder="—"
+    label={`${name}: example quantity`}
+  />
+)
+
+const estimateAmount = (example: Example, currency: string) =>
+  example.quantity.trim() !== '' && example.amount ? (
+    <span className="text-muted-foreground">
+      ≈ {formatCurrencyNoRounding(example.amount, currency)}
+    </span>
+  ) : (
+    NONE
   )
-}
 
 /** Usage, a capacity or a credit pack: their price in words. */
-const SummaryFigures = ({ price, ctx, currency }: { price: Price; ctx: ChargeContext; currency: string }) => {
+const SummaryFigures = ({
+  price,
+  ctx,
+  currency,
+}: {
+  price: Price
+  ctx: ChargeContext
+  currency: string
+}) => {
   const creditUnits = useCreditUnits()
   if (price.pricing.case === 'creditPricing') {
     const granted = formatSubscriptionFee(
@@ -609,16 +739,22 @@ const SummaryFigures = ({ price, ctx, currency }: { price: Price; ctx: ChargeCon
 
 const lineMenuButton = (label: string) => (
   <DropdownMenuTrigger asChild>
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      className="size-7 text-muted-foreground"
-      aria-label={`${label} actions`}
-    >
-      <MoreHorizontalIcon size={14} />
-    </Button>
+    <RowActionButton aria-label={`${label} actions`}>
+      <MoreHorizontalIcon />
+    </RowActionButton>
   </DropdownMenuTrigger>
+)
+
+/** A row's pencil: what it edits in its tooltip. */
+const EditAction = ({ label, onClick }: { label: string; onClick: () => void }) => (
+  <Tooltip>
+    <TooltipTrigger asChild>
+      <RowActionButton aria-label={label} onClick={onClick}>
+        <Pencil />
+      </RowActionButton>
+    </TooltipTrigger>
+    <TooltipContent>{label}</TooltipContent>
+  </Tooltip>
 )
 
 const PlanChargeLine = ({
@@ -670,15 +806,10 @@ const PlanChargeLine = ({
     </Button>
   ) : (
     <>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+      <EditAction
+        label={override ? 'Edit the custom price' : 'Set a custom price'}
         onClick={onOverride}
-      >
-        {override ? 'Edit custom price' : 'Override price'}
-      </Button>
+      />
       <DropdownMenu modal={false}>
         {lineMenuButton(name)}
         <DropdownMenuContent align="end">
@@ -696,44 +827,48 @@ const PlanChargeLine = ({
     </>
   )
 
+  const fallback = price && <SummaryFigures price={price} ctx={ctx} currency={currency} />
+  const cells = figureCells(figures, fallback)
+  const usage = !excluded && example && isExampleUsage(price) ? example : undefined
+
+  // What sets the amount sits in Quantity: the seats it starts with, the level bought, or an
+  // example count for usage.
+  const quantity =
+    feeType === 'slot' ? (
+      <SeatCount
+        name={name}
+        value={configuration?.initialSlotCount}
+        invalid={needsConfiguration}
+        onChange={count => onConfigure({ initialSlotCount: count })}
+        inline
+      />
+    ) : levels ? (
+      <div className="w-full">
+        <ComponentConfigurationFields
+          component={component}
+          configuration={configuration}
+          currency={currency}
+          onUpdateConfiguration={onConfigure}
+        />
+      </div>
+    ) : usage ? (
+      <EstimateQuantity name={name} {...usage} />
+    ) : (
+      cells.quantity
+    )
+
   return (
-    <LineShell
+    <ChargeRow
       name={name}
       description={describe(price, ctx)}
       badge={override ? 'Custom price' : undefined}
       muted={excluded}
-      figures={
-        needsConfiguration && !levels ? (
-          <span className="text-xs text-warning">Set the seat count</span>
-        ) : (
-          <Figures
-            figures={figures}
-            fallback={price && <SummaryFigures price={price} ctx={ctx} currency={currency} />}
-          />
-        )
-      }
+      warn={needsConfiguration}
+      quantity={quantity}
+      price={cells.price}
+      amount={usage ? estimateAmount(usage, currency) : cells.amount}
       actions={actions}
-    >
-      {!excluded && feeType === 'slot' && (
-        <SeatCount
-          name={name}
-          value={configuration?.initialSlotCount}
-          invalid={needsConfiguration}
-          onChange={count => onConfigure({ initialSlotCount: count })}
-        />
-      )}
-      {!excluded && levels && (
-        <div className="mt-2 w-60">
-          <ComponentConfigurationFields
-            component={component}
-            configuration={configuration}
-            currency={currency}
-            onUpdateConfiguration={onConfigure}
-          />
-        </div>
-      )}
-      {!excluded && example && isExampleUsage(price) && <UsageExample {...example} currency={currency} />}
-    </LineShell>
+    />
   )
 }
 
@@ -755,28 +890,19 @@ const ExtraChargeLine = ({
   example?: Example
 }) => {
   const ctx: ChargeContext = {}
+  const cells = figureCells(figures, <SummaryFigures price={price} ctx={ctx} currency={currency} />)
+  const usage = example && isExampleUsage(price) ? example : undefined
   return (
-    <LineShell
+    <ChargeRow
       name={extra.name}
       description={describe(price, ctx)}
       badge="Added"
-      figures={
-        <Figures
-          figures={figures}
-          fallback={<SummaryFigures price={price} ctx={ctx} currency={currency} />}
-        />
-      }
+      quantity={usage ? <EstimateQuantity name={extra.name} {...usage} /> : cells.quantity}
+      price={cells.price}
+      amount={usage ? estimateAmount(usage, currency) : cells.amount}
       actions={
         <>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
-            onClick={onEdit}
-          >
-            Edit fee
-          </Button>
+          <EditAction label="Edit the fee" onClick={onEdit} />
           <DropdownMenu modal={false}>
             {lineMenuButton(extra.name)}
             <DropdownMenuContent align="end">
@@ -787,9 +913,7 @@ const ExtraChargeLine = ({
           </DropdownMenu>
         </>
       }
-    >
-      {example && isExampleUsage(price) && <UsageExample {...example} currency={currency} />}
-    </LineShell>
+    />
   )
 }
 
@@ -805,26 +929,39 @@ const SeatCount = ({
   value,
   invalid,
   onChange,
+  inline = false,
 }: {
   name: string
   value?: number
   invalid: boolean
   onChange: (count: number | undefined) => void
-}) => (
-  <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
-    Starts with
-    <Input
-      type="number"
-      min="0"
-      value={value ?? ''}
-      onChange={e => onChange(e.target.value ? parseInt(e.target.value) : undefined)}
-      aria-label={`${name} seats`}
-      aria-invalid={invalid}
-      className={cn('h-7 w-20 px-2 text-sm', invalid && 'border-warning')}
+  /** In a charge's row, beside its amount: no lead-in. */
+  inline?: boolean
+}) =>
+  inline ? (
+    // In a charge's row: the table's quantity field, in the same place as an estimate's.
+    <QuantityField
+      value={value}
+      onChange={v => onChange(v ? parseInt(v) : undefined)}
+      unit={value === 1 ? 'seat' : 'seats'}
+      label={`${name} seats`}
+      invalid={invalid}
     />
-    {value === 1 ? 'seat' : 'seats'}
-  </label>
-)
+  ) : (
+    <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+      Starts with
+      <Input
+        type="number"
+        min="0"
+        value={value ?? ''}
+        onChange={e => onChange(e.target.value ? parseInt(e.target.value) : undefined)}
+        aria-label={`${name} seats`}
+        aria-invalid={invalid}
+        className={cn('h-7 w-20 px-2 text-sm', invalid && 'border-warning')}
+      />
+      {value === 1 ? 'seat' : 'seats'}
+    </label>
+  )
 
 export const ComponentConfigurationFields = ({
   component,
@@ -884,45 +1021,3 @@ export const ComponentConfigurationFields = ({
 }
 
 /** An example quantity of usage, priced by the server, shown on the quote. */
-const UsageExample = ({
-  quantity,
-  amount,
-  currency,
-  onChange,
-}: Example & { currency: string }) => {
-  const [enabled, setEnabled] = useState(Boolean(quantity))
-
-  const toggle = (checked: boolean) => {
-    setEnabled(checked)
-    if (!checked) onChange('')
-  }
-
-  const qty = Number(quantity)
-  const showAmount = quantity.trim() && Number.isFinite(qty) && amount
-
-  return (
-    <div className="mt-2 space-y-2">
-      <label className="flex w-fit cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-        <Checkbox checked={enabled} onCheckedChange={v => toggle(v === true)} />
-        Add example pricing
-      </label>
-      {enabled && (
-        <div className="flex items-center gap-2">
-          <Input
-            type="number"
-            min="0"
-            className="h-7 max-w-[140px] text-xs"
-            placeholder="e.g. 10000"
-            value={quantity}
-            onChange={e => onChange(e.target.value)}
-          />
-          {showAmount && (
-            <span className="whitespace-nowrap text-xs text-muted-foreground">
-              {qty.toLocaleString()} units = {formatCurrencyNoRounding(amount, currency || 'USD')}
-            </span>
-          )}
-        </div>
-      )}
-    </div>
-  )
-}

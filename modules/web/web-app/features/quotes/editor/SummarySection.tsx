@@ -1,3 +1,4 @@
+import { framedList } from '@/features/customers/cards/ContainedTableSection'
 import { DealSummary } from '@/features/quotes/editor/DealSummary'
 import { EditorSection } from '@/features/quotes/editor/EditorSection'
 import { ACTIVATION_LABELS, PAYMENT_LABELS, startLabel } from '@/features/quotes/editor/quoteLabels'
@@ -18,9 +19,10 @@ import type { ReactNode } from 'react'
 
 const formatDate = (date?: Date) => (date ? parseAndFormatDate(date.toISOString()) : undefined)
 
+// A row of the framed list: the name on the left, the value beside it.
 const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div className="flex items-baseline gap-4 text-[13px]">
-    <dt className="w-32 shrink-0 text-muted-foreground">{label}</dt>
+  <div className="flex items-baseline gap-4 px-4 py-2.5 text-[13px]">
+    <dt className="w-36 shrink-0 text-muted-foreground">{label}</dt>
     <dd className="min-w-0 truncate text-foreground">{children}</dd>
   </div>
 )
@@ -76,7 +78,7 @@ export const SummarySection = ({
 
   return (
     <EditorSection id="quote-summary" title="Summary">
-      <dl className="flex flex-col gap-2.5">
+      <dl className={framedList}>
         <Fact label="Customer">{customerName ?? <Quiet>None</Quiet>}</Fact>
         <Fact label="Plan">{planName ?? <Quiet>None</Quiet>}</Fact>
         <Fact label="Currency">{currency ?? <Quiet>From the plan</Quiet>}</Fact>

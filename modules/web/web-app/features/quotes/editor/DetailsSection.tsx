@@ -1,7 +1,8 @@
-import { DatePicker, GenericFormField, InputFormField, Label } from '@md/ui'
+import { DatePicker, GenericFormField, Input, Label } from '@md/ui'
 import { addDays, startOfDay } from 'date-fns'
-import { useFormContext } from 'react-hook-form'
+import { useFormContext, useWatch } from 'react-hook-form'
 
+import { FIELD_LABEL } from '@/components/form/fieldStyles'
 import { CustomerSelect } from '@/features/customers/CustomerSelect'
 import { SubscribablePlanVersionSelect } from '@/features/plans/SubscribablePlanVersionSelect'
 import { EditorSection } from '@/features/quotes/editor/EditorSection'
@@ -46,6 +47,7 @@ export const DetailsSection = ({
 }: DetailsSectionProps) => {
   const { control } = useFormContext<QuoteFormValues>()
   const basePath = useBasePath()
+  const quoteNumber = useWatch({ control, name: 'quote_number' })
 
   return (
     <EditorSection id="quote-details" title={dealFields ? 'Quote details' : 'Plan'}>
@@ -72,13 +74,19 @@ export const DetailsSection = ({
           <>
             {dealFields && (
               <>
-                <InputFormField
-                  name="quote_number"
-                  label="Quote number"
-                  control={control}
-                  placeholder="Assigned when saved"
-                  layout="vertical"
-                />
+                {/* Numbered by the server, in sequence, when saved: shown, not typed. Out of the
+                    form's own disabled state, which would drop a saved quote's number. */}
+                <div className="space-y-1">
+                  <Label htmlFor="quoteNumber" className={FIELD_LABEL}>
+                    Quote number
+                  </Label>
+                  <Input
+                    id="quoteNumber"
+                    disabled
+                    value={quoteNumber ?? ''}
+                    placeholder="Assigned when saved"
+                  />
+                </div>
                 <GenericFormField
                   control={control}
                   layout="vertical"
@@ -117,7 +125,7 @@ export const DetailsSection = ({
             />
             {planOptions.length > 1 && (
               <div className="flex flex-col gap-2 @md:col-span-2">
-                <Label>{optionLabel(optionsByCadence)}</Label>
+                <Label className={FIELD_LABEL}>{optionLabel(optionsByCadence)}</Label>
                 <OptionSelect
                   options={planOptions}
                   value={planOption}

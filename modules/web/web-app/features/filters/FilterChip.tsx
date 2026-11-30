@@ -1,8 +1,10 @@
-import { Popover, PopoverContent, PopoverTrigger } from '@md/ui'
+import { Button, Popover, PopoverContent, PopoverTrigger } from '@md/ui'
 import { AlertTriangleIcon, XIcon } from 'lucide-react'
 import { useState } from 'react'
 
 import { FilterEditor } from './FilterEditor'
+import { FilterPanel } from './FilterPanel'
+import { formatDay } from './FilterValueInput'
 import { OPTION_WIDGETS, OptionSummary, OptionWidget } from './OptionPicker'
 import { AppFilter, OP_LABELS, VALUELESS_OPS, carryValues } from './filterTypes'
 import { ResolvedField } from './useFilterFields'
@@ -19,7 +21,8 @@ interface Props {
 /** Summarise the selected values for the chip label. */
 function valueSummary(filter: AppFilter, field?: ResolvedField): string {
   if (VALUELESS_OPS.has(filter.op)) return ''
-  const labelOf = (v: string) => field?.options?.find(o => o.value === v)?.label ?? v
+  const labelOf = (v: string) =>
+    field?.widget === 'date' ? formatDay(v) : (field?.options?.find(o => o.value === v)?.label ?? v)
   if (filter.op === 'between') return filter.values.map(labelOf).join(' – ')
   return filter.values.map(labelOf).join(', ')
 }
@@ -76,16 +79,41 @@ export const FilterChip = ({ filter, field, loaded, onChange, onRemove }: Props)
           </button>
         </PopoverTrigger>
         {field && (
-          <PopoverContent align="start" className="w-72 p-3">
-            <FilterEditor
-              field={field}
-              op={filter.op}
-              values={filter.values}
-              onOpChange={op =>
-                onChange({ ...filter, op, values: carryValues(filter.op, op, filter.values) })
+          // The add panel's shell: the field's name, the operator and value, the actions under
+          // them. Edits apply as they're made; Done closes, Remove drops the filter.
+          <PopoverContent align="start" className="w-72 p-0">
+            <FilterPanel
+              title={label}
+              onSubmit={() => setOpen(false)}
+              footer={
+                <>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setOpen(false)
+                      onRemove()
+                    }}
+                  >
+                    Remove
+                  </Button>
+                  <Button type="button" variant="primary" size="sm" onClick={() => setOpen(false)}>
+                    Done
+                  </Button>
+                </>
               }
-              onValuesChange={values => onChange({ ...filter, values })}
-            />
+            >
+              <FilterEditor
+                field={field}
+                op={filter.op}
+                values={filter.values}
+                onOpChange={op =>
+                  onChange({ ...filter, op, values: carryValues(filter.op, op, filter.values) })
+                }
+                onValuesChange={values => onChange({ ...filter, values })}
+              />
+            </FilterPanel>
           </PopoverContent>
         )}
       </Popover>

@@ -53,14 +53,13 @@ import { listAddOns } from '@/rpc/api/addons/v1/addons-AddOnsService_connectquer
 import { getCustomerById } from '@/rpc/api/customers/v1/customers-CustomersService_connectquery'
 import { CustomPropertyEntityType } from '@/rpc/api/customproperties/v1/models_pb'
 import { getInvoicingEntityProviders } from '@/rpc/api/invoicingentities/v1/invoicingentities-InvoicingEntitiesService_connectquery'
-import {
-  getOffer,
-  getPlanStartOffer,
-} from '@/rpc/api/offers/v1/offers-OffersService_connectquery'
+import { getOffer, getPlanStartOffer } from '@/rpc/api/offers/v1/offers-OffersService_connectquery'
 import { PlanType } from '@/rpc/api/plans/v1/models_pb'
 import { getPlanWithVersionByVersionId } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 import { listPriceComponents } from '@/rpc/api/pricecomponents/v1/pricecomponents-PriceComponentsService_connectquery'
 import { ActivationCondition } from '@/rpc/api/subscriptions/v1/models_pb'
+
+import { StepActions } from './StepActions'
 
 import type { ChoiceCardOption } from '@/components/form'
 import type { StartOfferMode, TrialMode } from '@/pages/tenants/subscription/create/trial'
@@ -373,7 +372,8 @@ export const StepSettings = () => {
       endDate: data.toDate,
       billingDay: data.billingDay,
       trialMode: data.trialMode,
-      trialDuration: data.trialMode === 'custom' && !data.trialUntil ? data.trialDuration : undefined,
+      trialDuration:
+        data.trialMode === 'custom' && !data.trialUntil ? data.trialDuration : undefined,
       trialUntil: data.trialMode === 'custom' ? data.trialUntil : undefined,
       trialFeaturesOf: data.trialMode === 'custom' ? data.trialFeaturesOf : undefined,
       startOfferMode: data.startOfferMode,
@@ -917,12 +917,11 @@ export const StepSettings = () => {
             </PageSection>
           )}
 
-        <div className="flex gap-2 justify-end">
-          <Button type="button" onClick={previousStep} variant="secondary">
-            Back
+        <StepActions onBack={previousStep}>
+          <Button type="submit" variant="primary" size="sm">
+            Next: Summary
           </Button>
-          <Button type="submit">Next: Summary</Button>
-        </div>
+        </StepActions>
       </form>
     </Form>
   )

@@ -111,10 +111,11 @@ export const DealSummary = ({
   }
 
   return (
-    // The app's section box (as the subscription page's): its title row over a rule, then the
-    // totals, both 24px in.
-    <div className={cn('overflow-hidden rounded-lg border border-border bg-card', className)}>
-      <div className="flex h-10 items-center justify-between border-b border-border px-6">
+    // In the tables' frame: its title row over a rule, then the totals, both 16px in.
+    <div
+      className={cn('overflow-hidden rounded-lg border border-foreground/12 bg-card', className)}
+    >
+      <div className="flex h-10 items-center justify-between border-b border-foreground/12 px-4">
         <span className="text-[13px] font-medium text-foreground">Deal summary</span>
         {isUpdating && totals && (
           <Loader2
@@ -123,7 +124,7 @@ export const DealSummary = ({
           />
         )}
       </div>
-      <div className="px-6 py-4" aria-live="polite">
+      <div className="px-4 py-4" aria-live="polite">
         {body()}
       </div>
     </div>

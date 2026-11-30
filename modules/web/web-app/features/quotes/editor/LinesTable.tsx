@@ -13,12 +13,17 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
   cn,
 } from '@md/ui'
-import { Minus, MoreHorizontal, Plus, X } from 'lucide-react'
+import { Minus, MoreHorizontal, Plus, Undo2, X } from 'lucide-react'
 import { Fragment, useState } from 'react'
 
-import { compactTable, containedTable } from '@/features/customers/cards/ContainedTableSection'
+import { RowActionButton } from '@/components/RowActionButton'
+import { QuantityField } from '@/components/table/QuantityField'
+import { framedTable } from '@/features/customers/cards/ContainedTableSection'
 import { KIND_LABELS } from '@/features/plans/charges/kinds'
 import { formDataToPrice } from '@/features/pricing'
 import { useCreditUnits } from '@/features/pricing/CreditUnitPriceFields'
@@ -75,6 +80,8 @@ interface RowCells {
   quantity: ReactNode
   price: ReactNode
   amount: ReactNode
+  /** The unit price, when it says more than the amount (a seat, a unit): under it when narrow. */
+  unitNote?: string
   /** The kind's own entries of the row menu. */
   menuItems: ReactNode
   needsConfiguration: boolean
@@ -88,7 +95,6 @@ const FEE_BADGES: Partial<Record<ComponentFeeType, string>> = {
   usage: KIND_LABELS.usage,
   capacity: KIND_LABELS.levels,
   credit: KIND_LABELS.credit,
-  oneTime: 'One-time fee',
 }
 
 // Usage priced by dimension has no one quantity to show an example at.
@@ -99,8 +105,29 @@ const isExampleUsage = (price: Price | undefined) =>
 
 const NONE = <span className="text-muted-foreground">—</span>
 
-// Line · Quantity · Price · Amount · menu.
+/**
+ * A row's action button, quiet: no fill until hovered or open, its icon muted. Square (28px) in
+ * the actions column, which leaves it room beside the table's 16px inset.
+ */
+const SUBTLE_ROW_ACTION =
+  'shrink-0 !bg-transparent shadow-none hover:!bg-foreground/[0.06] data-[state=open]:!bg-foreground/[0.06] data-[state=open]:text-foreground'
+
+const unitNoteOf = (figures: LineFigures | undefined) =>
+  figures && figures.unitPrice !== figures.amount ? figures.unitPrice : undefined
+
+// Line · Quantity · Price · Amount · menu: what a row spans (the Price column too when hidden).
 const COLUMN_COUNT = 5
+
+/**
+ * The Price column shows once the line keeps ~200px beside it (39rem: the form beside the
+ * preview at 1440px). Narrower, it collapses to no width (it stays a column, so rows spanning
+ * the table keep their count) and a row's unit price reads under its amount; below the table's
+ * minimum width (the line's 200px and the numbers) it scrolls sideways.
+ */
+const PRICE_HEAD = 'w-0 !px-0 @min-[39rem]/lines:w-28 @min-[39rem]/lines:!px-2.5'
+const PRICE_CELL = '!px-0 @min-[39rem]/lines:!px-2.5'
+const PRICE_CONTENT = 'hidden @min-[39rem]/lines:block'
+const PRICE_UNDER_AMOUNT = '@min-[39rem]/lines:hidden'
 
 // Every cell's first line is this tall, so text and inputs share a baseline across the row.
 const FirstLine = ({ className, children }: { className?: string; children: ReactNode }) => (
@@ -130,11 +157,25 @@ interface LinesTableProps {
   exampleAmountByKey: Map<string, string | undefined>
   v2: QuoteV2State
   setV2: Dispatch<SetStateAction<QuoteV2State>>
-  /** Descriptions, discounts and order; without it the lines read as priced. */
+  /** Descriptions and order; without it the lines read as priced. */
   lineEditing: boolean
   /** The discounted lines as the server prices them. */
   discounted: Map<LineKey, DiscountedLine>
   actions: LinesTableActions
+  /** Rows after the lines, in the table's own columns: the coupons applied. */
+  discounts?: DiscountRow[]
+  /** Under the table, inside the frame: the minimum, the add actions. */
+  bands?: ReactNode
+}
+
+export interface DiscountRow {
+  key: string
+  icon: ReactNode
+  /** The coupon's code. */
+  name: string
+  /** What it gives, e.g. "20% off". */
+  gives?: string
+  onRemove: () => void
 }
 
 export const LinesTable = ({
@@ -150,9 +191,11 @@ export const LinesTable = ({
   lineEditing,
   discounted,
   actions,
+  discounts = [],
+  bands,
 }: LinesTableProps) => {
   const creditUnits = useCreditUnits()
-  // The rows whose details (description, discount) are open under them.
+  // The rows whose description is open under them.
   const [openDetails, setOpenDetails] = useState<Set<string>>(() => new Set())
   const toggleDetails = (key: string) =>
     setOpenDetails(prev => {
@@ -257,7 +300,7 @@ export const LinesTable = ({
   const priceCell = (figures: LineFigures | undefined, custom = false) => (
     <FirstLine className={cn('justify-end gap-1.5', !figures?.inWords && 'whitespace-nowrap')}>
       {custom && (
-        <Badge variant="outline" size="sm" className="font-normal text-muted-foreground">
+        <Badge variant="secondary" size="sm" className="shrink-0 font-normal">
           Custom
         </Badge>
       )}
@@ -352,6 +395,7 @@ export const LinesTable = ({
       cadence: getComponentBillingLabel(component),
       quantity,
       price: priceCell(figures, Boolean(override)),
+      unitNote: unitNoteOf(figures),
       amount,
       needsConfiguration,
       menuItems: (
@@ -392,6 +436,7 @@ export const LinesTable = ({
       cadence: getPriceBillingLabel(price),
       quantity,
       price: priceCell(figures),
+      unitNote: unitNoteOf(figures),
       amount,
       needsConfiguration: false,
       menuItems: (
@@ -461,6 +506,7 @@ export const LinesTable = ({
           <span className="tabular-nums">{quantity}</span>
         ),
       price: priceCell(figures),
+      unitNote: unitNoteOf(figures),
       amount,
       needsConfiguration: false,
       menuItems: (
@@ -511,16 +557,15 @@ export const LinesTable = ({
         : row.line.name
     const detail = v2.lineDetails[row.line.key]
     const description = detail?.description ?? ''
-    const discount = detail?.discountPercent ?? ''
-    const error = discountError(discount)
-
-    // An invalid discount keeps its row open, so the error stays in sight.
-    const detailsOpen = lineEditing && (openDetails.has(row.line.key) || Boolean(error))
-    const discountValue = discount.trim()
-    // Until the server prices the discount as typed, the line reads at its list price.
+    const descriptionOpen = lineEditing && openDetails.has(row.line.key)
+    const discountValue = (detail?.discountPercent ?? '').trim()
+    // Until the server prices the discount as set, the line reads at its list price.
     const priced = discounted.get(row.line.key)
     const netAmount =
-      priced && !error && discountValue && Number(priced.discountPercent) === Number(discountValue)
+      priced &&
+      discountValue &&
+      !discountError(discountValue) &&
+      Number(priced.discountPercent) === Number(discountValue)
         ? discountedAmount(row, cells, priced)
         : undefined
 
@@ -530,40 +575,44 @@ export const LinesTable = ({
           className={cn(
             'group',
             cells.needsConfiguration && 'bg-warning/5',
-            detailsOpen && 'border-b-0'
+            descriptionOpen && 'border-b-0'
           )}
         >
-          <TableCell className="py-2 align-top">
-            {/* The name on one line (cut short, whole in its tooltip), what it is on the next. */}
+          <TableCell className="py-2.5 align-top">
+            {/* The name and what it is on one line (the name cut short, whole in its tooltip);
+                how it bills under it, then the description the customer reads. */}
             <FirstLine className="min-w-0">
               <span className="truncate font-medium text-foreground" title={name}>
                 {name}
               </span>
             </FirstLine>
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-              {cells.badge && (
-                <Badge variant="outline" size="sm" className="font-normal text-muted-foreground">
-                  {cells.badge}
-                </Badge>
-              )}
-              {cells.cadence && (
-                <span className="text-xs text-muted-foreground">{cells.cadence}</span>
-              )}
-              {lineEditing && discountValue && !error && (
-                <span className="text-xs text-muted-foreground">−{discountValue}%</span>
-              )}
-            </div>
-            {description && !detailsOpen && (
-              <p className="truncate text-xs text-muted-foreground" title={description}>
+            {(cells.badge || cells.cadence) && (
+              <div className="flex min-w-0 items-center gap-2">
+                {cells.badge && (
+                  <Badge variant="secondary" size="sm" className="shrink-0 font-normal">
+                    {cells.badge}
+                  </Badge>
+                )}
+                {cells.cadence && (
+                  <span className="truncate text-xs text-muted-foreground" title={cells.cadence}>
+                    {cells.cadence}
+                  </span>
+                )}
+              </div>
+            )}
+            {description && !descriptionOpen && (
+              <p className="truncate text-xs text-muted-foreground/80" title={description}>
                 {description}
               </p>
             )}
           </TableCell>
-          <TableCell className="py-2 align-top">
+          <TableCell className="py-2.5 align-top">
             <FirstLine>{cells.quantity}</FirstLine>
           </TableCell>
-          <TableCell className="py-2 text-right align-top">{cells.price}</TableCell>
-          <TableCell className="py-2 text-right align-top">
+          <TableCell className={cn('py-2.5 text-right align-top', PRICE_CELL)}>
+            <div className={PRICE_CONTENT}>{cells.price}</div>
+          </TableCell>
+          <TableCell className="py-2.5 text-right align-top">
             <FirstLine className="justify-end whitespace-nowrap tabular-nums">
               {netAmount ?? cells.amount}
             </FirstLine>
@@ -572,14 +621,27 @@ export const LinesTable = ({
                 {cells.amount}
               </div>
             )}
+            {/* Without the Price column, the unit price under the amount. */}
+            {cells.unitNote && (
+              <p
+                className={cn('truncate text-xs text-muted-foreground', PRICE_UNDER_AMOUNT)}
+                title={cells.unitNote}
+              >
+                {cells.unitNote}
+              </p>
+            )}
           </TableCell>
-          <TableCell className="py-2 align-top">
+          <TableCell className="py-2.5 align-top">
             <FirstLine className="justify-end">
               <LineMenu label={name}>
                 {lineEditing && (
                   <>
                     <DropdownMenuItem onSelect={() => toggleDetails(row.line.key)}>
-                      {detailsOpen ? 'Hide description & discount' : 'Description & discount'}
+                      {descriptionOpen
+                        ? 'Hide description'
+                        : description
+                          ? 'Edit description'
+                          : 'Add description'}
                     </DropdownMenuItem>
                     <DropdownMenuItem disabled={index === 0} onSelect={() => move(index, -1)}>
                       Move up
@@ -599,36 +661,17 @@ export const LinesTable = ({
           </TableCell>
         </TableRow>
 
-        {/* What the customer reads under the line, and its discount: opened from the menu. */}
-        {detailsOpen && (
+        {/* What the customer reads under the line: opened from the menu. */}
+        {descriptionOpen && (
           <TableRow
             className={cn('hover:bg-transparent', cells.needsConfiguration && 'bg-warning/5')}
           >
             <TableCell colSpan={COLUMN_COUNT} className="pb-3 pt-0">
-              <div className="flex flex-wrap items-start gap-3">
-                <div className="min-w-[220px] flex-1">
-                  <DetailsDescription
-                    name={name}
-                    value={description}
-                    onCommit={value => updateLine(row.line.key, { description: value })}
-                  />
-                </div>
-                <div className="relative w-24">
-                  <Input
-                    inputMode="decimal"
-                    value={discount}
-                    onChange={e => updateLine(row.line.key, { discountPercent: e.target.value })}
-                    placeholder="Discount"
-                    aria-label={`${name} discount, percent`}
-                    aria-invalid={Boolean(error)}
-                    title={error}
-                    className={cn('h-7 pr-6 text-right text-sm', error && 'border-destructive')}
-                  />
-                  <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
-                    %
-                  </span>
-                </div>
-              </div>
+              <DetailsDescription
+                name={name}
+                value={description}
+                onCommit={value => updateLine(row.line.key, { description: value })}
+              />
             </TableCell>
           </TableRow>
         )}
@@ -637,76 +680,118 @@ export const LinesTable = ({
   }
 
   return (
-    // The app's contained, compact table (as Settings and the subscription page), its columns
-    // fixed: the line takes what the numbers leave, so it fits the half-width form at 1280px.
-    <div
-      className={cn(
-        'overflow-hidden rounded-lg border border-border bg-card',
-        containedTable,
-        compactTable,
-        '[&_thead]:!border-t-0 [&_thead]:!bg-transparent [&_tbody_tr]:!h-auto'
-      )}
-    >
-      <Table className="table-fixed">
-        <TableHeader>
-          <TableRow className="hover:bg-transparent">
-            <TableHead>Line</TableHead>
-            <TableHead className="w-36">Quantity</TableHead>
-            <TableHead className="w-28 text-right">Price</TableHead>
-            <TableHead className="w-28 text-right">Amount</TableHead>
-            <TableHead className="w-14">
-              <span className="sr-only">Options</span>
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map(renderRow)}
-          {rows.length === 0 && (
-            <TableRow>
-              <TableCell colSpan={COLUMN_COUNT} className="py-6 text-center text-muted-foreground">
-                No lines
-              </TableCell>
+    // The table in its frame, as Settings sets them (and the new subscription's pricing), in one
+    // frame with what goes under the rows. Its columns are fixed and the line takes what the
+    // numbers leave; the Price column folds under the amount when the frame is narrow, and below
+    // the table's minimum width it scrolls sideways rather than crushing the line names.
+    <div className={cn('@container/lines', framedTable)}>
+      <div className="overflow-x-auto">
+        <Table className="min-w-[32rem] table-fixed">
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>Line</TableHead>
+              <TableHead className="w-36">Quantity</TableHead>
+              <TableHead className={cn('text-right', PRICE_HEAD)}>
+                <span className={PRICE_CONTENT}>Price</span>
+              </TableHead>
+              <TableHead className="w-28 text-right">Amount</TableHead>
+              <TableHead className="w-14">
+                <span className="sr-only">Options</span>
+              </TableHead>
             </TableRow>
-          )}
-          {excluded.map(component => (
-            <TableRow key={`excluded-${component.id}`} className="text-muted-foreground">
-              <TableCell className="py-2">
-                <span className="block truncate line-through" title={component.name}>
-                  {component.name}
-                </span>
-              </TableCell>
-              <TableCell colSpan={2} />
-              <TableCell colSpan={2} className="py-2 text-right">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => actions.toggleRemoval(component.id)}
-                  aria-label={`Include ${component.name}`}
+          </TableHeader>
+          <TableBody>
+            {rows.map(renderRow)}
+            {rows.length === 0 && (
+              <TableRow className="hover:bg-transparent">
+                <TableCell
+                  colSpan={COLUMN_COUNT}
+                  className="py-6 text-center text-muted-foreground"
                 >
-                  Include
-                </Button>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+                  No lines: every charge of the plan is excluded.
+                </TableCell>
+              </TableRow>
+            )}
+            {excluded.map(component => (
+              <TableRow
+                key={`excluded-${component.id}`}
+                className="text-muted-foreground hover:bg-transparent"
+              >
+                <TableCell colSpan={COLUMN_COUNT - 2} className="py-2">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="truncate line-through" title={component.name}>
+                      {component.name}
+                    </span>
+                    <span className="shrink-0 text-xs">Excluded</span>
+                  </span>
+                </TableCell>
+                <TableCell colSpan={2} className="py-2 text-right">
+                  {/* Brought back with the row's own action button, as the other rows' actions. */}
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <RowActionButton
+                        className={SUBTLE_ROW_ACTION}
+                        onClick={() => actions.toggleRemoval(component.id)}
+                        aria-label={`Include ${component.name}`}
+                      >
+                        <Undo2 />
+                      </RowActionButton>
+                    </TooltipTrigger>
+                    <TooltipContent>Include again</TooltipContent>
+                  </Tooltip>
+                </TableCell>
+              </TableRow>
+            ))}
+            {discounts.map(discount => (
+              <TableRow key={discount.key} className="hover:bg-transparent">
+                <TableCell colSpan={COLUMN_COUNT - 1} className="py-2.5">
+                  <FirstLine className="min-w-0 gap-2">
+                    {/* In its tile, as a product's icon: neutral, a step lighter than the row. */}
+                    <span
+                      aria-hidden
+                      className="inline-flex size-6 shrink-0 items-center justify-center rounded-md border border-foreground/12 bg-foreground/[0.06] text-muted-foreground [&_svg]:size-3.5"
+                    >
+                      {discount.icon}
+                    </span>
+                    <span className="truncate font-mono font-medium text-foreground">
+                      {discount.name}
+                    </span>
+                    {discount.gives && (
+                      <span className="truncate text-muted-foreground">{discount.gives}</span>
+                    )}
+                    <Badge variant="secondary" size="sm" className="shrink-0 font-normal">
+                      Coupon
+                    </Badge>
+                  </FirstLine>
+                </TableCell>
+                <TableCell className="py-2.5">
+                  <FirstLine className="justify-end">
+                    <RowActionButton
+                      className={SUBTLE_ROW_ACTION}
+                      onClick={discount.onRemove}
+                      aria-label={`Remove coupon ${discount.name}`}
+                    >
+                      <X />
+                    </RowActionButton>
+                  </FirstLine>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+      {bands}
     </div>
   )
 }
 
+// The row's actions behind the app's row action button, as in Settings and on a new subscription.
 const LineMenu = ({ label, children }: { label: string; children: ReactNode }) => (
   <DropdownMenu modal={false}>
     <DropdownMenuTrigger asChild>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className="h-7 w-7"
-        aria-label={`Options for ${label}`}
-      >
-        <MoreHorizontal className="h-4 w-4" />
-      </Button>
+      <RowActionButton className={SUBTLE_ROW_ACTION} aria-label={`Options for ${label}`}>
+        <MoreHorizontal />
+      </RowActionButton>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end">{children}</DropdownMenuContent>
   </DropdownMenu>
@@ -761,18 +846,13 @@ const SeatQuantity = ({
   invalid: boolean
   onChange: (count: number | undefined) => void
 }) => (
-  <div className="flex items-center gap-1.5">
-    <Input
-      type="number"
-      min="0"
-      value={value ?? ''}
-      onChange={e => onChange(e.target.value ? parseInt(e.target.value) : undefined)}
-      aria-label={`${name} seats`}
-      aria-invalid={invalid}
-      className={cn('h-7 w-16 px-2 text-sm', invalid && 'border-warning')}
-    />
-    <span className="text-xs text-muted-foreground">{value === 1 ? 'seat' : 'seats'}</span>
-  </div>
+  <QuantityField
+    value={value}
+    onChange={v => onChange(v ? parseInt(v) : undefined)}
+    unit={value === 1 ? 'seat' : 'seats'}
+    label={`${name} seats`}
+    invalid={invalid}
+  />
 )
 
 const ExampleQuantity = ({
@@ -784,28 +864,11 @@ const ExampleQuantity = ({
   quantity: string
   onChange: (value: string) => void
 }) => (
-  <div className="group/example flex items-center gap-1.5">
-    <span className="text-xs text-muted-foreground">est.</span>
-    <Input
-      type="number"
-      min="0"
-      value={quantity}
-      onChange={e => onChange(e.target.value)}
-      placeholder="—"
-      aria-label={`${name}: example quantity shown on the quote`}
-      className="h-7 w-16 px-2 text-sm"
-    />
-    {quantity !== '' && (
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className="h-6 w-6 opacity-0 focus-visible:opacity-100 group-focus-within/example:opacity-100 group-hover/example:opacity-100"
-        onClick={() => onChange('')}
-        aria-label={`Clear the example quantity of ${name}`}
-      >
-        <X className="h-3 w-3" />
-      </Button>
-    )}
-  </div>
+  <QuantityField
+    value={quantity}
+    onChange={onChange}
+    unit="est."
+    placeholder="—"
+    label={`${name}: example quantity shown on the quote`}
+  />
 )

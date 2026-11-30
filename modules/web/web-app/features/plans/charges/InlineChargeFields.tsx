@@ -17,7 +17,8 @@ import {
   cn,
 } from '@md/ui'
 import { ChevronDownIcon, ChevronRightIcon, PlusIcon } from 'lucide-react'
-import { useId, useState, type ReactNode } from 'react'
+import { createContext, useContext, useId, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useWatch } from 'react-hook-form'
 
 import {
@@ -264,7 +265,34 @@ export const UnitField = ({
  * The form beside its invoice preview, stacked where the container is narrow; the preview's
  * column keeps the form's height steady as fields come and go.
  */
-export const ChargeLayout = ({
+/**
+ * Where a charge form shows its preview and its actions when it opens in a slide-out: the panel's
+ * aside and footer. None (the plan editor's list, a dialog): under and beside the fields.
+ */
+export interface ChargeSlots {
+  aside: HTMLElement | null
+  footer: HTMLElement | null
+}
+export const ChargeSlotsContext = createContext<ChargeSlots | null>(null)
+export const useChargeSlots = () => useContext(ChargeSlotsContext)
+
+export const ChargeLayout = (props: {
+  preview: ReactNode
+  footer: ReactNode
+  children: ReactNode
+}) => {
+  const slots = useChargeSlots()
+  if (!slots) return <InPlaceLayout {...props} />
+  return (
+    <>
+      <div className="min-w-0 space-y-4">{props.children}</div>
+      {slots.aside && createPortal(props.preview, slots.aside)}
+      {slots.footer && createPortal(props.footer, slots.footer)}
+    </>
+  )
+}
+
+const InPlaceLayout = ({
   preview,
   footer,
   children,
@@ -360,8 +388,8 @@ const pricedHelp = (symbol: string) => (
       at {symbol}1 and the rest at {symbol}0.50, cost {symbol}1,250.
     </span>
     <span className="block">
-      <strong>Volume</strong>: every unit at the price of the tier the total reaches. The same
-      1,500 cost {symbol}750.
+      <strong>Volume</strong>: every unit at the price of the tier the total reaches. The same 1,500
+      cost {symbol}750.
     </span>
     <span className="block">
       <strong>Package</strong>: a price per block of units, a block started counting in full.
@@ -370,8 +398,8 @@ const pricedHelp = (symbol: string) => (
       A tier&apos;s flat fee is added once usage enters it; its cap is the most the tier costs.
     </span>
     <span className="block">
-      <strong>Percentage</strong>: a share of the amount the metric sums, such as 2.9% of
-      payment volume. <strong>Price from events</strong>: that amount billed as is.
+      <strong>Percentage</strong>: a share of the amount the metric sums, such as 2.9% of payment
+      volume. <strong>Price from events</strong>: that amount billed as is.
     </span>
   </span>
 )
@@ -407,7 +435,10 @@ export const ChargeBody = ({
   name?: string
   /** Above the fields: what it charges for, notes. */
   lead?: ReactNode
-  footer: { remove?: { label: string; onClick: () => void; disabled?: boolean }; actions: ReactNode }
+  footer: {
+    remove?: { label: string; onClick: () => void; disabled?: boolean }
+    actions: ReactNode
+  }
 }) => {
   const control = methods.control as unknown as Control<FieldValues>
   const values = (useWatch({ control }) ?? {}) as ChargeValues
@@ -428,12 +459,15 @@ export const ChargeBody = ({
   const unit: MetricUnit | undefined = metricUnitFromProto(metric)
   // Overage on a metric counting money reads as a share of it, unless priced in a credit unit.
   const moneyUnit = unitIsCurrency(unit, currency) && !values.creditUnitId
-  const seat = singular((values.slotUnitName as string | undefined) || context.slotUnitName || 'Seats')
+  const seat = singular(
+    (values.slotUnitName as string | undefined) || context.slotUnitName || 'Seats'
+  )
   // How often it bills: the form's own, else the cadence it opened on.
   const cadence = values.term ? termFromFormValue(values.term as Cadence) : term
   const per = termPer(cadence)
   const recurring = s.recurrence === 'recurring'
-  const allowance = s.model === 'tiered' && s.source === 'metered' && isAllowanceTiers(values.rows) && !asTiers
+  const allowance =
+    s.model === 'tiered' && s.source === 'metered' && isAllowanceTiers(values.rows) && !asTiers
 
   const applyShape = (next: ChargeShape) => {
     const normalized = normalizeShape(next)
@@ -477,9 +511,7 @@ export const ChargeBody = ({
     setAsTiers(model === 'tiered')
   }
   const setCadence = (next: Cadence) => methods.setValue('term', next, { shouldDirty: true })
-  const models = MODEL_OPTIONS[s.source].filter(
-    ([model]) => model === s.model || !!fits({ model })
-  )
+  const models = MODEL_OPTIONS[s.source].filter(([model]) => model === s.model || !!fits({ model }))
   const billings = billingsFor(s).filter(billing => billing === s.billing || fits({ billing }))
   const pricedBy = s.model !== 'credit_pack' && s.model !== 'included' && models.length > 1
   const charged = s.source === 'fixed' && s.model !== 'credit_pack'
@@ -509,9 +541,7 @@ export const ChargeBody = ({
           creditUnitName={creditUnit?.pluralName || creditUnit?.name}
         />
       }
-      footer={
-        <FormFooter remove={footer.remove}>{footer.actions}</FormFooter>
-      }
+      footer={<FormFooter remove={footer.remove}>{footer.actions}</FormFooter>}
     >
       {lead}
       {newProduct && s.source === 'metered' && (
@@ -532,7 +562,11 @@ export const ChargeBody = ({
             label="Charged"
             value={s.recurrence}
             options={[
-              { value: 'recurring', label: 'Every period', disabled: !fits({ recurrence: 'recurring' }) },
+              {
+                value: 'recurring',
+                label: 'Every period',
+                disabled: !fits({ recurrence: 'recurring' }),
+              },
               { value: 'one_time', label: 'Once', disabled: !fits({ recurrence: 'one_time' }) },
             ]}
             onChange={recurrence => {
@@ -584,7 +618,10 @@ export const ChargeBody = ({
               type="button"
               className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
             >
-              <ChevronRightIcon size={12} className={cn('transition-transform', more && 'rotate-90')} />
+              <ChevronRightIcon
+                size={12}
+                className={cn('transition-transform', more && 'rotate-90')}
+              />
               More pricing options
             </button>
           </CollapsibleTrigger>
@@ -608,8 +645,20 @@ export const ChargeBody = ({
             {s.source === 'seats' && (
               <OptionRow label="Limits">
                 <div className="grid max-w-sm grid-cols-2 gap-3">
-                  <UnitField control={control} name="minSlots" label="At least" kind="count" suffix={`${seat}s`} />
-                  <UnitField control={control} name="maxSlots" label="At most" kind="count" suffix={`${seat}s`} />
+                  <UnitField
+                    control={control}
+                    name="minSlots"
+                    label="At least"
+                    kind="count"
+                    suffix={`${seat}s`}
+                  />
+                  <UnitField
+                    control={control}
+                    name="maxSlots"
+                    label="At most"
+                    kind="count"
+                    suffix={`${seat}s`}
+                  />
                 </div>
               </OptionRow>
             )}
@@ -714,8 +763,20 @@ const Fields = ({
   )
   const pack = (unitPlural: string) => (
     <div className={grid}>
-      <UnitField control={control} name="packagePrice" label="Price per package" prefix={symbol} suffix={every} />
-      <UnitField control={control} name="blockSize" label="Package size" kind="count" suffix={unitPlural} />
+      <UnitField
+        control={control}
+        name="packagePrice"
+        label="Price per package"
+        prefix={symbol}
+        suffix={every}
+      />
+      <UnitField
+        control={control}
+        name="blockSize"
+        label="Package size"
+        kind="count"
+        suffix={unitPlural}
+      />
     </div>
   )
 
@@ -725,14 +786,26 @@ const Fields = ({
         case 'flat':
           return (
             <div className={grid}>
-              <UnitField control={control} name="rate" label="Amount" prefix={symbol} suffix={every} />
+              <UnitField
+                control={control}
+                name="rate"
+                label="Amount"
+                prefix={symbol}
+                suffix={every}
+              />
             </div>
           )
         case 'per_unit':
           return (
             <div className={grid}>
               {quantity}
-              <UnitField control={control} name="unitPrice" label="Price per unit" prefix={symbol} suffix={every} />
+              <UnitField
+                control={control}
+                name="unitPrice"
+                label="Price per unit"
+                prefix={symbol}
+                suffix={every}
+              />
             </div>
           )
         case 'tiered':
@@ -829,7 +902,12 @@ const Fields = ({
           return pack(units)
         default:
           return (
-            <ChargePriceFields shape={shape} control={control} currency={currency} metricId={metricId} />
+            <ChargePriceFields
+              shape={shape}
+              control={control}
+              currency={currency}
+              metricId={metricId}
+            />
           )
       }
   }

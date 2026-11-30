@@ -1,4 +1,13 @@
-import { Button, Tooltip, TooltipContent, TooltipTrigger, cn } from '@md/ui'
+import {
+  Button,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  cn,
+} from '@md/ui'
 import { Plus } from 'lucide-react'
 import { ReactNode, useState } from 'react'
 
@@ -53,6 +62,104 @@ export const SectionAddButton = ({ label, onClick }: { label: string; onClick: (
     </TooltipTrigger>
     <TooltipContent>{label}</TooltipContent>
   </Tooltip>
+)
+
+/**
+ * A table in its frame as the customer page's Invoices: `ContainedTableSection`'s bordered box and
+ * `containedTable`, the rows as the list table (CustomTable) sets them: separated cells with a
+ * rule under each, 32px headers in 13px muted, 52px rows of 13px text, 16px in on either side,
+ * the cells centred, a light tint on hover. For a table built by hand (`<Table>`) in that frame.
+ * Its frame and rules in the translucent line colour (foreground at 12%, as the detail page's
+ * frame), so they show on any surface: the quote editor's darker one as the customer page.
+ */
+export const FRAME_RULE = 'border-foreground/12'
+
+export const framedTable = cn(
+  'overflow-hidden rounded-lg border bg-card',
+  FRAME_RULE,
+  containedTable,
+  // As specific as containedTable's own rules (thead th, tbody td), so the translucent colour wins.
+  '[&_thead_th]:!border-b [&_thead_th]:!border-foreground/12 [&_tbody_td]:!border-foreground/12',
+  '[&_table]:border-separate [&_table]:border-spacing-0 [&_tr]:!border-b-0',
+  '[&_thead]:!border-t-0 [&_thead]:!bg-transparent',
+  '[&_tbody_tr]:h-[52px] [&_tbody_tr:hover]:bg-foreground/[0.04]',
+  '[&_td]:px-2.5 [&_th]:px-2.5 [&_td:first-child]:pl-4 [&_th:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:last-child]:pr-4',
+  // Every cell centred in its row, whatever sits in the others (a second line, a field).
+  '[&_td]:!align-middle',
+  '[&_th]:!h-8 [&_th]:font-medium [&_th]:text-[13px] [&_th]:text-foreground/60 [&_td]:text-[13px]'
+)
+
+/**
+ * A list of rows in the tables' frame: the same translucent rules, 16px in per row. The rows draw
+ * the rule under them, so a `FrameFooter` at the end drops its own.
+ */
+export const framedList = cn(
+  'divide-y divide-foreground/12 overflow-hidden rounded-lg border border-foreground/12 bg-card',
+  '[&>[data-frame-footer]]:border-t-0'
+)
+
+/** A frame's empty state: a line of centred text in the box. */
+export const FrameEmpty = ({ children }: { children: ReactNode }) => (
+  <p className="px-4 py-6 text-center text-[13px] text-muted-foreground">{children}</p>
+)
+
+/**
+ * The band under a table's rows, inside its frame: what can be added to it (`AddMenuButton`s).
+ * 16px in, as the frame's first column.
+ */
+export const FrameFooter = ({
+  className,
+  children,
+}: {
+  className?: string
+  children: ReactNode
+}) => (
+  <div
+    data-frame-footer
+    className={cn(
+      'flex flex-wrap items-center gap-2 border-t border-foreground/12 px-4 py-3',
+      className
+    )}
+  >
+    {children}
+  </div>
+)
+
+/**
+ * An add action in a frame's footer: a small secondary button named by what it adds, its menu
+ * (the app's searchable Command) in a Popover under it.
+ */
+export const AddMenuButton = ({
+  label,
+  open,
+  onOpenChange,
+  disabled,
+  title,
+  align = 'start',
+  contentClassName,
+  children,
+}: {
+  label: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  disabled?: boolean
+  /** Why it is disabled. */
+  title?: string
+  align?: 'start' | 'end'
+  contentClassName?: string
+  children: ReactNode
+}) => (
+  <Popover open={open} onOpenChange={onOpenChange}>
+    <PopoverTrigger asChild>
+      <Button type="button" variant="secondary" size="sm" hasIcon disabled={disabled} title={title}>
+        <Plus size={14} />
+        {label}
+      </Button>
+    </PopoverTrigger>
+    <PopoverContent align={align} className={cn('w-80 p-0', contentClassName)}>
+      {children}
+    </PopoverContent>
+  </Popover>
 )
 
 /**

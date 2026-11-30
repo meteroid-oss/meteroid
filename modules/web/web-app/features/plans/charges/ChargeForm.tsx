@@ -25,6 +25,7 @@ import {
   ContextChip,
   FormFooter,
   KindPicker,
+  useChargeSlots,
 } from './InlineChargeFields'
 import { PreviewNote } from './InvoicePreview'
 import { compileCharge, decompileCharge } from './compile'
@@ -52,8 +53,7 @@ export interface StoredCharge {
 
 /** What the form saves: a priced charge, or (plans only) the product with no price. */
 export type ChargeFormResult =
-  | { included: true }
-  | ({ included: false; kind: ChargeKind; shape: ChargeShape } & CompiledCharge)
+  { included: true } | ({ included: false; kind: ChargeKind; shape: ChargeShape } & CompiledCharge)
 
 export interface ChargeFormState {
   kind?: ChargeKind
@@ -98,9 +98,15 @@ export interface ChargeFormProps {
   onSubmit: (result: ChargeFormResult) => void | Promise<unknown>
 }
 
-const START: ChargeShape = { source: 'fixed', model: 'flat', recurrence: 'recurring', billing: 'advance' }
+const START: ChargeShape = {
+  source: 'fixed',
+  model: 'flat',
+  recurrence: 'recurring',
+  billing: 'advance',
+}
 
-const INCLUDED_NOTE = 'Included in every currency. Its features come with the plan, nothing is billed.'
+const INCLUDED_NOTE =
+  'Included in every currency. Its features come with the plan, nothing is billed.'
 
 /** One charge's kind and price, in one currency. */
 export const ChargeForm = ({
@@ -162,6 +168,7 @@ export const ChargeForm = ({
     setIncluded(false)
   }
 
+  const cancelVariant = useChargeSlots() ? 'secondary' : 'ghost'
   const run = (result: ChargeFormResult) =>
     void Promise.resolve(onSubmit(result)).catch(() => undefined)
   const submit = () => {
@@ -174,10 +181,19 @@ export const ChargeForm = ({
 
   const actions = (
     <>
-      <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+      <Button type="button" variant={cancelVariant} size="sm" onClick={onCancel}>
         Cancel
       </Button>
-      <Button type="button" variant="primary" size="sm" disabled={pending || !kind} onClick={submit}>
+      {/* Shown from the start, so the form reads as one that can be completed: until a kind is
+          picked it is disabled, its tooltip saying what is missing. */}
+      <Button
+        type="button"
+        variant="primary"
+        size="sm"
+        disabled={pending || !kind}
+        title={kind ? undefined : 'Pick what it charges for first'}
+        onClick={submit}
+      >
         {submitLabel}
       </Button>
     </>
@@ -265,8 +281,16 @@ export const productCharge = (
   item: Pick<ProductWithPrice, 'product' | 'latestPrice'>
 ): { initial: StoredCharge } | undefined => {
   const product = item.product
-  if (!product || product.feeType === undefined) return undefined
-  const feeType = protoFeeTypeToComponentFeeType(product.feeType)
+  if (!product) return undefined
+  // A product made before it kept its fee type (e.g. seeded) reads as its price, as a plan
+  // charge does without a structure (useChargeLock).
+  const feeType =
+    product.feeType !== undefined
+      ? protoFeeTypeToComponentFeeType(product.feeType)
+      : item.latestPrice
+        ? feeTypeFromPrice(item.latestPrice)
+        : undefined
+  if (!feeType) return undefined
   const structural = extractStructuralInfo(feeType, product.feeStructure)
   return {
     initial: {
@@ -309,6 +333,15 @@ export interface NewChargeFormProps {
   namePlaceholder?: string
   submitLabel: string
   pending?: boolean
+  /** Starts on a product already picked (reused), e.g. from a product list shown first. */
+  initialProduct?: ProductWithPrice
+  /** Starts with this name typed, e.g. what was searched for before choosing a new charge. */
+  initialName?: string
+  /**
+   * The product or name is picked outside the form (a slide-out's own fields): `initialProduct`
+   * and `initialName` are then followed as they change, and the form shows no name of its own.
+   */
+  identity?: 'own' | 'outside'
   onCancel: () => void
   onSubmit: (charge: NewCharge) => void | Promise<unknown>
 }
@@ -327,11 +360,18 @@ export const NewChargeForm = ({
   namePlaceholder = 'e.g. API calls, Seats',
   submitLabel,
   pending,
+  initialProduct,
+  initialName = '',
+  identity = 'own',
   onCancel,
   onSubmit,
 }: NewChargeFormProps) => {
-  const [name, setName] = useState('')
-  const [picked, setPicked] = useState<ProductWithPrice>()
+  const outside = identity === 'outside'
+  const [ownName, setName] = useState(initialName)
+  const [ownPicked, setPicked] = useState<ProductWithPrice | undefined>(initialProduct)
+  const name = outside ? initialName : ownName
+  const picked = outside ? initialProduct : ownPicked
+  const cancelVariant = useChargeSlots() ? 'secondary' : 'ghost'
   const query = useDebounceValue(name.trim(), 250)
   const suggestions = useQuery(
     listProductsWithPrices,
@@ -341,7 +381,7 @@ export const NewChargeForm = ({
       familyLocalId: anyFamily ? undefined : familyLocalId,
       pagination: { perPage: 5, page: 0 },
     },
-    { enabled: !picked && query.length > 1 }
+    { enabled: !outside && !picked && query.length > 1 }
   ).data?.products
 
   const product = picked?.product
@@ -352,41 +392,43 @@ export const NewChargeForm = ({
 
   return (
     <>
-      <div className="flex items-end gap-3">
-        {product ? (
-          <div className="min-w-0 flex-1">
-            <span className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-muted/40 pl-1 pr-2.5 text-sm font-medium text-foreground">
-              <ProductIcon icon={product.icon} color={product.color} size="sm" />
-              {product.name}
-              <button
-                type="button"
-                aria-label="Charge for another product"
-                className="text-muted-foreground hover:text-foreground"
-                onClick={() => setPicked(undefined)}
-              >
-                <XIcon size={12} />
-              </button>
-            </span>
-          </div>
-        ) : (
-          <>
-            <ChargeNameInput
-              value={name}
-              onChange={setName}
-              placeholder={namePlaceholder}
-              autoFocus
-            />
-            <CatalogProductPicker
-              currency={currency}
-              familyLocalId={anyFamily ? undefined : familyLocalId}
-              onPick={setPicked}
-            />
-          </>
-        )}
-        <ContextChip>{context}</ContextChip>
-      </div>
+      {!outside && (
+        <div className="flex items-end gap-3">
+          {product ? (
+            <div className="min-w-0 flex-1">
+              <span className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-muted/40 pl-1 pr-2.5 text-sm font-medium text-foreground">
+                <ProductIcon icon={product.icon} color={product.color} size="sm" />
+                {product.name}
+                <button
+                  type="button"
+                  aria-label="Charge for another product"
+                  className="text-muted-foreground hover:text-foreground"
+                  onClick={() => setPicked(undefined)}
+                >
+                  <XIcon size={12} />
+                </button>
+              </span>
+            </div>
+          ) : (
+            <>
+              <ChargeNameInput
+                value={name}
+                onChange={setName}
+                placeholder={namePlaceholder}
+                autoFocus
+              />
+              <CatalogProductPicker
+                currency={currency}
+                familyLocalId={anyFamily ? undefined : familyLocalId}
+                onPick={setPicked}
+              />
+            </>
+          )}
+          <ContextChip>{context}</ContextChip>
+        </div>
+      )}
 
-      {!product && shown.length > 0 && (
+      {!outside && !product && shown.length > 0 && (
         <ul aria-label="Reuse a product" className="flex flex-wrap gap-1.5">
           {shown.map(item => (
             <li key={item.product!.id}>
@@ -445,17 +487,32 @@ export const NewChargeForm = ({
         <ChargeLayout
           preview={<PreviewNote />}
           footer={
-            <FormFooter leading={<FooterHint>Name it to continue.</FooterHint>}>
-              <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+            <FormFooter
+              leading={outside ? undefined : <FooterHint>Name it to continue.</FooterHint>}
+            >
+              <Button type="button" variant={cancelVariant} size="sm" onClick={onCancel}>
                 Cancel
               </Button>
-              <Button type="button" variant="primary" size="sm" disabled>
+              {/* Disabled until it is named: the form shows from the start how it ends. */}
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                disabled
+                title={
+                  outside ? 'Choose a product, or create a new charge, first' : 'Name it first'
+                }
+              >
                 {submitLabel}
               </Button>
             </FormFooter>
           }
         >
-          <p className="text-xs text-muted-foreground">Name a new product, or pick one from the catalog, to price it.</p>
+          <p className="text-xs text-muted-foreground">
+            {outside
+              ? 'Choose a product, or create a new charge, to price it.'
+              : 'Name a new product, or pick one from the catalog, to price it.'}
+          </p>
         </ChargeLayout>
       )}
     </>
