@@ -2000,6 +2000,32 @@ fn schema_refs(value: &Value) -> Vec<String> {
 
 /// The document's examples checked against their schemas (`every_example_reads_as_its_schema`),
 /// shared with the Enterprise edition's document, which a module's tests build.
+/// The pointers of the schemas documented as a raw UUID: v2 names every Meteroid id in its
+/// prefixed form, so a path or a reference that reads it back never meets one.
+pub fn uuid_fields(spec: &Value) -> Vec<String> {
+    fn walk(value: &Value, at: &str, found: &mut Vec<String>) {
+        match value {
+            Value::Object(map) => {
+                if map.get("format").and_then(Value::as_str) == Some("uuid") {
+                    found.push(at.to_owned());
+                }
+                for (key, child) in map {
+                    walk(child, &format!("{at}/{key}"), found);
+                }
+            }
+            Value::Array(items) => {
+                for (index, child) in items.iter().enumerate() {
+                    walk(child, &format!("{at}/{index}"), found);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    walk(spec, "", &mut found);
+    found
+}
+
 pub mod example_check {
     use super::EXTENSIBLE_ENUM;
     use super::METHODS;
@@ -2307,6 +2333,11 @@ mod tests {
 
     fn published() -> Value {
         crate::v2::spec_json(&crate::v2::spec(&EditionSpec::core()))
+    }
+
+    #[test]
+    fn no_field_is_a_raw_uuid() {
+        assert_eq!(super::uuid_fields(&published()), Vec::<String>::new());
     }
 
     #[test]

@@ -110,11 +110,15 @@ macro_rules! id_type {
                 s.strip_prefix($id_prefix)
                     .ok_or_else(|| $crate::ids::IdError("Invalid prefix".to_string()))
                     .and_then(|s| {
-                        base62::decode(s)
-                            .map_err(|e| $crate::ids::IdError(e.to_string()))
-                            .map(|decoded| decoded.rotate_right(67))
-                            .map(uuid::Uuid::from_u128)
-                            .map($id_name)
+                        let decoded =
+                            base62::decode(s).map_err(|e| $crate::ids::IdError(e.to_string()))?;
+                        // Only the form `as_base62` writes: `cus_0…` is another system's id.
+                        if base62::encode(decoded) != s {
+                            return Err($crate::ids::IdError(
+                                "Not an id in its canonical form".to_string(),
+                            ));
+                        }
+                        Ok($id_name(uuid::Uuid::from_u128(decoded.rotate_right(67))))
                     })
             }
         }

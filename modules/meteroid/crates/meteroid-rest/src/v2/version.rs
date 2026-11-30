@@ -6,7 +6,7 @@
 //! Handlers always speak the latest shape. A breaking change adds its date to [`VERSIONS`] and a
 //! transformer that rewrites requests up from, and responses down to, the version a caller is
 //! pinned on, keyed on the [`ApiVersion`] the middleware put in the request extensions.
-//! One version at release, `2026-12-01`, also the first of v2's webhook payloads
+//! One version at release, `2026-11-30`, also the first of v2's webhook payloads
 //! (`V2_WEBHOOK_PAYLOADS`, §15).
 use crate::v2::problem::{Problem, ProblemCode};
 use chrono::NaiveDate;
@@ -87,20 +87,20 @@ mod tests {
 
     #[test]
     fn a_date_resolves_to_the_version_in_force_then() {
-        assert_eq!(resolve(None).unwrap().as_header(), "2026-12-01");
+        assert_eq!(resolve(None).unwrap().as_header(), "2026-11-30");
         assert_eq!(
-            resolve(Some("2026-12-01")).unwrap().as_header(),
-            "2026-12-01"
+            resolve(Some("2026-11-30")).unwrap().as_header(),
+            "2026-11-30"
         );
         assert_eq!(resolve(None).unwrap(), latest_version());
-        assert!(resolve(Some("2026-11-30")).is_err());
+        assert!(resolve(Some("2026-11-29")).is_err());
         assert!(resolve(Some("latest")).is_err());
     }
 
     /// A date after the latest version would move to the next one once it is published.
     #[test]
     fn a_date_after_the_latest_version_is_refused() {
-        for asked in ["2026-12-02", "2026-12-15", "2027-03-15", "2099-01-01"] {
+        for asked in ["2026-12-01", "2026-12-15", "2027-03-15", "2099-01-01"] {
             let problem = resolve(Some(asked)).unwrap_err();
             assert_eq!(problem.code, ProblemCode::UnsupportedVersion, "{asked}");
             assert!(
@@ -108,7 +108,7 @@ mod tests {
                     .detail
                     .as_deref()
                     .unwrap_or_default()
-                    .contains("2026-12-01"),
+                    .contains("2026-11-30"),
                 "{asked}"
             );
         }

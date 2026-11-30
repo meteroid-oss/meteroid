@@ -72,12 +72,12 @@ async fn test_rest_v2_webhook_endpoints() {
                 .post(f.url("/api/v2/webhooks/endpoints"))
                 .bearer_auth(&f.api_key)
                 .header("Idempotency-Key", "create-pinned-hook")
-                .header("Meteroid-Version", "2026-12-01")
+                .header("Meteroid-Version", "2026-11-30")
                 .json(&json!({"url": "https://hooks.example/pinned"})),
         )
         .await;
     assert_eq!(pinned.status, StatusCode::CREATED, "{:#}", pinned.body);
-    assert_eq!(pinned.body["api_version"], "2026-12-01");
+    assert_eq!(pinned.body["api_version"], "2026-11-30");
     let archived = f
         .post(
             &format!(
@@ -195,11 +195,11 @@ async fn test_rest_v2_webhook_endpoints() {
     let pinned = f
         .patch(
             &format!("/api/v2/webhooks/endpoints/{id}"),
-            json!({"api_version": "2026-12-01"}),
+            json!({"api_version": "2026-11-30"}),
         )
         .await;
     assert_eq!(pinned.status, StatusCode::OK, "{:#}", pinned.body);
-    assert_eq!(pinned.body["api_version"], "2026-12-01");
+    assert_eq!(pinned.body["api_version"], "2026-11-30");
     for asked in [
         json!("2025-01-01"),
         json!("2026-12-15"),

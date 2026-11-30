@@ -5,11 +5,11 @@
 use crate::errors::IntoDbResult;
 use crate::{DbResult, PgConn};
 use common_domain::ids::{
-    AddOnId, BillableMetricId, CouponId, CreditNoteId, CreditUnitId, CustomerId, FeatureId,
+    AddOnId, BaseId, BillableMetricId, CouponId, CreditNoteId, CreditUnitId, CustomerId, FeatureId,
     InvoiceId, OfferId, PlanId, ProductFamilyId, ProductId, SubscriptionId, TenantId,
 };
 use diesel::NullableExpressionMethods;
-use diesel::{ExpressionMethods, OptionalExtension, QueryDsl};
+use diesel::{BoolExpressionMethods, ExpressionMethods, OptionalExtension, QueryDsl};
 use diesel_async::RunQueryDsl;
 use error_stack::ResultExt;
 
@@ -105,6 +105,28 @@ pub async fn subscription_id_by_external_id(
         .await
         .optional()
         .attach("Error while finding a subscription by external id")
+        .into_db_result()
+}
+
+/// The tenant's subscription of `id`, else the one whose external id is `id` in its prefixed
+/// form (another system's `sub_…`).
+pub async fn subscription_id_by_id_or_external_id(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    id: SubscriptionId,
+) -> DbResult<Option<SubscriptionId>> {
+    use crate::schema::subscription::dsl as s;
+    let query = s::subscription
+        .filter(s::tenant_id.eq(tenant_id))
+        .filter(s::id.eq(id).or(s::external_id.eq(id.as_base62())))
+        .order(s::id.eq(id).desc())
+        .select(s::id);
+    crate::debug_sql(&query);
+    query
+        .first::<SubscriptionId>(conn)
+        .await
+        .optional()
+        .attach("Error while finding a subscription by id or external id")
         .into_db_result()
 }
 

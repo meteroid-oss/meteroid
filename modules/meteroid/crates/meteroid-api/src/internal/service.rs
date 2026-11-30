@@ -15,7 +15,6 @@ use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::api_tokens::ApiTokensInterface;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 use meteroid_store::repositories::customers::CustomersInterface;
-use std::collections::HashSet;
 use tonic::{Request, Response, Status};
 
 #[tonic::async_trait]
@@ -29,27 +28,24 @@ impl InternalService for InternalServiceComponents {
 
         let tenant_id = TenantId::from_proto(inner.tenant_id)?;
 
-        let res = self
+        let resolved = self
             .store
-            .find_customer_ids_by_aliases(tenant_id, inner.aliases.clone())
+            .resolve_customer_refs(tenant_id, inner.aliases.clone())
             .await
             .map_err(Into::<InternalApiError>::into)?;
 
-        let mut customers: Vec<ResolvedId> = vec![];
-
-        for record in &res {
-            customers.push(ResolvedId {
-                alias: record.alias.clone().unwrap(),
-                local_id: record.id.to_string(),
-            });
-        }
-
-        let resolved_aliases: HashSet<String> = res.into_iter().map(|x| x.alias.unwrap()).collect();
+        let customers: Vec<ResolvedId> = resolved
+            .iter()
+            .map(|(raw, brief)| ResolvedId {
+                alias: raw.clone(),
+                local_id: brief.id.to_string(),
+            })
+            .collect();
 
         let unresolved_aliases: Vec<String> = inner
             .aliases
             .into_iter()
-            .filter(|id| !resolved_aliases.contains(id))
+            .filter(|raw| !resolved.contains_key(raw))
             .collect();
 
         Ok(Response::new(ResolveCustomerAliasesResponse {

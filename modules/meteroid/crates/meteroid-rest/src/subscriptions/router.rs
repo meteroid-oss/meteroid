@@ -62,7 +62,14 @@ pub async fn list_subscriptions(
     let customer_id = match request.customer_id {
         None => None,
         Some(c) => match c {
-            AliasOr::Id(id) => Some(id),
+            // An id naming no customer filters to none, as it always has.
+            AliasOr::Id(id) => Some(
+                app_state
+                    .store
+                    .find_customer_by_id_or_alias(AliasOr::Id(id), authorized_state.tenant_id)
+                    .await
+                    .map_or(id, |customer| customer.id),
+            ),
             AliasOr::Alias(alias) => app_state
                 .store
                 .find_customer_by_alias(alias.clone(), authorized_state.tenant_id)
@@ -249,23 +256,18 @@ pub async fn create_subscription(
     let id_or_alias: AliasOr<CustomerId> = AliasOr::from_str(payload.customer_id_or_alias.as_str())
         .map_err(|_| RestApiError::InvalidInput("invalid customer_id format".to_string()))?;
 
-    let resolved_customer_id = match id_or_alias {
-        AliasOr::Id(id) => id,
-        AliasOr::Alias(alias) => {
-            app_state
-                .store
-                .find_customer_id_by_alias(alias.clone(), authorized_state.tenant_id)
-                .await
-                .map_err(|e| {
-                    log::warn!(
-                        "create_subscription: failed to resolve customer alias '{alias}' for tenant {}: {e}",
-                        authorized_state.tenant_id.as_uuid()
-                    );
-                    RestApiError::from(e)
-                })?
-                .id
-        }
-    };
+    let resolved_customer_id = app_state
+        .store
+        .find_customer_by_id_or_alias(id_or_alias.clone(), authorized_state.tenant_id)
+        .await
+        .map_err(|e| {
+            log::warn!(
+                "create_subscription: failed to resolve customer '{id_or_alias}' for tenant {}: {e}",
+                authorized_state.tenant_id.as_uuid()
+            );
+            RestApiError::from(e)
+        })?
+        .id;
 
     let resolved_coupon_ids = match payload.coupon_codes.as_ref() {
         Some(codes) if !codes.is_empty() => Some(

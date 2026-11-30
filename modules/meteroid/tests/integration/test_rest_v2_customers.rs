@@ -101,16 +101,20 @@ async fn test_rest_v2_customers() {
     assert_eq!(taken.status, StatusCode::CONFLICT, "{:#}", taken.body);
     assert_eq!(taken.body["code"], "code_taken");
     assert_eq!(taken.body["errors"][0]["path"], "/external_id");
-    for shaped_like_an_id in [id.clone(), "cus_acme".to_owned()] {
-        let refused = f
-            .post(
-                "/api/v2/customers",
-                json!({"external_id": shaped_like_an_id, "name": "Shadow", "currency": "EUR"}),
-            )
-            .await;
-        assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(refused.body["errors"][0]["path"], "/external_id");
-    }
+    // One of the tenant's customer ids is refused: the id would win.
+    let shadow = f
+        .post(
+            "/api/v2/customers",
+            json!({"external_id": id, "name": "Shadow", "currency": "EUR"}),
+        )
+        .await;
+    assert_eq!(
+        shadow.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{:#}",
+        shadow.body
+    );
+    assert_eq!(shadow.body["errors"][0]["path"], "/external_id");
     let nameless = f
         .post("/api/v2/customers", json!({"currency": "EUR"}))
         .await;
@@ -128,20 +132,21 @@ async fn test_rest_v2_customers() {
         "/invoicing/preferred_locales"
     );
 
-    // An external id never starts like a customer id; a UUID is one like any other.
-    let id_like = f
-        .post(
-            "/api/v2/customers",
-            json!({"external_id": "cus_mine", "name": "Id like", "currency": "EUR"}),
-        )
-        .await;
-    assert_eq!(
-        id_like.status,
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "{:#}",
-        id_like.body
-    );
-    assert_eq!(id_like.body["errors"][0]["path"], "/external_id");
+    // A Stripe id is an external id like any other, though it starts like a customer id: one
+    // naming no customer of the tenant reads as an external id. So does a UUID.
+    for stripe_id in ["cus_NffrFeUfNV2Hib", "cus_0NffrFeUfNV2Hi", "cus_acme"] {
+        let migrated = f
+            .post(
+                "/api/v2/customers",
+                json!({"external_id": stripe_id, "name": "From Stripe", "currency": "EUR"}),
+            )
+            .await;
+        assert_eq!(migrated.status, StatusCode::CREATED, "{:#}", migrated.body);
+        let read = f.get(&format!("/api/v2/customers/{stripe_id}")).await;
+        assert_eq!(read.status, StatusCode::OK, "{:#}", read.body);
+        assert_eq!(read.body["id"], migrated.body["id"]);
+        assert_eq!(read.body["external_id"], stripe_id);
+    }
     let uuid = "0b9f6a52-1d3e-4c8a-9f0e-2a7b5c4d3e21";
     let by_uuid = f
         .post(

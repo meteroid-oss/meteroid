@@ -53,20 +53,15 @@ pub async fn create_checkout_session(
             RestApiError::InvalidInput("invalid customer_id format".to_string())
         })?;
 
-    let customer_id = match id_or_alias {
-        AliasOr::Id(id) => id,
-        AliasOr::Alias(ref alias) => {
-            app_state
-                .store
-                .find_customer_id_by_alias(alias.clone(), tenant_id)
-                .await
-                .map_err(|e| {
-                    log::error!("Failed to resolve customer alias '{}': {:?}", alias, e);
-                    RestApiError::from(e)
-                })?
-                .id
-        }
-    };
+    let customer_id = app_state
+        .store
+        .find_customer_by_id_or_alias(id_or_alias.clone(), tenant_id)
+        .await
+        .map_err(|e| {
+            log::error!("Failed to resolve customer '{id_or_alias}': {e:?}");
+            RestApiError::from(e)
+        })?
+        .id;
 
     // Kept as the option's alias, valid across versions; an id is read as its option's alias.
     let option = match request

@@ -123,13 +123,7 @@ async fn external_id(
             "An external id is 1 to 255 bytes",
         ));
     }
-    if ids::starts_like_id::<SubscriptionId>(asked) {
-        return Err(Problem::field(
-            "/external_id",
-            "invalid",
-            "An external id never starts like a subscription id (`sub_`)",
-        ));
-    }
+    ids::check_subscription_external_id(&state.store, tenant_id, asked).await?;
     match state
         .store
         .find_subscription_id_by_external_id(tenant_id, asked)

@@ -1,6 +1,5 @@
 use crate::StoreResult;
 use crate::domain::custom_property_definitions::CustomPropertyMode;
-use crate::domain::customers::validate_customer_alias;
 use crate::domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
 use crate::domain::enums::CustomPropertyEntityType;
 use crate::domain::filters::Filter;
@@ -103,6 +102,15 @@ pub trait CustomersInterface {
         tenant_id: TenantId,
         aliases: Vec<String>,
     ) -> StoreResult<Vec<CustomerBrief>>;
+
+    /// The customer each of `refs` names, by id or by alias: a `cus_…` names the customer of that
+    /// id when the tenant has one, else the customer holding it as its alias (a Stripe id). A ref
+    /// naming none is left out.
+    async fn resolve_customer_refs(
+        &self,
+        tenant_id: TenantId,
+        refs: Vec<String>,
+    ) -> StoreResult<std::collections::HashMap<String, CustomerBrief>>;
 
     async fn list_customers(
         &self,
@@ -322,6 +330,62 @@ impl CustomersInterface for Store {
             .await
             .map_err(Into::into)
             .map(Into::into)
+    }
+
+    async fn resolve_customer_refs(
+        &self,
+        tenant_id: TenantId,
+        refs: Vec<String>,
+    ) -> StoreResult<std::collections::HashMap<String, CustomerBrief>> {
+        use std::str::FromStr;
+        let parsed: Vec<(String, AliasOr<CustomerId>)> = refs
+            .into_iter()
+            .map(|raw| {
+                let read = AliasOr::from_str(raw.trim())
+                    .unwrap_or_else(|_| AliasOr::Alias(raw.trim().to_owned()));
+                (raw, read)
+            })
+            .collect();
+        let ids: Vec<CustomerId> = parsed
+            .iter()
+            .filter_map(|(_, read)| match read {
+                AliasOr::Id(id) => Some(*id),
+                AliasOr::Alias(_) => None,
+            })
+            .collect();
+        let aliases: Vec<String> = parsed
+            .iter()
+            .map(|(raw, _)| raw.trim().to_owned())
+            .collect();
+        if aliases.is_empty() {
+            return Ok(std::collections::HashMap::new());
+        }
+
+        let mut conn = self.get_conn().await?;
+        let rows: Vec<CustomerBrief> =
+            CustomerRow::resolve_ids_or_aliases(&mut conn, tenant_id, ids, aliases)
+                .await
+                .map_err(Into::<Report<StoreError>>::into)?
+                .into_iter()
+                .map(Into::into)
+                .collect();
+
+        Ok(parsed
+            .into_iter()
+            .filter_map(|(raw, read)| {
+                let by_id = match read {
+                    AliasOr::Id(id) => rows.iter().find(|row| row.id == id),
+                    AliasOr::Alias(_) => None,
+                };
+                by_id
+                    .or_else(|| {
+                        rows.iter()
+                            .find(|row| row.alias.as_deref() == Some(raw.trim()))
+                    })
+                    .cloned()
+                    .map(|brief| (raw, brief))
+            })
+            .collect())
     }
 
     async fn find_customer_ids_by_aliases(
@@ -676,9 +740,6 @@ impl CustomersInterface for Store {
         tenant_id: TenantId,
         mut customer: CustomerPatch,
     ) -> StoreResult<Option<Customer>> {
-        if let Some(alias) = customer.alias.as_deref() {
-            validate_customer_alias(alias)?;
-        }
         if let Some(ref currency) = customer.currency {
             let mut conn = self.get_conn().await?;
             let tenant = TenantRow::find_by_id(&mut conn, tenant_id)

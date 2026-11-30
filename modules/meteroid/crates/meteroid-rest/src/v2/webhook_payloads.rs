@@ -639,7 +639,7 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
             to_value(&OverrideEndingEventData {
                 customer: refs.customer(e.customer_id),
                 feature: refs.feature(e.feature_id),
-                entitlement_override: e.override_id,
+                entitlement_override: e.override_id.into(),
                 resource: e.resource_id,
                 effect: e.effect.to_ascii_lowercase(),
                 value: e.value.clone(),
@@ -1797,7 +1797,8 @@ pub struct OverrideEndingEventData {
     pub customer: CustomerRef,
     pub feature: FeatureRef,
     /// The override, as `/customers/{id}/entitlement-overrides/{id}` names it across its edits.
-    pub entitlement_override: uuid::Uuid,
+    #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
+    pub entitlement_override: common_domain::ids::EntitlementId,
     /// The stored resource it overrides; absent for the whole customer.
     #[serde(
         serialize_with = "common_domain::ids::string_serde_opt::serialize",
@@ -2160,7 +2161,7 @@ pub fn read_as(event: WebhookOutEventTypeEnum) -> Option<&'static str> {
 
 /// What the `Webhooks` tag says of payload versions, a paragraph of its own.
 pub const VERSIONS_NOTE: &str = "Payload versions. An endpoint's `api_version` pins the shape of \
-     what it receives. An endpoint holding a v2 version (`2026-12-01`) receives each event as \
+     what it receives. An endpoint holding a v2 version (`2026-11-30`) receives each event as \
      the envelope `{id, type, created_at, api_version, data}` documented here: `data` is the \
      resource as its v2 GET reads it (the same schema, references, typed ids and decimals), \
      read when the event is processed, or for a notification what it observed beside the \
@@ -2407,7 +2408,7 @@ mod tests {
             id,
             "invoice.paid",
             ApiDateTime::default(),
-            "2026-12-01",
+            "2026-11-30",
             &json!({"id": "inv_1"}),
         );
         assert_eq!(
@@ -2416,7 +2417,7 @@ mod tests {
                 "id": id.to_string(),
                 "type": "invoice.paid",
                 "created_at": "1970-01-01T00:00:00.000Z",
-                "api_version": "2026-12-01",
+                "api_version": "2026-11-30",
                 "data": {"id": "inv_1"},
             })
         );

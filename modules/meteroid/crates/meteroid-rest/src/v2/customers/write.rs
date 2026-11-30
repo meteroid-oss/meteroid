@@ -20,7 +20,6 @@ use common_domain::ids::{AliasOr, InvoicingEntityId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use error_stack::Report;
 use http::StatusCode;
-use meteroid_store::domain::customers::validate_customer_alias;
 use meteroid_store::domain::{self, CustomerNew, CustomerUpdate};
 use meteroid_store::errors::StoreError;
 use meteroid_store::jwt_claims::default_customer_portal_token_ttl;
@@ -63,16 +62,14 @@ struct Written {
 }
 
 fn checked(input: &CustomerInput) -> Result<Written, Problem> {
-    if let Some(external_id) = input.external_id.as_deref() {
-        if external_id.trim().is_empty() || external_id.trim().len() > 255 {
-            return Err(Problem::field(
-                "/external_id",
-                "invalid",
-                "An external id is 1 to 255 bytes",
-            ));
-        }
-        validate_customer_alias(external_id)
-            .map_err(|error| Problem::field("/external_id", "invalid", error.to_string()))?;
+    if let Some(external_id) = input.external_id.as_deref()
+        && (external_id.trim().is_empty() || external_id.trim().len() > 255)
+    {
+        return Err(Problem::field(
+            "/external_id",
+            "invalid",
+            "An external id is 1 to 255 bytes",
+        ));
     }
     let name = text(&input.name).unwrap_or_default();
     if input.kind == super::model::CustomerKind::Company && name.is_empty() {
@@ -212,6 +209,9 @@ pub async fn create_customer(
     Body(body): Body<CustomerInput>,
 ) -> Result<Response, Problem> {
     let written = checked(&body)?;
+    if let Some(alias) = written.external_id.as_deref() {
+        ids::check_customer_external_id(&state.store, auth.tenant_id, alias).await?;
+    }
     let created = state
         .store
         .insert_customer(
@@ -314,6 +314,11 @@ pub async fn update_customer(
         )
     })?;
     let written = checked(&body)?;
+    if let Some(alias) = written.external_id.as_deref()
+        && existing.alias.as_deref() != Some(alias)
+    {
+        ids::check_customer_external_id(&state.store, auth.tenant_id, alias).await?;
+    }
     let updated = state
         .store
         .update_customer(

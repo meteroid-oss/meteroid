@@ -98,3 +98,40 @@ pub fn request(operation: &str) -> Value {
 pub fn response(operation: &str) -> Value {
     part(operation, "response")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::EXAMPLES;
+    use crate::v2::version::VERSIONS;
+    use serde_json::Value;
+
+    fn api_versions<'a>(value: &'a Value, found: &mut Vec<&'a str>) {
+        match value {
+            Value::Object(fields) => {
+                for (key, field) in fields {
+                    match field {
+                        Value::String(version) if key == "api_version" => found.push(version),
+                        _ => api_versions(field, found),
+                    }
+                }
+            }
+            Value::Array(items) => items.iter().for_each(|item| api_versions(item, found)),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn every_example_holds_a_published_version() {
+        let mut found = Vec::new();
+        api_versions(&EXAMPLES, &mut found);
+        assert!(!found.is_empty());
+        let unpublished: Vec<_> = found
+            .into_iter()
+            .filter(|v| !VERSIONS.contains(v))
+            .collect();
+        assert!(
+            unpublished.is_empty(),
+            "examples.json holds {unpublished:?}, not in {VERSIONS:?}"
+        );
+    }
+}

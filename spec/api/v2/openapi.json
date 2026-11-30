@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Meteroid API v2",
-    "description": "The public REST API v2. A request may send `Meteroid-Version: YYYY-MM-DD` to pin a version (the latest, 2026-12-01, by default; pin it so a later version never changes what you read) and `X-Request-Id`; every response echoes the version it was served at and its `Request-Id`. These headers are documented once (`components.parameters`, `components.headers`), on no operation: an SDK sends them itself. A POST other than a preview takes an `Idempotency-Key`, and so does `PATCH /rate-cards/{id_or_code}/rates`, whose body lists changes: a retry with the same key and request replays the first response (`Idempotent-Replayed: true`), or an `IdempotentReplayMarker` naming the resource's `id` when the first response was not kept (larger than 512 KB, or holding a secret). The operation declares the header, and its `x-idempotency` says whether the key is `required` (the writes that can invoice, credit or record money refuse a request without one, `400 idempotency_key_required`) or `optional`. A PATCH takes `application/json` and `application/merge-patch+json` alike: one whose body is a JSON merge patch (RFC 7396: a field left out is unchanged, `null` clears it) declares `application/merge-patch+json`, the one whose body lists changes (`PATCH /rate-cards/{id_or_code}/rates`) `application/json`. Errors are RFC 9457 problems (`application/problem+json`) with a specific `code`; `403 forbidden` refuses the credentials, `403 feature_not_available` a feature the organization's plan or edition does not include. A `401` carries `WWW-Authenticate: Bearer`. A response the request rate limit counted carries `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (Unix seconds), and the IETF draft's `RateLimit-Policy` and `RateLimit`; its `429` adds `Retry-After` (seconds). Enums in responses are open: new values (problem and field error codes, event types, statuses) may appear without a new `Meteroid-Version`, and a client must accept a value it does not know (a problem by its HTTP status, a field error as `invalid`); their values are listed as `enum` and again as `x-extensible-enum`. A field a response leaves out is absent, never `null`, unless the schema requires it. Lists are paged by cursor, `?limit=&after=`, as their `x-pagination` describes, newest first; a list of resources takes `order=asc` for oldest first, a history (ledgers, deliveries, changes) reads newest first only. A cursor reads only on the list that answered it. Dates (`format: date`) are UTC calendar days. A filter taking several values (`status`) is the parameter repeated, `?status=active&status=trial_active` (`style: form`, `explode: true`), and `created_after`, `created_before` and `updated_after` are RFC 3339 moments, exclusive. Prices and rates are decimal strings in the currency's major unit; amounts billed are integers in minor units. Requests are rate limited per tenant environment, every API key of the tenant sharing the limits: the `429` response (`components.responses.TooManyRequests`) states them.",
+    "description": "The public REST API v2. A request may send `Meteroid-Version: YYYY-MM-DD` to pin a version (the latest, 2026-11-30, by default; pin it so a later version never changes what you read) and `X-Request-Id`; every response echoes the version it was served at and its `Request-Id`. These headers are documented once (`components.parameters`, `components.headers`), on no operation: an SDK sends them itself. A POST other than a preview takes an `Idempotency-Key`, and so does `PATCH /rate-cards/{id_or_code}/rates`, whose body lists changes: a retry with the same key and request replays the first response (`Idempotent-Replayed: true`), or an `IdempotentReplayMarker` naming the resource's `id` when the first response was not kept (larger than 512 KB, or holding a secret). The operation declares the header, and its `x-idempotency` says whether the key is `required` (the writes that can invoice, credit or record money refuse a request without one, `400 idempotency_key_required`) or `optional`. A PATCH takes `application/json` and `application/merge-patch+json` alike: one whose body is a JSON merge patch (RFC 7396: a field left out is unchanged, `null` clears it) declares `application/merge-patch+json`, the one whose body lists changes (`PATCH /rate-cards/{id_or_code}/rates`) `application/json`. Errors are RFC 9457 problems (`application/problem+json`) with a specific `code`; `403 forbidden` refuses the credentials, `403 feature_not_available` a feature the organization's plan or edition does not include. A `401` carries `WWW-Authenticate: Bearer`. A response the request rate limit counted carries `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (Unix seconds), and the IETF draft's `RateLimit-Policy` and `RateLimit`; its `429` adds `Retry-After` (seconds). Enums in responses are open: new values (problem and field error codes, event types, statuses) may appear without a new `Meteroid-Version`, and a client must accept a value it does not know (a problem by its HTTP status, a field error as `invalid`); their values are listed as `enum` and again as `x-extensible-enum`. A field a response leaves out is absent, never `null`, unless the schema requires it. Lists are paged by cursor, `?limit=&after=`, as their `x-pagination` describes, newest first; a list of resources takes `order=asc` for oldest first, a history (ledgers, deliveries, changes) reads newest first only. A cursor reads only on the list that answered it. Dates (`format: date`) are UTC calendar days. A filter taking several values (`status`) is the parameter repeated, `?status=active&status=trial_active` (`style: form`, `explode: true`), and `created_after`, `created_before` and `updated_after` are RFC 3339 moments, exclusive. Prices and rates are decimal strings in the currency's major unit; amounts billed are integers in minor units. Requests are rate limited per tenant environment, every API key of the tenant sharing the limits: the `429` response (`components.responses.TooManyRequests`) states them.",
     "termsOfService": "https://meteroid.com/terms",
     "contact": {
       "name": "Meteroid",
@@ -13,7 +13,7 @@
       "name": "AGPL-3.0-only",
       "identifier": "AGPL-3.0-only"
     },
-    "version": "2026-12-01"
+    "version": "2026-11-30"
   },
   "servers": [
     {
@@ -41770,7 +41770,7 @@
                       ],
                       "needs_setup": false,
                       "rate_limit_per_sec": 20,
-                      "api_version": "2026-12-01",
+                      "api_version": "2026-11-30",
                       "created_at": "2026-11-25T23:51:27.404Z",
                       "archived": false
                     }
@@ -41904,7 +41904,7 @@
                   ],
                   "needs_setup": false,
                   "rate_limit_per_sec": 20,
-                  "api_version": "2026-12-01",
+                  "api_version": "2026-11-30",
                   "created_at": "2026-11-25T23:51:27.404Z",
                   "secret": "whsec_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
                   "archived": false
@@ -42088,7 +42088,7 @@
                   ],
                   "needs_setup": false,
                   "rate_limit_per_sec": 20,
-                  "api_version": "2026-12-01",
+                  "api_version": "2026-11-30",
                   "created_at": "2026-11-25T23:51:27.404Z",
                   "archived": false
                 }
@@ -42240,7 +42240,7 @@
                   ],
                   "needs_setup": false,
                   "rate_limit_per_sec": 20,
-                  "api_version": "2026-12-01",
+                  "api_version": "2026-11-30",
                   "created_at": "2026-11-25T23:51:27.404Z",
                   "updated_at": "2026-11-25T23:51:27.429Z",
                   "archived": false
@@ -42446,7 +42446,7 @@
                   ],
                   "needs_setup": false,
                   "rate_limit_per_sec": 20,
-                  "api_version": "2026-12-01",
+                  "api_version": "2026-11-30",
                   "created_at": "2026-11-25T23:51:27.404Z",
                   "updated_at": "2026-11-25T23:51:27.489Z",
                   "archived": true,
@@ -43770,7 +43770,7 @@
       },
       "AddonArchivedEvent": {
         "type": "object",
-        "description": "The payload of `addon.archived` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `AddOn`.",
+        "description": "The payload of `addon.archived` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `AddOn`.",
         "required": [
           "id",
           "type",
@@ -43798,7 +43798,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/AddOn"
@@ -43807,7 +43807,7 @@
       },
       "AddonCreatedEvent": {
         "type": "object",
-        "description": "The payload of `addon.created` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `AddOn`.",
+        "description": "The payload of `addon.created` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `AddOn`.",
         "required": [
           "id",
           "type",
@@ -43835,7 +43835,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/AddOn"
@@ -43844,7 +43844,7 @@
       },
       "AddonUpdatedEvent": {
         "type": "object",
-        "description": "The payload of `addon.updated` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `AddOn`.",
+        "description": "The payload of `addon.updated` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `AddOn`.",
         "required": [
           "id",
           "type",
@@ -43872,7 +43872,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/AddOn"
@@ -45857,7 +45857,7 @@
       },
       "CheckoutSessionPaymentKeptAsCreditEvent": {
         "type": "object",
-        "description": "The payload of `checkout_session.payment_kept_as_credit` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `CheckoutPaymentKeptAsCreditEventData`.",
+        "description": "The payload of `checkout_session.payment_kept_as_credit` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `CheckoutPaymentKeptAsCreditEventData`.",
         "required": [
           "id",
           "type",
@@ -45885,7 +45885,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/CheckoutPaymentKeptAsCreditEventData"
@@ -46310,7 +46310,7 @@
       },
       "CouponArchivedEvent": {
         "type": "object",
-        "description": "The payload of `coupon.archived` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `Coupon`.",
+        "description": "The payload of `coupon.archived` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `Coupon`.",
         "required": [
           "id",
           "type",
@@ -46338,7 +46338,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/Coupon"
@@ -46395,7 +46395,7 @@
       },
       "CouponCreatedEvent": {
         "type": "object",
-        "description": "The payload of `coupon.created` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `Coupon`.",
+        "description": "The payload of `coupon.created` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `Coupon`.",
         "required": [
           "id",
           "type",
@@ -46423,7 +46423,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/Coupon"
@@ -46644,7 +46644,7 @@
       },
       "CouponUpdatedEvent": {
         "type": "object",
-        "description": "The payload of `coupon.updated` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `Coupon`.",
+        "description": "The payload of `coupon.updated` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `Coupon`.",
         "required": [
           "id",
           "type",
@@ -46672,7 +46672,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/Coupon"
@@ -48716,7 +48716,7 @@
       },
       "CreditGrantExpiredEvent": {
         "type": "object",
-        "description": "The payload of `credit_grant.expired` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `CreditGrantExpiredEventData`.",
+        "description": "The payload of `credit_grant.expired` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `CreditGrantExpiredEventData`.",
         "required": [
           "id",
           "type",
@@ -48744,7 +48744,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/CreditGrantExpiredEventData"
@@ -48798,7 +48798,7 @@
       },
       "CreditGrantUpdatedEvent": {
         "type": "object",
-        "description": "The payload of `credit_grant.updated` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `CreditGrantUpdatedEventData`.",
+        "description": "The payload of `credit_grant.updated` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `CreditGrantUpdatedEventData`.",
         "required": [
           "id",
           "type",
@@ -48826,7 +48826,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/CreditGrantUpdatedEventData"
@@ -49024,7 +49024,7 @@
       },
       "CreditNoteCreatedEvent": {
         "type": "object",
-        "description": "The payload of `credit_note.created` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `CreditNote`.",
+        "description": "The payload of `credit_note.created` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `CreditNote`.",
         "required": [
           "id",
           "type",
@@ -49052,7 +49052,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/CreditNote"
@@ -49061,7 +49061,7 @@
       },
       "CreditNoteFinalizedEvent": {
         "type": "object",
-        "description": "The payload of `credit_note.finalized` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `CreditNote`.",
+        "description": "The payload of `credit_note.finalized` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `CreditNote`.",
         "required": [
           "id",
           "type",
@@ -49089,7 +49089,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/CreditNote"
@@ -49205,7 +49205,7 @@
       },
       "CreditNoteVoidedEvent": {
         "type": "object",
-        "description": "The payload of `credit_note.voided` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `CreditNote`.",
+        "description": "The payload of `credit_note.voided` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `CreditNote`.",
         "required": [
           "id",
           "type",
@@ -49233,7 +49233,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/CreditNote"
@@ -49861,7 +49861,7 @@
       },
       "CustomerCreatedEvent": {
         "type": "object",
-        "description": "The payload of `customer.created` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `Customer`.",
+        "description": "The payload of `customer.created` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `Customer`.",
         "required": [
           "id",
           "type",
@@ -49889,7 +49889,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/Customer"
@@ -50367,7 +50367,7 @@
       },
       "CustomerUpdatedEvent": {
         "type": "object",
-        "description": "The payload of `customer.updated` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `Customer`.",
+        "description": "The payload of `customer.updated` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `Customer`.",
         "required": [
           "id",
           "type",
@@ -50395,7 +50395,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/Customer"
@@ -51559,7 +51559,7 @@
       },
       "EntitlementOverrideEndedEvent": {
         "type": "object",
-        "description": "The payload of `entitlement.override_ended` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `OverrideEndingEventData`.",
+        "description": "The payload of `entitlement.override_ended` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `OverrideEndingEventData`.",
         "required": [
           "id",
           "type",
@@ -51587,7 +51587,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/OverrideEndingEventData"
@@ -51596,7 +51596,7 @@
       },
       "EntitlementOverrideEndingSoonEvent": {
         "type": "object",
-        "description": "The payload of `entitlement.override_ending_soon` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `OverrideEndingEventData`.",
+        "description": "The payload of `entitlement.override_ending_soon` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `OverrideEndingEventData`.",
         "required": [
           "id",
           "type",
@@ -51624,7 +51624,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/OverrideEndingEventData"
@@ -53167,7 +53167,7 @@
       },
       "InvoiceAccountingPdfGeneratedEvent": {
         "type": "object",
-        "description": "The payload of `invoice.accounting_pdf_generated` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `Invoice`.",
+        "description": "The payload of `invoice.accounting_pdf_generated` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `Invoice`.",
         "required": [
           "id",
           "type",
@@ -53195,7 +53195,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/Invoice"
@@ -53204,7 +53204,7 @@
       },
       "InvoiceClosedEvent": {
         "type": "object",
-        "description": "The payload of `invoice.closed` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `Invoice`.",
+        "description": "The payload of `invoice.closed` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `Invoice`.",
         "required": [
           "id",
           "type",
@@ -53232,7 +53232,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/Invoice"
@@ -53241,7 +53241,7 @@
       },
       "InvoiceConsolidatedEvent": {
         "type": "object",
-        "description": "The payload of `invoice.consolidated` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `Invoice`.",
+        "description": "The payload of `invoice.consolidated` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `Invoice`.",
         "required": [
           "id",
           "type",
@@ -53269,7 +53269,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/Invoice"
@@ -53278,7 +53278,7 @@
       },
       "InvoiceCreatedEvent": {
         "type": "object",
-        "description": "The payload of `invoice.created` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `Invoice`.",
+        "description": "The payload of `invoice.created` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `Invoice`.",
         "required": [
           "id",
           "type",
@@ -53306,7 +53306,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/Invoice"
@@ -53315,7 +53315,7 @@
       },
       "InvoiceDeletedEvent": {
         "type": "object",
-        "description": "The payload of `invoice.deleted` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `DeletedInvoice`.",
+        "description": "The payload of `invoice.deleted` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `DeletedInvoice`.",
         "required": [
           "id",
           "type",
@@ -53343,7 +53343,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/DeletedInvoice"
@@ -53352,7 +53352,7 @@
       },
       "InvoiceFinalizedEvent": {
         "type": "object",
-        "description": "The payload of `invoice.finalized` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `Invoice`.",
+        "description": "The payload of `invoice.finalized` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `Invoice`.",
         "required": [
           "id",
           "type",
@@ -53380,7 +53380,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/Invoice"
@@ -53497,7 +53497,7 @@
       },
       "InvoicePaidEvent": {
         "type": "object",
-        "description": "The payload of `invoice.paid` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `Invoice`.",
+        "description": "The payload of `invoice.paid` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `Invoice`.",
         "required": [
           "id",
           "type",
@@ -53525,7 +53525,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/Invoice"
@@ -53683,7 +53683,7 @@
       },
       "InvoiceVoidedEvent": {
         "type": "object",
-        "description": "The payload of `invoice.voided` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `Invoice`.",
+        "description": "The payload of `invoice.voided` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `Invoice`.",
         "required": [
           "id",
           "type",
@@ -53711,7 +53711,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/Invoice"
@@ -55009,7 +55009,7 @@
       },
       "MetricArchivedEvent": {
         "type": "object",
-        "description": "The payload of `metric.archived` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `Metric`.",
+        "description": "The payload of `metric.archived` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `Metric`.",
         "required": [
           "id",
           "type",
@@ -55037,7 +55037,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/Metric"
@@ -55046,7 +55046,7 @@
       },
       "MetricCreatedEvent": {
         "type": "object",
-        "description": "The payload of `metric.created` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `Metric`.",
+        "description": "The payload of `metric.created` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `Metric`.",
         "required": [
           "id",
           "type",
@@ -55074,7 +55074,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/Metric"
@@ -55160,7 +55160,7 @@
       },
       "MetricUpdatedEvent": {
         "type": "object",
-        "description": "The payload of `metric.updated` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `Metric`.",
+        "description": "The payload of `metric.updated` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `Metric`.",
         "required": [
           "id",
           "type",
@@ -55188,7 +55188,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/Metric"
@@ -55525,7 +55525,7 @@
       },
       "OfferAppliedEvent": {
         "type": "object",
-        "description": "The payload of `offer.applied` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `OfferAppliedEventData`.",
+        "description": "The payload of `offer.applied` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `OfferAppliedEventData`.",
         "required": [
           "id",
           "type",
@@ -55553,7 +55553,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/OfferAppliedEventData"
@@ -55896,7 +55896,7 @@
       },
       "OfferGrantEndedEvent": {
         "type": "object",
-        "description": "The payload of `offer.grant_ended` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `OfferGrantEndedEventData`.",
+        "description": "The payload of `offer.grant_ended` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `OfferGrantEndedEventData`.",
         "required": [
           "id",
           "type",
@@ -55924,7 +55924,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/OfferGrantEndedEventData"
@@ -56411,8 +56411,7 @@
             "type": "string"
           },
           "entitlement_override": {
-            "type": "string",
-            "format": "uuid",
+            "$ref": "#/components/schemas/EntitlementId",
             "description": "The override, as `/customers/{id}/entitlement-overrides/{id}` names it across its edits."
           },
           "feature": {
@@ -56568,7 +56567,7 @@
       },
       "PaymentFailedEvent": {
         "type": "object",
-        "description": "The payload of `payment.failed` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `PaymentEventData`.",
+        "description": "The payload of `payment.failed` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `PaymentEventData`.",
         "required": [
           "id",
           "type",
@@ -56596,7 +56595,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/PaymentEventData"
@@ -56721,7 +56720,7 @@
       },
       "PaymentReinstatedEvent": {
         "type": "object",
-        "description": "The payload of `payment.reinstated` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `PaymentEventData`.",
+        "description": "The payload of `payment.reinstated` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `PaymentEventData`.",
         "required": [
           "id",
           "type",
@@ -56749,7 +56748,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/PaymentEventData"
@@ -56758,7 +56757,7 @@
       },
       "PaymentReversedEvent": {
         "type": "object",
-        "description": "The payload of `payment.reversed` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `PaymentEventData`.",
+        "description": "The payload of `payment.reversed` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `PaymentEventData`.",
         "required": [
           "id",
           "type",
@@ -56786,7 +56785,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/PaymentEventData"
@@ -56835,7 +56834,7 @@
       },
       "PaymentSucceededEvent": {
         "type": "object",
-        "description": "The payload of `payment.succeeded` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `PaymentEventData`.",
+        "description": "The payload of `payment.succeeded` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `PaymentEventData`.",
         "required": [
           "id",
           "type",
@@ -56863,7 +56862,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/PaymentEventData"
@@ -57565,7 +57564,7 @@
       },
       "PlanArchivedEvent": {
         "type": "object",
-        "description": "The payload of `plan.archived` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `Plan`.",
+        "description": "The payload of `plan.archived` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `Plan`.",
         "required": [
           "id",
           "type",
@@ -57593,7 +57592,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/Plan"
@@ -57624,7 +57623,7 @@
       },
       "PlanCreatedEvent": {
         "type": "object",
-        "description": "The payload of `plan.created` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `Plan`.",
+        "description": "The payload of `plan.created` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `Plan`.",
         "required": [
           "id",
           "type",
@@ -57652,7 +57651,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/Plan"
@@ -57949,7 +57948,7 @@
       },
       "PlanPublishedEvent": {
         "type": "object",
-        "description": "The payload of `plan.published` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `Plan`.",
+        "description": "The payload of `plan.published` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `Plan`.",
         "required": [
           "id",
           "type",
@@ -57977,7 +57976,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/Plan"
@@ -58752,7 +58751,7 @@
       },
       "ProductArchivedEvent": {
         "type": "object",
-        "description": "The payload of `product.archived` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `Product`.",
+        "description": "The payload of `product.archived` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `Product`.",
         "required": [
           "id",
           "type",
@@ -58780,7 +58779,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/Product"
@@ -58789,7 +58788,7 @@
       },
       "ProductCreatedEvent": {
         "type": "object",
-        "description": "The payload of `product.created` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `Product`.",
+        "description": "The payload of `product.created` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `Product`.",
         "required": [
           "id",
           "type",
@@ -58817,7 +58816,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/Product"
@@ -58970,7 +58969,7 @@
       },
       "ProductUpdatedEvent": {
         "type": "object",
-        "description": "The payload of `product.updated` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `Product`.",
+        "description": "The payload of `product.updated` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `Product`.",
         "required": [
           "id",
           "type",
@@ -58998,7 +58997,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/Product"
@@ -59276,7 +59275,7 @@
       },
       "QuoteAcceptedEvent": {
         "type": "object",
-        "description": "The payload of `quote.accepted` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `QuoteEventData`.",
+        "description": "The payload of `quote.accepted` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `QuoteEventData`.",
         "required": [
           "id",
           "type",
@@ -59304,7 +59303,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/QuoteEventData"
@@ -59329,7 +59328,7 @@
       },
       "QuoteCancelledEvent": {
         "type": "object",
-        "description": "The payload of `quote.cancelled` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `QuoteEventData`.",
+        "description": "The payload of `quote.cancelled` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `QuoteEventData`.",
         "required": [
           "id",
           "type",
@@ -59357,7 +59356,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/QuoteEventData"
@@ -59407,7 +59406,7 @@
       },
       "QuoteConversionFailedEvent": {
         "type": "object",
-        "description": "The payload of `quote.conversion_failed` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `QuoteEventData`.",
+        "description": "The payload of `quote.conversion_failed` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `QuoteEventData`.",
         "required": [
           "id",
           "type",
@@ -59435,7 +59434,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/QuoteEventData"
@@ -59444,7 +59443,7 @@
       },
       "QuoteConvertedEvent": {
         "type": "object",
-        "description": "The payload of `quote.converted` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `QuoteEventData`.",
+        "description": "The payload of `quote.converted` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `QuoteEventData`.",
         "required": [
           "id",
           "type",
@@ -59472,7 +59471,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/QuoteEventData"
@@ -59505,7 +59504,7 @@
       },
       "QuoteDeclinedEvent": {
         "type": "object",
-        "description": "The payload of `quote.declined` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `QuoteEventData`.",
+        "description": "The payload of `quote.declined` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `QuoteEventData`.",
         "required": [
           "id",
           "type",
@@ -59533,7 +59532,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/QuoteEventData"
@@ -59587,7 +59586,7 @@
       },
       "QuoteExpiredEvent": {
         "type": "object",
-        "description": "The payload of `quote.expired` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `QuoteEventData`.",
+        "description": "The payload of `quote.expired` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `QuoteEventData`.",
         "required": [
           "id",
           "type",
@@ -59615,7 +59614,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/QuoteEventData"
@@ -59863,7 +59862,7 @@
       },
       "QuoteSentEvent": {
         "type": "object",
-        "description": "The payload of `quote.sent` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `QuoteEventData`.",
+        "description": "The payload of `quote.sent` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `QuoteEventData`.",
         "required": [
           "id",
           "type",
@@ -59891,7 +59890,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/QuoteEventData"
@@ -60564,7 +60563,7 @@
       },
       "RefundFailedEvent": {
         "type": "object",
-        "description": "The payload of `refund.failed` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `PaymentEventData`.",
+        "description": "The payload of `refund.failed` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `PaymentEventData`.",
         "required": [
           "id",
           "type",
@@ -60592,7 +60591,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/PaymentEventData"
@@ -60601,7 +60600,7 @@
       },
       "RefundIssuedEvent": {
         "type": "object",
-        "description": "The payload of `refund.issued` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `PaymentEventData`.",
+        "description": "The payload of `refund.issued` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `PaymentEventData`.",
         "required": [
           "id",
           "type",
@@ -60629,7 +60628,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/PaymentEventData"
@@ -60638,7 +60637,7 @@
       },
       "RefundSettledEvent": {
         "type": "object",
-        "description": "The payload of `refund.settled` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `PaymentEventData`.",
+        "description": "The payload of `refund.settled` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `PaymentEventData`.",
         "required": [
           "id",
           "type",
@@ -60666,7 +60665,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/PaymentEventData"
@@ -61907,7 +61906,7 @@
       },
       "SubscriptionCancelledEvent": {
         "type": "object",
-        "description": "The payload of `subscription.cancelled` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `Subscription`.",
+        "description": "The payload of `subscription.cancelled` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `Subscription`.",
         "required": [
           "id",
           "type",
@@ -61935,7 +61934,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/Subscription"
@@ -61985,7 +61984,7 @@
       },
       "SubscriptionCreatedEvent": {
         "type": "object",
-        "description": "The payload of `subscription.created` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `Subscription`.",
+        "description": "The payload of `subscription.created` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `Subscription`.",
         "required": [
           "id",
           "type",
@@ -62013,7 +62012,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/Subscription"
@@ -62171,7 +62170,7 @@
       },
       "SubscriptionEndedEvent": {
         "type": "object",
-        "description": "The payload of `subscription.ended` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `Subscription`.",
+        "description": "The payload of `subscription.ended` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `Subscription`.",
         "required": [
           "id",
           "type",
@@ -62199,7 +62198,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/Subscription"
@@ -62574,7 +62573,7 @@
       },
       "SubscriptionTrialEndedEvent": {
         "type": "object",
-        "description": "The payload of `subscription.trial_ended` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `TrialEndedEventData`.",
+        "description": "The payload of `subscription.trial_ended` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `TrialEndedEventData`.",
         "required": [
           "id",
           "type",
@@ -62602,7 +62601,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/TrialEndedEventData"
@@ -62611,7 +62610,7 @@
       },
       "SubscriptionTrialEndingSoonEvent": {
         "type": "object",
-        "description": "The payload of `subscription.trial_ending_soon` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `TrialEndingEventData`.",
+        "description": "The payload of `subscription.trial_ending_soon` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `TrialEndingEventData`.",
         "required": [
           "id",
           "type",
@@ -62639,7 +62638,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/TrialEndingEventData"
@@ -62666,7 +62665,7 @@
       },
       "SubscriptionUpdatedEvent": {
         "type": "object",
-        "description": "The payload of `subscription.updated` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `Subscription`.",
+        "description": "The payload of `subscription.updated` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `Subscription`.",
         "required": [
           "id",
           "type",
@@ -62694,7 +62693,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/Subscription"
@@ -64884,7 +64883,7 @@
               "string",
               "null"
             ],
-            "description": "Pins its payloads to a published version (`2026-12-01`), from its next event on; it\ncannot be removed."
+            "description": "Pins its payloads to a published version (`2026-11-30`), from its next event on; it\ncannot be removed."
           },
           "description": {
             "type": [
@@ -65436,7 +65435,7 @@
       },
       "WalletCreditRecoveredEvent": {
         "type": "object",
-        "description": "The payload of `wallet.credit_recovered` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `WalletCreditRecoveredEventData`.",
+        "description": "The payload of `wallet.credit_recovered` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `WalletCreditRecoveredEventData`.",
         "required": [
           "id",
           "type",
@@ -65464,7 +65463,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/WalletCreditRecoveredEventData"
@@ -65513,7 +65512,7 @@
       },
       "WalletCreditUnrecoveredEvent": {
         "type": "object",
-        "description": "The payload of `wallet.credit_unrecovered` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `WalletCreditUnrecoveredEventData`.",
+        "description": "The payload of `wallet.credit_unrecovered` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `WalletCreditUnrecoveredEventData`.",
         "required": [
           "id",
           "type",
@@ -65541,7 +65540,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/WalletCreditUnrecoveredEventData"
@@ -65596,7 +65595,7 @@
       },
       "WalletDebitedEvent": {
         "type": "object",
-        "description": "The payload of `wallet.debited` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `WalletDebitedEventData`.",
+        "description": "The payload of `wallet.debited` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `WalletDebitedEventData`.",
         "required": [
           "id",
           "type",
@@ -65624,7 +65623,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/WalletDebitedEventData"
@@ -65669,7 +65668,7 @@
       },
       "WalletFundedEvent": {
         "type": "object",
-        "description": "The payload of `wallet.funded` in API v2's shape, sent to an endpoint whose `api_version` is `2026-12-01` or later; `data` is a `WalletFundedEventData`.",
+        "description": "The payload of `wallet.funded` in API v2's shape, sent to an endpoint whose `api_version` is `2026-11-30` or later; `data` is a `WalletFundedEventData`.",
         "required": [
           "id",
           "type",
@@ -65697,7 +65696,7 @@
           "api_version": {
             "type": "string",
             "description": "The version the payload is rendered at: the endpoint's `api_version` when the event was processed.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "data": {
             "$ref": "#/components/schemas/WalletFundedEventData"
@@ -65877,7 +65876,7 @@
           "api_version": {
             "type": "string",
             "description": "The API version its payloads are rendered at: the `Meteroid-Version` it was created at,\nor the one a patch set: v2's envelopes, whose `data` reads as the resource's v2 GET.\nAbsent on an endpoint created through v1 (or the dashboard before it pinned versions),\nwhich keeps v1's payloads. A pinned endpoint never changes shape: only a patch moves it.",
-            "example": "2026-12-01"
+            "example": "2026-11-30"
           },
           "archived": {
             "type": "boolean",
@@ -66694,7 +66693,7 @@
         "name": "Meteroid-Version",
         "in": "header",
         "required": false,
-        "description": "The API version to serve, as a date: the latest version published on or before it. Left out, the latest published, which moves when a new version is: send it to keep a version. A date before the first, 2026-12-01, after the latest, 2026-12-01, or not a date, is refused (`400 unsupported_version`): pin a published version, never today's date. Published: 2026-12-01.",
+        "description": "The API version to serve, as a date: the latest version published on or before it. Left out, the latest published, which moves when a new version is: send it to keep a version. A date before the first, 2026-11-30, after the latest, 2026-11-30, or not a date, is refused (`400 unsupported_version`): pin a published version, never today's date. Published: 2026-11-30.",
         "schema": {
           "type": "string",
           "format": "date"
@@ -66915,7 +66914,7 @@
     },
     {
       "name": "Webhooks",
-      "description": "Endpoints Meteroid POSTs signed event payloads to, their signing secret, and their deliveries.\n\n**Verifying a delivery.** Every delivery is signed as the Standard Webhooks specification describes (https://www.standardwebhooks.com), so its libraries verify it (https://github.com/standard-webhooks/standard-webhooks/tree/main/libraries): pass them the endpoint's secret as it reads, the headers and the raw body. Each delivery carries three headers. `webhook-id` is the event's id (`evt_…`, its payload's `id`), the same on every attempt and resend of it: deduplicate by it. `webhook-timestamp` is the Unix time, in seconds, the attempt was sent. `webhook-signature` is `v1,` followed by the base64 (standard alphabet, padded) of the HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`, the body's bytes exactly as received: verify them before parsing. The HMAC key is the secret's bytes, the base64 after its `whsec_` prefix decoded, not the string itself. While a rotated-out secret still signs (24 hours after its rotation), the header holds one signature per secret, separated by spaces, the current one first: accept the delivery when any of them matches, compared in constant time. Refuse a timestamp more than 5 minutes away from your clock, so a delivery captured on the way cannot be replayed later. An endpoint migrated from Svix also receives the same three values as `svix-id`, `svix-timestamp` and `svix-signature`.\n\nOrdering and recovery. Events are not delivered in order: each is sent on its own, several at once to one endpoint, and a failed one is retried with backoff (5 seconds, 5 minutes, 30 minutes, 2, 5, 10 and 10 hours, 8 attempts in all) while later ones go through. Order them by `created_at`, and treat `data` as the resource when the event was processed, not as of the event: compare its `updated_at` with what you hold, or read the resource again. Deduplicate by `id`. Every payload of the last 30 days (a self-hosted instance sets `WEBHOOK_RETENTION_DAYS`) that was sent to an endpoint at a v2 version is listed by `GET /api/v2/webhooks/events`, to catch up after an outage; `POST /api/v2/webhooks/endpoints/{id}/test` sends a test event.\n\nPayload versions. An endpoint's `api_version` pins the shape of what it receives. An endpoint holding a v2 version (`2026-12-01`) receives each event as the envelope `{id, type, created_at, api_version, data}` documented here: `data` is the resource as its v2 GET reads it (the same schema, references, typed ids and decimals), read when the event is processed, or for a notification what it observed beside the resources it is about, read alike (a wallet's notice its wallet, credit moving its ledger entry and grant too). An endpoint created through v2 holds the `Meteroid-Version` its request named, or the latest version when it named none; one created from the dashboard the latest version too; one holding none (created through v1, or before versions were recorded) receives API v1's payloads, which v1's document describes. `PATCH /api/v2/webhooks/endpoints/{id}` with `api_version` moves an endpoint to another version from its next event on; nothing else does: a pinned endpoint never changes shape, and a payload is the same bytes on every retry and resend. A resource deleted before its event is processed is named by its `id` alone (a wallet, which has none, by its currency or credit unit)."
+      "description": "Endpoints Meteroid POSTs signed event payloads to, their signing secret, and their deliveries.\n\n**Verifying a delivery.** Every delivery is signed as the Standard Webhooks specification describes (https://www.standardwebhooks.com), so its libraries verify it (https://github.com/standard-webhooks/standard-webhooks/tree/main/libraries): pass them the endpoint's secret as it reads, the headers and the raw body. Each delivery carries three headers. `webhook-id` is the event's id (`evt_…`, its payload's `id`), the same on every attempt and resend of it: deduplicate by it. `webhook-timestamp` is the Unix time, in seconds, the attempt was sent. `webhook-signature` is `v1,` followed by the base64 (standard alphabet, padded) of the HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`, the body's bytes exactly as received: verify them before parsing. The HMAC key is the secret's bytes, the base64 after its `whsec_` prefix decoded, not the string itself. While a rotated-out secret still signs (24 hours after its rotation), the header holds one signature per secret, separated by spaces, the current one first: accept the delivery when any of them matches, compared in constant time. Refuse a timestamp more than 5 minutes away from your clock, so a delivery captured on the way cannot be replayed later. An endpoint migrated from Svix also receives the same three values as `svix-id`, `svix-timestamp` and `svix-signature`.\n\nOrdering and recovery. Events are not delivered in order: each is sent on its own, several at once to one endpoint, and a failed one is retried with backoff (5 seconds, 5 minutes, 30 minutes, 2, 5, 10 and 10 hours, 8 attempts in all) while later ones go through. Order them by `created_at`, and treat `data` as the resource when the event was processed, not as of the event: compare its `updated_at` with what you hold, or read the resource again. Deduplicate by `id`. Every payload of the last 30 days (a self-hosted instance sets `WEBHOOK_RETENTION_DAYS`) that was sent to an endpoint at a v2 version is listed by `GET /api/v2/webhooks/events`, to catch up after an outage; `POST /api/v2/webhooks/endpoints/{id}/test` sends a test event.\n\nPayload versions. An endpoint's `api_version` pins the shape of what it receives. An endpoint holding a v2 version (`2026-11-30`) receives each event as the envelope `{id, type, created_at, api_version, data}` documented here: `data` is the resource as its v2 GET reads it (the same schema, references, typed ids and decimals), read when the event is processed, or for a notification what it observed beside the resources it is about, read alike (a wallet's notice its wallet, credit moving its ledger entry and grant too). An endpoint created through v2 holds the `Meteroid-Version` its request named, or the latest version when it named none; one created from the dashboard the latest version too; one holding none (created through v1, or before versions were recorded) receives API v1's payloads, which v1's document describes. `PATCH /api/v2/webhooks/endpoints/{id}` with `api_version` moves an endpoint to another version from its next event on; nothing else does: a pinned endpoint never changes shape, and a payload is the same bytes on every retry and resend. A resource deleted before its event is processed is named by its `id` alone (a wallet, which has none, by its currency or credit unit)."
     }
   ],
   "externalDocs": {

@@ -8,12 +8,12 @@ use common_domain::ids::EventId;
 use serde_json::{Value, json};
 
 /// Every published version, oldest first. The latest is a request's default.
-pub const VERSIONS: &[&str] = &["2026-12-01"];
+pub const VERSIONS: &[&str] = &["2026-11-30"];
 
 /// The first version whose webhook payloads are v2's (`{id, type, created_at, api_version,
 /// data}`, `data` the resource as its v2 GET reads it): every v2 version. An endpoint holding none
 /// (created through v1) receives v1's payloads.
-pub const V2_WEBHOOK_PAYLOADS: &str = "2026-12-01";
+pub const V2_WEBHOOK_PAYLOADS: &str = "2026-11-30";
 
 /// The latest published version.
 pub fn latest() -> &'static str {
@@ -33,7 +33,7 @@ pub fn receives_v2_payloads(api_version: Option<&str>) -> bool {
 }
 
 /// The published version `api_version` reads as: the latest on or before it. An endpoint holding
-/// `2026-12-15` (a version dev builds had before release) renders `2026-12-01`.
+/// `2026-12-15` (a version dev builds had before release) renders `2026-11-30`.
 pub fn resolved(api_version: &str) -> Option<&'static str> {
     let at = date(api_version)?;
     VERSIONS
@@ -73,15 +73,16 @@ mod tests {
             "{VERSIONS:?}"
         );
         assert!(VERSIONS.contains(&V2_WEBHOOK_PAYLOADS));
-        assert_eq!(VERSIONS, &["2026-12-01"]);
-        assert_eq!(latest(), "2026-12-01");
+        assert_eq!(VERSIONS, &["2026-11-30"]);
+        assert_eq!(latest(), "2026-11-30");
     }
 
     #[test]
     fn a_version_resolves_to_the_latest_published_on_or_before_it() {
-        assert_eq!(resolved("2026-12-01"), Some("2026-12-01"));
-        assert_eq!(resolved("2026-12-15"), Some("2026-12-01"));
-        assert_eq!(resolved("2026-11-30"), None);
+        assert_eq!(resolved("2026-11-30"), Some("2026-11-30"));
+        assert_eq!(resolved("2026-12-01"), Some("2026-11-30"));
+        assert_eq!(resolved("2026-12-15"), Some("2026-11-30"));
+        assert_eq!(resolved("2026-11-29"), None);
         assert_eq!(resolved("v2"), None);
     }
 
@@ -90,8 +91,8 @@ mod tests {
     fn every_v2_version_receives_v2_payloads_and_none_v1s() {
         assert!(!receives_v2_payloads(None));
         assert!(!receives_v2_payloads(Some("not a date")));
-        assert!(!receives_v2_payloads(Some("2026-11-30")));
-        assert!(receives_v2_payloads(Some("2026-12-01")));
+        assert!(!receives_v2_payloads(Some("2026-11-29")));
+        assert!(receives_v2_payloads(Some("2026-11-30")));
         assert!(receives_v2_payloads(Some("2026-12-15")));
         assert!(receives_v2_payloads(Some("2027-06-01")));
     }

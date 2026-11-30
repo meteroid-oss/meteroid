@@ -1,6 +1,6 @@
-//! Webhook payloads in API v2's model (ADR-0013 §15): an endpoint holding `2026-12-01` receives
+//! Webhook payloads in API v2's model (ADR-0013 §15): an endpoint holding `2026-11-30` receives
 //! envelopes `{id, type, created_at, api_version, data}` whose `data` is what the resource's v2 GET
-//! answers (one holding `2026-12-15`, a dev version, the same at `2026-12-01`); one holding no
+//! answers (one holding `2026-12-15`, a dev version, the same at `2026-11-30`); one holding no
 //! version keeps v1's payloads byte for byte; a retry
 //! and a resend send the same bytes; a patch of `api_version` changes the shape from the next
 //! event on; an endpoint created from the dashboard holds the latest version. A notification
@@ -44,7 +44,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 
-const V2: &str = "2026-12-01";
+const V2: &str = "2026-11-30";
 
 #[derive(Clone, Debug)]
 struct Received {
@@ -361,7 +361,7 @@ async fn test_rest_v2_webhook_payloads_follow_the_endpoint_version() {
     assert_eq!(created["data"]["id"], customer.body["id"]);
     assert_eq!(created["data"]["external_id"], "hooks-co");
 
-    // A dev endpoint holding `2026-12-15` reads as `2026-12-01`: the same envelopes.
+    // A dev endpoint holding `2026-12-15` reads as `2026-11-30`: the same envelopes.
     for received in &to_pinned {
         let payload = received.json();
         assert_eq!(payload["api_version"], V2, "{payload:#}");

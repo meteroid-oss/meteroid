@@ -1,13 +1,14 @@
 //! `{id_or_code}`: every catalog path and reference takes an id (`plan_…`, `prd_…`) or a code
 //! (ADR-0013 §3). An id is its prefixed form only: a string starting with the resource's prefix
-//! is read as one when it parses, anything else (a UUID too) as a code or an external id, which
-//! never starts so (`validate_code`, `starts_like_id`).
+//! is read as one when it parses, anything else (a UUID too) as a code, which never starts so
+//! (`validate_code`).
 //!
 //! An id is checked to be the tenant's, as a code is found in the tenant only: another tenant's
 //! id reads as not found.
 //!
-//! A customer or a subscription path takes `{id_or_external_id}` the same way: the integrator's
-//! own id for it, which a customer stores as its alias.
+//! A customer or a subscription path takes `{id_or_external_id}`: the integrator's own id for it,
+//! which a customer stores as its alias. An external id may start like an id (Stripe's `cus_…`,
+//! `sub_…`): a string naming no id of the tenant is read as one.
 use crate::AppState;
 use crate::v2::problem::Problem;
 use common_domain::ids::{
@@ -23,7 +24,6 @@ use meteroid_store::domain::resources::ResourceType;
 use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::add_ons::AddOnInterface;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
-use meteroid_store::repositories::customers::CustomersInterfaceAuto;
 use meteroid_store::repositories::entitlements::EntitlementsInterface;
 use meteroid_store::repositories::products::ProductInterface;
 use meteroid_store::repositories::{
@@ -49,11 +49,6 @@ pub fn check_code(code: Option<&str>, id_prefix: &str) -> Result<(), Problem> {
 fn parse<ID: BaseId<IdType = ID> + FromStr>(raw: &str) -> AliasOr<ID> {
     let raw = raw.trim();
     AliasOr::from_str(raw).unwrap_or_else(|_| AliasOr::Alias(raw.to_owned()))
-}
-
-/// Whether an external id or a code would be taken for an id of `ID`: it starts with its prefix.
-pub fn starts_like_id<ID: BaseId>(raw: &str) -> bool {
-    raw.trim().starts_with(ID::PREFIX)
 }
 
 /// The plan, checked to be the tenant's.
@@ -241,8 +236,9 @@ pub async fn resource_type(
         .await?)
 }
 
-/// The subscription of an id or an external id. An id is not checked to be the tenant's here:
-/// every read and change of it is scoped by tenant.
+/// The subscription of an id or an external id. An id naming none of the tenant's subscriptions
+/// is read as an external id when one holds it, else returned as is: every read and change of it
+/// is scoped by tenant.
 pub async fn subscription_id(
     state: &AppState,
     tenant_id: TenantId,
@@ -258,7 +254,10 @@ pub async fn subscription_id_in(
     raw: &str,
 ) -> Result<SubscriptionId, Problem> {
     match parse::<SubscriptionId>(raw) {
-        AliasOr::Id(id) => Ok(id),
+        AliasOr::Id(id) => Ok(store
+            .find_subscription_id_by_id_or_external_id(tenant_id, id)
+            .await?
+            .unwrap_or(id)),
         AliasOr::Alias(external_id) => Ok(store
             .find_subscription_id_by_external_id(tenant_id, &external_id)
             .await?),
@@ -273,7 +272,8 @@ pub fn parse_id<ID: BaseId<IdType = ID> + FromStr>(raw: &str) -> Option<ID> {
     }
 }
 
-/// The customer of an id or an external id (its alias), checked to be the tenant's.
+/// The customer of an id or an external id (its alias), checked to be the tenant's. A `cus_…`
+/// naming none of the tenant's customers is read as an external id: Stripe's ids start so too.
 pub async fn customer(
     state: &AppState,
     tenant_id: TenantId,
@@ -289,24 +289,65 @@ pub async fn customer_in(
     raw: &str,
 ) -> Result<meteroid_store::domain::Customer, Problem> {
     let raw = raw.trim();
-    let external_id = match parse::<CustomerId>(raw) {
-        AliasOr::Id(id) => return Ok(store.find_customer_by_id(id, tenant_id).await?),
-        AliasOr::Alias(external_id) => external_id,
-    };
-    if external_id.is_empty() {
+    if raw.is_empty() {
         return Err(Problem::not_found(format!("customer {raw}")));
     }
-    let id = store
-        .find_customer_id_by_alias(external_id, tenant_id)
+    store
+        .find_customer_by_id_or_alias(parse::<CustomerId>(raw), tenant_id)
         .await
         .map_err(|error| match Problem::from(error) {
             problem if problem.status == 404 => Problem::not_found(format!(
                 "customer {raw}: no customer has this id or external id"
             )),
             problem => problem,
-        })?
-        .id;
-    Ok(store.find_customer_by_id(id, tenant_id).await?)
+        })
+}
+
+fn external_id_is_an_id(what: &str) -> Problem {
+    Problem::field(
+        "/external_id",
+        "invalid",
+        format!("An external id is never the id of one of your {what}: the id would win"),
+    )
+}
+
+/// Refuses at `/external_id` the id of one of the tenant's customers, which a path would read as
+/// that customer. Another system's `cus_…` (Stripe's) is an external id like any other.
+pub async fn check_customer_external_id(
+    store: &Store,
+    tenant_id: TenantId,
+    external_id: &str,
+) -> Result<(), Problem> {
+    match parse_id::<CustomerId>(external_id) {
+        Some(id)
+            if !store
+                .list_customers_by_ids(tenant_id, vec![id])
+                .await?
+                .is_empty() =>
+        {
+            Err(external_id_is_an_id("customers"))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// [`check_customer_external_id`] for a subscription's.
+pub async fn check_subscription_external_id(
+    store: &Store,
+    tenant_id: TenantId,
+    external_id: &str,
+) -> Result<(), Problem> {
+    match parse_id::<SubscriptionId>(external_id) {
+        Some(id)
+            if store
+                .find_subscription_id_by_id_or_external_id(tenant_id, id)
+                .await?
+                == Some(id) =>
+        {
+            Err(external_id_is_an_id("subscriptions"))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// The id of a resource that has no code nor external id (an invoice, a credit note), in its
@@ -334,7 +375,5 @@ mod tests {
         ));
         assert!(parse_id::<CustomerId>(&uuid).is_none());
         assert!(plain_id::<CustomerId>(&uuid, "customer").is_err());
-        assert!(starts_like_id::<SubscriptionId>("sub_mine"));
-        assert!(!starts_like_id::<SubscriptionId>(&uuid));
     }
 }

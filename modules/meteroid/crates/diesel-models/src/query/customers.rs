@@ -20,7 +20,6 @@ use diesel::{
     QueryDsl, SelectableHelper,
 };
 use error_stack::ResultExt;
-use itertools::Itertools;
 use tap::TapFallible;
 
 impl CustomerRowNew {
@@ -48,12 +47,17 @@ impl CustomerRow {
         use crate::schema::customer::dsl as c_dsl;
         use diesel_async::RunQueryDsl;
 
-        let (ids, aliases): (Vec<CustomerId>, Vec<String>) = ids_or_aliases
-            .into_iter()
-            .partition_map(|id_or_alias| match id_or_alias {
-                AliasOr::Id(id) => itertools::Either::Left(id),
-                AliasOr::Alias(alias) => itertools::Either::Right(alias),
-            });
+        let mut ids = Vec::new();
+        let mut aliases = Vec::new();
+        for id_or_alias in ids_or_aliases {
+            match id_or_alias {
+                AliasOr::Id(id) => {
+                    aliases.push(id.as_base62());
+                    ids.push(id);
+                }
+                AliasOr::Alias(alias) => aliases.push(alias),
+            }
+        }
 
         let query = c_dsl::customer
             .filter(c_dsl::tenant_id.eq(tenant_id))
@@ -119,7 +123,9 @@ impl CustomerRow {
 
         match id_or_alias {
             AliasOr::Id(id) => {
-                query = query.filter(c_dsl::id.eq(id));
+                query = query
+                    .filter(c_dsl::id.eq(id).or(c_dsl::alias.eq(id.as_base62())))
+                    .order(c_dsl::id.eq(id).desc());
             }
             AliasOr::Alias(alias) => {
                 query = query.filter(c_dsl::alias.eq(alias));
@@ -150,7 +156,9 @@ impl CustomerRow {
 
         match id_or_alias {
             AliasOr::Id(id) => {
-                query = query.filter(c_dsl::id.eq(id));
+                query = query
+                    .filter(c_dsl::id.eq(id).or(c_dsl::alias.eq(id.as_base62())))
+                    .order(c_dsl::id.eq(id).desc());
             }
             AliasOr::Alias(alias) => {
                 query = query.filter(c_dsl::alias.eq(alias));
@@ -227,6 +235,30 @@ impl CustomerRow {
             .get_results(conn)
             .await
             .attach("Error while finding customer by aliases")
+            .into_db_result()
+    }
+
+    /// The customers holding one of `ids` or one of `aliases`, archived ones included.
+    pub async fn resolve_ids_or_aliases(
+        conn: &mut PgConn,
+        param_tenant_id: TenantId,
+        ids: Vec<CustomerId>,
+        aliases: Vec<String>,
+    ) -> DbResult<Vec<CustomerBriefRow>> {
+        use crate::schema::customer::dsl as c_dsl;
+        use diesel_async::RunQueryDsl;
+
+        let query = c_dsl::customer
+            .filter(c_dsl::tenant_id.eq(param_tenant_id))
+            .filter(c_dsl::id.eq_any(ids).or(c_dsl::alias.eq_any(aliases)))
+            .select(CustomerBriefRow::as_select());
+
+        crate::debug_sql(&query);
+
+        query
+            .get_results(conn)
+            .await
+            .attach("Error while resolving customers by ids or aliases")
             .into_db_result()
     }
 

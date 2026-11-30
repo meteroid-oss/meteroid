@@ -562,7 +562,11 @@ impl InvoiceRow {
         if let Some(param_customer_id) = param_customer_id {
             match param_customer_id {
                 AliasOr::Id(id) => {
-                    query = query.filter(i_dsl::customer_id.eq(id));
+                    query = query.filter(
+                        i_dsl::customer_id
+                            .eq(id)
+                            .or(c_dsl::alias.eq(id.as_base62())),
+                    );
                 }
                 AliasOr::Alias(alias) => {
                     query = query.filter(c_dsl::alias.eq(alias));

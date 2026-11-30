@@ -73,6 +73,8 @@ id_type!(PlanVersionAddOnId, "pva_");
 id_type!(PriceId, "pri_");
 id_type!(ScheduledEventId, "sev_");
 id_type!(SubscriptionPhaseId, "sph_");
+// A subscription's dated add-on or discount (its timeline item).
+id_type!(TimelineItemId, "tli_");
 // An offer: a trial, grants or both, given at a subscription's creation or later (ADR 0019).
 id_type!(OfferId, "ofr_");
 id_type!(OfferGrantId, "ofg_");
@@ -402,6 +404,19 @@ mod tests {
         let id_str = id.to_string();
         let parsed_id = CustomerId::from_str(&id_str).unwrap();
         assert_eq!(id, parsed_id)
+    }
+
+    #[test]
+    fn an_id_reads_in_its_canonical_form_only() {
+        let id = CustomerId::new();
+        let suffix = id
+            .as_base62()
+            .strip_prefix(CustomerId::PREFIX)
+            .unwrap()
+            .to_owned();
+        assert!(CustomerId::from_str(&format!("cus_0{suffix}")).is_err());
+        assert!(CustomerId::from_str("cus_0NffrFeUfNV2Hi").is_err());
+        assert!(CustomerId::from_str("cus_NffrFeUfNV2Hib").is_ok());
     }
 
     #[test]

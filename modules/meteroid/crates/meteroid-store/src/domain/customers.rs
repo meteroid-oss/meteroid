@@ -245,9 +245,6 @@ impl CustomerNew {
     /// B2C quick-win rule: an `Individual` needs first + last name and a billing-address
     /// country (for consumer VAT); its `name` is derived. A `Company` needs a `name`.
     pub fn validate(&self) -> Result<(), StoreError> {
-        self.alias
-            .as_deref()
-            .map_or(Ok(()), validate_customer_alias)?;
         validate_company_name(self.customer_type, &self.name)?;
         validate_individual_fields(
             self.customer_type,
@@ -258,18 +255,6 @@ impl CustomerNew {
                 .and_then(|a| a.country.as_ref()),
         )
     }
-}
-
-/// A customer's alias, the integrator's own id for it, never starts like a customer id: a path
-/// or a reference would read it as one.
-pub fn validate_customer_alias(alias: &str) -> Result<(), StoreError> {
-    if alias.trim().starts_with(CustomerId::PREFIX) {
-        return Err(StoreError::InvalidArgument(format!(
-            "A customer's alias (external id) never starts like a customer id (`{}`)",
-            CustomerId::PREFIX
-        )));
-    }
-    Ok(())
 }
 
 /// Stored `name` of an `Individual`: "first last".
@@ -602,9 +587,6 @@ impl CustomerUpdate {
 
     /// See `CustomerNew::validate`.
     pub fn validate(&self) -> Result<(), StoreError> {
-        self.alias
-            .as_deref()
-            .map_or(Ok(()), validate_customer_alias)?;
         validate_company_name(self.customer_type, &self.name)?;
         validate_individual_fields(
             self.customer_type,
@@ -634,8 +616,7 @@ pub struct CustomerConnection {
 mod tests {
     use super::{
         Address, CustomerPatch, derive_patch_name, is_complete_billing_information, resolve_name,
-        validate_company_name, validate_customer_alias, validate_individual_fields,
-        validate_patch_b2c,
+        validate_company_name, validate_individual_fields, validate_patch_b2c,
     };
     use crate::domain::enums::CustomerType;
     use common_domain::country::CountryCode;
@@ -643,19 +624,6 @@ mod tests {
 
     fn ch() -> CountryCode {
         CountryCode::parse_as_opt("CH").unwrap()
-    }
-
-    #[test]
-    fn an_alias_never_starts_like_a_customer_id() {
-        assert!(validate_customer_alias(&CustomerId::new().as_base62()).is_err());
-        assert!(validate_customer_alias("cus_mine").is_err());
-        for alias in [
-            "acme",
-            "0b9f6a52-1d3e-4c8a-9f0e-2a7b5c4d3e21",
-            "customer-42",
-        ] {
-            assert!(validate_customer_alias(alias).is_ok(), "{alias}");
-        }
     }
 
     fn empty_patch() -> CustomerPatch {

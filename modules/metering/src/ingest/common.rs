@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use common_domain::identifiers::validate_code;
-use common_domain::ids::{CustomerId, TenantId};
+use common_domain::ids::{BaseId, CustomerId, TenantId};
 use metering_grpc::meteroid::metering::v1::event::CustomerId as ProtoCustomerId;
 use metering_grpc::meteroid::metering::v1::{Event, IngestFailure};
 use opentelemetry::KeyValue;
@@ -12,8 +12,10 @@ use crate::cache::CUSTOMER_ID_CACHE;
 use crate::ingest::domain::{EventKind, FailedEvent, RawEvent};
 use crate::ingest::sinks::Sink;
 use common_grpc::middleware::client::LayeredClientService;
-use meteroid_grpc::meteroid::internal::v1::ResolveCustomerAliasesRequest;
 use meteroid_grpc::meteroid::internal::v1::internal_service_client::InternalServiceClient;
+use meteroid_grpc::meteroid::internal::v1::{
+    ResolveCustomerAliasesRequest, ResolveCustomerAliasesResponse,
+};
 
 pub struct IngestResult {
     pub failures: Vec<IngestFailure>,
@@ -67,6 +69,8 @@ impl EventProcessor {
 
         let mut unresolved_by_alias: HashMap<String, Vec<(Event, DateTime<Utc>, usize)>> =
             HashMap::new();
+        // An id naming no customer is kept as sent, as before ids were resolved.
+        let mut id_fallbacks: HashMap<String, CustomerId> = HashMap::new();
 
         let now = Utc::now();
         let stamp = |event, customer_id, ts, position| {
@@ -76,7 +80,23 @@ impl EventProcessor {
         for (position, event) in events.into_iter().enumerate() {
             match validate_event(&event, &now, allow_backfilling) {
                 Ok((id, ts)) => match id {
-                    ProtoCustomerId::MeteroidCustomerId(id) => match CustomerId::from_proto(id) {
+                    ProtoCustomerId::MeteroidCustomerId(id) => match CustomerId::from_proto(&id) {
+                        // A `cus_…` may be another system's id the customer holds as its alias
+                        // (a Stripe id): resolved like one, the id winning.
+                        Ok(customer_id) if id.starts_with(CustomerId::PREFIX) => {
+                            match CUSTOMER_ID_CACHE.get(&(tenant_id, id.clone())) {
+                                Some(meteroid_id) => {
+                                    resolved.push(stamp(event, meteroid_id, ts, position))
+                                }
+                                None => {
+                                    id_fallbacks.insert(id.clone(), customer_id);
+                                    unresolved_by_alias
+                                        .entry(id)
+                                        .or_default()
+                                        .push((event, ts, position));
+                                }
+                            }
+                        }
                         Ok(customer_id) => resolved.push(stamp(event, customer_id, ts, position)),
                         Err(e) => failed_events.push(FailedEvent {
                             event,
@@ -122,24 +142,43 @@ impl EventProcessor {
                 unresolved_by_alias.values().map(Vec::len).sum::<usize>()
             );
 
-            let res = self
+            let res = match self
                 .internal_client
                 .clone()
                 .resolve_customer_aliases(ResolveCustomerAliasesRequest {
                     tenant_id: tenant_id.as_proto(),
-                    aliases: unresolved_aliases,
+                    aliases: unresolved_aliases.clone(),
                 })
                 .await
-                .map_err(|e| {
-                    Status::internal("Unable to resolve external ids")
+            {
+                Ok(res) => res.into_inner(),
+                // Ids are kept as sent rather than refused while they cannot be resolved.
+                Err(e)
+                    if unresolved_aliases
+                        .iter()
+                        .all(|raw| id_fallbacks.contains_key(raw)) =>
+                {
+                    tracing::warn!("Unable to resolve customer ids, kept as sent: {e}");
+                    ResolveCustomerAliasesResponse {
+                        customers: vec![],
+                        unresolved_aliases,
+                    }
+                }
+                Err(e) => {
+                    return Err(Status::internal("Unable to resolve external ids")
                         .set_source(Arc::new(e))
-                        .clone()
-                })?;
-
-            let res = res.into_inner();
+                        .clone());
+                }
+            };
 
             for unresolved_alias in res.unresolved_aliases {
                 if let Some(events_for_alias) = unresolved_by_alias.remove(&unresolved_alias) {
+                    if let Some(customer_id) = id_fallbacks.get(&unresolved_alias) {
+                        for (event, ts, position) in events_for_alias {
+                            resolved.push(stamp(event, *customer_id, ts, position));
+                        }
+                        continue;
+                    }
                     for (event, _, _) in events_for_alias {
                         failed_events.push(FailedEvent {
                             event,
@@ -353,6 +392,8 @@ mod tests {
     use tonic::transport::server::TcpIncoming;
     use uuid::Uuid;
 
+    const STRIPE_ID: &str = "cus_NffrFeUfNV2Hib";
+
     struct AliasResolver;
 
     #[tonic::async_trait]
@@ -361,9 +402,13 @@ mod tests {
             &self,
             request: tonic::Request<ResolveCustomerAliasesRequest>,
         ) -> Result<tonic::Response<ResolveCustomerAliasesResponse>, Status> {
-            let customers = request
+            // Every alias is customer 7's, and so is a Stripe id; no `cus_` id is a customer's.
+            let (ids, aliases): (Vec<String>, Vec<String>) = request
                 .into_inner()
                 .aliases
+                .into_iter()
+                .partition(|raw| raw.starts_with("cus_") && raw != STRIPE_ID);
+            let customers = aliases
                 .into_iter()
                 .map(|alias| ResolvedId {
                     alias,
@@ -372,7 +417,7 @@ mod tests {
                 .collect();
             Ok(tonic::Response::new(ResolveCustomerAliasesResponse {
                 customers,
-                unresolved_aliases: vec![],
+                unresolved_aliases: ids,
             }))
         }
 
@@ -530,5 +575,46 @@ mod tests {
                 chrono::Duration::nanoseconds(position as i64)
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_stripe_id_held_as_an_alias_names_its_customer_and_an_unknown_id_is_kept() {
+        let sink = Arc::new(CapturingSink::default());
+        let processor = EventProcessor::new(internal_client(), sink.clone());
+        let unknown = CustomerId::from(Uuid::from_u128(8));
+        let events = vec![
+            event(
+                "stripe",
+                ProtoCustomerId::MeteroidCustomerId(STRIPE_ID.to_string()),
+            ),
+            event(
+                "id",
+                ProtoCustomerId::MeteroidCustomerId(unknown.as_proto()),
+            ),
+        ];
+        let result = processor
+            .process_events(
+                events,
+                TenantId::from(Uuid::from_u128(2)),
+                false,
+                true,
+                false,
+            )
+            .await
+            .unwrap();
+        assert!(result.failures.is_empty());
+
+        let sent = sink.0.lock().await;
+        let customers: Vec<(&str, CustomerId)> = sent
+            .iter()
+            .map(|e| (e.id.as_str(), e.customer_id))
+            .collect();
+        assert_eq!(
+            customers,
+            [
+                ("stripe", CustomerId::from(Uuid::from_u128(7))),
+                ("id", unknown)
+            ]
+        );
     }
 }

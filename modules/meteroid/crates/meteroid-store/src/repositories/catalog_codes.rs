@@ -115,6 +115,14 @@ pub trait CatalogCodesInterface {
         external_id: &str,
     ) -> StoreResult<SubscriptionId>;
 
+    /// The tenant's subscription of `id`, else the one holding it as its external id; none when
+    /// neither is found.
+    async fn find_subscription_id_by_id_or_external_id(
+        &self,
+        tenant_id: TenantId,
+        id: SubscriptionId,
+    ) -> StoreResult<Option<SubscriptionId>>;
+
     /// Sets or clears a subscription's external id; one another subscription of the tenant has
     /// is a duplicate.
     async fn set_subscription_external_id(
@@ -226,6 +234,19 @@ impl CatalogCodesInterface for Store {
             .await
             .map_err(Into::<Report<StoreError>>::into)?
             .ok_or_else(|| not_found("subscription", external_id))
+    }
+
+    async fn find_subscription_id_by_id_or_external_id(
+        &self,
+        tenant_id: TenantId,
+        id: SubscriptionId,
+    ) -> StoreResult<Option<SubscriptionId>> {
+        let mut conn = self.get_conn().await?;
+        Ok(
+            catalog_codes::subscription_id_by_id_or_external_id(&mut conn, tenant_id, id)
+                .await
+                .map_err(Into::<Report<StoreError>>::into)?,
+        )
     }
 
     async fn set_subscription_external_id(

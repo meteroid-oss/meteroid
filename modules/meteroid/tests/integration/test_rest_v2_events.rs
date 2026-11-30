@@ -225,7 +225,7 @@ async fn test_rest_v2_ingests_events_in_v2s_shape() {
         .await;
     assert_eq!(accepted.status, StatusCode::OK, "{:#}", accepted.body);
     assert_eq!(accepted.body, json!({"accepted": 2, "rejected": []}));
-    assert_eq!(accepted.header("Meteroid-Version"), Some("2026-12-01"));
+    assert_eq!(accepted.header("Meteroid-Version"), Some("2026-11-30"));
     assert_eq!(*usage.ingested.lock().unwrap(), vec!["evt-1", "evt-2"]);
     let properties = usage.properties.lock().unwrap()[0].clone();
     assert_eq!(properties["tokens"], "12");

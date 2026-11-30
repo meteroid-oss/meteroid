@@ -468,7 +468,7 @@ async fn test_rest_v2_conventions() {
     // echoed.
     let plain = f.get("/api/v2/products").await;
     assert_eq!(plain.status, StatusCode::OK);
-    assert_eq!(plain.header("Meteroid-Version"), Some("2026-12-01"));
+    assert_eq!(plain.header("Meteroid-Version"), Some("2026-11-30"));
     assert!(plain.header("Request-Id").is_some());
     let later = f
         .send(
@@ -480,7 +480,7 @@ async fn test_rest_v2_conventions() {
         .await;
     assert_eq!(later.status, StatusCode::BAD_REQUEST);
     assert_eq!(later.body["code"], "unsupported_version");
-    assert_eq!(later.header("Meteroid-Version"), Some("2026-12-01"));
+    assert_eq!(later.header("Meteroid-Version"), Some("2026-11-30"));
     let dev = f
         .send(
             f.client
@@ -490,13 +490,13 @@ async fn test_rest_v2_conventions() {
         )
         .await;
     assert_eq!(dev.status, StatusCode::BAD_REQUEST);
-    assert_eq!(dev.header("Meteroid-Version"), Some("2026-12-01"));
+    assert_eq!(dev.header("Meteroid-Version"), Some("2026-11-30"));
     let pinned = f
         .send(
             f.client
                 .get(f.url("/api/v2/products"))
                 .bearer_auth(&f.api_key)
-                .header("Meteroid-Version", "2026-12-01"),
+                .header("Meteroid-Version", "2026-11-30"),
         )
         .await;
     assert_eq!(pinned.status, StatusCode::OK);
@@ -510,7 +510,7 @@ async fn test_rest_v2_conventions() {
         .await;
     assert_eq!(earlier.status, StatusCode::BAD_REQUEST);
     assert_eq!(earlier.body["code"], "unsupported_version");
-    assert_eq!(earlier.header("Meteroid-Version"), Some("2026-12-01"));
+    assert_eq!(earlier.header("Meteroid-Version"), Some("2026-11-30"));
 
     // Problems: specific codes, the request id in the body and the header.
     let missing = f

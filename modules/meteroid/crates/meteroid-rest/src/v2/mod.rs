@@ -123,9 +123,9 @@ pub fn api_v2_routes() -> OpenApiRouter<AppState> {
 #[openapi(
     info(
         title = "Meteroid API v2",
-        version = "2026-12-01",
+        version = "2026-11-30",
         description = "The public REST API v2. A request may send `Meteroid-Version: YYYY-MM-DD` \
-            to pin a version (the latest, 2026-12-01, by default; pin it so a later version \
+            to pin a version (the latest, 2026-11-30, by default; pin it so a later version \
             never changes what you read) and `X-Request-Id`; every \
             response echoes the version it was served at and its `Request-Id`. These headers are \
             documented once (`components.parameters`, `components.headers`), on no operation: \

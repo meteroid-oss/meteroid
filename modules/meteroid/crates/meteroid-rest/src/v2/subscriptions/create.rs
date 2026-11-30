@@ -24,7 +24,7 @@ use crate::v2::problem::{FieldError, Problem, ProblemCode, store_message};
 use axum::Extension;
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
-use common_domain::ids::{AddOnId, CouponId, ManagedQuantityId, SubscriptionId, TenantId};
+use common_domain::ids::{AddOnId, CouponId, ManagedQuantityId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::{HeaderMap, StatusCode};
 use meteroid_app::features::{ensure_credit_pricing_allowed, gates};
@@ -72,13 +72,7 @@ async fn external_id(
             "An external id is 1 to 255 bytes",
         ));
     }
-    if ids::starts_like_id::<SubscriptionId>(asked) {
-        return Err(Problem::field(
-            "/external_id",
-            "invalid",
-            "An external id never starts like a subscription id (`sub_`)",
-        ));
-    }
+    ids::check_subscription_external_id(&state.store, auth.tenant_id, asked).await?;
     match state
         .store
         .find_subscription_id_by_external_id(auth.tenant_id, asked)

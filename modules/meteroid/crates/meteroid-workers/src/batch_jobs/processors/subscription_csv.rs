@@ -5,7 +5,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use bytes::Bytes;
 use common_domain::actor::Actor;
-use common_domain::ids::{AliasOr, BaseId, CustomerId, PlanId, PlanVersionId, TenantId};
+use common_domain::ids::{BaseId, CustomerId, PlanId, PlanVersionId, TenantId};
 use csv::ReaderBuilder;
 use meteroid_store::Services;
 use meteroid_store::domain::CreateSubscription;
@@ -126,70 +126,31 @@ async fn validate_customers(
     tenant_id: TenantId,
     rows: Vec<ParsedRow>,
 ) -> Result<(Vec<CustomerValidatedRow>, Vec<ItemFailure>), String> {
-    let mut id_rows: Vec<CustomerValidatedRow> = Vec::new();
-    let mut alias_rows: Vec<(i32, NewSubscriptionCsv, String)> = Vec::new();
-
-    for ParsedRow { row_index, csv } in rows {
-        match csv.customer_id_or_alias.clone() {
-            AliasOr::Id(id) => id_rows.push(CustomerValidatedRow {
-                row_index,
-                csv,
-                customer_id: id,
-            }),
-            AliasOr::Alias(alias) => alias_rows.push((row_index, csv, alias)),
-        }
-    }
-
-    let id_set: Vec<CustomerId> = id_rows.iter().map(|r| r.customer_id).collect();
-    let found_ids: std::collections::HashSet<CustomerId> = store
-        .list_customers_by_ids(tenant_id, id_set)
-        .await
-        .map_err(|e| format!("Failed to validate customer IDs: {e}"))?
-        .into_iter()
-        .map(|c| c.id)
+    let refs: Vec<String> = rows
+        .iter()
+        .map(|row| row.csv.customer_id_or_alias.to_string())
         .collect();
-
-    let aliases: Vec<String> = alias_rows.iter().map(|(_, _, a)| a.clone()).collect();
-    let alias_map: HashMap<String, CustomerId> = if aliases.is_empty() {
-        HashMap::new()
-    } else {
-        store
-            .find_customer_ids_by_aliases(tenant_id, aliases)
-            .await
-            .map_err(|e| format!("Failed to resolve customer aliases: {e}"))?
-            .into_iter()
-            .filter_map(|c| c.alias.map(|a| (a, c.id)))
-            .collect()
-    };
+    let resolved = store
+        .resolve_customer_refs(tenant_id, refs)
+        .await
+        .map_err(|e| format!("Failed to resolve customers: {e}"))?;
 
     let mut valid = Vec::new();
     let mut failures = Vec::new();
 
-    for row in id_rows {
-        if found_ids.contains(&row.customer_id) {
-            valid.push(row);
-        } else {
-            failures.push(ItemFailure {
-                item_index: row.row_index,
-                item_identifier: None,
-                reason: format!("Customer '{}' not found", row.customer_id),
-            });
-        }
-    }
-
-    for (row_index, csv, alias) in alias_rows {
-        if let Some(customer_id) = alias_map.get(&alias).copied() {
-            valid.push(CustomerValidatedRow {
+    for ParsedRow { row_index, csv } in rows {
+        let named = csv.customer_id_or_alias.to_string();
+        match resolved.get(&named) {
+            Some(customer) => valid.push(CustomerValidatedRow {
                 row_index,
                 csv,
-                customer_id,
-            });
-        } else {
-            failures.push(ItemFailure {
+                customer_id: customer.id,
+            }),
+            None => failures.push(ItemFailure {
                 item_index: row_index,
                 item_identifier: None,
-                reason: format!("Customer with alias '{}' not found", alias),
-            });
+                reason: format!("Customer '{named}' not found"),
+            }),
         }
     }
 
