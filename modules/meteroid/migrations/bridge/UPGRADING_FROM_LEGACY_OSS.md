@@ -83,39 +83,8 @@ requests until it is replaced. It does not run any migration: the old version ro
 ## Webhook endpoints from Svix
 
 Releases up to `legacy-final` delivered webhooks through your Svix server (`SVIX_SERVER_URL`, `SVIX_JWT_TOKEN`), and
-your webhook endpoints live only there. The new version delivers webhooks itself and no longer talks to Svix: until you
-import the endpoints, they receive nothing. The API image ships `meteroid-svix-import` for this.
-
-Run it once the new version has started and migrated the database (it refuses a database with pending migrations),
-with `SVIX_SERVER_URL` and `SVIX_JWT_TOKEN` set on the API service. It reads the API's configuration, including
-`SECRETS_CRYPT_KEY`, which encrypts the imported secrets:
-
-```sh
-docker compose run --rm meteroid-api meteroid-svix-import          # dry run: prints the plan, writes nothing
-docker compose run --rm meteroid-api meteroid-svix-import --apply  # imports
-```
-
-Each Svix application belongs to the tenant whose id is its uid, as Meteroid created them; an application without such
-a tenant is reported and skipped. Each of its endpoints becomes a webhook endpoint of that tenant with:
-
-- its url, description, event type filter and rate limit. Event types Meteroid no longer sends are dropped and
-  reported; an endpoint filtered on such types only is skipped, as it would otherwise receive every event;
-- its signing secret. Its deliveries carry the `svix-id`, `svix-timestamp` and `svix-signature` headers next to the
-  Standard Webhooks `webhook-*` ones, so your receivers keep verifying without any change;
-- its custom headers;
-- its state: an endpoint disabled in Svix is imported disabled.
-
-What needs a hand is marked `TO DO` in the output:
-
-- Svix never reveals the value of a sensitive header. Such an endpoint is imported disabled, with the header present
-  and unset: enter its value on the endpoint in Meteroid, then enable the endpoint.
-- An endpoint whose url this instance refuses to send to is imported disabled: change the url or the egress settings,
-  then enable the endpoint.
-
-It is safe to run again: an endpoint whose url the tenant already has, imported or created by hand, is reported as
-already present and left as it is. `--apply` exits with an error when something failed; fix the cause and run it again.
-
-Once the import is done and you have checked the endpoints in Meteroid, shut the Svix server down and remove
+your webhook endpoints live only there. The new version delivers webhooks itself and no longer talks to Svix: until
+you create the endpoints again in Meteroid, they receive nothing. Once they are, shut the Svix server down and remove
 `SVIX_SERVER_URL` and `SVIX_JWT_TOKEN`.
 
 ## ClickHouse

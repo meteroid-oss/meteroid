@@ -13,5 +13,4 @@ pub mod purchase_links;
 pub mod storage;
 pub mod subscription_ingest;
 pub mod support;
-pub mod svix_import;
 pub mod webhooks_out;

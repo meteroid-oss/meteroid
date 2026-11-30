@@ -76,12 +76,12 @@ ARG METEROID_VERSION
 
 # The edition the planner chose.
 RUN if [ "$(cat /opt/chef/edition)" = enterprise ]; then \
-      cd ee && CARGO_TARGET_DIR=/opt/src/target cargo build --locked -p meteroid-enterprise-api --bin meteroid-api --bin meteroid-svix-import --profile $PROFILE; \
+      cd ee && CARGO_TARGET_DIR=/opt/src/target cargo build --locked -p meteroid-enterprise-api --bin meteroid-api --profile $PROFILE; \
     else \
-      cargo build --locked -p meteroid-oss-api --bin meteroid-api --bin meteroid-svix-import --profile $PROFILE; \
+      cargo build --locked -p meteroid-oss-api --bin meteroid-api --profile $PROFILE; \
     fi && \
     out=/opt/src/target/$([ "$PROFILE" = dev ] && echo debug || echo "$PROFILE") && \
-    install -D -t /opt/bin "$out/meteroid-api" "$out/meteroid-svix-import" && rm -rf /opt/src/target
+    install -D -t /opt/bin "$out/meteroid-api" && rm -rf /opt/src/target
 
 
 FROM debian:trixie-slim AS runtime
@@ -94,8 +94,6 @@ RUN apt-get update && \
     apt-get install --no-install-recommends -y ca-certificates libssl3 libpq5 && \
     rm -rf /var/lib/apt/lists/*
 COPY --from=builder /opt/bin/meteroid-api /usr/local/bin/meteroid-api
-# Run once by instances upgrading from a release that delivered webhooks through Svix.
-COPY --from=builder /opt/bin/meteroid-svix-import /usr/local/bin/meteroid-svix-import
 COPY --from=builder /bin/grpc_health_probe /bin/grpc_health_probe
 
 RUN groupadd --system md --gid 151 \

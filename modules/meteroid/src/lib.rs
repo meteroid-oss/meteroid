@@ -1,7 +1,6 @@
 //! The composition of an edition: runs the API, the workers or both with the edition's modules.
 
 pub mod run;
-pub mod svix_import;
 
 pub mod api_rest {
     pub use meteroid_rest::*;
