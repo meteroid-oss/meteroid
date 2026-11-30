@@ -610,6 +610,11 @@ pub fn currencies_scenario(now: NaiveDate) -> Scenario {
         reporting_currency: Some(USD.to_string()),
         quote_templates: vec![],
         quote_template_writer: None,
+        signal_plans: meteroid_store::hooks::SignalPlans {
+            paid: vec![ENTERPRISE],
+            entry: vec![],
+            heavy_usage: 5000,
+        },
     }
 }
 

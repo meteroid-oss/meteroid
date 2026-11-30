@@ -286,6 +286,11 @@ pub fn ai_credits_scenario() -> Scenario {
         reporting_currency: Some(USD.to_string()),
         quote_templates: vec![],
         quote_template_writer: None,
+        signal_plans: meteroid_store::hooks::SignalPlans {
+            paid: vec![SCALE, ENTERPRISE],
+            entry: vec![SCALE],
+            heavy_usage: 5000,
+        },
     }
 }
 

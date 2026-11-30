@@ -109,6 +109,17 @@ pub struct SeededSandbox<'a> {
     pub plans: &'a HashMap<String, FullPlan>,
     /// In creation order: the first is the scenario's primary usage metric.
     pub metrics: &'a [BillableMetric],
+    pub signal_plans: &'a SignalPlans,
+}
+
+/// The plans, by name, that a seeded sandbox's segment signals watch.
+#[derive(Clone, Debug, Default)]
+pub struct SignalPlans {
+    /// Watched for shelfware: paying, barely using the primary metric.
+    pub paid: Vec<&'static str>,
+    /// Watched for expansion: `heavy_usage` of the primary metric or more over 30 days.
+    pub entry: Vec<&'static str>,
+    pub heavy_usage: u32,
 }
 
 /// A sandbox template a module adds to, by the code an edition gives it; empty for core's.

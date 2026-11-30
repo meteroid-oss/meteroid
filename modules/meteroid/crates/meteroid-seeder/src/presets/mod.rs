@@ -13,8 +13,7 @@ pub use runner::{run_preset, run_preset_at};
 pub use scenarios::domain::Scenario;
 
 /// Customers whose current-cycle usage a template stages for a detector: Pulse's, then the
-/// hybrid SaaS template's (an account past its AI limit, one gone dark). Sandbox maintenance
-/// leaves their usage alone.
+/// hybrid SaaS template's. Sandbox maintenance leaves their usage alone.
 pub const STAGED_USAGE_CUSTOMERS: &[&str] = &[
     "Cedar Foundry",
     "Batchline GmbH",
@@ -22,6 +21,8 @@ pub const STAGED_USAGE_CUSTOMERS: &[&str] = &[
     "Northwind Collective",
     "Parcelpoint Logistics",
     "Harborview Hotels",
+    "Fable & Finch",
+    "Orbital Bikes",
 ];
 
 /// The single default sandbox business seeded for every new sandbox tenant:

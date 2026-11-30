@@ -1115,6 +1115,7 @@ async fn seed_sandbox_data(
                 template: scenario.template,
                 plans: &plan_map,
                 metrics: &created_metrics,
+                signal_plans: &scenario.signal_plans,
             },
         )
         .await;
@@ -2250,7 +2251,17 @@ async fn seed_quotes(
             .price_components
             .iter()
             .filter_map(|pc| {
-                let resolved = pc.resolve_subscription_fee(&units, None).ok()?;
+                let seats = spec
+                    .seats
+                    .filter(|_| pc.name.eq_ignore_ascii_case("Seats"))
+                    .map(
+                        |seats| store_domain::subscription_components::ComponentParameters {
+                            initial_slot_count: Some(seats),
+                            billing_period: None,
+                            committed_capacity: None,
+                        },
+                    );
+                let resolved = pc.resolve_subscription_fee(&units, seats.as_ref()).ok()?;
                 Some(QuotePriceComponentNew {
                     name: pc.name.clone(),
                     quote_id,

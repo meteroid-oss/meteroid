@@ -739,6 +739,8 @@ export interface SandboxTemplateOption {
   code: string
   label: string
   useVisible: () => boolean
+  /** What the edition seeds for the default example: names it, in place of core's. */
+  isDefault?: boolean
 }
 
 export type Slots = {

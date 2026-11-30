@@ -185,17 +185,25 @@ export const CreateTenantFields = ({ methods }: { methods: TenantForm }) => {
 
   const adminSandboxes = useEntitlement(entitlementCodes.ADMIN_SANDBOXES)
   const templates = useVisibleItems(slotItems('tenantCreate.sandboxTemplates'), undefined)
-  const examples = useMemo(
-    () => [
+  const examples = useMemo(() => {
+    const editionDefault = templates.find(t => t.isDefault)?.label
+    return [
       ...[
         SandboxPreset.DEFAULT,
         SandboxPreset.CURRENCIES_AND_COUPONS,
         ...(adminSandboxes ? [SandboxPreset.AI_CREDITS] : []),
-      ].map(preset => ({ value: `${preset}`, label: sandboxPresetLabels[preset] })),
-      ...templates.map(t => ({ value: `${TEMPLATE}${t.code}`, label: t.label })),
-    ],
-    [adminSandboxes, templates]
-  )
+      ].map(preset => ({
+        value: `${preset}`,
+        label:
+          preset === SandboxPreset.DEFAULT && editionDefault
+            ? editionDefault
+            : sandboxPresetLabels[preset],
+      })),
+      ...templates
+        .filter(t => !t.isDefault)
+        .map(t => ({ value: `${TEMPLATE}${t.code}`, label: t.label })),
+    ]
+  }, [adminSandboxes, templates])
   useEffect(() => {
     if (!examples.some(example => example.value === sandboxPreset)) {
       methods.setValue('sandboxPreset', `${SandboxPreset.DEFAULT}`, {

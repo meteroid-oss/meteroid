@@ -150,6 +150,7 @@ pub fn pulse_scenario(now: NaiveDate) -> Scenario {
                 convert: true,
                 template: None,
                 starts_on: None,
+                seats: Some(20),
             },
             QuoteSpec {
                 customer: "Batchline GmbH".to_string(),
@@ -157,6 +158,7 @@ pub fn pulse_scenario(now: NaiveDate) -> Scenario {
                 convert: false,
                 template: None,
                 starts_on: None,
+                seats: Some(70),
             },
         ],
         credits: None,
@@ -182,6 +184,11 @@ pub fn pulse_scenario(now: NaiveDate) -> Scenario {
         reporting_currency: None,
         quote_templates: vec![],
         quote_template_writer: None,
+        signal_plans: meteroid_store::hooks::SignalPlans {
+            paid: vec![SCALE, ENTERPRISE],
+            entry: vec![SCALE],
+            heavy_usage: 5000,
+        },
     }
 }
 

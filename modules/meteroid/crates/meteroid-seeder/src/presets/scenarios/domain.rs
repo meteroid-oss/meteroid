@@ -57,6 +57,7 @@ pub struct Scenario {
     pub quote_templates: Vec<QuoteTemplateSpec>,
     /// The edition's writer of quote templates; without one, none are seeded.
     pub quote_template_writer: Option<Arc<dyn QuoteTemplateWriter>>,
+    pub signal_plans: meteroid_store::hooks::SignalPlans,
 }
 
 /// A quote template on `plan_name`, prefilling a new quote's terms and sections.
@@ -282,6 +283,8 @@ pub struct QuoteSpec {
     pub template: Option<&'static str>,
     /// When its subscription starts; usage is generated from then. Today when unset.
     pub starts_on: Option<NaiveDate>,
+    /// Quoted on its "Seats" component; the plan's minimum when unset.
+    pub seats: Option<u32>,
 }
 
 #[derive(Clone)]
