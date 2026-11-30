@@ -405,6 +405,7 @@ const PlanBody = () => {
             <PriceComponentSection />
           </div>
         )}
+        {priced && <Slot name="planDetail.pricing" planId={plan.id} planVersionId={current.id} />}
 
         {env.entitlementsEnabled && (
           <PlanEntitlementsSection plan={plan} planVersionId={current.id} isDraft={isDraft} />

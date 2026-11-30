@@ -406,6 +406,34 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             })
             .collect();
         let mut subscription = mapping::subscriptions::details_domain_to_proto(subscription)?;
+        // Where each price comes from, for display: a history that cannot be read leaves it unset.
+        let sources: std::collections::HashMap<String, _> = match self
+            .services
+            .charge_history(tenant_id, subscription_id)
+            .await
+        {
+            Ok(history) => history
+                .into_iter()
+                .map(|revision| {
+                    let (id, _) = mapping::price_components::charge_revision_ids(&revision);
+                    (id, revision.source)
+                })
+                .collect(),
+            Err(error) => {
+                log::warn!("The charge history of {subscription_id} was not read: {error:?}");
+                std::collections::HashMap::new()
+            }
+        };
+        for component in &mut subscription.price_components {
+            component.source = sources
+                .get(&component.id)
+                .map(mapping::price_components::charge_source_to_grpc);
+        }
+        for add_on in &mut subscription.add_ons {
+            add_on.source = sources
+                .get(&add_on.id)
+                .map(mapping::price_components::charge_source_to_grpc);
+        }
         for applied in &mut subscription.applied_coupons {
             applied.in_grants = applied
                 .applied_coupon
@@ -1145,7 +1173,37 @@ impl SubscriptionsService for SubscriptionServiceComponents {
                 delta_cents: result.mrr_after_cents - result.mrr_before_cents,
             }),
             timeline,
+            later_phases: result
+                .later_phases
+                .into_iter()
+                .map(mapping::amendment::later_phase_charge_to_grpc)
+                .collect(),
         }))
+    }
+
+    #[tracing::instrument(skip_all, fields(subscription_id = %request.get_ref().subscription_id))]
+    async fn list_charge_history(
+        &self,
+        request: Request<meteroid_grpc::meteroid::api::subscriptions::v1::ListChargeHistoryRequest>,
+    ) -> Result<
+        Response<meteroid_grpc::meteroid::api::subscriptions::v1::ListChargeHistoryResponse>,
+        Status,
+    > {
+        let tenant_id = request.tenant()?;
+        let subscription_id = SubscriptionId::from_proto(request.into_inner().subscription_id)?;
+        let revisions = self
+            .services
+            .charge_history(tenant_id, subscription_id)
+            .await
+            .map_err(Into::<SubscriptionApiError>::into)?;
+        Ok(Response::new(
+            meteroid_grpc::meteroid::api::subscriptions::v1::ListChargeHistoryResponse {
+                revisions: revisions
+                    .iter()
+                    .map(mapping::price_components::charge_revision_to_grpc)
+                    .collect(),
+            },
+        ))
     }
 
     #[tracing::instrument(skip_all, fields(subscription_id = %request.get_ref().subscription_id))]

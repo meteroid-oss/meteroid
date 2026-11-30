@@ -20,6 +20,7 @@ import { useWizard } from 'react-use-wizard'
 import { toast } from 'sonner'
 
 import { PageSection } from '@/components/layouts/shared/PageSection'
+import { hasSlot } from '@/edition'
 import { priceSummaryBadges } from '@/features/plans/pricecomponents/utils'
 import {
   buildExistingProductRef,
@@ -41,7 +42,7 @@ import { formatSubscriptionFeeBillingPeriod } from '@/features/subscriptions/uti
 import { useQuery } from '@/lib/connectrpc'
 import { priceToSubscriptionFee } from '@/lib/mapping/priceToSubscriptionFee'
 import { rpcErrorMessage } from '@/lib/rpcError'
-import { formatCurrency } from '@/lib/utils/numbers'
+import { formatCurrency, formatCurrencyNoRounding } from '@/lib/utils/numbers'
 import { formatAmendFee } from '@/pages/tenants/subscription/amend/StepEditChanges'
 import { amendSubscriptionAtom } from '@/pages/tenants/subscription/amend/state'
 import { listAddOns } from '@/rpc/api/addons/v1/addons-AddOnsService_connectquery'
@@ -63,7 +64,7 @@ import {
   AmendmentEditComponentSchema,
   PlanChangeApplyMode,
 } from '@/rpc/api/subscriptions/v1/subscriptions_pb';
-import { parseAndFormatDate } from '@/utils/date'
+import { formatDateOnly, parseAndFormatDate } from '@/utils/date'
 
 import type {
   AmendSubscriptionState,
@@ -72,7 +73,7 @@ import type {
 } from '@/pages/tenants/subscription/amend/state'
 import type { CreditUnit } from '@/rpc/api/creditunits/v1/models_pb'
 import type { SubscriptionFee , CreateSubscriptionAddOn } from '@/rpc/api/subscriptions/v1/models_pb'
-import type { AmendmentAddComponent, AmendmentEditAddOn, AmendmentEditComponent } from '@/rpc/api/subscriptions/v1/subscriptions_pb';
+import type { AmendmentAddComponent, AmendmentEditAddOn, AmendmentEditComponent, LaterPhaseCharge } from '@/rpc/api/subscriptions/v1/subscriptions_pb';
 import type { MessageInitShape } from '@bufbuild/protobuf'
 
 const buildPriceEntry = (
@@ -416,6 +417,62 @@ export const StepReviewApply = () => {
         }}
       >
         <div className="space-y-6">
+          {/* What changed comes first; driven by the user's edits, MRR folded in as a footer. */}
+          {changeRows.length + levelEdits.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Changes</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="divide-y divide-border">
+                  {levelEdits.map(c =>
+                    c.level ? (
+                      <LevelChangeRow
+                        key={`level-${c.subscriptionComponentId}`}
+                        name={
+                          c.name || componentNameById.get(c.subscriptionComponentId) || 'Component'
+                        }
+                        fee={componentById.get(c.subscriptionComponentId)?.fee}
+                        currency={currency}
+                        from={c.level.fromIncluded}
+                        to={c.level.included}
+                        now={isImmediate}
+                      />
+                    ) : null
+                  )}
+                  {changeRows.map((row, idx) => (
+                    <ChangeRow
+                      key={`${row.kind}-${idx}`}
+                      kind={row.kind}
+                      name={row.name}
+                      detail={row.detail}
+                      before={row.before}
+                      after={row.after}
+                      period={row.period}
+                      label={row.label}
+                    />
+                  ))}
+                </div>
+                {preview?.mrr && (
+                  <div className="mt-3 pt-3 border-t border-border flex items-center gap-2 text-xs text-muted-foreground">
+                    <span>MRR</span>
+                    <span>{formatCurrency(Number(preview.mrr.beforeCents), currency)}</span>
+                    <ArrowRight className="h-3 w-3" />
+                    <span className="font-medium text-foreground">
+                      {formatCurrency(Number(preview.mrr.afterCents), currency)}
+                    </span>
+                    {preview.mrr.deltaCents !== 0n && (
+                      <span className={preview.mrr.deltaCents > 0n ? 'text-brand' : 'text-destructive'}>
+                        ({preview.mrr.deltaCents > 0n ? '+' : ''}
+                        {formatCurrency(Number(preview.mrr.deltaCents), currency)}/mo)
+                      </span>
+                    )}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
           {/* Apply mode selector */}
           <Card>
             <CardHeader className="flex flex-row items-center gap-2">
@@ -474,6 +531,18 @@ export const StepReviewApply = () => {
             </CardContent>
           </Card>
 
+          {preview && preview.laterPhases.length > 0 && (
+            <LaterPhasesNotice
+              charges={preview.laterPhases}
+              currency={currency}
+              onEditSchedule={
+                hasSlot('subscriptionDetail.phases')
+                  ? () => navigate(`../${state.subscriptionId}?schedule=open`)
+                  : undefined
+              }
+            />
+          )}
+
           {preview?.timeline && (
             <Card>
               <CardHeader>
@@ -481,63 +550,6 @@ export const StepReviewApply = () => {
               </CardHeader>
               <CardContent>
                 <TimelineEffectView effect={preview.timeline} currency={state.currency} />
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Changes — placed above the proration so the user sees what changed first.
-              Driven by the user's edits; MRR is folded in as a small footer. */}
-          {changeRows.length + levelEdits.length > 0 && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Changes</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="divide-y divide-border">
-                  {levelEdits.map(c =>
-                    c.level ? (
-                      <LevelChangeRow
-                        key={`level-${c.subscriptionComponentId}`}
-                        name={
-                          c.name || componentNameById.get(c.subscriptionComponentId) || 'Component'
-                        }
-                        fee={componentById.get(c.subscriptionComponentId)?.fee}
-                        currency={currency}
-                        from={c.level.fromIncluded}
-                        to={c.level.included}
-                        now={isImmediate}
-                      />
-                    ) : null
-                  )}
-                  {changeRows.map((row, idx) => (
-                    <ChangeRow
-                      key={`${row.kind}-${idx}`}
-                      kind={row.kind}
-                      name={row.name}
-                      detail={row.detail}
-                      before={row.before}
-                      after={row.after}
-                      period={row.period}
-                      label={row.label}
-                    />
-                  ))}
-                </div>
-                {preview?.mrr && (
-                  <div className="mt-3 pt-3 border-t border-border flex items-center gap-2 text-xs text-muted-foreground">
-                    <span>MRR</span>
-                    <span>{formatCurrency(Number(preview.mrr.beforeCents), currency)}</span>
-                    <ArrowRight className="h-3 w-3" />
-                    <span className="font-medium text-foreground">
-                      {formatCurrency(Number(preview.mrr.afterCents), currency)}
-                    </span>
-                    {preview.mrr.deltaCents !== 0n && (
-                      <span className={preview.mrr.deltaCents > 0n ? 'text-brand' : 'text-destructive'}>
-                        ({preview.mrr.deltaCents > 0n ? '+' : ''}
-                        {formatCurrency(Number(preview.mrr.deltaCents), currency)}/mo)
-                      </span>
-                    )}
-                  </div>
-                )}
               </CardContent>
             </Card>
           )}
@@ -680,6 +692,42 @@ export const StepReviewApply = () => {
     </div>
   )
 }
+
+/** The later phases that keep their own price for a charge the amendment reprices. */
+const LaterPhasesNotice = ({
+  charges,
+  currency,
+  onEditSchedule,
+}: {
+  charges: LaterPhaseCharge[]
+  currency: string
+  onEditSchedule?: () => void
+}) => (
+  <div className="rounded-lg border border-warning/40 bg-warning/5 p-4 text-sm">
+    <div className="font-medium text-foreground">Later phases keep their own price</div>
+    <ul className="mt-1 space-y-0.5 text-muted-foreground">
+      {charges.map(charge => (
+        <li key={`${charge.phaseId}-${charge.componentName}`}>
+          {charge.phaseLabel || 'A phase'} (from {formatDateOnly(charge.startDate)}) sets{' '}
+          {charge.componentName} at{' '}
+          {charge.price
+            ? formatCurrencyNoRounding(Number(charge.price), currency)
+            : 'its own price'}
+          : the new price applies until then.
+        </li>
+      ))}
+    </ul>
+    {onEditSchedule && (
+      <button
+        type="button"
+        className="mt-2 text-xs underline underline-offset-2 hover:text-foreground"
+        onClick={onEditSchedule}
+      >
+        Edit the schedule to change them too
+      </button>
+    )}
+  </div>
+)
 
 /** "Level: 125K → 250K, now" or "at period end". */
 const LevelChangeRow = ({

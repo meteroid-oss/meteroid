@@ -734,6 +734,65 @@ pub mod price_components {
                 component.period.as_billing_period_opt().unwrap_or_default(),
             )),
             is_override: false, // TODO: Update this based on your logic
+            source: None,
+        }
+    }
+
+    pub fn charge_source_to_grpc(
+        source: &domain::charge_sources::ChargeSource,
+    ) -> api::ChargeSource {
+        use domain::charge_sources::ChargeSourceKind;
+        api::ChargeSource {
+            kind: match source.kind {
+                ChargeSourceKind::AsSold => api::charge_source::Kind::AsSold,
+                ChargeSourceKind::Phase => api::charge_source::Kind::Phase,
+                ChargeSourceKind::Amendment => api::charge_source::Kind::Amendment,
+                ChargeSourceKind::PlanChange => api::charge_source::Kind::PlanChange,
+                ChargeSourceKind::Dated => api::charge_source::Kind::Dated,
+            }
+            .into(),
+            since: source.since.to_string(),
+            phase_id: source.phase_id.map(|id| id.as_proto()),
+            phase_label: source.phase_label.clone(),
+        }
+    }
+
+    /// A revision's row and lineage ids as the API shows them: a component's or an add-on's.
+    pub fn charge_revision_ids(
+        revision: &domain::charge_sources::ChargeRevision,
+    ) -> (String, String) {
+        use common_domain::ids::{SubscriptionAddOnId, SubscriptionPriceComponentId};
+        if revision.add_on_id.is_some() {
+            (
+                SubscriptionAddOnId::from(revision.row_id).to_string(),
+                SubscriptionAddOnId::from(revision.lineage_id).to_string(),
+            )
+        } else {
+            (
+                SubscriptionPriceComponentId::from(revision.row_id).to_string(),
+                SubscriptionPriceComponentId::from(revision.lineage_id).to_string(),
+            )
+        }
+    }
+
+    pub fn charge_revision_to_grpc(
+        revision: &domain::charge_sources::ChargeRevision,
+    ) -> api::ChargeRevision {
+        let (id, lineage_id) = charge_revision_ids(revision);
+        api::ChargeRevision {
+            id,
+            lineage_id,
+            add_on_id: revision.add_on_id.map(|id| id.as_proto()),
+            name: revision.name.clone(),
+            from: revision.from.to_string(),
+            until: revision.until.map(|until| until.to_string()),
+            period: subscription_fee_billing_period_to_grpc(revision.period).into(),
+            fee: Some(subscription_fee_to_grpc(
+                &revision.fee,
+                revision.period.as_billing_period_opt().unwrap_or_default(),
+            )),
+            quantity: u32::try_from(revision.quantity).unwrap_or(0),
+            source: Some(charge_source_to_grpc(&revision.source)),
         }
     }
 
@@ -1038,6 +1097,7 @@ pub mod add_ons {
                 add_on.period.as_billing_period_opt().unwrap_or_default(),
             )),
             quantity: add_on.quantity.max(0) as u32,
+            source: None,
         }
     }
 
@@ -1353,6 +1413,18 @@ pub mod amendment {
                 ))
             }
             None => Ok(None),
+        }
+    }
+
+    pub fn later_phase_charge_to_grpc(
+        charge: domain::subscription_amendment::LaterPhaseCharge,
+    ) -> api::LaterPhaseCharge {
+        api::LaterPhaseCharge {
+            phase_id: charge.phase_id.as_proto(),
+            phase_label: charge.phase_label,
+            start_date: charge.start_date.to_string(),
+            component_name: charge.component_name,
+            price: charge.price.map(|p| p.normalize().to_string()),
         }
     }
 

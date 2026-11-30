@@ -73,6 +73,32 @@ impl SubscriptionChangeRow {
             .into_db_result()
     }
 
+    /// Every change of the subscription not withdrawn, applied or not, earliest first.
+    pub async fn list_live(
+        conn: &mut PgConn,
+        tenant_id_param: &TenantId,
+        subscription_id_param: SubscriptionId,
+    ) -> DbResult<Vec<SubscriptionChangeRow>> {
+        use crate::schema::subscription_change::dsl::{
+            created_at, effective_at, subscription_change, subscription_id, tenant_id, withdrawn_at,
+        };
+
+        let query = subscription_change
+            .filter(subscription_id.eq(subscription_id_param))
+            .filter(tenant_id.eq(tenant_id_param))
+            .filter(withdrawn_at.is_null())
+            .order_by((effective_at.asc(), created_at.asc()))
+            .select(SubscriptionChangeRow::as_select());
+
+        crate::debug_sql(&query);
+
+        query
+            .get_results(conn)
+            .await
+            .attach("Error while listing the changes of a subscription")
+            .into_db_result()
+    }
+
     /// The subscription's changes of `kinds` still to take effect, earliest first. Read under the
     /// customer's lock, as every write of them.
     pub async fn list_pending(

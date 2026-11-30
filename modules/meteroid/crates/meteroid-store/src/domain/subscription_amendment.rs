@@ -20,6 +20,18 @@ pub struct SubscriptionAmendment {
     pub add_on_changes: AddOnChanges,
 }
 
+/// A charge the amendment reprices that a phase from its day on prices too: the phase keeps its
+/// own price, so the amendment bills until the phase starts.
+#[derive(Debug, Clone)]
+pub struct LaterPhaseCharge {
+    pub phase_id: common_domain::ids::SubscriptionPhaseId,
+    pub phase_label: Option<String>,
+    pub start_date: NaiveDate,
+    pub component_name: String,
+    /// The phase's own amount, when it prices the charge by one.
+    pub price: Option<rust_decimal::Decimal>,
+}
+
 impl SubscriptionAmendment {
     pub fn is_empty(&self) -> bool {
         self.component_changes.edited.is_empty()
@@ -126,6 +138,8 @@ pub struct AmendmentPreviewExtended {
     pub details_after: crate::domain::SubscriptionDetails,
     /// What the facts could not price, left out (the renewal under it).
     pub missing: Vec<crate::domain::subscription_changes::PreviewPart>,
+    /// The charges it reprices that phases from its day on price too.
+    pub later_phases: Vec<LaterPhaseCharge>,
 }
 
 #[derive(Debug, Clone)]

@@ -27,13 +27,16 @@ import { RowSheet } from '@/features/entitlements/rows/RowSheet'
 import { GrantValue, grantValueText, plainValue } from '@/features/entitlements/rows/grantDisplay'
 import { inheritedValue } from '@/features/entitlements/rows/grantDraft'
 import { useFeatures } from '@/features/entitlements/rows/useFeatures'
+import { grantSourceText } from '@/features/subscriptions/grantSource'
 import { useQuery } from '@/lib/connectrpc'
+import { formatDateOnly } from '@/lib/utils/date'
 import {
   deleteEntitlement,
   getResolvedEntitlementsForSubscription,
   listEntitlementsByEntity,
 } from '@/rpc/api/entitlements/v1/entitlements-EntitlementsService_connectquery'
 import { EntitlementValueSchema } from '@/rpc/api/entitlements/v1/models_pb'
+import { listGrants } from '@/rpc/api/offers/v1/offers-OffersService_connectquery'
 
 import type {
   Entitlement,
@@ -41,9 +44,20 @@ import type {
   ResolvedEntitlement,
   ResolvedOrigin,
 } from '@/rpc/api/entitlements/v1/models_pb'
+import type { SubscriptionGrant } from '@/rpc/api/offers/v1/offers_pb'
 
 type Props = { subscriptionId: string; canEdit: boolean }
-type Editing = { existing?: Entitlement; feature?: Feature }
+type Editing = { existing?: Entitlement; feature?: Feature; temporary?: boolean }
+
+const untilText = (until: string | undefined) =>
+  until ? ` until ${formatDateOnly(until.slice(0, 10))}` : ''
+
+/** "Phase promotion · Standard until Jan 12, 2027", "Permanent override", "Override until …". */
+const ownLabel = (row: Entitlement, grant: SubscriptionGrant | undefined) => {
+  if (grant)
+    return `${grant.phaseId ? 'Phase promotion' : grantSourceText(grant)}${grant.phaseId && grant.offerName ? ` · ${grant.offerName}` : ''}${untilText(grant.until ?? row.validUntil)}`
+  return row.validUntil ? `Override${untilText(row.validUntil)}` : 'Permanent override'
+}
 
 const named = (kind: string, name: string | undefined) => (name ? `${kind} · ${name}` : kind)
 
@@ -78,6 +92,12 @@ export const SubscriptionEntitlementsCard = ({ subscriptionId, canEdit }: Props)
 
   const resolvedQuery = useQuery(getResolvedEntitlementsForSubscription, { subscriptionId })
   const ownQuery = useQuery(listEntitlementsByEntity, { entity: { EntityId: owner } })
+  // The rows a grant wrote are the grant's: named after it, ended with it.
+  const grants = useQuery(listGrants, { subscriptionId }).data?.grants ?? []
+  const grantOf = (row: Entitlement) =>
+    grants.find(grant =>
+      grant.refs.some(ref => ref.target.case === 'entitlementId' && ref.target.value === row.id)
+    )
   const resolved = (resolvedQuery.data?.entitlements ?? []).filter(r => r.feature?.id)
   const own = (ownQuery.data?.entitlements ?? []).filter(
     e => e.entity?.EntityId.case === 'subscriptionId' && !e.resourceId
@@ -107,6 +127,8 @@ export const SubscriptionEntitlementsCard = ({ subscriptionId, canEdit }: Props)
     rows.flatMap(e => {
       const feature = featureOf(e.featureId)
       const suffix = rows.length > 1 ? ` · ${grantValueText(e, feature, 'subscription')}` : ''
+      if (grantOf(e))
+        return [{ label: `History${suffix}`, icon: HistoryIcon, onSelect: () => setHistory(e) }]
       return [
         ...(canEdit && feature
           ? [
@@ -149,7 +171,13 @@ export const SubscriptionEntitlementsCard = ({ subscriptionId, canEdit }: Props)
       ),
       when: (
         <div className="flex flex-col gap-0.5">
-          <span className="text-sm">{fromLabel(r.origin, subscriptionId)}</span>
+          <span className="text-sm">
+            {r.origin?.entity?.EntityId.case === 'subscriptionId' &&
+            r.origin.entity.EntityId.value === subscriptionId &&
+            rows.length > 0
+              ? rows.map(row => ownLabel(row, grantOf(row))).join(' · ')
+              : fromLabel(r.origin, subscriptionId)}
+          </span>
           {decidedBy && (
             <span className="text-xs text-muted-foreground">Decided by {decidedBy}</span>
           )}
@@ -176,7 +204,7 @@ export const SubscriptionEntitlementsCard = ({ subscriptionId, canEdit }: Props)
       value: <GrantValue row={rows[0]} feature={feature} source="subscription" />,
       when: (
         <div className="flex flex-col gap-0.5">
-          <span className="text-sm">Override</span>
+          <span className="text-sm">{ownLabel(rows[0], grantOf(rows[0]))}</span>
           <span className="text-xs text-muted-foreground">Not in effect</span>
         </div>
       ),
@@ -202,9 +230,14 @@ export const SubscriptionEntitlementsCard = ({ subscriptionId, canEdit }: Props)
           </p>
         </div>
         {canEdit && (
-          <Button size="sm" variant="secondary" hasIcon onClick={() => setEditing({})}>
-            <PlusIcon size={14} /> Add override
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setEditing({ temporary: true })}>
+              For a period…
+            </Button>
+            <Button size="sm" variant="secondary" hasIcon onClick={() => setEditing({})}>
+              <PlusIcon size={14} /> Permanent override
+            </Button>
+          </div>
         )}
       </div>
       {loading ? (

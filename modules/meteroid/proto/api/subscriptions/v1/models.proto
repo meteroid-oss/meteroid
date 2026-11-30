@@ -423,6 +423,9 @@ message SubscriptionAddOn {
   SubscriptionFeeBillingPeriod period = 5;
   SubscriptionFee fee = 6;
   uint32 quantity = 7;
+  // Where its price comes from: set by GetSubscriptionDetails, unset elsewhere or when it could
+  // not be read.
+  optional ChargeSource source = 8;
 }
 
 message CreateSubscriptionCoupon {
@@ -481,6 +484,49 @@ message SubscriptionComponent {
   SubscriptionFeeBillingPeriod period = 6;
   SubscriptionFee fee = 7;
   bool is_override = 8;
+  // Where its price comes from: set by GetSubscriptionDetails, unset elsewhere or when it could
+  // not be read.
+  optional ChargeSource source = 9;
+}
+
+// Where a row a subscription bills comes from: the change that wrote it, or, for a row no change
+// recorded (one written with the subscription, by an immediate change, or before changes were
+// recorded), its first day: as sold from the subscription's start, a plan change on a plan's first
+// day, else an amendment.
+message ChargeSource {
+  enum Kind {
+    // Written with the subscription.
+    AS_SOLD = 0;
+    // Written by a phase, for its window.
+    PHASE = 1;
+    // Written by an amendment or a level change, kept after its day.
+    AMENDMENT = 2;
+    PLAN_CHANGE = 3;
+    // Written by a dated add-on or discount, for its window.
+    DATED = 4;
+  }
+  Kind kind = 1;
+  // The day the row bills from (YYYY-MM-DD).
+  string since = 2;
+  optional string phase_id = 3;
+  optional string phase_label = 4;
+}
+
+// One row of a charge or add-on: its dates, the fee it bills and where it comes from.
+message ChargeRevision {
+  string id = 1;
+  // The charge across its rows: the first row's id.
+  string lineage_id = 2;
+  // Set for an add-on's row.
+  optional string add_on_id = 3;
+  string name = 4;
+  string from = 5;
+  // Exclusive; unset while it runs on.
+  optional string until = 6;
+  SubscriptionFeeBillingPeriod period = 7;
+  SubscriptionFee fee = 8;
+  uint32 quantity = 9;
+  ChargeSource source = 10;
 }
 
 

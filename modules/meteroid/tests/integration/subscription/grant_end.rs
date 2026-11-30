@@ -694,3 +694,57 @@ async fn ending_an_ended_grant_changes_nothing(#[future] test_env: TestEnv) {
     assert_eq!(grant_row(&env, funded[0].id).await.ends_at, credit_end);
     assert_eq!(ended_events(&env, grant).await.len(), 1);
 }
+
+/// The row an entitlement grant writes is the grant's: edited or removed alone it is refused,
+/// ended with the grant it is.
+/// Rules: R-208, R-185
+#[rstest]
+#[tokio::test]
+async fn an_entitlement_a_grant_writes_changes_only_with_the_grant(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    env.set_now(at(1, 1, 12));
+    let sso = feature(&env, "sso").await;
+    let offer = start_offer(&env, PLAN_STARTER_ID, vec![entitlement(sso, 30)]).await;
+    let grant = grant_of(&offer, GrantKind::Entitlement).id;
+    let sub_id = starter().create(env.services()).await;
+    let row = entitlements(&env, sub_id).await.remove(0);
+    let actor = Actor::User { id: USER_ID };
+
+    let removed = env
+        .store()
+        .delete_entitlement(&actor, row.id, TENANT_ID)
+        .await
+        .expect_err("removed alone");
+    assert!(
+        matches!(removed.current_context(), StoreError::FailedPrecondition(_)),
+        "{removed:?}"
+    );
+    let edited = env
+        .store()
+        .update_entitlement(
+            &actor,
+            row.id,
+            TENANT_ID,
+            meteroid_store::domain::entitlements::EntitlementUpdate {
+                reason: Some(Some("by hand".to_string())),
+                ..Default::default()
+            },
+        )
+        .await
+        .expect_err("edited alone");
+    assert!(
+        matches!(edited.current_context(), StoreError::FailedPrecondition(_)),
+        "{edited:?}"
+    );
+
+    env.set_now(at(1, 10, 12));
+    end_grant(&env, sub_id, grant).await.expect("ended");
+    assert_eq!(
+        entitlements(&env, sub_id)
+            .await
+            .iter()
+            .map(|row| row.valid_until)
+            .collect::<Vec<_>>(),
+        vec![Some(midnight(day(1, 10)))]
+    );
+}

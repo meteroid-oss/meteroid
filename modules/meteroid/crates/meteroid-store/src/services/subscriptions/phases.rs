@@ -1043,7 +1043,7 @@ fn add_on_lineage(
     row.lineage_id.unwrap_or(row.id)
 }
 
-fn is_phase_add_on_row(
+pub(crate) fn is_phase_add_on_row(
     subscription_id: SubscriptionId,
     row: &diesel_models::subscription_add_ons::SubscriptionAddOnRow,
 ) -> bool {
@@ -1413,7 +1413,10 @@ async fn phase_add_ons_tx(
     Ok(out)
 }
 
-fn is_phase_row(subscription_id: SubscriptionId, row: &SubscriptionComponentRow) -> bool {
+pub(crate) fn is_phase_row(
+    subscription_id: SubscriptionId,
+    row: &SubscriptionComponentRow,
+) -> bool {
     row.id == phase_row_id(subscription_id, row.effective_from, lineage_of(row))
         || row
             .product_id
@@ -1964,6 +1967,29 @@ pub(in crate::services) async fn write_phase_as_tx(
                     subscription_component_id: Some(phase_row_id(subscription_id, start, lineage)),
                 });
             }
+            if !on_renewal && mode == PhaseWrite::Authoring {
+                let under_minimum = facts
+                    .minimums
+                    .iter()
+                    .any(|minimum| minimum.from <= start && minimum.to.is_none_or(|to| start < to));
+                refuse_lowering_inside_period(
+                    conn,
+                    tenant_id,
+                    subscription_id,
+                    start,
+                    &sold.currency,
+                    under_minimum,
+                    &rows,
+                    &fees,
+                    (
+                        &component_close,
+                        &component_insert,
+                        &floored.close,
+                        &floored.insert,
+                    ),
+                )
+                .await?;
+            }
             ScheduledEventData::ApplyPhase {
                 owner_id: phase_id.as_uuid(),
                 component_close,
@@ -2037,6 +2063,156 @@ pub(in crate::services) async fn write_phase_as_tx(
         inactive,
         prorated: prorated_by_replay,
     })
+}
+
+/// Inside a period, a phase is held to an immediate amendment's limits: under a minimum
+/// commitment it only adds or raises (R-151), and a usage-levels charge moves to a lower level
+/// on a renewal only (R-135).
+#[allow(clippy::too_many_arguments)]
+async fn refuse_lowering_inside_period(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    start: NaiveDate,
+    currency: &str,
+    under_minimum: bool,
+    rows: &[SubscriptionComponentRow],
+    fees: &RowFees,
+    written: (
+        &[SubscriptionPriceComponentId],
+        &[ResolvedComponentInsert],
+        &[common_domain::ids::SubscriptionAddOnId],
+        &[crate::domain::scheduled_events::ResolvedAddOnInsert],
+    ),
+) -> StoreResult<()> {
+    use crate::domain::subscription_changes::{AddedComponent, RemovedComponent};
+    let (component_close, component_insert, addon_close, addon_insert) = written;
+    let removed_of = |name: &str, fee: SubscriptionFee, period, key: uuid::Uuid| RemovedComponent {
+        name: name.to_string(),
+        current_fee: fee,
+        current_period: period,
+        net_key: Some(key.to_string()),
+    };
+    let added_of = |name: &str, fee: SubscriptionFee, period, key: uuid::Uuid| AddedComponent {
+        name: name.to_string(),
+        fee,
+        period,
+        net_key: Some(key.to_string()),
+        billed_component_id: None,
+        billed_add_on_id: None,
+        instance_quantity: None,
+        price_component_id: None,
+    };
+    let mut removed = Vec::new();
+    let mut added = Vec::new();
+    for id in component_close {
+        if let Some(row) = rows.iter().find(|row| row.id == *id) {
+            removed.push(removed_of(
+                &row.name,
+                fees.fee_of(row)?,
+                row.period.clone().into(),
+                lineage_of(row).as_uuid(),
+            ));
+        }
+    }
+    for insert in component_insert {
+        let key = insert
+            .lineage_id
+            .or(insert.subscription_component_id)
+            .map_or_else(uuid::Uuid::new_v4, |id| id.as_uuid());
+        added.push(added_of(
+            &insert.name,
+            insert.fee.clone(),
+            insert.period,
+            key,
+        ));
+    }
+    if !addon_close.is_empty() {
+        let add_ons = db(
+            diesel_models::subscription_add_ons::SubscriptionAddOnRow::list_fact_rows(
+                conn,
+                subscription_id,
+            )
+            .await,
+        )?;
+        let (_, resolved) = crate::repositories::subscriptions::resolve_rows_on(
+            conn,
+            tenant_id,
+            Vec::new(),
+            add_ons.clone(),
+            start,
+        )
+        .await?;
+        for id in addon_close {
+            if let (Some(row), Some(fee)) = (
+                add_ons.iter().find(|row| row.id == *id),
+                resolved.iter().find(|a| a.id == *id),
+            ) {
+                removed.push(removed_of(
+                    &row.name,
+                    fee.fee.clone(),
+                    row.period.clone().into(),
+                    add_on_lineage(row).as_uuid(),
+                ));
+            }
+        }
+    }
+    for insert in addon_insert {
+        let key = insert
+            .lineage_id
+            .or(insert.subscription_add_on_id)
+            .map_or_else(uuid::Uuid::new_v4, |id| id.as_uuid());
+        added.push(added_of(
+            &insert.name,
+            insert.fee.clone(),
+            insert.period,
+            key,
+        ));
+    }
+    // A row closed and opened again at the same fee changes nothing.
+    let unchanged: Vec<Option<String>> = removed
+        .iter()
+        .filter(|old| {
+            added
+                .iter()
+                .any(|new| new.net_key == old.net_key && same_fee(&new.fee, &old.current_fee))
+        })
+        .map(|old| old.net_key.clone())
+        .collect();
+    removed.retain(|old| !unchanged.contains(&old.net_key));
+    added.retain(|new| !unchanged.contains(&new.net_key));
+    if removed.is_empty() && added.is_empty() {
+        return Ok(());
+    }
+    for old in &removed {
+        let lowered = added.iter().any(|new| {
+            new.net_key == old.net_key
+                && matches!(
+                    (&old.current_fee, &new.fee),
+                    (
+                        SubscriptionFee::Capacity { included: before, .. },
+                        SubscriptionFee::Capacity { included: after, .. },
+                    ) if after < before
+                )
+        });
+        if lowered {
+            return Err(Report::new(StoreError::FailedPrecondition(format!(
+                "{}: {}",
+                old.name,
+                crate::services::subscriptions::levels::LOWER_LEVEL_AT_PERIOD_END
+            ))));
+        }
+    }
+    let precision = crate::constants::Currencies::resolve_currency_precision(currency).unwrap_or(2);
+    if under_minimum
+        && !crate::services::subscriptions::amendment::only_raises(&added, &removed, precision)
+    {
+        return Err(Report::new(StoreError::FailedPrecondition(format!(
+            "A phase from {start}, inside a period of a subscription with a minimum commitment, \
+             only adds or raises: lower or remove charges from a renewal"
+        ))));
+    }
+    Ok(())
 }
 
 /// An operator's minimum would overwrite the dated minimums a phase still to start writes.

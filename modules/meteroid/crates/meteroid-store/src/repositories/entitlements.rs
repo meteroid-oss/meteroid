@@ -372,6 +372,24 @@ async fn lock_open(
     }
 }
 
+/// A row an offer's grant wrote, its grant still running, is ended with the grant: edited or
+/// removed alone, the grant would no longer say what the customer has.
+async fn refuse_granted(conn: &mut PgConn, row: &EntitlementRow) -> StoreResult<()> {
+    let granted = diesel_models::offers::OfferApplicationItemRow::list_by_targets(
+        conn,
+        &[row.lineage_id.as_uuid(), row.id.as_uuid()],
+    )
+    .await?
+    .iter()
+    .any(|item| item.kind == "ENTITLEMENT" && item.ended_at.is_none());
+    if granted {
+        return Err(Report::new(StoreError::FailedPrecondition(
+            "an offer's grant gives this access: end the grant instead".into(),
+        )));
+    }
+    Ok(())
+}
+
 fn ensure_editable(feature: &Feature) -> StoreResult<()> {
     match feature.status {
         FeatureStatusEnum::Archived => Err(invalid("feature is archived; unarchive it first")),
@@ -1440,7 +1458,9 @@ impl EntitlementsInterface for Store {
         let row = self
             .transaction_bumping_tenants(|conn| {
                 async move {
-                    let open: Entitlement = lock_open(conn, tenant_id, id).await?.try_into()?;
+                    let locked = lock_open(conn, tenant_id, id).await?;
+                    refuse_granted(conn, &locked).await?;
+                    let open: Entitlement = locked.try_into()?;
                     let feature = feature_of(conn, open.feature_id, tenant_id).await?;
                     let kept_override = open.successor_policy_override();
                     let spec = EntitlementSpec {
@@ -1492,6 +1512,7 @@ impl EntitlementsInterface for Store {
         self.transaction_bumping_tenants(|conn| {
             async move {
                 let open = lock_open(conn, tenant_id, id).await?;
+                refuse_granted(conn, &open).await?;
                 CheckedOwner::check(conn, tenant_id, EntitlementEntityId::from(&open)).await?;
                 let owner =
                     InputsOwner::of_entitlement(conn, tenant_id, &open.entity_type, open.entity_id)

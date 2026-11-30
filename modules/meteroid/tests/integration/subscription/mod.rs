@@ -62,6 +62,7 @@ mod payment_refunds;
 mod payment_settlement_account;
 mod payment_webhook_settlement;
 mod pending_facts;
+mod phase_sources;
 mod phases;
 mod phases_rewrite;
 mod phases_v2;

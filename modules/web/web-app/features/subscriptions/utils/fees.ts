@@ -366,6 +366,44 @@ export const formatSubscriptionFee = (
           }
         }
 
+        case 'rateCard': {
+          const card = usageFee.model.value
+          const multiplier = card.multiplier ? Number(card.multiplier) : 1
+          const scaled =
+            multiplier === 1
+              ? undefined
+              : multiplier < 1
+                ? `${Math.round((1 - multiplier) * 100)}% off`
+                : `+${Math.round((multiplier - 1) * 100)}%`
+          const overrides = card.overrides.length
+          return {
+            type: 'Usage',
+            details: 'Rate card',
+            amount: ['Rate card rates', scaled].filter(Boolean).join(' · '),
+            breakdown: withNote(
+              overrides
+                ? `${overrides} rate${overrides === 1 ? '' : 's'} of its own`
+                : '',
+              rateNote
+            ),
+          }
+        }
+
+        case 'percentage':
+          return {
+            type: 'Usage',
+            details: 'Percentage',
+            amount: `${usageFee.model.value.percent}% of the amount`,
+            breakdown: rateNote,
+          }
+
+        case 'dynamic':
+          return {
+            type: 'Usage',
+            details: 'Per event',
+            amount: "Each event's own amount",
+          }
+
         default:
           return {
             type: 'Usage',

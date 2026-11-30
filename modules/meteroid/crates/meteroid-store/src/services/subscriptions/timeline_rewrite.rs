@@ -52,6 +52,22 @@ impl Lifted {
         self.phases.is_empty() && self.items.is_empty() && self.term.is_none()
     }
 
+    /// The first day a lifted change wrote on.
+    pub fn first_day(&self) -> Option<NaiveDate> {
+        self.phases
+            .iter()
+            .map(|phase| phase.start_date)
+            .chain(
+                self.items
+                    .iter()
+                    .flat_map(|item| [&item.start, &item.end])
+                    .flatten()
+                    .map(|change| change.on),
+            )
+            .chain(self.term.iter().map(|term| term.term_end))
+            .min()
+    }
+
     /// The lifted phases, which the caller writes again itself (set_phases replaces them).
     pub fn take_phases(&mut self) -> Vec<SubscriptionPhase> {
         std::mem::take(&mut self.phases)

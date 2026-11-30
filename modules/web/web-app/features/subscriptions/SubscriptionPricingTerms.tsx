@@ -8,6 +8,11 @@ import { toast } from 'sonner'
 import { useCreditUnits } from '@/features/pricing/CreditUnitPriceFields'
 import { SubscriptionMinimumCommitment } from '@/features/subscriptions/SubscriptionMinimumCommitment'
 import { SubscriptionSectionCard } from '@/features/subscriptions/SubscriptionSectionCard'
+import {
+  billingTiming,
+  chargeSourceLabels,
+  phaseHeading,
+} from '@/features/subscriptions/chargeSource'
 import { invalidateSubscriptionGrants } from '@/features/subscriptions/invalidateSubscriptionBilling'
 import {
   billedSlots,
@@ -24,6 +29,7 @@ import { SubscriptionFeeBillingPeriod } from '@/rpc/api/subscriptions/v1/models_
 import { getSlotsValue } from '@/rpc/api/subscriptions/v1/subscriptions-SubscriptionsService_connectquery'
 import { useConfirmationModal } from 'providers/ConfirmationProvider'
 
+import type { CurrentPhase } from '@/edition/types'
 import type { AppliedCouponDetailed } from '@/rpc/api/coupons/v1/models_pb'
 import type {
   SubscriptionComponent,
@@ -130,19 +136,40 @@ const TermsRow = ({
   kind,
   value,
   action,
+  source,
 }: {
   name: ReactNode
   kind?: ReactNode
   value: ReactNode
   action?: ReactNode
+  /** Where its price comes from: a phase, an amendment. */
+  source?: string
 }) => (
   <div className="grid grid-cols-1 gap-1 py-2.5 text-sm md:grid-cols-[11rem_9rem_minmax(0,1fr)_auto] md:items-start md:gap-4">
-    <span className="font-medium text-foreground">{name}</span>
+    <div className="flex flex-col items-start gap-1">
+      <span className="font-medium text-foreground">{name}</span>
+      {source && (
+        <Badge variant="outline" size="sm" className="font-normal text-muted-foreground">
+          {source}
+        </Badge>
+      )}
+    </div>
     <span className="text-muted-foreground">{kind}</span>
     <div className="min-w-0">{value}</div>
     <div className="flex justify-end">{action}</div>
   </div>
 )
+
+/** "Monthly · Fixed fee" over "in advance". */
+const KindCell = ({ label, fee }: { label: string; fee: SubscriptionFee | undefined }) => {
+  const timing = billingTiming(fee)
+  return (
+    <span className="flex flex-col">
+      <span>{label}</span>
+      {timing && <span className="text-xs">{timing}</span>}
+    </span>
+  )
+}
 
 /** A seat charge's count, read by its quantity: charges counting one quantity share it. */
 const useSeats = (subscriptionId: string, slot: SubscriptionFee_SlotSubscriptionFee | null) =>
@@ -207,6 +234,7 @@ const SeatActions = ({
 
 const PriceComponentRow = ({
   component,
+  source,
   subscriptionId,
   currency,
   canManage,
@@ -214,6 +242,7 @@ const PriceComponentRow = ({
   onViewTransactions,
 }: {
   component: SubscriptionComponent
+  source?: string
   subscriptionId: string
   currency: string
   canManage: boolean
@@ -238,7 +267,13 @@ const PriceComponentRow = ({
   return (
     <TermsRow
       name={component.name}
-      kind={`${periodLabel[feeBillingPeriod(component.period, component.fee)]} · ${feeTypeLabel(component.fee)}`}
+      source={source}
+      kind={
+        <KindCell
+          label={`${periodLabel[feeBillingPeriod(component.period, component.fee)]} · ${feeTypeLabel(component.fee)}`}
+          fee={component.fee}
+        />
+      }
       value={
         <SubscriptionFeeDetail
           fee={component.fee}
@@ -255,6 +290,7 @@ const PriceComponentRow = ({
 /** An add-on: one charging per seat bills its quantity's count, changed as a plan's seats. */
 const AddOnRow = ({
   addOn,
+  source,
   subscriptionId,
   currency,
   canManage,
@@ -262,6 +298,7 @@ const AddOnRow = ({
   onViewTransactions,
 }: {
   addOn: SubscriptionDetails['addOns'][number]
+  source?: string
   subscriptionId: string
   currency: string
   canManage: boolean
@@ -273,7 +310,13 @@ const AddOnRow = ({
   return (
     <TermsRow
       name={addOn.name}
-      kind={`${periodLabel[feeBillingPeriod(addOn.period, addOn.fee)]} · Add-on`}
+      source={source}
+      kind={
+        <KindCell
+          label={`${periodLabel[feeBillingPeriod(addOn.period, addOn.fee)]} · Add-on`}
+          fee={addOn.fee}
+        />
+      }
       value={
         <SubscriptionFeeDetail
           fee={addOn.fee}
@@ -361,13 +404,18 @@ const CouponRow = ({
   )
 }
 
-/** Components, add-ons, coupons and, with a minimum, the contract terms: one open card. */
+/**
+ * What the subscription bills today, in the phase it is in: components, add-ons, coupons and,
+ * with a minimum, the contract terms. Each row says where its price comes from once any is not
+ * as sold.
+ */
 export const SubscriptionPricingTerms = ({
   details,
   isFreePlan,
   canManage,
   contractTerm,
   paymentTerms,
+  currentPhase,
   onAmend,
   onUpdateSlot,
   onViewTransactions,
@@ -377,6 +425,7 @@ export const SubscriptionPricingTerms = ({
   canManage: boolean
   contractTerm?: string
   paymentTerms: ReactNode
+  currentPhase?: CurrentPhase
   onAmend?: () => void
   onUpdateSlot: (data: SlotUpdateData) => void
   onViewTransactions: (ledger: SeatLedger) => void
@@ -390,10 +439,15 @@ export const SubscriptionPricingTerms = ({
     details.addOns.length === 0 &&
     coupons.length === 0 &&
     !details.minimumCommitment
+  const sources = chargeSourceLabels([
+    ...details.priceComponents.map(component => component.source),
+    ...details.addOns.map(addOn => addOn.source),
+  ])
 
   return (
     <SubscriptionSectionCard
-      title="Pricing & terms"
+      title="Pricing today"
+      subtitle={currentPhase && phaseHeading(currentPhase)}
       aside={
         onAmend && (
           <Button size="sm" variant="secondary" onClick={onAmend}>
@@ -408,10 +462,11 @@ export const SubscriptionPricingTerms = ({
             {isFreePlan ? 'Free plan · no charges' : 'No charges'}
           </p>
         )}
-        {details.priceComponents.map(component => (
+        {details.priceComponents.map((component, i) => (
           <PriceComponentRow
             key={component.id}
             component={component}
+            source={sources[i]}
             subscriptionId={subscription.id}
             currency={currency}
             canManage={canManage}
@@ -423,6 +478,7 @@ export const SubscriptionPricingTerms = ({
           <AddOnRow
             key={addOn.id || i}
             addOn={addOn}
+            source={sources[details.priceComponents.length + i]}
             subscriptionId={subscription.id}
             currency={currency}
             canManage={canManage}

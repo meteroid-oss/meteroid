@@ -404,6 +404,17 @@ message PreviewAmendmentRequest {
   AmendmentAddOnChanges add_on_changes = 4;
 }
 
+// A charge the amendment reprices that a phase from its day on prices too: the phase keeps its
+// own price, so the amendment bills until it starts.
+message LaterPhaseCharge {
+  string phase_id = 1;
+  optional string phase_label = 2;
+  string start_date = 3;
+  string component_name = 4;
+  // The phase's own amount, when it prices the charge by one.
+  optional string price = 5;
+}
+
 message MrrChange {
   int64 before_cents = 1;
   int64 after_cents = 2;
@@ -430,6 +441,8 @@ message PreviewAmendmentResponse {
   optional UpcomingInvoice credit_note = 11;
   // Set when the subscription has a timeline after the amendment: what it does to it.
   optional TimelineEffect timeline = 12;
+  // The charges it reprices that phases from its day on price too, each at its own price.
+  repeated LaterPhaseCharge later_phases = 13;
 }
 
 message ApplyAmendmentRequest {
@@ -437,6 +450,15 @@ message ApplyAmendmentRequest {
   PlanChangeApplyMode apply_mode = 2;
   AmendmentComponentChanges component_changes = 3;
   AmendmentAddOnChanges add_on_changes = 4;
+}
+
+// Every row of the subscription's charges and add-ons, earliest first: its sale, its phases and
+// the changes made since, each with the fee it bills.
+message ListChargeHistoryRequest {
+  string subscription_id = 1;
+}
+message ListChargeHistoryResponse {
+  repeated ChargeRevision revisions = 1;
 }
 
 message ApplyAmendmentResponse {
@@ -678,6 +700,7 @@ service SubscriptionsService {
   rpc CancelScheduledEvent(CancelScheduledEventRequest) returns (CancelScheduledEventResponse);
   rpc PreviewAmendment(PreviewAmendmentRequest) returns (PreviewAmendmentResponse);
   rpc ApplyAmendment(ApplyAmendmentRequest) returns (ApplyAmendmentResponse);
+  rpc ListChargeHistory(ListChargeHistoryRequest) returns (ListChargeHistoryResponse);
   rpc CancelAmendment(CancelAmendmentRequest) returns (CancelAmendmentResponse);
   // The subscription's usage-levels charges and the levels each may move to: a higher one applies
   // at once, a lower one at the end of the period.

@@ -123,13 +123,57 @@ impl Services {
         tenant_id: TenantId,
         amendment: SubscriptionAmendment,
     ) -> StoreResult<AmendmentPreviewExtended> {
+        use scoped_futures::ScopedFutureExt;
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
         Box::pin(async move {
-            let mut conn = self.store.get_conn().await?;
+            let mut preview = None;
+            let rolled_back = self
+                .store
+                .transaction(|conn| {
+                    let preview = &mut preview;
+                    let amendment = &amendment;
+                    async move {
+                        *preview = Some(
+                            self.preview_amendment_tx(
+                                conn,
+                                subscription_id,
+                                tenant_id,
+                                amendment.clone(),
+                            )
+                            .await?,
+                        );
+                        Err::<(), _>(Report::new(StoreError::FailedPrecondition(
+                            "an amendment's preview is rolled back".into(),
+                        )))
+                    }
+                    .scope_boxed()
+                })
+                .await;
+            match (preview, rolled_back) {
+                (Some(preview), _) => Ok(preview),
+                (None, Err(error)) => Err(error),
+                (None, Ok(())) => Err(Report::new(StoreError::FailedPrecondition(
+                    "an amendment's preview was not rolled back".into(),
+                ))),
+            }
+        })
+        .await
+    }
 
+    /// The amendment previewed over the timeline ahead lifted, as applying it writes over that
+    /// timeline (R-162); a document a lifted change would rewrite is left out, never shown at
+    /// the amendment's price.
+    async fn preview_amendment_tx(
+        &self,
+        conn: &mut PgConn,
+        subscription_id: SubscriptionId,
+        tenant_id: TenantId,
+        amendment: SubscriptionAmendment,
+    ) -> StoreResult<AmendmentPreviewExtended> {
+        Box::pin(async move {
             let sub_details = self
                 .store
-                .get_subscription_details_with_conn(&mut conn, tenant_id, subscription_id)
+                .get_subscription_details_with_conn(conn, tenant_id, subscription_id)
                 .await?;
 
             validate_subscription_for_amendment(&sub_details.subscription.status)?;
@@ -137,8 +181,27 @@ impl Services {
             let is_immediate = matches!(amendment.apply_mode, PlanChangeMode::Immediate);
             let effective_date = amendment_effective_date(&sub_details, is_immediate);
 
+            let repriced = repriced_charges(&sub_details, &amendment);
+            let later_phases =
+                later_phase_charges(conn, tenant_id, subscription_id, effective_date, &repriced)
+                    .await?;
+            let lifted =
+                timeline_rewrite::lift_tx(conn, tenant_id, subscription_id, effective_date).await?;
+            let sub_details = self
+                .store
+                .get_subscription_details_with_conn(conn, tenant_id, subscription_id)
+                .await?;
+            let renewal = sub_details.subscription.current_period_end;
+            let rewrites_period = lifted
+                .first_day()
+                .is_some_and(|day| renewal.is_none_or(|end| day < end));
+            let rewrites_renewal = lifted
+                .first_day()
+                .is_some_and(|day| renewal.is_none_or(|end| day <= end));
+            let mut missing = Vec::new();
+
             let resolved =
-                resolve_amendment(&mut conn, &sub_details, &amendment, effective_date).await?;
+                resolve_amendment(conn, &sub_details, &amendment, effective_date).await?;
 
             let precision = crate::constants::Currencies::resolve_currency_precision(
                 &sub_details.subscription.currency,
@@ -163,14 +226,14 @@ impl Services {
             // are the facts' (below), the period and the deferred arrears are shown with them.
             let (cadence, grid) = if is_immediate {
                 let cadence = crate::services::subscriptions::cadence::cadence_after_change(
-                    &mut conn,
+                    conn,
                     &sub_details,
                     &cadences_after(&sub_details, &resolved),
                     effective_date,
                 )
                 .await?;
                 let grid = amendment_grid(
-                    &mut conn,
+                    conn,
                     &sub_details.subscription,
                     cadence.as_ref(),
                     period_end,
@@ -240,7 +303,7 @@ impl Services {
             let period = sub_details.subscription.period;
             let rate = sub_details.subscription.tax_inclusive_rate;
             let component_lines = calculate_components_mrr_with_slots(
-                &mut conn,
+                conn,
                 tenant_id,
                 subscription_id,
                 &sub_details.price_components,
@@ -249,7 +312,7 @@ impl Services {
             .await?;
             // A seat add-on bills its quantity's live count, kept or added (R-137, R-138).
             let live_add_ons = crate::services::subscriptions::plan_change::add_ons_at_live_seats(
-                &mut conn,
+                conn,
                 tenant_id,
                 subscription_id,
                 &sub_details.add_ons,
@@ -261,7 +324,7 @@ impl Services {
                 .filter_map(|a| a.fee.seat_quantity())
                 .collect();
             let added_counts = crate::services::subscriptions::plan_change::live_seat_counts(
-                &mut conn,
+                conn,
                 tenant_id,
                 subscription_id,
                 added_quantities,
@@ -317,7 +380,7 @@ impl Services {
                 .collect();
             // The rate apply will store: re-resolved on the lines the amendment leaves.
             let rate_after = self
-                .tax_inclusive_rate_for(&mut conn, &sub_details, &after_lines, effective_date)
+                .tax_inclusive_rate_for(conn, &sub_details, &after_lines, effective_date)
                 .await?;
             let mrr_before_cents = sub_details.subscription.mrr_cents as i64;
             let mrr_after_cents = mrr_before_cents
@@ -345,11 +408,17 @@ impl Services {
                         .collect(),
                 },
             );
-            let overlay = self.overlay_of_change(&mut conn, &event).await?;
-            let documents = match (is_immediate, is_free_trial(&sub_details)) {
+            let overlay = self.overlay_of_change(conn, &event).await?;
+            if is_immediate && rewrites_period {
+                missing.extend([
+                    crate::domain::subscription_changes::PreviewPart::Invoice,
+                    crate::domain::subscription_changes::PreviewPart::CreditNote,
+                ]);
+            }
+            let documents = match (is_immediate && !rewrites_period, is_free_trial(&sub_details)) {
                 (true, false) => Some(
                     self.preview_change_documents(
-                        &mut conn,
+                        conn,
                         &sub_details,
                         &overlay,
                         Change::of_rows(effective_date, GiveBack::LatestFirst, "amendment")
@@ -379,10 +448,9 @@ impl Services {
 
             // The renewal under the amended subscription. Best-effort: a preview never fails on it,
             // it says what it left out.
-            let mut missing = Vec::new();
             let (next_invoice, subscription_after) = {
                 let mut hypothetical =
-                    crate::services::evaluate::preview::details_after(&mut conn, &sub_details, &overlay)
+                    crate::services::evaluate::preview::details_after(conn, &sub_details, &overlay)
                         .await?;
                 if let Some(cadence) = &cadence {
                     let sub = &mut hypothetical.subscription;
@@ -394,18 +462,24 @@ impl Services {
                     );
                     sub.cycle_index = Some(cadence.cycle_index);
                 }
-                let invoice = match self
-                    .preview_next_invoice(&mut conn, &hypothetical, &overlay, None)
-                    .await
-                {
-                    Ok(invoice) => Some(invoice),
-                    Err(error) => {
-                        log::warn!(
-                            "The renewal after an amendment of subscription {} was not previewed: {error:?}",
-                            sub_details.subscription.id
-                        );
-                        missing.push(crate::domain::subscription_changes::PreviewPart::NextInvoice);
-                        None
+                let invoice = if rewrites_renewal {
+                    missing.push(crate::domain::subscription_changes::PreviewPart::NextInvoice);
+                    None
+                } else {
+                    match self
+                        .preview_next_invoice(conn, &hypothetical, &overlay, None)
+                        .await
+                    {
+                        Ok(invoice) => Some(invoice),
+                        Err(error) => {
+                            log::warn!(
+                                "The renewal after an amendment of subscription {} was not previewed: {error:?}",
+                                sub_details.subscription.id
+                            );
+                            missing
+                                .push(crate::domain::subscription_changes::PreviewPart::NextInvoice);
+                            None
+                        }
                     }
                 };
                 (invoice, hypothetical)
@@ -437,6 +511,7 @@ impl Services {
                 credit_note,
                 next_invoice,
                 missing,
+                later_phases,
             })
         })
         .await
@@ -1411,10 +1486,22 @@ pub(crate) fn ensure_immediate_amendment_allowed(
     removed: &[RemovedComponent],
     precision: u8,
 ) -> StoreResult<()> {
-    use crate::domain::subscription_changes::ChangeDirection;
-    if sub_details.minimum.is_none() {
+    if sub_details.minimum.is_none() || only_raises(added, removed, precision) {
         return Ok(());
     }
+    Err(Report::new(StoreError::FailedPrecondition(
+        MINIMUM_COMMITMENT_AMENDMENT_AT_PERIOD_END.to_owned(),
+    )))
+}
+
+/// Whether `added` over `removed` only adds or raises: every removal the old side of an override
+/// (same `net_key`) that the override raises, as [`amendment_direction`] reads it.
+pub(crate) fn only_raises(
+    added: &[AddedComponent],
+    removed: &[RemovedComponent],
+    precision: u8,
+) -> bool {
+    use crate::domain::subscription_changes::ChangeDirection;
     let raised = |old: &RemovedComponent| {
         old.net_key.as_ref().is_some_and(|key| {
             let new: Vec<AddedComponent> = added
@@ -1427,15 +1514,87 @@ pub(crate) fn ensure_immediate_amendment_allowed(
                     == ChangeDirection::Upgrade
         })
     };
-    let increase = !added.is_empty()
+    !added.is_empty()
         && removed.iter().all(raised)
-        && amendment_direction(added, removed, precision) != ChangeDirection::Downgrade;
-    if !increase {
-        return Err(Report::new(StoreError::FailedPrecondition(
-            MINIMUM_COMMITMENT_AMENDMENT_AT_PERIOD_END.to_owned(),
-        )));
+        && amendment_direction(added, removed, precision) != ChangeDirection::Downgrade
+}
+
+/// A charge the amendment reprices, named as a phase's term names it.
+struct Repriced {
+    lineage: SubscriptionPriceComponentId,
+    price_component_id: Option<PriceComponentId>,
+}
+
+impl Repriced {
+    /// Whether `component`, a phase's term, prices this charge.
+    fn priced_by(&self, component: &crate::domain::subscription_phases::PhaseComponent) -> bool {
+        !component.removed
+            && component.product.is_none()
+            && (component.lineage == Some(self.lineage)
+                || (component.lineage.is_none()
+                    && component.plan_component.is_some()
+                    && component.plan_component == self.price_component_id))
     }
-    Ok(())
+}
+
+/// The charges `amendment` edits.
+fn repriced_charges(
+    sub_details: &SubscriptionDetails,
+    amendment: &SubscriptionAmendment,
+) -> Vec<Repriced> {
+    amendment
+        .component_changes
+        .edited
+        .iter()
+        .filter_map(|edit| {
+            let current = sub_details
+                .price_components
+                .iter()
+                .find(|c| c.id == edit.subscription_component_id)?;
+            Some(Repriced {
+                lineage: current.lineage(),
+                price_component_id: current.price_component_id,
+            })
+        })
+        .collect()
+}
+
+/// The terms of the phases still to start, from `on` on, that price a charge the amendment
+/// reprices: they keep their own price, so the amendment bills until each starts.
+async fn later_phase_charges(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    on: NaiveDate,
+    repriced: &[Repriced],
+) -> StoreResult<Vec<crate::domain::subscription_amendment::LaterPhaseCharge>> {
+    if repriced.is_empty() {
+        return Ok(Vec::new());
+    }
+    let today = common_clock::now().date_naive();
+    let phases =
+        crate::services::subscriptions::phases::list_phases_tx(conn, tenant_id, subscription_id)
+            .await?;
+    Ok(phases
+        .iter()
+        .filter(|phase| phase.start_date >= on && phase.start_date > today)
+        .flat_map(|phase| {
+            phase
+                .terms
+                .components
+                .iter()
+                .filter(|component| repriced.iter().any(|charge| charge.priced_by(component)))
+                .map(
+                    |component| crate::domain::subscription_amendment::LaterPhaseCharge {
+                        phase_id: phase.id,
+                        phase_label: phase.label.clone(),
+                        start_date: phase.start_date,
+                        component_name: component.label(),
+                        price: component.price.filter(|_| component.price_entry.is_none()),
+                    },
+                )
+        })
+        .collect())
 }
 
 fn validate_subscription_for_amendment(status: &SubscriptionStatusEnum) -> StoreResult<()> {

@@ -164,6 +164,7 @@ const TermSection = ({
   canManage: boolean
   onUndone: () => void
 }) => {
+  const moduleContext = { customerId: subscription.customerId, subscriptionId: subscription.id }
   const undo = useMutation(cancelScheduledEvent, {
     onSuccess: () => {
       toast.success('Cancellation undone: the subscription renews as usual')
@@ -205,6 +206,7 @@ const TermSection = ({
           />
         )
       )}
+      <Slot name="subscriptionDetail.termRows" {...moduleContext} />
       {cancellation && canManage && (
         <Button
           size="sm"
@@ -263,6 +265,8 @@ export const Subscription = () => {
   const data = details?.subscription
   const moduleContext = { customerId: data?.customerId ?? '', subscriptionId: data?.id ?? '' }
   const moduleActions = useVisibleItems(slotItems('subscriptionDetail.actions'), moduleContext)
+  // The module list is fixed at build time, so this hook is always called, or never.
+  const currentPhase = slotItems('subscriptionDetail.phases')[0]?.useCurrentPhase(moduleContext)
   const [openModuleAction, setOpenModuleAction] = useState<string>()
   const OpenModuleDialog = moduleActions.find(action => action.id === openModuleAction)?.Dialog
 
@@ -881,12 +885,16 @@ export const Subscription = () => {
                 data.endDate ? formatDateRange(data.startDate, data.endDate) : undefined
               }
               paymentTerms={paymentTerms}
+              currentPhase={currentPhase}
               onAmend={
                 canManageSubscriptions && canAct && live ? () => navigate('amend') : undefined
               }
               onUpdateSlot={setSlotUpdateData}
               onViewTransactions={setSlotTransactionsUnit}
             />
+
+            {/* Modules' view of the contract over time (the timeline), under today's pricing. */}
+            <Slot name="subscriptionDetail.overview" {...moduleContext} />
 
             <SubscriptionGrantsSection
               subscriptionId={data.id}
@@ -1002,6 +1010,7 @@ export const Subscription = () => {
             canManage={canManageSubscriptions && canAct}
             onUndone={refetchAll}
           />
+          <Slot name="subscriptionDetail.sidebar" {...moduleContext} />
 
           {details.trialConfig && (
             <>

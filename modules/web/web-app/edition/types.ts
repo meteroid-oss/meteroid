@@ -187,6 +187,24 @@ export interface SubscriptionDetailContext {
   subscriptionId: string
 }
 
+/** The phase a subscription is in today, and the next one. */
+export interface CurrentPhase {
+  id: string
+  label: string
+  /** yyyy-MM-dd */
+  from: string
+  /** Exclusive; unset while it runs on. */
+  until?: string
+  /** Started inside a period. */
+  prorated: boolean
+  next?: { label: string; from: string }
+}
+
+/** What a phases module tells the core subscription page; the first one is used. */
+export interface SubscriptionPhaseHooks {
+  useCurrentPhase: (ctx: SubscriptionDetailContext) => CurrentPhase | undefined
+}
+
 export interface NextInvoiceNoticeContext {
   subscriptionId: string
   currency: string
@@ -636,6 +654,14 @@ export interface ComponentSlots {
   'subscriptionDetail.nextInvoiceNotice': NextInvoiceNoticeContext
   /** At the end of the subscription's main column, after the core sections. */
   'subscriptionDetail.sections': SubscriptionDetailContext
+  /** Under the subscription's pricing: its contract over time. */
+  'subscriptionDetail.overview': SubscriptionDetailContext
+  /** In the subscription's sidebar, after its term; each renders its own sections. */
+  'subscriptionDetail.sidebar': SubscriptionDetailContext
+  /** Inside the subscription's Term section, after its dates: its contract term. */
+  'subscriptionDetail.termRows': SubscriptionDetailContext
+  /** Right under the plan version's prices: how they change over a subscription's life. */
+  'planDetail.pricing': PlanVersionContext
   /** At the end of the plan page, after the core sections and above the version footer. */
   'planDetail.sections': PlanVersionContext
   /** The annexes section of the draft invoice form, after the discount. */
@@ -787,6 +813,8 @@ export type Slots = {
   'developers.tabs': SectionTab
   /** Entries of the subscription's action menu, after Edit Billing Settings. */
   'subscriptionDetail.actions': DetailAction<SubscriptionDetailContext>
+  /** The subscription's phases, read by the core page; the first one is used. */
+  'subscriptionDetail.phases': SubscriptionPhaseHooks
   'eventList.selectionActions': EventSelectionAction
   /** Notices of the help page, picked by `?topic=<id>`. */
   'help.topics': HelpTopic
