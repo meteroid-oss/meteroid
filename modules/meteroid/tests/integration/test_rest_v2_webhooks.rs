@@ -4,7 +4,7 @@
 //! resent; snake_case enums, prefixed ids, event types as a payload's `type` names them, and the
 //! problems a refused request answers.
 use crate::data::ids::TENANT_ID;
-use crate::test_rest_v2::{Answer, Fixture, fixture, second_tenant_key};
+use crate::helpers::rest_v2::{Answer, Fixture, fixture, second_tenant_key};
 use common_domain::ids::{BaseId, EventId, WebhookDeliveryId, WebhookEndpointId};
 use meteroid_domain::webhooks_out::WebhookOutTarget;
 use meteroid_domain::webhooks_out::{WebhookOutMessageNew, WebhookOutMessageVersion};

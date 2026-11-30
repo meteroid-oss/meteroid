@@ -3,7 +3,7 @@
 //! their portal token, entitlements and credit.
 use crate::data::ids::TENANT_ID;
 use crate::data::payment::run_mock_payment_provider_seed;
-use crate::test_rest_v2::{Answer, Fixture, fixture, moment_from, second_tenant_key};
+use crate::helpers::rest_v2::{Answer, Fixture, fixture, moment_from, second_tenant_key};
 use common_domain::ids::CustomerId;
 use meteroid_domain::credit::GrantClassification;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
@@ -341,7 +341,7 @@ async fn test_rest_v2_customers() {
         f.get("/api/v2/customers/gamma-v2").await.body["archived"],
         false
     );
-    crate::test_rest_v2_subscriptions::seed(&f).await;
+    crate::helpers::rest_v2::seed(&f).await;
     let subscription = f
         .post_once(
             "/api/v2/subscriptions",

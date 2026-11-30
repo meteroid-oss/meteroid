@@ -11,11 +11,11 @@ use rstest::rstest;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 
-use super::phases::{
-    Starter, at, day, documents, edit_price, phase, platform_at, set_phases, starter_from_jan_1,
-};
 use crate::data::ids::*;
 use crate::harness::{TestEnv, test_env};
+use crate::helpers::phases::{
+    Starter, at, day, documents, edit_price, phase, platform_at, set_phases, starter_from_jan_1,
+};
 
 /// The platform fee's rows: from, until, rate and where each comes from.
 async fn platform_history(

@@ -3,8 +3,9 @@
 use crate::data::ids::{CUST_UBER_ID, PLAN_VERSION_1_LEETCODE_ID, TENANT_ID, USER_ID};
 use crate::harness::{subscription, test_env_with_seed};
 use crate::helpers::credit::{assert_ledger_balances, available, grant_remaining};
+use crate::helpers::invoice_lines::line;
+use crate::helpers::invoices::draft;
 use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
-use crate::test_customer_credit::{draft, line};
 use chrono::{DateTime, Datelike, Duration, Months, NaiveDate, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, CreditGrantId, EventId, StoredDocumentId, WalletId};

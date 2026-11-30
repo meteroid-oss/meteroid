@@ -620,7 +620,7 @@ async fn the_upgrade_keeps_the_cancellation_email_off_for_existing_entities(
     .await
     .expect("the pre-release set");
 
-    let opt_out = crate::release_migrations::migration_section(
+    let opt_out = meteroid_testkit::release::migration_section(
         SUBSCRIPTION_LIFECYCLE_UP,
         "Cancellation email for existing entities",
     );

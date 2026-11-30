@@ -3,8 +3,8 @@
 //! whatever the retries, its files asked for; the invoices a change issues are readable here; a
 //! credit note against it is read, listed and linked back.
 use crate::data::ids::TENANT_ID;
-use crate::test_rest_v2::{Answer, Fixture, fixture, moment_from};
-use crate::test_rest_v2_subscriptions::seed;
+use crate::helpers::rest_v2::seed;
+use crate::helpers::rest_v2::{Answer, Fixture, fixture, moment_from};
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, InvoiceId};
 use meteroid_store::repositories::credit_notes::{

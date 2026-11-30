@@ -55,9 +55,9 @@ async fn eur(setup: &MeteroidSetup) -> i64 {
     available(&setup.store, TENANT_ID, CUST_UBER_ID, EUR).await
 }
 
-pub(crate) use crate::helpers::invoice_lines::line;
+use crate::helpers::invoice_lines::line;
 
-pub(crate) use crate::helpers::invoices::{draft, finalize, pay_amount};
+use crate::helpers::invoices::{draft, finalize, pay_amount};
 
 async fn execute(setup: &MeteroidSetup, sql: String) -> TestResult {
     use diesel_async::SimpleAsyncConnection;

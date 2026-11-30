@@ -67,6 +67,6 @@ jobs:
         run: cargo nextest run -p billing-core --release
       - name: Run the model tests
         run: >-
-          cargo nextest run -p meteroid --test integration
+          cargo nextest run -p meteroid --tests
           --config 'profile.dev.package."*".opt-level=3'
           -E 'test(/^model::(credit|invoice)_engine_matches_the_reference_model/)'

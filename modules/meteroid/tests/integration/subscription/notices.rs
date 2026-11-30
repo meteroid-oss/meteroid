@@ -13,9 +13,9 @@ use meteroid_store::services::override_notices::notify_override_endings;
 use meteroid_store::services::trial_notices::notify_trial_endings;
 use rstest::rstest;
 
-use super::phases::{at, day};
 use crate::data::ids::*;
 use crate::harness::{TestEnv, subscription, test_env};
+use crate::helpers::phases::{at, day};
 
 async fn feature(env: &TestEnv, code: &str) -> common_domain::ids::FeatureId {
     env.store()

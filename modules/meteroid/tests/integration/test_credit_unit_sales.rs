@@ -8,8 +8,8 @@ use crate::data::ids::{
 use crate::data::payment::{
     run_customer_payment_methods_seed, run_mock_payment_provider_seed, set_mock_charge_behavior,
 };
+use crate::helpers::invoices::pay_amount;
 use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
-use crate::test_customer_credit::pay_amount;
 use common_domain::actor::Actor;
 use common_domain::ids::{
     BaseId, CreditUnitId, CustomerId, PaymentTransactionId, ProductId, WalletId,

@@ -7,9 +7,9 @@ use crate::data::ids::METRIC_BANDWIDTH;
 use crate::helpers::credit_recompute::{
     self, activated_at, add_entitlement, allowing, denying, linear_subscription, plain,
 };
+use crate::helpers::rest_v2::{Answer, Fixture, fixture};
 use crate::meteroid_it;
 use crate::meteroid_it::clients::AllClients;
-use crate::test_rest_v2::{Answer, Fixture, fixture};
 use common_domain::ids::SubscriptionId;
 use meteroid_domain::entitlement_policy::{FeaturePolicy, Resets};
 use meteroid_grpc::meteroid::api;

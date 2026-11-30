@@ -9,10 +9,10 @@
 //! examples follow the endpoint's payloads.
 use crate::data::ids::TENANT_ID;
 use crate::helpers::credit::expire_grant;
+use crate::helpers::rest_v2::seed;
+use crate::helpers::rest_v2::{Fixture, fixture};
 use crate::meteroid_it;
 use crate::meteroid_it::clients::AllClients;
-use crate::test_rest_v2::{Fixture, fixture};
-use crate::test_rest_v2_subscriptions::seed;
 use chrono::Utc;
 use common_domain::ids::{
     BaseId, CheckoutSessionId, CreditGrantId, CustomerId, EventId, PaymentTransactionId,

@@ -7,9 +7,10 @@ use crate::data::ids::{
 };
 use crate::data::payment::set_mock_charge_behavior;
 use crate::helpers::credit::{assert_ledger_balances, available};
+use crate::helpers::invoice_lines::line;
+use crate::helpers::invoices::{draft, finalize, pay_amount};
 use crate::helpers::top_ups::{drain, operations, run_executor, setup, wallet};
 use crate::meteroid_it::container::MeteroidSetup;
-use crate::test_customer_credit::{draft, finalize, line, pay_amount};
 use common_domain::actor::Actor;
 use common_domain::ids::{
     BaseId, CreditGrantId, CustomerId, InvoiceId, PaymentTransactionId, WalletId,

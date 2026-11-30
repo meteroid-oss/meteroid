@@ -3,9 +3,10 @@
 //! refunded in cash once used.
 use crate::data::ids::{CUST_UBER_ID, TENANT_ID};
 use crate::helpers::credit::{assert_ledger_balances, wallets};
+use crate::helpers::invoice_lines::line;
+use crate::helpers::invoices::{draft, finalize, pay_amount};
 use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
 use crate::test_credit_promotional::{remaining, taxed, taxed_draft, test_error};
-use crate::test_customer_credit::{draft, finalize, line, pay_amount};
 use chrono::Utc;
 use common_domain::actor::Actor;
 use meteroid_domain::credit::{

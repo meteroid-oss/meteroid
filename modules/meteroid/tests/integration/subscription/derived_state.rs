@@ -893,8 +893,8 @@ async fn a_seat_purchase_the_previous_release_invoiced_is_given_back_as_the_seat
         ))
         .await
         .expect("the line in its old shape");
-    let backfill = crate::release_migrations::migration_section(
-        crate::release_migrations::BILLING_ON_FACTS_UP,
+    let backfill = meteroid_testkit::release::migration_section(
+        meteroid_testkit::release::BILLING_ON_FACTS_UP,
         "Seat upgrade lines",
     )
     .replace("CURRENT_DATE", "'2024-01-12'::date");

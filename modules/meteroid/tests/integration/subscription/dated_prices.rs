@@ -426,8 +426,8 @@ async fn the_price_lineage_revert_refuses_while_a_successor_exists() {
         .await
         .expect("us from Jan 15");
 
-    let down = crate::release_migrations::migration_section(
-        crate::release_migrations::BILLING_ON_FACTS_DOWN,
+    let down = meteroid_testkit::release::migration_section(
+        meteroid_testkit::release::BILLING_ON_FACTS_DOWN,
         "Price lineage",
     );
     let mut conn = env.conn().await;

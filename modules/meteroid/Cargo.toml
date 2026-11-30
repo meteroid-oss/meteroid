@@ -102,6 +102,23 @@ utoipa-config.workspace = true
 # companion crate for ErrorAsTonic — its functions are called by generated code, not direct imports
 ignored = ["common-grpc-error-as-tonic-macros"]
 
+# The integration tests, in four binaries that compile in parallel.
+[[test]]
+name = "integration_billing"
+path = "tests/integration/main_billing.rs"
+
+[[test]]
+name = "integration_platform"
+path = "tests/integration/main_platform.rs"
+
+[[test]]
+name = "integration_subscriptions_a"
+path = "tests/integration/main_subscriptions_a.rs"
+
+[[test]]
+name = "integration_subscriptions_b"
+path = "tests/integration/main_subscriptions_b.rs"
+
 [features]
 # Embeds the metering server in the all-in-one standalone build (development and preview).
 # Shipped binaries never enable this.

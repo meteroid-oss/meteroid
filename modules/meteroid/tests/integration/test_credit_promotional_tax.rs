@@ -354,8 +354,8 @@ async fn a_period_paid_whole_by_promotion_keeps_its_tax_position() -> TestResult
 #[tokio::test]
 async fn scoped_paid_credit_pays_its_own_lines_tax() -> TestResult {
     use crate::data::ids::{CUST_UBER_ID, METRIC_DATABASE_SIZE};
+    use crate::helpers::invoices::finalize;
     use crate::test_credit_promotional::{taxed, taxed_draft};
-    use crate::test_customer_credit::finalize;
     use meteroid_domain::LineItem;
     use meteroid_domain::credit::{CreditApplication, GrantClassification, GrantScope};
     use meteroid_store::repositories::credit::customer_credit_wallets::FundCustomerCreditWallet;

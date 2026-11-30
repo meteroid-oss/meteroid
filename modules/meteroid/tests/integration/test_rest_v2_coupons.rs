@@ -1,8 +1,8 @@
 //! API v2 coupons (ADR-0013 §7, ADR 0019): a coupon reads what it gives, a creation takes a
 //! discount or an offer, never both nor neither, and a code is checked with every check its
 //! redemption takes, answering each refusal by its code and reason.
-use crate::test_rest_v2::{Answer, Fixture, fixture};
-use crate::test_rest_v2_subscriptions::seed;
+use crate::helpers::rest_v2::seed;
+use crate::helpers::rest_v2::{Answer, Fixture, fixture};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 

@@ -2,8 +2,9 @@
 //! of that cost it carried, split cumulatively so a grant's entries sum exactly to its cost.
 use crate::data::ids::{CUST_UBER_ID, TENANT_ID};
 use crate::helpers::credit::{Grant, expire_grant, fund_promotional_grant};
+use crate::helpers::invoice_lines::line;
+use crate::helpers::invoices::{draft, finalize, pay_amount};
 use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
-use crate::test_customer_credit::{draft, finalize, line, pay_amount};
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, CreditGrantId};
 use diesel::sql_types::{BigInt, Nullable};

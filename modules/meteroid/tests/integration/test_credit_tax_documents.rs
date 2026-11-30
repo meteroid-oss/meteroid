@@ -436,8 +436,8 @@ async fn a_line_paid_whole_by_promotion_at_finalization_keeps_its_vat_row() -> T
 /// computed as issued and finalized.
 async fn fee_and_top_up(setup: &MeteroidSetup, customer_id: CustomerId) -> TestResult<Invoice> {
     use meteroid_domain::LineItemKind;
-    let fee = crate::test_customer_credit::line("Subscription fee", 1_000, false);
-    let mut top_up = crate::test_customer_credit::line("Wallet top-up", 500, false);
+    let fee = crate::helpers::invoice_lines::line("Subscription fee", 1_000, false);
+    let mut top_up = crate::helpers::invoice_lines::line("Wallet top-up", 500, false);
     top_up.kind = LineItemKind::Credit;
     top_up.credit_grant_amount = Some(500);
     let content = oneoff_content(setup, customer_id, vec![fee, top_up]).await?;
@@ -594,10 +594,10 @@ async fn an_exemption_never_lands_on_a_rated_row_paid_whole_by_promotion() -> Te
         Grant::invoice(1_000),
     )
     .await;
-    let standard = crate::test_customer_credit::line("Standard", 1_000, false);
+    let standard = crate::helpers::invoice_lines::line("Standard", 1_000, false);
     let exempt = meteroid_domain::LineItem {
         product_id: Some(PRODUCT_PLATFORM_FEE_ID),
-        ..crate::test_customer_credit::line("Exempt", 500, false)
+        ..crate::helpers::invoice_lines::line("Exempt", 500, false)
     };
     let content = oneoff_content(&setup, customer_id, vec![standard, exempt]).await?;
     assert_eq!(content.promotional_credits, 1_000);

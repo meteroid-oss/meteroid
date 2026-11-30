@@ -2,11 +2,11 @@
 //! each signer's link, replaced, cancelled once, duplicated, and its status event's v2 payload.
 //! The schedule is Enterprise's: the open edition writes it, core refuses it.
 use crate::data::ids::{CUST_SPOTIFY_ID, TENANT_ID};
+use crate::helpers::rest_v2::seed;
+use crate::helpers::rest_v2::{Fixture, fixture};
 use crate::meteroid_it;
 use crate::meteroid_it::clients::AllClients;
 use crate::meteroid_it::container::SeedLevel;
-use crate::test_rest_v2::{Fixture, fixture};
-use crate::test_rest_v2_subscriptions::seed;
 use common_domain::ids::QuoteId;
 use meteroid::module::Modules;
 use meteroid_domain::outbox_event::{OutboxEvent, QuoteStatusEvent};

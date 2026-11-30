@@ -9,8 +9,9 @@ use crate::harness::{TestEnv, subscription, test_env, test_env_with_seed_and_usa
 use crate::helpers::credit::{
     Grant, assert_ledger_balances, expire_grant, fund, fund_grant, fund_subscription_grant,
 };
+use crate::helpers::invoice_lines::line;
+use crate::helpers::invoices::{draft, finalize};
 use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
-use crate::test_customer_credit::{draft, finalize, line};
 use chrono::{NaiveDate, NaiveTime, Utc};
 use common_domain::ids::{CreditGrantId, SubscriptionId};
 use meteroid_domain::LineItemKind;

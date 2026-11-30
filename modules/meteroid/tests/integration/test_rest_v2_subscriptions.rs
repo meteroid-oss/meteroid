@@ -2,140 +2,12 @@
 //! and changed — a seat delta replayed by its Idempotency-Key, a level, a plan change previewed
 //! then applied (an immediate upgrade, a downgrade at the period's end), a cancellation revoked
 //! then made — with the problems a refused request answers.
-use crate::meteroid_it;
-use crate::meteroid_it::clients::AllClients;
-use crate::test_rest_v2::{
-    Answer, Fixture, fixture, left_unanswered, moment_from, second_tenant_key, seed_catalog,
+use crate::helpers::rest_v2::{
+    Answer, Fixture, fixture, left_unanswered, moment_from, publish, second_tenant_key, seed,
+    seed_sites, site, version,
 };
-use meteroid_grpc::meteroid::api;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
-
-/// A plan of a platform fee per option, seats of `users` in every option and API usage sold in
-/// two levels, offering the `support` add-on.
-fn version(platform_monthly: &str, seat: &str) -> Value {
-    json!({
-        "currency": "EUR",
-        "options": [
-            {"alias": "monthly", "name": "Monthly"},
-            {"alias": "annual", "name": "Annual"}
-        ],
-        "charges": [
-            {
-                "product": "platform",
-                "preset": "flat_fee",
-                "prices": [
-                    {"option": "monthly", "currency": "EUR", "cadence": "monthly",
-                     "model": {"type": "flat", "price": platform_monthly}},
-                    {"option": "annual", "currency": "EUR", "cadence": "annual",
-                     "model": {"type": "flat", "price": "1990"}}
-                ]
-            },
-            {
-                "product": "seat",
-                "preset": "seats",
-                "quantity": {"type": "managed", "quantity": "users", "min": 1},
-                "prices": [
-                    {"currency": "EUR", "model": {"type": "per_unit", "unit_price": seat}}
-                ]
-            },
-            {
-                "product": "api",
-                "preset": "usage_levels",
-                "quantity": {"type": "metered", "metric": "bandwidth"},
-                "prices": [
-                    {"currency": "EUR", "model": {"type": "levels", "levels": [
-                        {"included": 1000, "price": "19", "overage_unit_price": "0.02"},
-                        {"included": 10000, "price": "99", "overage_unit_price": "0.01"}
-                    ]}}
-                ]
-            }
-        ],
-        "add_ons": [{"add_on": "support"}]
-    })
-}
-
-async fn publish(f: &Fixture, code: &str, name: &str, draft: Value) {
-    let created = f
-        .post(
-            "/api/v2/plans",
-            json!({"code": code, "name": name, "draft": draft}),
-        )
-        .await;
-    assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
-    let published = f
-        .post(&format!("/api/v2/plans/{code}/draft/publish"), json!({}))
-        .await;
-    assert_eq!(published.status, StatusCode::OK, "{:#}", published.body);
-}
-
-/// The catalog of the v2 tests, an add-on, a coupon, and the plans `studio` and `scale` (the
-/// dearer one).
-pub(crate) async fn seed(f: &Fixture) {
-    seed_catalog(f).await;
-    let product = f
-        .post(
-            "/api/v2/products",
-            json!({"code": "support", "name": "Support"}),
-        )
-        .await;
-    assert_eq!(product.status, StatusCode::CREATED, "{:#}", product.body);
-    let add_on = f
-        .post(
-            "/api/v2/add-ons",
-            json!({
-                "code": "support",
-                "name": "Support",
-                "charge": {
-                    "product": "support",
-                    "preset": "flat_fee",
-                    "prices": [{"currency": "EUR", "model": {"type": "flat", "price": "29"}}]
-                }
-            }),
-        )
-        .await;
-    assert_eq!(add_on.status, StatusCode::CREATED, "{:#}", add_on.body);
-    let licences = f
-        .post(
-            "/api/v2/managed-quantities",
-            json!({"code": "licences", "name": "Licences"}),
-        )
-        .await;
-    assert_eq!(licences.status, StatusCode::CREATED, "{:#}", licences.body);
-
-    publish(f, "studio", "Studio", version("49", "10")).await;
-    publish(f, "scale", "Scale", version("199", "12")).await;
-
-    let auth = meteroid_it::svc_auth::login(f.setup.channel.clone()).await;
-    let clients = AllClients::from_channel(
-        f.setup.channel.clone(),
-        auth.token.as_str(),
-        "TESTORG",
-        "testslug",
-    );
-    clients
-        .coupons
-        .clone()
-        .create_coupon(api::coupons::v1::CreateCouponRequest {
-            code: "LAUNCH10".into(),
-            description: "Launch".into(),
-            terms: Some(api::coupons::v1::create_coupon_request::Terms::Discount(
-                api::coupons::v1::CouponDiscount {
-                    discount_type: Some(
-                        api::coupons::v1::coupon_discount::DiscountType::Percentage(
-                            api::coupons::v1::coupon_discount::PercentageDiscount {
-                                percentage: "10".into(),
-                            },
-                        ),
-                    ),
-                },
-            )),
-            reusable: true,
-            ..Default::default()
-        })
-        .await
-        .unwrap();
-}
 
 fn charge<'a>(subscription: &'a Value, product: &str) -> &'a Value {
     subscription["charges"]
@@ -1343,7 +1215,7 @@ async fn test_rest_v2_subscription_updated_at_skips_bookkeeping() {
     assert!(changed_after(just_after(&before)).await.contains(&id));
 }
 
-async fn patch(f: &Fixture, path: &str, body: Value) -> crate::test_rest_v2::Answer {
+async fn patch(f: &Fixture, path: &str, body: Value) -> crate::helpers::rest_v2::Answer {
     f.send(
         f.client
             .patch(f.url(path))
@@ -2134,31 +2006,6 @@ async fn test_rest_v2_a_draft_offering_add_ons_is_discarded() {
     );
 }
 
-/// The `site` resource type, keyed by `site_id`.
-pub(crate) async fn seed_sites(f: &Fixture) {
-    let created = f
-        .post(
-            "/api/v2/resource-types",
-            json!({"code": "site", "name": "Site", "plural_name": "Sites", "keys": ["site_id"]}),
-        )
-        .await;
-    assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
-}
-
-/// A stored site of `customer` (its id or external id), by its id.
-pub(crate) async fn site(f: &Fixture, customer: &str, key: &str) -> String {
-    let stored = f
-        .put(
-            &format!("/api/v2/customers/{customer}/resources/site/{key}"),
-            json!({}),
-        )
-        .await;
-    assert_eq!(stored.status, StatusCode::CREATED, "{:#}", stored.body);
-    let id = stored.body["id"].as_str().unwrap().to_owned();
-    assert!(id.starts_with("res_"), "{id}");
-    id
-}
-
 fn on_studio(extra: Value) -> Value {
     let mut body = json!({
         "customer": "spotify",
@@ -2172,7 +2019,7 @@ fn on_studio(extra: Value) -> Value {
     body
 }
 
-fn refused_at(answer: &crate::test_rest_v2::Answer, path: &str) {
+fn refused_at(answer: &crate::helpers::rest_v2::Answer, path: &str) {
     assert_eq!(
         answer.status,
         StatusCode::UNPROCESSABLE_ENTITY,
@@ -2363,12 +2210,12 @@ async fn test_rest_v2_subscription_for_a_resource() {
     assert_eq!(deleted.status, StatusCode::CONFLICT, "{:#}", deleted.body);
 }
 
-fn history_len(answer: &crate::test_rest_v2::Answer) -> usize {
+fn history_len(answer: &crate::helpers::rest_v2::Answer) -> usize {
     assert_eq!(answer.status, StatusCode::OK, "{:#}", answer.body);
     answer.body["data"].as_array().unwrap().len()
 }
 
-fn projects_of(readout: &crate::test_rest_v2::Answer) -> Value {
+fn projects_of(readout: &crate::helpers::rest_v2::Answer) -> Value {
     assert_eq!(readout.status, StatusCode::OK, "{:#}", readout.body);
     readout.body["data"]
         .as_array()

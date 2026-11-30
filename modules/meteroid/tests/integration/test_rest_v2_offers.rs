@@ -3,8 +3,8 @@
 //! on it, a grant or a code's redemption ended early; and API v1 never showing a coupon giving an
 //! offer. Studio is 49.00 a month plus 10.00 a seat, in EUR.
 use crate::data::ids::TENANT_ID;
-use crate::test_rest_v2::{Answer, Fixture, fixture};
-use crate::test_rest_v2_subscriptions::seed;
+use crate::helpers::rest_v2::seed;
+use crate::helpers::rest_v2::{Answer, Fixture, fixture};
 use common_domain::actor::Actor;
 use common_domain::ids::{CouponId, OfferId};
 use meteroid_domain::coupons::{CouponNew, CouponOptions, CouponTerms};

@@ -203,8 +203,8 @@ type PeriodLines = (NaiveDate, Vec<(String, NaiveDate, NaiveDate, i64)>);
 /// The release's watermark backfills (`Reconcile watermark`, `Gaps at the cursor`, `Drafts never
 /// issued`) run on the subscriptions as they stand, their watermarks cleared first.
 async fn backfill_watermarks(env: &crate::harness::TestEnv, sub_id: SubscriptionId) {
-    use crate::release_migrations::{BILLING_ON_FACTS_UP, migration_section};
     use diesel_async::SimpleAsyncConnection;
+    use meteroid_testkit::release::{BILLING_ON_FACTS_UP, migration_section};
 
     let mut conn = env.conn().await;
     SubscriptionRow::set_reconcile_from(&mut conn, sub_id, None, None)

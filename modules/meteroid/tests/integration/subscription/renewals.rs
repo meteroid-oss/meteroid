@@ -17,9 +17,9 @@ use meteroid_store::repositories::pgmq::PgmqInterface;
 use meteroid_store::services::renewals::{self, RetentionGate, SweepReport};
 use rstest::rstest;
 
-use super::phases::{at, day};
 use crate::data::ids::*;
 use crate::harness::{TestEnv, subscription, test_env};
+use crate::helpers::phases::{at, day};
 
 /// A tenant without retention: only term renewals are noticed.
 struct NoRetention;

@@ -3,8 +3,8 @@
 //! coupons), replayed by their Idempotency-Key, read, listed by cursor, cancelled; snake_case
 //! enums, prefixed ids, and the problems a refused request answers.
 use crate::data::ids::TENANT_ID;
-use crate::test_rest_v2::fixture;
-use crate::test_rest_v2_subscriptions::{seed, seed_sites, site};
+use crate::helpers::rest_v2::fixture;
+use crate::helpers::rest_v2::{seed, seed_sites, site};
 use common_domain::ids::BaseId;
 use diesel_models::run::RunQueryDsl;
 use reqwest::StatusCode;
@@ -261,7 +261,7 @@ async fn test_rest_v2_checkout_sessions() {
     assert_eq!(missing.body["code"], "not_found");
 }
 
-fn refused_at(answer: &crate::test_rest_v2::Answer, path: &str) {
+fn refused_at(answer: &crate::helpers::rest_v2::Answer, path: &str) {
     assert_eq!(
         answer.status,
         StatusCode::UNPROCESSABLE_ENTITY,

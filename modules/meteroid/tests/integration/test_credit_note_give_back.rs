@@ -2,9 +2,10 @@
 //! what none of them can take becomes new, unrestricted credit that never expires.
 use crate::data::ids::{CUST_UBER_ID, PRODUCT_PLATFORM_FEE_ID, PRODUCT_SEATS_ID, TENANT_ID};
 use crate::helpers::credit::{Grant, assert_ledger_balances, fund_product_grant, wallets};
+use crate::helpers::invoice_lines::line;
+use crate::helpers::invoices::{draft, finalize, pay_amount};
 use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
 use crate::test_credit_promotional::{promotional, remaining, taxed_draft, test_error};
-use crate::test_customer_credit::{draft, finalize, line, pay_amount};
 use chrono::{Duration, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::{CreditGrantId, ProductId};

@@ -8,6 +8,8 @@ pub mod invoice_lines;
 pub mod invoices;
 pub mod network;
 pub mod outbox;
+pub mod phases;
 pub mod plans;
 pub mod resources;
+pub mod rest_v2;
 pub mod top_ups;

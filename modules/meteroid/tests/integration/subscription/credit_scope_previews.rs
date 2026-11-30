@@ -28,8 +28,9 @@ use crate::data::ids::{
 use crate::harness::{TestEnv, test_env};
 use crate::helpers::credit::{fund, grant_remaining};
 use crate::helpers::credit_recompute::{Fixture, fixture, metric_component};
+use crate::helpers::invoice_lines::line;
+use crate::helpers::invoices::{draft, finalize};
 use crate::meteroid_it::container::MeteroidSetup;
-use crate::test_customer_credit::{draft, finalize, line};
 
 /// Subscribes the customer from `start` to `components` only (the plan's own fee removed).
 async fn subscribe(

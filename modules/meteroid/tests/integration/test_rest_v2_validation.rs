@@ -7,8 +7,8 @@
 //! its coupons, a customer search matched literally. A body that does not read (a field
 //! it does not have, of the wrong type, missing) is `invalid_request` at the field's pointer.
 use crate::data::ids::{PRODUCT_FAMILY_ID, TENANT_ID};
-use crate::test_rest_v2::{Answer, Fixture, fixture};
-use crate::test_rest_v2_subscriptions::seed;
+use crate::helpers::rest_v2::seed;
+use crate::helpers::rest_v2::{Answer, Fixture, fixture};
 use common_domain::ids::CouponId;
 use meteroid_store::repositories::coupons::CouponInterface;
 use reqwest::StatusCode;

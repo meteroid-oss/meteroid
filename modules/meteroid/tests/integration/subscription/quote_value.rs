@@ -6,10 +6,10 @@ use meteroid_domain::enums::SubscriptionFeeBillingPeriod;
 use rstest::rstest;
 use rust_decimal_macros::dec;
 
-use super::phases::at;
 use super::trial_offers::draft_quote;
 use crate::data::ids::*;
 use crate::harness::{TestEnv, test_env};
+use crate::helpers::phases::at;
 
 /// An escalator of 10 % every two months, twice, with no end date: 29.00 for January and
 /// February, 31.90 for March and April, 35.09 from May, valued over 16 months (a year after the

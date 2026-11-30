@@ -2,10 +2,10 @@
 //! by metric (named by code, quantities as decimal strings), the tenant's summary, raw events by
 //! cursor, costs by bucket, unattributed usage, and the problems a refused read answers.
 use crate::data::ids::{CUST_SPOTIFY_ID, METRIC_BANDWIDTH};
+use crate::helpers::rest_v2::Fixture;
 use crate::meteroid_it;
 use crate::meteroid_it::clients::AllClients;
 use crate::meteroid_it::container::SeedLevel;
-use crate::test_rest_v2::Fixture;
 use chrono::{Duration, NaiveDateTime, SecondsFormat, Utc};
 use common_domain::ids::{BillableMetricId, CustomerId, TenantId};
 use meteroid_domain::StoreResult;
@@ -420,7 +420,7 @@ async fn test_rest_v2_usage_events_and_costs() {
 #[tokio::test]
 async fn test_rest_v2_subscription_usage() {
     let f = usage_fixture().await;
-    crate::test_rest_v2_subscriptions::seed(&f).await;
+    crate::helpers::rest_v2::seed(&f).await;
     let created = f
         .post_once(
             "/api/v2/subscriptions",

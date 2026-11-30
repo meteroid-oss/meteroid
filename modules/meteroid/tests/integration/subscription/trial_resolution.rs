@@ -14,9 +14,9 @@ use meteroid_domain::trials::{
 use meteroid_store::repositories::PlansInterface;
 use rstest::rstest;
 
-use super::phases::{at, day, documents};
 use crate::data::ids::*;
 use crate::harness::{TestEnv, subscription, test_env};
+use crate::helpers::phases::{at, day, documents};
 
 /// The first invoice billing Starter's platform fee.
 async fn first_platform_line(env: &TestEnv, sub: common_domain::ids::SubscriptionId) -> String {

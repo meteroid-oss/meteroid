@@ -602,7 +602,8 @@ async fn a_late_event_inside_the_entity_grace_is_paid_by_the_expired_credit() {
 /// January's 300 units (3000) settle the 2000 and the draft bills the other 1000.
 #[tokio::test]
 async fn a_note_inside_the_grace_leaves_its_value_for_the_late_usage() {
-    use crate::test_customer_credit::{draft, line};
+    use crate::helpers::invoice_lines::line;
+    use crate::helpers::invoices::draft;
 
     let usage = MutableMockUsageClient::new();
     let env = test_env_with_seed_and_usage(SeedLevel::PLANS, Arc::new(usage.clone())).await;

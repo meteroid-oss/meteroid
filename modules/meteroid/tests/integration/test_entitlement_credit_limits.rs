@@ -4,10 +4,10 @@ use crate::data::ids::{
     CUST_UBER_ID, METRIC_BANDWIDTH, PLAN_LEETCODE_ID, PLAN_STARTER_ID, PLAN_VERSION_STARTER_ID,
     PRODUCT_FAMILY_ID, TENANT_ID, USER_ID,
 };
+use crate::helpers::rest_v2::{fixture, refused};
 use crate::meteroid_it;
 use crate::meteroid_it::clients::AllClients;
 use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
-use crate::test_rest_v2::{fixture, refused};
 use common_domain::actor::Actor;
 use common_domain::ids::{
     AddOnId, AliasOr, BaseId, CreditUnitId, EntitlementEntityId, PlanVersionId, ResourceId,
@@ -459,7 +459,7 @@ async fn test_a_credit_limit_needs_credit_units() {
         .unwrap()
         .into_inner()
         .api_key;
-    let f = crate::test_rest_v2::Fixture {
+    let f = crate::helpers::rest_v2::Fixture {
         setup,
         client: http_client_tracing::client(),
         api_key,
@@ -2158,7 +2158,7 @@ async fn test_grpc_credit_grants_and_rules() {
 #[tokio::test]
 async fn test_rest_v2_a_version_reads_its_credit_rules_and_overage_prices() {
     // Deny access at zero needs the usage controls: the edition claims them.
-    let f = crate::test_rest_v2::credit_controls_fixture().await;
+    let f = crate::helpers::rest_v2::credit_controls_fixture().await;
     let unit = f
         .post(
             "/api/v2/credit-units",
@@ -2212,8 +2212,9 @@ async fn test_rest_v2_a_version_reads_its_credit_rules_and_overage_prices() {
                "charges": charges,
                "entitlements": [{"feature": "emails", "value": {"type": "on"}}]})
     };
-    let row =
-        |answer: &crate::test_rest_v2::Answer| answer.body["version"]["entitlements"][0].clone();
+    let row = |answer: &crate::helpers::rest_v2::Answer| {
+        answer.body["version"]["entitlements"][0].clone()
+    };
 
     let plan = f
         .post(

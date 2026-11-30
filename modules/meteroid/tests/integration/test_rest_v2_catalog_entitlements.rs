@@ -1,7 +1,7 @@
 //! API v2's catalog entitlements (ADR-0013 §25): features of each type and their patches, a
 //! row's lineage and history, feature statuses and codes, and the rows plans, add-ons and
 //! products hold; what a plan is sold for and whom a metric's usage is attributed to.
-use crate::test_rest_v2::{
+use crate::helpers::rest_v2::{
     Answer, Fixture, fixture, granted, listed, refused, row_id, seed_catalog,
 };
 use base64::Engine;

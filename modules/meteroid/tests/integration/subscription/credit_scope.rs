@@ -14,7 +14,8 @@ use rstest::rstest;
 use crate::data::ids::*;
 use crate::harness::{TestEnv, subscription, test_env};
 use crate::helpers::credit::{assert_ledger_balances, grant_remaining};
-use crate::test_customer_credit::{draft, line};
+use crate::helpers::invoice_lines::line;
+use crate::helpers::invoices::draft;
 
 async fn live_subscription(env: &TestEnv) -> SubscriptionId {
     subscription()
@@ -333,7 +334,7 @@ async fn credit_given_back_to_an_ended_grant_lapses_at_once(#[future] test_env: 
         (finalized.applied_credits, finalized.amount_due),
         (400, 100)
     );
-    crate::test_customer_credit::pay_amount(&env.setup, invoice.id, 100)
+    crate::helpers::invoices::pay_amount(&env.setup, invoice.id, 100)
         .await
         .expect("pay the fee");
 

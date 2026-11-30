@@ -384,3 +384,28 @@ pub async fn at_v2_3_3(base_url: &str) -> Result<AtV233, Box<dyn std::error::Err
     .await?;
     Ok(AtV233 { url, db, tenant })
 }
+
+/// The release's first migration, its additions and backfills, and its revert.
+pub const BILLING_ON_FACTS_UP: &str =
+    include_str!("../../../migrations/diesel/2026-11-16-171538_billing_on_facts/up.sql");
+
+pub const BILLING_ON_FACTS_DOWN: &str =
+    include_str!("../../../migrations/diesel/2026-11-16-171538_billing_on_facts/down.sql");
+
+/// The release's last migration's revert: main's scheduled_event, among others.
+pub const BILLING_LEGACY_DROPPED_DOWN: &str =
+    include_str!("../../../migrations/diesel/2026-11-16-171749_billing_legacy_dropped/down.sql");
+
+/// The section `title` of a migration (from its `-- ── title` header to the next one, or to the
+/// next original's part of a consolidated migration).
+pub fn migration_section<'a>(sql: &'a str, title: &str) -> &'a str {
+    let header = format!("-- ── {title} ");
+    let start = sql.find(&header).expect("the section");
+    let rest = &sql[start + header.len()..];
+    let end = ["\n-- ── ", "\n-- ══ "]
+        .iter()
+        .filter_map(|next| rest.find(next))
+        .min()
+        .map_or(sql.len(), |at| start + header.len() + at);
+    &sql[start..end]
+}

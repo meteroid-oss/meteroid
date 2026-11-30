@@ -4,12 +4,13 @@ use crate::data::ids::{
     CUST_UBER_ID, PRODUCT_CAPACITY_ID, PRODUCT_PLATFORM_FEE_ID, PRODUCT_SEATS_ID, TENANT_ID,
 };
 use crate::helpers::credit::{Grant, assert_ledger_balances, fund_product_grant};
+use crate::helpers::invoice_lines::line;
+use crate::helpers::invoices::finalize;
 use crate::meteroid_it::container::MeteroidSetup;
 use crate::meteroid_it::container::SeedLevel;
 use crate::test_credit_promotional::{
     assert_reconciles, paid, quoted, remaining, taxed_draft, test_error,
 };
-use crate::test_customer_credit::{finalize, line};
 use common_domain::ids::{CreditGrantId, ProductId};
 use meteroid_domain::LineItem;
 use meteroid_domain::credit::{CreditApplication, GrantClassification};

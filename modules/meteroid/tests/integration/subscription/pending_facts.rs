@@ -709,7 +709,7 @@ async fn the_facts_backfill_reads_a_public_plan_version_id_as_its_uuid(
     }
 
     let env = test_env.await;
-    let up = crate::release_migrations::BILLING_ON_FACTS_UP;
+    let up = meteroid_testkit::release::BILLING_ON_FACTS_UP;
     let from = up
         .find("CREATE FUNCTION pg_temp.plan_version_of")
         .expect("the decoding function");

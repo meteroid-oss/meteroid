@@ -34,11 +34,11 @@ use rstest::rstest;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 
-use super::phases::{at, day};
 use crate::data::ids::*;
 use crate::harness::{
     InvoicesAssertExt, SubscriptionAssertExt, SubscriptionBuilder, TestEnv, subscription, test_env,
 };
+use crate::helpers::phases::{at, day};
 
 const NOT_REDEEMABLE: &str = "This code can't be redeemed on your account.";
 

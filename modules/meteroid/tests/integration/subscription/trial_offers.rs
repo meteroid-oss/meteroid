@@ -7,9 +7,9 @@ use meteroid_domain::offers::{OfferNew, OfferPatch, OfferTrial, StartOfferChange
 use meteroid_domain::trials::{TrialEligibility, TrialEndAction, TrialWithoutCard};
 use rstest::rstest;
 
-use super::phases::{at, day, documents, seed_annual_platform};
 use crate::data::ids::*;
 use crate::harness::{TestEnv, subscription, test_env};
+use crate::helpers::phases::{at, day, documents, seed_annual_platform};
 
 /// Two weeks free, a card asked, without one awaiting payment.
 fn two_weeks(end_action: TrialEndAction) -> OfferTrial {

@@ -12,9 +12,11 @@ use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 use rstest::rstest;
 use rust_decimal_macros::dec;
 
-use super::phases::{at, day, phase, platform_at, ramp, set_phases, starter_from_jan_1 as starter};
 use crate::data::ids::*;
 use crate::harness::{TestEnv, subscription, test_env};
+use crate::helpers::phases::{
+    at, day, phase, platform_at, ramp, set_phases, starter_from_jan_1 as starter,
+};
 
 pub(super) async fn assert_timeline_replays(env: &TestEnv, sub_id: SubscriptionId) {
     meteroid_testkit::helpers::invariants::assert_timeline_replays(
@@ -422,7 +424,7 @@ async fn an_amendment_is_the_baseline_the_ramp_returns_to(#[future] test_env: Te
     .await
     .expect("phases set");
 
-    let mut amendment = super::phases::edit_price(starter.platform, 2500, false);
+    let mut amendment = crate::helpers::phases::edit_price(starter.platform, 2500, false);
     amendment.apply_mode = PlanChangeMode::EndOfPeriod;
     env.services()
         .schedule_amendment(Actor::System, starter.sub_id, TENANT_ID, amendment)
@@ -500,14 +502,14 @@ async fn a_plan_change_keeps_a_later_switch_and_replaces_one_of_its_day(
     let env = test_env.await;
     env.set_now(at(1, 15, 12));
     let starter = starter(&env).await;
-    let (annual, annual_platform) = super::phases::seed_annual_platform(&env).await;
+    let (annual, annual_platform) = crate::helpers::phases::seed_annual_platform(&env).await;
     set_phases(
         &env,
         starter.sub_id,
         vec![phase(
             day(3, 1),
             "Annual",
-            super::phases::switch_to(annual, vec![(annual_platform, dec!(250.00))]),
+            crate::helpers::phases::switch_to(annual, vec![(annual_platform, dec!(250.00))]),
         )],
     )
     .await

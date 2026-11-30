@@ -10,7 +10,7 @@ use rstest::rstest;
 use crate::data::ids::*;
 use crate::harness::{TestEnv, subscription, test_env};
 
-use crate::release_migrations::{
+use meteroid_testkit::release::{
     BILLING_LEGACY_DROPPED_DOWN as DROPPED_DOWN, BILLING_ON_FACTS_UP as FACTS,
 };
 

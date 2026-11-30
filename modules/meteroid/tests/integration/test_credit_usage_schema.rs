@@ -1,8 +1,9 @@
 //! Storage behind usage settlement and credit draws: what the schema itself guarantees.
 use crate::data::ids::{CUST_UBER_ID, PLAN_VERSION_1_LEETCODE_ID, TENANT_ID};
 use crate::helpers::credit::{fund, wallets};
+use crate::helpers::invoice_lines::line;
+use crate::helpers::invoices::{draft, finalize};
 use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
-use crate::test_customer_credit::{draft, finalize, line};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, SubscriptionId, UsageSettlementId, WalletId};

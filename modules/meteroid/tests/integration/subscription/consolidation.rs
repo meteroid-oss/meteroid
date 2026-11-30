@@ -1004,8 +1004,8 @@ async fn the_reconcile_watermark_counts_a_consolidated_renewal_as_issued(
     env.process_cycles().await;
     assert_eq!(consolidated_parents(&env, CUST_UBER_ID).await.len(), 1);
 
-    let migration = crate::release_migrations::migration_section(
-        crate::release_migrations::BILLING_ON_FACTS_UP,
+    let migration = meteroid_testkit::release::migration_section(
+        meteroid_testkit::release::BILLING_ON_FACTS_UP,
         "Reconcile watermark",
     );
     let backfill = &migration[migration.find("UPDATE subscription").expect("the backfill")..];

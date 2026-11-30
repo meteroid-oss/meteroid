@@ -9,3 +9,4 @@ modules/meteroid/crates/diesel-models-dunning/src/query/payment_reminders.rs | "
 modules/meteroid/crates/diesel-models-billing/src/query/invoices.rs | contains("CURRENT_TIMESTAMP") | the test that keeps the scan free of the session clock
 modules/meteroid/crates/meteroid-testkit/src/release.rs | now() | rows seeded at main's schema for the release migration tests; their stamps are never compared with billing times
 modules/meteroid/crates/meteroid-workers/src/misc/entitlement_validity_scan.rs | marked_at = clock_timestamp() | recompute marks, compared only with marks the database stamped
+modules/meteroid/crates/meteroid-testkit/src/helpers/rest_v2.rs | created_at = now() - make_interval | a REST v2 test ages an idempotency row the database stamped

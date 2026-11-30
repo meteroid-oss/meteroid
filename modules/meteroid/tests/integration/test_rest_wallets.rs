@@ -609,7 +609,7 @@ async fn rest_invoiced_top_up_is_issued_once_per_key() {
 
     let invoice_id =
         common_domain::ids::InvoiceId::from_proto(issued["invoice_id"].as_str().unwrap()).unwrap();
-    crate::test_customer_credit::pay_amount(&fixture.setup, invoice_id, 100_000)
+    crate::helpers::invoices::pay_amount(&fixture.setup, invoice_id, 100_000)
         .await
         .unwrap();
     let (_, paid_grants) = fixture.get(&customer_path("uber", "credit-grants")).await;
@@ -712,7 +712,7 @@ async fn admin_credit_nature_decides_before_or_after_tax() {
     )
     .await
     .unwrap();
-    let finalized = crate::test_customer_credit::finalize(&fixture.setup, draft.id)
+    let finalized = crate::helpers::invoices::finalize(&fixture.setup, draft.id)
         .await
         .unwrap()
         .invoice;

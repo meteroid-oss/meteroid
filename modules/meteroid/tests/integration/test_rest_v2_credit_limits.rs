@@ -1,9 +1,9 @@
 //! ADR-0013 §5, §23: limits counted from credits through REST v2 and the gRPC refusal codes the
 //! dashboard reads, on the core edition (no usage controls).
 use crate::data::ids::TENANT_ID;
+use crate::helpers::rest_v2::{Answer, Fixture, fixture, refused};
 use crate::meteroid_it;
 use crate::meteroid_it::clients::AllClients;
-use crate::test_rest_v2::{Answer, Fixture, fixture, refused};
 use meteroid_grpc::meteroid::api::entitlements::v1 as grpc;
 use meteroid_store::repositories::CreditUnitsInterface;
 use reqwest::StatusCode;

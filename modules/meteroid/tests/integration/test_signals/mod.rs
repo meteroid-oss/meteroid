@@ -102,7 +102,7 @@ async fn owed_invoice(
             cycle_index: None,
             currency: sub.currency.clone(),
             invoice_number: number.to_string(),
-            line_items: vec![crate::test_customer_credit::line(
+            line_items: vec![crate::helpers::invoice_lines::line(
                 "Services", amount_due, false,
             )],
             coupons: vec![],

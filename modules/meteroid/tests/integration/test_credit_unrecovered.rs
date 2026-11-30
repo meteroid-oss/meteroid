@@ -3,8 +3,9 @@
 //! reports nothing.
 use crate::data::ids::{CUST_UBER_ID, TENANT_ID};
 use crate::helpers::credit::{assert_ledger_balances, available};
+use crate::helpers::invoice_lines::line;
+use crate::helpers::invoices::{draft, finalize, pay_amount};
 use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
-use crate::test_customer_credit::{draft, finalize, line, pay_amount};
 use chrono::NaiveDateTime;
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, InvoiceId, PaymentTransactionId};

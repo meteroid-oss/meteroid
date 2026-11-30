@@ -2,8 +2,9 @@
 //! credit still pays the taxed total. Each test states its invoice in whole figures at 20% tax.
 use crate::data::ids::{CUST_UBER_ID, INVOICING_ENTITY_ID, TENANT_ID};
 use crate::helpers::credit::{Grant, assert_ledger_balances, fund_grant, grant_remaining};
+use crate::helpers::invoice_lines::line;
+use crate::helpers::invoices::{finalize, pay_amount};
 use crate::meteroid_it::container::MeteroidSetup;
-use crate::test_customer_credit::{finalize, line, pay_amount};
 use chrono::{Duration, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::CreditGrantId;

@@ -2,10 +2,10 @@
 //! properties JSON scalars) and result (`accepted`, `rejected` at their pointers), on v1's
 //! metering path; v1 unchanged.
 use crate::data::ids::CUST_UBER_ID;
+use crate::helpers::rest_v2::Fixture;
 use crate::meteroid_it;
 use crate::meteroid_it::clients::AllClients;
 use crate::meteroid_it::container::SeedLevel;
-use crate::test_rest_v2::Fixture;
 use common_domain::ids::{BaseId, CustomerId, TenantId};
 use metering_grpc::meteroid::metering::v1::event::CustomerId as EventCustomer;
 use meteroid_domain::StoreResult;
