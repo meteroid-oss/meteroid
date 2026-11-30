@@ -1,15 +1,15 @@
 import { cn } from '@md/ui'
 import { useDeferredValue, useLayoutEffect, useRef, useState } from 'react'
-import { useFormContext, useWatch } from 'react-hook-form'
 
 import { QuoteView } from '@/features/quotes/QuoteView'
-import { useQuoteTotals } from '@/features/quotes/editor/useQuoteTotals'
+import { withPricedLines } from '@/features/quotes/editor/quotePreview'
+import { useEditorTotals, useQuoteTotals } from '@/features/quotes/editor/useQuoteTotals'
 import { withServerCouponOffers } from '@/features/quotes/quoteTerms'
 
-import type { QuoteLine } from '@/features/quotes/detail/QuoteLinesTable'
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
+import type { QuotePreview } from '@/features/quotes/editor/quotePreview'
 import type { MinimumCommitment } from '@/rpc/api/plans/v1/models_pb'
-import type { CreateQuote, DetailedQuote } from '@/rpc/api/quotes/v1/models_pb'
+import type { CreateQuote } from '@/rpc/api/quotes/v1/models_pb'
 
 /** The document's own width; the pane scales it down to fit, never up. */
 const PAPER_WIDTH = 816
@@ -24,8 +24,6 @@ const PAPER_CLASS =
 
 const setInert = (element: HTMLDivElement | null) => element?.setAttribute('inert', '')
 
-type QuotePreview = { quote: DetailedQuote; lines: QuoteLine[] }
-
 /** The whole document, with the totals of the same request as the side preview's (cached). */
 export const QuoteFullPreview = ({
   preview,
@@ -38,16 +36,20 @@ export const QuoteFullPreview = ({
   quoteId?: string
   minimumCommitment?: MinimumCommitment
 }) => {
-  const { totals, priceSchedule, couponTerms, offer } = useQuoteTotals(totalsRequest, quoteId)
+  const { totals, priceSchedule, couponTerms, offer, pricedLines } = useQuoteTotals(
+    totalsRequest,
+    quoteId
+  )
+  const priced = withPricedLines(preview, pricedLines)
   return (
     <QuoteView
       quote={{
-        ...preview.quote,
+        ...priced.quote,
         priceSchedule,
-        couponTerms: withServerCouponOffers(preview.quote.couponTerms, couponTerms),
+        couponTerms: withServerCouponOffers(priced.quote.couponTerms, couponTerms),
       }}
       mode="preview"
-      subscriptionComponents={preview.lines}
+      subscriptionComponents={priced.lines}
       minimumCommitment={minimumCommitment}
       totals={totals}
       offer={offer}
@@ -122,14 +124,14 @@ export const QuoteEditorRail = ({
   withTotals = true,
   quoteId,
 }: QuoteEditorRailProps) => {
-  const { control } = useFormContext<QuoteFormValues>()
-  const values = useWatch({ control }) as Partial<QuoteFormValues>
+  const { values, ...totals } = useEditorTotals(
+    buildTotalsRequest,
+    !withTotals || Boolean(totalsBlockedReason) || totalsLoading,
+    quoteId
+  )
   const deferredValues = useDeferredValue(values)
 
-  const preview = buildPreview(deferredValues)
-  const request =
-    !withTotals || totalsBlockedReason || totalsLoading ? undefined : buildTotalsRequest(values)
-  const totals = useQuoteTotals(request, quoteId)
+  const preview = withPricedLines(buildPreview(deferredValues), totals.pricedLines)
   const { bounds, paper, scale, width, height } = useFitToBox()
 
   return (

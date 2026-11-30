@@ -1,5 +1,3 @@
-import { useFormContext, useWatch } from 'react-hook-form'
-
 import { DealSummary } from '@/features/quotes/editor/DealSummary'
 import { EditorSection } from '@/features/quotes/editor/EditorSection'
 import { ACTIVATION_LABELS, PAYMENT_LABELS, startLabel } from '@/features/quotes/editor/quoteLabels'
@@ -9,7 +7,7 @@ import {
   scheduleRules,
   termWords,
 } from '@/features/quotes/editor/quoteSchedule'
-import { useQuoteTotals } from '@/features/quotes/editor/useQuoteTotals'
+import { useEditorTotals } from '@/features/quotes/editor/useQuoteTotals'
 import { formatDefaultNetTerms } from '@/lib/mapping/priceToSubscriptionFee'
 import { parseAndFormatDate } from '@/utils/date'
 
@@ -59,11 +57,12 @@ export const SummarySection = ({
   schedule,
   quoteId,
 }: SummarySectionProps) => {
-  const { control } = useFormContext<QuoteFormValues>()
-  const values = useWatch({ control }) as Partial<QuoteFormValues>
   // The same request as the preview's: served from the same cache.
-  const request = totalsBlockedReason || totalsLoading ? undefined : buildTotalsRequest(values)
-  const totals = useQuoteTotals(request, quoteId)
+  const { values, request, ...totals } = useEditorTotals(
+    buildTotalsRequest,
+    Boolean(totalsBlockedReason) || totalsLoading,
+    quoteId
+  )
   const rules = scheduleRules(schedule)
   const intro = schedule && introDiscountOf(schedule.phases)
   const ramp = schedule && hasRamp(schedule.phases)
@@ -121,6 +120,7 @@ export const SummarySection = ({
         isLoading={totals.isLoading}
         isUpdating={totals.isUpdating}
         isError={totals.isError}
+        error={totals.error}
         pendingReason={
           totalsBlockedReason ?? (totalsLoading || request ? undefined : 'Unavailable')
         }

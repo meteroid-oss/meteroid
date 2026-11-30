@@ -177,11 +177,9 @@ export const ChargeForm = ({
       <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
         Cancel
       </Button>
-      {kind && (
-        <Button type="button" variant="primary" size="sm" disabled={pending} onClick={submit}>
-          {submitLabel}
-        </Button>
-      )}
+      <Button type="button" variant="primary" size="sm" disabled={pending || !kind} onClick={submit}>
+        {submitLabel}
+      </Button>
     </>
   )
 
@@ -207,7 +205,11 @@ export const ChargeForm = ({
     return (
       <ChargeLayout
         preview={<PreviewNote name={name} included={included} />}
-        footer={<FormFooter>{actions}</FormFooter>}
+        footer={
+          <FormFooter leading={!kind && <FooterHint>Pick what it charges for to continue.</FooterHint>}>
+            {actions}
+          </FormFooter>
+        }
       >
         {lead}
         {included && (
@@ -304,6 +306,7 @@ export interface NewChargeFormProps {
   creditPack?: boolean
   /** Kinds not offered here, e.g. seats on an add-on. */
   hiddenKinds?: ChargeKind[]
+  namePlaceholder?: string
   submitLabel: string
   pending?: boolean
   onCancel: () => void
@@ -321,6 +324,7 @@ export const NewChargeForm = ({
   manyLevels = false,
   creditPack = false,
   hiddenKinds = [],
+  namePlaceholder = 'e.g. API calls, Seats',
   submitLabel,
   pending,
   onCancel,
@@ -369,7 +373,7 @@ export const NewChargeForm = ({
             <ChargeNameInput
               value={name}
               onChange={setName}
-              placeholder="e.g. API calls, Seats"
+              placeholder={namePlaceholder}
               autoFocus
             />
             <CatalogProductPicker
@@ -441,9 +445,12 @@ export const NewChargeForm = ({
         <ChargeLayout
           preview={<PreviewNote />}
           footer={
-            <FormFooter>
+            <FormFooter leading={<FooterHint>Name it to continue.</FooterHint>}>
               <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
                 Cancel
+              </Button>
+              <Button type="button" variant="primary" size="sm" disabled>
+                {submitLabel}
               </Button>
             </FormFooter>
           }
@@ -454,3 +461,7 @@ export const NewChargeForm = ({
     </>
   )
 }
+
+const FooterHint = ({ children }: { children: ReactNode }) => (
+  <p className="text-xs text-muted-foreground">{children}</p>
+)

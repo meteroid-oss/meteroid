@@ -44,7 +44,13 @@ import { formatCurrencyNoRounding, formatUsage } from '@/utils/numbers'
 
 import type { ComponentFeeType } from '@/features/pricing'
 import type { LineFigures } from '@/features/quotes/editor/lineFigures'
-import type { EditorLine, LineDetailState, QuoteV2State } from '@/features/quotes/editor/quoteV2'
+import type { DiscountedLine } from '@/features/quotes/editor/quotePreview'
+import type {
+  EditorLine,
+  LineDetailState,
+  LineKey,
+  QuoteV2State,
+} from '@/features/quotes/editor/quoteV2'
 import type {
   PriceComponentsState,
   UsageExampleKey,
@@ -72,6 +78,8 @@ interface RowCells {
   /** The kind's own entries of the row menu. */
   menuItems: ReactNode
   needsConfiguration: boolean
+  /** The amount is a usage example's estimate. */
+  usage?: boolean
 }
 
 // What a line charges for, as the plan editor names it; a fixed fee needs no badge.
@@ -124,6 +132,8 @@ interface LinesTableProps {
   setV2: Dispatch<SetStateAction<QuoteV2State>>
   /** Descriptions, discounts and order; without it the lines read as priced. */
   lineEditing: boolean
+  /** The discounted lines as the server prices them. */
+  discounted: Map<LineKey, DiscountedLine>
   actions: LinesTableActions
 }
 
@@ -138,6 +148,7 @@ export const LinesTable = ({
   v2,
   setV2,
   lineEditing,
+  discounted,
   actions,
 }: LinesTableProps) => {
   const creditUnits = useCreditUnits()
@@ -336,6 +347,7 @@ export const LinesTable = ({
     }
 
     return {
+      usage: isExampleUsage(price),
       badge: FEE_BADGES[feeType],
       cadence: getComponentBillingLabel(component),
       quantity,
@@ -375,6 +387,7 @@ export const LinesTable = ({
       amount = example.amount
     }
     return {
+      usage: isExampleUsage(price),
       badge: 'Extra',
       cadence: getPriceBillingLabel(price),
       quantity,
@@ -463,6 +476,26 @@ export const LinesTable = ({
     }
   }
 
+  // What a discounted line bills, from the server's discounted fee; undefined: nothing to show.
+  const discountedAmount = (row: Row, cells: RowCells, line: DiscountedLine): ReactNode => {
+    if (cells.usage) {
+      return line.exampleUsageAmount ? (
+        <span className="text-muted-foreground">
+          ≈ {formatCurrencyNoRounding(line.exampleUsageAmount, currency)}
+        </span>
+      ) : undefined
+    }
+    const amount = line.fee && feeFigures(line.fee, currency, creditUnits).amount
+    if (!amount) return undefined
+    return row.kind === 'addOn' && row.quantity > 1 ? (
+      <span className="text-muted-foreground">
+        {row.quantity} × {amount}
+      </span>
+    ) : (
+      amount
+    )
+  }
+
   const renderRow = (row: Row, index: number) => {
     const key = pricedRows[index].key
     const cells =
@@ -484,6 +517,12 @@ export const LinesTable = ({
     // An invalid discount keeps its row open, so the error stays in sight.
     const detailsOpen = lineEditing && (openDetails.has(row.line.key) || Boolean(error))
     const discountValue = discount.trim()
+    // Until the server prices the discount as typed, the line reads at its list price.
+    const priced = discounted.get(row.line.key)
+    const netAmount =
+      priced && !error && discountValue && Number(priced.discountPercent) === Number(discountValue)
+        ? discountedAmount(row, cells, priced)
+        : undefined
 
     return (
       <Fragment key={`${row.line.key}#${index}`}>
@@ -526,8 +565,13 @@ export const LinesTable = ({
           <TableCell className="py-2 text-right align-top">{cells.price}</TableCell>
           <TableCell className="py-2 text-right align-top">
             <FirstLine className="justify-end whitespace-nowrap tabular-nums">
-              {cells.amount}
+              {netAmount ?? cells.amount}
             </FirstLine>
+            {netAmount !== undefined && (
+              <div className="whitespace-nowrap text-xs tabular-nums text-muted-foreground line-through">
+                {cells.amount}
+              </div>
+            )}
           </TableCell>
           <TableCell className="py-2 align-top">
             <FirstLine className="justify-end">

@@ -198,6 +198,7 @@ export const AddonCreateForm = ({
             familyLocalId={family}
             anyFamily
             creditPack
+            namePlaceholder="Add-on name, e.g. Priority support"
             context={`First price · ${currency}`}
             submitLabel={submitLabel}
             pending={create.isPending}

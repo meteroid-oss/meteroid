@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 
 import { unitIsCurrency } from '@/features/plans/charges/kinds'
 import { levelSize, levelWords } from '@/features/subscriptions/capacityLevels'
+import { useDebounceValue } from '@/hooks/useDebounce'
 import { useQuery } from '@/lib/connectrpc'
 import { AddPaymentMethodDialog } from '@/pages/portal/customer/AddPaymentMethodDialog'
 import { FeeType } from '@/rpc/api/prices/v1/models_pb'
@@ -641,6 +642,8 @@ const AddOnsTab = ({
                 subscriptionId: sm.subscription?.id ?? '',
                 kind: 'addon',
                 targetId: confirm.a.addOnId,
+                min: 0,
+                max: confirm.a.maxInstances ?? undefined,
               }
             : null
         }
@@ -648,9 +651,9 @@ const AddOnsTab = ({
         periodEnd={sm.subscription?.currentPeriodEnd}
         busy={!!confirm && busyId === confirm.a.addOnId}
         onClose={() => setConfirm(null)}
-        onConfirm={async () => {
+        onConfirm={async target => {
           if (!confirm) return
-          await setQty(confirm.a, confirm.target)
+          await setQty(confirm.a, target)
           setConfirm(null)
         }}
       />
@@ -703,8 +706,7 @@ const CommitmentsCard = ({
       {components.map((c, i) => {
         const isSeats = c.kind === 'seats'
         const current = Number(c.current)
-        const min = c.min != null ? Number(c.min) : 0
-        const max = c.max != null ? Number(c.max) : undefined
+        const { min, max } = seatBounds(c, true)
         return (
           <div
             key={seatKey(c)}
@@ -806,6 +808,7 @@ const CommitmentsCard = ({
                 kind: 'seats',
                 targetId: confirm.c.componentId,
                 seatAddOnId: confirm.c.addOnId,
+                ...seatBounds(confirm.c, sm.allowDowngrade),
               }
             : null
         }
@@ -813,9 +816,9 @@ const CommitmentsCard = ({
         periodEnd={sm.subscription?.currentPeriodEnd}
         busy={!!confirm && busyId === seatKey(confirm.c)}
         onClose={() => setConfirm(null)}
-        onConfirm={async () => {
+        onConfirm={async target => {
           if (!confirm) return
-          await setQty(confirm.c, confirm.target)
+          await setQty(confirm.c, target)
           setConfirm(null)
         }}
       />
@@ -1154,10 +1157,20 @@ interface PendingQtyChange {
   targetId: string
   // 'seats' charged by an add-on: its add_on_id, `targetId` then empty.
   seatAddOnId?: string
+  min: number
+  max?: number
 }
 
 /** A seat charge's key: its plan charge, else the add-on charging it. */
 const seatKey = (c: AdjustableComponent) => c.componentId || c.addOnId || ''
+
+const seatBounds = (c: AdjustableComponent, allowDowngrade: boolean) => {
+  const min = c.min != null ? Number(c.min) : 0
+  return {
+    min: allowDowngrade ? min : Math.max(min, Number(c.current)),
+    max: c.max != null ? Number(c.max) : undefined,
+  }
+}
 
 // Fees that bill a fixed amount per unit each period — the only ones we can give
 // a reliable recurring estimate for. Usage/capacity depend on metered consumption.
@@ -1206,12 +1219,45 @@ const QuantityChangeModal = ({
   periodEnd?: string
   busy: boolean
   onClose: () => void
-  onConfirm: () => void
+  onConfirm: (target: number) => void
+}) => (
+  <Modal open={!!change} onClose={onClose} maxWidth={440}>
+    {change && (
+      <QuantityChangeBody
+        key={`${change.kind}:${change.targetId}:${change.seatAddOnId ?? ''}`}
+        change={change}
+        currency={currency}
+        periodEnd={periodEnd}
+        busy={busy}
+        onClose={onClose}
+        onConfirm={onConfirm}
+      />
+    )}
+  </Modal>
+)
+
+const QuantityChangeBody = ({
+  change,
+  currency,
+  periodEnd,
+  busy,
+  onClose,
+  onConfirm,
+}: {
+  change: PendingQtyChange
+  currency: string
+  periodEnd?: string
+  busy: boolean
+  onClose: () => void
+  onConfirm: (target: number) => void
 }) => {
-  const delta = change ? change.target - change.current : 0
+  // The customer picks the final quantity here, so a +N change is one adjustment (one invoice).
+  const [target, setTarget] = useState(change.target)
+  const previewTarget = useDebounceValue(target, 300)
+  const delta = target - change.current
   const isIncrease = delta > 0
-  const isRemoval = !!change && change.target === 0 && change.current > 0
-  const fee = change?.fee
+  const isRemoval = target === 0 && change.current > 0
+  const fee = change.fee
   const unit = unitMinor(fee, currency)
   const recurringDelta =
     fee && unit != null && RECURRING_FEES.has(fee.feeType) ? unit * delta : null
@@ -1219,29 +1265,31 @@ const QuantityChangeModal = ({
 
   // Authoritative cost preview from the backend (same path that bills the change).
   // Two hooks, only the relevant one enabled — connect-query needs a stable method.
-  const isAddon = change?.kind === 'addon'
+  const isAddon = change.kind === 'addon'
+  const hasChange = previewTarget !== change.current
   const addonPreview = useQuery(
     previewAddOnQuantity,
     {
-      subscriptionId: change?.subscriptionId ?? '',
-      addOnId: change?.targetId ?? '',
-      quantity: change?.target ?? 0,
+      subscriptionId: change.subscriptionId,
+      addOnId: change.targetId,
+      quantity: previewTarget,
     },
-    { enabled: !!change && isAddon }
+    { enabled: isAddon && hasChange }
   )
   const seatsPreview = useQuery(
     previewSeats,
     {
-      subscriptionId: change?.subscriptionId ?? '',
-      componentId: change?.targetId ?? '',
-      quantity: change?.target ?? 0,
-      addOnId: change?.seatAddOnId || undefined,
+      subscriptionId: change.subscriptionId,
+      componentId: change.targetId,
+      quantity: previewTarget,
+      addOnId: change.seatAddOnId || undefined,
     },
-    { enabled: !!change && !isAddon }
+    { enabled: !isAddon && hasChange }
   )
   const pq = isAddon ? addonPreview : seatsPreview
-  const preview = pq.data?.preview
-  const previewLoading = !!change && pq.isLoading
+  const stale = previewTarget !== target
+  const preview = stale ? undefined : pq.data?.preview
+  const previewLoading = delta !== 0 && (stale || pq.isLoading)
 
   // Prefer the server's verdict on whether this bills now; fall back to the sign
   // of the delta until the preview lands.
@@ -1249,83 +1297,93 @@ const QuantityChangeModal = ({
   const proration = preview?.proration
 
   return (
-    <Modal open={!!change} onClose={onClose} maxWidth={440}>
-      {change && (
-        <div style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ fontSize: 16, fontWeight: 600 }}>
-              {isRemoval ? `Remove ${change.name}?` : `Update ${change.name}`}
-            </span>
-            <ModalCloseButton onClose={onClose} />
-          </div>
+    <div style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <span style={{ fontSize: 16, fontWeight: 600 }}>
+          {isRemoval ? `Remove ${change.name}?` : `Update ${change.name}`}
+        </span>
+        <ModalCloseButton onClose={onClose} />
+      </div>
 
-          <div
-            style={{
-              border: '1px solid var(--mtp-border)',
-              borderRadius: 'var(--mtp-r-ctrl)',
-              padding: '14px 16px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
-              background: 'var(--mtp-surface-2)',
-            }}
-          >
-            <SummaryLine label="Quantity" value={`${change.current} → ${change.target}`} />
-            <SummaryLine label="Unit price" value={feeLabel(change.fee, currency)} />
-            {recurringDelta != null && recurringDelta !== 0 && (
-              <SummaryLine
-                label="Ongoing"
-                value={`${signed(recurringDelta)} ${periodSuffix(fee!.cadence)}`.trim()}
-              />
-            )}
-            {immediate && (
-              <SummaryLine
-                label="Due today"
-                value={
-                  previewLoading
-                    ? 'Calculating…'
-                    : preview
-                      ? money(preview.immediateTotalCents, currency)
-                      : '—'
-                }
-                accent
-              />
-            )}
-          </div>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <span style={{ fontSize: 13, color: 'var(--mtp-text-2)' }}>New quantity</span>
+        <Stepper
+          value={target}
+          min={change.min}
+          max={change.max}
+          disabled={busy}
+          editable
+          onChange={setTarget}
+        />
+      </div>
 
-          <p style={{ fontSize: 12.5, color: 'var(--mtp-text-2)', lineHeight: 1.5, margin: 0 }}>
-            {immediate
-              ? proration
-                ? `Billed now, prorated for the ${proration.daysRemaining} day${
-                    proration.daysRemaining === 1 ? '' : 's'
-                  } remaining in your current billing period.`
-                : 'This increase is billed now, prorated for the days remaining in your current billing period.'
-              : `This reduction takes effect at the end of your current billing period${
-                  periodEnd ? ` (${date(periodEnd)})` : ''
-                }. You keep what you have until then.`}
-          </p>
+      <div
+        style={{
+          border: '1px solid var(--mtp-border)',
+          borderRadius: 'var(--mtp-r-ctrl)',
+          padding: '14px 16px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 10,
+          background: 'var(--mtp-surface-2)',
+        }}
+      >
+        <SummaryLine label="Quantity" value={`${change.current} → ${target}`} />
+        <SummaryLine label="Unit price" value={feeLabel(change.fee, currency)} />
+        {recurringDelta != null && recurringDelta !== 0 && (
+          <SummaryLine
+            label="Ongoing"
+            value={`${signed(recurringDelta)} ${periodSuffix(fee!.cadence)}`.trim()}
+          />
+        )}
+        {immediate && delta !== 0 && (
+          <SummaryLine
+            label="Due today"
+            value={
+              previewLoading
+                ? 'Calculating…'
+                : preview
+                  ? money(preview.immediateTotalCents, currency)
+                  : '—'
+            }
+            accent
+          />
+        )}
+      </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 9 }}>
-            <PButton variant="secondary" onClick={onClose}>
-              Cancel
-            </PButton>
-            <PButton
-              variant={isRemoval ? 'danger' : 'primary'}
-              loading={busy}
-              disabled={previewLoading}
-              onClick={onConfirm}
-            >
-              {isRemoval
-                ? 'Remove'
-                : !immediate
-                  ? 'Schedule change'
-                  : preview && preview.immediateTotalCents > 0n
-                    ? 'Confirm & pay'
-                    : 'Confirm change'}
-            </PButton>
-          </div>
-        </div>
+      {delta !== 0 && (
+        <p style={{ fontSize: 12.5, color: 'var(--mtp-text-2)', lineHeight: 1.5, margin: 0 }}>
+          {immediate
+            ? proration
+              ? `Billed now, prorated for the ${proration.daysRemaining} day${
+                  proration.daysRemaining === 1 ? '' : 's'
+                } remaining in your current billing period.`
+              : 'This increase is billed now, prorated for the days remaining in your current billing period.'
+            : `This reduction takes effect at the end of your current billing period${
+                periodEnd ? ` (${date(periodEnd)})` : ''
+              }. You keep what you have until then.`}
+        </p>
       )}
-    </Modal>
+
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 9 }}>
+        <PButton variant="secondary" onClick={onClose}>
+          Cancel
+        </PButton>
+        <PButton
+          variant={isRemoval ? 'danger' : 'primary'}
+          loading={busy}
+          disabled={delta === 0 || previewLoading}
+          onClick={() => onConfirm(target)}
+        >
+          {isRemoval
+            ? 'Remove'
+            : !immediate
+              ? 'Schedule change'
+              : preview && preview.immediateTotalCents > 0n
+                ? 'Confirm & pay'
+                : 'Confirm change'}
+        </PButton>
+      </div>
+    </div>
   )
 }

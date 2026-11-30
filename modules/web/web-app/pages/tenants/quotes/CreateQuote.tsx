@@ -1000,6 +1000,10 @@ export const CreateQuote = ({
                           lineEditing={v2Gates.lineEditing}
                           minimumCommitment={minimumCommitmentField}
                           requireCustomer={!isTemplate}
+                          buildTotalsRequest={isTemplate ? undefined : buildTotalsRequest}
+                          totalsBlockedReason={totalsBlockedReason}
+                          totalsLoading={totalsLoading}
+                          quoteId={editQuoteId}
                         />
 
                         {!isTemplate && hasSlot('quoteCreate.phases') && (

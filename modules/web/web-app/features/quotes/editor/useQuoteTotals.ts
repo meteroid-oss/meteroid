@@ -1,11 +1,13 @@
 import { skipToken } from '@connectrpc/connect-query'
 import { keepPreviousData } from '@tanstack/react-query'
 import { useRef } from 'react'
+import { useFormContext, useWatch } from 'react-hook-form'
 
 import { useDebounceValue } from '@/hooks/useDebounce'
 import { useQuery } from '@/lib/connectrpc'
 import { previewQuoteTotals } from '@/rpc/api/quotes/v1/quotes-QuotesService_connectquery'
 
+import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
 import type { CreateQuote } from '@/rpc/api/quotes/v1/models_pb'
 
 const DEBOUNCE_MS = 400
@@ -42,9 +44,27 @@ export function useQuoteTotals(quote: CreateQuote | undefined, quoteId?: string)
     /** The coupons' terms and the quote's offer, as the document would read them. */
     couponTerms: debouncedKey ? query.data?.couponTerms : undefined,
     offer: debouncedKey ? query.data?.offer : undefined,
+    /** Each line as saving would price it: a discounted one with its discounted fee. */
+    pricedLines: debouncedKey
+      ? { components: query.data?.components, addOns: query.data?.addOns }
+      : undefined,
     /** Nothing to show yet: the first totals of this state are on their way. */
     isLoading: debouncedKey !== '' && !query.data && !query.isError,
     isUpdating: key !== debouncedKey || query.isFetching,
     isError: query.isError,
+    /** Why the server could not price this state. */
+    error: query.error?.rawMessage,
   }
+}
+
+/** The totals of the editor's form as it stands; none requested while `blocked`. */
+export function useEditorTotals(
+  buildTotalsRequest: (values: Partial<QuoteFormValues>) => CreateQuote | undefined,
+  blocked: boolean,
+  quoteId?: string
+) {
+  const { control } = useFormContext<QuoteFormValues>()
+  const values = useWatch({ control }) as Partial<QuoteFormValues>
+  const request = blocked ? undefined : buildTotalsRequest(values)
+  return { values, request, ...useQuoteTotals(request, quoteId) }
 }

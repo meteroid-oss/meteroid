@@ -236,6 +236,10 @@ message Rollout {
   repeated string excluded_customer_ids = 37;
   // Once scheduled: owners decide by it, or the review default does.
   optional string review_due_on = 38;
+  // Who may approve besides the requester (the viewer, while a draft).
+  repeated string approver_names = 39;
+  // The requester approving their own request as an owner, while others could approve it.
+  bool approves_as_owner = 40;
 }
 
 message RolloutSubscription {

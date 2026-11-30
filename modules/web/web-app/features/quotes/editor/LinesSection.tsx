@@ -21,9 +21,12 @@ import { priceSummaryBadges } from '@/features/plans/pricecomponents/utils'
 import { useCreditUnits } from '@/features/pricing/CreditUnitPriceFields'
 import { protoFeeTypeToComponentFeeType } from '@/features/pricing/formData'
 import { couponGivesLabel } from '@/features/productCatalog/coupons/discountLabel'
+import { DealSummary } from '@/features/quotes/editor/DealSummary'
 import { EditorSection } from '@/features/quotes/editor/EditorSection'
 import { LinesTable } from '@/features/quotes/editor/LinesTable'
+import { discountedLines } from '@/features/quotes/editor/quotePreview'
 import { discountError } from '@/features/quotes/editor/quoteV2'
+import { useEditorTotals } from '@/features/quotes/editor/useQuoteTotals'
 import { PlanLockChip } from '@/features/settings/components/PlanLockChip'
 import {
   FeeDialog,
@@ -37,11 +40,13 @@ import {
 } from '@/features/subscriptions/pricecomponents/PriceComponentsLogic'
 
 import type { LinesTableActions } from '@/features/quotes/editor/LinesTable'
+import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
 import type { EditorLine, QuoteV2State } from '@/features/quotes/editor/quoteV2'
 import type { PriceComponentsState } from '@/features/subscriptions/pricecomponents/PriceComponentsLogic'
 import type { AddOn } from '@/rpc/api/addons/v1/models_pb'
 import type { Coupon } from '@/rpc/api/coupons/v1/models_pb'
 import type { PriceComponent } from '@/rpc/api/pricecomponents/v1/models_pb'
+import type { CreateQuote } from '@/rpc/api/quotes/v1/models_pb'
 import type { Dispatch, ReactNode, SetStateAction } from 'react'
 
 type AddOnSelection = { addOnId: string; quantity?: number }
@@ -71,7 +76,15 @@ interface LinesSectionProps {
   minimumCommitment?: ReactNode
   /** A quote prices for a customer; a template does not. */
   requireCustomer?: boolean
+  /** The totals request: the estimate under the lines, and the discounted lines' amounts. */
+  buildTotalsRequest?: (values: Partial<QuoteFormValues>) => CreateQuote | undefined
+  /** Why the totals can't be requested yet, in words for the user. */
+  totalsBlockedReason?: string
+  totalsLoading?: boolean
+  quoteId?: string
 }
+
+const noRequest = () => undefined
 
 export const LinesSection = ({
   customerId,
@@ -94,7 +107,16 @@ export const LinesSection = ({
   lineEditing,
   minimumCommitment,
   requireCustomer = true,
+  buildTotalsRequest,
+  totalsBlockedReason,
+  totalsLoading = false,
+  quoteId,
 }: LinesSectionProps) => {
+  const totals = useEditorTotals(
+    buildTotalsRequest ?? noRequest,
+    !buildTotalsRequest || Boolean(totalsBlockedReason) || totalsLoading,
+    quoteId
+  )
   const [addingFee, setAddingFee] = useState(false)
   const [overrideComponentId, setOverrideComponentId] = useState<string>()
   const [editExtraIndex, setEditExtraIndex] = useState<number>()
@@ -160,6 +182,7 @@ export const LinesSection = ({
           v2={v2}
           setV2={setV2}
           lineEditing={lineEditing}
+          discounted={discountedLines(totals.pricedLines)}
           actions={actions}
         />
 
@@ -252,6 +275,19 @@ export const LinesSection = ({
 
         {minimumCommitment && (
           <div className="border-t border-border pt-4">{minimumCommitment}</div>
+        )}
+
+        {buildTotalsRequest && (
+          <DealSummary
+            totals={totals.totals}
+            isLoading={totals.isLoading}
+            isUpdating={totals.isUpdating}
+            isError={totals.isError}
+            error={totals.error}
+            pendingReason={
+              totalsBlockedReason ?? (totalsLoading || totals.request ? undefined : 'Unavailable')
+            }
+          />
         )}
 
         {addingFee && (

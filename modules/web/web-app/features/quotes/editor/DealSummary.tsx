@@ -29,6 +29,8 @@ interface DealSummaryProps {
   isLoading: boolean
   isUpdating: boolean
   isError: boolean
+  /** The server's reason, shown when the totals failed. */
+  error?: string
   /** Why no totals can be computed yet, when the editor can't send its state. */
   pendingReason?: string
   className?: string
@@ -39,6 +41,7 @@ export const DealSummary = ({
   isLoading,
   isUpdating,
   isError,
+  error,
   pendingReason,
   className,
 }: DealSummaryProps) => {
@@ -92,7 +95,11 @@ export const DealSummary = ({
       )
     }
     if (isError && !isLoading) {
-      return <p className="text-sm text-muted-foreground">Unavailable</p>
+      return (
+        <p className="text-sm text-muted-foreground">
+          {error ? `Unavailable: ${error}` : 'Unavailable'}
+        </p>
+      )
     }
     return (
       <div className="flex flex-col gap-2" aria-busy="true">

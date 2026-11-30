@@ -107,6 +107,9 @@ message PreviewQuoteTotalsResponse {
   // As the document would read them: its coupons' terms and the offer it gives, as they are now.
   repeated QuoteCouponTerms coupon_terms = 3;
   optional QuoteCouponOffer offer = 4;
+  // The lines as saving would store them: a discounted line with its discounted and list fees.
+  repeated QuoteComponent components = 5;
+  repeated QuoteAddOn add_ons = 6;
 }
 
 

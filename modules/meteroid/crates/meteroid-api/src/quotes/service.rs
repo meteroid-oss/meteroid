@@ -691,6 +691,16 @@ impl QuotesService for QuoteServiceComponents {
                 .as_ref()
                 .and_then(|offer| offer.document.as_ref())
                 .map(mapping::quotes::coupon_offer_to_proto),
+            components: valued
+                .components
+                .iter()
+                .map(|c| mapping::quotes::quote_component_to_proto(c, &valued.quote.currency))
+                .collect(),
+            add_ons: valued
+                .add_ons
+                .iter()
+                .map(mapping::quotes::quote_add_on_to_proto)
+                .collect(),
         }))
     }
 

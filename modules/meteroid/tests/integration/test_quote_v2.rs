@@ -1016,7 +1016,7 @@ async fn a_quote_totals_its_discounted_lines() {
         Some(rust_decimal::Decimal::new(4000, 2))
     );
 
-    let previewed = env
+    let preview = env
         .clients
         .quotes
         .clone()
@@ -1026,10 +1026,19 @@ async fn a_quote_totals_its_discounted_lines() {
         })
         .await
         .unwrap()
-        .into_inner()
-        .totals
-        .unwrap();
-    assert_eq!(previewed, totals, "the editor shows what saving stores");
+        .into_inner();
+    assert_eq!(
+        preview.totals.unwrap(),
+        totals,
+        "the editor shows what saving stores"
+    );
+    let seats = preview
+        .components
+        .iter()
+        .find(|c| c.price_component_id.as_deref() == Some(COMP_NOTION_SEATS_ID.as_proto().as_str()))
+        .expect("the preview prices each line");
+    assert_eq!(seats.discount_percent.as_deref(), Some("20"));
+    assert!(seats.list_fee.is_some() && seats.fee != seats.list_fee);
 
     let quotes = env
         .clients

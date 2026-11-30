@@ -3,7 +3,7 @@ import { useMemo } from 'react'
 
 import { formDataToPrice } from '@/features/pricing'
 import { scheduleRules } from '@/features/quotes/editor/quoteSchedule'
-import { lineKeys, v2ToCreateQuote } from '@/features/quotes/editor/quoteV2'
+import { discountError, lineKeys, v2ToCreateQuote } from '@/features/quotes/editor/quoteV2'
 import { trialEndToProto } from '@/features/quotes/quoteTrial'
 import { useQuery } from '@/lib/connectrpc'
 import { mapDatev2 } from '@/lib/mapping'
@@ -34,10 +34,81 @@ import type { InvoicingEntity } from '@/rpc/api/invoicingentities/v1/models_pb'
 import type { PriceComponent } from '@/rpc/api/pricecomponents/v1/models_pb'
 import type { Price } from '@/rpc/api/prices/v1/models_pb'
 import type { PreviewPriceItem } from '@/rpc/api/prices/v1/prices_pb'
-import type { DetailedQuote } from '@/rpc/api/quotes/v1/models_pb'
+import type { DetailedQuote, QuoteAddOn, QuoteComponent } from '@/rpc/api/quotes/v1/models_pb'
 
 export interface PreviewLine extends QuoteLine {
   key: LineKey
+}
+
+export interface QuotePreview {
+  quote: DetailedQuote
+  lines: PreviewLine[]
+  /** Each line's discount as edited, valid ones only. */
+  discounts: Map<LineKey, number>
+}
+
+/** The lines as the server prices them (`previewQuoteTotals`), saving would store the same. */
+export interface PricedLines {
+  components?: QuoteComponent[]
+  addOns?: QuoteAddOn[]
+}
+
+export type DiscountedLine = Pick<
+  QuoteLine,
+  'fee' | 'listFee' | 'discountPercent' | 'exampleUsageAmount'
+>
+
+/** The discounted lines by key, with the fees the server discounted. */
+export function discountedLines(priced?: PricedLines): Map<LineKey, DiscountedLine> {
+  const lines: [LineKey, DiscountedLine][] = [
+    ...(priced?.components ?? []).map((c): [LineKey, DiscountedLine] => [
+      c.priceComponentId ? lineKeys.component(c.priceComponentId) : lineKeys.extra(c.name),
+      c,
+    ]),
+    ...(priced?.addOns ?? []).map((a): [LineKey, DiscountedLine] => [lineKeys.addOn(a.addOnId), a]),
+  ]
+  return new Map(
+    lines
+      .filter(([, line]) => line.discountPercent)
+      .map(([key, line]) => [
+        key,
+        {
+          fee: line.fee,
+          listFee: line.listFee,
+          discountPercent: line.discountPercent,
+          exampleUsageAmount: line.exampleUsageAmount,
+        },
+      ])
+  )
+}
+
+/**
+ * The preview with each discounted line billed at the server's discounted fee, once the server
+ * priced the discount as edited.
+ */
+export function withPricedLines(preview: QuotePreview, priced?: PricedLines): QuotePreview {
+  const discounted = new Map(
+    [...discountedLines(priced)].filter(
+      ([key, line]) => preview.discounts.get(key) === Number(line.discountPercent)
+    )
+  )
+  if (discounted.size === 0) return preview
+  return {
+    ...preview,
+    quote: {
+      ...preview.quote,
+      addOns: preview.quote.addOns.map(a => {
+        const line = discounted.get(lineKeys.addOn(a.addOnId))
+        return line
+          ? { ...a, fee: line.fee, listFee: line.listFee, discountPercent: line.discountPercent }
+          : a
+      }),
+    },
+    lines: preview.lines.map(line => {
+      const priced = discounted.get(line.key)
+      return priced ? { ...line, ...priced } : line
+    }),
+  }
 }
 
 const bigintSafe = (_: string, v: unknown) => (typeof v === 'bigint' ? v.toString() : v)
@@ -218,7 +289,7 @@ interface PreviewQuoteInput {
   schedule?: QuoteScheduleState
 }
 
-/** The unsaved quote as the customer will read it. Line discounts are only applied on save. */
+/** The unsaved quote as the customer will read it, at list prices: see `withPricedLines`. */
 export function buildPreviewQuote({
   values: data,
   currency,
@@ -234,7 +305,7 @@ export function buildPreviewQuote({
   customer,
   invoicingEntity,
   schedule,
-}: PreviewQuoteInput): { quote: DetailedQuote; lines: QuoteLine[] } {
+}: PreviewQuoteInput): QuotePreview {
   const v2Fields = v2ToCreateQuote(v2, orderedLines)
   const position = new Map(orderedLines.map((line, index) => [line.key, index + 1]))
   const presentation = (key: LineKey) => ({
@@ -337,5 +408,12 @@ export function buildPreviewQuote({
       },
     }),
     lines: lines.map(line => ({ ...line, ...presentation(line.key) })),
+    discounts: new Map(
+      Object.entries(v2.lineDetails).flatMap(([key, detail]): [LineKey, number][] =>
+        detail.discountPercent.trim() && !discountError(detail.discountPercent)
+          ? [[key, Number(detail.discountPercent)]]
+          : []
+      )
+    ),
   }
 }

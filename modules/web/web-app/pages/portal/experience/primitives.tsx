@@ -1,4 +1,4 @@
-import { CSSProperties, ReactNode, useEffect } from 'react'
+import { CSSProperties, ReactNode, useEffect, useState } from 'react'
 
 import { StatusBadge } from './format'
 
@@ -433,6 +433,7 @@ export const Stepper = ({
   onChange,
   disabled,
   busy,
+  editable,
 }: {
   value: number
   min?: number
@@ -440,6 +441,8 @@ export const Stepper = ({
   onChange: (next: number) => void
   disabled?: boolean
   busy?: boolean
+  /** The value can also be typed in. */
+  editable?: boolean
 }) => (
   <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
     <StepBtn
@@ -451,18 +454,22 @@ export const Stepper = ({
         <path d="M5 12h14" />
       </svg>
     </StepBtn>
-    <div
-      style={{
-        minWidth: 34,
-        textAlign: 'center',
-        fontFamily: 'var(--mtp-mono)',
-        fontSize: 14,
-        fontWeight: 600,
-        color: 'var(--mtp-text)',
-      }}
-    >
-      {busy ? <Spinner size={13} /> : value}
-    </div>
+    {editable && !busy ? (
+      <QuantityInput value={value} min={min} max={max} disabled={disabled} onChange={onChange} />
+    ) : (
+      <div
+        style={{
+          minWidth: 34,
+          textAlign: 'center',
+          fontFamily: 'var(--mtp-mono)',
+          fontSize: 14,
+          fontWeight: 600,
+          color: 'var(--mtp-text)',
+        }}
+      >
+        {busy ? <Spinner size={13} /> : value}
+      </div>
+    )}
     <StepBtn
       ariaLabel="Increase"
       disabled={disabled || busy || (max != null && value >= max)}
@@ -474,6 +481,51 @@ export const Stepper = ({
     </StepBtn>
   </div>
 )
+
+const QuantityInput = ({
+  value,
+  min,
+  max,
+  disabled,
+  onChange,
+}: {
+  value: number
+  min: number
+  max?: number
+  disabled?: boolean
+  onChange: (next: number) => void
+}) => {
+  const [draft, setDraft] = useState<string | null>(null)
+  const commit = () => {
+    if (draft == null) return
+    const n = Number.parseInt(draft, 10)
+    setDraft(null)
+    if (Number.isFinite(n)) onChange(Math.min(Math.max(n, min), max ?? Number.MAX_SAFE_INTEGER))
+  }
+  return (
+    <input
+      aria-label="Quantity"
+      inputMode="numeric"
+      value={draft ?? String(value)}
+      disabled={disabled}
+      onChange={e => setDraft(e.target.value.replace(/[^0-9]/g, ''))}
+      onBlur={commit}
+      onKeyDown={e => e.key === 'Enter' && commit()}
+      style={{
+        width: 56,
+        height: 28,
+        textAlign: 'center',
+        fontFamily: 'var(--mtp-mono)',
+        fontSize: 14,
+        fontWeight: 600,
+        color: 'var(--mtp-text)',
+        background: 'var(--mtp-surface)',
+        border: '1px solid var(--mtp-border-2)',
+        borderRadius: 'var(--mtp-r-sm)',
+      }}
+    />
+  )
+}
 
 /* -------------------------------------------------------------------- spinner */
 
