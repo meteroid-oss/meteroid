@@ -61,7 +61,8 @@ RUN if [ "$(cat /opt/chef/edition)" = enterprise ]; then \
     else \
       cargo chef cook --recipe-path /opt/chef/recipe.json --profile $PROFILE --package metering-server; \
     fi
-# Build application
+# Build application. The target directory is dropped in the same layer: it changes on every
+# commit, and exporting it to the build cache would evict the cooked dependencies above.
 COPY . .
 
 # The edition the planner chose. The Enterprise metering-api also serves the analytics planes
@@ -72,18 +73,18 @@ RUN if [ "$(cat /opt/chef/edition)" = enterprise ]; then \
       cd ee && CARGO_TARGET_DIR=/opt/src/target cargo build --locked -p meteroid-enterprise-metering --bin metering-api --profile $PROFILE; \
     else \
       cargo build --locked -p metering-server --bin metering-api --profile $PROFILE; \
-    fi
+    fi && \
+    out=/opt/src/target/$([ "$PROFILE" = dev ] && echo debug || echo "$PROFILE") && \
+    install -D -t /opt/bin "$out/metering-api" && rm -rf /opt/src/target
 
 
 FROM debian:trixie-slim AS runtime
 COPY LICENSE /usr/share/doc/meteroid/LICENSE
-ARG PROFILE
-ARG TARGET_DIR=$PROFILE
 RUN apt-get update && \
     apt-get upgrade -y && \
     apt-get install --no-install-recommends -y ca-certificates libssl3 libpq5 && \
     rm -rf /var/lib/apt/lists/*
-COPY --from=builder /opt/src/target/$TARGET_DIR/metering-api /usr/local/bin/metering-api
+COPY --from=builder /opt/bin/metering-api /usr/local/bin/metering-api
 COPY --from=builder /bin/grpc_health_probe /bin/grpc_health_probe
 
 RUN groupadd --system md --gid 151 \

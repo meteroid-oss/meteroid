@@ -48,7 +48,8 @@ RUN if [ "$(cat /opt/chef/edition)" = enterprise ]; then \
     else \
       cargo chef cook --recipe-path /opt/chef/recipe.json --profile $PROFILE --package meteroid-oss-workers; \
     fi
-# Build application
+# Build application. The target directory is dropped in the same layer: it changes on every
+# commit, and exporting it to the build cache would evict the cooked dependencies above.
 COPY . .
 
 # The license public key, when provided; only the Enterprise edition verifies licenses
@@ -65,7 +66,9 @@ RUN if [ "$(cat /opt/chef/edition)" = enterprise ]; then \
       cd ee && CARGO_TARGET_DIR=/opt/src/target cargo build --locked -p meteroid-enterprise-workers --bin meteroid-worker --profile $PROFILE; \
     else \
       cargo build --locked -p meteroid-oss-workers --bin meteroid-worker --profile $PROFILE; \
-    fi
+    fi && \
+    out=/opt/src/target/$([ "$PROFILE" = dev ] && echo debug || echo "$PROFILE") && \
+    install -D -t /opt/bin "$out/meteroid-worker" && rm -rf /opt/src/target
 
 
 FROM debian:trixie-slim AS runtime
@@ -73,13 +76,11 @@ COPY LICENSE /usr/share/doc/meteroid/LICENSE
 # Official images send the anonymous daily report (docs.meteroid.com/self-hosting/telemetry); METEROID_TELEMETRY=off stops it.
 ENV METEROID_TELEMETRY=on \
     METEROID_DEPLOYMENT=docker
-ARG PROFILE
-ARG TARGET_DIR=$PROFILE
 RUN apt-get update && \
     apt-get upgrade -y && \
     apt-get install --no-install-recommends -y ca-certificates libssl3 libpq5 && \
     rm -rf /var/lib/apt/lists/*
-COPY --from=builder /opt/src/target/$TARGET_DIR/meteroid-worker /usr/local/bin/meteroid-worker
+COPY --from=builder /opt/bin/meteroid-worker /usr/local/bin/meteroid-worker
 # The binary's former names, for deployments that run one explicitly. Removed in 2.1.
 RUN ln -s meteroid-worker /usr/local/bin/meteroid-scheduler \
     && ln -s meteroid-worker /usr/local/bin/meteroid-workers
