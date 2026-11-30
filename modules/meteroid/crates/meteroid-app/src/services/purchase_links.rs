@@ -6,27 +6,27 @@ use common_domain::country::CountryCode;
 use common_domain::ids::{AliasOr, BaseId, CheckoutSessionId, CustomerId, ProductId, TenantId};
 use error_stack::Report;
 use license_protocol::protocol::PurchaseRequest;
-use meteroid_store::Store;
-use meteroid_store::domain::checkout_sessions::{
+use meteroid_domain::checkout_sessions::{
     CheckoutSession, CheckoutSessionStatus, CheckoutType, CreateCheckoutSession,
 };
-use meteroid_store::domain::eligibility::{self, CustomerFacts};
-use meteroid_store::domain::enums::{CustomerType, SubscriptionFeeBillingPeriod};
-use meteroid_store::domain::plan_options::{PlanOption, PlanOptionRef};
-use meteroid_store::domain::price_cells::{OptionPricing, currencies, resolve_option};
-use meteroid_store::domain::purchase_links::{
+use meteroid_domain::eligibility::{self, CustomerFacts};
+use meteroid_domain::enums::{CustomerType, SubscriptionFeeBillingPeriod};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::plan_options::{PlanOption, PlanOptionRef};
+use meteroid_domain::price_cells::{OptionPricing, currencies, resolve_option};
+use meteroid_domain::purchase_links::{
     AllowedBuyerTypes, InstanceId, LivePurchaseLink, PurchaseAttemptRestart, PurchaseLink,
     PurchaseLinkSession, PurchaseLinkSessionNew, TaxIdCollection,
 };
-use meteroid_store::domain::subscription_components::{
+use meteroid_domain::subscription_components::{
     ComponentParameterization, ComponentParameters, CreateSubscriptionComponents, SubscriptionFee,
 };
-use meteroid_store::domain::usage_levels::{self, ChosenLevel};
-use meteroid_store::domain::{
+use meteroid_domain::usage_levels::{self, ChosenLevel};
+use meteroid_domain::{
     Address, CustomerNew, CustomerPatch, CustomerTaxStatus, PriceComponent,
     is_complete_billing_information,
 };
-use meteroid_store::errors::StoreError;
+use meteroid_store::Store;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 use meteroid_store::repositories::credit_units::CreditUnitsInterface;

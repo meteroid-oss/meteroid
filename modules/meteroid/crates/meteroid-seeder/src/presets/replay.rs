@@ -14,24 +14,25 @@ use common_domain::ids::{
     WalletId,
 };
 use common_utils::decimals::ToSubunit;
-use meteroid_store::domain::credit::{
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit::{
     AutoTopUpChange, AutomaticTopUp, AutomaticTopUpConfig, AutomaticTopUpMethod,
     ConfigureCreditWallet, CreditGrantSource, CustomerCreditGrant, GrantClassification,
 };
-use meteroid_store::domain::credit_units::CreditUnit;
-use meteroid_store::domain::entitlement_fold::{Effect, GrantValue, LimitValue};
-use meteroid_store::domain::entitlement_policy::{AtLimit, FeaturePolicy};
-use meteroid_store::domain::entitlements::EntitlementSpec;
-use meteroid_store::domain::enums::{
+use meteroid_domain::credit_units::CreditUnit;
+use meteroid_domain::entitlement_fold::{Effect, GrantValue, LimitValue};
+use meteroid_domain::entitlement_policy::{AtLimit, FeaturePolicy};
+use meteroid_domain::entitlements::EntitlementSpec;
+use meteroid_domain::enums::{
     DeclineKind, InvoicePaymentStatus, InvoiceStatusEnum, PaymentMethodTypeEnum, PaymentStatusEnum,
     SubscriptionActivationCondition,
 };
-use meteroid_store::domain::{
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{
     CreateSubscription, CustomerConnection, CustomerPatch, CustomerPaymentMethod,
     CustomerPaymentMethodNew, EntitlementNew, FullPlan, Invoice, LineItemKind,
     PaymentMethodsConfig, SubscriptionNew, SubscriptionPatch,
 };
-use meteroid_store::errors::StoreError;
 use meteroid_store::hooks::SeededBudget;
 use meteroid_store::repositories::credit::customer_credit::DEFAULT_PRIORITY;
 use meteroid_store::repositories::credit::customer_credit_wallets::FundCustomerCreditWallet;
@@ -43,7 +44,7 @@ use meteroid_store::repositories::{
 };
 use meteroid_store::services::sandbox_replay::SandboxReplayInterface;
 use meteroid_store::services::{InvoiceDelivery, ReplayedTopUp, SellCustomerCredit};
-use meteroid_store::{Services, Store, StoreResult};
+use meteroid_store::{Services, Store};
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
@@ -1379,7 +1380,7 @@ pub(super) fn configure_wallet(
     denomination: &str,
     currency: &str,
     low_balance_thresholds: &[Decimal],
-    usage_at_zero: meteroid_store::domain::credit_exhausted::UsageAtZero,
+    usage_at_zero: meteroid_domain::credit_exhausted::UsageAtZero,
     auto_top_up: Option<&AutoTopUpSpec>,
     units: &HashMap<String, CreditUnit>,
 ) -> StoreResult<ConfigureCreditWallet> {
@@ -1400,7 +1401,7 @@ pub(super) fn configure_wallet(
                 .collect::<StoreResult<Vec<_>>>()?,
         ),
         usage_at_zero: Some(usage_at_zero),
-        unit_price: meteroid_store::domain::credit::UnitPriceChange::Keep,
+        unit_price: meteroid_domain::credit::UnitPriceChange::Keep,
         actor_id: None,
         // The demo scenario stands for a customer who agreed to the automatic charges.
         consent_attested_by: Some(common_domain::actor::Actor::System),

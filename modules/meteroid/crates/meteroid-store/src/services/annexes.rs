@@ -1,18 +1,7 @@
-use crate::domain::DetailedInvoice;
-use crate::domain::invoice_annex_templates::{
-    AnnexColumn, AnnexDefinition, ColumnAggregation, ColumnSource, ColumnTransform,
-    EventTableDefinition,
-};
-use crate::domain::invoice_lines::{LineItem, SubLineAttributes};
-use crate::domain::invoices::{
-    InvoiceAnnex, InvoiceAnnexCell, InvoiceAnnexGroup, InvoiceAnnexRow, InvoiceAnnexTable,
-};
-use crate::errors::StoreError;
 use crate::repositories::subscriptions::usage_attribution::usage_scopes_of;
 use crate::services::Services;
 use crate::services::clients::usage::EventSearchOptions;
 use crate::store::PgConn;
-use crate::{StoreResult, domain};
 use chrono::{DateTime, NaiveDateTime, NaiveTime, Utc};
 use common_domain::ids::{CustomerId, InvoiceId, PlanVersionId, SubscriptionId, TenantId};
 use diesel_models::billable_metrics::BillableMetricRow;
@@ -20,6 +9,17 @@ use diesel_models::invoice_annex_templates::InvoiceAnnexTemplateRow;
 use diesel_models::invoices::InvoiceRow;
 use metering_grpc::meteroid::metering::v1::Event;
 use metering_grpc::meteroid::metering::v1::query_raw_events_request::SortOrder;
+use meteroid_domain::DetailedInvoice;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::invoice_annex_templates::{
+    AnnexColumn, AnnexDefinition, ColumnAggregation, ColumnSource, ColumnTransform,
+    EventTableDefinition,
+};
+use meteroid_domain::invoice_lines::{LineItem, SubLineAttributes};
+use meteroid_domain::invoices::{
+    InvoiceAnnex, InvoiceAnnexCell, InvoiceAnnexGroup, InvoiceAnnexRow, InvoiceAnnexTable,
+};
+use meteroid_domain::{self as domain, StoreResult};
 use rust_decimal::Decimal;
 use scoped_futures::ScopedFutureExt;
 use std::collections::{HashMap, HashSet};
@@ -734,7 +734,7 @@ fn to_timestamp(dt: NaiveDateTime) -> prost_types::Timestamp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::invoice_annex_templates::EventSource;
+    use meteroid_domain::invoice_annex_templates::EventSource;
     use std::collections::HashMap;
 
     fn event(props: &[(&str, &str)], ts: &str) -> Event {
@@ -986,9 +986,9 @@ mod tests {
     /// parent line has `quantity: None`, so rates must come from the sub-lines.
     #[test]
     fn billed_rates_reads_matrix_sub_lines() {
-        use crate::domain::invoice_lines::{LineItemKind, SubLineItem};
         use chrono::NaiveDate;
         use common_domain::ids::BaseId;
+        use meteroid_domain::invoice_lines::{LineItemKind, SubLineItem};
 
         let sub = |client: &str, qty: i64, unit_cents: i64| SubLineItem {
             local_id: "s".to_string(),

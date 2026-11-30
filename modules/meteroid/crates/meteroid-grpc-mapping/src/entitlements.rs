@@ -1,8 +1,8 @@
 //! Entitlement values and effects between the store and the gRPC API.
 use meteroid_app::conversions::ProtoConv;
+use meteroid_domain::entitlement_fold::{Effect, GrantValue, LimitValue};
+use meteroid_domain::entitlements::ConfigValue;
 use meteroid_grpc::meteroid::api::entitlements::v1 as proto;
-use meteroid_store::domain::entitlement_fold::{Effect, GrantValue, LimitValue};
-use meteroid_store::domain::entitlements::ConfigValue;
 use rust_decimal::Decimal;
 use tonic::Status;
 

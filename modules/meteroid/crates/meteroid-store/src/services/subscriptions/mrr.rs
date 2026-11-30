@@ -1,6 +1,3 @@
-use crate::StoreResult;
-use crate::domain::SubscriptionDetails;
-use crate::errors::StoreError;
 use crate::services::Services;
 use crate::services::credit::coupon_grant::has_started;
 use crate::services::subscriptions::insert::context::QuotedLine;
@@ -13,6 +10,9 @@ use diesel_models::enums::{MrrMovementType, SubscriptionEventType};
 use diesel_models::subscription_events::SubscriptionEventRow;
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::SubscriptionDetails;
+use meteroid_domain::errors::StoreError;
 use rust_decimal::Decimal;
 use uuid::Uuid;
 

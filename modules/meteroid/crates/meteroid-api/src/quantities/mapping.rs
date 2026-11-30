@@ -1,7 +1,5 @@
+use meteroid_domain::managed_quantities::{ManagedQuantity, QuantityDecrease, QuantityIncrease};
 use meteroid_grpc::meteroid::api::quantities::v1 as proto;
-use meteroid_store::domain::managed_quantities::{
-    ManagedQuantity, QuantityDecrease, QuantityIncrease,
-};
 
 pub fn increase_to_proto(increase: QuantityIncrease) -> proto::QuantityIncrease {
     match increase {

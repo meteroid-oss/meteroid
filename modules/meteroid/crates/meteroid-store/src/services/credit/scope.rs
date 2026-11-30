@@ -1,9 +1,6 @@
 //! Which subscription an invoice line bills, and so whose credit may pay it: the line's own record,
 //! else the subscription of its component or add-on (historical rows persist across plan changes),
 //! else the invoice's. Consolidated parents and lines stored before the record rely on the lookups.
-use crate::StoreResult;
-use crate::domain::LineItem;
-use crate::errors::StoreError;
 use crate::services::credit::invalid;
 use crate::store::PgConn;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
@@ -15,6 +12,9 @@ use diesel_models::subscription_add_ons::SubscriptionAddOnRow;
 use diesel_models::subscription_components::SubscriptionComponentRow;
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
+use meteroid_domain::LineItem;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
 use std::collections::HashMap;
 
 /// The subscriptions of the components and add-ons a document's lines name, loaded once.
@@ -181,7 +181,7 @@ mod tests {
             metric_id: None,
             description: None,
             group_by_dimensions: None,
-            kind: crate::domain::LineItemKind::Regular,
+            kind: meteroid_domain::LineItemKind::Regular,
             credit_grant_amount: None,
             credit_grant_expiry: None,
             credit_grant_included: false,

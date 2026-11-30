@@ -58,16 +58,16 @@ pub enum CouponCreditScope {
     Subscription,
 }
 
-impl From<meteroid_store::domain::coupons::CouponCreditScope> for CouponCreditScope {
-    fn from(value: meteroid_store::domain::coupons::CouponCreditScope) -> Self {
+impl From<meteroid_domain::coupons::CouponCreditScope> for CouponCreditScope {
+    fn from(value: meteroid_domain::coupons::CouponCreditScope) -> Self {
         match value {
-            meteroid_store::domain::coupons::CouponCreditScope::Customer => Self::Customer,
-            meteroid_store::domain::coupons::CouponCreditScope::Subscription => Self::Subscription,
+            meteroid_domain::coupons::CouponCreditScope::Customer => Self::Customer,
+            meteroid_domain::coupons::CouponCreditScope::Subscription => Self::Subscription,
         }
     }
 }
 
-impl From<CouponCreditScope> for meteroid_store::domain::coupons::CouponCreditScope {
+impl From<CouponCreditScope> for meteroid_domain::coupons::CouponCreditScope {
     fn from(value: CouponCreditScope) -> Self {
         match value {
             CouponCreditScope::Customer => Self::Customer,

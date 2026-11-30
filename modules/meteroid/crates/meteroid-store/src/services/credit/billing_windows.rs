@@ -1,9 +1,5 @@
 //! The usage windows an invoice bills and what their usage prices at, as invoicing derives them:
 //! the upcoming invoice of each subscription, a draft's or a final invoice's own windows.
-use crate::StoreResult;
-use crate::constants::Currencies;
-use crate::domain::{BillableMetric, Period, SubscriptionDetails, SubscriptionFee, UsagePeriod};
-use crate::errors::StoreError;
 use crate::repositories::credit::customer_credit::normalized_currency;
 use crate::repositories::subscriptions::SubscriptionInterface;
 use crate::services::clients::usage::{GroupedUsageData, UsageClient, UsageData};
@@ -26,6 +22,10 @@ use common_domain::ids::{
 };
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::{Report, ResultExt};
+use meteroid_domain::StoreResult;
+use meteroid_domain::constants::Currencies;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{BillableMetric, Period, SubscriptionDetails, SubscriptionFee, UsagePeriod};
 use std::collections::HashSet;
 
 /// One metric's usage window, as the upcoming invoice of a subscription bills it.
@@ -42,7 +42,7 @@ pub struct PlannedWindow {
     pub tax_inclusive: bool,
     /// The taxes its invoice line will levy (rates only), resolved by [`resolve_window_taxes`];
     /// empty when untaxed or not resolved.
-    pub taxes: Vec<crate::domain::TaxDetail>,
+    pub taxes: Vec<meteroid_domain::TaxDetail>,
     pub period: Period,
     pub start: NaiveDateTime,
     pub end: NaiveDateTime,
@@ -67,7 +67,7 @@ pub struct MoneyOverage {
     /// Currency major units per credit.
     pub rate: rust_decimal::Decimal,
     /// The taxes its invoice line levies (rates only); empty when untaxed or not resolved.
-    pub taxes: Vec<crate::domain::TaxDetail>,
+    pub taxes: Vec<meteroid_domain::TaxDetail>,
 }
 
 impl PlannedWindow {
@@ -226,7 +226,7 @@ pub async fn subscription_windows(
     details: &SubscriptionDetails,
 ) -> StoreResult<Vec<PlannedWindow>> {
     // A free trial's usage is never billed: the invoice ending it opens cycle 0, with no arrears.
-    if details.subscription.status == crate::domain::SubscriptionStatusEnum::TrialActive
+    if details.subscription.status == meteroid_domain::SubscriptionStatusEnum::TrialActive
         && crate::services::subscriptions::in_free_trial_period_tx(conn, &details.subscription)
             .await?
     {
@@ -386,7 +386,7 @@ async fn rate_windows(
     planned: &mut [PlannedWindow],
 ) -> StoreResult<()> {
     for window in planned.iter_mut() {
-        let MeteredFee::Usage(crate::domain::UsagePricingModel::DimensionRates(rates)) =
+        let MeteredFee::Usage(meteroid_domain::UsagePricingModel::DimensionRates(rates)) =
             &window.fee
         else {
             continue;
@@ -403,7 +403,7 @@ async fn rate_windows(
         window.card = Some(card);
     }
     let card_of = |window: &PlannedWindow| match &window.fee {
-        MeteredFee::Usage(crate::domain::UsagePricingModel::RateCard {
+        MeteredFee::Usage(meteroid_domain::UsagePricingModel::RateCard {
             rate_card_id,
             multiplier,
             overrides,
@@ -434,7 +434,7 @@ async fn rate_windows(
         }
         window.card = Some(billing_core::pricing::CardRates {
             on: window.start.date(),
-            ..crate::domain::price_components::card_rates_with_overrides(
+            ..meteroid_domain::price_components::card_rates_with_overrides(
                 card, multiplier, &overrides,
             )
         });

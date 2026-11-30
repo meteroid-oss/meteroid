@@ -1,12 +1,12 @@
-use crate::StoreResult;
-use crate::domain::org_security_audit_log::{
-    Actor, RecordSecurityEvent, SecurityEventType, SecurityRequestContext,
-};
-use crate::errors::StoreError;
 use crate::store::{PgConn, Store};
 use common_domain::ids::{BaseId, OrganizationId};
 use diesel_models::org_security_audit_log::OrgSecurityAuditLogRowNew;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::org_security_audit_log::{
+    Actor, RecordSecurityEvent, SecurityEventType, SecurityRequestContext,
+};
 
 #[async_trait::async_trait]
 pub trait SecurityAuditInterface {

@@ -1,27 +1,28 @@
 //! The basic check (ADR 0011 §3.14): values, exact app counts and read event usage, decided per
 //! level; the live engine then merges its monitor usage and denials through `live_check`.
-use crate::domain::entitlement_checks::{
-    AppCountExplain, CheckHint, CheckLevel, CheckLevelExplain, CheckReason, CheckRequest,
-    CheckResponse, CheckedFeature, LevelUsage, LevelValue, LiveCheckLevel, LiveCheckRequest,
-    LiveLevelUsage, ResolvedLevel, USAGE_UNAVAILABLE_WARNING, UsageSource,
-};
-use crate::domain::entitlement_fold::{EvalLevel, GrantValue, LimitValue};
-use crate::domain::entitlement_levels::{LevelOutcome, combined_value, decide};
-use crate::domain::entitlement_policy::{AtLimit, Resets};
-use crate::domain::entitlements::{Feature, FeatureKind, LimitCountedBy};
-use crate::domain::resources::{ResolvedResource, ResourceInput};
-use crate::errors::StoreError;
+use crate::Store;
 use crate::repositories::entitlements::SourceNames;
 use crate::services::entitlements::limits::level_monitor_id;
 use crate::services::entitlements::resolve::{UsageReading, resolve_resource_input};
 use crate::store::PgConn;
-use crate::{Store, StoreResult};
 use chrono::{DateTime, Utc};
 use common_domain::ids::{AliasOr, CustomerId, FeatureId, SubscriptionId, TenantId};
 use diesel_models::entitlement_app_counts::{EntitlementAppCountOpRow, EntitlementAppCountRow};
 use diesel_models::entitlements::FeatureRow;
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::bail;
+use meteroid_domain::StoreResult;
+use meteroid_domain::entitlement_checks::{
+    AppCountExplain, CheckHint, CheckLevel, CheckLevelExplain, CheckReason, CheckRequest,
+    CheckResponse, CheckedFeature, LevelUsage, LevelValue, LiveCheckLevel, LiveCheckRequest,
+    LiveLevelUsage, ResolvedLevel, USAGE_UNAVAILABLE_WARNING, UsageSource,
+};
+use meteroid_domain::entitlement_fold::{EvalLevel, GrantValue, LimitValue};
+use meteroid_domain::entitlement_levels::{LevelOutcome, combined_value, decide};
+use meteroid_domain::entitlement_policy::{AtLimit, Resets};
+use meteroid_domain::entitlements::{Feature, FeatureKind, LimitCountedBy};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::resources::{ResolvedResource, ResourceInput};
 use rust_decimal::Decimal;
 
 impl Store {

@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use error_stack::{Report, ResultExt};
 use meteroid_app::services::currency_rates::CurrencyRatesService;
+use meteroid_domain::historical_rates::HistoricalRatesFromUsdNew;
 use meteroid_store::Store;
-use meteroid_store::domain::historical_rates::HistoricalRatesFromUsdNew;
 use meteroid_store::repositories::historical_rates::HistoricalRatesInterface;
 
 pub async fn run_currency_rates_worker(

@@ -182,7 +182,7 @@ pub struct InvoiceLineCreditUnit {
 }
 
 #[derive(o2o, Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[map_owned(meteroid_store::domain::enums::InvoiceStatusEnum)]
+#[map_owned(meteroid_domain::enums::InvoiceStatusEnum)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 #[schema(title = "InvoiceStatus")]
 pub enum InvoiceStatus {
@@ -196,7 +196,7 @@ pub enum InvoiceStatus {
 /// Whether the structured e-invoice was produced with the accounting PDF. Absent when the
 /// invoicing entity had not opted in at the time the invoice was issued.
 #[derive(o2o, Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
-#[map_owned(meteroid_store::domain::einvoicing::EInvoicingStatus)]
+#[map_owned(meteroid_domain::einvoicing::EInvoicingStatus)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 #[schema(title = "EInvoicingStatus")]
 pub enum EInvoicingStatus {

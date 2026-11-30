@@ -1,17 +1,15 @@
 use common_domain::country::CountryCode;
 use common_domain::ids::{ApiTokenId, ConnectorId, UserId};
 use common_grpc::middleware::server::auth::api_token_validator::ApiTokenValidator;
-use meteroid_store::Store;
-use meteroid_store::constants::Currencies;
-use meteroid_store::domain::connectors::{MockPublicData, PaymentCredentialsUpdate};
-use meteroid_store::domain::entity_activity::Actor;
-use meteroid_store::domain::enums::{
-    ConnectorProviderEnum, ConnectorTypeEnum, TenantEnvironmentEnum,
-};
-use meteroid_store::domain::{
+use meteroid_domain::connectors::{MockPublicData, PaymentCredentialsUpdate};
+use meteroid_domain::constants::Currencies;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::enums::{ConnectorProviderEnum, ConnectorTypeEnum, TenantEnvironmentEnum};
+use meteroid_domain::{
     ApiTokenNew, InvoicingEntityProvidersPatch, Organization, OrganizationNew, Tenant, TenantNew,
     TenantUpdate,
 };
+use meteroid_store::Store;
 use meteroid_store::repositories::api_tokens::ApiTokensInterface;
 use meteroid_store::repositories::connectors::ConnectorsInterface;
 use meteroid_store::repositories::invoicing_entities::{

@@ -3,7 +3,7 @@ use std::error::Error;
 use common_grpc_error_as_tonic_macros_impl::ErrorAsTonic;
 use error_stack::Report;
 use meteroid_app::errors::InvoicingRenderError;
-use meteroid_store::errors::StoreError;
+use meteroid_domain::errors::StoreError;
 use thiserror::Error;
 
 #[derive(Debug, Error, ErrorAsTonic)]

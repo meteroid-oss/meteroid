@@ -2,8 +2,6 @@
 //! expiry sweep then settles its usage up to that instant from them and lapses the rest. A missed
 //! hook (an older release, a new terminal path) is healed by the sweep.
 use crate::Store;
-use crate::StoreResult;
-use crate::errors::StoreError;
 use crate::hooks::CreditControlHooks;
 use crate::repositories::credit::customer_credit::{
     balance_changed_tx, lock_customer_tx, lock_grants_tx, normalized_currency,
@@ -16,6 +14,8 @@ use common_domain::ids::{BaseId, CreditGrantId, SubscriptionId, TenantId, Wallet
 use diesel_models::customer_credit::{CustomerCreditAccountRow, CustomerCreditGrantRow};
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
 use scoped_futures::ScopedFutureExt;
 
 /// Sets `ends_at` on every grant of `subscription_id` that had not expired by `ended_at`, under

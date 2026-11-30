@@ -16,21 +16,22 @@ use error_stack::Report;
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
-use crate::domain::credit::{
+use crate::services::credit::forecast::ForecastDocument;
+use crate::{Services, Store};
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit::{
     AutoTopUpChange, AutoTopUpMonthSpend, AutomaticTopUp, ConfigureCreditWallet, CreditWallet,
     LiveCreditBalance, SubscriptionWalletBalance, WalletHealth, WalletStatus,
 };
-use crate::domain::credit_outlook::CreditOutlook;
-use crate::domain::customer_signals::OpenSignals;
-use crate::domain::entitlement_checks::{LiveCheck, LiveCheckRequest};
-use crate::domain::enums::DeclineKind;
-use crate::domain::fx::FxTable;
-use crate::domain::payment_transactions::PaymentTransaction;
-use crate::domain::quotes::{Quote, QuoteAttachment};
-use crate::domain::{BillableMetric, FullPlan, Organization};
-use crate::errors::StoreError;
-use crate::services::credit::forecast::ForecastDocument;
-use crate::{Services, Store, StoreResult};
+use meteroid_domain::credit_outlook::CreditOutlook;
+use meteroid_domain::customer_signals::OpenSignals;
+use meteroid_domain::entitlement_checks::{LiveCheck, LiveCheckRequest};
+use meteroid_domain::enums::DeclineKind;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::fx::FxTable;
+use meteroid_domain::payment_transactions::PaymentTransaction;
+use meteroid_domain::quotes::{Quote, QuoteAttachment};
+use meteroid_domain::{BillableMetric, FullPlan, Organization};
 
 /// Edition behaviour around organizations and tenants. Core's own does nothing.
 #[async_trait::async_trait]
@@ -491,7 +492,7 @@ pub trait CreditControlHooks: Send + Sync {
         transaction: &PaymentTransaction,
     ) -> StoreResult<Option<String>> {
         Ok(
-            (transaction.payment_type == crate::domain::enums::PaymentTypeEnum::AutoTopup)
+            (transaction.payment_type == meteroid_domain::enums::PaymentTypeEnum::AutoTopup)
                 .then(|| USAGE_CONTROLS_UNAVAILABLE.to_owned()),
         )
     }

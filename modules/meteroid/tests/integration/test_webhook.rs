@@ -8,14 +8,12 @@ use diesel_models::checkout_sessions::CheckoutSessionRowNew;
 use diesel_models::enums::{CheckoutTypeEnum, PaymentStatusEnum, PaymentTypeEnum};
 use diesel_models::payments::PaymentTransactionRowNew;
 use meteroid::workers::pgmq::processors::run_once_webhook_in;
-use meteroid_store::domain::connectors::{
+use meteroid_domain::connectors::{
     GocardlessEnvironment, GocardlessPublicData, GocardlessSensitiveData, PaymentProviderConfig,
     StripePublicData, StripeSensitiveData,
 };
-use meteroid_store::domain::enums::{
-    ConnectorStatusEnum, PaymentStatusEnum as DomainPaymentStatus,
-};
-use meteroid_store::domain::pgmq::{PgmqQueue, WebhookInProcessEvent};
+use meteroid_domain::enums::{ConnectorStatusEnum, PaymentStatusEnum as DomainPaymentStatus};
+use meteroid_domain::pgmq::{PgmqQueue, WebhookInProcessEvent};
 use meteroid_store::repositories::payment_transactions::PaymentTransactionInterface;
 use meteroid_store::repositories::pgmq::PgmqInterface;
 use std::sync::Arc;

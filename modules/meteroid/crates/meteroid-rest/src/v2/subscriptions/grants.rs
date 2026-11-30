@@ -15,7 +15,7 @@ use common_domain::ids::{CouponId, OfferGrantId, SubscriptionId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use error_stack::Report;
 use http::StatusCode;
-use meteroid_store::errors::{OfferRefusal, StoreError};
+use meteroid_domain::errors::{OfferRefusal, StoreError};
 use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;

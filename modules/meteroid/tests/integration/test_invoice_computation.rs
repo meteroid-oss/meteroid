@@ -4,20 +4,18 @@ use crate::meteroid_it;
 use crate::meteroid_it::container::SeedLevel;
 use chrono::NaiveDate;
 use common_domain::country::CountryCode;
-use meteroid_store::Services;
-use meteroid_store::clients::usage::MockUsageClient;
-use meteroid_store::domain::coupons::{CouponDiscount, CouponNew};
-use meteroid_store::domain::enums::FeeTypeEnum;
-use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-use meteroid_store::domain::prices::{FeeStructure, Pricing};
-use meteroid_store::domain::subscription_components::{
-    CreateSubscriptionComponents, ExtraComponent,
-};
-use meteroid_store::domain::subscription_coupons::CreateSubscriptionCoupon;
-use meteroid_store::domain::{
+use meteroid_domain::coupons::{CouponDiscount, CouponNew};
+use meteroid_domain::enums::FeeTypeEnum;
+use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+use meteroid_domain::prices::{FeeStructure, Pricing};
+use meteroid_domain::subscription_components::{CreateSubscriptionComponents, ExtraComponent};
+use meteroid_domain::subscription_coupons::CreateSubscriptionCoupon;
+use meteroid_domain::{
     CreateSubscription, CreateSubscriptionCoupons, CustomerTaxRate, InvoicingEntityPatch,
     SubscriptionActivationCondition, SubscriptionNew,
 };
+use meteroid_store::Services;
+use meteroid_store::clients::usage::MockUsageClient;
 use meteroid_store::repositories::SubscriptionInterface;
 use meteroid_store::repositories::coupons::CouponInterface;
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterface;
@@ -152,7 +150,7 @@ async fn test_compute_invoice_with_eu_vat(
             common_domain::actor::Actor::System,
             InvoicingEntityPatch {
                 id: INVOICING_ENTITY_ID,
-                tax_resolver: Some(meteroid_store::domain::enums::TaxResolverEnum::MeteroidEuVat),
+                tax_resolver: Some(meteroid_domain::enums::TaxResolverEnum::MeteroidEuVat),
                 ..Default::default()
             },
             TENANT_ID,
@@ -220,7 +218,7 @@ async fn test_compute_invoice_with_eu_vat(
     );
     assert_eq!(
         result.tax_breakdown,
-        vec![meteroid_store::domain::TaxBreakdownItem {
+        vec![meteroid_domain::TaxBreakdownItem {
             name: "VAT".to_string(),
             tax_rate: dec!(0.2),
             taxable_amount: 3500,
@@ -232,7 +230,7 @@ async fn test_compute_invoice_with_eu_vat(
             supply_basis: None,
             // The engine records what kind of tax the rate is, so the renderer can
             // word the breakdown row in the document's own language.
-            tax_kind: Some(meteroid_store::domain::TaxKind::Vat),
+            tax_kind: Some(meteroid_domain::TaxKind::Vat),
             prepaid_credit: false,
         }],
         "Tax breakdown should contain VAT at 20%"
@@ -253,7 +251,7 @@ async fn create_french_b2b_customer(
     conn: &mut PgConn,
 ) -> common_domain::ids::CustomerId {
     use diesel_models::customers::CustomerRowNew;
-    use meteroid_store::domain::Address;
+    use meteroid_domain::Address;
 
     let customer_id =
         common_domain::ids::CustomerId::from_proto(uuid::Uuid::new_v4().to_string()).unwrap();
@@ -313,7 +311,7 @@ async fn test_compute_invoice_with_reverse_charge(
             common_domain::actor::Actor::System,
             InvoicingEntityPatch {
                 id: INVOICING_ENTITY_ID,
-                tax_resolver: Some(meteroid_store::domain::enums::TaxResolverEnum::MeteroidEuVat),
+                tax_resolver: Some(meteroid_domain::enums::TaxResolverEnum::MeteroidEuVat),
                 ..Default::default()
             },
             TENANT_ID,
@@ -392,7 +390,7 @@ async fn test_compute_invoice_with_reverse_charge(
 
     assert_eq!(
         result.tax_breakdown[0].exemption_type,
-        Some(meteroid_store::domain::TaxExemptionType::ReverseCharge),
+        Some(meteroid_domain::TaxExemptionType::ReverseCharge),
         "Tax breakdown should have ReverseCharge exemption type"
     );
     assert_eq!(
@@ -415,7 +413,7 @@ async fn test_compute_invoice_with_manual_tax_and_coupon(
             common_domain::actor::Actor::System,
             InvoicingEntityPatch {
                 id: INVOICING_ENTITY_ID,
-                tax_resolver: Some(meteroid_store::domain::enums::TaxResolverEnum::Manual),
+                tax_resolver: Some(meteroid_domain::enums::TaxResolverEnum::Manual),
                 ..Default::default()
             },
             TENANT_ID,
@@ -638,7 +636,7 @@ async fn test_compute_invoice_rounds_vat_once_over_the_invoice(
             common_domain::actor::Actor::System,
             InvoicingEntityPatch {
                 id: INVOICING_ENTITY_ID,
-                tax_resolver: Some(meteroid_store::domain::enums::TaxResolverEnum::MeteroidEuVat),
+                tax_resolver: Some(meteroid_domain::enums::TaxResolverEnum::MeteroidEuVat),
                 ..Default::default()
             },
             TENANT_ID,
@@ -756,7 +754,7 @@ async fn renewal_details(
     store: &meteroid_store::Store,
     conn: &mut PgConn,
     subscription_id: common_domain::ids::SubscriptionId,
-) -> meteroid_store::domain::SubscriptionDetails {
+) -> meteroid_domain::SubscriptionDetails {
     use diesel_async::RunQueryDsl;
     diesel::sql_query(
         "UPDATE subscription SET current_period_start = $1, current_period_end = $2 WHERE id = $3",
@@ -794,7 +792,7 @@ fn extra_eur_rate_component(name: &str, rate_cents: i64) -> ExtraComponent {
             fee_structure: FeeStructure::Rate {},
         },
         price_entry: PriceEntry::New(PriceInput {
-            cadence: meteroid_store::domain::enums::BillingPeriodEnum::Monthly,
+            cadence: meteroid_domain::enums::BillingPeriodEnum::Monthly,
             currency: "EUR".to_string(),
             pricing: Pricing::Rate {
                 rate: rust_decimal::Decimal::new(rate_cents, 2),
@@ -810,7 +808,7 @@ async fn create_german_b2b_customer(
     conn: &mut PgConn,
 ) -> common_domain::ids::CustomerId {
     use diesel_models::customers::CustomerRowNew;
-    use meteroid_store::domain::Address;
+    use meteroid_domain::Address;
 
     let customer_id =
         common_domain::ids::CustomerId::from_proto(uuid::Uuid::new_v4().to_string()).unwrap();
@@ -864,7 +862,7 @@ async fn create_customer_with_custom_tax_rate(
     conn: &mut PgConn,
 ) -> common_domain::ids::CustomerId {
     use diesel_models::customers::CustomerRowNew;
-    use meteroid_store::domain::Address;
+    use meteroid_domain::Address;
 
     let customer_id =
         common_domain::ids::CustomerId::from_proto(uuid::Uuid::new_v4().to_string()).unwrap();
@@ -949,8 +947,8 @@ async fn test_compute_invoice_with_tax_category_custom_tax(
     store: &meteroid_store::Store,
     conn: &mut PgConn,
 ) {
-    use meteroid_store::domain::PaginationRequest;
-    use meteroid_store::domain::accounting::{TaxRateNew, TaxRateRule};
+    use meteroid_domain::PaginationRequest;
+    use meteroid_domain::accounting::{TaxRateNew, TaxRateRule};
     use meteroid_store::repositories::accounting::AccountingInterface;
     use meteroid_store::repositories::products::{ProductInterface, ProductUpdate};
     use meteroid_store::repositories::tax_categories::TaxCategoryInterface;
@@ -960,7 +958,7 @@ async fn test_compute_invoice_with_tax_category_custom_tax(
             common_domain::actor::Actor::System,
             InvoicingEntityPatch {
                 id: INVOICING_ENTITY_ID,
-                tax_resolver: Some(meteroid_store::domain::enums::TaxResolverEnum::Manual),
+                tax_resolver: Some(meteroid_domain::enums::TaxResolverEnum::Manual),
                 ..Default::default()
             },
             TENANT_ID,

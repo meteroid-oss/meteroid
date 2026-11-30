@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use common_domain::ids::{OrganizationId, UserId};
 use common_domain::rbac::RolePermissions;
-use meteroid_store::domain::enums::OrganizationUserRole;
-use meteroid_store::domain::roles::MemberAccess;
+use meteroid_domain::enums::OrganizationUserRole;
+use meteroid_domain::roles::MemberAccess;
 
 /// Access level of a support-access grant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

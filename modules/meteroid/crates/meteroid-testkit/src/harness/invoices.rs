@@ -2,10 +2,10 @@
 
 use chrono::NaiveDate;
 use common_domain::ids::{CustomerId, InvoiceId, SubscriptionId};
-use meteroid_store::StoreResult;
-use meteroid_store::domain::entity_activity::Actor;
-use meteroid_store::domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum, InvoiceType};
-use meteroid_store::domain::{
+use meteroid_domain::StoreResult;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum, InvoiceType};
+use meteroid_domain::{
     DetailedInvoice, Invoice, InvoiceNew, InvoicingEntityPatch, PaginationRequest,
 };
 use meteroid_store::repositories::InvoiceInterface;
@@ -262,7 +262,7 @@ impl TestEnv {
     pub async fn advance_subscription_cycle(&self, subscription_id: SubscriptionId, to: i32) {
         let sub = self.get_subscription(subscription_id).await;
         let months =
-            meteroid_store::domain::enums::BillingPeriodEnum::from(sub.period.clone()).as_months();
+            meteroid_domain::enums::BillingPeriodEnum::from(sub.period.clone()).as_months();
         let start_of = |cycle: i32| {
             sub.billing_start_date
                 .unwrap_or(sub.start_date)

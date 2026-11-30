@@ -1,7 +1,7 @@
 //! Invoice-time customer credit: purchases and top-ups, automatic top-ups, the credit an invoice
 //! draws, and the errors the ledger reports.
-use crate::errors::StoreError;
 use error_stack::Report;
+use meteroid_domain::errors::StoreError;
 
 pub(crate) mod billing_windows;
 pub(crate) mod collected_payment;

@@ -4,11 +4,12 @@ use chrono::NaiveDate;
 use common_domain::ids::{CustomerId, TenantId};
 use error_stack::Report;
 
-use crate::domain::fx::FxTable;
-use crate::errors::StoreError;
+use crate::Store;
 use crate::repositories::TenantInterface;
 use crate::repositories::historical_rates::HistoricalRatesInterface;
-use crate::{Store, StoreResult};
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::fx::FxTable;
 
 /// Conversion into the tenant reporting currency with the latest rates on or before `today`;
 /// without any rates row only the reporting currency itself converts.

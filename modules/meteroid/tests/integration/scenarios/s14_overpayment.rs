@@ -11,8 +11,8 @@ use diesel_models::enums::{PaymentStatusEnum, PaymentTypeEnum};
 use diesel_models::payments::PaymentTransactionRowNew;
 use http::HeaderMap;
 use meteroid::api_rest::webhooks::event_handler::handle_normalized_event;
+use meteroid_domain::InvoicePaymentStatus;
 use meteroid_store::adapters::payment::initialize_payment_connector;
-use meteroid_store::domain::InvoicePaymentStatus;
 use meteroid_store::repositories::connectors::ConnectorsInterface;
 use meteroid_store::repositories::payment_transactions::PaymentTransactionInterface;
 

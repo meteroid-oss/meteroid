@@ -2,20 +2,20 @@
 //! Attaches the existing mandate (the default when the customer has none), as the webhook does.
 //! No money moves here, so a lost or replayed return is harmless.
 
-use crate::StoreResult;
 use crate::adapters::payment::error::{
     ConnectorError, HostedSetupNotCompleted, HostedSetupPending,
 };
 use crate::adapters::payment::initialize_payment_connector;
-use crate::domain::connectors::Connector;
-use crate::domain::entity_activity::Actor;
-use crate::domain::{CustomerPaymentMethod, CustomerPaymentMethodNew};
-use crate::errors::StoreError;
 use crate::repositories::customer_payment_methods::CustomerPaymentMethodsInterface;
 use crate::services::Services;
 use common_domain::ids::{BaseId, CustomerPaymentMethodId};
 use diesel_models::customer_connection::CustomerConnectionDetailsRow;
 use error_stack::{Report, ResultExt};
+use meteroid_domain::StoreResult;
+use meteroid_domain::connectors::Connector;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{CustomerPaymentMethod, CustomerPaymentMethodNew};
 use std::time::Duration;
 
 const PAYMENT_PROVIDER_TIMEOUT: Duration = Duration::from_secs(45);

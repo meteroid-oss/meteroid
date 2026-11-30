@@ -18,20 +18,18 @@ use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
 use diesel::{ExpressionMethods, QueryDsl, SelectableHelper};
 use diesel_async::RunQueryDsl;
 use diesel_models::customer_credit::CustomerCreditOperationRow;
-use meteroid_store::adapters::payment::{MockProviderOperation, mock_provider_invocations};
-use meteroid_store::domain::connectors::MockChargeBehavior;
-use meteroid_store::domain::credit::{
+use meteroid_domain::connectors::MockChargeBehavior;
+use meteroid_domain::credit::{
     CreditGrantSource, GrantClassification, SelfServiceTopUpState, TopUpWallet,
 };
-use meteroid_store::domain::enums::{
-    DeclineKind, InvoicePaymentStatus, InvoiceStatusEnum, ReversalKind,
-};
-use meteroid_store::domain::outbox_event::{OutboxEvent, PaymentTransactionEvent};
-use meteroid_store::domain::payment_transactions::{ObservedRefundStatus, PaymentIntent};
-use meteroid_store::domain::pgmq::PgmqQueue;
-use meteroid_store::domain::wallet_events::CreditUnrecoveredCause;
-use meteroid_store::domain::{PaymentStatusEnum, PaymentTypeEnum};
-use meteroid_store::errors::StoreError;
+use meteroid_domain::enums::{DeclineKind, InvoicePaymentStatus, InvoiceStatusEnum, ReversalKind};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::{OutboxEvent, PaymentTransactionEvent};
+use meteroid_domain::payment_transactions::{ObservedRefundStatus, PaymentIntent};
+use meteroid_domain::pgmq::PgmqQueue;
+use meteroid_domain::wallet_events::CreditUnrecoveredCause;
+use meteroid_domain::{PaymentStatusEnum, PaymentTypeEnum};
+use meteroid_store::adapters::payment::{MockProviderOperation, mock_provider_invocations};
 use meteroid_store::repositories::InvoiceInterface;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::payment_transactions::{
@@ -443,7 +441,7 @@ async fn declined_retries_count_toward_the_daily_top_up_limit() -> TestResult {
     let rate_limited = |error: &error_stack::Report<StoreError>| {
         error.frames().any(|frame| {
             frame
-                .downcast_ref::<meteroid_store::errors::RateLimited>()
+                .downcast_ref::<meteroid_domain::errors::RateLimited>()
                 .is_some()
         })
     };
@@ -997,7 +995,7 @@ async fn a_chargeback_racing_its_top_ups_failure_handler_never_deadlocks() -> Te
 
 #[tokio::test]
 async fn top_up_checkout_requires_action_settles_once() -> TestResult {
-    use meteroid_store::domain::checkout_sessions::{
+    use meteroid_domain::checkout_sessions::{
         CheckoutCompletionResult, CheckoutSessionStatus, CheckoutType,
     };
     use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
@@ -1079,9 +1077,7 @@ async fn top_up_checkout_requires_action_settles_once() -> TestResult {
 
 #[tokio::test]
 async fn top_up_new_card_checkout_creates_no_purchase_before_confirmation() -> TestResult {
-    use meteroid_store::domain::checkout_sessions::{
-        CheckoutCompletionResult, CheckoutSessionStatus,
-    };
+    use meteroid_domain::checkout_sessions::{CheckoutCompletionResult, CheckoutSessionStatus};
     let setup = setup().await;
     let wallet = wallet(&setup, CUST_UBER_ID).await?;
     let session = setup
@@ -1099,10 +1095,10 @@ async fn top_up_new_card_checkout_creates_no_purchase_before_confirmation() -> T
         .await
         .map_err(test_error)?;
     assert_eq!(session.status, CheckoutSessionStatus::Created);
-    let token = meteroid_store::jwt_claims::generate_portal_token(
+    let token = meteroid_domain::jwt_claims::generate_portal_token(
         &setup.config.jwt_secret,
         TENANT_ID,
-        meteroid_store::jwt_claims::ResourceAccess::CheckoutSession(session.id),
+        meteroid_domain::jwt_claims::ResourceAccess::CheckoutSession(session.id),
         None,
         None,
         false,
@@ -1184,8 +1180,8 @@ fn credit_webhook_wallet_identity_is_currency_and_scope() {
         WebhookOutCreditGrantExpiredEventData, WebhookOutWalletBalanceLowEventData,
         WebhookOutWalletDebitedEventData, WebhookOutWalletFundedEventData,
     };
-    use meteroid_store::domain::credit::GrantScope;
-    use meteroid_store::domain::wallet_events::{
+    use meteroid_domain::credit::GrantScope;
+    use meteroid_domain::wallet_events::{
         CreditGrantExpiredEvent, GrantLapseReason, WalletBalanceLowEvent, WalletDebitedEvent,
         WalletFundedEvent,
     };
@@ -1523,9 +1519,9 @@ async fn refund_note_on(
     setup: &MeteroidSetup,
     invoice_id: InvoiceId,
     amount_cents: i64,
-) -> TestResult<meteroid_store::domain::CreditNote> {
-    use meteroid_store::domain::LineItemKind;
-    use meteroid_store::domain::enums::CreditType;
+) -> TestResult<meteroid_domain::CreditNote> {
+    use meteroid_domain::LineItemKind;
+    use meteroid_domain::enums::CreditType;
     use meteroid_store::repositories::CreditNoteInterface;
     use meteroid_store::repositories::credit_notes::{CreateCreditNoteParams, CreditLineItem};
     let invoice = setup
@@ -1758,11 +1754,10 @@ async fn a_refund_failing_through_its_status_update_restores_the_credit() -> Tes
         vec![(CreditUnrecoveredCause::PaymentRefunded, 3_000, 2_000)]
     );
 
-    let refund: meteroid_store::domain::PaymentTransaction =
-        refunds_of(&setup, receipt.transaction.id)
-            .await?
-            .remove(0)
-            .into();
+    let refund: meteroid_domain::PaymentTransaction = refunds_of(&setup, receipt.transaction.id)
+        .await?
+        .remove(0)
+        .into();
     let store = setup.store.clone();
     setup
         .store

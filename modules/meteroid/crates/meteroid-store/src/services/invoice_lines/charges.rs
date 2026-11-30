@@ -6,7 +6,7 @@ use billing_core::ChargeKey;
 use billing_core::assembly::charges as core;
 use common_domain::ids::{BaseId, SubscriptionAddOnId, SubscriptionPriceComponentId};
 
-use crate::domain::{LineItem, LineItemKind, SubscriptionDetails};
+use meteroid_domain::{LineItem, LineItemKind, SubscriptionDetails};
 
 /// The lineage root of each component and add-on of a subscription, by row id.
 pub(crate) struct Lineages(core::Lineages);

@@ -14,11 +14,11 @@ use axum::extract::State;
 use chrono::NaiveDate;
 use common_domain::ids::BaseId;
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
-use meteroid_store::domain::SubscriptionDetails;
-use meteroid_store::domain::credit_outlook::{
+use meteroid_domain::SubscriptionDetails;
+use meteroid_domain::credit_outlook::{
     CreditDeduction, CreditGroupKind, UpcomingChange, UpcomingInvoiceForecast,
 };
-use meteroid_store::domain::portal_credit::recurring_issue_and_due;
+use meteroid_domain::portal_credit::recurring_issue_and_due;
 use meteroid_store::repositories::catalog_codes::ReferenceIds;
 use meteroid_store::repositories::plans::PlansInterfaceAuto;
 use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;

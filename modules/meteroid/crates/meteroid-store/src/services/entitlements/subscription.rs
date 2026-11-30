@@ -4,24 +4,25 @@ use super::resolve::{UsageReading, resolve_customer, resolve_resource_input};
 use super::snapshot::LevelRead;
 use super::tiers::any_resource;
 use super::winning;
-use crate::domain::entitlement_checks::{
-    LevelUsage, LevelValue, ResolvedFeature, ResolvedLevel, SnapshotLevel,
-};
-use crate::domain::entitlement_fold::Contribution;
-use crate::domain::entitlements::{Feature, SubscriptionGrant};
-use crate::domain::resources::{ResolvedResource, ResourceInput, ResourceType};
+use crate::Store;
 use crate::repositories::entitlements::SourceNames;
 use crate::repositories::resources::load_types;
 use crate::repositories::subscriptions::SubscriptionInterface;
 use crate::services::credit::forecast::plan_names_tx;
 use crate::store::PgConn;
-use crate::{Store, StoreResult};
 use chrono::{DateTime, Utc};
 use common_domain::ids::{
     CustomerId, FeatureId, ResourceId, ResourceTypeId, SubscriptionId, TenantId,
 };
 use diesel_models::resources::ResourceRow;
 use itertools::Itertools;
+use meteroid_domain::StoreResult;
+use meteroid_domain::entitlement_checks::{
+    LevelUsage, LevelValue, ResolvedFeature, ResolvedLevel, SnapshotLevel,
+};
+use meteroid_domain::entitlement_fold::Contribution;
+use meteroid_domain::entitlements::{Feature, SubscriptionGrant};
+use meteroid_domain::resources::{ResolvedResource, ResourceInput, ResourceType};
 use std::collections::{BTreeMap, HashMap};
 
 /// A feature on a subscription's readout, at the level its value is read on.

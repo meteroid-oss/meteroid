@@ -1,6 +1,6 @@
 // shared mappers between grpc and meteroid-store domain
 
-use meteroid_store::domain;
+use meteroid_domain as domain;
 
 pub(crate) use meteroid_grpc_mapping::billing_period;
 
@@ -8,8 +8,8 @@ pub(crate) mod discount {
     use super::domain;
     use common_grpc::meteroid::common::v1 as api_common;
     use error_stack::Report;
+    use meteroid_domain::errors::StoreError;
     use meteroid_grpc::meteroid::api::adjustments::v1 as api_adjustments;
-    use meteroid_store::errors::StoreError;
     use std::str::FromStr;
 
     pub(crate) struct ServerAmountWrapper(pub api_adjustments::discount::Amount);

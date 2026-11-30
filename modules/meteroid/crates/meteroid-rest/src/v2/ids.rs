@@ -15,13 +15,13 @@ use common_domain::ids::{
     AddOnId, AliasOr, BaseId, BillableMetricId, CustomerId, FeatureId, ManagedQuantityId, OfferId,
     PlanId, ProductFamilyId, ProductId, RateCardId, ResourceTypeId, SubscriptionId, TenantId,
 };
+use meteroid_domain::BillableMetric;
+use meteroid_domain::catalog_codes::validate_code;
+use meteroid_domain::entitlements::Feature;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::managed_quantities::ManagedQuantity;
+use meteroid_domain::resources::ResourceType;
 use meteroid_store::Store;
-use meteroid_store::domain::BillableMetric;
-use meteroid_store::domain::catalog_codes::validate_code;
-use meteroid_store::domain::entitlements::Feature;
-use meteroid_store::domain::managed_quantities::ManagedQuantity;
-use meteroid_store::domain::resources::ResourceType;
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::add_ons::AddOnInterface;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 use meteroid_store::repositories::entitlements::EntitlementsInterface;
@@ -278,7 +278,7 @@ pub async fn customer(
     state: &AppState,
     tenant_id: TenantId,
     raw: &str,
-) -> Result<meteroid_store::domain::Customer, Problem> {
+) -> Result<meteroid_domain::Customer, Problem> {
     customer_in(&state.store, tenant_id, raw).await
 }
 
@@ -287,7 +287,7 @@ pub async fn customer_in(
     store: &Store,
     tenant_id: TenantId,
     raw: &str,
-) -> Result<meteroid_store::domain::Customer, Problem> {
+) -> Result<meteroid_domain::Customer, Problem> {
     let raw = raw.trim();
     if raw.is_empty() {
         return Err(Problem::not_found(format!("customer {raw}")));

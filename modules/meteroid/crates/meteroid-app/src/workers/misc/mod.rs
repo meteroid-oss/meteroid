@@ -28,7 +28,7 @@ pub async fn run_scheduled<F, Fut>(
     job: F,
 ) where
     F: Fn() -> Fut + Send,
-    Fut: Future<Output = meteroid_store::StoreResult<()>> + Send,
+    Fut: Future<Output = meteroid_domain::StoreResult<()>> + Send,
 {
     loop {
         sleep_until_next(&cron).await;

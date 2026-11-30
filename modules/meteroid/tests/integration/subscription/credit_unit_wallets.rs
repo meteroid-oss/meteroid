@@ -12,19 +12,19 @@ use common_domain::actor::Actor;
 use common_domain::country::CountryCode;
 use common_domain::ids::{BaseId, CreditUnitId, CustomerId, ProductId, SubscriptionId};
 use meteroid::workers::pgmq::processors::run_once_invoice_orchestration;
-use meteroid_store::clients::usage::MockUsageClient;
-use meteroid_store::domain::credit::{
+use meteroid_domain::credit::{
     CreditApplication, CreditCost, CreditGrantSource, CreditWallet, GrantClassification,
     GrantRollover,
 };
-use meteroid_store::domain::credit_units::CreditUnitNew;
-use meteroid_store::domain::enums::{FeeTypeEnum, InvoiceStatusEnum, TaxResolverEnum};
-use meteroid_store::domain::price_components::{
+use meteroid_domain::credit_units::CreditUnitNew;
+use meteroid_domain::enums::{FeeTypeEnum, InvoiceStatusEnum, TaxResolverEnum};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::price_components::{
     CreditExpiry, CreditRollover, PriceEntry, PriceInput, ProductRef,
 };
-use meteroid_store::domain::prices::{FeeStructure, Pricing};
-use meteroid_store::domain::{Address, Invoice, InvoicingEntityPatch, LineItem, LineItemKind};
-use meteroid_store::errors::StoreError;
+use meteroid_domain::prices::{FeeStructure, Pricing};
+use meteroid_domain::{Address, Invoice, InvoicingEntityPatch, LineItem, LineItemKind};
+use meteroid_store::clients::usage::MockUsageClient;
 use meteroid_store::repositories::CreditUnitsInterface;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterface;
@@ -154,7 +154,7 @@ async fn add_pack(
                 fee_structure: FeeStructure::Credit {},
             },
             vec![PriceEntry::New(PriceInput {
-                cadence: meteroid_store::domain::enums::BillingPeriodEnum::Monthly,
+                cadence: meteroid_domain::enums::BillingPeriodEnum::Monthly,
                 currency: "EUR".to_owned(),
                 pricing,
                 credit_unit: None,
@@ -474,7 +474,7 @@ async fn a_pack_grants_whole_minor_units_of_an_active_unit() {
     s.env
         .store()
         .update_credit_unit(
-            meteroid_store::domain::credit_units::CreditUnitPatch::new(
+            meteroid_domain::credit_units::CreditUnitPatch::new(
                 TENANT_ID,
                 unit.id,
                 None,
@@ -527,7 +527,7 @@ async fn a_unit_wallet_pays_all_its_unit_s_usage() {
                 actor_id: None,
                 cost: None,
             },
-            meteroid_store::domain::credit::GrantScope {
+            meteroid_domain::credit::GrantScope {
                 subscription_id: None,
                 application: CreditApplication::Usage,
                 product_ids: Vec::new(),

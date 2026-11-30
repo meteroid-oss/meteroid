@@ -15,22 +15,23 @@ use diesel_models::subscriptions::{SubscriptionRow, SubscriptionRowNew};
 use itertools::Itertools;
 
 use super::{catalog, db, invalid};
-use crate::StoreResult;
-use crate::domain::coupons::CouponCreditScope;
-use crate::domain::credit::{CreditCost, GrantClassification, GrantScope};
-use crate::domain::entitlements::EntitlementSpec;
-use crate::domain::offers::{
+use crate::repositories::credit::customer_credit::{
+    self as credit, CreditFunding, DEFAULT_PRIORITY,
+};
+use crate::services::Services;
+use meteroid_domain::StoreResult;
+use meteroid_domain::coupons::CouponCreditScope;
+use meteroid_domain::credit::source;
+use meteroid_domain::credit::{CreditCost, GrantClassification, GrantScope};
+use meteroid_domain::entitlements::EntitlementSpec;
+use meteroid_domain::errors::OfferRefusal;
+use meteroid_domain::offers::{
     AddOnEnd, GrantAnchor, GrantDefinition, GrantDuration, GrantKind, GrantTarget, OfferGrant,
     OfferSource, ResolvedOffer,
 };
-use crate::domain::outbox_event::{OfferAppliedEvent, OfferGrantEndedEvent, OutboxEvent};
-use crate::domain::trials::ResolvedTrial;
-use crate::domain::usage_alert_events::GrantEndReason;
-use crate::errors::OfferRefusal;
-use crate::repositories::credit::customer_credit::{
-    self as credit, CreditFunding, DEFAULT_PRIORITY, source,
-};
-use crate::services::Services;
+use meteroid_domain::outbox_event::{OfferAppliedEvent, OfferGrantEndedEvent, OutboxEvent};
+use meteroid_domain::trials::ResolvedTrial;
+use meteroid_domain::usage_alert_events::GrantEndReason;
 
 const APPLICATION_NAMESPACE: uuid::Uuid =
     uuid::Uuid::from_u128(0x2f6b_8c14_93d7_4e0a_b5c1_7a9e_04d3_6f28);
@@ -378,7 +379,7 @@ async fn write_add_on_tx(
     subscription: Owner,
     application: &OfferApplicationRow,
     grant: &OfferGrant,
-    add_on: &crate::domain::offers::GrantAddOn,
+    add_on: &meteroid_domain::offers::GrantAddOn,
 ) -> StoreResult<Option<GrantTarget>> {
     let (from, until) = grant
         .window
@@ -393,18 +394,18 @@ async fn write_add_on_tx(
         actor,
         subscription.tenant_id,
         subscription.id,
-        &crate::domain::subscription_phases::TimelineItemInput {
+        &meteroid_domain::subscription_phases::TimelineItemInput {
             add_on_id: add_on.add_on_id,
             existing: None,
             quantity: i32::try_from(add_on.quantity).unwrap_or(i32::MAX),
             start_date: from.max(today),
             until,
-            terms: crate::domain::subscription_phases::TimelineItemTerms {
+            terms: meteroid_domain::subscription_phases::TimelineItemTerms {
                 free: true,
                 end: match add_on.at_end {
-                    AddOnEnd::Revert => crate::domain::subscription_phases::ItemEnd::Revert,
+                    AddOnEnd::Revert => meteroid_domain::subscription_phases::ItemEnd::Revert,
                     AddOnEnd::Convert => {
-                        crate::domain::subscription_phases::ItemEnd::Convert { price: None }
+                        meteroid_domain::subscription_phases::ItemEnd::Convert { price: None }
                     }
                 },
                 prorated: true,
@@ -584,7 +585,7 @@ async fn materialize_tx(
                     let expires_at =
                         clipped(expires_at.map(|at| at.naive_utc()), application.ends_on)
                             .map(|at| at.and_utc());
-                    let amount_minor = crate::domain::coupons::CouponDiscount::Credit {
+                    let amount_minor = meteroid_domain::coupons::CouponDiscount::Credit {
                         currency: definition.currency.clone(),
                         amount: definition.amount,
                         expires_in_days: None,

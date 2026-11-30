@@ -1,19 +1,4 @@
 //! A customer created asking for it starts on its product family's sign-up plan.
-use crate::StoreResult;
-use crate::domain::PaymentMethodsConfig;
-use crate::domain::eligibility::{self, CustomerFacts, Eligibility};
-use crate::domain::enums::SubscriptionActivationCondition;
-use crate::domain::outbox_event::SubscriptionOrigin;
-use crate::domain::plan_options::{PlanOption, PlanOptionRef};
-use crate::domain::price_cells::{resolve_option, sold_options};
-use crate::domain::price_components::PriceComponent;
-use crate::domain::usage_levels::{ChosenLevel, starting_levels};
-use crate::domain::{
-    ComponentParameterization, CreateSubscription, CreateSubscriptionComponents,
-    CreatedSubscription, SubscriptionNew,
-};
-use crate::domain::{Customer, CustomerNew};
-use crate::errors::StoreError;
 use crate::repositories::ProductFamilyJourneysInterface;
 use crate::repositories::customers::CustomersInterfaceAuto;
 use crate::repositories::price_components::PriceComponentInterface;
@@ -27,6 +12,21 @@ use diesel_models::plan_versions::PlanVersionFilter;
 use diesel_models::plans::PlanRow;
 use diesel_models::product_family_journeys::ProductFamilyJourneyRow;
 use error_stack::Report;
+use meteroid_domain::PaymentMethodsConfig;
+use meteroid_domain::StoreResult;
+use meteroid_domain::eligibility::{self, CustomerFacts, Eligibility};
+use meteroid_domain::enums::SubscriptionActivationCondition;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::SubscriptionOrigin;
+use meteroid_domain::plan_options::{PlanOption, PlanOptionRef};
+use meteroid_domain::price_cells::{resolve_option, sold_options};
+use meteroid_domain::price_components::PriceComponent;
+use meteroid_domain::usage_levels::{ChosenLevel, starting_levels};
+use meteroid_domain::{
+    ComponentParameterization, CreateSubscription, CreateSubscriptionComponents,
+    CreatedSubscription, SubscriptionNew,
+};
+use meteroid_domain::{Customer, CustomerNew};
 use scoped_futures::ScopedFutureExt;
 
 /// What a sign-up subscribes to, resolved before the customer is created.
@@ -428,14 +428,14 @@ impl ServicesEdge {
                 billing_start_date: None,
                 activation_condition,
                 offer: if origin.is_some() {
-                    crate::domain::offers::OfferRequest::None
+                    meteroid_domain::offers::OfferRequest::None
                 } else {
                     Default::default()
                 },
                 trial: if origin.is_some() {
-                    crate::domain::trials::TrialRequest::None
+                    meteroid_domain::trials::TrialRequest::None
                 } else {
-                    crate::domain::trials::TrialRequest::Default
+                    meteroid_domain::trials::TrialRequest::Default
                 },
                 billing_day_anchor: None,
                 payment_methods_config: (!online).then_some(PaymentMethodsConfig::External),

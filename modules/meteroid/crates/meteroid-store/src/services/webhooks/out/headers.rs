@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::domain::webhooks_out::{WebhookEndpointHeader, WebhookHeaderInput};
+use meteroid_domain::webhooks_out::{WebhookEndpointHeader, WebhookHeaderInput};
 
 /// Sensitive header values by header name, as kept encrypted next to the endpoint.
 pub type SensitiveHeaderValues = BTreeMap<String, String>;

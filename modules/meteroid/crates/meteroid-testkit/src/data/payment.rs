@@ -11,7 +11,7 @@ use diesel_models::customers::CustomerRowPatch;
 use diesel_models::enums::{ConnectorProviderEnum, ConnectorTypeEnum, PaymentMethodTypeEnum};
 use diesel_models::errors::DatabaseErrorContainer;
 use diesel_models::invoicing_entities::InvoicingEntityRowProvidersPatch;
-use meteroid_store::domain::connectors::{
+use meteroid_domain::connectors::{
     MockChargeBehavior, MockPublicData, MockReconcileStatus, MockRefundBehavior, ProviderData,
 };
 use meteroid_store::store::PgPool;
@@ -25,8 +25,8 @@ use crate::data::ids;
 /// An encrypted empty mock secret blob, under the same key `meteroid_it::config` gives the
 /// test store. Every configured connector stores one, so seeded mocks do too.
 fn mock_sensitive() -> String {
-    meteroid_store::domain::connectors::ProviderSensitiveData::Mock(
-        meteroid_store::domain::connectors::MockSensitiveData {},
+    meteroid_domain::connectors::ProviderSensitiveData::Mock(
+        meteroid_domain::connectors::MockSensitiveData {},
     )
     .encrypt(&secrecy::SecretString::from(
         "00000000000000000000000000000000".to_string(),
@@ -699,10 +699,10 @@ pub async fn run_bank_account_seed(pool: &PgPool) {
 pub async fn insert_test_payment_connector(
     store: &meteroid_store::Store,
     alias: &str,
-    credentials: meteroid_store::domain::connectors::PaymentProviderConfig,
-    status: meteroid_store::domain::enums::ConnectorStatusEnum,
-) -> meteroid_store::StoreResult<meteroid_store::domain::connectors::Connector> {
-    use meteroid_store::domain::connectors::{
+    credentials: meteroid_domain::connectors::PaymentProviderConfig,
+    status: meteroid_domain::enums::ConnectorStatusEnum,
+) -> meteroid_domain::StoreResult<meteroid_domain::connectors::Connector> {
+    use meteroid_domain::connectors::{
         Connector, ConnectorConfig, ConnectorNew, PaymentConnectorConfig,
     };
 
@@ -712,7 +712,7 @@ pub async fn insert_test_payment_connector(
         config: ConnectorConfig::Payment(PaymentConnectorConfig::configured(credentials)),
         status,
         account: None,
-        webhook_route: Some(meteroid_store::domain::enums::ConnectorWebhookRouteEnum::ConnectorId),
+        webhook_route: Some(meteroid_domain::enums::ConnectorWebhookRouteEnum::ConnectorId),
     }
     .to_row(&store.settings.crypt_key)?;
     let mut conn = store.pool.get().await.expect("db connection");

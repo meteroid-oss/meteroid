@@ -6,14 +6,14 @@ use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::{SubscriptionId, SubscriptionPriceComponentId};
 use diesel_models::subscription_changes::SubscriptionChangeRow;
-use meteroid_store::domain::enums::BillingPeriodEnum;
-use meteroid_store::domain::price_components::{PriceEntry, PriceInput};
-use meteroid_store::domain::prices::Pricing;
-use meteroid_store::domain::scheduled_events::ScheduledEvent;
-use meteroid_store::domain::subscription_amendment::{
+use meteroid_domain::enums::BillingPeriodEnum;
+use meteroid_domain::price_components::{PriceEntry, PriceInput};
+use meteroid_domain::prices::Pricing;
+use meteroid_domain::scheduled_events::ScheduledEvent;
+use meteroid_domain::subscription_amendment::{
     AddOnChanges, ComponentChanges, EditComponent, SubscriptionAmendment,
 };
-use meteroid_store::domain::subscription_changes::PlanChangeMode;
+use meteroid_domain::subscription_changes::PlanChangeMode;
 use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 use rstest::rstest;
 use rust_decimal::Decimal;
@@ -150,10 +150,10 @@ async fn an_immediate_amendment_leaves_a_scheduled_one_of_the_same_fee_standing(
 #[rstest]
 #[tokio::test]
 async fn a_one_time_fee_added_leaves_a_scheduled_amendment_standing(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::enums::FeeTypeEnum;
-    use meteroid_store::domain::price_components::ProductRef;
-    use meteroid_store::domain::prices::FeeStructure;
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::enums::FeeTypeEnum;
+    use meteroid_domain::price_components::ProductRef;
+    use meteroid_domain::prices::FeeStructure;
+    use meteroid_domain::subscription_amendment::{
         AddExtraComponent, AddOnChanges, ComponentChanges, SubscriptionAmendment,
     };
 

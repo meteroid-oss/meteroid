@@ -11,11 +11,11 @@ use common_domain::ids::{
 use diesel::{ExpressionMethods, QueryDsl};
 use diesel_async::RunQueryDsl;
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
+use meteroid_domain::price_components::UsagePricingModel;
+use meteroid_domain::{BillingType, Invoice, LineItemKind, UsagePeriod};
 use meteroid_store::clients::usage::{
     GroupedUsageData, MockUsageDataParams, MutableMockUsageClient, UsageData,
 };
-use meteroid_store::domain::price_components::UsagePricingModel;
-use meteroid_store::domain::{BillingType, Invoice, LineItemKind, UsagePeriod};
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 
@@ -751,7 +751,7 @@ async fn a_cancellation_at_the_end_of_an_earlier_release_period_settles_its_quar
 async fn a_cancellation_at_the_period_end_behind_a_held_renewal_ends_the_period_in_force() {
     use diesel_models::enums::SubscriptionStatusEnum;
     use diesel_models::subscription_facts::SubscriptionEndingRow;
-    use meteroid_store::domain::enums::InvoiceType;
+    use meteroid_domain::enums::InvoiceType;
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
     let (env, usage) = usage_env().await;
     let at = |m: u32, d: u32| day(2024, m, d).and_hms_opt(9, 0, 0).unwrap().and_utc();
@@ -823,7 +823,7 @@ async fn a_cancellation_at_the_period_end_behind_a_held_renewal_ends_the_period_
 /// draft, issued after, February's usage. Each window is billed once, whatever the order.
 #[tokio::test]
 async fn a_draft_of_an_earlier_release_cancelled_before_it_is_issued_bills_each_window_once() {
-    use meteroid_store::domain::enums::InvoiceStatusEnum;
+    use meteroid_domain::enums::InvoiceStatusEnum;
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
     let (env, usage) = usage_env().await;
     let monthly = plan(&env, "Monthly", DieselBillingPeriodEnum::Monthly, dec!(29)).await;
@@ -1493,9 +1493,9 @@ async fn statuses(
     env: &TestEnv,
     sub_id: SubscriptionId,
 ) -> Vec<(
-    meteroid_store::domain::enums::InvoiceType,
+    meteroid_domain::enums::InvoiceType,
     NaiveDate,
-    meteroid_store::domain::enums::InvoiceStatusEnum,
+    meteroid_domain::enums::InvoiceStatusEnum,
 )> {
     env.get_invoices(sub_id)
         .await
@@ -1914,13 +1914,13 @@ async fn a_change_back_to_annual_after_a_shorter_cadence_bills_the_year_once() {
 /// note, never netted on the adjustment too: the month and the year are two charges (R-080).
 #[tokio::test]
 async fn an_amendment_to_a_yearly_price_bills_the_stub_to_its_grid_renewal() {
-    use meteroid_store::domain::BillingPeriodEnum;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput};
-    use meteroid_store::domain::prices::Pricing;
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::BillingPeriodEnum;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput};
+    use meteroid_domain::prices::Pricing;
+    use meteroid_domain::subscription_amendment::{
         AddOnChanges, ComponentChanges, EditComponent, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
 
     let (env, _) = usage_env().await;
     let monthly = fee_plan(&env, "Monthly", DieselBillingPeriodEnum::Monthly, dec!(29)).await;
@@ -1974,7 +1974,7 @@ async fn an_amendment_to_a_yearly_price_bills_the_stub_to_its_grid_renewal() {
 async fn amend_platform_fee(
     env: &TestEnv,
     sub_id: SubscriptionId,
-    cadence: meteroid_store::domain::BillingPeriodEnum,
+    cadence: meteroid_domain::BillingPeriodEnum,
     rate: Decimal,
     on: NaiveDate,
 ) {
@@ -1984,7 +1984,7 @@ async fn amend_platform_fee(
         cadence,
         rate,
         on,
-        meteroid_store::domain::subscription_amendment::AddOnChanges::default(),
+        meteroid_domain::subscription_amendment::AddOnChanges::default(),
     )
     .await;
 }
@@ -1993,17 +1993,17 @@ async fn amend_platform_fee(
 async fn amend_platform_fee_with(
     env: &TestEnv,
     sub_id: SubscriptionId,
-    cadence: meteroid_store::domain::BillingPeriodEnum,
+    cadence: meteroid_domain::BillingPeriodEnum,
     rate: Decimal,
     on: NaiveDate,
-    add_on_changes: meteroid_store::domain::subscription_amendment::AddOnChanges,
+    add_on_changes: meteroid_domain::subscription_amendment::AddOnChanges,
 ) {
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput};
-    use meteroid_store::domain::prices::Pricing;
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::price_components::{PriceEntry, PriceInput};
+    use meteroid_domain::prices::Pricing;
+    use meteroid_domain::subscription_amendment::{
         ComponentChanges, EditComponent, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
 
     let platform = env.get_subscription_components(sub_id).await[0].id;
     env.services()
@@ -2041,7 +2041,7 @@ async fn amend_platform_fee_with(
 /// netted into the year's note, 9026). Each renewal from Apr 1 bills its month, 1000 (R-079, R-084).
 #[tokio::test]
 async fn an_amendment_from_a_yearly_to_a_monthly_price_bills_each_month_at_its_price() {
-    use meteroid_store::domain::BillingPeriodEnum;
+    use meteroid_domain::BillingPeriodEnum;
 
     let (env, _) = usage_env().await;
     let annual = fee_plan(&env, "Annual", DieselBillingPeriodEnum::Annual, dec!(120)).await;
@@ -2080,14 +2080,14 @@ async fn an_amendment_from_a_yearly_to_a_monthly_price_bills_each_month_at_its_p
 /// amendment's adjustment invoice (R-093).
 #[tokio::test]
 async fn a_one_time_add_on_bought_with_a_change_of_cadence_bills() {
-    use meteroid_store::domain::BillingPeriodEnum;
-    use meteroid_store::domain::enums::FeeTypeEnum;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-    use meteroid_store::domain::prices::{FeeStructure, Pricing};
-    use meteroid_store::domain::subscription_add_ons::{
+    use meteroid_domain::BillingPeriodEnum;
+    use meteroid_domain::enums::FeeTypeEnum;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+    use meteroid_domain::prices::{FeeStructure, Pricing};
+    use meteroid_domain::subscription_add_ons::{
         CreateSubscriptionAddOn, SubscriptionAddOnCustomization,
     };
-    use meteroid_store::domain::subscription_amendment::AddOnChanges;
+    use meteroid_domain::subscription_amendment::AddOnChanges;
     use meteroid_store::repositories::add_ons::AddOnInterface;
 
     let (env, _) = usage_env().await;
@@ -2224,13 +2224,13 @@ async fn yearly_with_an_arrears_fee(env: &TestEnv) -> PlanVersionId {
 /// Rules: R-084, R-077, R-079
 #[tokio::test]
 async fn an_amendment_at_the_period_end_to_a_month_bills_it_and_gives_the_year_back() {
-    use meteroid_store::domain::BillingPeriodEnum;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput};
-    use meteroid_store::domain::prices::Pricing;
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::BillingPeriodEnum;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput};
+    use meteroid_domain::prices::Pricing;
+    use meteroid_domain::subscription_amendment::{
         AddOnChanges, ComponentChanges, EditComponent, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
 
     let (env, _) = usage_env().await;
     let at = |m: u32, d: u32, h: u32| day(2025, m, d).and_hms_opt(h, 0, 0).unwrap().and_utc();
@@ -2343,13 +2343,13 @@ async fn an_amendment_at_the_period_end_to_a_month_bills_it_and_gives_the_year_b
 /// Rules: R-077, R-079, R-084
 #[tokio::test]
 async fn a_cancellation_at_a_monthly_end_gives_back_the_rest_of_a_year_billed_in_advance() {
-    use meteroid_store::domain::BillingPeriodEnum;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput};
-    use meteroid_store::domain::prices::Pricing;
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::BillingPeriodEnum;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput};
+    use meteroid_domain::prices::Pricing;
+    use meteroid_domain::subscription_amendment::{
         AddOnChanges, ComponentChanges, EditComponent, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
     use meteroid_store::repositories::subscriptions::{
         CancellationEffectiveAt, SubscriptionInterfaceAuto,
     };
@@ -2427,13 +2427,13 @@ async fn a_cancellation_at_a_monthly_end_gives_back_the_rest_of_a_year_billed_in
 /// Rules: R-077, R-079, R-084
 #[tokio::test]
 async fn a_change_at_a_monthly_end_gives_back_the_rest_of_a_year_billed_in_advance() {
-    use meteroid_store::domain::BillingPeriodEnum;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput};
-    use meteroid_store::domain::prices::Pricing;
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::BillingPeriodEnum;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput};
+    use meteroid_domain::prices::Pricing;
+    use meteroid_domain::subscription_amendment::{
         AddOnChanges, ComponentChanges, EditComponent, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
     use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 
     let (env, _) = usage_env().await;
@@ -2515,13 +2515,13 @@ async fn a_change_at_a_monthly_end_gives_back_the_rest_of_a_year_billed_in_advan
 /// Rules: R-077, R-078
 #[tokio::test]
 async fn a_change_at_a_monthly_end_gives_back_a_year_billed_on_a_draft_once_it_is_issued() {
-    use meteroid_store::domain::BillingPeriodEnum;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput};
-    use meteroid_store::domain::prices::Pricing;
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::BillingPeriodEnum;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput};
+    use meteroid_domain::prices::Pricing;
+    use meteroid_domain::subscription_amendment::{
         AddOnChanges, ComponentChanges, EditComponent, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
     use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 
     let (env, _) = usage_env().await;
@@ -2591,7 +2591,7 @@ async fn a_change_at_a_monthly_end_gives_back_a_year_billed_on_a_draft_once_it_i
     let january = invoice_of(&env, sub_id, day(2025, 1, 1)).await;
     assert_eq!(
         january.status,
-        meteroid_store::domain::enums::InvoiceStatusEnum::Draft
+        meteroid_domain::enums::InvoiceStatusEnum::Draft
     );
     env.manual_finalize_invoice(january.id)
         .await
@@ -2761,17 +2761,17 @@ async fn a_yearly_fee_in_arrears_ended_mid_year_settles_on_the_next_renewal() {
 /// Rules: R-084
 #[tokio::test]
 async fn an_add_on_kept_through_a_change_of_cadence_keeps_its_year() {
-    use meteroid_store::domain::plan_version_add_ons::PlanVersionAddOnNew;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-    use meteroid_store::domain::prices::{FeeStructure, Pricing};
-    use meteroid_store::domain::subscription_add_ons::{
+    use meteroid_domain::plan_version_add_ons::PlanVersionAddOnNew;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+    use meteroid_domain::prices::{FeeStructure, Pricing};
+    use meteroid_domain::subscription_add_ons::{
         CreateSubscriptionAddOn, SubscriptionAddOnCustomization,
     };
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::subscription_amendment::{
         AddOnChanges, ComponentChanges, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
-    use meteroid_store::domain::{BillingPeriodEnum, enums::FeeTypeEnum};
+    use meteroid_domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::{BillingPeriodEnum, enums::FeeTypeEnum};
     use meteroid_store::repositories::add_ons::AddOnInterface;
     use meteroid_store::repositories::plan_version_add_ons::PlanVersionAddOnInterface;
 
@@ -2870,10 +2870,10 @@ async fn an_add_on_kept_through_a_change_of_cadence_keeps_its_year() {
 
 /// A monthly 10.00 plan, a yearly 120.00 one, and a yearly 120.00 add-on both offer.
 async fn plans_with_a_yearly_add_on(env: &TestEnv) -> (PlanVersionId, PlanVersionId, AddOnId) {
-    use meteroid_store::domain::plan_version_add_ons::PlanVersionAddOnNew;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-    use meteroid_store::domain::prices::{FeeStructure, Pricing};
-    use meteroid_store::domain::{BillingPeriodEnum, enums::FeeTypeEnum};
+    use meteroid_domain::plan_version_add_ons::PlanVersionAddOnNew;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+    use meteroid_domain::prices::{FeeStructure, Pricing};
+    use meteroid_domain::{BillingPeriodEnum, enums::FeeTypeEnum};
     use meteroid_store::repositories::add_ons::AddOnInterface;
     use meteroid_store::repositories::plan_version_add_ons::PlanVersionAddOnInterface;
 
@@ -2921,13 +2921,13 @@ async fn plans_with_a_yearly_add_on(env: &TestEnv) -> (PlanVersionId, PlanVersio
 }
 
 async fn buy_add_on(env: &TestEnv, sub_id: SubscriptionId, add_on: AddOnId, on: NaiveDate) {
-    use meteroid_store::domain::subscription_add_ons::{
+    use meteroid_domain::subscription_add_ons::{
         CreateSubscriptionAddOn, SubscriptionAddOnCustomization,
     };
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::subscription_amendment::{
         AddOnChanges, ComponentChanges, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
 
     env.services()
         .apply_amendment_immediate_at(
@@ -3038,13 +3038,13 @@ async fn an_add_on_kept_from_the_billing_start_grid_bills_its_last_year_up_to_th
 /// Rules: R-079, R-002
 #[tokio::test]
 async fn an_arrears_fee_amended_then_cancelled_bills_each_row_its_tiled_part() {
-    use meteroid_store::domain::BillingPeriodEnum;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput};
-    use meteroid_store::domain::prices::Pricing;
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::BillingPeriodEnum;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput};
+    use meteroid_domain::prices::Pricing;
+    use meteroid_domain::subscription_amendment::{
         AddOnChanges, ComponentChanges, EditComponent, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
     use meteroid_store::repositories::subscriptions::{
         CancellationEffectiveAt, SubscriptionInterfaceAuto,
     };
@@ -3126,13 +3126,13 @@ async fn an_arrears_fee_amended_then_cancelled_bills_each_row_its_tiled_part() {
 /// Rules: R-080, R-077
 #[tokio::test]
 async fn a_plan_change_settled_again_takes_back_nothing_later_changes_settled() {
-    use meteroid_store::domain::BillingPeriodEnum;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput};
-    use meteroid_store::domain::prices::Pricing;
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::BillingPeriodEnum;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput};
+    use meteroid_domain::prices::Pricing;
+    use meteroid_domain::subscription_amendment::{
         AddOnChanges, ComponentChanges, EditComponent, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
     use meteroid_store::repositories::subscriptions::{
         CancellationEffectiveAt, SubscriptionInterfaceAuto,
     };
@@ -3242,13 +3242,13 @@ async fn a_plan_change_settled_again_takes_back_nothing_later_changes_settled() 
 /// Rules: R-079, R-080
 #[tokio::test]
 async fn a_second_amendment_the_same_day_bills_back_what_the_first_gave_back() {
-    use meteroid_store::domain::BillingPeriodEnum;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput};
-    use meteroid_store::domain::prices::Pricing;
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::BillingPeriodEnum;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput};
+    use meteroid_domain::prices::Pricing;
+    use meteroid_domain::subscription_amendment::{
         AddOnChanges, ComponentChanges, EditComponent, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
     use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
     let (env, _) = usage_env().await;
     let annual = fee_plan(&env, "Annual", DieselBillingPeriodEnum::Annual, dec!(49.99)).await;
@@ -3311,14 +3311,14 @@ async fn a_second_amendment_the_same_day_bills_back_what_the_first_gave_back() {
 /// Rules: R-096, R-166
 #[tokio::test]
 async fn a_voided_one_time_fee_is_owed_no_more_when_its_renewal_is_finalized() {
-    use meteroid_store::domain::BillingPeriodEnum;
-    use meteroid_store::domain::enums::{FeeTypeEnum, InvoiceStatusEnum, InvoiceType};
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-    use meteroid_store::domain::prices::{FeeStructure, Pricing};
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::BillingPeriodEnum;
+    use meteroid_domain::enums::{FeeTypeEnum, InvoiceStatusEnum, InvoiceType};
+    use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+    use meteroid_domain::prices::{FeeStructure, Pricing};
+    use meteroid_domain::subscription_amendment::{
         AddExtraComponent, AddOnChanges, ComponentChanges, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
     use meteroid_store::repositories::InvoiceInterface;
     use meteroid_store::services::{InvoiceDelivery, IssueAt};
 
@@ -3438,14 +3438,14 @@ async fn a_voided_one_time_fee_is_owed_no_more_when_its_renewal_is_finalized() {
 /// Rules: R-077, R-080
 #[tokio::test]
 async fn a_draft_finalized_after_a_change_ending_a_one_time_fee_is_credited() {
-    use meteroid_store::domain::BillingPeriodEnum;
-    use meteroid_store::domain::enums::{FeeTypeEnum, InvoiceStatusEnum};
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-    use meteroid_store::domain::prices::{FeeStructure, Pricing};
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::BillingPeriodEnum;
+    use meteroid_domain::enums::{FeeTypeEnum, InvoiceStatusEnum};
+    use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+    use meteroid_domain::prices::{FeeStructure, Pricing};
+    use meteroid_domain::subscription_amendment::{
         AddExtraComponent, AddOnChanges, ComponentChanges, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
     use meteroid_store::services::{InvoiceDelivery, IssueAt};
 
     let (env, _) = usage_env().await;
@@ -3542,7 +3542,7 @@ async fn a_draft_finalized_after_a_change_ending_a_one_time_fee_is_credited() {
 /// Rules: R-077, I17
 #[tokio::test]
 async fn a_change_crediting_an_invoice_credit_partly_paid_cancels_its_debt_and_credits_the_rest() {
-    use meteroid_store::domain::enums::InvoiceStatusEnum;
+    use meteroid_domain::enums::InvoiceStatusEnum;
     use meteroid_store::repositories::CreditNoteInterface;
     use meteroid_store::services::InvoiceDelivery;
 
@@ -3615,13 +3615,13 @@ async fn a_change_crediting_an_invoice_credit_partly_paid_cancels_its_debt_and_c
 /// Rules: R-084, R-078
 #[tokio::test]
 async fn an_amendment_to_a_yearly_fee_renews_on_the_subscriptions_anniversary() {
-    use meteroid_store::domain::BillingPeriodEnum;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput};
-    use meteroid_store::domain::prices::Pricing;
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::BillingPeriodEnum;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput};
+    use meteroid_domain::prices::Pricing;
+    use meteroid_domain::subscription_amendment::{
         AddOnChanges, ComponentChanges, EditComponent, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
     use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 
     let (env, _) = usage_env().await;
@@ -3686,13 +3686,13 @@ async fn an_amendment_to_a_yearly_fee_renews_on_the_subscriptions_anniversary() 
 /// Rules: R-080, R-084, R-011
 #[tokio::test]
 async fn a_months_line_never_bills_the_year_an_amendment_puts_it_in() {
-    use meteroid_store::domain::BillingPeriodEnum;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput};
-    use meteroid_store::domain::prices::Pricing;
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::BillingPeriodEnum;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput};
+    use meteroid_domain::prices::Pricing;
+    use meteroid_domain::subscription_amendment::{
         AddOnChanges, ComponentChanges, EditComponent, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
     use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 
     let (env, _) = usage_env().await;
@@ -3790,13 +3790,13 @@ async fn a_months_line_never_bills_the_year_an_amendment_puts_it_in() {
 /// Rules: R-080, R-077, R-084
 #[tokio::test]
 async fn a_line_whose_period_a_change_folds_into_another_gives_back_its_unused_time() {
-    use meteroid_store::domain::BillingPeriodEnum;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput};
-    use meteroid_store::domain::prices::Pricing;
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::BillingPeriodEnum;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput};
+    use meteroid_domain::prices::Pricing;
+    use meteroid_domain::subscription_amendment::{
         AddOnChanges, ComponentChanges, EditComponent, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
     use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
     let (env, _) = usage_env().await;
     let a = plan(&env, "A", DieselBillingPeriodEnum::Monthly, dec!(29)).await;
@@ -3879,13 +3879,13 @@ async fn a_line_whose_period_a_change_folds_into_another_gives_back_its_unused_t
 /// Rules: R-080, R-077, R-084
 #[tokio::test]
 async fn a_folded_line_keeps_its_billed_days_whichever_change_reads_it() {
-    use meteroid_store::domain::BillingPeriodEnum;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput};
-    use meteroid_store::domain::prices::Pricing;
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::BillingPeriodEnum;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput};
+    use meteroid_domain::prices::Pricing;
+    use meteroid_domain::subscription_amendment::{
         AddOnChanges, ComponentChanges, EditComponent, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
     use meteroid_store::repositories::subscriptions::{
         CancellationEffectiveAt, SubscriptionInterfaceAuto,
     };
@@ -3971,13 +3971,13 @@ async fn a_folded_line_keeps_its_billed_days_whichever_change_reads_it() {
 /// Rules: R-080, R-084, R-077
 #[tokio::test]
 async fn a_year_amended_to_a_month_on_its_first_day_keeps_nothing() {
-    use meteroid_store::domain::BillingPeriodEnum;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput};
-    use meteroid_store::domain::prices::Pricing;
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::BillingPeriodEnum;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput};
+    use meteroid_domain::prices::Pricing;
+    use meteroid_domain::subscription_amendment::{
         AddOnChanges, ComponentChanges, EditComponent, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
     use meteroid_store::repositories::subscriptions::{
         CancellationEffectiveAt, SubscriptionInterfaceAuto,
     };
@@ -4049,13 +4049,13 @@ async fn a_year_amended_to_a_month_on_its_first_day_keeps_nothing() {
 /// Rules: R-084
 #[tokio::test]
 async fn a_second_switch_to_a_cadence_starts_its_own_grid() {
-    use meteroid_store::domain::BillingPeriodEnum;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput};
-    use meteroid_store::domain::prices::Pricing;
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::BillingPeriodEnum;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput};
+    use meteroid_domain::prices::Pricing;
+    use meteroid_domain::subscription_amendment::{
         AddOnChanges, ComponentChanges, EditComponent, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
     use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 
     let (env, _) = usage_env().await;
@@ -4119,7 +4119,7 @@ async fn a_second_switch_to_a_cadence_starts_its_own_grid() {
 /// Rules: R-077, R-080, R-016
 #[tokio::test]
 async fn a_cancellation_backdated_before_a_renewal_gives_back_the_period_after_it() {
-    use meteroid_store::domain::enums::{InvoiceStatusEnum, InvoiceType};
+    use meteroid_domain::enums::{InvoiceStatusEnum, InvoiceType};
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 
     let (env, _) = usage_env().await;
@@ -4169,7 +4169,7 @@ async fn a_cancellation_backdated_before_a_renewal_gives_back_the_period_after_i
 /// Rules: R-077, R-080, R-016
 #[tokio::test]
 async fn a_cancellation_backdated_across_a_renewal_gives_back_the_usage_after_it() {
-    use meteroid_store::domain::enums::InvoiceStatusEnum;
+    use meteroid_domain::enums::InvoiceStatusEnum;
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 
     let (env, usage) = usage_env().await;
@@ -4224,7 +4224,7 @@ async fn a_cancellation_backdated_across_a_renewal_gives_back_the_usage_after_it
 /// Rules: R-077, R-080, R-016
 #[tokio::test]
 async fn a_cancellation_backdated_before_a_whole_period_gives_back_its_usage() {
-    use meteroid_store::domain::enums::InvoiceStatusEnum;
+    use meteroid_domain::enums::InvoiceStatusEnum;
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 
     let (env, usage) = usage_env().await;
@@ -4283,7 +4283,7 @@ async fn a_cancellation_backdated_before_a_whole_period_gives_back_its_usage() {
 #[tokio::test]
 async fn a_cancellation_backdated_before_a_change_bills_its_usage_once_and_gives_the_new_plan_back()
 {
-    use meteroid_store::domain::enums::{InvoiceStatusEnum, InvoiceType};
+    use meteroid_domain::enums::{InvoiceStatusEnum, InvoiceType};
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 
     let (env, usage) = usage_env().await;
@@ -4353,7 +4353,7 @@ async fn a_cancellation_backdated_before_a_change_bills_its_usage_once_and_gives
 /// Rules: R-077, R-080, R-016
 #[tokio::test]
 async fn a_backdated_cancellation_bills_no_usage_a_finalized_renewal_billed() {
-    use meteroid_store::domain::enums::InvoiceStatusEnum;
+    use meteroid_domain::enums::InvoiceStatusEnum;
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 
     let (env, usage) = usage_env().await;
@@ -4443,7 +4443,7 @@ async fn a_cancellation_backdated_into_an_arrears_period_billed_gives_back_its_u
 /// Rules: R-077, R-080, R-011, R-016
 #[tokio::test]
 async fn a_cancellation_backdated_into_an_arrears_draft_bills_its_days_once() {
-    use meteroid_store::domain::enums::{InvoiceStatusEnum, InvoiceType};
+    use meteroid_domain::enums::{InvoiceStatusEnum, InvoiceType};
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 
     let (env, _) = usage_env().await;
@@ -4507,7 +4507,7 @@ async fn a_cancellation_backdated_into_an_arrears_draft_bills_its_days_once() {
 /// Rules: R-016, R-011, R-102
 #[tokio::test]
 async fn a_cancellation_backdated_to_the_period_end_bills_its_arrears_fee_on_the_final_invoice() {
-    use meteroid_store::domain::enums::{InvoiceStatusEnum, InvoiceType};
+    use meteroid_domain::enums::{InvoiceStatusEnum, InvoiceType};
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 
     let (env, usage) = usage_env().await;
@@ -4548,7 +4548,7 @@ async fn a_cancellation_backdated_to_the_period_end_bills_its_arrears_fee_on_the
 /// Rules: R-016, R-011, R-102
 #[tokio::test]
 async fn a_cancellation_backdated_to_the_period_end_moves_its_renewal_draft_to_the_final_invoice() {
-    use meteroid_store::domain::enums::{InvoiceStatusEnum, InvoiceType};
+    use meteroid_domain::enums::{InvoiceStatusEnum, InvoiceType};
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 
     let (env, usage) = usage_env().await;
@@ -4722,13 +4722,13 @@ async fn a_cancellation_from_the_renewal_day_gives_the_renewal_back() {
 #[tokio::test]
 async fn a_one_time_fee_ended_on_its_day_by_a_plan_change_stays_billed() {
     use chrono::TimeZone;
-    use meteroid_store::domain::enums::{BillingPeriodEnum, FeeTypeEnum};
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-    use meteroid_store::domain::prices::{FeeStructure, Pricing};
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::enums::{BillingPeriodEnum, FeeTypeEnum};
+    use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+    use meteroid_domain::prices::{FeeStructure, Pricing};
+    use meteroid_domain::subscription_amendment::{
         AddExtraComponent, AddOnChanges, ComponentChanges, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
 
     let (env, _usage) = usage_env().await;
     env.set_consolidate_and_grace(false, 0).await;
@@ -4825,7 +4825,7 @@ async fn a_cancelled_year_amended_once_is_billed_by_its_own_documents() {
     amend_platform_fee(
         &env,
         sub_id,
-        meteroid_store::domain::BillingPeriodEnum::Annual,
+        meteroid_domain::BillingPeriodEnum::Annual,
         dec!(123.45),
         day(2025, 1, 11),
     )
@@ -5023,13 +5023,13 @@ async fn a_cancellation_after_a_cadence_change_bills_on_the_changes_grid() {
 #[tokio::test]
 async fn a_one_time_fee_added_on_the_day_a_cancellation_ends_from_is_given_back() {
     use chrono::TimeZone;
-    use meteroid_store::domain::enums::{BillingPeriodEnum, FeeTypeEnum};
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-    use meteroid_store::domain::prices::{FeeStructure, Pricing};
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::enums::{BillingPeriodEnum, FeeTypeEnum};
+    use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+    use meteroid_domain::prices::{FeeStructure, Pricing};
+    use meteroid_domain::subscription_amendment::{
         AddExtraComponent, AddOnChanges, ComponentChanges, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
 
     let (env, _usage) = usage_env().await;
     env.set_consolidate_and_grace(false, 0).await;
@@ -5155,12 +5155,12 @@ async fn a_yearly_fee_after_a_stub_bills_its_first_full_year() {
     env.process_cycles().await;
     env.set_now(chrono::Utc.with_ymd_and_hms(2026, 3, 16, 15, 0, 0).unwrap());
     {
-        use meteroid_store::domain::price_components::{PriceEntry, PriceInput};
-        use meteroid_store::domain::prices::Pricing;
-        use meteroid_store::domain::subscription_amendment::{
+        use meteroid_domain::price_components::{PriceEntry, PriceInput};
+        use meteroid_domain::prices::Pricing;
+        use meteroid_domain::subscription_amendment::{
             AddOnChanges, ComponentChanges, EditComponent, SubscriptionAmendment,
         };
-        use meteroid_store::domain::subscription_changes::PlanChangeMode;
+        use meteroid_domain::subscription_changes::PlanChangeMode;
         let fee = env
             .get_subscription_components(sub_id)
             .await
@@ -5180,7 +5180,7 @@ async fn a_yearly_fee_after_a_stub_bills_its_first_full_year() {
                             subscription_component_id: fee,
                             name: None,
                             price_entry: PriceEntry::New(PriceInput {
-                                cadence: meteroid_store::domain::BillingPeriodEnum::Monthly,
+                                cadence: meteroid_domain::BillingPeriodEnum::Monthly,
                                 currency: "EUR".to_string(),
                                 pricing: Pricing::ExtraRecurring {
                                     unit_price: dec!(29),
@@ -5229,14 +5229,14 @@ async fn a_yearly_fee_after_a_stub_bills_its_first_full_year() {
 async fn an_amendment_for_the_period_end_a_removal_moved_waits_for_the_renewal() {
     use diesel_models::enums::SubscriptionChangeKindEnum;
     use diesel_models::subscription_changes::SubscriptionChangeRow;
-    use meteroid_store::domain::BillingPeriodEnum;
-    use meteroid_store::domain::enums::FeeTypeEnum;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-    use meteroid_store::domain::prices::{FeeStructure, Pricing};
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::BillingPeriodEnum;
+    use meteroid_domain::enums::FeeTypeEnum;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+    use meteroid_domain::prices::{FeeStructure, Pricing};
+    use meteroid_domain::subscription_amendment::{
         AddExtraComponent, AddOnChanges, ComponentChanges, EditComponent, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
 
     let (env, _) = usage_env().await;
     let at = |y: i32, m: u32, d: u32| day(y, m, d).and_hms_opt(9, 0, 0).unwrap().and_utc();

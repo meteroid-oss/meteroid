@@ -3,8 +3,8 @@
 use crate::errors::RestApiError;
 use error_stack::Report;
 use http::HeaderMap;
-use meteroid_store::domain::credit::ATTESTATION_REQUIRED;
-use meteroid_store::errors::{RateLimited, StoreError};
+use meteroid_domain::credit::ATTESTATION_REQUIRED;
+use meteroid_domain::errors::{RateLimited, StoreError};
 use sha2::{Digest, Sha256};
 
 const IDEMPOTENCY_KEY: &str = "Idempotency-Key";

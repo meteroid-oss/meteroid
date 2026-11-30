@@ -8,9 +8,9 @@ use crate::test_customer_credit::{draft, finalize, line, pay_amount};
 use chrono::{Duration, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::{CreditGrantId, ProductId};
-use meteroid_store::domain::credit::{CreditGrant, CreditGrantSource, GrantClassification};
-use meteroid_store::domain::{Invoice, LineItem, TaxDetail};
-use meteroid_store::errors::StoreError;
+use meteroid_domain::credit::{CreditGrant, CreditGrantSource, GrantClassification};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{Invoice, LineItem, TaxDetail};
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit::customer_credit_wallets::FundCustomerCreditWallet;
@@ -143,7 +143,7 @@ async fn a_note_on_a_cash_paid_line_leaves_the_grant_scoped_to_another_product()
     assert_eq!(funded[0].expires_at, None);
     assert_eq!(
         funded[0].scope,
-        meteroid_store::domain::credit::GrantScope::customer_wide(),
+        meteroid_domain::credit::GrantScope::customer_wide(),
         "a note's remainder is the customer's, for any charge"
     );
     assert_ledger_balances(&setup.store, TENANT_ID, CUST_UBER_ID).await;

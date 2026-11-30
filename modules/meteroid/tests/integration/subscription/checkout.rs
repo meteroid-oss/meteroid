@@ -12,8 +12,8 @@ use rstest::rstest;
 
 use crate::data::ids::*;
 use crate::harness::{InvoicesAssertExt, SubscriptionAssertExt, TestEnv, subscription, test_env};
-use meteroid_store::domain::connectors::MockChargeBehavior;
-use meteroid_store::domain::enums::{InvoiceStatusEnum, PaymentStatusEnum};
+use meteroid_domain::connectors::MockChargeBehavior;
+use meteroid_domain::enums::{InvoiceStatusEnum, PaymentStatusEnum};
 
 // =============================================================================
 // CHECKOUT FROM PENDING ACTIVATION
@@ -489,7 +489,7 @@ async fn test_oncheckout_free_trial_checkout_after_expiry(#[future] test_env: Te
 #[rstest]
 #[tokio::test]
 async fn test_oncheckout_payment_failure_at_checkout(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::enums::InvoicePaymentStatus;
+    use meteroid_domain::enums::InvoicePaymentStatus;
 
     let env = test_env.await;
     env.seed_mock_payment_provider(true).await; // Payments will FAIL

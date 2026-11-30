@@ -6,14 +6,15 @@ use diesel_models::invoices::InvoiceRow;
 use diesel_models::subscription_add_ons::SubscriptionAddOnRow;
 use error_stack::Report;
 
-use crate::StoreResult;
-use crate::domain::coupons::{AppliedCouponsDiscount, CouponDiscount};
-use crate::domain::{
-    AppliedCouponDetailed, CouponLineItem, Invoice, LineItem, LineItemKind, SubscriptionDetails,
-};
-use crate::errors::StoreError;
 use crate::store::PgConn;
 use billing_core::assembly::discount as core;
+use meteroid_domain::StoreResult;
+use meteroid_domain::coupons::{AppliedCouponsDiscount, CouponDiscount};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::portal_credit::PortalDiscount;
+use meteroid_domain::{
+    AppliedCouponDetailed, CouponLineItem, Invoice, LineItem, LineItemKind, SubscriptionDetails,
+};
 
 pub fn distribute_discount(line_items: Vec<LineItem>, discount: u64) -> Vec<LineItem> {
     let subtotals: Vec<i64> = line_items.iter().map(|item| item.amount_subtotal).collect();
@@ -175,6 +176,30 @@ pub fn calculate_coupons_discount(
         discount_subunit: applied_coupons_items.iter().map(|x| x.value).sum(),
         applied_coupons: applied_coupons_items,
     }
+}
+
+/// `list_minor` after the coupons, with what each took off, as an invoice takes them (R-020):
+/// percentages first, then fixed amounts in `currency`; none takes the amount below zero.
+pub fn apply_discounts(
+    list_minor: i64,
+    currency: &str,
+    coupons: &[AppliedCouponDetailed],
+) -> (i64, Vec<PortalDiscount>) {
+    let applied = calculate_coupons_discount(list_minor, currency, None, coupons);
+    let discounts = applied
+        .applied_coupons
+        .iter()
+        .map(|line| PortalDiscount {
+            code: line.code.clone(),
+            percentage: match &line.discount {
+                CouponDiscount::Percentage(pct) => Some(*pct),
+                _ => None,
+            },
+            amount_minor: matches!(line.discount, CouponDiscount::Fixed { .. })
+                .then_some(line.value),
+        })
+        .collect();
+    (list_minor - applied.discount_subunit, discounts)
 }
 
 /// A subscription's open period invoices in period order, each with what its coupons discount,
@@ -430,10 +455,10 @@ pub fn calculate_next_invoice_coupons_discount(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::coupons::Coupon;
-    use crate::domain::subscription_coupons::{AppliedCoupon, OffPlanWindow};
     use common_domain::ids::BaseId;
     use common_domain::ids::{AppliedCouponId, CouponId, CustomerId, SubscriptionId, TenantId};
+    use meteroid_domain::coupons::Coupon;
+    use meteroid_domain::subscription_coupons::{AppliedCoupon, OffPlanWindow};
     use rust_decimal::Decimal;
 
     /// The first of `month` 2026; a month past December runs into the next years.
@@ -659,8 +684,7 @@ mod tests {
         );
         let ten = applied_coupon("TEN", CouponDiscount::Percentage(Decimal::from(10)));
         let coupons = [fixed, ten];
-        let (net, discounts) =
-            crate::domain::portal_credit::apply_discounts(10_000, "USD", &coupons);
+        let (net, discounts) = super::apply_discounts(10_000, "USD", &coupons);
         assert_eq!(net, 7_000);
         assert_eq!(
             calculate_coupons_discount(10_000, "USD", None, &coupons).discount_subunit,
@@ -678,10 +702,7 @@ mod tests {
         );
 
         let third = applied_coupon("THIRD", CouponDiscount::Percentage(Decimal::new(3333, 2)));
-        assert_eq!(
-            crate::domain::portal_credit::apply_discounts(1_000, "USD", &[third]).0,
-            667
-        );
+        assert_eq!(super::apply_discounts(1_000, "USD", &[third]).0, 667);
     }
 
     #[test]
@@ -920,7 +941,7 @@ mod tests {
             amount_total: amount_subtotal,
             group_by_dimensions: None,
             tax_details: vec![],
-            kind: crate::domain::LineItemKind::Regular,
+            kind: meteroid_domain::LineItemKind::Regular,
             credit_grant_amount: None,
             credit_grant_expiry: None,
             credit_grant_included: false,

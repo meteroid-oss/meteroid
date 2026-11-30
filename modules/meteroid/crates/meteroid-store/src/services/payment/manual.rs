@@ -1,9 +1,3 @@
-use crate::StoreResult;
-use crate::domain::credit::ApiIdempotency;
-use crate::domain::entity_activity::Actor;
-use crate::domain::outbox_event::{OutboxEvent, PaymentTransactionEvent};
-use crate::domain::payment_transactions::PaymentTransaction;
-use crate::errors::StoreError;
 use crate::repositories::InvoiceInterface;
 use crate::repositories::api_idempotency::{ClaimOutcome, claim_tx};
 use crate::repositories::invoice_account;
@@ -17,6 +11,12 @@ use diesel_models::enums::{InvoiceStatusEnum, PaymentStatusEnum, PaymentTypeEnum
 use diesel_models::invoices::InvoiceRow;
 use diesel_models::payments::{PaymentTransactionRow, PaymentTransactionRowNew};
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit::ApiIdempotency;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::{OutboxEvent, PaymentTransactionEvent};
+use meteroid_domain::payment_transactions::PaymentTransaction;
 use rust_decimal::Decimal;
 use scoped_futures::ScopedFutureExt;
 
@@ -89,7 +89,7 @@ impl Services {
         total_amount: Decimal,
         payment_date: DateTime<FixedOffset>,
         reference: Option<String>,
-    ) -> StoreResult<crate::domain::DetailedInvoice> {
+    ) -> StoreResult<meteroid_domain::DetailedInvoice> {
         self.store
             .transaction(|conn| {
                 let (actor, reference) = (&actor, &reference);
@@ -356,7 +356,7 @@ impl Services {
         paid_at: DateTime<Utc>,
         reference: Option<String>,
         delivery: InvoiceDelivery,
-    ) -> StoreResult<crate::domain::DetailedInvoice> {
+    ) -> StoreResult<meteroid_domain::DetailedInvoice> {
         if paid_at > common_clock::now() {
             return Err(Report::new(StoreError::InvalidArgument(
                 "a payment cannot be received at a future moment".to_string(),
@@ -472,7 +472,7 @@ impl crate::services::ServicesEdge {
         paid_at: DateTime<Utc>,
         reference: Option<String>,
         delivery: InvoiceDelivery,
-    ) -> StoreResult<crate::domain::DetailedInvoice> {
+    ) -> StoreResult<meteroid_domain::DetailedInvoice> {
         self.services
             .settle_invoice_payment_at(actor, tenant_id, invoice_id, paid_at, reference, delivery)
             .await

@@ -1,12 +1,5 @@
 //! Wallet writes keyed by a caller's Idempotency-Key, the tenant-wide wallet roster and the portal
 //! switches of an invoicing entity.
-use crate::StoreResult;
-use crate::domain::credit::{
-    ApiIdempotency, CreditWalletSummary, GrantClassification, GrantScope, PortalCreditCapabilities,
-    TopUpWallet, WalletLiveBalance, WalletStatus,
-};
-use crate::domain::credit_units::CreditUnit;
-use crate::errors::StoreError;
 use crate::repositories::credit::CustomerCreditWalletsInterface;
 use crate::repositories::credit::customer_credit_wallets::{
     FundCustomerCreditWallet, FundedCustomerCreditWallet,
@@ -23,6 +16,13 @@ use diesel_models::customer_payment_methods::CustomerPaymentMethodRow;
 use diesel_models::customers::CustomerRow;
 use diesel_models::invoicing_entities::InvoicingEntityRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit::{
+    ApiIdempotency, CreditWalletSummary, GrantClassification, GrantScope, PortalCreditCapabilities,
+    TopUpWallet, WalletLiveBalance, WalletStatus,
+};
+use meteroid_domain::credit_units::CreditUnit;
+use meteroid_domain::errors::StoreError;
 use std::collections::HashMap;
 
 impl ServicesEdge {

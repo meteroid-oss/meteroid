@@ -4,15 +4,15 @@ use chrono::Utc;
 use common_domain::ids::{BaseId, BatchJobChunkId, BatchJobId};
 use meteroid::workers::batch_jobs::engine::BatchJobProcessor;
 use meteroid::workers::batch_jobs::processors::customer_csv::CustomerCsvProcessor;
-use meteroid_store::Store;
-use meteroid_store::domain::batch_jobs::{BatchJob, BatchJobChunk};
-use meteroid_store::domain::custom_property_definitions::{
+use meteroid_domain::batch_jobs::{BatchJob, BatchJobChunk};
+use meteroid_domain::custom_property_definitions::{
     CustomPropertyDefinitionNew, PropertyConfig, SelectOption,
 };
-use meteroid_store::domain::enums::{
+use meteroid_domain::enums::{
     BatchJobChunkStatusEnum, BatchJobStatusEnum, BatchJobTypeEnum, CustomPropertyEntityType,
     CustomPropertyType, CustomerType,
 };
+use meteroid_store::Store;
 use meteroid_store::repositories::CustomersInterface;
 use meteroid_testkit::custom_properties::create_custom_property_definition;
 use serde_json::json;

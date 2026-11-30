@@ -1,8 +1,5 @@
 //! Which of a customer's wallets pay each metered feature's usage, read from the denominations
 //! the subscriptions charge its metric in, as the access check reads them.
-use crate::StoreResult;
-use crate::domain::entitlements::ResolvedEntitlementValue;
-use crate::errors::StoreError;
 use crate::repositories::credit::allocation::{CreditDemand, GrantCandidate};
 use crate::repositories::credit::customer_credit::{candidate, normalized_currency};
 use crate::repositories::{EntitlementsInterface, SubscriptionInterface};
@@ -17,6 +14,9 @@ use common_domain::ids::{
 use diesel_models::customer_credit::{CustomerCreditAccountRow, CustomerCreditGrantRow};
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::entitlements::ResolvedEntitlementValue;
+use meteroid_domain::errors::StoreError;
 use std::collections::HashSet;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,9 +171,9 @@ impl Services {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::credit::{CreditApplication, GrantClassification, GrantScope};
     use chrono::Duration;
     use common_domain::ids::CreditGrantId;
+    use meteroid_domain::credit::{CreditApplication, GrantClassification, GrantScope};
     use uuid::Uuid;
 
     fn at(minutes: i64) -> DateTime<Utc> {

@@ -1,18 +1,8 @@
-use crate::StoreResult;
-use crate::constants::Currencies;
-use crate::domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
 use crate::store::{PgConn, Store};
+use meteroid_domain::StoreResult;
+use meteroid_domain::constants::Currencies;
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
 
-use crate::domain::credit_exhausted::CreditExhaustedRule;
-use crate::domain::entitlements::Entitlement;
-use crate::domain::prices::{LegacyPricingData, extract_legacy_pricing};
-use crate::domain::{
-    FullPlan, FullPlanNew, PaginatedVec, PaginationRequest, Plan, PlanAndVersionPatch, PlanFilters,
-    PlanOverview, PlanPatch, PlanStatusEnum, PlanVersion, PlanVersionFilter, PlanVersionNew,
-    PlanVersionNewInternal, PlanWithVersion, PriceComponent, PriceComponentNew, Product,
-    ProductFamilyOverview, SelfServicePlan,
-};
-use crate::errors::StoreError;
 use crate::hooks::USAGE_CONTROLS_UNAVAILABLE;
 use crate::repositories::entitlements::insert_entitlement_specs;
 use crate::repositories::legacy_plan_versions::{legacy_components, upgrade_legacy_components};
@@ -37,6 +27,16 @@ use diesel_models::product_families::ProductFamilyRow;
 use diesel_models::products::ProductRow;
 use diesel_models::tenants::TenantRow;
 use error_stack::{Report, bail};
+use meteroid_domain::credit_exhausted::CreditExhaustedRule;
+use meteroid_domain::entitlements::Entitlement;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::prices::{LegacyPricingData, extract_legacy_pricing};
+use meteroid_domain::{
+    FullPlan, FullPlanNew, PaginatedVec, PaginationRequest, Plan, PlanAndVersionPatch, PlanFilters,
+    PlanOverview, PlanPatch, PlanStatusEnum, PlanVersion, PlanVersionFilter, PlanVersionNew,
+    PlanVersionNewInternal, PlanWithVersion, PriceComponent, PriceComponentNew, Product,
+    ProductFamilyOverview, SelfServicePlan,
+};
 use meteroid_store_macros::with_conn_delegate;
 use rust_decimal::Decimal;
 use scoped_futures::ScopedFutureExt;
@@ -85,7 +85,7 @@ pub trait PlansInterface {
         &self,
         tenant_id: TenantId,
         plan_id: PlanId,
-    ) -> StoreResult<Option<crate::domain::trials::PlanTrial>>;
+    ) -> StoreResult<Option<meteroid_domain::trials::PlanTrial>>;
 
     async fn get_full_plan(
         &self,
@@ -220,17 +220,17 @@ pub trait PlansInterface {
         name: String,
         description: Option<String>,
         version: PlanVersionNewInternal,
-        price_components: Vec<crate::domain::price_components::PriceComponentNewInternal>,
-        add_on_attachments: Vec<crate::domain::plan_version_add_ons::PlanVersionAddOnNew>,
+        price_components: Vec<meteroid_domain::price_components::PriceComponentNewInternal>,
+        add_on_attachments: Vec<meteroid_domain::plan_version_add_ons::PlanVersionAddOnNew>,
         publish: bool,
-        minimum: Option<crate::domain::plan_minimums::ReplacePlanMinimumInput>,
+        minimum: Option<meteroid_domain::plan_minimums::ReplacePlanMinimumInput>,
     ) -> StoreResult<FullPlan>;
 
     async fn get_plan_minimum(
         &self,
         plan_version_id: PlanVersionId,
         auth_tenant_id: TenantId,
-    ) -> StoreResult<Option<crate::domain::plan_minimums::PlanMinimum>>;
+    ) -> StoreResult<Option<meteroid_domain::plan_minimums::PlanMinimum>>;
 
     /// Set or replace the plan-level minimum for a draft plan version. Errors if the
     /// version is published or if any listed component does not belong to the version.
@@ -239,8 +239,8 @@ pub trait PlansInterface {
         plan_version_id: PlanVersionId,
         auth_tenant_id: TenantId,
         amount_subunit: i64,
-        scope: crate::domain::plan_minimums::MinimumScope,
-    ) -> StoreResult<crate::domain::plan_minimums::PlanMinimum>;
+        scope: meteroid_domain::plan_minimums::MinimumScope,
+    ) -> StoreResult<meteroid_domain::plan_minimums::PlanMinimum>;
 
     async fn clear_plan_minimum(
         &self,
@@ -433,8 +433,8 @@ async fn clone_plan_phases(
     dst_id: PlanVersionId,
     copied: &HashMap<PriceComponentId, PriceComponentId>,
 ) -> StoreResult<()> {
-    use crate::domain::subscription_phases::PhaseTerms;
     use diesel_models::trial_offers::PlanVersionPhaseRow;
+    use meteroid_domain::subscription_phases::PhaseTerms;
 
     let rows = PlanVersionPhaseRow::list_for_version(conn, &tenant_id, src_id)
         .await
@@ -491,8 +491,8 @@ pub(crate) async fn clone_plan_minimum(
     };
 
     let (includes_all_components, dst_product_ids) = match &src_min.scope {
-        crate::domain::plan_minimums::MinimumScope::AllComponents => (true, vec![]),
-        crate::domain::plan_minimums::MinimumScope::Products(ids) => {
+        meteroid_domain::plan_minimums::MinimumScope::AllComponents => (true, vec![]),
+        meteroid_domain::plan_minimums::MinimumScope::Products(ids) => {
             // Keep the scoped products the destination version still has a component for.
             let dst_products: std::collections::HashSet<_> =
                 components.iter().filter_map(|c| c.product_id).collect();
@@ -598,7 +598,7 @@ pub(crate) async fn ensure_packs_pay_billed_products(
     conn: &mut PgConn,
     version: &PlanVersionRow,
 ) -> StoreResult<()> {
-    use crate::domain::prices::{FeeStructure, Pricing};
+    use meteroid_domain::prices::{FeeStructure, Pricing};
     use std::collections::HashSet;
     let components = crate::repositories::price_components::price_components_of(
         conn,
@@ -670,7 +670,7 @@ pub(crate) async fn ensure_packs_pay_billed_products(
 pub(crate) async fn load_plan_minimum(
     conn: &mut PgConn,
     plan_version_id: PlanVersionId,
-) -> StoreResult<Option<crate::domain::plan_minimums::PlanMinimum>> {
+) -> StoreResult<Option<meteroid_domain::plan_minimums::PlanMinimum>> {
     use diesel_models::plan_version_adjustments::{
         PlanVersionAdjustmentComponentRow, PlanVersionAdjustmentRow,
     };
@@ -690,9 +690,9 @@ pub(crate) async fn load_plan_minimum(
             .map_err(Into::<Report<StoreError>>::into)?
     };
 
-    Ok(Some(crate::domain::plan_minimums::PlanMinimum::from_rows(
-        row, components,
-    )))
+    Ok(Some(
+        meteroid_domain::plan_minimums::PlanMinimum::from_rows(row, components),
+    ))
 }
 
 #[async_trait::async_trait]
@@ -836,7 +836,7 @@ impl PlansInterface for Store {
 
                         linked.push((inserted_row.id, price_ids));
 
-                        let comp: crate::domain::PriceComponent = inserted_row.try_into()?;
+                        let comp: meteroid_domain::PriceComponent = inserted_row.try_into()?;
                         all_inserted_components.push(comp);
                     }
                     let options = insert_options_and_links(
@@ -884,7 +884,7 @@ impl PlansInterface for Store {
                     }
 
                     // Emit outbox event for webhooks
-                    let plan_event = crate::domain::outbox_event::PlanEvent::new(
+                    let plan_event = meteroid_domain::outbox_event::PlanEvent::new(
                         updated.id,
                         inserted_plan_version_new.id,
                         updated.tenant_id,
@@ -901,7 +901,7 @@ impl PlansInterface for Store {
                             conn,
                             updated.tenant_id,
                             actor,
-                            vec![crate::domain::outbox_event::OutboxEvent::plan_created(
+                            vec![meteroid_domain::outbox_event::OutboxEvent::plan_created(
                                 plan_event,
                             )],
                         )
@@ -968,7 +968,7 @@ impl PlansInterface for Store {
         &self,
         tenant_id: TenantId,
         plan_id: PlanId,
-    ) -> StoreResult<Option<crate::domain::trials::PlanTrial>> {
+    ) -> StoreResult<Option<meteroid_domain::trials::PlanTrial>> {
         let mut conn = self.get_conn().await?;
         Ok(
             crate::services::trials::catalog::plan_trials_tx(&mut conn, tenant_id, &[plan_id])
@@ -1373,7 +1373,7 @@ impl PlansInterface for Store {
                     load_options(conn, &mut version).await?;
 
                     // Emit plan.published webhook inside transaction
-                    let plan_event = crate::domain::outbox_event::PlanEvent::new(
+                    let plan_event = meteroid_domain::outbox_event::PlanEvent::new(
                         plan.id,
                         version.id,
                         auth_tenant_id,
@@ -1390,7 +1390,7 @@ impl PlansInterface for Store {
                             conn,
                             auth_tenant_id,
                             actor,
-                            vec![crate::domain::outbox_event::OutboxEvent::plan_published(
+                            vec![meteroid_domain::outbox_event::OutboxEvent::plan_published(
                                 plan_event,
                             )],
                         )
@@ -1698,7 +1698,7 @@ impl PlansInterface for Store {
 
                 // Only emit webhook if we have complete version data
                 if let Some(version) = version_info {
-                    let plan_event = crate::domain::outbox_event::PlanEvent::new(
+                    let plan_event = meteroid_domain::outbox_event::PlanEvent::new(
                         id,
                         version.id,
                         auth_tenant_id,
@@ -1715,7 +1715,7 @@ impl PlansInterface for Store {
                             conn,
                             auth_tenant_id,
                             actor,
-                            vec![crate::domain::outbox_event::OutboxEvent::plan_archived(
+                            vec![meteroid_domain::outbox_event::OutboxEvent::plan_archived(
                                 plan_event,
                             )],
                         )
@@ -1870,11 +1870,11 @@ impl PlansInterface for Store {
         tenant_id: TenantId,
         name: String,
         description: Option<String>,
-        version: crate::domain::PlanVersionNewInternal,
-        price_components: Vec<crate::domain::price_components::PriceComponentNewInternal>,
-        add_on_attachments: Vec<crate::domain::plan_version_add_ons::PlanVersionAddOnNew>,
+        version: meteroid_domain::PlanVersionNewInternal,
+        price_components: Vec<meteroid_domain::price_components::PriceComponentNewInternal>,
+        add_on_attachments: Vec<meteroid_domain::plan_version_add_ons::PlanVersionAddOnNew>,
         publish: bool,
-        minimum: Option<crate::domain::plan_minimums::ReplacePlanMinimumInput>,
+        minimum: Option<meteroid_domain::plan_minimums::ReplacePlanMinimumInput>,
     ) -> StoreResult<FullPlan> {
         let mut conn = self.get_conn().await?;
         let version_entitlements = version.entitlements.clone();
@@ -2050,7 +2050,7 @@ impl PlansInterface for Store {
 
                     // Persist plan-level minimum commitment if requested.
                     if let Some(min_input) = minimum.as_ref() {
-                        use crate::domain::plan_minimums::{
+                        use meteroid_domain::plan_minimums::{
                             PlanMinimumNew, ReplacePlanMinimumScope,
                         };
 
@@ -2062,7 +2062,7 @@ impl PlansInterface for Store {
 
                         let scope = match &min_input.scope {
                             ReplacePlanMinimumScope::AllComponents => {
-                                crate::domain::plan_minimums::MinimumScope::AllComponents
+                                meteroid_domain::plan_minimums::MinimumScope::AllComponents
                             }
                             ReplacePlanMinimumScope::Products(names) => {
                                 if names.is_empty() {
@@ -2082,7 +2082,7 @@ impl PlansInterface for Store {
                                     })?;
                                     ids.push(*id);
                                 }
-                                crate::domain::plan_minimums::MinimumScope::Products(ids)
+                                meteroid_domain::plan_minimums::MinimumScope::Products(ids)
                             }
                         };
 
@@ -2107,7 +2107,7 @@ impl PlansInterface for Store {
                     // Attach add-ons
                     for add_on in &add_on_attachments {
                         let row_new: diesel_models::plan_version_add_ons::PlanVersionAddOnRowNew =
-                            crate::domain::plan_version_add_ons::PlanVersionAddOnNew {
+                            meteroid_domain::plan_version_add_ons::PlanVersionAddOnNew {
                                 plan_version_id: inserted_version.id,
                                 add_on_id: add_on.add_on_id,
                                 price_id: add_on.price_id,
@@ -2175,7 +2175,7 @@ impl PlansInterface for Store {
                         .map_err(Into::<Report<StoreError>>::into)?;
 
                         // Emit plan.published webhook inside transaction
-                        let plan_event = crate::domain::outbox_event::PlanEvent::new(
+                        let plan_event = meteroid_domain::outbox_event::PlanEvent::new(
                             plan_id,
                             inserted_version.id,
                             tenant_id,
@@ -2192,7 +2192,7 @@ impl PlansInterface for Store {
                                 conn,
                                 tenant_id,
                                 typed_actor,
-                                vec![crate::domain::outbox_event::OutboxEvent::plan_published(
+                                vec![meteroid_domain::outbox_event::OutboxEvent::plan_published(
                                     plan_event,
                                 )],
                             )
@@ -2256,7 +2256,7 @@ impl PlansInterface for Store {
         &self,
         plan_version_id: PlanVersionId,
         auth_tenant_id: TenantId,
-    ) -> StoreResult<Option<crate::domain::plan_minimums::PlanMinimum>> {
+    ) -> StoreResult<Option<meteroid_domain::plan_minimums::PlanMinimum>> {
         let mut conn = self.get_conn().await?;
         ensure_plan_version_in_tenant(&mut conn, plan_version_id, auth_tenant_id).await?;
         load_plan_minimum(&mut conn, plan_version_id).await
@@ -2267,11 +2267,11 @@ impl PlansInterface for Store {
         plan_version_id: PlanVersionId,
         auth_tenant_id: TenantId,
         amount_subunit: i64,
-        scope: crate::domain::plan_minimums::MinimumScope,
-    ) -> StoreResult<crate::domain::plan_minimums::PlanMinimum> {
-        use crate::domain::plan_minimums::{MinimumScope, PlanMinimumNew};
+        scope: meteroid_domain::plan_minimums::MinimumScope,
+    ) -> StoreResult<meteroid_domain::plan_minimums::PlanMinimum> {
         use diesel_models::plan_version_adjustments::PlanVersionAdjustmentComponentRow;
         use diesel_models::plan_versions::PlanVersionRow;
+        use meteroid_domain::plan_minimums::{MinimumScope, PlanMinimumNew};
 
         // Pre-validate without DB roundtrip; deeper checks happen inside the transaction
         // under a row lock so we don't race a concurrent publish.
@@ -2358,7 +2358,7 @@ impl PlansInterface for Store {
                     )
                     .await?
                 };
-                Ok(crate::domain::plan_minimums::PlanMinimum::from_rows(
+                Ok(meteroid_domain::plan_minimums::PlanMinimum::from_rows(
                     row, components,
                 ))
             }
@@ -2405,7 +2405,7 @@ async fn ensure_plan_version_in_tenant(
     conn: &mut PgConn,
     plan_version_id: PlanVersionId,
     auth_tenant_id: TenantId,
-) -> StoreResult<crate::domain::PlanVersion> {
+) -> StoreResult<meteroid_domain::PlanVersion> {
     use diesel_models::plan_versions::PlanVersionRow;
     let row = PlanVersionRow::find_by_id_and_tenant_id(conn, plan_version_id, auth_tenant_id)
         .await
@@ -2470,7 +2470,7 @@ async fn read_legacy_cells(
     components: &mut [PriceComponent],
     version_of: &[PlanVersionId],
     legacy_fees: Vec<Option<serde_json::Value>>,
-    options: &HashMap<PlanVersionId, Vec<crate::domain::plan_options::PlanOption>>,
+    options: &HashMap<PlanVersionId, Vec<meteroid_domain::plan_options::PlanOption>>,
 ) -> StoreResult<()> {
     let legacy: Vec<_> = components
         .iter_mut()
@@ -2581,10 +2581,10 @@ async fn fill_offers(
             .map(|(_, component)| component.clone())
             .collect();
         plan.options = options.remove(&version).unwrap_or_default();
-        plan.priced_options = crate::domain::price_headline::headline_prices(&plan.options, &own);
+        plan.priced_options = meteroid_domain::price_headline::headline_prices(&plan.options, &own);
         // As sign-up reads it (`product_family_journeys::signup_ready`).
-        plan.free = plan.plan_type == crate::domain::enums::PlanTypeEnum::Free
-            || crate::domain::price_components::charges_nothing(&own);
+        plan.free = plan.plan_type == meteroid_domain::enums::PlanTypeEnum::Free
+            || meteroid_domain::price_components::charges_nothing(&own);
     }
     Ok(())
 }

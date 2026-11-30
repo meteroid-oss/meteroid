@@ -1,10 +1,6 @@
 //! Usage priced in a credit unit is paid first by the customer's wallet in that unit; only what it
 //! does not cover is billed in money, at the price's rate, before discounts and tax (Orb's
 //! unit-first, remainder-to-fiat pipeline). Covered credits are never taxed.
-use crate::StoreResult;
-use crate::domain::invoice_lines::LineCreditUnit;
-use crate::domain::{LineItem, SubscriptionDetails};
-use crate::errors::StoreError;
 use crate::repositories::credit::allocation::{CreditRequest, GrantPool};
 use crate::repositories::credit::customer_credit::{self as credit, BilledPeriods};
 use crate::services::Services;
@@ -18,6 +14,10 @@ use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::ids::{BaseId, CreditUnitId, InvoiceId, PlanVersionId, SubscriptionId};
 use diesel_models::customer_credit::{CreditUsageSettlementRow, CustomerCreditAccountRow};
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::invoice_lines::LineCreditUnit;
+use meteroid_domain::{LineItem, SubscriptionDetails};
 
 /// How the credit-priced lines of an invoice learn what their unit wallets pay.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,7 +60,7 @@ pub(crate) fn overage_money(block: &LineCreditUnit, currency_precision: u8) -> S
         .checked_sub(block.covered)
         .filter(|uncovered| *uncovered >= 0)
         .ok_or_else(|| invalid("a line covers more credits than it consumed"))?;
-    crate::domain::credit_units::beyond_balance_money_minor(
+    meteroid_domain::credit_units::beyond_balance_money_minor(
         uncovered,
         block.precision,
         block.rate,

@@ -1,6 +1,6 @@
 use crate::conversions::{AsProtoOpt, ProtoConv};
+use meteroid_domain::quote_comments::QuoteComment;
 use meteroid_grpc::meteroid::api::quotes::v1::QuoteComment as Proto;
-use meteroid_store::domain::quote_comments::QuoteComment;
 
 /// The portal sees who wrote, not the team's user ids or emails.
 pub fn comment_to_proto(comment: &QuoteComment, for_portal: bool) -> Proto {

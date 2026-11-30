@@ -16,10 +16,8 @@ use chrono::NaiveDate;
 use common_domain::ids::{InvoiceId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::{HeaderMap, StatusCode};
-use meteroid_store::constants::Currencies;
-use meteroid_store::domain::{
-    InvoiceStatusEnum, LineItem, UpdateInvoiceParams, UpdateLineItemParams,
-};
+use meteroid_domain::constants::Currencies;
+use meteroid_domain::{InvoiceStatusEnum, LineItem, UpdateInvoiceParams, UpdateLineItemParams};
 use meteroid_store::repositories::InvoiceInterface;
 use meteroid_store::services::{ManualInvoice, ManualInvoiceLine};
 use rust_decimal::Decimal;

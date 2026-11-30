@@ -7,9 +7,9 @@ use std::sync::Arc;
 use common_domain::ids::TenantId;
 use distributed_lock::LeaderElection;
 use error_stack::ResultExt;
+use meteroid_domain::errors::StoreError;
 use meteroid_store::Store;
 use meteroid_store::clients::usage::UsageClient;
-use meteroid_store::errors::StoreError;
 use meteroid_store::hooks::AnalyticsHook;
 use meteroid_store::repositories::OrganizationsInterface;
 use meteroid_store::repositories::tenants::TenantInterface;
@@ -43,7 +43,7 @@ async fn run_once(
     usage_client: &Arc<dyn UsageClient>,
     analytics: &Arc<dyn AnalyticsHook>,
     object_store: &Arc<dyn ObjectStoreService>,
-) -> meteroid_store::StoreResult<()> {
+) -> meteroid_domain::StoreResult<()> {
     // A failing batch propagates out and retries next run instead of looping.
     loop {
         let tenant_ids = store.list_tenants_pending_deletion(BATCH_SIZE).await?;
@@ -70,7 +70,7 @@ async fn purge_deleted_tenants(
     analytics: &Arc<dyn AnalyticsHook>,
     object_store: &Arc<dyn ObjectStoreService>,
     tenant_ids: &[TenantId],
-) -> meteroid_store::StoreResult<()> {
+) -> meteroid_domain::StoreResult<()> {
     // External stores (idempotent) before Postgres, so a failure leaves the
     // tenants pending rather than orphaning ClickHouse/object-store data.
     usage_client.purge_tenants(tenant_ids).await?;

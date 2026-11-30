@@ -1,14 +1,3 @@
-use crate::StoreResult;
-use crate::domain::entity_activity::Actor;
-use crate::domain::enums::{BillingPeriodEnum, SubscriptionFeeBillingPeriod};
-use crate::domain::price_components::{PriceEntry, ProductRef};
-use crate::domain::subscriptions::PaymentMethodsConfig;
-use crate::domain::{
-    AppliedCouponDetailed, CreateSubscriptionAddOns, CreateSubscriptionComponents,
-    CreatedSubscription, PriceComponent, Subscription, SubscriptionAddOnNewInternal,
-    SubscriptionComponentNewInternal, SubscriptionDetails, SubscriptionFee, SubscriptionNew,
-};
-use crate::errors::StoreError;
 use crate::services::subscriptions::currency::SubscriptionCurrency;
 use crate::services::subscriptions::insert::context::ResolvedCustomComponents;
 use crate::store::PgConn;
@@ -17,25 +6,35 @@ use common_domain::ids::{ConnectorId, ProductFamilyId};
 use common_utils::decimals::ToSubunit;
 use error_stack::Report;
 use itertools::Itertools;
+use meteroid_domain::StoreResult;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::enums::{BillingPeriodEnum, SubscriptionFeeBillingPeriod};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::price_components::{PriceEntry, ProductRef};
+use meteroid_domain::subscriptions::PaymentMethodsConfig;
+use meteroid_domain::{
+    AppliedCouponDetailed, CreateSubscriptionAddOns, CreateSubscriptionComponents,
+    CreatedSubscription, PriceComponent, Subscription, SubscriptionAddOnNewInternal,
+    SubscriptionComponentNewInternal, SubscriptionDetails, SubscriptionFee, SubscriptionNew,
+};
 use std::collections::HashMap;
 
-use crate::domain::add_ons::{AddOn, ResolvedAddOn};
-use crate::domain::outbox_event::{OutboxEvent, SubscriptionEvent, SubscriptionUpdateType};
-use crate::domain::subscription_add_ons::SubscriptionAddOnCustomization;
 use diesel_models::applied_coupons::{AppliedCouponDetailedRow, AppliedCouponRow};
 use diesel_models::coupon_add_ons::CouponAddOnRow;
 use diesel_models::coupon_plans::CouponPlanRow;
 use diesel_models::plan_versions::PlanVersionRow;
 use diesel_models::subscriptions::SubscriptionRow;
+use meteroid_domain::add_ons::{AddOn, ResolvedAddOn};
+use meteroid_domain::outbox_event::{OutboxEvent, SubscriptionEvent, SubscriptionUpdateType};
+use meteroid_domain::subscription_add_ons::SubscriptionAddOnCustomization;
 use rust_decimal::prelude::*;
 
-use crate::domain::subscription_coupons::OffPlanWindow;
 use crate::services::Services;
-use crate::utils::periods::calculate_advance_period_range;
 use common_domain::ids::{
     AddOnId, AppliedCouponId, CouponId, PlanVersionId, SubscriptionId, TenantId,
 };
 use diesel_models::offers::OfferApplicationItemRow;
+use meteroid_domain::subscription_coupons::OffPlanWindow;
 
 /// A product/price that needs to be created inside the persist transaction.
 #[derive(Debug, Clone)]
@@ -46,7 +45,7 @@ pub struct PendingMaterialization {
     pub product_ref: ProductRef,
     pub price_entry: PriceEntry,
     /// How the charge bills its product, its new price checked against it.
-    pub fee_structure: Option<crate::domain::prices::FeeStructure>,
+    pub fee_structure: Option<meteroid_domain::prices::FeeStructure>,
     pub product_family_id: ProductFamilyId,
     pub currency: String,
 }
@@ -102,7 +101,7 @@ pub(crate) fn fee_period_total_cents(fee: &SubscriptionFee, precision: u8) -> i6
             model,
             ..
         } => {
-            total_cents = crate::domain::price_components::fixed_quantity_minor(
+            total_cents = meteroid_domain::price_components::fixed_quantity_minor(
                 *rate,
                 Decimal::from(*quantity),
                 model.as_ref(),
@@ -286,12 +285,12 @@ pub fn apply_minimum_mrr_floor(
 /// True when a line's product is measured by the floor: every line under `AllComponents`, only
 /// product-matched lines under `Products` (a line with no product can never be product-scoped).
 fn scope_includes_product(
-    scope: &crate::domain::plan_minimums::MinimumScope,
+    scope: &meteroid_domain::plan_minimums::MinimumScope,
     product_id: Option<common_domain::ids::ProductId>,
 ) -> bool {
     match scope {
-        crate::domain::plan_minimums::MinimumScope::AllComponents => true,
-        crate::domain::plan_minimums::MinimumScope::Products(_) => {
+        meteroid_domain::plan_minimums::MinimumScope::AllComponents => true,
+        meteroid_domain::plan_minimums::MinimumScope::Products(_) => {
             product_id.map(|p| scope.includes(p)).unwrap_or(false)
         }
     }
@@ -301,11 +300,11 @@ fn scope_includes_product(
 /// products have not been materialized yet stay out of product-scoped spend.
 pub(crate) fn creation_minimum_for_mrr(
     components: &[SubscriptionComponentNewInternal],
-    plan_minimum: Option<&crate::domain::plan_minimums::PlanMinimum>,
-    minimum_override: Option<&(i64, crate::domain::plan_minimums::CreateMinimumScope)>,
+    plan_minimum: Option<&meteroid_domain::plan_minimums::PlanMinimum>,
+    minimum_override: Option<&(i64, meteroid_domain::plan_minimums::CreateMinimumScope)>,
     drop_minimum: bool,
-) -> Option<(i64, crate::domain::plan_minimums::MinimumScope)> {
-    use crate::domain::plan_minimums::{CreateMinimumScope, MinimumScope};
+) -> Option<(i64, meteroid_domain::plan_minimums::MinimumScope)> {
+    use meteroid_domain::plan_minimums::{CreateMinimumScope, MinimumScope};
 
     if drop_minimum {
         return None;
@@ -382,7 +381,7 @@ impl MrrLine {
 /// lines only, is carved out of the taxed spend: a currency pack carries no tax until it is used.
 pub(crate) fn subscription_mrr(
     lines: &[MrrLine],
-    minimum: Option<(i64, &crate::domain::plan_minimums::MinimumScope)>,
+    minimum: Option<(i64, &meteroid_domain::plan_minimums::MinimumScope)>,
     period: BillingPeriodEnum,
     tax_inclusive_rate: Option<Decimal>,
 ) -> i64 {
@@ -412,7 +411,7 @@ pub(crate) fn subscription_mrr(
 pub fn calculate_subscription_mrr_with_floor(
     components: &[SubscriptionComponentNewInternal],
     add_ons: &[SubscriptionAddOnNewInternal],
-    minimum: Option<&(i64, crate::domain::plan_minimums::MinimumScope)>,
+    minimum: Option<&(i64, meteroid_domain::plan_minimums::MinimumScope)>,
     period: BillingPeriodEnum,
     precision: u8,
     tax_inclusive_rate: Option<Decimal>,
@@ -463,7 +462,7 @@ pub fn floor_subscription_mrr(
 /// The subscription's MRR lines: its components' (slot-aware) ones, then its add-ons' (a seat
 /// add-on's at its quantity's live count when read through `add_ons_at_live_seats`).
 pub(crate) fn with_add_on_lines(
-    add_ons: &[crate::domain::SubscriptionAddOn],
+    add_ons: &[meteroid_domain::SubscriptionAddOn],
     mut component_lines: Vec<MrrLine>,
     precision: u8,
 ) -> Vec<MrrLine> {
@@ -573,8 +572,8 @@ pub(crate) fn scale_fee(fee: &SubscriptionFee, quantity: i32) -> SubscriptionFee
 pub fn process_create_subscription_add_ons(
     create: &Option<CreateSubscriptionAddOns>,
     add_ons: &[AddOn],
-    prices: &HashMap<common_domain::ids::PriceId, crate::domain::prices::Price>,
-    units: &crate::domain::credit_units::CreditUnitsById,
+    prices: &HashMap<common_domain::ids::PriceId, meteroid_domain::prices::Price>,
+    units: &meteroid_domain::credit_units::CreditUnitsById,
     product_family_id: ProductFamilyId,
     sold_in: &SubscriptionCurrency,
     term: Option<BillingPeriodEnum>,
@@ -718,8 +717,8 @@ fn seat_add_on_once(seen: &mut Vec<AddOnId>, id: AddOnId, name: &str) -> StoreRe
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn resolve_add_on_sold_in(
     add_on: &AddOn,
-    prices: &HashMap<common_domain::ids::PriceId, crate::domain::prices::Price>,
-    units: &crate::domain::credit_units::CreditUnitsById,
+    prices: &HashMap<common_domain::ids::PriceId, meteroid_domain::prices::Price>,
+    units: &meteroid_domain::credit_units::CreditUnitsById,
     customization: &SubscriptionAddOnCustomization,
     sold_in: &SubscriptionCurrency,
     term: Option<BillingPeriodEnum>,
@@ -745,7 +744,7 @@ pub(crate) fn resolve_add_on_sold_in(
 pub(crate) fn check_add_on_price(
     add_on: &AddOn,
     price_id: Option<common_domain::ids::PriceId>,
-    prices: &HashMap<common_domain::ids::PriceId, crate::domain::prices::Price>,
+    prices: &HashMap<common_domain::ids::PriceId, meteroid_domain::prices::Price>,
     sold_in: &SubscriptionCurrency,
 ) -> StoreResult<()> {
     let Some(price) = price_id.and_then(|id| {
@@ -937,8 +936,8 @@ pub(crate) fn off_plan_after(
 #[cfg(test)]
 mod off_plan_tests {
     use super::off_plan_after;
-    use crate::domain::subscription_coupons::OffPlanWindow;
     use chrono::NaiveDate;
+    use meteroid_domain::subscription_coupons::OffPlanWindow;
 
     fn day(month: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(2024, month, 1).unwrap()
@@ -999,7 +998,7 @@ pub fn process_create_subscription_components(
     param: &Option<CreateSubscriptionComponents>,
     map: &HashMap<PlanVersionId, Vec<PriceComponent>>,
     sub: &SubscriptionNew,
-    units: &crate::domain::credit_units::CreditUnitsById,
+    units: &meteroid_domain::credit_units::CreditUnitsById,
     resolved: &ResolvedCustomComponents,
     product_family_id: ProductFamilyId,
     sold_in: &SubscriptionCurrency,
@@ -1079,7 +1078,7 @@ pub fn process_create_subscription_components(
             .iter()
             .find(|p| p.component_id == component_id)
         {
-            use crate::domain::price_components::ComponentParameters;
+            use meteroid_domain::price_components::ComponentParameters;
             let params = ComponentParameters {
                 initial_slot_count: parameterized.parameters.initial_slot_count,
                 billing_period: parameterized.parameters.billing_period,
@@ -1158,8 +1157,8 @@ pub fn process_create_subscription_components(
             pays_for,
         } = &component.fee
         {
-            crate::domain::prices::validate_credit_once(*once, rollover.as_ref())?;
-            crate::domain::prices::validate_pays_for(pays_for, credit_unit.is_some())?;
+            meteroid_domain::prices::validate_credit_once(*once, rollover.as_ref())?;
+            meteroid_domain::prices::validate_pays_for(pays_for, credit_unit.is_some())?;
             // A one-time credit is granted once per product, which needs the product.
             if *once
                 && component.product_id.is_none()
@@ -1175,8 +1174,8 @@ pub fn process_create_subscription_components(
             // was saved.
             let unit_precision = credit_unit.as_ref().map(|unit| unit.precision).or(component
                 .price_id
-                .map(|_| crate::domain::credit_units::CREDIT_UNIT_MAX_PRECISION));
-            let precision = crate::domain::prices::validate_credit_pack(
+                .map(|_| meteroid_domain::credit_units::CREDIT_UNIT_MAX_PRECISION));
+            let precision = meteroid_domain::prices::validate_credit_pack(
                 *rate,
                 *quantity,
                 *credit_amount,
@@ -1184,7 +1183,7 @@ pub fn process_create_subscription_components(
                 currency,
                 unit_precision,
             )?;
-            crate::domain::prices::validate_credit_rollover(
+            meteroid_domain::prices::validate_credit_rollover(
                 *rate,
                 *expiry,
                 rollover.as_ref(),
@@ -1194,49 +1193,6 @@ pub fn process_create_subscription_components(
     }
 
     Ok((processed_components, pending_materializations))
-}
-
-impl SubscriptionDetails {
-    /// Whether the subscription can accrue billable amounts in arrears — usage/metered or
-    /// pure-arrears components/add-ons, or a minimum commitment. Such a subscription must be
-    /// recomputed at finalization even when its current invoice lines are empty, because usage may
-    /// have been imported since the draft was created; short-circuiting on empty lines would drop
-    /// it. Advance-only subscriptions can safely reuse their stored lines.
-    pub fn can_accrue_arrears(&self) -> bool {
-        self.minimum.is_some()
-            || self
-                .price_components
-                .iter()
-                .any(|c| c.fee.is_pure_arrears() || c.fee.metric_id().is_some())
-            || self
-                .add_ons
-                .iter()
-                .any(|a| a.fee.is_pure_arrears() || a.fee.metric_id().is_some())
-    }
-
-    pub fn calculate_cancellable_end_of_period_date(&self, now: NaiveDate) -> Option<NaiveDate> {
-        // to calculate last billing period :
-        // if there is a commitment, use that commitment (currently no commitment so let's ignore)
-        // else, we take the longest period from the main components (rate/slots/capacity), as that's what the user has already paid
-        // else, that mean we're arrear and it's monthly. TODO
-        let period = self
-            .price_components
-            .iter()
-            .filter(|c| c.is_standard())
-            .map(|c| c.period)
-            .max_by(|a, b| a.as_months().cmp(&b.as_months()))
-            .and_then(|p| p.as_billing_period_opt())
-            .unwrap_or(BillingPeriodEnum::Monthly);
-
-        let periods = calculate_advance_period_range(
-            now,
-            u32::from(self.subscription.billing_day_anchor),
-            false,
-            &period,
-        );
-
-        Some(periods.end)
-    }
 }
 
 /// Whether the subscription's trial bills, as its trial fact records it (I29).
@@ -1256,7 +1212,7 @@ impl Services {
         actor: &Actor,
         created: &[CreatedSubscription],
         tenant_id: TenantId,
-        origin: Option<crate::domain::outbox_event::SubscriptionOrigin>,
+        origin: Option<meteroid_domain::outbox_event::SubscriptionOrigin>,
     ) -> StoreResult<()> {
         let ids = created.iter().map(|c| c.id).collect::<Vec<_>>();
         if ids.is_empty() {
@@ -1459,8 +1415,8 @@ mod tax_inclusive_mrr_tests {
 #[cfg(test)]
 mod mrr_rounding_tests {
     use super::{calculate_mrr, monthly_share};
-    use crate::domain::SubscriptionFee;
-    use crate::domain::enums::{BillingPeriodEnum, SubscriptionFeeBillingPeriod};
+    use meteroid_domain::SubscriptionFee;
+    use meteroid_domain::enums::{BillingPeriodEnum, SubscriptionFeeBillingPeriod};
     use rust_decimal_macros::dec;
 
     #[test]
@@ -1472,7 +1428,7 @@ mod mrr_rounding_tests {
                 &SubscriptionFee::Slot {
                     unit: "seat".to_string(),
                     quantity_id: None,
-                    model: crate::domain::price_components::RatingModel::PerUnit {
+                    model: meteroid_domain::price_components::RatingModel::PerUnit {
                         rate: dec!(100.05)
                     },
                     min_slots: None,
@@ -1509,13 +1465,13 @@ mod mrr_rounding_tests {
 #[cfg(test)]
 mod mrr_floor_tests {
     use super::apply_minimum_mrr_floor;
-    use crate::domain::enums::BillingPeriodEnum;
+    use meteroid_domain::enums::BillingPeriodEnum;
 
     #[test]
     fn creation_minimum_honors_override_scope_and_drop() {
         use super::creation_minimum_for_mrr;
-        use crate::domain::plan_minimums::{CreateMinimumScope, MinimumScope, PlanMinimum};
         use common_domain::ids::{BaseId, PlanVersionId, ProductId};
+        use meteroid_domain::plan_minimums::{CreateMinimumScope, MinimumScope, PlanMinimum};
 
         let product_id = ProductId::new();
         let plan = PlanMinimum {
@@ -1585,11 +1541,11 @@ mod credit_pack_mrr_tests {
     use super::{
         MrrLine, calculate_mrr, fee_tax_product, fee_taxed_at_redemption, subscription_mrr,
     };
-    use crate::domain::SubscriptionFee;
-    use crate::domain::credit_units::CreditUnitRef;
-    use crate::domain::enums::{BillingPeriodEnum, SubscriptionFeeBillingPeriod};
-    use crate::domain::plan_minimums::MinimumScope;
     use common_domain::ids::{BaseId, CreditUnitId};
+    use meteroid_domain::SubscriptionFee;
+    use meteroid_domain::credit_units::CreditUnitRef;
+    use meteroid_domain::enums::{BillingPeriodEnum, SubscriptionFeeBillingPeriod};
+    use meteroid_domain::plan_minimums::MinimumScope;
     use rust_decimal::Decimal;
     use rust_decimal_macros::dec;
 

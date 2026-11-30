@@ -5,10 +5,10 @@ use crate::services::storage::{self, ObjectKind, ObjectStoreService};
 use common_domain::ids::{CreditNoteId, InvoicingEntityId, StoredDocumentId, TenantId};
 use error_stack::{Report, ResultExt};
 use image::ImageFormat::Png;
+use meteroid_domain::einvoicing::EInvoicingOutcome;
+use meteroid_domain::{CreditNote, InvoicingEntity};
 use meteroid_invoicing::{einvoicing, pdf, svg};
 use meteroid_store::Store;
-use meteroid_store::domain::einvoicing::EInvoicingOutcome;
-use meteroid_store::domain::{CreditNote, InvoicingEntity};
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::InvoiceInterface;
 use meteroid_store::repositories::historical_rates::HistoricalRatesInterface;
@@ -373,11 +373,11 @@ impl CreditNotePdfRenderingService {
 pub mod mapper {
     use crate::errors::InvoicingRenderError;
     use error_stack::Report;
+    use meteroid_domain as store_model;
+    use meteroid_domain::constants::Countries;
+    use meteroid_domain::credit_units::CreditUnitsById;
+    use meteroid_domain::historical_rates::HistoricalRate;
     use meteroid_invoicing::credit_note_model as invoicing_model;
-    use meteroid_store::constants::Countries;
-    use meteroid_store::domain as store_model;
-    use meteroid_store::domain::credit_units::CreditUnitsById;
-    use meteroid_store::domain::historical_rates::HistoricalRate;
     use rust_decimal::Decimal;
     use rust_decimal::prelude::FromPrimitive;
 
@@ -569,10 +569,10 @@ pub mod mapper {
             .tax_breakdown
             .iter()
             .map(|t| {
+                use meteroid_domain::invoices::SupplyBasis as StoreBasis;
+                use meteroid_domain::invoices::TaxExemptionType as StoreExemption;
                 use meteroid_invoicing::credit_note_model::SupplyBasis as InvoicingBasis;
                 use meteroid_invoicing::credit_note_model::TaxExemptionType as InvoicingExemption;
-                use meteroid_store::domain::invoices::SupplyBasis as StoreBasis;
-                use meteroid_store::domain::invoices::TaxExemptionType as StoreExemption;
 
                 let exemption_type = t.exemption_type.as_ref().map(|e| match e {
                     StoreExemption::ReverseCharge => InvoicingExemption::ReverseCharge,
@@ -590,8 +590,8 @@ pub mod mapper {
                 // What the levy is, so the renderer can word the row label in the
                 // document language; `None` (merchant custom taxes, rows persisted
                 // before the kind was recorded) keeps the stored name verbatim.
+                use meteroid_domain::invoices::TaxKind as StoreKind;
                 use meteroid_invoicing::credit_note_model::TaxKind as InvoicingKind;
-                use meteroid_store::domain::invoices::TaxKind as StoreKind;
                 let tax_kind = t.tax_kind.map(|k| match k {
                     StoreKind::Vat => InvoicingKind::Vat,
                     StoreKind::Gst => InvoicingKind::Gst,

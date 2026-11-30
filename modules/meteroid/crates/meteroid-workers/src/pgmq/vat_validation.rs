@@ -1,13 +1,11 @@
 use crate::pgmq::PgmqResult;
 use crate::pgmq::processor::{HandleResult, PgmqHandler};
 use error_stack::ResultExt;
+use meteroid_domain::VatNumberValidationStatus;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::pgmq::{PgmqMessage, PgmqMessageNew, PgmqQueue, VatValidationRequestEvent};
 use meteroid_store::Store;
-use meteroid_store::domain::VatNumberValidationStatus;
-use meteroid_store::domain::outbox_event::OutboxEvent;
-use meteroid_store::domain::pgmq::{
-    PgmqMessage, PgmqMessageNew, PgmqQueue, VatValidationRequestEvent,
-};
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::CustomersInterface;
 use meteroid_store::repositories::customers::CustomersInterfaceAuto;
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterfaceAuto;

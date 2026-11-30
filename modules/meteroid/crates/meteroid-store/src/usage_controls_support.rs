@@ -82,17 +82,17 @@ pub mod limit_rules {
     pub use crate::services::entitlements::limits::rules::compute_usage_period;
     pub use crate::services::entitlements::limits::rules::crossed_pcts;
     pub use crate::services::entitlements::limits::rules::group_key;
-    pub use crate::services::entitlements::limits::rules::hard_ceiling;
     pub use crate::services::entitlements::limits::rules::held_pcts;
     pub use crate::services::entitlements::limits::rules::ungroupable_reason;
     pub use crate::services::entitlements::limits::rules::window_key;
+    pub use meteroid_domain::entitlement_levels::hard_ceiling;
 }
 
 pub mod usage_attribution {
-    pub use crate::domain::usage_attribution::paying_subscription;
     pub use crate::repositories::subscriptions::usage_attribution::{
         attributed_subscriptions, billing_subscriptions,
     };
+    pub use meteroid_domain::usage_attribution::paying_subscription;
 }
 
 pub mod limits {

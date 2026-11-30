@@ -1,10 +1,3 @@
-use crate::StoreResult;
-use crate::domain::custom_property_definitions::{
-    CustomPropertyDefinition, CustomPropertyDefinitionNew, CustomPropertyMode,
-    validate_and_normalize,
-};
-use crate::domain::enums::CustomPropertyEntityType;
-use crate::errors::StoreError;
 use crate::store::{PgConn, Store, StoreInternal};
 use cached::{Cached, TimedSizedCache};
 use common_domain::ids::{BaseId, CustomPropertyDefinitionId, TenantId};
@@ -12,6 +5,13 @@ use diesel_models::custom_property_definitions::{
     CustomPropertyDefinitionRow, CustomPropertyDefinitionRowNew,
 };
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::custom_property_definitions::{
+    CustomPropertyDefinition, CustomPropertyDefinitionNew, CustomPropertyMode,
+    validate_and_normalize,
+};
+use meteroid_domain::enums::CustomPropertyEntityType;
+use meteroid_domain::errors::StoreError;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 

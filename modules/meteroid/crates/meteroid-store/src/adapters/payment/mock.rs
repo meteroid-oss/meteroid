@@ -23,18 +23,18 @@ use super::model::{
     RefundRequest, RefundSnapshot, RegisteredWebhook, RemoteRefundStatus, RemoteTransactionStatus,
     RequiresActionInstruction,
 };
-use crate::domain::ObservedRefundStatus;
-use crate::domain::connectors::{
-    MethodState, MockChargeBehavior, MockPublicData, MockReconcileStatus, MockRefundBehavior,
-    PaymentConnectorPublicData, PaymentMethodAvailability, ProviderAccount,
-};
-use crate::domain::enums::{PaymentProvider, ReversalKind};
-use crate::domain::payment_transactions::PaymentTransaction;
-use crate::domain::{Customer, CustomerConnection, PaymentMethodTypeEnum};
 use async_trait::async_trait;
 use common_domain::ids::BaseId;
 use error_stack::Report;
 use http::HeaderMap;
+use meteroid_domain::ObservedRefundStatus;
+use meteroid_domain::connectors::{
+    MethodState, MockChargeBehavior, MockPublicData, MockReconcileStatus, MockRefundBehavior,
+    PaymentConnectorPublicData, PaymentMethodAvailability, ProviderAccount,
+};
+use meteroid_domain::enums::{PaymentProvider, ReversalKind};
+use meteroid_domain::payment_transactions::PaymentTransaction;
+use meteroid_domain::{Customer, CustomerConnection, PaymentMethodTypeEnum};
 use secrecy::SecretString;
 use std::num::NonZeroU32;
 use std::time::Duration;
@@ -636,7 +636,7 @@ impl WalletOps for MockConnector {
             })
         };
         // A decline, or a step nobody can complete, cancels the intent rather than leave it live.
-        let outcome = if transaction.status == crate::domain::PaymentStatusEnum::Cancelled {
+        let outcome = if transaction.status == meteroid_domain::PaymentStatusEnum::Cancelled {
             cancelled(
                 transaction
                     .error_type
@@ -1132,16 +1132,16 @@ struct MockRefundEntry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::connectors::{
+    use common_domain::ids::{ConnectorId, TenantId};
+    use meteroid_domain::connectors::{
         Connector, ConnectorConfig, CredentialState, MockSensitiveData, PaymentConnectorConfig,
         PaymentProviderConfig,
     };
-    use common_domain::ids::{ConnectorId, TenantId};
     use secrecy::ExposeSecret;
 
     fn connector_with(data: MockPublicData) -> Connector {
         Connector {
-            status: crate::domain::enums::ConnectorStatusEnum::Active,
+            status: meteroid_domain::enums::ConnectorStatusEnum::Active,
             credentials: CredentialState::Unverified,
             webhook_route: None,
             id: ConnectorId::new(),
@@ -1195,7 +1195,7 @@ mod tests {
     async fn prepared(
         mock: &MockConnector,
         card: &str,
-    ) -> crate::domain::payment_transactions::PaymentTransaction {
+    ) -> meteroid_domain::payment_transactions::PaymentTransaction {
         let id = common_domain::ids::PaymentTransactionId::new();
         let intent = mock
             .prepare_wallet_charge(PrepareWalletChargeRequest {
@@ -1209,7 +1209,7 @@ mod tests {
             })
             .await
             .unwrap();
-        crate::domain::payment_transactions::PaymentTransaction {
+        meteroid_domain::payment_transactions::PaymentTransaction {
             id,
             tenant_id: mock.connector.tenant_id,
             invoice_id: None,
@@ -1219,8 +1219,8 @@ mod tests {
             amount: 500,
             currency: "EUR".into(),
             payment_method_id: None,
-            status: crate::domain::PaymentStatusEnum::Pending,
-            payment_type: crate::domain::PaymentTypeEnum::TopUp,
+            status: meteroid_domain::PaymentStatusEnum::Pending,
+            payment_type: meteroid_domain::PaymentTypeEnum::TopUp,
             error_type: None,
             receipt_pdf_id: None,
             checkout_session_id: None,
@@ -1276,7 +1276,7 @@ mod tests {
             })
         ));
         let mut withdrawn = prepared(&mock, "mock_pm_ok_card_visa-4242_x").await;
-        withdrawn.status = crate::domain::PaymentStatusEnum::Cancelled;
+        withdrawn.status = meteroid_domain::PaymentStatusEnum::Cancelled;
         assert!(matches!(
             mock.resume_wallet_charge(&withdrawn, false).await.unwrap(),
             ChargeOutcome::Cancelled(_)

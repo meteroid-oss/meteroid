@@ -820,7 +820,7 @@ fn constraints() -> Vec<(&'static str, &'static str, Value)> {
         MAX_NET_TERMS_DAYS, MAX_OPTIONS, MAX_PLANS, MAX_RATES_PER_WRITE, MAX_VALUES,
     };
     use crate::v2::charges::{MAX_DIMENSION_RATES, MAX_LEVELS, MAX_PRICES, MAX_TIERS};
-    use meteroid_store::domain::catalog_codes::MAX_CODE_LEN;
+    use meteroid_domain::catalog_codes::MAX_CODE_LEN;
 
     let name = json!({"minLength": 1, "maxLength": MAX_NAME_CHARS});
     let short = json!({"maxLength": MAX_NAME_CHARS});
@@ -1856,7 +1856,7 @@ fn problem_examples(response: &str) -> Value {
             Problem::new(
                 StatusCode::SERVICE_UNAVAILABLE,
                 ProblemCode::Unavailable,
-                meteroid_store::errors::StoreError::DatabaseConnectionError.to_string(),
+                meteroid_domain::errors::StoreError::DatabaseConnectionError.to_string(),
             ),
         )),
         "IdempotencyConflict" => {

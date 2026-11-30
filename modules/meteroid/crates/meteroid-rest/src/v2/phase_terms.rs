@@ -26,16 +26,16 @@ use common_domain::ids::{
     AddOnId, BaseId, ManagedQuantityId, PlanId, PriceComponentId, PriceId, ProductId,
     SubscriptionPriceComponentId, TenantId,
 };
-use meteroid_store::domain::add_ons::AddOn;
-use meteroid_store::domain::enums::BillingPeriodEnum;
-use meteroid_store::domain::enums::BillingType;
-use meteroid_store::domain::managed_quantities::ManagedQuantity;
-use meteroid_store::domain::offers::GrantDefinition;
-use meteroid_store::domain::price_components::{PriceEntry, PriceInput};
-use meteroid_store::domain::prices::{FeeStructure, Pricing};
-use meteroid_store::domain::scheduled_events::PhaseSeats;
-use meteroid_store::domain::subscription_phases as domain;
-use meteroid_store::domain::{
+use meteroid_domain::add_ons::AddOn;
+use meteroid_domain::enums::BillingPeriodEnum;
+use meteroid_domain::enums::BillingType;
+use meteroid_domain::managed_quantities::ManagedQuantity;
+use meteroid_domain::offers::GrantDefinition;
+use meteroid_domain::price_components::{PriceEntry, PriceInput};
+use meteroid_domain::prices::{FeeStructure, Pricing};
+use meteroid_domain::scheduled_events::PhaseSeats;
+use meteroid_domain::subscription_phases as domain;
+use meteroid_domain::{
     FullPlan, PlanVersionFilter, Price, PriceComponent, SubscriptionComponent, SubscriptionDetails,
 };
 use meteroid_store::repositories::add_ons::{AddOnInterface, AddOnInterfaceAuto};
@@ -1057,7 +1057,7 @@ fn promotion_in_currency(
     currency: &str,
     path: &str,
 ) -> Result<(), Problem> {
-    use meteroid_store::domain::coupons::CouponDiscount;
+    use meteroid_domain::coupons::CouponDiscount;
     let same = |other: &str| other.eq_ignore_ascii_case(currency);
     match definition {
         GrantDefinition::Discount(discount) => match &discount.discount {
@@ -1471,8 +1471,8 @@ pub fn seats_out(seats: &[PhaseSeats]) -> Vec<PhaseSeatFloor> {
 #[cfg(test)]
 mod tests {
     use super::promotion_in_currency;
-    use meteroid_store::domain::coupons::{CouponCreditScope, CouponDiscount};
-    use meteroid_store::domain::offers::{GrantCredit, GrantDefinition, GrantDiscount};
+    use meteroid_domain::coupons::{CouponCreditScope, CouponDiscount};
+    use meteroid_domain::offers::{GrantCredit, GrantDefinition, GrantDiscount};
     use rust_decimal::Decimal;
 
     fn fixed(currency: &str, amounts: &[&str]) -> GrantDefinition {

@@ -6,9 +6,9 @@ use bytes::Bytes;
 use common_domain::actor::Actor;
 use common_domain::ids::{CustomerId, UserId};
 use meteroid_app::workers::batch_jobs::{SIGNUP_PLAN_BACKFILL_HEADER, SignupPlanBackfillParams};
+use meteroid_domain::batch_jobs::{BatchJob, BatchJobChunk};
+use meteroid_domain::errors::StoreError;
 use meteroid_store::Services;
-use meteroid_store::domain::batch_jobs::{BatchJob, BatchJobChunk};
-use meteroid_store::errors::StoreError;
 use meteroid_store::services::signup_backfill::BackfillOutcome;
 
 use crate::batch_jobs::engine::{BatchJobProcessor, ChunkDefinition, ChunkResult, ItemFailure};

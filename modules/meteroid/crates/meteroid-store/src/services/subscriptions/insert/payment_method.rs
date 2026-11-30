@@ -1,15 +1,17 @@
-use crate::domain::enums::PlanTypeEnum;
-use crate::domain::subscriptions::OnlineMethodsConfig;
-use crate::domain::{
+use meteroid_domain::enums::PlanTypeEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::subscriptions::OnlineMethodsConfig;
+use meteroid_domain::subscriptions::PaymentSetupResult;
+use meteroid_domain::{
     InvoicingEntityProviderSensitive, PaymentMethodsConfig, SubscriptionActivationCondition,
     charges_nothing,
 };
-use crate::errors::StoreError;
 
 use super::context::SubscriptionCreationContext;
 use super::process::DetailedSubscription;
-use crate::{StoreResult, services::Services};
+use crate::services::Services;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
 
 impl Services {
     /// Validates payment configuration and determines if checkout is needed.
@@ -140,16 +142,5 @@ impl Services {
         }
 
         Ok(PaymentSetupResult::external())
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct PaymentSetupResult {
-    pub checkout: bool,
-}
-
-impl PaymentSetupResult {
-    pub(crate) fn external() -> Self {
-        Self { checkout: false }
     }
 }

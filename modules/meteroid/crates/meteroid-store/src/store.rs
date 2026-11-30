@@ -1,8 +1,5 @@
-use crate::StoreResult;
-use crate::errors::{StoreError, StoreErrorReport};
 use crate::repositories::api_idempotency::WriteMark;
 use crate::services::clients::usage::UsageClient;
-use crate::utils::timed_cache::TimedCache;
 use common_domain::ids::{OrganizationId, TenantId, UserId};
 use common_eventbus::{Event, EventBus};
 use diesel::{ConnectionError, ConnectionResult};
@@ -13,6 +10,9 @@ use envconfig::Envconfig;
 use error_stack::{Report, ResultExt};
 use futures::FutureExt;
 use futures::future::BoxFuture;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::{StoreError, StoreErrorReport};
+use meteroid_domain::utils::timed_cache::TimedCache;
 use meteroid_mailer::service::MailerService;
 use meteroid_oauth::service::OauthServices;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -98,9 +98,9 @@ pub struct Store {
     pub keep_last_events: crate::repositories::tenants::KeepLastEventsLookup,
     pub slug_ids: crate::repositories::tenants::SlugIds,
     /// Tenants with their organization, by id, for 5 minutes.
-    pub(crate) tenant_cache: TimedCache<TenantId, crate::domain::TenantWithOrganization>,
+    pub(crate) tenant_cache: TimedCache<TenantId, meteroid_domain::TenantWithOrganization>,
     /// The tenant's reporting currency, for an hour.
-    pub(crate) reporting_currency_cache: TimedCache<TenantId, crate::constants::Currency>,
+    pub(crate) reporting_currency_cache: TimedCache<TenantId, meteroid_domain::constants::Currency>,
     pub auth_cache: AuthCache,
     pub(crate) database_url: String,
     pub(crate) tenant_changes: tokio::sync::broadcast::Sender<crate::tenant_changes::TenantChange>,
@@ -111,10 +111,10 @@ pub struct Store {
 pub struct AuthCache {
     /// A member's access to an organization, for 5 minutes.
     /// TODO: redis-backed cache invalidated on role change.
-    pub member_access: TimedCache<(UserId, OrganizationId), crate::domain::roles::MemberAccess>,
+    pub member_access: TimedCache<(UserId, OrganizationId), meteroid_domain::roles::MemberAccess>,
     /// Short-lived: invalidation only reaches the replica that deleted the user, so this bounds
     /// how long a deleted user's session survives on the others.
-    pub session_states: TimedCache<UserId, crate::domain::users::UserSessionState>,
+    pub session_states: TimedCache<UserId, meteroid_domain::users::UserSessionState>,
 }
 
 impl AuthCache {
@@ -380,15 +380,15 @@ impl StoreInternal {
             .transaction(async |conn| {
                 let result = callback(conn)
                     .await
-                    .map_err(crate::errors::StoreErrorContainer::from)?;
+                    .map_err(meteroid_domain::errors::StoreErrorContainer::from)?;
                 let marked = match &mark {
                     Some(mark) => mark
                         .record_at_commit(conn, false)
                         .await
-                        .map_err(crate::errors::StoreErrorContainer::from)?,
+                        .map_err(meteroid_domain::errors::StoreErrorContainer::from)?,
                     None => false,
                 };
-                Ok::<_, crate::errors::StoreErrorContainer>((result, marked))
+                Ok::<_, meteroid_domain::errors::StoreErrorContainer>((result, marked))
             })
             .await;
         let (result, marked) = result?;
@@ -421,21 +421,23 @@ impl StoreInternal {
             .transaction(async |conn| {
                 let (result, tenants) = callback(conn)
                     .await
-                    .map_err(crate::errors::StoreErrorContainer::from)?;
+                    .map_err(meteroid_domain::errors::StoreErrorContainer::from)?;
                 // Before the bump, which writes when it has tenants and stays last.
                 let marked = match &mark {
                     Some(mark) => mark
                         .record_at_commit(conn, !tenants.is_empty())
                         .await
-                        .map_err(crate::errors::StoreErrorContainer::from)?,
+                        .map_err(meteroid_domain::errors::StoreErrorContainer::from)?,
                     None => false,
                 };
                 diesel_models::query::credit_inputs::bump_tenants(conn, &tenants)
                     .await
                     .map_err(|e| {
-                        crate::errors::StoreErrorContainer::from(Report::<StoreError>::from(e))
+                        meteroid_domain::errors::StoreErrorContainer::from(
+                            Report::<StoreError>::from(e),
+                        )
                     })?;
-                Ok::<_, crate::errors::StoreErrorContainer>((result, marked))
+                Ok::<_, meteroid_domain::errors::StoreErrorContainer>((result, marked))
             })
             .await;
         let (result, marked) = result?;

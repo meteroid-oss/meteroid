@@ -1,10 +1,10 @@
 //! A sign-up subscribes in the customer's currency in the journey's option.
 use common_domain::ids::{BaseId, PlanId, PlanVersionId, PriceComponentId, PriceId};
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
-use meteroid_store::domain::enums::BillingPeriodEnum;
-use meteroid_store::domain::price_components::UsagePricingModel;
-use meteroid_store::domain::prices::Pricing;
-use meteroid_store::domain::product_family_journeys::ProductFamilyJourney;
+use meteroid_domain::enums::BillingPeriodEnum;
+use meteroid_domain::price_components::UsagePricingModel;
+use meteroid_domain::prices::Pricing;
+use meteroid_domain::product_family_journeys::ProductFamilyJourney;
 use meteroid_store::repositories::ProductFamilyJourneysInterface;
 use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 use rust_decimal_macros::dec;

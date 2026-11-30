@@ -7,9 +7,9 @@ use common_domain::country::CountryCode;
 use common_domain::ids::{BaseId, CustomerId};
 use diesel_async::RunQueryDsl;
 use diesel_models::plan_version_adjustments::PlanVersionAdjustmentRowNew;
-use meteroid_store::domain::enums::TaxResolverEnum;
-use meteroid_store::domain::plan_minimums::MinimumScope;
-use meteroid_store::domain::{Address, CustomerTaxRate, InvoicingEntityPatch, LineItemKind};
+use meteroid_domain::enums::TaxResolverEnum;
+use meteroid_domain::plan_minimums::MinimumScope;
+use meteroid_domain::{Address, CustomerTaxRate, InvoicingEntityPatch, LineItemKind};
 use meteroid_store::repositories::SubscriptionInterface;
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterface;
 use rust_decimal_macros::dec;
@@ -190,7 +190,7 @@ async fn s15_an_all_components_shortfall_is_taxed_at_the_default_rate(#[future] 
 #[rstest::rstest]
 #[tokio::test]
 async fn a_product_scoped_shortfall_is_taxed_by_its_products(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::accounting::{TaxRateNew, TaxRateRule};
+    use meteroid_domain::accounting::{TaxRateNew, TaxRateRule};
     use meteroid_store::repositories::accounting::AccountingInterface;
     use meteroid_store::repositories::products::{ProductInterface, ProductUpdate};
     use meteroid_store::repositories::tax_categories::TaxCategoryInterface;

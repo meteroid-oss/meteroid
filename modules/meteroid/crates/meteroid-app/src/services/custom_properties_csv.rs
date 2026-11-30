@@ -1,6 +1,6 @@
 use csv::StringRecord;
-use meteroid_store::domain::custom_property_definitions::CustomPropertyDefinition;
-use meteroid_store::domain::enums::CustomPropertyType;
+use meteroid_domain::custom_property_definitions::CustomPropertyDefinition;
+use meteroid_domain::enums::CustomPropertyType;
 use serde_json::{Map, Number, Value};
 
 /// Header prefix for custom-property columns: `custom_properties.<key>`.
@@ -125,8 +125,8 @@ fn coerce(def: &CustomPropertyDefinition, raw: &str) -> Result<Value, String> {
 #[doc(hidden)]
 pub fn test_definition(key: &str, property_type: CustomPropertyType) -> CustomPropertyDefinition {
     use common_domain::ids::{BaseId, CustomPropertyDefinitionId, TenantId};
-    use meteroid_store::domain::custom_property_definitions::PropertyConfig;
-    use meteroid_store::domain::enums::CustomPropertyEntityType;
+    use meteroid_domain::custom_property_definitions::PropertyConfig;
+    use meteroid_domain::enums::CustomPropertyEntityType;
 
     CustomPropertyDefinition {
         id: CustomPropertyDefinitionId::new(),

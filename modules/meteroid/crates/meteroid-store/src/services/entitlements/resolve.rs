@@ -1,30 +1,11 @@
 //! Resolution (ADR 0011 §3.2, §3.3, §3.7): every level on the check's path, each decided by one
 //! subscription and folded alone. One batched query set loads the customer's rows.
-use crate::domain::BillableMetric;
-use crate::domain::UsagePeriod;
-use crate::domain::deciding_subscription::{Candidate, Deciding, deciding};
-use crate::domain::entitlement_checks::{
-    DecidingCandidate, FeatureScope, LevelUsage, LevelValue, LevelWindow, ResolvedCustomer,
-    ResolvedFeature, ResolvedLevel, Uncountable,
-};
-use crate::domain::entitlement_etag::next_change;
-use crate::domain::entitlement_fold::{EvalLevel, FoldRow, Folded, fold};
-use crate::domain::entitlement_levels::{levels_on_path, resource_required};
-use crate::domain::entitlements::{Entitlement, Feature, FeatureKind, LimitCountedBy};
-use crate::domain::enums::FeatureStatusEnum;
-use crate::domain::managed_quantities::quantity_of_unit;
-use crate::domain::prices::FeeStructure;
-use crate::domain::resources::{
-    Attributes, CUSTOMER_PATH, ResolvedResource, ResourceInput, ResourceType, canonical_path,
-};
-use crate::domain::usage_attribution::resource_scope;
-use crate::errors::StoreError;
+use crate::Store;
 use crate::repositories::resources::load_for_check;
 use crate::services::entitlements::limits::load_metrics;
 use crate::services::entitlements::limits::rules::{BillingCyclePeriod, compute_usage_period};
 use crate::services::subscriptions::effective_plan::effective_plan_versions;
 use crate::store::PgConn;
-use crate::{Store, StoreResult};
 use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::ids::{
     AddOnId, AliasOr, BillableMetricId, CustomerId, EntitlementEntityId, FeatureId,
@@ -49,6 +30,26 @@ use diesel_models::subscription_facts::SubscriptionEndingRow;
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
 use itertools::Itertools;
+use meteroid_domain::BillableMetric;
+use meteroid_domain::StoreResult;
+use meteroid_domain::UsagePeriod;
+use meteroid_domain::deciding_subscription::{Candidate, Deciding, deciding};
+use meteroid_domain::entitlement_checks::{
+    DecidingCandidate, FeatureScope, LevelUsage, LevelValue, LevelWindow, ResolvedCustomer,
+    ResolvedFeature, ResolvedLevel, Uncountable,
+};
+use meteroid_domain::entitlement_etag::next_change;
+use meteroid_domain::entitlement_fold::{EvalLevel, FoldRow, Folded, fold};
+use meteroid_domain::entitlement_levels::{levels_on_path, resource_required};
+use meteroid_domain::entitlements::{Entitlement, Feature, FeatureKind, LimitCountedBy};
+use meteroid_domain::enums::FeatureStatusEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::managed_quantities::quantity_of_unit;
+use meteroid_domain::prices::FeeStructure;
+use meteroid_domain::resources::{
+    Attributes, CUSTOMER_PATH, ResolvedResource, ResourceInput, ResourceType, canonical_path,
+};
+use meteroid_domain::usage_attribution::resource_scope;
 use opentelemetry::metrics::Counter;
 use rust_decimal::Decimal;
 use std::collections::{HashMap, HashSet};
@@ -723,7 +724,7 @@ fn resolve_level(
 /// the deciding subscription's start, else the deciding rows' lineage anchor: the earlier of the
 /// lineage's first `valid_from` and its creation, which no edit moves.
 fn window_of(
-    policy: &crate::domain::entitlement_policy::FeaturePolicy,
+    policy: &meteroid_domain::entitlement_policy::FeaturePolicy,
     subscription: Option<&SubscriptionRow>,
     ends_on: Option<NaiveDate>,
     row_anchor: Option<DateTime<Utc>>,

@@ -383,7 +383,7 @@ async fn test_a_tenant_change_reaches_every_cache() {
     };
     assert_eq!(
         environment().await,
-        meteroid_store::domain::TenantEnvironmentEnum::Development
+        meteroid_domain::TenantEnvironmentEnum::Development
     );
 
     // As another replica would: no local invalidation, only the notification.
@@ -396,7 +396,7 @@ async fn test_a_tenant_change_reaches_every_cache() {
     )
     .await;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while environment().await != meteroid_store::domain::TenantEnvironmentEnum::Staging {
+    while environment().await != meteroid_domain::TenantEnvironmentEnum::Staging {
         assert!(
             std::time::Instant::now() < deadline,
             "the cached tenant never saw the change"
@@ -484,10 +484,10 @@ async fn test_the_test_mark_follows_the_document() {
 /// transaction that adds the tenant.
 #[tokio::test]
 async fn test_a_second_production_tenant_needs_its_own_numbering() {
-    use meteroid_store::domain::entity_activity::Actor;
-    use meteroid_store::domain::invoicing_entities::InvoicingEntityNew;
-    use meteroid_store::domain::{TenantEnvironmentEnum as Environment, TenantNew};
-    use meteroid_store::errors::StoreError;
+    use meteroid_domain::entity_activity::Actor;
+    use meteroid_domain::errors::StoreError;
+    use meteroid_domain::invoicing_entities::InvoicingEntityNew;
+    use meteroid_domain::{TenantEnvironmentEnum as Environment, TenantNew};
     use meteroid_store::repositories::TenantInterface;
     use meteroid_store::repositories::tenant_copy::{TenantCopyInterface, TenantCopyScope};
 
@@ -528,7 +528,7 @@ async fn test_a_second_production_tenant_needs_its_own_numbering() {
             ..Default::default()
         }),
     };
-    let refused = |result: meteroid_store::StoreResult<_>| {
+    let refused = |result: meteroid_domain::StoreResult<_>| {
         matches!(
             result.map(|_| ()).expect_err("refused").current_context(),
             StoreError::FailedPrecondition(_)

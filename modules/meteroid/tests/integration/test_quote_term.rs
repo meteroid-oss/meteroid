@@ -3,8 +3,8 @@
 use chrono::{Datelike, Months, NaiveDate};
 use common_domain::actor::Actor;
 use common_domain::ids::{QuoteId, SubscriptionId};
+use meteroid_domain::subscription_phases::QuoteTerm;
 use meteroid_grpc::meteroid::api;
-use meteroid_store::domain::subscription_phases::QuoteTerm;
 use meteroid_store::repositories::QuotesInterface;
 use rust_decimal_macros::dec;
 
@@ -199,9 +199,7 @@ async fn a_term_is_refused_when_it_cannot_convert_as_signed() {
 /// waived is never billed.
 #[tokio::test]
 async fn a_signed_payment_schedule_bills_each_milestone_once() {
-    use meteroid_store::domain::subscription_phases::{
-        MilestoneDue, MilestoneState, QuoteMilestone,
-    };
+    use meteroid_domain::subscription_phases::{MilestoneDue, MilestoneState, QuoteMilestone};
     let (env, clients) = setup().await;
     let setup = &env.setup;
     let today = common_clock::now().date_naive();
@@ -291,9 +289,7 @@ async fn a_signed_payment_schedule_bills_each_milestone_once() {
             env.get_invoices(subscription_id)
                 .await
                 .iter()
-                .filter(|invoice| {
-                    invoice.status != meteroid_store::domain::enums::InvoiceStatusEnum::Void
-                })
+                .filter(|invoice| invoice.status != meteroid_domain::enums::InvoiceStatusEnum::Void)
                 .flat_map(|invoice| &invoice.line_items)
                 .filter(|line| line.name.starts_with(label))
                 .map(|line| line.amount_subtotal)

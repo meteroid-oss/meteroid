@@ -1,15 +1,7 @@
 //! Audience JSON → bound-only SQL over the `audience_facts.sql` CTE, plus the save-time
 //! validation of an audience against the tenant's catalog.
 
-use crate::constants::{Countries, Currencies};
-use crate::domain::custom_property_definitions::CustomPropertyDefinition;
-use crate::domain::enums::{CustomPropertyEntityType, CustomPropertyType};
-use crate::domain::payment_reminders::{
-    Audience, AudienceAttribute, AudiencePredicate, CmpOp, PropertyOp,
-};
-use crate::errors::StoreError;
 use crate::store::PgConn;
-use crate::{StoreResult, domain};
 use common_domain::ids::{BaseId, CustomerId, InvoiceId, InvoicingEntityId, PlanId, TenantId};
 use diesel::pg::Pg;
 use diesel::query_builder::{BoxedSqlQuery, SqlQuery};
@@ -23,6 +15,14 @@ use diesel_models::query::payment_reminders::{
     AUDIENCE_FACTS_SQL, AudienceCustomerMatchRow, AudienceMatchRow, CUSTOMER_AUDIENCE_FACTS_SQL,
 };
 use error_stack::Report;
+use meteroid_domain::constants::{Countries, Currencies};
+use meteroid_domain::custom_property_definitions::CustomPropertyDefinition;
+use meteroid_domain::enums::{CustomPropertyEntityType, CustomPropertyType};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::payment_reminders::{
+    Audience, AudienceAttribute, AudiencePredicate, CmpOp, PropertyOp,
+};
+use meteroid_domain::{self as domain, StoreResult};
 use std::collections::HashSet;
 use uuid::Uuid;
 

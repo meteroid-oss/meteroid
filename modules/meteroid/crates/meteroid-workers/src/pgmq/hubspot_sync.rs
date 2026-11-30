@@ -14,16 +14,16 @@ use hubspot_client::deals::{DealsApi, NewDeal};
 use hubspot_client::model::CompanyId;
 use hubspot_client::properties::PropertiesApi;
 use itertools::Itertools;
-use meteroid_oauth::model::{OAuthTokens, OauthProvider};
-use meteroid_store::Store;
-use meteroid_store::domain::ConnectorProviderEnum;
-use meteroid_store::domain::connectors::{Connector, ConnectorConfig, HubspotPublicData};
-use meteroid_store::domain::enums::QuoteStatusEnum;
-use meteroid_store::domain::outbox_event::{CustomerEvent, SubscriptionEvent};
-use meteroid_store::domain::pgmq::{
+use meteroid_domain::ConnectorProviderEnum;
+use meteroid_domain::connectors::{Connector, ConnectorConfig, HubspotPublicData};
+use meteroid_domain::enums::QuoteStatusEnum;
+use meteroid_domain::outbox_event::{CustomerEvent, SubscriptionEvent};
+use meteroid_domain::pgmq::{
     HubspotSyncCustomerDomain, HubspotSyncQuote, HubspotSyncRequestEvent, HubspotSyncSubscription,
     PgmqMessage,
 };
+use meteroid_oauth::model::{OAuthTokens, OauthProvider};
+use meteroid_store::Store;
 use meteroid_store::repositories::QuotesInterface;
 use meteroid_store::repositories::connectors::ConnectorsInterface;
 use meteroid_store::repositories::oauth::OauthInterface;

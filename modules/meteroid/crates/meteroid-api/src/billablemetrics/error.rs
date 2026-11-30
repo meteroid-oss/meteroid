@@ -5,7 +5,7 @@ use thiserror::Error;
 
 use common_grpc_error_as_tonic_macros_impl::ErrorAsTonic;
 use errors::StoreError;
-use meteroid_store::errors;
+use meteroid_domain::errors;
 
 #[derive(Debug, Error, ErrorAsTonic)]
 #[allow(clippy::enum_variant_names)]

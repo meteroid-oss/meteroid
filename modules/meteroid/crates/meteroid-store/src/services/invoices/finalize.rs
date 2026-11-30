@@ -1,13 +1,3 @@
-use crate::StoreResult;
-use crate::domain::credit::{CreditCost, GrantClassification, GrantScope};
-use crate::domain::credit_exhausted::{CreditExhaustedRule, UsageAtZero};
-use crate::domain::entity_activity::Actor;
-use crate::domain::outbox_event::OutboxEvent;
-use crate::domain::{
-    CouponLineItem, DetailedInvoice, Invoice, InvoiceLinesPatch, LineItem, LineItemKind,
-    SubscriptionDetails,
-};
-use crate::errors::StoreError;
 use crate::repositories::credit::allocation::{CreditRequest, GrantPool};
 use crate::repositories::credit::customer_credit as credit;
 use crate::repositories::credit::line_allocation;
@@ -34,6 +24,16 @@ use diesel_models::lock::CustomerLock;
 use diesel_models::plan_versions::PlanVersionRow;
 use diesel_models::{DbResult, PgConn};
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit::{CreditCost, GrantClassification, GrantScope};
+use meteroid_domain::credit_exhausted::{CreditExhaustedRule, UsageAtZero};
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::{
+    CouponLineItem, DetailedInvoice, Invoice, InvoiceLinesPatch, LineItem, LineItemKind,
+    SubscriptionDetails,
+};
 use scoped_futures::ScopedFutureExt;
 
 /// When a finalization issues its invoice.
@@ -404,7 +404,7 @@ impl Services {
         &self,
         tx: &mut PgConn,
         invoice: &Invoice,
-        seller: Option<&crate::domain::InvoicingEntity>,
+        seller: Option<&meteroid_domain::InvoicingEntity>,
     ) -> StoreResult<()> {
         if !invoice.tracks_live_customer() && !invoice.tracks_live_seller() {
             return Ok(());
@@ -414,7 +414,7 @@ impl Services {
         let mut frozen = invoice.clone();
 
         if invoice.tracks_live_customer() {
-            let customer: crate::domain::Customer =
+            let customer: meteroid_domain::Customer =
                 CustomerRow::find_by_id(tx, &invoice.customer_id, &tenant_id)
                     .await
                     .map_err(Into::<Report<StoreError>>::into)
@@ -542,7 +542,7 @@ impl Services {
                 .await?;
             }
 
-            if invoice.invoice_type == crate::domain::InvoiceType::Recurring
+            if invoice.invoice_type == meteroid_domain::InvoiceType::Recurring
                 && let Some(subscription_id) = invoice.subscription_id
             {
                 self.close_volume_agreement_windows(
@@ -704,7 +704,7 @@ impl Services {
                         expires_at: None,
                         occurred_at: issue.credit_at,
                         now: issue.now,
-                        source_kind: credit::source::NEGATIVE_INVOICE,
+                        source_kind: meteroid_domain::credit::source::NEGATIVE_INVOICE,
                         source_id: invoice.id.as_uuid(),
                         cost: Some(CreditCost::at_face(owed, &invoice.currency)),
                         rollover: None,
@@ -1067,7 +1067,7 @@ impl Services {
         .await
         .map_err(Into::<Report<StoreError>>::into)?;
 
-        let seller: crate::domain::InvoicingEntity = invoicing_entity.clone().into();
+        let seller: meteroid_domain::InvoicingEntity = invoicing_entity.clone().into();
 
         // A draft has no emission date — it anchors on `billing_period_start` until now. A live
         // finalization stamps invoice_date with the issue day and rebases due_at on it, so a draft
@@ -1211,7 +1211,8 @@ pub(crate) async fn release_applied_coupons(
     if ids.is_empty() {
         return Ok(());
     }
-    let precision = crate::constants::Currencies::resolve_currency_precision(currency).unwrap_or(2);
+    let precision =
+        meteroid_domain::constants::Currencies::resolve_currency_precision(currency).unwrap_or(2);
     for detailed in AppliedCouponDetailedRow::list_by_ids_for_update(tx_conn, lock, &ids).await? {
         let amount_delta = lasts_limited(&detailed)
             .then(|| {
@@ -1257,7 +1258,8 @@ async fn refresh_applied_coupons(
             // Never panic on an unknown/unsupported currency during finalize (billing must not
             // fail); fall back to precision 2 via the single currency source.
             let precision =
-                crate::constants::Currencies::resolve_currency_precision(currency).unwrap_or(2);
+                meteroid_domain::constants::Currencies::resolve_currency_precision(currency)
+                    .unwrap_or(2);
 
             applied_coupons_amounts
                 .iter()
@@ -1461,17 +1463,19 @@ mod tests {
             credit_grant_included: false,
             taxed_at_purchase: false,
             tax_inclusive_quote: None,
-            credit_unit: unit.map(|(code, consumed, covered)| crate::domain::LineCreditUnit {
-                unit_id: common_domain::ids::CreditUnitId::new(),
-                code: code.to_owned(),
-                precision: 0,
-                rate: rust_decimal::Decimal::ONE,
-                price_rate: None,
-                unit_price: None,
-                sub_lines: vec![],
-                consumed,
-                covered,
-            }),
+            credit_unit: unit.map(
+                |(code, consumed, covered)| meteroid_domain::LineCreditUnit {
+                    unit_id: common_domain::ids::CreditUnitId::new(),
+                    code: code.to_owned(),
+                    precision: 0,
+                    rate: rust_decimal::Decimal::ONE,
+                    price_rate: None,
+                    unit_price: None,
+                    sub_lines: vec![],
+                    consumed,
+                    covered,
+                },
+            ),
             credit_grant_unit: None,
             credit_grant_rollover: None,
             credit_grant_products: Vec::new(),

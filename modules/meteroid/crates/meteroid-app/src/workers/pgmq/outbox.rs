@@ -6,9 +6,9 @@
 
 use crate::workers::pgmq::processor::HandleResult;
 use common_domain::pgmq::MessageId;
-use meteroid_store::StoreResult;
-use meteroid_store::domain::outbox_event::OutboxEvent;
-use meteroid_store::domain::pgmq::{
+use meteroid_domain::StoreResult;
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::pgmq::{
     HubspotSyncRequestEvent, PennylaneSyncCreditNote, PennylaneSyncInvoice,
     PennylaneSyncRequestEvent, PgmqMessage, QuoteConversionRequestEvent, VatValidationRequestEvent,
 };
@@ -141,7 +141,7 @@ mod tests {
     use super::*;
     use common_domain::pgmq::{Message, ReadCt};
     use error_stack::Report;
-    use meteroid_store::errors::StoreError;
+    use meteroid_domain::errors::StoreError;
 
     fn msg(id: i64, kind: &str) -> PgmqMessage {
         PgmqMessage {

@@ -9,14 +9,14 @@ use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, CouponId, OfferGrantId, QuoteId, SubscriptionId};
 use diesel_models::applied_coupons::AppliedCouponDetailedRow;
 use diesel_models::offers::OfferApplicationRow;
-use meteroid_store::domain::coupons::{CouponDiscount, CouponNew, CouponStatusPatch, CouponTerms};
-use meteroid_store::domain::offers::{
+use meteroid_domain::coupons::{CouponDiscount, CouponNew, CouponStatusPatch, CouponTerms};
+use meteroid_domain::offers::{
     GrantAnchor, GrantDefinition, GrantDiscount, GrantDuration, GrantWindow, Keep, Offer,
     OfferGrantNew, OfferNew, OfferPatch, StartOfferChange,
 };
-use meteroid_store::domain::quote_document::QuoteDocument;
-use meteroid_store::domain::quotes::{DetailedQuote, QuoteOfferAsk};
-use meteroid_store::domain::trials::TrialEligibility;
+use meteroid_domain::quote_document::QuoteDocument;
+use meteroid_domain::quotes::{DetailedQuote, QuoteOfferAsk};
+use meteroid_domain::trials::TrialEligibility;
 use meteroid_store::repositories::coupons::{CouponInterface, CouponInterfaceAuto};
 use meteroid_store::repositories::quotes::QuotesInterface;
 use rstest::rstest;
@@ -81,10 +81,10 @@ fn grant_ids(offer: &Offer) -> Vec<OfferGrantId> {
 
 /// A draft quote stating `offer`, with `coupons`.
 async fn draft(env: &TestEnv, offer: Option<QuoteOfferAsk>, coupons: &[CouponId]) -> QuoteId {
-    use meteroid_store::domain::SubscriptionActivationCondition;
-    use meteroid_store::domain::enums::{QuoteStatusEnum, SubscriptionFeeBillingPeriod};
-    use meteroid_store::domain::quotes::{QuoteCouponNew, QuoteNew, QuotePriceComponentNew};
-    use meteroid_store::domain::subscription_components::SubscriptionFee;
+    use meteroid_domain::SubscriptionActivationCondition;
+    use meteroid_domain::enums::{QuoteStatusEnum, SubscriptionFeeBillingPeriod};
+    use meteroid_domain::quotes::{QuoteCouponNew, QuoteNew, QuotePriceComponentNew};
+    use meteroid_domain::subscription_components::SubscriptionFee;
     let quote_id = QuoteId::new();
     env.store()
         .insert_quote_with_details(
@@ -510,7 +510,7 @@ async fn a_quote_stating_an_archived_offer_is_not_published(#[future] test_env: 
     );
     assert_eq!(
         detailed(&env, quote_id).await.quote.status,
-        meteroid_store::domain::enums::QuoteStatusEnum::Draft
+        meteroid_domain::enums::QuoteStatusEnum::Draft
     );
 }
 

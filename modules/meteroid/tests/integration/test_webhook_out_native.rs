@@ -23,14 +23,14 @@ use meteroid::services::webhooks_out::{
 };
 use meteroid::workers::pgmq::processors;
 use meteroid::workers::webhook_delivery::WebhookDeliveryWorker;
-use meteroid_store::domain::enums::CustomerType;
-use meteroid_store::domain::enums::{WebhookDeliveryStatus, WebhookEndpointDisabledReason};
-use meteroid_store::domain::misc::PaginationRequest;
-use meteroid_store::domain::webhooks_out::WebhookOutTarget;
-use meteroid_store::domain::webhooks_out::{
+use meteroid_domain::enums::CustomerType;
+use meteroid_domain::enums::{WebhookDeliveryStatus, WebhookEndpointDisabledReason};
+use meteroid_domain::misc::PaginationRequest;
+use meteroid_domain::webhooks_out::WebhookOutTarget;
+use meteroid_domain::webhooks_out::{
     WebhookDelivery, WebhookDeliveryListItem, WebhookEndpoint, WebhookEndpointNew,
 };
-use meteroid_store::domain::{CustomerNew, CustomerTaxStatus};
+use meteroid_domain::{CustomerNew, CustomerTaxStatus};
 use meteroid_store::repositories::CustomersInterface;
 use meteroid_store::repositories::WebhookOutInterface;
 
@@ -980,7 +980,7 @@ async fn an_exhausted_delivery_whose_lease_expires_fails(#[future] test_env_mini
 #[rstest]
 #[tokio::test]
 async fn a_late_finisher_cannot_overwrite_a_newer_claim(#[future] test_env_minimal: TestEnv) {
-    use meteroid_store::domain::webhooks_out::WebhookAttemptOutcome;
+    use meteroid_domain::webhooks_out::WebhookAttemptOutcome;
 
     let env = test_env_minimal.await;
     let (endpoint, _secret) = create_endpoint(&env, "https://late.example/hook", vec![]).await;
@@ -1041,7 +1041,7 @@ async fn a_late_finisher_cannot_overwrite_a_newer_claim(#[future] test_env_minim
 #[rstest]
 #[tokio::test]
 async fn a_backlog_on_one_endpoint_does_not_hide_another(#[future] test_env_minimal: TestEnv) {
-    use meteroid_store::domain::webhooks_out::WebhookOutMessageNew;
+    use meteroid_domain::webhooks_out::WebhookOutMessageNew;
 
     let env = test_env_minimal.await;
     let (busy, _secret) = create_endpoint(&env, "https://busy.example/hook", vec![]).await;
@@ -1106,7 +1106,7 @@ async fn a_backlog_on_one_endpoint_does_not_hide_another(#[future] test_env_mini
 #[rstest]
 #[tokio::test]
 async fn a_tenant_is_capped_at_fifty_endpoints(#[future] test_env_minimal: TestEnv) {
-    use meteroid_store::errors::StoreError;
+    use meteroid_domain::errors::StoreError;
     use meteroid_store::repositories::webhooks_out::MAX_ENDPOINTS_PER_TENANT;
 
     let env = test_env_minimal.await;
@@ -1152,7 +1152,7 @@ async fn a_tenant_is_capped_at_fifty_endpoints(#[future] test_env_minimal: TestE
 #[rstest]
 #[tokio::test]
 async fn an_update_can_clear_the_description(#[future] test_env_minimal: TestEnv) {
-    use meteroid_store::domain::webhooks_out::WebhookEndpointPatch;
+    use meteroid_domain::webhooks_out::WebhookEndpointPatch;
 
     let env = test_env_minimal.await;
     let (endpoint, _secret) = create_endpoint(&env, "https://describe.example/hook", vec![]).await;
@@ -1190,7 +1190,7 @@ async fn insert_deliveries(env: &TestEnv, endpoint_id: WebhookEndpointId, count:
     for index in 0..count {
         env.store()
             .insert_webhook_message_with_deliveries(
-                meteroid_store::domain::webhooks_out::WebhookOutMessageNew {
+                meteroid_domain::webhooks_out::WebhookOutMessageNew {
                     id: EventId::new(),
                     tenant_id: TENANT_ID,
                     event_type: "customer.created".to_string(),
@@ -1479,7 +1479,7 @@ async fn trying_now_sends_the_probed_event_first(#[future] test_env_minimal: Tes
 #[rstest]
 #[tokio::test]
 async fn reenabling_ends_the_probe_mode(#[future] test_env_minimal: TestEnv) {
-    use meteroid_store::domain::webhooks_out::WebhookEndpointPatch;
+    use meteroid_domain::webhooks_out::WebhookEndpointPatch;
 
     let env = test_env_minimal.await;
     let (ep, _secret) = create_endpoint(&env, "https://reenabled.example/hook", vec![]).await;

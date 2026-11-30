@@ -1,11 +1,12 @@
-use crate::domain::pgmq::{PgmqMessage, PgmqMessageNew, PgmqQueue};
 use common_domain::pgmq::{MessageId, MessageReadQty, MessageReadVtSec};
 use diesel_models::query::pgmq;
 use error_stack::Report;
+use meteroid_domain::pgmq::{PgmqMessage, PgmqMessageNew, PgmqQueue};
 
-use crate::errors::StoreError;
+use crate::Store;
 use crate::store::PgConn;
-use crate::{Store, StoreResult};
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
 
 #[async_trait::async_trait]
 pub trait PgmqInterface {

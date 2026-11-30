@@ -1,17 +1,17 @@
-use crate::StoreResult;
-use crate::domain::add_ons::AddOn;
-use crate::domain::enums::BillingPeriodEnum;
-use crate::domain::prices::Price;
-use crate::domain::subscription_add_ons::{
-    CreateSubscriptionAddOn, SubscriptionAddOnNew, SubscriptionAddOnNewInternal,
-};
-use crate::errors::StoreError;
 use crate::services::subscriptions::currency::SubscriptionCurrency;
 use crate::services::subscriptions::utils::resolve_add_on_sold_in;
 use crate::store::PgConn;
 use common_domain::ids::{PriceId, SubscriptionId, TenantId};
 use diesel_models::subscription_add_ons::SubscriptionAddOnRowNew;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::add_ons::AddOn;
+use meteroid_domain::enums::BillingPeriodEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::prices::Price;
+use meteroid_domain::subscription_add_ons::{
+    CreateSubscriptionAddOn, SubscriptionAddOnNew, SubscriptionAddOnNewInternal,
+};
 use std::collections::HashMap;
 
 /// The rows checkout add-ons are stored as, resolved against their catalog definitions: each at
@@ -22,7 +22,7 @@ pub(crate) fn resolve_checkout_addons(
     addons: &[AddOn],
     create_add_ons: &[CreateSubscriptionAddOn],
     prices_by_id: &HashMap<PriceId, Price>,
-    units: &crate::domain::credit_units::CreditUnitsById,
+    units: &meteroid_domain::credit_units::CreditUnitsById,
     sold_in: &SubscriptionCurrency,
     term: Option<BillingPeriodEnum>,
     effective_from: chrono::NaiveDate,

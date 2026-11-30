@@ -5,7 +5,7 @@
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, CouponId, CustomerId, SubscriptionId};
 use diesel_async::RunQueryDsl;
-use meteroid_store::domain::coupons::{CouponCreditScope, CouponDiscount, CouponNew};
+use meteroid_domain::coupons::{CouponCreditScope, CouponDiscount, CouponNew};
 use meteroid_store::services::sandbox_replay::SandboxReplayInterface;
 use rust_decimal_macros::dec;
 

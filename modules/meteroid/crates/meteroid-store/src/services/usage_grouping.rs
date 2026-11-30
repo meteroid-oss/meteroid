@@ -1,8 +1,8 @@
 //! How a metric's usage is broken down and added up: the dimensions it is always read by, the
 //! canonical key of a group of dimension values, and which aggregations add up across windows.
-use crate::domain::BillableMetric;
-use crate::domain::billable_metrics::SegmentationMatrix;
-use crate::domain::enums::BillingMetricAggregateEnum;
+use meteroid_domain::BillableMetric;
+use meteroid_domain::billable_metrics::SegmentationMatrix;
+use meteroid_domain::enums::BillingMetricAggregateEnum;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub const MAX_GROUP_KEY_BYTES: usize = 1024;
@@ -90,7 +90,7 @@ mod tests {
 
     #[test]
     fn grouping_names_the_dimensions_sorted_and_deduplicated() {
-        use crate::domain::billable_metrics::Dimension;
+        use meteroid_domain::billable_metrics::Dimension;
         let dimension = |key: &str| Dimension {
             key: key.to_owned(),
             values: vec![],

@@ -15,19 +15,19 @@ use diesel_async::RunQueryDsl;
 use rstest::rstest;
 use serde_json::json;
 
-use meteroid_store::StoreResult;
-use meteroid_store::domain::PaginationRequest;
-use meteroid_store::domain::custom_property_definitions::{
+use meteroid_domain::PaginationRequest;
+use meteroid_domain::StoreResult;
+use meteroid_domain::custom_property_definitions::{
     CustomPropertyDefinition, CustomPropertyDefinitionNew, PropertyConfig, SelectOption,
 };
-use meteroid_store::domain::customers::{CustomerNew, CustomerTaxStatus};
-use meteroid_store::domain::enums::{
+use meteroid_domain::customers::{CustomerNew, CustomerTaxStatus};
+use meteroid_domain::enums::{
     CustomPropertyEntityType, CustomPropertyType, CustomerType, InvoiceStatusEnum,
     TenantEnvironmentEnum,
 };
-use meteroid_store::domain::filters::{FieldRef, Filter, FilterOperator as Op};
-use meteroid_store::domain::tenants::TenantNew;
-use meteroid_store::errors::StoreError;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::filters::{FieldRef, Filter, FilterOperator as Op};
+use meteroid_domain::tenants::TenantNew;
 use meteroid_store::repositories::credit_notes::{CreateCreditNoteParams, CreditType};
 use meteroid_store::repositories::{
     CreditNoteInterface, CustomersInterface, InvoiceInterface, SubscriptionInterface,
@@ -148,7 +148,7 @@ async fn test_customer_list_filters(#[future] test_env: TestEnv) {
             TenantNew {
                 name: "Filters".to_string(),
                 environment: TenantEnvironmentEnum::Development,
-                email_delivery_mode: Some(meteroid_store::domain::enums::EmailDeliveryMode::Off),
+                email_delivery_mode: Some(meteroid_domain::enums::EmailDeliveryMode::Off),
                 invoicing_entity: None,
             },
             ORGANIZATION_ID,

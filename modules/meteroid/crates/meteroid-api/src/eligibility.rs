@@ -1,6 +1,6 @@
 //! The eligibility rule of plans and coupons, as the API carries it.
+use meteroid_domain::eligibility::{Eligibility, PropertyMatch};
 use meteroid_grpc::meteroid::api::eligibility::v1 as server;
-use meteroid_store::domain::eligibility::{Eligibility, PropertyMatch};
 
 pub fn to_proto(rule: Eligibility) -> server::Eligibility {
     server::Eligibility {

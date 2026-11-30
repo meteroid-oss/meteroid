@@ -14,6 +14,7 @@ use metering_grpc::meteroid::metering::v1::{
     QueryRawEventsRequest, event, meter::AggregationType,
 };
 use meteroid::clients::usage::MeteringUsageClient;
+use meteroid_domain::{Period, UsagePeriod};
 use meteroid_grpc::meteroid::api;
 use meteroid_mailer::config::MailerConfig;
 use meteroid_store::Store;
@@ -21,7 +22,6 @@ use meteroid_store::clients::pending_usage::{
     OriginFilter, PendingUsageRequest, PendingUsageSource,
 };
 use meteroid_store::clients::usage::{EventSearchOptions, UsageClient, UsageData};
-use meteroid_store::domain::{Period, UsagePeriod};
 use meteroid_store::repositories::TenantInterface;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 use rust_decimal::Decimal;
@@ -750,7 +750,7 @@ async fn test_metering_ingestion() {
         .store
         .update_tenant(
             common_domain::actor::Actor::System,
-            meteroid_store::domain::TenantUpdate {
+            meteroid_domain::TenantUpdate {
                 keep_last_events: Some(true),
                 ..Default::default()
             },

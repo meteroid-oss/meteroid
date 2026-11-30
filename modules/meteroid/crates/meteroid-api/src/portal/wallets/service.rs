@@ -7,6 +7,15 @@ use common_domain::ids::{
 use common_grpc::middleware::server::auth::{RequestExt, ResourceAccess};
 use error_stack::Report;
 use meteroid_app::features::{ensure_portal_self_service, gates, portal_gate_open};
+use meteroid_domain::coupons::{
+    CouponDiscount, RedeemableSubscription as Choice, SubscriptionRequired,
+};
+use meteroid_domain::credit::{
+    CreditWallet, PortalCreditCapabilities, SelfServiceTopUpState, TopUpWallet, TopUpWalletQuote,
+};
+use meteroid_domain::enums::SubscriptionStatusEnum;
+use meteroid_domain::errors::{OfferRefusal, StoreError};
+use meteroid_domain::offers::OfferSource;
 use meteroid_grpc::meteroid::api::invoices::v1::PaymentActionRequired;
 use meteroid_grpc::meteroid::portal::wallets::v1::{
     GetBalancesRequest, GetBalancesResponse, GetCreditOverviewRequest, GetCreditOverviewResponse,
@@ -17,15 +26,6 @@ use meteroid_grpc::meteroid::portal::wallets::v1::{
 };
 use meteroid_grpc_mapping::utils::PaginationExt;
 use meteroid_grpc_mapping::wallets::portal::{portal_error, quote_to_server};
-use meteroid_store::domain::coupons::{
-    CouponDiscount, RedeemableSubscription as Choice, SubscriptionRequired,
-};
-use meteroid_store::domain::credit::{
-    CreditWallet, PortalCreditCapabilities, SelfServiceTopUpState, TopUpWallet, TopUpWalletQuote,
-};
-use meteroid_store::domain::enums::SubscriptionStatusEnum;
-use meteroid_store::domain::offers::OfferSource;
-use meteroid_store::errors::{OfferRefusal, StoreError};
 use meteroid_store::repositories::coupons::CouponInterface;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::customers::CustomersInterfaceAuto;
@@ -51,7 +51,7 @@ fn portal_customer<T>(request: &Request<T>) -> Result<(TenantId, CustomerId), St
 
 /// What a portal redemption gave: credit to the wallet, or a discount or offer to a subscription.
 enum Redeemed {
-    Credit(meteroid_store::domain::coupons::CouponCreditRedemption),
+    Credit(meteroid_domain::coupons::CouponCreditRedemption),
     Offer {
         offer_name: String,
         subscription_id: SubscriptionId,
@@ -102,7 +102,7 @@ impl PortalWalletsServiceComponents {
         &self,
         tenant_id: TenantId,
         customer_id: CustomerId,
-    ) -> Result<Vec<meteroid_store::domain::Subscription>, Report<StoreError>> {
+    ) -> Result<Vec<meteroid_domain::Subscription>, Report<StoreError>> {
         let mut subscriptions = Vec::new();
         let mut page = 0;
         loop {
@@ -119,7 +119,7 @@ impl PortalWalletsServiceComponents {
                     None,
                     vec![],
                     None,
-                    meteroid_store::domain::PaginationRequest {
+                    meteroid_domain::PaginationRequest {
                         page,
                         per_page: Some(100),
                     },

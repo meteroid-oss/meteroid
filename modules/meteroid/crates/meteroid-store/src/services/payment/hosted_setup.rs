@@ -12,14 +12,9 @@
 //! 0-amount intents keep the old fail-closed off-session charge. Lost returns
 //! are backstopped by the pending-intent sweeper ([`super::hosted_payment_sweep`]).
 
-use crate::StoreResult;
 use crate::adapters::payment::error::ConnectorError;
 use crate::adapters::payment::error::{HostedSetupFailed, HostedSetupPending};
 use crate::adapters::payment::{PaymentConnector, initialize_payment_connector};
-use crate::domain::connectors::Connector;
-use crate::domain::entity_activity::Actor;
-use crate::domain::{CustomerPaymentMethod, CustomerPaymentMethodNew, PaymentStatusEnum};
-use crate::errors::StoreError;
 use crate::repositories::InvoiceInterface;
 use crate::repositories::checkout_sessions::CheckoutSessionsInterface;
 use crate::repositories::customer_payment_methods::CustomerPaymentMethodsInterface;
@@ -32,6 +27,11 @@ use common_domain::ids::{
 use diesel_models::customer_connection::CustomerConnectionDetailsRow;
 use diesel_models::customers::CustomerRow;
 use error_stack::{Report, ResultExt};
+use meteroid_domain::StoreResult;
+use meteroid_domain::connectors::Connector;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{CustomerPaymentMethod, CustomerPaymentMethodNew, PaymentStatusEnum};
 use scoped_futures::ScopedFutureExt;
 use std::time::Duration;
 
@@ -473,7 +473,7 @@ impl Services {
         payment_id: String,
     ) -> StoreResult<HostedSetupOutcome> {
         use crate::adapters::payment::model::RemoteTransactionStatus;
-        use crate::domain::payment_transactions::PaymentIntent;
+        use meteroid_domain::payment_transactions::PaymentIntent;
 
         let remote = tokio::time::timeout(
             PAYMENT_PROVIDER_TIMEOUT,
@@ -564,7 +564,7 @@ impl Services {
                     .await?;
                 // Consolidation skips terminal rows: if the sweeper cancelled
                 // this tx meanwhile, nothing settled — hold (money IS captured).
-                if final_tx.status != crate::domain::PaymentStatusEnum::Settled {
+                if final_tx.status != meteroid_domain::PaymentStatusEnum::Settled {
                     log::error!(
                         "hosted invoice payment for invoice {invoice_id}: captured payment \
                          {payment_id} could not settle transaction {} (now {:?}); manual review \
@@ -711,8 +711,8 @@ impl Services {
     ) -> StoreResult<HostedSetupOutcome> {
         use crate::adapters::payment::bridge::payment_intent_from_outcome;
         use crate::adapters::payment::model::{ChargeRequest, IdempotencyKey};
-        use crate::domain::PaymentMethodTypeEnum;
         use diesel_models::payments::PaymentTransactionRow;
+        use meteroid_domain::PaymentMethodTypeEnum;
 
         let checkout_session_id = match CheckoutSessionId::parse_base62(session_id_str) {
             Ok(id) => id,
@@ -986,7 +986,7 @@ impl Services {
         payment_id: String,
     ) -> StoreResult<HostedSetupOutcome> {
         use crate::adapters::payment::model::RemoteTransactionStatus;
-        use crate::domain::payment_transactions::PaymentIntent;
+        use meteroid_domain::payment_transactions::PaymentIntent;
 
         let remote = tokio::time::timeout(
             PAYMENT_PROVIDER_TIMEOUT,
@@ -1077,7 +1077,7 @@ impl Services {
                     .await?;
                 // Consolidation skips terminal rows: if the sweeper cancelled
                 // this tx meanwhile, nothing settled — hold (money IS captured).
-                if final_tx.status != crate::domain::PaymentStatusEnum::Settled {
+                if final_tx.status != meteroid_domain::PaymentStatusEnum::Settled {
                     log::error!(
                         "hosted checkout session {checkout_session_id}: captured payment \
                          {payment_id} could not settle transaction {} (now {:?}); manual review \
@@ -1138,8 +1138,8 @@ impl Services {
         &self,
         tenant_id: common_domain::ids::TenantId,
         transaction_id: common_domain::ids::PaymentTransactionId,
-        intent: crate::domain::payment_transactions::PaymentIntent,
-    ) -> StoreResult<crate::domain::PaymentTransaction> {
+        intent: meteroid_domain::payment_transactions::PaymentIntent,
+    ) -> StoreResult<meteroid_domain::PaymentTransaction> {
         let store = self.store.clone();
         self.store
             .transaction(|conn| {
@@ -1171,9 +1171,9 @@ impl Services {
         &self,
         tenant_id: common_domain::ids::TenantId,
         transaction_id: common_domain::ids::PaymentTransactionId,
-        intent: crate::domain::payment_transactions::PaymentIntent,
+        intent: meteroid_domain::payment_transactions::PaymentIntent,
         bind_payment_method: Option<CustomerPaymentMethodId>,
-    ) -> StoreResult<crate::domain::PaymentTransaction> {
+    ) -> StoreResult<meteroid_domain::PaymentTransaction> {
         use diesel_models::payments::{PaymentTransactionRow, PaymentTransactionRowPatch};
 
         let store = self.store.clone();
@@ -1208,7 +1208,7 @@ impl Services {
                             intent,
                         )
                         .await?;
-                    if final_tx.status == crate::domain::PaymentStatusEnum::Settled {
+                    if final_tx.status == meteroid_domain::PaymentStatusEnum::Settled {
                         PaymentTransactionRow::clear_pending_intent(conn, tenant_id, final_tx.id)
                             .await
                             .map_err(Into::<Report<StoreError>>::into)?;
@@ -1389,16 +1389,14 @@ impl Services {
         diesel_models::query::credit_inputs::bump_customer(conn, &lock)
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
-        let updated: crate::domain::Customer = updated.try_into()?;
+        let updated: meteroid_domain::Customer = updated.try_into()?;
         self.store
             .internal
             .record_outbox_batch_tx(
                 conn,
                 tenant_id,
                 actor,
-                vec![crate::domain::outbox_event::OutboxEvent::customer_updated(
-                    updated.into(),
-                )],
+                vec![meteroid_domain::outbox_event::OutboxEvent::customer_updated(updated.into())],
             )
             .await?;
         Ok(true)

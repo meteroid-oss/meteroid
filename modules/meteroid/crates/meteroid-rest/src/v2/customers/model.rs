@@ -4,9 +4,11 @@ use crate::v2::pagination::Order;
 use chrono::{DateTime, Utc};
 use common_domain::country::CountryCode;
 use common_domain::ids::{CustomerId, InvoicingEntityId};
+use meteroid_domain::enums::CustomerType;
+use meteroid_domain::{
+    self as domain, CustomerTaxRate, CustomerTaxStatus, VatNumberValidationStatus,
+};
 use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_store::domain::enums::CustomerType;
-use meteroid_store::domain::{self, CustomerTaxRate, CustomerTaxStatus, VatNumberValidationStatus};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};

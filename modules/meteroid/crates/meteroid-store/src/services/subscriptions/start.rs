@@ -1,8 +1,6 @@
 //! The one way a subscription starts: every transition to Active or TrialActive from a state that
 //! had not started goes through `mark_subscription_started_tx`, so what is owed at start (the
 //! credit of promo codes applied before it started) follows every activation path.
-use crate::StoreResult;
-use crate::errors::StoreError;
 use crate::services::Services;
 use crate::services::credit::coupon_grant::mint_started_subscription_coupon_credit_tx;
 use crate::store::PgConn;
@@ -12,6 +10,8 @@ use diesel_models::enums::SubscriptionStatusEnum;
 pub(crate) use diesel_models::subscription_facts::StartSettledBy;
 use diesel_models::subscriptions::{SubscriptionCycleRowPatch, SubscriptionRow};
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
 use scoped_futures::ScopedFutureExt;
 
 pub(crate) enum StartTransition {
@@ -177,14 +177,14 @@ impl crate::services::ServicesEdge {
     /// started, then activated with its first period issued and its coupons redeemed at `start`.
     pub(crate) async fn start_replayed_subscription(
         &self,
-        actor: crate::domain::entity_activity::Actor,
-        subscription: crate::domain::CreateSubscription,
+        actor: meteroid_domain::entity_activity::Actor,
+        subscription: meteroid_domain::CreateSubscription,
         tenant_id: TenantId,
         start: DateTime<Utc>,
         delivery: crate::services::InvoiceDelivery,
     ) -> StoreResult<(
-        crate::domain::CreatedSubscription,
-        Option<crate::domain::DetailedInvoice>,
+        meteroid_domain::CreatedSubscription,
+        Option<meteroid_domain::DetailedInvoice>,
     )> {
         if start > common_clock::now() {
             return Err(Report::new(StoreError::InvalidArgument(

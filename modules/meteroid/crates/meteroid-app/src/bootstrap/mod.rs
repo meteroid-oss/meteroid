@@ -1,5 +1,5 @@
 use crate::config::InstanceBootstrapConfig;
-use meteroid_store::domain::historical_rates::HistoricalRatesFromUsdNew;
+use meteroid_domain::historical_rates::HistoricalRatesFromUsdNew;
 use meteroid_store::repositories::historical_rates::HistoricalRatesInterface;
 
 mod historical_rates;

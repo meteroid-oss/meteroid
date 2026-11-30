@@ -3,12 +3,12 @@
 use chrono::NaiveDate;
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, QuoteId};
-use meteroid_store::domain::SubscriptionActivationCondition;
-use meteroid_store::domain::enums::{QuoteStatusEnum, SubscriptionFeeBillingPeriod};
-use meteroid_store::domain::quotes::{QuoteNew, QuotePriceComponentNew, QuoteSchedule};
-use meteroid_store::domain::subscription_components::SubscriptionFee;
-use meteroid_store::domain::subscription_phases::{PhaseComponent, PhaseTerms, QuoteTerm};
-use meteroid_store::domain::trial_offers::PlanPhaseTemplate;
+use meteroid_domain::SubscriptionActivationCondition;
+use meteroid_domain::enums::{QuoteStatusEnum, SubscriptionFeeBillingPeriod};
+use meteroid_domain::quotes::{QuoteNew, QuotePriceComponentNew, QuoteSchedule};
+use meteroid_domain::subscription_components::SubscriptionFee;
+use meteroid_domain::subscription_phases::{PhaseComponent, PhaseTerms, QuoteTerm};
+use meteroid_domain::trial_offers::PlanPhaseTemplate;
 use meteroid_store::repositories::quotes::QuotesInterface;
 use rstest::rstest;
 use rust_decimal::Decimal;
@@ -25,7 +25,7 @@ async fn quote(
     start: Option<NaiveDate>,
     expires_at: Option<chrono::NaiveDateTime>,
     schedule: Option<QuoteSchedule>,
-) -> meteroid_store::StoreResult<QuoteId> {
+) -> meteroid_domain::StoreResult<QuoteId> {
     let quote_id = QuoteId::new();
     env.store()
         .insert_quote_with_details(
@@ -134,10 +134,7 @@ fn term(months: u32) -> QuoteTerm {
     }
 }
 
-async fn detailed(
-    env: &TestEnv,
-    quote_id: QuoteId,
-) -> meteroid_store::domain::quotes::DetailedQuote {
+async fn detailed(env: &TestEnv, quote_id: QuoteId) -> meteroid_domain::quotes::DetailedQuote {
     env.store()
         .get_detailed_quote_by_id(TENANT_ID, quote_id)
         .await

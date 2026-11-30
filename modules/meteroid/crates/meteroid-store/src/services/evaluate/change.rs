@@ -21,12 +21,6 @@ use super::bill::{Decision, as_written, decide, lineages_of, midnight, render, r
 use super::issued::{Issued, load_billed, noted_from};
 use super::load::{Overlay, load_facts_with};
 use super::pricer::{StoreFee, StorePricer};
-use crate::StoreResult;
-use crate::domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
-use crate::domain::enums::CreditNoteOrigin;
-use crate::domain::subscription_changes::ProrationResult;
-use crate::domain::{Customer, Invoice, InvoiceStatusEnum, LineItem, Subscription};
-use crate::errors::StoreError;
 use crate::repositories::credit_notes::CreditLineItem;
 use crate::repositories::entity_activity::EntityActivityInterface;
 use crate::services::Services;
@@ -38,6 +32,12 @@ use crate::services::subscriptions::amendment::{
 };
 use crate::services::subscriptions::proration::is_period_tied;
 use crate::store::PgConn;
+use meteroid_domain::StoreResult;
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
+use meteroid_domain::enums::CreditNoteOrigin;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::subscription_changes::ProrationResult;
+use meteroid_domain::{Customer, Invoice, InvoiceStatusEnum, LineItem, Subscription};
 
 /// What reconcile owes back beyond what a charge's lines have left (R-085): settled by the notes
 /// that took it first, counted so support sees why a refund is below proration.
@@ -901,11 +901,11 @@ fn as_seat_line(
 ) -> LineItem {
     let fee = &row.fee;
     let unit = match &fee.fee {
-        crate::domain::SubscriptionFee::Slot { unit, .. } => unit.as_str(),
+        meteroid_domain::SubscriptionFee::Slot { unit, .. } => unit.as_str(),
         _ => fee.name.as_str(),
     };
     let seats = Decimal::from(bought.seats);
-    line.local_id = crate::utils::local_id::LocalId::no_prefix();
+    line.local_id = meteroid_domain::utils::local_id::LocalId::no_prefix();
     line.name = format!("{} {unit} upgrade", bought.seats);
     line.description = Some(format!(
         "Prorated charge for {} additional {unit}",
@@ -988,7 +988,7 @@ async fn bills_of(
     // As adjustment invoices list them: components, then add-ons, packs last.
     lines.sort_by_key(|line| {
         (
-            line.kind == crate::domain::LineItemKind::Credit,
+            line.kind == meteroid_domain::LineItemKind::Credit,
             line.sub_add_on_id.is_some(),
         )
     });
@@ -1494,9 +1494,9 @@ mod tests {
     use common_domain::ids::{PlanVersionId, SubscriptionPriceComponentId};
     use std::collections::BTreeMap;
 
-    use crate::domain::SubscriptionFee;
-    use crate::domain::enums::SubscriptionFeeBillingPeriod;
     use crate::services::evaluate::pricer::UnitConversion;
+    use meteroid_domain::SubscriptionFee;
+    use meteroid_domain::enums::SubscriptionFeeBillingPeriod;
 
     fn d(m: u32, day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(2024, m, day).unwrap()
@@ -1813,7 +1813,7 @@ mod tests {
         slot.fee.fee = SubscriptionFee::Slot {
             unit: "Seats".to_owned(),
             quantity_id: None,
-            model: crate::domain::price_components::RatingModel::PerUnit {
+            model: meteroid_domain::price_components::RatingModel::PerUnit {
                 rate: Decimal::from(rate),
             },
             min_slots: None,

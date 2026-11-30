@@ -9,11 +9,11 @@ use crate::v2::refs::{AddOnRef, CouponRef, CustomerRef, PlanRef, SubscriptionRef
 use crate::v2::subscriptions::model::{Activation, AddOnPurchase, CreateCharges, CreatePhase};
 use chrono::NaiveDate;
 use common_domain::ids::QuoteId;
-use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_store::domain::enums::{
+use meteroid_domain::enums::{
     QuoteApprovalStatusEnum, QuoteSignatureLevelEnum, QuoteSignerRoleEnum, QuoteStatusEnum,
 };
-use meteroid_store::domain::quotes::QuoteSectionPlacement;
+use meteroid_domain::quotes::QuoteSectionPlacement;
+use meteroid_rest_common::datetime::ApiDateTime;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

@@ -3,9 +3,9 @@
 //! precision.
 use crate::errors::RestApiError;
 use common_domain::ids::TenantId;
+use meteroid_domain::credit_units::{CreditUnitCode, DenominationCode};
 use meteroid_rest_common::currency::Currency;
 use meteroid_store::Store;
-use meteroid_store::domain::credit_units::{CreditUnitCode, DenominationCode};
 use meteroid_store::repositories::CreditUnitsInterface;
 use std::collections::HashMap;
 use std::str::FromStr;
@@ -38,7 +38,7 @@ impl Denomination {
     pub fn precision(&self) -> Option<u8> {
         match (&self.currency, self.credit_unit_precision) {
             (Some(currency), _) => {
-                meteroid_store::constants::Currencies::resolve_currency_precision(
+                meteroid_domain::constants::Currencies::resolve_currency_precision(
                     &currency.to_string(),
                 )
             }

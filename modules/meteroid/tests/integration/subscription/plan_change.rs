@@ -16,14 +16,12 @@ use crate::data::plans::{PlanSeed, SeedComp, SeedPrice, default_option_id, optio
 use crate::harness::{
     InvoicesAssertExt, SubscriptionAssertExt, TestEnv, subscription, test_env, test_env_with_usage,
 };
+use meteroid_domain::prices::Pricing;
+use meteroid_domain::subscription_components::{ComponentParameterization, ComponentParameters};
+use meteroid_domain::{BillingType, SlotUpgradeBillingMode, UsagePeriod, UsagePricingModel};
 use meteroid_store::clients::usage::{
     GroupedUsageData, MockUsageClient, MockUsageDataParams, UsageData,
 };
-use meteroid_store::domain::prices::Pricing;
-use meteroid_store::domain::subscription_components::{
-    ComponentParameterization, ComponentParameters,
-};
-use meteroid_store::domain::{BillingType, SlotUpgradeBillingMode, UsagePeriod, UsagePricingModel};
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::subscriptions::slots::SubscriptionSlotsInterfaceAuto;
 use meteroid_store::repositories::subscriptions::{
@@ -696,7 +694,7 @@ async fn test_immediate_plan_change_upgrade(#[future] test_env: TestEnv) {
         .assert()
         .invoice_at(1)
         .with_context("adjustment invoice")
-        .has_status(meteroid_store::domain::enums::InvoiceStatusEnum::Finalized)
+        .has_status(meteroid_domain::enums::InvoiceStatusEnum::Finalized)
         .check_prorated(true);
 
     // Hardcoded expected proration: 16 days remaining out of 31-day period (Jan 1→Feb 1)
@@ -712,7 +710,7 @@ async fn test_immediate_plan_change_upgrade(#[future] test_env: TestEnv) {
         .with_context("upgrade adjustment")
         .has_total(6400)
         .has_amount_due(6400)
-        .has_payment_status(meteroid_store::domain::InvoicePaymentStatus::Unpaid);
+        .has_payment_status(meteroid_domain::InvoicePaymentStatus::Unpaid);
 
     // Customer balance should be unchanged (no credit for upgrades)
     let sub = env.get_subscription(sub_id).await;
@@ -845,7 +843,7 @@ async fn test_immediate_plan_change_downgrade(#[future] test_env: TestEnv) {
         .with_context("downgrade adjustment")
         .has_total(2013)
         .has_amount_due(2013)
-        .has_payment_status(meteroid_store::domain::InvoicePaymentStatus::Unpaid);
+        .has_payment_status(meteroid_domain::InvoicePaymentStatus::Unpaid);
     assert_eq!(credited_by_notes(&env, sub_id).await, 6400);
     invoices
         .assert()
@@ -1051,7 +1049,7 @@ async fn test_preview_immediate_plan_change(#[future] test_env: TestEnv) {
             TENANT_ID,
             PLAN_VERSION_PRO_ID,
             vec![],
-            Some(meteroid_store::domain::subscription_changes::PlanChangeMode::Immediate),
+            Some(meteroid_domain::subscription_changes::PlanChangeMode::Immediate),
         )
         .await
         .expect("preview failed");
@@ -1059,7 +1057,7 @@ async fn test_preview_immediate_plan_change(#[future] test_env: TestEnv) {
     // Should detect upgrade direction
     assert_eq!(
         result.change_direction,
-        meteroid_store::domain::subscription_changes::ChangeDirection::Upgrade,
+        meteroid_domain::subscription_changes::ChangeDirection::Upgrade,
         "Starter→Pro should be detected as Upgrade"
     );
 
@@ -1521,8 +1519,8 @@ async fn starter_to_team_counting(
     quantity: common_domain::ids::ManagedQuantityId,
 ) -> (SubscriptionId, PlanVersionId) {
     use diesel_async::RunQueryDsl;
-    use meteroid_store::domain::price_components::{DowngradePolicy, UpgradePolicy};
-    use meteroid_store::domain::prices::FeeStructure;
+    use meteroid_domain::price_components::{DowngradePolicy, UpgradePolicy};
+    use meteroid_domain::prices::FeeStructure;
     let day = |m, d| NaiveDate::from_ymd_opt(2024, m, d).unwrap();
     let product = ProductId::new();
     diesel::insert_into(diesel_models::schema::product::table)

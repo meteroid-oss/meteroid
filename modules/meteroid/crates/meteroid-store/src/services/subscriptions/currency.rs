@@ -1,17 +1,17 @@
 //! The currency and plan option a subscription is sold in: which price of each charge it bills
 //! (the option's cell in that currency), and that its add-ons are priced in that currency.
-use crate::StoreResult;
-use crate::domain::PriceComponent;
-use crate::domain::enums::BillingPeriodEnum;
-use crate::domain::plan_options::{PlanOption, PlanOptionRef};
-use crate::domain::price_cells::{OptionPricing, currencies, resolve_option, sold_options};
-use crate::domain::prices::{Price, Pricing};
-use crate::domain::subscription_components::CreateSubscriptionComponents;
-use crate::errors::StoreError;
 use crate::store::PgConn;
 use common_domain::ids::{PlanOptionId, PlanVersionId, PriceComponentId, SubscriptionId, TenantId};
 use diesel_models::plan_version_options::PlanVersionOptionRow;
 use error_stack::Report;
+use meteroid_domain::PriceComponent;
+use meteroid_domain::StoreResult;
+use meteroid_domain::enums::BillingPeriodEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::plan_options::{PlanOption, PlanOptionRef};
+use meteroid_domain::price_cells::{OptionPricing, currencies, resolve_option, sold_options};
+use meteroid_domain::prices::{Price, Pricing};
+use meteroid_domain::subscription_components::CreateSubscriptionComponents;
 use std::collections::HashMap;
 
 #[derive(Clone, Debug)]
@@ -97,7 +97,7 @@ pub(crate) async fn record_plan_option(
     )
     .await
     .map_err(|error| -> Report<StoreError> {
-        crate::errors::StoreErrorContainer::from(error).into()
+        meteroid_domain::errors::StoreErrorContainer::from(error).into()
     })?;
     Ok(())
 }
@@ -308,7 +308,7 @@ impl SubscriptionCurrency {
 /// recurring period of its charges.
 pub(crate) fn add_on_term(
     term: Option<BillingPeriodEnum>,
-    components: &[crate::domain::SubscriptionComponentNewInternal],
+    components: &[meteroid_domain::SubscriptionComponentNewInternal],
 ) -> Option<BillingPeriodEnum> {
     term.or_else(|| {
         components
@@ -321,8 +321,8 @@ pub(crate) fn add_on_term(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::price_components::OptionPrice;
     use common_domain::ids::{BaseId, PriceId, ProductId};
+    use meteroid_domain::price_components::OptionPrice;
     use rust_decimal::Decimal;
 
     fn option(name: &str, position: i32) -> PlanOption {

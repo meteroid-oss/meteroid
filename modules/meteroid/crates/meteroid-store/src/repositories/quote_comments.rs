@@ -8,16 +8,17 @@ use diesel_models::users::UserRow;
 use error_stack::Report;
 use scoped_futures::ScopedFutureExt;
 
-use crate::domain::pgmq::{PgmqMessageNew, PgmqQueue, SendEmailRequest};
-use crate::domain::quote_comments::{
-    MAX_ANCHOR_LENGTH, MAX_COMMENT_LENGTH, QuoteComment, QuoteCommentAuthor, QuoteCommentNew,
-};
-use crate::domain::quote_signing::{QuoteEvidenceKind, QuoteEvidenceNew, RequestOrigin};
-use crate::domain::quotes::RecipientDetails;
-use crate::errors::StoreError;
+use crate::Store;
 use crate::repositories::pgmq::PgmqInterface;
 use crate::store::PgConn;
-use crate::{Store, StoreResult};
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::pgmq::{PgmqMessageNew, PgmqQueue, SendEmailRequest};
+use meteroid_domain::quote_comments::{
+    MAX_ANCHOR_LENGTH, MAX_COMMENT_LENGTH, QuoteComment, QuoteCommentAuthor, QuoteCommentNew,
+};
+use meteroid_domain::quote_signing::{QuoteEvidenceKind, QuoteEvidenceNew, RequestOrigin};
+use meteroid_domain::quotes::RecipientDetails;
 
 /// The discussion on a quote. The cpq module serves it to the team; the portal to recipients.
 #[async_trait::async_trait]

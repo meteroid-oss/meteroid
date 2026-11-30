@@ -6,11 +6,11 @@ use common_domain::ids::{BaseId, StoredDocumentId};
 use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
 use rstest::rstest;
 
-use meteroid_store::domain::PaginationRequest;
-use meteroid_store::domain::einvoicing::{EInvoicingFinding, EInvoicingOutcome, EInvoicingStatus};
-use meteroid_store::domain::outbox_event::OutboxEvent;
-use meteroid_store::domain::pgmq::PgmqQueue;
-use meteroid_store::domain::stored_object::StoredObjectRef;
+use meteroid_domain::PaginationRequest;
+use meteroid_domain::einvoicing::{EInvoicingFinding, EInvoicingOutcome, EInvoicingStatus};
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::pgmq::PgmqQueue;
+use meteroid_domain::stored_object::StoredObjectRef;
 use meteroid_store::repositories::InvoiceInterface;
 use meteroid_store::repositories::pgmq::PgmqInterface;
 

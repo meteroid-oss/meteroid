@@ -1,8 +1,8 @@
 use crate::customproperties::model as rest;
 use common_domain::ids::{CustomPropertyDefinitionId, TenantId};
-use meteroid_store::domain;
-use meteroid_store::domain::custom_property_definitions as store;
-use meteroid_store::domain::enums as store_enums;
+use meteroid_domain as domain;
+use meteroid_domain::custom_property_definitions as store;
+use meteroid_domain::enums as store_enums;
 
 pub fn entity_type_to_domain(
     t: rest::CustomPropertyEntityType,

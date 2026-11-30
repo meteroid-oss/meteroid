@@ -3,7 +3,7 @@
 //! accrued by their expiry, whether the expiry sweep or the period's invoice comes first.
 use common_domain::actor::Actor;
 use common_domain::ids::{CustomerId, SubscriptionId};
-use meteroid_store::domain::coupons::{CouponCreditScope, CouponDiscount, CouponNew};
+use meteroid_domain::coupons::{CouponCreditScope, CouponDiscount, CouponNew};
 use meteroid_store::services::sandbox_replay::SandboxReplayInterface;
 use rust_decimal_macros::dec;
 
@@ -212,14 +212,12 @@ async fn s20_lapsing_paid_dollars_pay_the_overage_with_its_tax() {
 async fn studio_with_batch_api(h: &Halyard) -> (CustomerId, SubscriptionId) {
     use diesel::{ExpressionMethods, QueryDsl};
     use diesel_async::RunQueryDsl;
-    use meteroid_store::domain::enums::{BillingPeriodEnum, FeeTypeEnum};
-    use meteroid_store::domain::price_components::{
+    use meteroid_domain::enums::{BillingPeriodEnum, FeeTypeEnum};
+    use meteroid_domain::price_components::{
         PriceEntry, PriceInput, ProductRef, UsagePricingModel,
     };
-    use meteroid_store::domain::prices::{FeeStructure, Pricing, UsageModel};
-    use meteroid_store::domain::subscription_components::{
-        CreateSubscriptionComponents, ExtraComponent,
-    };
+    use meteroid_domain::prices::{FeeStructure, Pricing, UsageModel};
+    use meteroid_domain::subscription_components::{CreateSubscriptionComponents, ExtraComponent};
     let metric = {
         use diesel_models::schema::billable_metric::dsl as m;
         m::billable_metric
@@ -284,7 +282,7 @@ async fn studio_with_batch_api(h: &Halyard) -> (CustomerId, SubscriptionId) {
                 cadence: BillingPeriodEnum::Monthly,
                 currency: "USD".to_owned(),
                 pricing: Pricing::Usage(model),
-                credit_unit: Some(meteroid_store::domain::credit_units::PriceCreditUnit {
+                credit_unit: Some(meteroid_domain::credit_units::PriceCreditUnit {
                     unit_id: unit,
                     rate: dec!(0.01),
                 }),

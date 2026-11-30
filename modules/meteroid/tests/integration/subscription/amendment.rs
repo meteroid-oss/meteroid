@@ -16,25 +16,23 @@ use crate::harness::{
 use common_domain::ids::{SubscriptionId, SubscriptionPriceComponentId};
 use diesel_models::enums::SubscriptionStatusEnum;
 use diesel_models::subscription_add_ons::SubscriptionAddOnRow;
-use meteroid_store::clients::usage::{
-    GroupedUsageData, MockUsageClient, MockUsageDataParams, MutableMockUsageClient, UsageData,
-};
-use meteroid_store::domain::enums::FeeTypeEnum;
-use meteroid_store::domain::enums::{
+use meteroid_domain::enums::FeeTypeEnum;
+use meteroid_domain::enums::{
     BillingType, CreditType, InvoicePaymentStatus, InvoiceStatusEnum, InvoiceType,
 };
-use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-use meteroid_store::domain::prices::{FeeStructure, Pricing, UsageModel};
-use meteroid_store::domain::subscription_add_ons::{
+use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+use meteroid_domain::prices::{FeeStructure, Pricing, UsageModel};
+use meteroid_domain::subscription_add_ons::{
     CreateSubscriptionAddOn, SubscriptionAddOnCustomization,
 };
-use meteroid_store::domain::subscription_amendment::{
+use meteroid_domain::subscription_amendment::{
     AddExtraComponent, AddOnChanges, ComponentChanges, EditComponent, EditSubscriptionAddOn,
     SubscriptionAmendment,
 };
-use meteroid_store::domain::subscription_changes::{ChangeDirection, PlanChangeMode};
-use meteroid_store::domain::{
-    BillingPeriodEnum, SlotUpgradeBillingMode, UsagePeriod, UsagePricingModel,
+use meteroid_domain::subscription_changes::{ChangeDirection, PlanChangeMode};
+use meteroid_domain::{BillingPeriodEnum, SlotUpgradeBillingMode, UsagePeriod, UsagePricingModel};
+use meteroid_store::clients::usage::{
+    GroupedUsageData, MockUsageClient, MockUsageDataParams, MutableMockUsageClient, UsageData,
 };
 use meteroid_store::repositories::InvoiceInterface;
 use meteroid_store::repositories::add_ons::AddOnInterface;
@@ -469,7 +467,7 @@ async fn test_apply_amendment_add_component_immediate(#[future] test_env: TestEn
         .assert()
         .invoice_at(1)
         .with_context("add-component adjustment")
-        .has_status(meteroid_store::domain::enums::InvoiceStatusEnum::Finalized)
+        .has_status(meteroid_domain::enums::InvoiceStatusEnum::Finalized)
         .check_prorated(true)
         .has_total(2581);
 }
@@ -1962,7 +1960,7 @@ fn edit_seats_price_amendment(
                     currency: "EUR".to_string(),
                     credit_unit: None,
                     pricing: Pricing::Slot {
-                        model: meteroid_store::domain::price_components::RatingModel::PerUnit {
+                        model: meteroid_domain::price_components::RatingModel::PerUnit {
                             rate: Decimal::new(1200, 2),
                         },
                         min_slots: None,
@@ -3886,7 +3884,7 @@ async fn a_cancellation_decided_on_its_renewal_day_bills_what_it_cuts_on_a_final
     .await;
     let feb1 = NaiveDate::from_ymd_opt(2024, 2, 1).unwrap();
     env.run_until(feb1).await;
-    let documents = |invoices: Vec<meteroid_store::domain::Invoice>| {
+    let documents = |invoices: Vec<meteroid_domain::Invoice>| {
         invoices
             .into_iter()
             .map(|invoice| {
@@ -4048,8 +4046,8 @@ async fn an_immediate_amendment_previewed_at_a_free_trial_s_end_realigns_the_per
 async fn test_add_on_coupon_discounts_the_last_arrears_of_an_ended_add_on(
     #[future] test_env: TestEnv,
 ) {
-    use meteroid_store::domain::CreateSubscriptionAddOns;
-    use meteroid_store::domain::coupons::{CouponDiscount, CouponNew, CouponOptions};
+    use meteroid_domain::CreateSubscriptionAddOns;
+    use meteroid_domain::coupons::{CouponDiscount, CouponNew, CouponOptions};
     use meteroid_store::repositories::coupons::CouponInterface;
 
     let env = test_env.await;

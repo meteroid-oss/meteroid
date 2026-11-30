@@ -26,12 +26,10 @@ use diesel_models::errors::{DatabaseError, DatabaseErrorContainer};
 use diesel_models::products::ProductRowNew;
 use diesel_models::query::credit_inputs;
 use diesel_models::schema::sql_types::CreditInputChangeKindEnum;
-use meteroid_store::domain::entitlement_fold::GrantValue;
-use meteroid_store::domain::entitlements::{
-    EntitlementNew, EntitlementSpec, FeatureKind, FeatureNew,
-};
-use meteroid_store::domain::prices::MatrixPriceUpdate;
-use meteroid_store::domain::{CustomerPaymentMethodNew, PaymentMethodTypeEnum, SubscriptionPatch};
+use meteroid_domain::entitlement_fold::GrantValue;
+use meteroid_domain::entitlements::{EntitlementNew, EntitlementSpec, FeatureKind, FeatureNew};
+use meteroid_domain::prices::MatrixPriceUpdate;
+use meteroid_domain::{CustomerPaymentMethodNew, PaymentMethodTypeEnum, SubscriptionPatch};
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit::inputs::{FEED_DAYS_AHEAD, FEED_RETENTION_DAYS};
@@ -342,13 +340,13 @@ async fn customer_and_tenant_writers_bump_their_tokens() -> TestResult {
         product_id: matrix,
         cadence: diesel_models::enums::BillingPeriodEnum::Monthly,
         currency: "EUR".to_owned(),
-        pricing: serde_json::to_value(meteroid_store::domain::prices::Pricing::Usage(
-            meteroid_store::domain::UsagePricingModel::DimensionRates(
-                meteroid_store::domain::price_components::DimensionRates {
+        pricing: serde_json::to_value(meteroid_domain::prices::Pricing::Usage(
+            meteroid_domain::UsagePricingModel::DimensionRates(
+                meteroid_domain::price_components::DimensionRates {
                     dimensions: vec!["region".to_owned()],
                     rates: vec![],
                     unit_size: rust_decimal::Decimal::ONE,
-                    on_unmatched: meteroid_store::domain::rate_cards::RateCardUnmatched::Hold,
+                    on_unmatched: meteroid_domain::rate_cards::RateCardUnmatched::Hold,
                 },
             ),
         ))

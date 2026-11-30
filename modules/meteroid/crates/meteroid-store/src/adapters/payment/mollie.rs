@@ -24,17 +24,17 @@ use super::model::{
     RefundFailure, RefundOutcome, RefundReceipt, RefundRequest, RefundSnapshot, RegisteredWebhook,
     RemoteRefundStatus, RemoteTransactionStatus, WebhookDeliveryUnit,
 };
-use crate::domain::connectors::{
-    MethodState, MolliePublicData, MollieSensitiveData, PaymentConnectorPublicData,
-    PaymentMethodAvailability, ProviderAccount,
-};
-use crate::domain::enums::{PaymentProvider, ReversalKind};
-use crate::domain::{Customer, CustomerConnection, ObservedRefundStatus, PaymentMethodTypeEnum};
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use common_domain::ids::BaseId;
 use error_stack::Report;
 use http::HeaderMap;
+use meteroid_domain::connectors::{
+    MethodState, MolliePublicData, MollieSensitiveData, PaymentConnectorPublicData,
+    PaymentMethodAvailability, ProviderAccount,
+};
+use meteroid_domain::enums::{PaymentProvider, ReversalKind};
+use meteroid_domain::{Customer, CustomerConnection, ObservedRefundStatus, PaymentMethodTypeEnum};
 use mollie_client::amount::Amount;
 use mollie_client::chargebacks::MollieChargeback;
 use mollie_client::client::MollieClient;
@@ -1699,7 +1699,7 @@ mod tests {
     #[test]
     fn sepa_returns_reported_as_chargebacks_are_failed_collections() {
         use super::chargeback_failure;
-        use crate::domain::enums::ReversalKind;
+        use meteroid_domain::enums::ReversalKind;
         assert_eq!(
             chargeback_failure(Some("AM04")),
             Some(ReversalKind::InsufficientFunds)
@@ -1765,8 +1765,8 @@ mod tests {
 
     use super::super::connector::MandateSetupMode;
     use super::*;
-    use crate::domain::connectors::Connector;
-    use crate::domain::connectors::{
+    use meteroid_domain::connectors::Connector;
+    use meteroid_domain::connectors::{
         ConnectorConfig, CredentialState, PaymentConnectorConfig, PaymentProviderConfig,
     };
 
@@ -1790,7 +1790,7 @@ mod tests {
 
     fn test_connector() -> Connector {
         Connector {
-            status: crate::domain::enums::ConnectorStatusEnum::Active,
+            status: meteroid_domain::enums::ConnectorStatusEnum::Active,
             credentials: CredentialState::Unverified,
             webhook_route: None,
             id: ConnectorId::new(),
@@ -2597,7 +2597,7 @@ mod tests {
                 assert_eq!(d.reason.as_deref(), Some("AC01"));
                 assert_eq!(
                     d.failure,
-                    Some(crate::domain::enums::ReversalKind::Returned),
+                    Some(meteroid_domain::enums::ReversalKind::Returned),
                     "a returned SEPA debit reopens the invoice"
                 );
             }

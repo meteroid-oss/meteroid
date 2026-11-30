@@ -5,10 +5,10 @@ use common_domain::actor::Actor;
 use common_domain::country::CountryCode;
 use common_domain::ids::{BaseId, PlanId, PlanVersionId, PriceComponentId, PriceId};
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
-use meteroid_store::domain::eligibility::Eligibility;
-use meteroid_store::domain::enums::CustomerType;
-use meteroid_store::domain::product_family_journeys::ProductFamilyJourney;
-use meteroid_store::domain::{Address, CustomerNew, CustomerTaxStatus};
+use meteroid_domain::eligibility::Eligibility;
+use meteroid_domain::enums::CustomerType;
+use meteroid_domain::product_family_journeys::ProductFamilyJourney;
+use meteroid_domain::{Address, CustomerNew, CustomerTaxStatus};
 use meteroid_store::repositories::{EligibilityInterface, ProductFamilyJourneysInterface};
 use rust_decimal_macros::dec;
 

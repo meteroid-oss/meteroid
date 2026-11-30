@@ -16,11 +16,12 @@ use common_domain::ids::{
 use diesel_models::checkout_sessions::CheckoutSessionRowNew;
 use diesel_models::enums::{CheckoutTypeEnum, PaymentStatusEnum, PaymentTypeEnum};
 use diesel_models::payments::PaymentTransactionRowNew;
+use meteroid_domain::InvoicingEntityProvidersPatch;
+use meteroid_domain::connectors::{MethodState, MockPublicData, PaymentCredentialsUpdate};
+use meteroid_domain::enums::{ConnectorStatusEnum, PaymentMethodTypeEnum, PaymentProvider};
+use meteroid_domain::errors::StoreError;
 use meteroid_store::Store;
-use meteroid_store::domain::InvoicingEntityProvidersPatch;
-use meteroid_store::domain::connectors::{MethodState, MockPublicData, PaymentCredentialsUpdate};
-use meteroid_store::domain::enums::{ConnectorStatusEnum, PaymentMethodTypeEnum, PaymentProvider};
-use meteroid_store::errors::StoreError;
+use meteroid_store::adapters::payment::account::ConnectorCapabilities;
 use meteroid_store::repositories::connectors::ConnectorsInterface;
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterface;
 
@@ -63,7 +64,10 @@ async fn active_mock_connector(store: &Store, alias: &str, account_id: &str) -> 
     draft.id
 }
 
-fn assert_precondition<T: std::fmt::Debug>(result: meteroid_store::StoreResult<T>, contains: &str) {
+fn assert_precondition<T: std::fmt::Debug>(
+    result: meteroid_domain::StoreResult<T>,
+    contains: &str,
+) {
     let err = result.expect_err("expected a failed precondition");
     match err.current_context() {
         StoreError::FailedPrecondition(msg) => {
@@ -89,7 +93,7 @@ async fn test_connector_lifecycle_from_draft_to_soft_delete() {
     assert_eq!(draft.status, ConnectorStatusEnum::Draft);
     assert_eq!(
         draft.webhook_route,
-        Some(meteroid_store::domain::enums::ConnectorWebhookRouteEnum::ConnectorId)
+        Some(meteroid_domain::enums::ConnectorWebhookRouteEnum::ConnectorId)
     );
 
     // Nothing verified yet.
@@ -368,7 +372,7 @@ async fn test_rotating_credentials_records_the_new_account() {
     assert!(rotated_supports_debit(account));
 }
 
-fn rotated_supports_debit(account: &meteroid_store::domain::connectors::ProviderAccount) -> bool {
+fn rotated_supports_debit(account: &meteroid_domain::connectors::ProviderAccount) -> bool {
     account.methods.iter().any(|m| {
         m.method == PaymentMethodTypeEnum::DirectDebitSepa && m.state == MethodState::Enabled
     })

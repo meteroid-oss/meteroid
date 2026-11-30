@@ -5,13 +5,13 @@ use std::sync::Arc;
 
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use common_domain::ids::PlanVersionId;
-use meteroid_store::clients::usage::MutableMockUsageClient;
-use meteroid_store::domain::credit_units::CreditUnitNew;
-use meteroid_store::domain::enums::{BillingPeriodEnum, FeeTypeEnum};
-use meteroid_store::domain::price_components::{
+use meteroid_domain::credit_units::CreditUnitNew;
+use meteroid_domain::enums::{BillingPeriodEnum, FeeTypeEnum};
+use meteroid_domain::price_components::{
     CreditExpiry, CreditRollover, PriceEntry, PriceInput, ProductRef,
 };
-use meteroid_store::domain::prices::{FeeStructure, Pricing};
+use meteroid_domain::prices::{FeeStructure, Pricing};
+use meteroid_store::clients::usage::MutableMockUsageClient;
 use meteroid_store::repositories::CreditUnitsInterface;
 use meteroid_store::repositories::price_components::PriceComponentInterface;
 use rust_decimal::Decimal;

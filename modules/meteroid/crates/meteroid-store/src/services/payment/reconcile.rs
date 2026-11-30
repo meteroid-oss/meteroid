@@ -23,14 +23,9 @@
 //! through [`Services::reconcile_pending_refund`]. Providers with no refund GET answer
 //! `Unsupported`; those rows are skipped and wait for their webhook.
 
-use crate::StoreResult;
 use crate::adapters::payment::ProviderFee;
 use crate::adapters::payment::error::ConnectorError;
 use crate::adapters::payment::model::{RemoteRefundStatus, RemoteTransactionStatus};
-use crate::domain::PaymentStatusEnum;
-use crate::domain::entity_activity::Actor;
-use crate::domain::payment_transactions::{PaymentIntent, PaymentTransaction, SettlementMismatch};
-use crate::errors::StoreError;
 use crate::repositories::payment_transactions::{
     PaymentTransactionInterface, RefundSettlement, RefundSettlementStatus,
 };
@@ -39,6 +34,13 @@ use crate::store::PgConn;
 use common_domain::ids::{PaymentTransactionId, TenantId};
 use diesel_models::payments::PaymentTransactionRow;
 use error_stack::ResultExt;
+use meteroid_domain::PaymentStatusEnum;
+use meteroid_domain::StoreResult;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::payment_transactions::{
+    PaymentIntent, PaymentTransaction, SettlementMismatch,
+};
 use scoped_futures::ScopedFutureExt;
 
 /// A payment's provider fee and the connector it went through.
@@ -141,7 +143,7 @@ impl Services {
                     store
                         .consolidate_intent_and_transaction_tx(
                             conn,
-                            &crate::domain::entity_activity::Actor::System,
+                            &meteroid_domain::entity_activity::Actor::System,
                             existing,
                             intent,
                         )

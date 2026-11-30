@@ -7,11 +7,11 @@ use rstest::rstest;
 
 use common_domain::ids::{BaseId, InvoiceId, PaymentTransactionId};
 use diesel_models::payments::PaymentTransactionRow;
-use meteroid_store::domain::PaymentStatusEnum;
-use meteroid_store::domain::connectors::MockChargeBehavior;
-use meteroid_store::domain::enums::InvoicePaymentStatus;
-use meteroid_store::domain::outbox_event::PaymentTransactionEvent;
-use meteroid_store::domain::payment_transactions::PaymentTransaction;
+use meteroid_domain::PaymentStatusEnum;
+use meteroid_domain::connectors::MockChargeBehavior;
+use meteroid_domain::enums::InvoicePaymentStatus;
+use meteroid_domain::outbox_event::PaymentTransactionEvent;
+use meteroid_domain::payment_transactions::PaymentTransaction;
 use meteroid_store::repositories::payment_transactions::PaymentTransactionInterface;
 
 use crate::data::ids::*;
@@ -103,7 +103,7 @@ async fn test_a_reversal_on_a_credited_invoice_reads_unpaid(#[future] test_env: 
         ),
         (PaymentStatusEnum::Refunded, 1_750, 0)
     );
-    let reopened = |invoices: Vec<meteroid_store::domain::Invoice>| {
+    let reopened = |invoices: Vec<meteroid_domain::Invoice>| {
         invoices
             .assert()
             .invoice_at(0)
@@ -275,7 +275,7 @@ async fn test_a_redelivered_settlement_changes_nothing(#[future] test_env: TestE
 #[rstest]
 #[tokio::test]
 async fn test_a_payment_landing_on_a_voided_invoice_is_kept_as_credit(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::enums::InvoiceStatusEnum;
+    use meteroid_domain::enums::InvoiceStatusEnum;
 
     let env = test_env.await;
     let (sub_id, invoice_id) = env.unpaid_card_invoice().await;

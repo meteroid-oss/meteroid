@@ -10,19 +10,17 @@ use rust_decimal::Decimal;
 use crate::data::ids::*;
 use crate::harness::{TestEnv, test_env};
 use common_domain::actor::Actor;
-use meteroid_store::StoreResult;
-use meteroid_store::domain::entitlement_fold::GrantValue;
-use meteroid_store::domain::entitlements::{
+use meteroid_domain::StoreResult;
+use meteroid_domain::entitlement_fold::GrantValue;
+use meteroid_domain::entitlements::{
     EntitlementNew, EntitlementSpec, EntitlementUpdate, FeatureKind, FeatureNew,
 };
-use meteroid_store::domain::enums::BillingPeriodEnum;
-use meteroid_store::domain::plan_minimums::MinimumScope;
-use meteroid_store::domain::price_components::{
-    PriceComponentNew, PriceEntry, PriceInput, ProductRef,
-};
-use meteroid_store::domain::prices::{FeeStructure, Pricing};
-use meteroid_store::domain::products::ProductNew;
-use meteroid_store::errors::StoreError;
+use meteroid_domain::enums::BillingPeriodEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::plan_minimums::MinimumScope;
+use meteroid_domain::price_components::{PriceComponentNew, PriceEntry, PriceInput, ProductRef};
+use meteroid_domain::prices::{FeeStructure, Pricing};
+use meteroid_domain::products::ProductNew;
 use meteroid_store::repositories::PlansInterface;
 use meteroid_store::repositories::entitlements::EntitlementsInterface;
 use meteroid_store::repositories::price_components::{

@@ -9,14 +9,14 @@ use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, CouponId, OfferId, SubscriptionId};
 use diesel_models::applied_coupons::{AppliedCouponDetailedRow, AppliedCouponRow};
 use diesel_models::offers::{OfferApplicationItemRow, OfferApplicationRow};
-use meteroid_store::StoreResult;
-use meteroid_store::domain::coupons::{CouponDiscount, CouponNew, CouponTerms};
-use meteroid_store::domain::offers::{
+use meteroid_domain::StoreResult;
+use meteroid_domain::coupons::{CouponDiscount, CouponNew, CouponTerms};
+use meteroid_domain::errors::{NotApplicable, NotRedeemable, OfferRefusal, StoreError};
+use meteroid_domain::offers::{
     GrantAnchor, GrantDefinition, GrantDiscount, GrantDuration, GrantWindow, Offer, OfferGrantNew,
     OfferNew, OfferSource, OfferTrial, SubscriptionGrant,
 };
-use meteroid_store::domain::trials::{TrialEligibility, TrialTerms};
-use meteroid_store::errors::{NotApplicable, NotRedeemable, OfferRefusal, StoreError};
+use meteroid_domain::trials::{TrialEligibility, TrialTerms};
 use meteroid_store::repositories::coupons::CouponInterfaceAuto;
 use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 use meteroid_store::services::{CodeAsk, Redeemed};
@@ -453,8 +453,8 @@ async fn the_same_offer_applied_twice_is_refused_and_a_replay_writes_nothing(
 #[rstest]
 #[tokio::test]
 async fn an_offer_applied_by_an_operator_counts_for_its_trial(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::offers::{OfferPatch, StartOfferChange};
-    use meteroid_store::domain::trials::{TrialEndAction, TrialWithoutCard};
+    use meteroid_domain::offers::{OfferPatch, StartOfferChange};
+    use meteroid_domain::trials::{TrialEndAction, TrialWithoutCard};
     let env = test_env.await;
     env.set_now(at(1, 5, 12));
     let loyalty = catalog_offer(&env, None, vec![discount(dec!(10), 2)]).await;

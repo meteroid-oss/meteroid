@@ -14,24 +14,22 @@ use common_domain::ids::{
 };
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
 use diesel_models::managed_quantities::{ManagedQuantityRow, ManagedQuantityRowNew};
-use meteroid_store::domain::add_ons::AddOnNew;
-use meteroid_store::domain::enums::{FeeTypeEnum, InvoiceType};
-use meteroid_store::domain::price_components::{
+use meteroid_domain::add_ons::AddOnNew;
+use meteroid_domain::enums::{FeeTypeEnum, InvoiceType};
+use meteroid_domain::price_components::{
     DowngradePolicy, PriceEntry, PriceInput, ProductRef, RatingModel, UpgradePolicy,
     UsagePricingModel,
 };
-use meteroid_store::domain::prices::{FeeStructure, Pricing};
-use meteroid_store::domain::subscription_add_ons::{
+use meteroid_domain::prices::{FeeStructure, Pricing};
+use meteroid_domain::subscription_add_ons::{
     CreateSubscriptionAddOn, CreateSubscriptionAddOns, SubscriptionAddOnCustomization,
 };
-use meteroid_store::domain::subscription_amendment::{
+use meteroid_domain::subscription_amendment::{
     AddOnChanges, ComponentChanges, SubscriptionAmendment,
 };
-use meteroid_store::domain::subscription_changes::PlanChangeMode;
-use meteroid_store::domain::subscription_components::{
-    ComponentParameterization, ComponentParameters,
-};
-use meteroid_store::domain::{BillingPeriodEnum, Invoice, SlotUpgradeBillingMode};
+use meteroid_domain::subscription_changes::PlanChangeMode;
+use meteroid_domain::subscription_components::{ComponentParameterization, ComponentParameters};
+use meteroid_domain::{BillingPeriodEnum, Invoice, SlotUpgradeBillingMode};
 use meteroid_store::repositories::add_ons::AddOnInterface;
 use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 use meteroid_store::repositories::subscriptions::slots::SubscriptionSlotsInterfaceAuto;
@@ -109,7 +107,7 @@ pub(super) async fn on_starter(env: &TestEnv) -> SubscriptionId {
 pub(super) async fn change_seats(
     env: &TestEnv,
     sub_id: SubscriptionId,
-    charge: impl Into<meteroid_store::domain::SeatCharge>,
+    charge: impl Into<meteroid_domain::SeatCharge>,
     delta: i32,
     on: NaiveDate,
 ) {
@@ -352,7 +350,7 @@ async fn seat_add_on(
 pub(super) async fn try_change_seats(
     env: &TestEnv,
     sub_id: SubscriptionId,
-    charge: impl Into<meteroid_store::domain::SeatCharge>,
+    charge: impl Into<meteroid_domain::SeatCharge>,
     delta: i32,
     on: NaiveDate,
 ) -> Result<(), String> {
@@ -477,9 +475,9 @@ async fn a_seat_add_on_shares_the_plans_count_and_bills_it(#[future] test_env: T
 #[tokio::test]
 async fn a_seat_add_on_grants_per_seat_held(#[future] test_env: TestEnv) {
     use common_domain::ids::{AliasOr, EntitlementEntityId};
-    use meteroid_store::domain::entitlement_checks::CheckRequest;
-    use meteroid_store::domain::entitlement_fold::{Effect, GrantValue, LimitValue};
-    use meteroid_store::domain::entitlements::{
+    use meteroid_domain::entitlement_checks::CheckRequest;
+    use meteroid_domain::entitlement_fold::{Effect, GrantValue, LimitValue};
+    use meteroid_domain::entitlements::{
         EntitlementNew, EntitlementSpec, FeatureKind, FeatureNew, LimitCountedBy,
     };
     use meteroid_store::repositories::entitlements::EntitlementsInterface;
@@ -1026,7 +1024,7 @@ async fn a_unit_names_one_quantity_whatever_its_spelling(#[future] test_env: Tes
         upgrade_policy: UpgradePolicy::Prorated,
         downgrade_policy: DowngradePolicy::RemoveAtEndOfPeriod,
     };
-    let quantity_of = |add_on: meteroid_store::domain::add_ons::AddOn| match add_on.fee_structure {
+    let quantity_of = |add_on: meteroid_domain::add_ons::AddOn| match add_on.fee_structure {
         Some(FeeStructure::Slot { quantity_id, .. }) => quantity_id,
         other => panic!("a seat structure, not {other:?}"),
     };

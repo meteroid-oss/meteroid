@@ -1,10 +1,10 @@
 use meteroid_app::conversions::ProtoConv;
-use meteroid_grpc::meteroid::api::offers::v1 as proto;
-use meteroid_grpc::meteroid::api::plans::v1 as plans_proto;
-use meteroid_store::domain::offers::{
+use meteroid_domain::offers::{
     GrantStatus, GrantTarget, Offer, OfferSource, OfferTrial, OfferUse, SubscriptionGrant,
 };
-use meteroid_store::domain::trials::TrialEligibility;
+use meteroid_domain::trials::TrialEligibility;
+use meteroid_grpc::meteroid::api::offers::v1 as proto;
+use meteroid_grpc::meteroid::api::plans::v1 as plans_proto;
 use tonic::Status;
 
 use crate::plans::mapping::plans::{

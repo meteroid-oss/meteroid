@@ -1,27 +1,10 @@
-use crate::domain::credit::ApiIdempotency;
-use crate::domain::custom_property_definitions::CustomPropertyMode;
-use crate::domain::einvoicing::EInvoicingOutcome;
-use crate::domain::entity_activity::Actor;
-use crate::domain::enums::{CustomPropertyEntityType, InvoiceType, StoredObjectKindEnum};
-use crate::domain::outbox_event::{InvoicePdfGeneratedEvent, OutboxEvent};
-use crate::domain::pgmq::{
-    PennylaneSyncCreditNote, PennylaneSyncInvoice, PennylaneSyncRequestEvent, PgmqQueue,
-};
-use crate::domain::stored_object::StoredObjectRef;
-use crate::domain::{
-    ConnectorProviderEnum, DetailedInvoice, EmissionProjectionContext, Invoice, InvoiceNew,
-    InvoiceWithCustomer, LineItem, PaginatedVec, PaginationRequest, TaxBreakdownItem,
-};
-use crate::errors::StoreError;
 use crate::repositories::api_idempotency::{ClaimOutcome, claim_tx};
 use crate::repositories::connectors::ConnectorsInterface;
 use crate::repositories::credit_notes::{
     CreateCreditNoteTxParams, CreditType, create_credit_note_tx,
 };
 use crate::repositories::pgmq::PgmqInterface;
-use crate::services::invoices::bill::CONSOLIDATION_MIN_GRACE_HOURS;
 use crate::store::Store;
-use crate::{StoreResult, domain};
 use common_domain::ids::{
     AliasOr, BaseId, ConnectorId, CreditNoteId, CustomerId, EventId, InvoiceId, InvoicingEntityId,
     SubscriptionId, TenantId,
@@ -38,6 +21,23 @@ use diesel_models::stored_object::StoredObjectRowNew;
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::{Report, bail};
 use itertools::Itertools;
+use meteroid_domain::credit::ApiIdempotency;
+use meteroid_domain::custom_property_definitions::CustomPropertyMode;
+use meteroid_domain::einvoicing::EInvoicingOutcome;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::enums::{CustomPropertyEntityType, InvoiceType, StoredObjectKindEnum};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::invoicing_entities::CONSOLIDATION_MIN_GRACE_HOURS;
+use meteroid_domain::outbox_event::{InvoicePdfGeneratedEvent, OutboxEvent};
+use meteroid_domain::pgmq::{
+    PennylaneSyncCreditNote, PennylaneSyncInvoice, PennylaneSyncRequestEvent, PgmqQueue,
+};
+use meteroid_domain::stored_object::StoredObjectRef;
+use meteroid_domain::{self as domain, StoreResult};
+use meteroid_domain::{
+    ConnectorProviderEnum, DetailedInvoice, EmissionProjectionContext, Invoice, InvoiceNew,
+    InvoiceWithCustomer, LineItem, PaginatedVec, PaginationRequest, TaxBreakdownItem,
+};
 use ordermap::OrderMap;
 use rust_decimal::Decimal;
 use scoped_futures::ScopedFutureExt;
@@ -439,10 +439,10 @@ impl InvoiceInterface for Store {
             .validate_and_normalize_custom_properties(
                 &mut conn,
                 tenant_id,
-                crate::domain::enums::CustomPropertyEntityType::Invoice,
+                meteroid_domain::enums::CustomPropertyEntityType::Invoice,
                 &custom_properties,
                 &existing.custom_properties,
-                crate::domain::custom_property_definitions::CustomPropertyMode::Merge,
+                meteroid_domain::custom_property_definitions::CustomPropertyMode::Merge,
             )
             .await?;
 
@@ -935,7 +935,7 @@ impl InvoiceInterface for Store {
                 // The SQL delete filters on Draft, so anything else would report success
                 // while deleting nothing — and emit an event for a still-live invoice.
                 if invoice.status != domain::enums::InvoiceStatusEnum::Draft {
-                    return Err(crate::errors::StateRefusal::InvoiceNotDraft.report(
+                    return Err(meteroid_domain::errors::StateRefusal::InvoiceNotDraft.report(
                         StoreError::InvalidArgument("Only draft invoices can be deleted".to_string()),
                     ));
                 }
@@ -1029,7 +1029,7 @@ impl InvoiceInterface for Store {
 
                 // 2. Validate invoice can be voided (must be finalized and not paid)
                 if invoice.status != domain::enums::InvoiceStatusEnum::Finalized {
-                    return Err(crate::errors::StateRefusal::InvoiceNotFinalized.report(
+                    return Err(meteroid_domain::errors::StateRefusal::InvoiceNotFinalized.report(
                         StoreError::InvalidArgument(
                             "Only finalized invoices can be voided".to_string(),
                         ),
@@ -1285,11 +1285,14 @@ impl Store {
                     domain::InvoiceStatusEnum::Finalized => {
                         self.set_invoice_uncollectible(conn, id, tenant_id).await
                     }
-                    _ => Err(crate::errors::StateRefusal::InvoiceNotFinalized.report(
-                        StoreError::InvalidArgument(
-                            "Invoice must be in Finalized status to mark as uncollectible".into(),
+                    _ => Err(
+                        meteroid_domain::errors::StateRefusal::InvoiceNotFinalized.report(
+                            StoreError::InvalidArgument(
+                                "Invoice must be in Finalized status to mark as uncollectible"
+                                    .into(),
+                            ),
                         ),
-                    )),
+                    ),
                 }
             }
             .scope_boxed()
@@ -1681,7 +1684,7 @@ pub fn carry_over_tax_findings(source: &[TaxBreakdownItem], rebuilt: &mut [TaxBr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::TaxDetail;
+    use meteroid_domain::TaxDetail;
     use rust_decimal_macros::dec;
 
     fn line(local_id: &str, taxable_amount: i64, tax_rate: Decimal) -> LineItem {
@@ -1708,7 +1711,7 @@ mod tests {
             metric_id: None,
             description: None,
             group_by_dimensions: None,
-            kind: crate::domain::LineItemKind::Regular,
+            kind: meteroid_domain::LineItemKind::Regular,
             credit_grant_amount: None,
             credit_grant_expiry: None,
             credit_grant_included: false,
@@ -1737,7 +1740,7 @@ mod tests {
         let mut stored = line("quoted", 832, dec!(0.2));
         stored.tax_amount = 167;
         stored.amount_total = 999;
-        stored.tax_inclusive_quote = Some(crate::domain::TaxInclusiveQuote {
+        stored.tax_inclusive_quote = Some(meteroid_domain::TaxInclusiveQuote {
             amount_subtotal: 999,
             unit_price: stored.unit_price,
             sub_lines: vec![],
@@ -1751,7 +1754,7 @@ mod tests {
         assert_eq!(lines[0].taxable_amount, 832);
         assert_eq!(lines[0].tax_amount, 167);
         assert_eq!(breakdown[0].taxable_amount, 832);
-        assert_eq!(crate::domain::quoted_discount(&lines), 0);
+        assert_eq!(meteroid_domain::quoted_discount(&lines), 0);
     }
 
     #[test]
@@ -1882,7 +1885,7 @@ mod tests {
     /// falling back to the engine's English name.
     #[test]
     fn a_rebuilt_breakdown_keeps_the_engines_tax_kind() {
-        use crate::domain::invoices::TaxKind;
+        use meteroid_domain::invoices::TaxKind;
 
         let mut source = engine_row("VAT", dec!(0.2), 2000);
         source.tax_kind = Some(TaxKind::Vat);
@@ -1904,7 +1907,7 @@ mod tests {
     /// inherit the engine's kind — its label falls back to the stored name.
     #[test]
     fn an_edited_rate_does_not_inherit_the_engines_tax_kind() {
-        use crate::domain::invoices::TaxKind;
+        use meteroid_domain::invoices::TaxKind;
 
         let mut source = engine_row("VAT", dec!(0.2), 2000);
         source.tax_kind = Some(TaxKind::Vat);
@@ -1920,7 +1923,7 @@ mod tests {
     /// directive under an invoice that cited the merchant's article.
     #[test]
     fn a_rebuilt_breakdown_keeps_the_whole_exemption() {
-        use crate::domain::invoices::{SupplyBasis, TaxExemptionType};
+        use meteroid_domain::invoices::{SupplyBasis, TaxExemptionType};
 
         let mut source = engine_row("Exempt", Decimal::ZERO, 0);
         source.exemption_type = Some(TaxExemptionType::ReverseCharge);

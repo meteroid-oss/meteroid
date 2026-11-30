@@ -1,6 +1,6 @@
 use super::model::RemoteRefundStatus;
-use crate::domain::{DeclineKind, ObservedRefundStatus, PaymentMethodTypeEnum, ReversalKind};
 use chrono::{DateTime, Utc};
+use meteroid_domain::{DeclineKind, ObservedRefundStatus, PaymentMethodTypeEnum, ReversalKind};
 
 /// Provider-agnostic webhook event the core reacts to. Adapters parse their
 /// wire format and emit one of these (or `None` for ignored events).

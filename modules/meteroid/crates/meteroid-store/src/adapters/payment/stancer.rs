@@ -27,16 +27,16 @@ use super::model::{
     RefundFailure, RefundOutcome, RefundReceipt, RefundRequest, RefundSnapshot, RegisteredWebhook,
     RemoteRefundStatus, RemoteTransactionStatus,
 };
-use crate::domain::connectors::{
-    MethodState, PaymentConnectorPublicData, ProviderAccount, StancerPublicData,
-    StancerSensitiveData,
-};
-use crate::domain::enums::PaymentProvider;
-use crate::domain::{Customer, CustomerConnection, PaymentMethodTypeEnum};
 use async_trait::async_trait;
 use common_domain::ids::BaseId;
 use error_stack::Report;
 use http::HeaderMap;
+use meteroid_domain::connectors::{
+    MethodState, PaymentConnectorPublicData, ProviderAccount, StancerPublicData,
+    StancerSensitiveData,
+};
+use meteroid_domain::enums::PaymentProvider;
+use meteroid_domain::{Customer, CustomerConnection, PaymentMethodTypeEnum};
 use secrecy::SecretString;
 use stancer_client::client::StancerClient;
 use stancer_client::customers::CreateCustomer as StancerCreateCustomer;
@@ -1118,8 +1118,8 @@ mod ownership_tests {
 mod tests {
     use super::super::connector::MandateSetupMode;
     use super::*;
-    use crate::domain::connectors::{Connector, CredentialState, StancerSensitiveData};
-    use crate::domain::connectors::{
+    use meteroid_domain::connectors::{Connector, CredentialState, StancerSensitiveData};
+    use meteroid_domain::connectors::{
         ConnectorConfig, PaymentConnectorConfig, PaymentProviderConfig,
     };
 
@@ -1146,7 +1146,7 @@ mod tests {
 
     fn test_connector() -> Connector {
         Connector {
-            status: crate::domain::enums::ConnectorStatusEnum::Active,
+            status: meteroid_domain::enums::ConnectorStatusEnum::Active,
             credentials: CredentialState::Unverified,
             webhook_route: None,
             id: ConnectorId::new(),
@@ -1656,8 +1656,8 @@ mod tests {
         use super::super::model::{
             HostedCheckoutContext, HostedInvoicePaymentContext, IdempotencyKey,
         };
-        use crate::domain::CustomerConnection;
         use common_domain::ids::{CustomerConnectionId, CustomerId};
+        use meteroid_domain::CustomerConnection;
 
         let connector = test_connector();
         let connector_ref = ConnectorRef::from(&connector);
@@ -1754,8 +1754,8 @@ mod tests {
     /// A non-card method request must be rejected before any provider call.
     #[tokio::test]
     async fn initiate_setup_requires_card_method() {
-        use crate::domain::CustomerConnection;
         use common_domain::ids::{CustomerConnectionId, CustomerId};
+        use meteroid_domain::CustomerConnection;
 
         let connector = test_connector();
         let connection = CustomerConnection {

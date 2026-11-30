@@ -8,14 +8,14 @@ use common_domain::ids::{AliasOr, BaseId, CustomerId, SubscriptionId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use meteroid_app::errors::RestApiError;
 use meteroid_app::rest::denomination::{Denomination, Denominations, requested_code};
+use meteroid_domain::Customer;
+use meteroid_domain::credit::{
+    AutomaticTopUp, CreditApplication, CreditGrant, CreditGrantState, CreditWallet,
+};
 use meteroid_rest_common::QueryParams;
 use meteroid_rest_common::error::RestErrorResponse;
 use meteroid_rest_common::extract::{ApiPath, ApiValid};
 use meteroid_rest_common::model::PaginationExt;
-use meteroid_store::domain::Customer;
-use meteroid_store::domain::credit::{
-    AutomaticTopUp, CreditApplication, CreditGrant, CreditGrantState, CreditWallet,
-};
 use meteroid_store::repositories::{CustomerCreditWalletsInterface, CustomersInterface};
 use serde::Deserialize;
 use std::collections::BTreeMap;

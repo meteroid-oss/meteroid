@@ -3,17 +3,17 @@
 //! JSONB shape; resolve built-in ("native") fields against a static per-list registry
 //! ([`native_fields`]) that names each field's SQL column and type.
 
-use crate::StoreResult;
-use crate::domain::custom_property_definitions::{CustomPropertyDefinition, coerce_filter_value};
-use crate::domain::enums::CustomPropertyType;
-use crate::domain::filters::{FieldRef, Filter, FilterOperator};
-use crate::errors::StoreError;
 use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime};
 use common_domain::ids::{BaseId, CustomerId, PlanId, UserId};
 use diesel_models::extend::filtering::{
     CmpOp, CpFilter, CpKind, ListFilter, NativeCast, NativeFilter, NativeKind,
 };
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::custom_property_definitions::{CustomPropertyDefinition, coerce_filter_value};
+use meteroid_domain::enums::CustomPropertyType;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::filters::{FieldRef, Filter, FilterOperator};
 use std::str::FromStr;
 use std::sync::LazyLock;
 
@@ -390,7 +390,7 @@ pub(crate) fn native_ops(f: &NativeField) -> Vec<FilterOperator> {
 /// static `[A-Z]{3}` values, so interpolating them is safe.
 fn currency_scale_sql(currency_column: &str) -> String {
     static NON_DEFAULT: LazyLock<Vec<(String, u8)>> = LazyLock::new(|| {
-        crate::constants::Currencies::all()
+        meteroid_domain::constants::Currencies::all()
             .filter(|c| c.precision != 2)
             .map(|c| (c.code.to_string(), c.precision))
             .filter(|(code, _)| code.len() == 3 && code.chars().all(|ch| ch.is_ascii_uppercase()))
@@ -496,7 +496,7 @@ fn resolve_native(
         T::Currency => {
             let kind = pick(&|v| {
                 let code = v.trim().to_ascii_uppercase();
-                crate::constants::Currencies::resolve_currency(&code)
+                meteroid_domain::constants::Currencies::resolve_currency(&code)
                     .map(|_| code)
                     .ok_or_else(|| invalid_arg(format!("unknown currency '{v}'")))
             })?;
@@ -505,7 +505,7 @@ fn resolve_native(
         T::Country => {
             let kind = pick(&|v| {
                 let code = v.trim().to_ascii_uppercase();
-                crate::constants::Countries::resolve_country(&code)
+                meteroid_domain::constants::Countries::resolve_country(&code)
                     .map(|_| code)
                     .ok_or_else(|| invalid_arg(format!("unknown country '{v}'")))
             })?;
@@ -658,9 +658,9 @@ pub(crate) fn resolve_list_filters(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::custom_property_definitions::PropertyConfig;
-    use crate::domain::enums::CustomPropertyEntityType;
     use common_domain::ids::{BaseId, CustomPropertyDefinitionId, TenantId};
+    use meteroid_domain::custom_property_definitions::PropertyConfig;
+    use meteroid_domain::enums::CustomPropertyEntityType;
     use serde_json::json;
 
     use CustomPropertyType as T;

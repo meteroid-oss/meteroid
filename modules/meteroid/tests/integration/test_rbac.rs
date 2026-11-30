@@ -10,8 +10,8 @@ use diesel_models::schema::org_security_audit_log::dsl as sa;
 use diesel_models::users::UserRowNew;
 use rstest::rstest;
 
-use meteroid_store::domain::enums::OrganizationUserRole;
-use meteroid_store::domain::org_security_audit_log::SecurityRequestContext;
+use meteroid_domain::enums::OrganizationUserRole;
+use meteroid_domain::org_security_audit_log::SecurityRequestContext;
 use meteroid_store::repositories::RolesInterface;
 
 use crate::data::ids::*;

@@ -1,7 +1,4 @@
 //! Pre-dunning: a customer is told their card expires before an automatic charge fails on it.
-use crate::StoreResult;
-use crate::domain::customer_emails::{EmailContext, EmailKind};
-use crate::errors::StoreError;
 use crate::repositories::customer_emails::CustomerEmailsInterface;
 use crate::services::{Services, ServicesEdge};
 use chrono::NaiveDateTime;
@@ -11,6 +8,10 @@ use diesel_models::query::customer_payment_methods::{
     record_expiry_notice_failure,
 };
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::customer_emails::{EmailContext, EmailKind};
+use meteroid_domain::customer_payment_methods::card_label;
+use meteroid_domain::errors::StoreError;
 use scoped_futures::ScopedFutureExt;
 
 /// How long before a card's last valid day its customer is told.
@@ -131,24 +132,6 @@ impl Services {
                 .scope_boxed()
             })
             .await
-    }
-}
-
-/// "Visa •••• 4242", as the customer knows the card.
-pub fn card_label(brand: Option<&str>, last4: Option<&str>) -> String {
-    let brand = brand
-        .filter(|b| !b.trim().is_empty())
-        .map(|b| {
-            let mut chars = b.chars();
-            chars
-                .next()
-                .map(|first| first.to_uppercase().chain(chars).collect::<String>())
-                .unwrap_or_default()
-        })
-        .unwrap_or_else(|| "Card".to_owned());
-    match last4 {
-        Some(last4) => format!("{brand} •••• {last4}"),
-        None => brand,
     }
 }
 

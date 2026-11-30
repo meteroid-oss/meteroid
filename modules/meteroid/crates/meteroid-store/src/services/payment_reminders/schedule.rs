@@ -2,10 +2,10 @@
 //! or the database. Steps are identified by `offset_days` from the anchor and the cursor is the
 //! last **executed** offset, so step-list edits can never re-fire an executed step.
 
-use crate::domain::payment_reminders::SendWindow;
 use chrono::{
     Days, Duration, LocalResult, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Timelike,
 };
+use meteroid_domain::payment_reminders::SendWindow;
 
 /// A step older than this at enrolment is skipped; a ladder whose every step is older never enrols.
 pub const ENROLL_WINDOW_HOURS: i64 = 24;

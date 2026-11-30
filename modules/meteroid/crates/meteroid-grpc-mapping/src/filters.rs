@@ -2,7 +2,7 @@
 //! Reused by the customers / subscriptions / invoices list handlers.
 
 use common_grpc::meteroid::common::v1 as common;
-use meteroid_store::domain::filters::{FieldRef, Filter, FilterOperator};
+use meteroid_domain::filters::{FieldRef, Filter, FilterOperator};
 use tonic::Status;
 
 fn map_operator(op: common::FilterOperator) -> Result<FilterOperator, Status> {

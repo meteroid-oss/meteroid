@@ -21,7 +21,7 @@ async fn customer_summary_and_subscription_usage() {
     assert_eq!(uber.reporting_currency, "EUR");
     assert_eq!(uber.mrr_cents, 3_000);
     let receivables = uber.receivables.as_ref().expect("invoices:read");
-    let totals = |t: &[meteroid_store::domain::customer_summary::MoneyTotal]| {
+    let totals = |t: &[meteroid_domain::customer_summary::MoneyTotal]| {
         t.iter()
             .map(|m| (m.currency.clone(), m.amount_cents, m.invoice_count))
             .collect::<Vec<_>>()

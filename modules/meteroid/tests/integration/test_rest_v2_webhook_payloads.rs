@@ -21,18 +21,18 @@ use common_domain::ids::{
 use diesel_async::RunQueryDsl;
 use meteroid::workers::pgmq::processors;
 use meteroid::workers::webhook_delivery::WebhookDeliveryWorker;
-use meteroid_grpc::meteroid::api::webhooks::out::v1 as grpc;
-use meteroid_rest::webhooks::out_model::API_V1_EVENT_TYPES;
-use meteroid_store::domain::outbox_event::{
+use meteroid_domain::outbox_event::{
     CheckoutPaymentKeptAsCreditEvent, OutboxEvent, TopUpCapPeriod, WalletAutoTopUpCapReachedEvent,
 };
-use meteroid_store::domain::renewals::{
+use meteroid_domain::renewals::{
     RenewalMode, RenewalSource, RenewalTermSnapshot, RenewalUpcomingEvent,
 };
-use meteroid_store::domain::retention_events::{
+use meteroid_domain::retention_events::{
     RetentionOfferKind, RetentionOutcome, RetentionSessionEvent,
 };
-use meteroid_store::domain::webhooks_out::{WebhookEndpoint, WebhookEndpointNew};
+use meteroid_domain::webhooks_out::{WebhookEndpoint, WebhookEndpointNew};
+use meteroid_grpc::meteroid::api::webhooks::out::v1 as grpc;
+use meteroid_rest::webhooks::out_model::API_V1_EVENT_TYPES;
 use meteroid_store::repositories::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::WebhookOutInterface;
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
@@ -1253,9 +1253,9 @@ async fn test_rest_v2_webhook_retention_payloads_carry_their_subscription() {
 #[tokio::test]
 async fn v1_endpoints_receive_no_coupon_event_for_a_coupon_giving_an_offer() {
     use common_domain::actor::Actor;
-    use meteroid_store::domain::coupons::{CouponNew, CouponOptions, CouponTerms};
-    use meteroid_store::domain::offers::OfferNew;
-    use meteroid_store::domain::trials::TrialEligibility;
+    use meteroid_domain::coupons::{CouponNew, CouponOptions, CouponTerms};
+    use meteroid_domain::offers::OfferNew;
+    use meteroid_domain::trials::TrialEligibility;
     use meteroid_store::repositories::coupons::CouponInterface;
 
     let f = fixture().await;
@@ -1271,13 +1271,13 @@ async fn v1_endpoints_receive_no_coupon_event_for_a_coupon_giving_an_offer() {
             OfferNew {
                 name: "Launch".to_owned(),
                 description: None,
-                trial: Some(meteroid_store::domain::offers::OfferTrial {
+                trial: Some(meteroid_domain::offers::OfferTrial {
                     days: 14,
                     free: true,
                     trial_plan_id: None,
                     card_required: false,
-                    end_action: meteroid_store::domain::trials::TrialEndAction::Convert,
-                    without_card: meteroid_store::domain::trials::TrialWithoutCard::AwaitPayment,
+                    end_action: meteroid_domain::trials::TrialEndAction::Convert,
+                    without_card: meteroid_domain::trials::TrialWithoutCard::AwaitPayment,
                 }),
                 grants: vec![],
                 eligibility: TrialEligibility::None,
@@ -1362,9 +1362,9 @@ async fn v1_endpoints_receive_no_coupon_event_for_a_coupon_giving_an_offer() {
 #[tokio::test]
 async fn test_rest_v2_plan_payload_of_a_version_v2_cannot_express_is_its_plan() {
     use common_domain::ids::{PlanId, PlanVersionId};
+    use meteroid_domain::enums::{PlanStatusEnum, PlanTypeEnum};
+    use meteroid_domain::outbox_event::PlanEvent;
     use meteroid_rest::v2::webhook_payloads::{Renderer, data};
-    use meteroid_store::domain::enums::{PlanStatusEnum, PlanTypeEnum};
-    use meteroid_store::domain::outbox_event::PlanEvent;
 
     let f = fixture().await;
     seed(&f).await;

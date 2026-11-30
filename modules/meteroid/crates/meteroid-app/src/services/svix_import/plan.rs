@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use meteroid_store::domain::webhooks_out::WebhookHeaderInput;
+use meteroid_domain::webhooks_out::WebhookHeaderInput;
 
 use super::client::{SvixEndpoint, SvixEndpointHeaders};
 use crate::services::webhooks_out::{MAX_RATE_LIMIT_PER_SEC, check_endpoint_input, check_headers};

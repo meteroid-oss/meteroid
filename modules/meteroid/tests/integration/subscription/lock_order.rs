@@ -10,14 +10,14 @@ use diesel_models::customer_credit::CustomerCreditGrantRow;
 use diesel_models::enums::SubscriptionStatusEnum;
 use diesel_models::subscriptions::SubscriptionRow;
 use meteroid::workers::pgmq::processors::run_once_invoice_orchestration;
+use meteroid_domain::checkout_sessions::CheckoutType;
+use meteroid_domain::enums::InvoiceStatusEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{BillableMetric, CreateCheckoutSession, Invoice, UsagePeriod};
 use meteroid_store::clients::usage::{
     EventSearchOptions, EventSearchResult, GroupedUsageData, IngestEventsRequest,
     IngestEventsResult, MutableMockUsageClient, UsageClient, UsageData, WindowedUsageData,
 };
-use meteroid_store::domain::checkout_sessions::CheckoutType;
-use meteroid_store::domain::enums::InvoiceStatusEnum;
-use meteroid_store::domain::{BillableMetric, CreateCheckoutSession, Invoice, UsagePeriod};
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 use meteroid_store::store::PgPool;
 use meteroid_store::{Services, Store};
@@ -80,7 +80,7 @@ impl UsageClient for Metering {
         customer_id: &CustomerId,
         metric: &BillableMetric,
         period: UsagePeriod,
-    ) -> meteroid_store::StoreResult<UsageData> {
+    ) -> meteroid_domain::StoreResult<UsageData> {
         match AtomicU8::load(&self.mode, Ordering::SeqCst) {
             FAILS => Err(error_stack::Report::new(StoreError::MeteringServiceError)
                 .attach("metering is down")),
@@ -116,7 +116,7 @@ impl UsageClient for Metering {
         metric: &BillableMetric,
         group_by: &str,
         period: UsagePeriod,
-    ) -> meteroid_store::StoreResult<UsageData> {
+    ) -> meteroid_domain::StoreResult<UsageData> {
         self.inner
             .fetch_usage_grouped_by(tenant_id, customer_id, metric, group_by, period)
             .await
@@ -128,7 +128,7 @@ impl UsageClient for Metering {
         customer_id: &CustomerId,
         metric: &BillableMetric,
         period: UsagePeriod,
-    ) -> meteroid_store::StoreResult<Decimal> {
+    ) -> meteroid_domain::StoreResult<Decimal> {
         self.inner
             .fetch_total_usage(tenant_id, customer_id, metric, period)
             .await
@@ -140,7 +140,7 @@ impl UsageClient for Metering {
         customer_id: &CustomerId,
         metric: &BillableMetric,
         period: UsagePeriod,
-    ) -> meteroid_store::StoreResult<WindowedUsageData> {
+    ) -> meteroid_domain::StoreResult<WindowedUsageData> {
         self.inner
             .fetch_windowed_usage(tenant_id, customer_id, metric, period)
             .await
@@ -152,7 +152,7 @@ impl UsageClient for Metering {
         customer_id: Option<&CustomerId>,
         metric: &BillableMetric,
         period: UsagePeriod,
-    ) -> meteroid_store::StoreResult<UsageData> {
+    ) -> meteroid_domain::StoreResult<UsageData> {
         self.inner
             .fetch_usage_summary(tenant_id, customer_id, metric, period)
             .await
@@ -162,7 +162,7 @@ impl UsageClient for Metering {
         &self,
         tenant_id: &common_domain::ids::TenantId,
         options: EventSearchOptions,
-    ) -> meteroid_store::StoreResult<EventSearchResult> {
+    ) -> meteroid_domain::StoreResult<EventSearchResult> {
         self.inner.search_events(tenant_id, options).await
     }
 
@@ -170,7 +170,7 @@ impl UsageClient for Metering {
         &self,
         tenant_id: &common_domain::ids::TenantId,
         request: IngestEventsRequest,
-    ) -> meteroid_store::StoreResult<IngestEventsResult> {
+    ) -> meteroid_domain::StoreResult<IngestEventsResult> {
         self.inner.ingest_events(tenant_id, request).await
     }
 }
@@ -346,7 +346,7 @@ async fn a_checkout_waits_for_its_customer_before_locking_its_session() {
             billing_day_anchor: Some(15),
             net_terms: None,
             offer: Default::default(),
-            trial: meteroid_store::domain::trials::TrialRequest::from_days(Some(7), None),
+            trial: meteroid_domain::trials::TrialRequest::from_days(Some(7), None),
             end_date: None,
             auto_advance_invoices: true,
             charge_automatically: true,

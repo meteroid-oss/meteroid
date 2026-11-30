@@ -1,8 +1,8 @@
 //! The vocabulary coupons, offers and their grants share in v2 (ADR-0013 §3): what a discount
 //! takes off, how long something lasts, what an add-on does at its end and whom credit pays. One
 //! schema per concept, so an SDK has one type for each wherever it appears.
-use meteroid_store::domain::coupons::CouponCreditScope;
-use meteroid_store::domain::offers::{GrantDuration, MAX_GRANT_DAYS, MAX_GRANT_MONTHS};
+use meteroid_domain::coupons::CouponCreditScope;
+use meteroid_domain::offers::{GrantDuration, MAX_GRANT_DAYS, MAX_GRANT_MONTHS};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

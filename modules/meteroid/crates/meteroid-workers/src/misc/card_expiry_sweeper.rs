@@ -19,7 +19,7 @@ pub async fn run_card_expiry_sweeper(
     .await;
 }
 
-async fn run_once(services: &Arc<Services>) -> meteroid_store::StoreResult<()> {
+async fn run_once(services: &Arc<Services>) -> meteroid_domain::StoreResult<()> {
     let told = services
         .run_card_expiry_sweep(common_clock::now().naive_utc())
         .await?;

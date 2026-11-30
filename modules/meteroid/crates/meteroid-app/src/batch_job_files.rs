@@ -16,7 +16,7 @@ pub fn generate_input_file_token(
         entity_id: job_id.as_uuid(),
         tenant_id,
     };
-    meteroid_store::jwt::encode(
+    meteroid_domain::jwt::encode(
         &jsonwebtoken::Header::default(),
         &claims,
         &jsonwebtoken::EncodingKey::from_secret(jwt_secret.expose_secret().as_bytes()),
@@ -35,7 +35,7 @@ pub fn generate_error_csv_token(
         entity_id: job_id.as_uuid(),
         tenant_id,
     };
-    meteroid_store::jwt::encode(
+    meteroid_domain::jwt::encode(
         &jsonwebtoken::Header::default(),
         &claims,
         &jsonwebtoken::EncodingKey::from_secret(jwt_secret.expose_secret().as_bytes()),
@@ -66,7 +66,7 @@ pub fn generate_output_token(
         entity_id: job_id.as_uuid(),
         tenant_id,
     };
-    meteroid_store::jwt::encode(
+    meteroid_domain::jwt::encode(
         &jsonwebtoken::Header::default(),
         &claims,
         &jsonwebtoken::EncodingKey::from_secret(jwt_secret.expose_secret().as_bytes()),

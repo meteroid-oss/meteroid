@@ -22,9 +22,9 @@ use common_domain::ids::{
 };
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::StatusCode;
+use meteroid_domain::entitlement_fold::{Condition, Effect, Tier};
+use meteroid_domain::entitlements::{Entitlement as DomainEntitlement, EntitlementUpdate};
 use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_store::domain::entitlement_fold::{Condition, Effect, Tier};
-use meteroid_store::domain::entitlements::{Entitlement as DomainEntitlement, EntitlementUpdate};
 use meteroid_store::repositories::ResourcesInterface;
 use meteroid_store::repositories::entitlements::EntitlementsInterface;
 use serde::Deserialize;

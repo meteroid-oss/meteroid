@@ -1,12 +1,12 @@
-use crate::domain::{PaginatedVec, PaginationRequest, ProductFamily};
-use crate::errors::StoreError;
 use crate::store::{PgConn, Store, StoreInternal};
-use crate::{StoreResult, domain};
 use common_domain::actor::Actor;
 use common_domain::ids::{ProductFamilyId, TenantId};
 use common_eventbus::Event;
 use diesel_models::product_families::{ProductFamilyRow, ProductFamilyRowNew};
 use error_stack::{IntoReport, Report};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{self as domain, StoreResult};
+use meteroid_domain::{PaginatedVec, PaginationRequest, ProductFamily};
 
 #[async_trait::async_trait]
 pub trait ProductFamilyInterface {
@@ -138,7 +138,7 @@ impl ProductFamilyInterface for Store {
         let Some(code) = code else {
             return self.insert_product_family(product_family, actor).await;
         };
-        crate::domain::catalog_codes::validate_code(&code, ProductFamilyId::PREFIX)
+        meteroid_domain::catalog_codes::validate_code(&code, ProductFamilyId::PREFIX)
             .map_err(Report::new)?;
         let res = self
             .transaction(|conn| {
@@ -244,7 +244,9 @@ impl ProductFamilyInterface for Store {
         let name = name.trim();
         if name.is_empty() {
             return Err(error_stack::Report::new(
-                crate::errors::StoreError::InvalidArgument("a product line has a name".to_owned()),
+                meteroid_domain::errors::StoreError::InvalidArgument(
+                    "a product line has a name".to_owned(),
+                ),
             ));
         }
         let mut conn = self.get_conn().await?;

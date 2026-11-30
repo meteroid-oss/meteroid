@@ -1,22 +1,13 @@
 //! Customer credit presented as wallets: balances, statements and operator adjustments.
-use crate::domain::credit::{
-    CreditApplication, CreditCost, CreditGrant, CreditGrantSource, CreditGrantState,
-    CreditLedgerEntry, CreditWallet, CustomerCreditGrant, ENDED_WITH_SUBSCRIPTION,
-    FundingReference, GrantClassification, GrantEndReason, GrantRollover, GrantScope,
-    GrantSubscriptionFilter, LedgerEntryKind,
-};
-use crate::domain::credit_exhausted::{WalletPlanRule, wallet_plan_rules};
-use crate::domain::credit_units::CreditUnit;
-use crate::errors::StoreError;
+use crate::Store;
 use crate::repositories::credit::cost::manual_grant_cost;
 use crate::repositories::credit::customer_credit::{
     CreditFunding, CustomerCreditBalance, GrantProducts, ManualDebit, account_tx, balances_tx,
     debit_manual_grant_tx, fund_paid_tx, grant_products_tx, grant_scope, normalized_currency,
-    source, unswept_rollovers_tx,
+    unswept_rollovers_tx,
 };
 use crate::services::credit::invalid;
 use crate::store::PgConn;
-use crate::{Store, StoreResult};
 use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::ids::{
     BaseId, CreditGrantId, CreditUnitId, CustomerId, InvoiceId, LedgerEntryId, TenantId, WalletId,
@@ -31,6 +22,17 @@ use diesel_models::customer_credit::{
 use diesel_models::customers::CustomerRow;
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit::source;
+use meteroid_domain::credit::{
+    CreditApplication, CreditCost, CreditGrant, CreditGrantSource, CreditGrantState,
+    CreditLedgerEntry, CreditWallet, CustomerCreditGrant, ENDED_WITH_SUBSCRIPTION,
+    FundingReference, GrantClassification, GrantEndReason, GrantRollover, GrantScope,
+    GrantSubscriptionFilter, LedgerEntryKind,
+};
+use meteroid_domain::credit_exhausted::{WalletPlanRule, wallet_plan_rules};
+use meteroid_domain::credit_units::CreditUnit;
+use meteroid_domain::errors::StoreError;
 use scoped_futures::ScopedFutureExt;
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -968,7 +970,7 @@ async fn fund_wallet(
         if subscription.ended {
             return Err(
                 invalid("the subscription has ended; credit can no longer be added to it")
-                    .attach_opaque(crate::errors::StateRefusal::SubscriptionEnded),
+                    .attach_opaque(meteroid_domain::errors::StateRefusal::SubscriptionEnded),
             );
         }
     }
@@ -1177,7 +1179,7 @@ pub(crate) fn wallet_view(
             .unit_price
             .zip(account.unit_price_currency.clone())
             .map(
-                |(unit_price, currency)| crate::domain::credit::CustomerUnitPrice {
+                |(unit_price, currency)| meteroid_domain::credit::CustomerUnitPrice {
                     unit_price: unit_price.normalize(),
                     currency,
                 },
@@ -1281,9 +1283,9 @@ pub(crate) fn statement_entry(row: CustomerCreditStatementRow) -> StoreResult<Cr
             .entry_reason
             .clone()
             .filter(|reason| {
-                crate::domain::credit::is_removal_reason(reason)
+                meteroid_domain::credit::is_removal_reason(reason)
                     || reason == ENDED_WITH_SUBSCRIPTION
-                    || reason == crate::domain::credit::ENDED_EARLY
+                    || reason == meteroid_domain::credit::ENDED_EARLY
             })
             .unwrap_or_else(|| "Expired unused".to_owned()),
         LedgerEntryKind::Rollover => "Rolled over to a new grant".to_owned(),

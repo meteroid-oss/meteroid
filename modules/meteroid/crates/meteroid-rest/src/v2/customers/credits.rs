@@ -29,13 +29,13 @@ use http::{HeaderMap, StatusCode};
 use meteroid_app::features::{SCOPED_CREDIT_NOT_IN_PLAN, gates};
 use meteroid_app::rest::denomination::{Denomination, Denominations, requested_code};
 use meteroid_app::rest::writes::fingerprint;
-use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_store::domain::credit::{
+use meteroid_domain::credit::{
     ApiIdempotency, AutoTopUpChange, AutomaticTopUpConfig, ConfigureCreditWallet,
     CreditApplication, CreditCost, CreditGrantState, FundingReference, GrantScope,
     GrantSubscriptionFilter, TopUpWallet, UnitPriceChange,
 };
-use meteroid_store::domain::{Customer, PaymentStatusEnum};
+use meteroid_domain::{Customer, PaymentStatusEnum};
+use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::hooks::USAGE_CONTROLS_UNAVAILABLE;
 use meteroid_store::repositories::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit::customer_credit::DEFAULT_PRIORITY;

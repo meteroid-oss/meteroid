@@ -2,18 +2,6 @@
 //! prices linked into the options they name, its minimum, add-ons and entitlements, in one
 //! transaction under a lock on the plan. A plan created with its first draft is one transaction
 //! too.
-use crate::StoreResult;
-use crate::domain::catalog_codes::validate_code;
-use crate::domain::entity_activity::Actor;
-use crate::domain::enums::PlanStatusEnum;
-use crate::domain::plan_drafts::{DraftPriceOptions, PlanDraft, PlanDraftOption};
-use crate::domain::plan_minimums::{MinimumScope, PlanMinimumNew};
-use crate::domain::plan_options::valid_alias;
-use crate::domain::price_components::{
-    PriceComponentNew, PriceComponentNewInternal, PriceEntry, PriceInput, ProductRef,
-};
-use crate::domain::{FullPlan, Plan, PlanNew, PlanVersion, PlanVersionFilter, PlanVersionNew};
-use crate::errors::StoreError;
 use crate::repositories::PlansInterface;
 use crate::repositories::entitlements::insert_entitlement_specs;
 use crate::repositories::plans::set_sold_for;
@@ -34,6 +22,18 @@ use diesel_models::product_families::ProductFamilyRow;
 use diesel_models::query::catalog_codes::set_plan_code;
 use diesel_models::tenants::TenantRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::catalog_codes::validate_code;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::enums::PlanStatusEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::plan_drafts::{DraftPriceOptions, PlanDraft, PlanDraftOption};
+use meteroid_domain::plan_minimums::{MinimumScope, PlanMinimumNew};
+use meteroid_domain::plan_options::valid_alias;
+use meteroid_domain::price_components::{
+    PriceComponentNew, PriceComponentNewInternal, PriceEntry, PriceInput, ProductRef,
+};
+use meteroid_domain::{FullPlan, Plan, PlanNew, PlanVersion, PlanVersionFilter, PlanVersionNew};
 use scoped_futures::ScopedFutureExt;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -124,7 +124,7 @@ impl PlanDraftsInterface for Store {
                         .map(Into::into)
                         .map_err(Into::<Report<StoreError>>::into)?;
 
-                    let event = crate::domain::outbox_event::PlanEvent::new(
+                    let event = meteroid_domain::outbox_event::PlanEvent::new(
                         updated.id,
                         version.id,
                         tenant_id,
@@ -141,7 +141,7 @@ impl PlanDraftsInterface for Store {
                             conn,
                             tenant_id,
                             actor,
-                            vec![crate::domain::outbox_event::OutboxEvent::plan_created(
+                            vec![meteroid_domain::outbox_event::OutboxEvent::plan_created(
                                 event,
                             )],
                         )
@@ -291,18 +291,18 @@ fn check_options(options: &[PlanDraftOption]) -> StoreResult<()> {
 async fn check_charge_refs_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
-    charges: &[crate::domain::plan_drafts::DraftCharge],
+    charges: &[meteroid_domain::plan_drafts::DraftCharge],
 ) -> StoreResult<()> {
-    use crate::domain::price_components::UsagePricingModel;
-    use crate::domain::prices::{FeeStructure, Pricing};
     use common_domain::ids::{BillableMetricId, CreditUnitId, RateCardId};
+    use meteroid_domain::price_components::UsagePricingModel;
+    use meteroid_domain::prices::{FeeStructure, Pricing};
 
     let mut products: HashSet<ProductId> = HashSet::new();
     let mut metrics: HashSet<BillableMetricId> = HashSet::new();
     let mut rate_cards: HashSet<RateCardId> = HashSet::new();
     let mut overridden: Vec<(
         RateCardId,
-        &[crate::domain::price_components::DimensionRate],
+        &[meteroid_domain::price_components::DimensionRate],
     )> = Vec::new();
     let mut credit_units: HashSet<CreditUnitId> = HashSet::new();
     for charge in charges {
@@ -358,12 +358,12 @@ async fn check_charge_refs_tx(
             .ok_or_else(|| missing("rate card", id.to_string()))?;
         if card.purpose == diesel_models::enums::RateCardPurposeEnum::Cost {
             return Err(Report::new(
-                crate::domain::rate_cards::cost_card_never_prices(&card.code),
+                meteroid_domain::rate_cards::cost_card_never_prices(&card.code),
             ));
         }
         let dimensions: Vec<String> = card.dimensions.iter().flatten().cloned().collect();
         for (_, overrides) in overridden.iter().filter(|(card_id, _)| *card_id == id) {
-            crate::domain::price_components::validate_overrides(&dimensions, overrides)
+            meteroid_domain::price_components::validate_overrides(&dimensions, overrides)
                 .map_err(Report::new)?;
         }
     }
@@ -487,7 +487,7 @@ async fn insert_draft_tx(
             }
         }
         for ((_, currency), prices) in &cells {
-            if crate::constants::Currencies::resolve_currency(currency).is_none() {
+            if meteroid_domain::constants::Currencies::resolve_currency(currency).is_none() {
                 return Err(invalid(format!(
                     "{}: '{currency}' is not a supported currency",
                     charge.name
@@ -630,7 +630,7 @@ async fn insert_draft_tx(
             )));
         }
         let row: diesel_models::plan_version_add_ons::PlanVersionAddOnRowNew =
-            crate::domain::plan_version_add_ons::PlanVersionAddOnNew {
+            meteroid_domain::plan_version_add_ons::PlanVersionAddOnNew {
                 plan_version_id: version.id,
                 add_on_id: add_on.add_on_id,
                 price_id: None,

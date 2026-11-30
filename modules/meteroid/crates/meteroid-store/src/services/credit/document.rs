@@ -1,9 +1,5 @@
 //! The store's lines as `billing_core::document` reads them, and the figures the core computes
 //! written back onto them.
-use crate::domain::{
-    LineItem, LineItemKind, SubLineAttributes, SubLineItem, TaxDetail, TaxInclusiveQuote,
-};
-use crate::errors::StoreError;
 use crate::services::credit::promotional::LineScope;
 use crate::services::credit::scope::line_subscription;
 use crate::services::credit::{invalid, precondition};
@@ -12,6 +8,10 @@ use billing_core::credit::SettleError;
 use billing_core::document as core;
 use common_domain::ids::SubscriptionId;
 use error_stack::Report;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{
+    LineItem, LineItemKind, SubLineAttributes, SubLineItem, TaxDetail, TaxInclusiveQuote,
+};
 use rust_decimal::Decimal;
 
 pub(crate) fn settle_error(error: SettleError) -> Report<StoreError> {

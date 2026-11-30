@@ -9,6 +9,10 @@ use meteroid_app::features::{
     portal_gate_open,
 };
 use meteroid_app::mapping::quote_comments::comment_to_proto;
+use meteroid_domain::enums::{QuoteSignerRoleEnum, QuoteStatusEnum};
+use meteroid_domain::quote_comments::{QuoteCommentAuthor, QuoteCommentNew};
+use meteroid_domain::quote_signing::RequestOrigin;
+use meteroid_domain::quotes::DetailedQuote;
 use meteroid_grpc::meteroid::portal::quotes::v1::portal_quote_service_server::PortalQuoteService;
 use meteroid_grpc::meteroid::portal::quotes::v1::{
     AddQuoteCommentRequest, AddQuoteCommentResponse, DeclineQuoteRequest, DeclineQuoteResponse,
@@ -16,10 +20,6 @@ use meteroid_grpc::meteroid::portal::quotes::v1::{
     QuoteRecipient, QuoteSignature, SetQuotePurchaseOrderRequest, SetQuotePurchaseOrderResponse,
     SignQuoteRequest, SignQuoteResponse,
 };
-use meteroid_store::domain::enums::{QuoteSignerRoleEnum, QuoteStatusEnum};
-use meteroid_store::domain::quote_comments::{QuoteCommentAuthor, QuoteCommentNew};
-use meteroid_store::domain::quote_signing::RequestOrigin;
-use meteroid_store::domain::quotes::DetailedQuote;
 use meteroid_store::hooks::QuoteDocuments;
 use meteroid_store::repositories::plans::PlansInterface;
 use meteroid_store::repositories::quote_comments::QuoteCommentsInterface;

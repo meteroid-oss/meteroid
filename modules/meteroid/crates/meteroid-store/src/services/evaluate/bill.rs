@@ -22,13 +22,6 @@ use super::issued::{issued_line_of, load_billed, noted_from};
 use super::load::{LoadedFacts, Overlay, load_facts, load_facts_with};
 use super::pricer::{StoreFee, StorePricer};
 use super::usage::{BreakdownRead, attach_breakdowns, read_usage};
-use crate::StoreResult;
-use crate::constants::Currencies;
-use crate::domain::enums::InvoiceType;
-use crate::domain::{
-    Invoice, LineCreditUnit, LineItem, LineItemKind, SubscriptionDetails, SubscriptionFee,
-};
-use crate::errors::StoreError;
 use crate::services::Services;
 use crate::services::credit::forecast::CreditBooks;
 use crate::services::invoice_lines::charges::{Lineages, disambiguate, identified};
@@ -38,6 +31,13 @@ use crate::services::invoice_lines::invoice_lines::{
     BilledSpan, PricedInvoice, PricedLines, apply_temporal_date_range_to_names,
 };
 use crate::store::PgConn;
+use meteroid_domain::StoreResult;
+use meteroid_domain::constants::Currencies;
+use meteroid_domain::enums::InvoiceType;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{
+    Invoice, LineCreditUnit, LineItem, LineItemKind, SubscriptionDetails, SubscriptionFee,
+};
 
 /// Issued lines past the watermark that bill no charge the facts evaluate (or more than one):
 /// they bill nothing, and each is counted for support to look at.
@@ -367,7 +367,7 @@ impl Services {
         .await?;
         // A draft of a period a backdated cancellation ended before keeps nothing: closed empty.
         let past_the_ending = invoice.is_some_and(|invoice| {
-            invoice.status == crate::domain::enums::InvoiceStatusEnum::Draft
+            invoice.status == meteroid_domain::enums::InvoiceStatusEnum::Draft
                 && invoice.invoice_type == InvoiceType::Recurring
         }) && loaded.facts.ending.is_some_and(|ending| {
             ending.kind == EndingKind::Cancel
@@ -1528,7 +1528,7 @@ fn fixed_shown(
             rate,
             quantity,
             model,
-        } => crate::domain::price_components::fixed_quantity_line(
+        } => meteroid_domain::price_components::fixed_quantity_line(
             *rate,
             Decimal::from(*quantity),
             instances,
@@ -1541,7 +1541,7 @@ fn fixed_shown(
             quantity,
             model,
             ..
-        } => crate::domain::price_components::fixed_quantity_line(
+        } => meteroid_domain::price_components::fixed_quantity_line(
             *rate,
             Decimal::from(*quantity),
             instances,
@@ -1786,7 +1786,7 @@ mod tests {
     /// one, the 10.00 billed works out to 2.00 a seat, the period's tiers no longer adding up.
     #[test]
     fn tiered_seats_show_their_tiers_over_a_whole_period() {
-        use crate::domain::price_components::{RatingModel, TierRow};
+        use meteroid_domain::price_components::{RatingModel, TierRow};
         let tier = |first_unit, rate| TierRow {
             first_unit,
             rate,

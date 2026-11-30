@@ -1,59 +1,61 @@
-use crate::StoreResult;
-use crate::domain::credit_units::CreditUnitsById;
-use crate::domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
-use crate::domain::enums::SubscriptionFeeBillingPeriod;
-use crate::domain::outbox_event::{
-    OutboxEvent, SubscriptionEvent, SubscriptionUpdateType, replaced_custom_properties,
-};
-use crate::domain::prices::{
-    FeeStructure, Price, fee_type_billing_period, resolve_subscription_fee,
-};
-use crate::domain::subscriptions::{AmendmentSummary, PaymentMethodsConfig, PendingScheduledEvent};
-use crate::domain::{
-    BillableMetric, ConnectorProviderEnum, Customer, InvoicingEntity, PaginatedVec,
-    PaginationRequest, Subscription, SubscriptionComponent, SubscriptionDetails, SubscriptionPatch,
-    TrialConfig,
-};
 use crate::repositories::credit_units::load_credit_units;
 use chrono::NaiveDate;
 use common_domain::ids::{
     BaseId, ConnectorId, CreditUnitId, CustomerId, EntitlementEntityId, PlanId, PriceId,
     SubscriptionId, TenantId,
 };
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit_units::CreditUnitsById;
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
+use meteroid_domain::enums::SubscriptionFeeBillingPeriod;
+use meteroid_domain::outbox_event::{
+    OutboxEvent, SubscriptionEvent, SubscriptionUpdateType, replaced_custom_properties,
+};
+use meteroid_domain::prices::{
+    FeeStructure, Price, fee_type_billing_period, resolve_subscription_fee,
+};
+use meteroid_domain::subscriptions::{
+    AmendmentSummary, PaymentMethodsConfig, PendingScheduledEvent,
+};
+use meteroid_domain::{
+    BillableMetric, ConnectorProviderEnum, Customer, InvoicingEntity, PaginatedVec,
+    PaginationRequest, Subscription, SubscriptionComponent, SubscriptionDetails, SubscriptionPatch,
+    TrialConfig,
+};
 use std::collections::HashMap;
 
-use crate::errors::StoreError;
 use crate::services::validate_charge_automatically_with_provider_ids;
 use crate::store::Store;
 use error_stack::{Report, bail};
 use itertools::Itertools;
+use meteroid_domain::errors::StoreError;
 
-use crate::domain::entitlements::Entitlement;
-use crate::domain::subscription_add_ons::SubscriptionAddOn;
 use diesel_models::applied_coupons::AppliedCouponDetailedRow;
 use diesel_models::billable_metrics::BillableMetricRow;
 use diesel_models::entitlements::EntitlementRow;
 use diesel_models::prices::PriceRow;
+use meteroid_domain::entitlements::Entitlement;
+use meteroid_domain::subscription_add_ons::SubscriptionAddOn;
 
 use diesel_models::subscription_add_ons::SubscriptionAddOnRow;
 use diesel_models::subscription_components::SubscriptionComponentRow;
 use diesel_models::subscriptions::{SubscriptionRow, SubscriptionRowPatch};
 // TODO we need to always pass the tenant id and match it with the resource, if not within the resource.
 // and even within it's probably still unsafe no ? Ex: creating components against a wrong subscription within a different tenant
-use crate::domain::pgmq::{HubspotSyncRequestEvent, HubspotSyncSubscription, PgmqQueue};
 use crate::repositories::connectors::ConnectorsInterface;
 use crate::repositories::pgmq::PgmqInterface;
 use diesel_models::PgConn;
 use diesel_models::customers::CustomerRow;
 use diesel_models::invoicing_entities::InvoicingEntityRow;
 use diesel_models::plans::PlanRow;
+use meteroid_domain::pgmq::{HubspotSyncRequestEvent, HubspotSyncSubscription, PgmqQueue};
 use meteroid_store_macros::with_conn_delegate;
 
 pub mod slots;
 pub(crate) mod usage_attribution;
-use crate::domain::scheduled_events::{ScheduledEvent, ScheduledEventData};
 use diesel_models::subscription_changes::SubscriptionChangeRow;
 use diesel_models::subscription_facts::SubscriptionEndingRow;
+use meteroid_domain::scheduled_events::{ScheduledEvent, ScheduledEventData};
 pub use slots::SubscriptionSlotsInterface;
 
 pub enum CancellationEffectiveAt {
@@ -92,16 +94,16 @@ pub trait SubscriptionInterface {
         &self,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
-    ) -> StoreResult<crate::domain::SaleWarnings>;
+    ) -> StoreResult<meteroid_domain::SaleWarnings>;
 
     async fn list_subscriptions(
         &self,
         tenant_id: TenantId,
         customer_id: Option<CustomerId>,
         plan_id: Option<PlanId>,
-        status: Option<Vec<crate::domain::enums::SubscriptionStatusEnum>>,
+        status: Option<Vec<meteroid_domain::enums::SubscriptionStatusEnum>>,
         search: Option<String>,
-        filters: Vec<crate::domain::filters::Filter>,
+        filters: Vec<meteroid_domain::filters::Filter>,
         order_by: Option<String>,
         pagination: PaginationRequest,
     ) -> StoreResult<PaginatedVec<Subscription>>;
@@ -113,10 +115,10 @@ pub trait SubscriptionInterface {
         tenant_id: TenantId,
         customer_id: Option<CustomerId>,
         plan_id: Option<PlanId>,
-        status: Option<Vec<crate::domain::enums::SubscriptionStatusEnum>>,
-        trial: Option<crate::domain::trials::TrialListFilter>,
+        status: Option<Vec<meteroid_domain::enums::SubscriptionStatusEnum>>,
+        trial: Option<meteroid_domain::trials::TrialListFilter>,
         search: Option<String>,
-        filters: Vec<crate::domain::filters::Filter>,
+        filters: Vec<meteroid_domain::filters::Filter>,
         order_by: Option<String>,
         pagination: PaginationRequest,
     ) -> StoreResult<PaginatedVec<Subscription>>;
@@ -126,7 +128,7 @@ pub trait SubscriptionInterface {
         &self,
         tenant_id: TenantId,
         subscription_ids: &[SubscriptionId],
-    ) -> StoreResult<HashMap<SubscriptionId, crate::domain::trials::TrialSummary>>;
+    ) -> StoreResult<HashMap<SubscriptionId, meteroid_domain::trials::TrialSummary>>;
 
     /// Map of subscription_id -> next scheduled cancellation date, for the given subscriptions.
     /// Only subscriptions with a pending cancellation are present in the map.
@@ -191,7 +193,7 @@ impl SubscriptionInterface for Store {
         &self,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
-    ) -> StoreResult<crate::domain::SaleWarnings> {
+    ) -> StoreResult<meteroid_domain::SaleWarnings> {
         let mut conn = self.get_conn().await?;
         usage_attribution::subscription_sale_warnings(&mut conn, tenant_id, subscription_id).await
     }
@@ -273,9 +275,9 @@ impl SubscriptionInterface for Store {
         tenant_id: TenantId,
         customer_id: Option<CustomerId>,
         plan_id: Option<PlanId>,
-        status: Option<Vec<crate::domain::enums::SubscriptionStatusEnum>>,
+        status: Option<Vec<meteroid_domain::enums::SubscriptionStatusEnum>>,
         search: Option<String>,
-        filters: Vec<crate::domain::filters::Filter>,
+        filters: Vec<meteroid_domain::filters::Filter>,
         order_by: Option<String>,
         pagination: PaginationRequest,
     ) -> StoreResult<PaginatedVec<Subscription>> {
@@ -298,10 +300,10 @@ impl SubscriptionInterface for Store {
         tenant_id: TenantId,
         customer_id: Option<CustomerId>,
         plan_id: Option<PlanId>,
-        status: Option<Vec<crate::domain::enums::SubscriptionStatusEnum>>,
-        trial: Option<crate::domain::trials::TrialListFilter>,
+        status: Option<Vec<meteroid_domain::enums::SubscriptionStatusEnum>>,
+        trial: Option<meteroid_domain::trials::TrialListFilter>,
         search: Option<String>,
-        filters: Vec<crate::domain::filters::Filter>,
+        filters: Vec<meteroid_domain::filters::Filter>,
         order_by: Option<String>,
         pagination: PaginationRequest,
     ) -> StoreResult<PaginatedVec<Subscription>> {
@@ -320,7 +322,7 @@ impl SubscriptionInterface for Store {
                 .load_active(
                     &mut conn,
                     tenant_id,
-                    crate::domain::enums::CustomPropertyEntityType::Subscription,
+                    meteroid_domain::enums::CustomPropertyEntityType::Subscription,
                 )
                 .await?;
             crate::repositories::filter_resolution::resolve_list_filters(
@@ -362,10 +364,10 @@ impl SubscriptionInterface for Store {
         &self,
         tenant_id: TenantId,
         subscription_ids: &[SubscriptionId],
-    ) -> StoreResult<HashMap<SubscriptionId, crate::domain::trials::TrialSummary>> {
-        use crate::domain::customer_payment_methods::ResolvedPaymentMethod;
-        use crate::domain::trials::{SubscriptionTrial, TrialStatus, TrialSummary};
+    ) -> StoreResult<HashMap<SubscriptionId, meteroid_domain::trials::TrialSummary>> {
         use crate::repositories::customer_payment_methods::CustomerPaymentMethodsInterface;
+        use meteroid_domain::customer_payment_methods::ResolvedPaymentMethod;
+        use meteroid_domain::trials::{SubscriptionTrial, TrialStatus, TrialSummary};
         let rows = {
             let mut conn = self.get_conn().await?;
             diesel_models::subscription_facts::SubscriptionTrialRow::list_of(
@@ -567,7 +569,7 @@ impl Store {
         patch: SubscriptionPatch,
         actor: &Actor,
     ) -> StoreResult<Subscription> {
-        use crate::domain::SubscriptionStatusEnum;
+        use meteroid_domain::SubscriptionStatusEnum;
 
         let existing = SubscriptionRow::get_subscription_by_id(conn, &tenant_id, patch.id)
             .await
@@ -651,10 +653,10 @@ impl Store {
                     .validate_and_normalize_custom_properties(
                         conn,
                         tenant_id,
-                        crate::domain::enums::CustomPropertyEntityType::Subscription,
+                        meteroid_domain::enums::CustomPropertyEntityType::Subscription,
                         provided,
                         &previous_properties,
-                        crate::domain::custom_property_definitions::CustomPropertyMode::Merge,
+                        meteroid_domain::custom_property_definitions::CustomPropertyMode::Merge,
                     )
                     .await?,
             ),
@@ -1011,7 +1013,7 @@ impl Store {
                         diesel_models::trial_offers::TrialOfferRow::find(conn, &tenant_id, id)
                             .await
                             .map_err(Into::<Report<StoreError>>::into)?
-                            .map(crate::domain::trials::TrialOffer::try_from)
+                            .map(meteroid_domain::trials::TrialOffer::try_from)
                             .transpose()?
                     }
                     None => None,
@@ -1048,7 +1050,7 @@ impl Store {
             {
                 events.push(PendingScheduledEvent {
                     id: common_domain::ids::ScheduledEventId::from(cancellation.id),
-                    event_type: crate::domain::enums::ScheduledEventTypeEnum::CancelSubscription,
+                    event_type: meteroid_domain::enums::ScheduledEventTypeEnum::CancelSubscription,
                     scheduled_date: cancellation.at.date(),
                     new_plan_name: None,
                     new_plan_version_id: None,
@@ -1196,7 +1198,7 @@ impl Store {
 pub(crate) async fn plan_option_of(
     conn: &mut PgConn,
     subscription: &Subscription,
-) -> StoreResult<Option<crate::domain::plan_options::PlanOption>> {
+) -> StoreResult<Option<meteroid_domain::plan_options::PlanOption>> {
     let Some(id) = subscription.plan_option_id else {
         return Ok(None);
     };
@@ -1310,7 +1312,7 @@ impl ChargeShapes {
 
 /// The structure a stored fee was resolved from.
 fn stored_structure(legacy_fee: Option<&serde_json::Value>) -> Option<FeeStructure> {
-    let fee: crate::domain::SubscriptionFee = serde_json::from_value(legacy_fee?.clone()).ok()?;
+    let fee: meteroid_domain::SubscriptionFee = serde_json::from_value(legacy_fee?.clone()).ok()?;
     Some(FeeStructure::of_fee(&fee))
 }
 
@@ -1389,9 +1391,9 @@ pub(crate) async fn fetch_price_credit_units(
 pub(crate) async fn restore_stored_fee_credit_units(
     conn: &mut PgConn,
     tenant_id: TenantId,
-    fees: Vec<(Option<PriceId>, &mut crate::domain::SubscriptionFee)>,
+    fees: Vec<(Option<PriceId>, &mut meteroid_domain::SubscriptionFee)>,
 ) -> StoreResult<()> {
-    use crate::domain::SubscriptionFee;
+    use meteroid_domain::SubscriptionFee;
     let unresolved: Vec<(PriceId, &mut SubscriptionFee)> = fees
         .into_iter()
         .filter_map(|(price_id, fee)| {
@@ -1439,7 +1441,7 @@ pub(crate) async fn restore_stored_fee_credit_units(
                 _,
             ) => {
                 let unit = unit(&priced_in.unit_id)?;
-                *credit_unit = Some(crate::domain::credit_units::FeeCreditUnit {
+                *credit_unit = Some(meteroid_domain::credit_units::FeeCreditUnit {
                     unit_id: unit.id,
                     code: unit.code.as_str().to_owned(),
                     precision: unit.precision,
@@ -1449,7 +1451,7 @@ pub(crate) async fn restore_stored_fee_credit_units(
             (
                 SubscriptionFee::Credit { credit_unit, .. },
                 _,
-                crate::domain::prices::Pricing::Credit {
+                meteroid_domain::prices::Pricing::Credit {
                     credit_unit_id: Some(unit_id),
                     ..
                 },
@@ -1467,7 +1469,10 @@ pub(crate) fn resolve_fee_from_maps(
     fee_structure: Option<&FeeStructure>,
     prices_by_id: &HashMap<PriceId, Price>,
     units: &CreditUnitsById,
-) -> Option<(SubscriptionFeeBillingPeriod, crate::domain::SubscriptionFee)> {
+) -> Option<(
+    SubscriptionFeeBillingPeriod,
+    meteroid_domain::SubscriptionFee,
+)> {
     let price = prices_by_id.get(&price_id?)?;
     let fee_structure = fee_structure?;
     let fee = resolve_subscription_fee(
@@ -1564,7 +1569,7 @@ fn shown_unpriced_component(row: SubscriptionComponentRow) -> StoreResult<Subscr
         subscription_id: row.subscription_id,
         name: row.name,
         period: row.period.into(),
-        fee: crate::domain::SubscriptionFee::Rate {
+        fee: meteroid_domain::SubscriptionFee::Rate {
             rate: rust_decimal::Decimal::ZERO,
         },
         price_id: row.price_id,
@@ -1586,7 +1591,7 @@ fn shown_unpriced_add_on(row: SubscriptionAddOnRow) -> StoreResult<SubscriptionA
         add_on_id: row.add_on_id,
         name: row.name,
         period: row.period.into(),
-        fee: crate::domain::SubscriptionFee::Rate {
+        fee: meteroid_domain::SubscriptionFee::Rate {
             rate: rust_decimal::Decimal::ZERO,
         },
         created_at: row.created_at,
@@ -1698,7 +1703,7 @@ pub(crate) async fn load_subscription_minimum_on(
     conn: &mut PgConn,
     subscription_id: common_domain::ids::SubscriptionId,
     on: chrono::NaiveDate,
-) -> StoreResult<Option<crate::domain::subscription_minimums::SubscriptionMinimum>> {
+) -> StoreResult<Option<meteroid_domain::subscription_minimums::SubscriptionMinimum>> {
     use diesel_models::subscription_adjustments::{
         SubscriptionAdjustmentComponentRow, SubscriptionAdjustmentRow,
     };
@@ -1722,14 +1727,14 @@ pub(crate) async fn load_subscription_minimum_on(
             .collect()
     };
     Ok(Some(
-        crate::domain::subscription_minimums::SubscriptionMinimum::from_rows(row, components),
+        meteroid_domain::subscription_minimums::SubscriptionMinimum::from_rows(row, components),
     ))
 }
 
 pub(crate) async fn load_subscription_minimum(
     conn: &mut PgConn,
     subscription_id: common_domain::ids::SubscriptionId,
-) -> StoreResult<Option<crate::domain::subscription_minimums::SubscriptionMinimum>> {
+) -> StoreResult<Option<meteroid_domain::subscription_minimums::SubscriptionMinimum>> {
     use diesel_models::subscription_adjustments::{
         SubscriptionAdjustmentComponentRow, SubscriptionAdjustmentRow,
     };
@@ -1750,7 +1755,7 @@ pub(crate) async fn load_subscription_minimum(
     };
 
     Ok(Some(
-        crate::domain::subscription_minimums::SubscriptionMinimum::from_rows(row, components),
+        meteroid_domain::subscription_minimums::SubscriptionMinimum::from_rows(row, components),
     ))
 }
 

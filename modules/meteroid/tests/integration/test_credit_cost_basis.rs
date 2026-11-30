@@ -8,12 +8,12 @@ use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, CreditGrantId};
 use diesel::sql_types::{BigInt, Nullable};
 use diesel_async::RunQueryDsl;
-use meteroid_store::domain::credit::{
+use meteroid_domain::credit::{
     CreditCost, CreditGrant, CreditGrantSource, GrantClassification, LedgerEntryKind,
 };
-use meteroid_store::domain::credit_units::{CreditUnitNew, CreditUnitRef};
-use meteroid_store::domain::price_components::CreditExpiry;
-use meteroid_store::domain::{Invoice, LineItem, LineItemKind};
+use meteroid_domain::credit_units::{CreditUnitNew, CreditUnitRef};
+use meteroid_domain::price_components::CreditExpiry;
+use meteroid_domain::{Invoice, LineItem, LineItemKind};
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit::customer_credit_wallets::FundCustomerCreditWallet;
 use meteroid_store::repositories::credit_notes::{

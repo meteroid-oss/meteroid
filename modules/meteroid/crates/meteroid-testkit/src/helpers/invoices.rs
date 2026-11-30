@@ -5,8 +5,8 @@ use std::sync::Arc;
 use common_domain::actor::Actor;
 use common_domain::ids::{CreditGrantId, InvoiceId};
 use meteroid::workers::pgmq::processors::run_once_invoice_orchestration;
-use meteroid_store::domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum, InvoiceType};
-use meteroid_store::domain::{
+use meteroid_domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum, InvoiceType};
+use meteroid_domain::{
     DetailedInvoice, Invoice, InvoiceNew, LineItem, LineItemKind, TaxBreakdownItem, TaxDetail,
 };
 use meteroid_store::repositories::InvoiceInterface;

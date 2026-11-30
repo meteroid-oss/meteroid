@@ -3,9 +3,9 @@
 
 use common_domain::actor::Actor;
 use common_domain::ids::SubscriptionId;
-use meteroid_store::domain::scheduled_events::PhaseSeats;
-use meteroid_store::domain::subscription_changes::{PlanChangeMode, PlanTarget, TargetPrice};
-use meteroid_store::domain::subscription_phases::{
+use meteroid_domain::scheduled_events::PhaseSeats;
+use meteroid_domain::subscription_changes::{PlanChangeMode, PlanTarget, TargetPrice};
+use meteroid_domain::subscription_phases::{
     PhaseMinimum, PhaseTerms, RewriteEffect, SubscriptionPhaseInput,
 };
 use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;

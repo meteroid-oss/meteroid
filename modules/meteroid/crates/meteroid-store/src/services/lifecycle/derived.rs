@@ -25,14 +25,6 @@ use diesel_models::subscriptions::{SubscriptionCycleRowPatch, SubscriptionRow};
 use error_stack::Report;
 use scoped_futures::ScopedFutureExt;
 
-use crate::StoreResult;
-use crate::domain::entity_activity::{Activity, ActivityType, AuditInput, EntityType};
-use crate::domain::enums::BillingPeriodEnum;
-use crate::domain::outbox_event::SubscriptionUpdateType;
-use crate::domain::price_components::{PriceComponent, charges_nothing};
-use crate::domain::prices::Pricing;
-use crate::domain::{DetailedInvoice, SubscriptionDetails, SubscriptionStatusEnum};
-use crate::errors::StoreError;
 use crate::repositories::SubscriptionInterface;
 use crate::repositories::entity_activity::EntityActivityInterface;
 use crate::services::credit::coupon_grant::has_started;
@@ -44,6 +36,14 @@ use crate::services::subscriptions::plan_change_credit::CancellationRecord;
 use crate::services::subscriptions::start::{StartTransition, mark_subscription_started_at_tx};
 use crate::services::{InvoiceBillingMode, InvoiceDelivery, Services, ServicesEdge};
 use crate::store::PgConn;
+use meteroid_domain::StoreResult;
+use meteroid_domain::entity_activity::{Activity, ActivityType, AuditInput, EntityType};
+use meteroid_domain::enums::BillingPeriodEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::SubscriptionUpdateType;
+use meteroid_domain::price_components::{PriceComponent, charges_nothing};
+use meteroid_domain::prices::Pricing;
+use meteroid_domain::{DetailedInvoice, SubscriptionDetails, SubscriptionStatusEnum};
 
 /// Adjustment documents due with no change left to the controller: none by construction
 /// (`written_slots`), so one is a failure of the subscription, never written.
@@ -950,9 +950,9 @@ impl Services {
         on: NaiveDate,
         kind: SubscriptionChangeKindEnum,
     ) -> StoreResult<Option<DetailedInvoice>> {
-        use crate::domain::enums::CreditNoteOrigin;
         use crate::repositories::InvoiceInterface;
         use crate::services::evaluate::change::{Change, GiveBack};
+        use meteroid_domain::enums::CreditNoteOrigin;
         let (change, reason, origin) = if kind == SubscriptionChangeKindEnum::PlanChange {
             (
                 Change::of_rows(on, GiveBack::Unused, "plan change"),
@@ -1510,7 +1510,7 @@ impl Services {
             .store
             .subscription_details_as_of(conn, tenant_id, subscription_id, day)
             .await?;
-        let precision = crate::constants::Currencies::resolve_currency_precision(
+        let precision = meteroid_domain::constants::Currencies::resolve_currency_precision(
             &details.subscription.currency,
         )
         .unwrap_or(2);

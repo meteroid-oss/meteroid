@@ -2,11 +2,9 @@
 //! own transaction: credit a note returns (or takes back on void), purchased credit a refund
 //! reverses, and credit a voided invoice drew.
 use super::*;
-use crate::domain::credit::{CreditCost, GrantClassification, GrantScope, LedgerEntryKind};
-use crate::domain::wallet_events::CreditUnrecoveredTrigger;
 use crate::hooks::CreditControlHooks;
 use crate::repositories::credit::allocation::{CreditRequest, GrantPool};
-use crate::repositories::credit::customer_credit::{self as credit, CreditFunding, source};
+use crate::repositories::credit::customer_credit::{self as credit, CreditFunding};
 use crate::repositories::credit::line_allocation;
 use crate::services::credit::promotional::{LineScope, pretax_request};
 use crate::services::credit::scope::{LineOwners, line_subscription};
@@ -17,6 +15,9 @@ use diesel_models::customer_credit::{
     CustomerCreditAccountRow, CustomerCreditEntryRow, CustomerCreditGrantRow,
     HistoricalBalanceTxRow,
 };
+use meteroid_domain::credit::source;
+use meteroid_domain::credit::{CreditCost, GrantClassification, GrantScope, LedgerEntryKind};
+use meteroid_domain::wallet_events::CreditUnrecoveredTrigger;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn finalize_tx(
@@ -935,7 +936,7 @@ pub(crate) fn historical_deduction(
 /// The name of the balance a credit note funds: why the system issued it, else a generic one.
 /// A reason typed on a note stays out: grant names reach the customer portal.
 pub(crate) fn credit_note_grant_reason(note_reason: Option<&str>) -> &'static str {
-    use crate::domain::credit::{
+    use meteroid_domain::credit::{
         CANCELLATION_NOTE_REASON, LATE_PAYMENT_NOTE_REASON, PLAN_CHANGE_NOTE_REASON,
     };
     match note_reason {

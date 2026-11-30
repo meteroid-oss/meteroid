@@ -1,7 +1,7 @@
 use crate::credit_units::model as rest;
 use common_domain::ids::{CreditUnitId, TenantId};
 use meteroid_app::errors::RestApiError;
-use meteroid_store::domain::credit_units as domain;
+use meteroid_domain::credit_units as domain;
 
 /// `prices` may hold other units' prices: only this unit's active ones are kept.
 pub fn domain_to_rest(

@@ -1,9 +1,9 @@
 //! Portal top-ups in money are part of every edition; promotion codes stay portal self-service.
 use meteroid::module::Modules;
+use meteroid_domain::jwt_claims::{PortalScope, ResourceAccess, generate_portal_token};
 use meteroid_grpc::meteroid::api;
 use meteroid_grpc::meteroid::portal::wallets::v1 as portal;
 use meteroid_grpc::meteroid::portal::wallets::v1::portal_wallets_service_client::PortalWalletsServiceClient;
-use meteroid_store::jwt_claims::{PortalScope, ResourceAccess, generate_portal_token};
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::customers::CustomersInterfaceAuto;
 use tonic::Code;

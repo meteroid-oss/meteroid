@@ -9,6 +9,10 @@ use common_grpc::middleware::server::auth::RequestExt;
 use common_utils::decimals::ToSubunit;
 use meteroid_app::conversions::{AsProtoOpt, FromProtoOpt, ProtoConv};
 use meteroid_app::features::gates;
+use meteroid_domain::invoices::CustomerDetailsUpdate;
+use meteroid_domain::pgmq::{InvoicePdfRequestEvent, PgmqMessageNew, PgmqQueue};
+use meteroid_domain::utils::local_id::{IdType, LocalId};
+use meteroid_domain::{InvoiceNew, InvoicingEntity, UpdateInvoiceParams, UpdateLineItemParams};
 use meteroid_grpc::meteroid::api::invoices::v1::{
     CheckEinvoicingReadinessRequest, CheckEinvoicingReadinessResponse,
     CreateCorrectedInvoiceRequest, CreateCorrectedInvoiceResponse, CreateInvoiceRequest,
@@ -26,20 +30,15 @@ use meteroid_grpc::meteroid::api::invoices::v1::{
 };
 use meteroid_grpc_mapping::utils::PaginationExt;
 use meteroid_store::Services;
-use meteroid_store::domain::pgmq::{InvoicePdfRequestEvent, PgmqMessageNew, PgmqQueue};
-use meteroid_store::domain::{
-    InvoiceNew, InvoicingEntity, UpdateInvoiceParams, UpdateLineItemParams,
-};
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::InvoiceInterface;
 use meteroid_store::repositories::payment_transactions::PaymentTransactionInterface;
 use meteroid_store::repositories::pgmq::PgmqInterface;
 use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 use meteroid_store::services::{
-    CustomerDetailsUpdate, ManualInvoice, ManualInvoiceCustomer, ManualInvoiceLine,
-    OfflineRefundCommand, RefundCommand, ReverseManualPaymentCommand,
+    ManualInvoice, ManualInvoiceCustomer, ManualInvoiceLine, OfflineRefundCommand, RefundCommand,
+    ReverseManualPaymentCommand,
 };
-use meteroid_store::utils::local_id::{IdType, LocalId};
 use tonic::{Request, Response, Status};
 
 impl InvoiceServiceComponents {
@@ -224,7 +223,7 @@ impl InvoicesService for InvoiceServiceComponents {
             .list_carry_links(tenant_id, invoice_id)
             .await
             .map_err(Into::<InvoiceApiError>::into)?;
-        let carry = meteroid_store::domain::CarrySummary::of(&detailed.invoice, &links);
+        let carry = meteroid_domain::CarrySummary::of(&detailed.invoice, &links);
 
         let mut invoice = mapping::invoices::domain_invoice_with_transactions_to_server(
             detailed.invoice,
@@ -1097,8 +1096,8 @@ fn parse_as_minor_opt(
 /// (the client-supplied `total` is ignored; backend is authoritative).
 fn convert_sublines_from_proto(
     proto_sublines: &[ProtoSubLineItem],
-) -> Result<Vec<meteroid_store::domain::invoice_lines::SubLineItem>, Status> {
-    use meteroid_store::domain::invoice_lines::SubLineAttributes;
+) -> Result<Vec<meteroid_domain::invoice_lines::SubLineItem>, Status> {
+    use meteroid_domain::invoice_lines::SubLineAttributes;
 
     proto_sublines
         .iter()
@@ -1150,7 +1149,7 @@ fn convert_sublines_from_proto(
                 }
             });
 
-            Ok(meteroid_store::domain::invoice_lines::SubLineItem {
+            Ok(meteroid_domain::invoice_lines::SubLineItem {
                 local_id: if sub.id.is_empty() {
                     LocalId::generate_for(IdType::Other)
                 } else {

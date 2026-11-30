@@ -8,12 +8,12 @@ use crate::test_credit_promotional::{remaining, taxed, taxed_draft, test_error};
 use crate::test_customer_credit::{draft, finalize, line, pay_amount};
 use chrono::Utc;
 use common_domain::actor::Actor;
-use meteroid_store::domain::credit::{
+use meteroid_domain::credit::{
     CreditGrant, CreditGrantSource, GrantClassification, LedgerEntryKind,
 };
-use meteroid_store::domain::price_components::CreditExpiry;
-use meteroid_store::domain::{Invoice, LineItem, LineItemKind};
-use meteroid_store::errors::StoreError;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::price_components::CreditExpiry;
+use meteroid_domain::{Invoice, LineItem, LineItemKind};
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit::customer_credit_wallets::FundedCustomerCreditWallet;
@@ -35,7 +35,7 @@ async fn add_paid(
     setup: &MeteroidSetup,
     face: i64,
     cost: i64,
-) -> meteroid_store::StoreResult<FundedCustomerCreditWallet> {
+) -> meteroid_domain::StoreResult<FundedCustomerCreditWallet> {
     crate::helpers::credit::add_paid(&setup.store, TENANT_ID, CUST_UBER_ID, face, cost).await
 }
 
@@ -262,7 +262,7 @@ async fn a_refund_after_use_returns_the_unspent_paid_credit_only() -> TestResult
 async fn a_provider_refund_of_a_discounted_pack_reports_only_the_spent_paid_credit() -> TestResult {
     use diesel::{ExpressionMethods, QueryDsl};
     use diesel_async::RunQueryDsl;
-    use meteroid_store::domain::payment_transactions::ObservedRefundStatus;
+    use meteroid_domain::payment_transactions::ObservedRefundStatus;
     use meteroid_store::repositories::payment_transactions::{
         ObservedRefund, ObservedRefunds, PaymentTransactionInterface,
     };

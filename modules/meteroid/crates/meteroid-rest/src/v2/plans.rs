@@ -26,24 +26,20 @@ use common_domain::ids::{
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::StatusCode;
 use meteroid_app::features::minimum_commitments_open;
-use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_store::domain::entitlement_fold::Tier;
-use meteroid_store::domain::entitlements::EntitlementSpec;
-use meteroid_store::domain::enums::{PlanStatusEnum, PlanTypeEnum};
-use meteroid_store::domain::offers::StartOfferChange;
-use meteroid_store::domain::plan_drafts::{
+use meteroid_domain::entitlement_fold::Tier;
+use meteroid_domain::entitlements::EntitlementSpec;
+use meteroid_domain::enums::{PlanStatusEnum, PlanTypeEnum};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::offers::StartOfferChange;
+use meteroid_domain::plan_drafts::{
     DraftAddOn, DraftCharge, DraftMinimum, DraftPrice, DraftPriceOptions, PlanDraft,
     PlanDraftOption,
 };
-use meteroid_store::domain::plan_minimums::MinimumScope;
-use meteroid_store::domain::plan_options::{
-    DEFAULT_OPTION_ALIAS, DEFAULT_OPTION_NAME, alias_from_name,
-};
-use meteroid_store::domain::pricing_pages::PlanPricingPage;
-use meteroid_store::domain::{
-    FullPlan, PlanNew, PlanPatch, PlanVersionFilter, PlanVersionNewInternal,
-};
-use meteroid_store::errors::StoreError;
+use meteroid_domain::plan_minimums::MinimumScope;
+use meteroid_domain::plan_options::{DEFAULT_OPTION_ALIAS, DEFAULT_OPTION_NAME, alias_from_name};
+use meteroid_domain::pricing_pages::PlanPricingPage;
+use meteroid_domain::{FullPlan, PlanNew, PlanPatch, PlanVersionFilter, PlanVersionNewInternal};
+use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::repositories::add_ons::AddOnInterfaceAuto;
 use meteroid_store::repositories::plan_version_add_ons::PlanVersionAddOnInterface;
 use meteroid_store::repositories::{
@@ -775,7 +771,7 @@ fn listing_of(page: PlanPricingPage, rank: Option<i32>) -> Listing {
 async fn plan_offer(
     state: &impl Reader,
     tenant_id: TenantId,
-    start: Option<&meteroid_store::domain::offers::PlanStartOffer>,
+    start: Option<&meteroid_domain::offers::PlanStartOffer>,
 ) -> Result<Option<PlanOffer>, Problem> {
     let Some(start) = start else {
         return Ok(None);
@@ -811,8 +807,8 @@ async fn start_offer_change(
     input: Option<&PlanOfferInput>,
 ) -> Result<StartOfferChange, Problem> {
     use crate::v2::offers::{OFFERS_NOT_IN_PLAN, PAID_TRIAL_SWITCH_NOT_IN_PLAN, offers_included};
-    use meteroid_store::domain::offers::{GrantDefinition, Keep};
-    use meteroid_store::domain::trials::TrialEligibility;
+    use meteroid_domain::offers::{GrantDefinition, Keep};
+    use meteroid_domain::trials::TrialEligibility;
     let tenant_id = auth.tenant_id;
     let current = state
         .services
@@ -1129,7 +1125,7 @@ fn same_unrendered(draft: &FullPlan, active: &FullPlan) -> bool {
 #[derive(Default)]
 struct Carried {
     period_start_day: Option<i16>,
-    credit_exhausted_rule: Option<meteroid_store::domain::credit_exhausted::CreditExhaustedRule>,
+    credit_exhausted_rule: Option<meteroid_domain::credit_exhausted::CreditExhaustedRule>,
     entitlements: Vec<EntitlementSpec>,
     minimum: Option<(i64, MinimumScope)>,
 }
@@ -1294,7 +1290,7 @@ async fn draft_of(
         "add-ons",
     )?;
     if let Some(currency) = input.currency.as_deref()
-        && meteroid_store::constants::Currencies::resolve_currency(
+        && meteroid_domain::constants::Currencies::resolve_currency(
             &currency.trim().to_ascii_uppercase(),
         )
         .is_none()
@@ -1814,7 +1810,7 @@ pub async fn update_plan(
     };
     let offer = match &body.offer {
         None => None,
-        Some(input) => Some(meteroid_store::domain::trials::PlanTrialChange::StartOffer(
+        Some(input) => Some(meteroid_domain::trials::PlanTrialChange::StartOffer(
             start_offer_change(&state, &auth, plan_id, input.as_ref()).await?,
         )),
     };

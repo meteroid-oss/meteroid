@@ -1,24 +1,8 @@
-use crate::StoreResult;
-use crate::domain::billable_metrics::SegmentationMatrix;
-use crate::domain::credit_outlook::UpcomingChange;
-use crate::domain::enums::SubscriptionStatusEnum;
-use crate::domain::usage_costs::{
-    CostGranularity, CostUnit, EstimatedEvent, EventEstimate, MetricEstimate, MetricEventCost,
-    MetricEventsPage, MetricProjection, MetricRef, MetricRunningCost, NoBillingPeriod,
-    RunningTotal, UsageCost, UsageCostRow, UsageOwner, WalletDailyUsage, WalletDailyUsageCost,
-    WalletUsageSpan, adds_up, project, projection_factor,
-};
-use crate::domain::{
-    BillableMetric, LineItem, SubscriptionDetails, UsagePeriod, UsagePricingModel,
-};
-use crate::errors::StoreError;
 use crate::repositories::billable_metrics::BillableMetricInterface;
 use crate::repositories::credit::customer_credit::normalized_currency;
 use crate::repositories::subscriptions::SubscriptionInterface;
 use crate::services::ServicesEdge;
-use crate::services::clients::usage::{
-    GroupedUsageData, MetricEvent, MetricEventCursor, TenantUsageGrain, UsageSeriesPoint,
-};
+use crate::services::clients::usage::{GroupedUsageData, TenantUsageGrain, UsageSeriesPoint};
 use crate::services::credit::billing_windows::{PlannedWindow, price_window_groups, windows_at};
 use crate::services::entitlements::USAGE_FETCH_CONCURRENCY;
 use crate::services::invoice_lines::component::{
@@ -38,6 +22,21 @@ use diesel_models::query::credit_usage::{
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
 use futures::stream::{self, StreamExt, TryStreamExt};
+use meteroid_domain::StoreResult;
+use meteroid_domain::billable_metrics::SegmentationMatrix;
+use meteroid_domain::credit_outlook::UpcomingChange;
+use meteroid_domain::enums::SubscriptionStatusEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::usage_costs::{
+    CostGranularity, CostUnit, EstimatedEvent, EventEstimate, MetricEstimate, MetricEventCost,
+    MetricEventsPage, MetricProjection, MetricRef, MetricRunningCost, NoBillingPeriod,
+    RunningTotal, UsageCost, UsageCostRow, UsageOwner, WalletDailyUsage, WalletDailyUsageCost,
+    WalletUsageSpan, adds_up, project, projection_factor,
+};
+use meteroid_domain::usage_costs::{MetricEvent, MetricEventCursor};
+use meteroid_domain::{
+    BillableMetric, LineItem, SubscriptionDetails, UsagePeriod, UsagePricingModel,
+};
 use rust_decimal::Decimal;
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry;
@@ -133,7 +132,7 @@ fn parse_quantity(raw: &str) -> Option<Decimal> {
 
 /// The units the event adds to the metric, before unit conversion.
 fn event_units(metric: &BillableMetric, event: &MetricEvent) -> Option<Decimal> {
-    use crate::domain::enums::BillingMetricAggregateEnum as Aggregate;
+    use meteroid_domain::enums::BillingMetricAggregateEnum as Aggregate;
     if !foldable(&metric.aggregation_type) || !segmentation_admits(metric, &event.properties) {
         return None;
     }
@@ -1002,7 +1001,8 @@ impl ServicesEdge {
                 );
             }
             let subscription_details = &details[&cycle.subscription_id];
-            let invoice_type: crate::domain::enums::InvoiceType = cycle.invoice_type.clone().into();
+            let invoice_type: meteroid_domain::enums::InvoiceType =
+                cycle.invoice_type.clone().into();
             let (anchor, span) = crate::services::invoice_lines::invoice_lines::billed_at(
                 conn,
                 tenant_id,
@@ -1798,10 +1798,10 @@ fn opening_cycle(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::Period;
-    use crate::domain::enums::BillingMetricAggregateEnum;
-    use crate::domain::price_components::TierRow;
     use common_domain::ids::{BillableMetricId, ProductFamilyId};
+    use meteroid_domain::Period;
+    use meteroid_domain::enums::BillingMetricAggregateEnum;
+    use meteroid_domain::price_components::TierRow;
     use rust_decimal_macros::dec;
 
     #[test]
@@ -2001,7 +2001,7 @@ mod tests {
 
     #[test]
     fn an_incomplete_matrix_does_not_split_the_estimated_event_from_its_usage() {
-        use crate::domain::billable_metrics::Dimension;
+        use meteroid_domain::billable_metrics::Dimension;
         let mut window = june_window(UsagePricingModel::Tiered {
             tiers: two_tiers(),
             block_size: None,
@@ -2031,7 +2031,7 @@ mod tests {
 
     #[test]
     fn a_metric_filter_needs_its_property_even_negated() {
-        use crate::domain::billable_metrics::{MetricFilter, MetricFilterOp, MetricFilters};
+        use meteroid_domain::billable_metrics::{MetricFilter, MetricFilterOp, MetricFilters};
         let mut window = june_window(UsagePricingModel::PerUnit { rate: dec!(1) });
         window.metric.filters = Some(MetricFilters(vec![MetricFilter {
             property: "tier".to_owned(),
@@ -2045,7 +2045,7 @@ mod tests {
 
     #[test]
     fn a_segmentation_reads_an_absent_property_as_empty_like_clickhouse() {
-        use crate::domain::billable_metrics::Dimension;
+        use meteroid_domain::billable_metrics::Dimension;
         let props = |pairs: &[(&str, &str)]| -> HashMap<String, String> {
             pairs
                 .iter()
@@ -2091,7 +2091,7 @@ mod tests {
 
     #[test]
     fn a_metric_filter_reads_an_absent_property_as_empty_like_clickhouse() {
-        use crate::domain::billable_metrics::{MetricFilter, MetricFilterOp, MetricFilters};
+        use meteroid_domain::billable_metrics::{MetricFilter, MetricFilterOp, MetricFilters};
         let filter = |op, values: &[&str]| {
             MetricFilters(vec![MetricFilter {
                 property: "tier".to_owned(),

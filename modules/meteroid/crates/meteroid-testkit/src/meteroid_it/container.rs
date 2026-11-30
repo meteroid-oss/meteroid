@@ -1184,9 +1184,7 @@ pub async fn populate_postgres(pool: &PgPool, seed_level: SeedLevel) {
 /// An active subscription of Uber to the Free plan, started today.
 async fn seed_subscriptions(services: &Services) {
     use crate::data::ids::{CUST_UBER_ID, PLAN_VERSION_FREE_ID, TENANT_ID};
-    use meteroid_store::domain::{
-        CreateSubscription, SubscriptionActivationCondition, SubscriptionNew,
-    };
+    use meteroid_domain::{CreateSubscription, SubscriptionActivationCondition, SubscriptionNew};
     let today = common_clock::now().date_naive();
     let subscription = SubscriptionNew {
         customer_id: CUST_UBER_ID,

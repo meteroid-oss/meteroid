@@ -14,23 +14,23 @@ use diesel_models::payment_reminders::PaymentReminderSequenceRow;
 use rstest::rstest;
 use serde_json::json;
 
-use meteroid_store::domain::custom_property_definitions::{
+use meteroid_domain::custom_property_definitions::{
     CustomPropertyDefinitionNew, PropertyConfig, SelectOption,
 };
-use meteroid_store::domain::customer_payment_methods::ResolvedPaymentMethod;
-use meteroid_store::domain::customers::Address;
-use meteroid_store::domain::entity_activity::Actor;
-use meteroid_store::domain::enums::{
+use meteroid_domain::customer_payment_methods::ResolvedPaymentMethod;
+use meteroid_domain::customers::Address;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::enums::{
     CustomPropertyEntityType, CustomPropertyType, CustomerType, InvoiceType, TenantEnvironmentEnum,
 };
-use meteroid_store::domain::payment_reminders::{
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::payment_reminders::{
     CustomerReminderPreference, EmailCopy, EmailCopyByLocale, PaymentReminderSequencePatch,
     PaymentReminderStepInput,
 };
-use meteroid_store::domain::subscriptions::PaymentMethodsConfig;
-use meteroid_store::domain::tenants::TenantNew;
-use meteroid_store::domain::{CustomerNew, CustomerPatch, CustomerTaxStatus, InvoicingEntityNew};
-use meteroid_store::errors::StoreError;
+use meteroid_domain::subscriptions::PaymentMethodsConfig;
+use meteroid_domain::tenants::TenantNew;
+use meteroid_domain::{CustomerNew, CustomerPatch, CustomerTaxStatus, InvoicingEntityNew};
 use meteroid_store::repositories::customer_payment_methods::CustomerPaymentMethodsInterface;
 use meteroid_store::repositories::invoicing_entities::{
     InvoicingEntityInterface, InvoicingEntityInterfaceAuto,
@@ -266,7 +266,7 @@ async fn sequence_validation_rejects_bad_steps_copy_locales_and_markdown(
                 .create_reminder_sequence(
                     ACTOR,
                     TENANT_ID,
-                    meteroid_store::domain::payment_reminders::PaymentReminderSequenceNew {
+                    meteroid_domain::payment_reminders::PaymentReminderSequenceNew {
                         invoicing_entity_id: entity,
                         name,
                         enabled: true,
@@ -1248,7 +1248,7 @@ async fn reorder_refuses_another_tenants_entity_without_seeding(#[future] test_e
             TenantNew {
                 name: "Other tenant".to_string(),
                 environment: TenantEnvironmentEnum::Development,
-                email_delivery_mode: Some(meteroid_store::domain::enums::EmailDeliveryMode::Off),
+                email_delivery_mode: Some(meteroid_domain::enums::EmailDeliveryMode::Off),
                 invoicing_entity: None,
             },
             ORGANIZATION_ID,

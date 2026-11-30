@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use bytes::Bytes;
-use meteroid_store::domain::batch_jobs::{BatchJob, BatchJobChunk};
+use meteroid_domain::batch_jobs::{BatchJob, BatchJobChunk};
 
 /// A chunk definition produced during the chunking phase.
 #[derive(Debug)]

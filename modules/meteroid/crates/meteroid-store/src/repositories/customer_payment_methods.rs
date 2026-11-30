@@ -1,9 +1,5 @@
-use crate::domain::customer_payment_methods::CustomerPaymentMethod;
-use crate::domain::subscriptions::PaymentMethodsConfig;
-use crate::domain::{CustomerPaymentMethodNew, ResolvedPaymentMethod};
-use crate::errors::StoreError;
+use crate::Store;
 use crate::services::orchestration::payment_transaction_failed::rearm_refreshed_card_retries;
-use crate::{Store, StoreResult};
 use common_domain::ids::{
     ConnectorId, CustomerConnectionId, CustomerId, CustomerPaymentMethodId, SubscriptionId,
     TenantId,
@@ -15,6 +11,11 @@ use diesel_models::customer_payment_methods::{
 use diesel_models::customers::CustomerRow;
 use diesel_models::enums::PaymentMethodTypeEnum as DieselPaymentMethodTypeEnum;
 use diesel_models::query::credit_inputs;
+use meteroid_domain::StoreResult;
+use meteroid_domain::customer_payment_methods::CustomerPaymentMethod;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::subscriptions::PaymentMethodsConfig;
+use meteroid_domain::{CustomerPaymentMethodNew, ResolvedPaymentMethod};
 use scoped_futures::ScopedFutureExt;
 
 #[async_trait::async_trait]
@@ -347,7 +348,7 @@ impl Store {
         else {
             return Ok(false);
         };
-        let enabled = |method: Option<&crate::domain::subscriptions::OnlineMethodConfig>| {
+        let enabled = |method: Option<&meteroid_domain::subscriptions::OnlineMethodConfig>| {
             method.is_none_or(|m| m.enabled)
         };
         let routed: Vec<ConnectorId> = [
@@ -445,7 +446,7 @@ impl Store {
         default_method_id: Option<CustomerPaymentMethodId>,
         card_provider_id: Option<ConnectorId>,
         direct_debit_provider_id: Option<ConnectorId>,
-        online_config: Option<&crate::domain::subscriptions::OnlineMethodsConfig>,
+        online_config: Option<&meteroid_domain::subscriptions::OnlineMethodsConfig>,
     ) -> StoreResult<ResolvedPaymentMethod> {
         let card_enabled = online_config
             .and_then(|c| c.card.as_ref())

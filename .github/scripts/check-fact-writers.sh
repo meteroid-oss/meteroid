@@ -27,13 +27,13 @@ ALLOWLIST="${1:-.github/scripts/fact-writers.allowlist}"
 SOURCES=(modules/meteroid/crates modules/meteroid/src)
 # EE modules read facts but write none; scanned so a new writer there is seen.
 if [[ -d ee/modules ]]; then
-  SOURCES+=(ee/modules)
+  SOURCES+=(ee/modules ee/crates)
 fi
 CLASSES=" primitive writer "
 TABLES='subscription_plan_window|subscription_trial|subscription_start_settled|subscription_ending|subscription_adjustment|subscription_adjustment_component'
 ROWS='SubscriptionPlanWindowRowNew|SubscriptionTrialRow|SubscriptionStartSettledRow|SubscriptionEndingRow|SubscriptionAdjustmentRowNew|SubscriptionAdjustmentComponentRow|AppliedCouponRowNew'
-DATED_QUERIES='diesel-models/src/query/subscription_adjustments[.]rs$'
-COUPON_QUERIES='diesel-models/src/query/applied_coupons[.]rs$'
+DATED_QUERIES='diesel-models-billing/src/query/subscription_adjustments[.]rs$'
+COUPON_QUERIES='diesel-models-offers/src/query/applied_coupons[.]rs$'
 
 if [[ ! -f "$ALLOWLIST" ]]; then
   echo "allowlist not found: $ALLOWLIST" >&2
@@ -64,7 +64,7 @@ while IFS= read -r raw; do
   fi
   class_of[$key]="$class"
   if [[ "$class" == primitive ]]; then
-    if [[ "$key" != modules/meteroid/crates/diesel-models/src/query/*.rs::* || "$key" == *'::*' ]]; then
+    if [[ "$key" != modules/meteroid/crates/diesel-models*/src/query/*.rs::* || "$key" == *'::*' ]]; then
       echo "❌ $ALLOWLIST: primitive $key is not one diesel-models query function" >&2; failed=1
       continue
     fi

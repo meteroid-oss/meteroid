@@ -11,15 +11,15 @@ mod resume_authentication;
 mod sepa;
 pub mod webhook_backed_setup;
 
-use crate::StoreResult;
 use crate::adapters::payment::{PaymentConnector, initialize_payment_connector};
-use crate::domain::connectors::Connector;
-use crate::errors::StoreError;
 use crate::store::{PgConn, Store};
 use common_domain::ids::{CustomerPaymentMethodId, TenantId};
 use diesel_models::customer_connection::CustomerConnectionDetailsRow;
 use diesel_models::customer_payment_methods::CustomerPaymentMethodRow;
 use error_stack::{Report, ResultExt};
+use meteroid_domain::StoreResult;
+use meteroid_domain::connectors::Connector;
+use meteroid_domain::errors::StoreError;
 
 /// The connector a stored payment method runs through: method → customer connection →
 /// connector. Every provider call on an existing transaction resolves it this way.

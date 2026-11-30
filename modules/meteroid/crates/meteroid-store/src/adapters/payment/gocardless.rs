@@ -24,12 +24,6 @@ use super::model::{
     RefundFailure, RefundOutcome, RefundReceipt, RefundRequest, RefundSnapshot, RegisteredWebhook,
     RemoteRefundStatus, RemoteTransactionStatus, WebhookDeliveryUnit,
 };
-use crate::domain::connectors::{
-    GocardlessPublicData, GocardlessSensitiveData, MethodState, PaymentConnectorPublicData,
-    PaymentMethodAvailability, ProviderAccount,
-};
-use crate::domain::enums::{PaymentProvider, ReversalKind};
-use crate::domain::{Customer, CustomerConnection, PaymentMethodTypeEnum};
 use async_trait::async_trait;
 use chrono::DateTime;
 use common_domain::ids::BaseId;
@@ -51,6 +45,12 @@ use gocardless_client::webhook::{
     EventEnvelope, GoCardlessWebhook, action as ev_action, resource_type as ev_resource,
 };
 use http::HeaderMap;
+use meteroid_domain::connectors::{
+    GocardlessPublicData, GocardlessSensitiveData, MethodState, PaymentConnectorPublicData,
+    PaymentMethodAvailability, ProviderAccount,
+};
+use meteroid_domain::enums::{PaymentProvider, ReversalKind};
+use meteroid_domain::{Customer, CustomerConnection, PaymentMethodTypeEnum};
 use secrecy::SecretString;
 use std::collections::HashMap;
 use std::num::NonZeroU32;
@@ -1457,11 +1457,11 @@ mod ownership_tests {
 mod tests {
     use super::super::connector::MandateSetupMode;
     use super::*;
-    use crate::domain::connectors::{
+    use meteroid_domain::connectors::{
         Connector, CredentialState, GocardlessEnvironment, GocardlessPublicData,
         GocardlessSensitiveData,
     };
-    use crate::domain::connectors::{
+    use meteroid_domain::connectors::{
         ConnectorConfig, PaymentConnectorConfig, PaymentProviderConfig,
     };
 
@@ -1474,7 +1474,7 @@ mod tests {
 
     fn test_connector() -> Connector {
         Connector {
-            status: crate::domain::enums::ConnectorStatusEnum::Active,
+            status: meteroid_domain::enums::ConnectorStatusEnum::Active,
             credentials: CredentialState::Unverified,
             webhook_route: None,
             id: ConnectorId::new(),

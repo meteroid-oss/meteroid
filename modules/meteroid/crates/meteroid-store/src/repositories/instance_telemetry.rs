@@ -4,10 +4,11 @@ use chrono::{NaiveDate, NaiveDateTime};
 use diesel_models::instance_telemetry::{InstanceTelemetryRow, InstanceUsageRow};
 use error_stack::Report;
 
-use crate::errors::StoreError;
+use crate::Store;
 use crate::repositories::historical_rates::convert_currency;
 use crate::repositories::production_revenue::ProductionRevenueInterface;
-use crate::{Store, StoreResult};
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
 
 #[derive(Debug, Clone)]
 pub struct InstanceTelemetry {

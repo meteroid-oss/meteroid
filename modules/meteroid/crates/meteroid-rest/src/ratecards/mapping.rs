@@ -2,7 +2,7 @@ use crate::ratecards::model as rest;
 use chrono::NaiveDate;
 use common_domain::ids::TenantId;
 use meteroid_app::errors::RestApiError;
-use meteroid_store::domain::rate_cards as domain;
+use meteroid_domain::rate_cards as domain;
 use rust_decimal::Decimal;
 
 pub fn card_to_rest(card: domain::RateCard) -> rest::RateCard {

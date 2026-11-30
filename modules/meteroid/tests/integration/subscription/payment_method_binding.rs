@@ -5,7 +5,7 @@ use chrono::NaiveDate;
 use rstest::rstest;
 
 use common_domain::ids::{BaseId, CustomerPaymentMethodId, PaymentTransactionId};
-use meteroid_store::domain::PaymentStatusEnum;
+use meteroid_domain::PaymentStatusEnum;
 
 use crate::data::ids::*;
 use crate::harness::{InvoicesAssertExt, TestEnv, subscription, test_env};

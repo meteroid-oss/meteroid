@@ -20,10 +20,10 @@ use common_domain::actor::ActorType;
 use common_domain::ids::{BaseId, CreditUnitId, RateCardId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::StatusCode;
+use meteroid_domain::entity_activity::{ActivityType, EntityType};
+use meteroid_domain::rate_cards as domain;
 use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::Store;
-use meteroid_store::domain::entity_activity::{ActivityType, EntityType};
-use meteroid_store::domain::rate_cards as domain;
 use meteroid_store::repositories::RateCardsInterface;
 use meteroid_store::repositories::entity_activity::{ActivityCursor, EntityActivityInterface};
 use rust_decimal::Decimal;
@@ -703,7 +703,7 @@ pub async fn new_card(
 
 /// A refused create as the API answers it.
 pub fn create_refused(
-    error: error_stack::Report<meteroid_store::errors::StoreError>,
+    error: error_stack::Report<meteroid_domain::errors::StoreError>,
     code: &str,
 ) -> Problem {
     let problem = Problem::from(error);

@@ -15,7 +15,7 @@ set -euo pipefail
 ALLOWLIST="${1:-.github/scripts/document-writers.allowlist}"
 SOURCES=(modules/meteroid/crates modules/meteroid/src)
 if [[ -d ee/modules ]]; then
-  SOURCES+=(ee/modules)
+  SOURCES+=(ee/modules ee/crates)
 fi
 NAMES='insert_invoice_tx|create_credit_note_tx'
 

@@ -5,9 +5,9 @@ use crate::prices::{
     pricing_from_proto, pricing_to_proto,
 };
 use common_domain::ids::PriceId;
+use meteroid_domain::price_components as domain;
 use meteroid_grpc::meteroid::api::components::v1 as api;
 use meteroid_grpc::meteroid::api::prices::v1 as proto;
-use meteroid_store::domain::price_components as domain;
 use meteroid_store::repositories::price_components::PriceInput;
 use tonic::Status;
 

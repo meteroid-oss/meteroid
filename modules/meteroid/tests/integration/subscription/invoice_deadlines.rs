@@ -7,7 +7,7 @@ use diesel::{ExpressionMethods, QueryDsl};
 use diesel_async::RunQueryDsl;
 use diesel_models::invoices::InvoiceRow;
 use diesel_models::schema::invoice::dsl as i;
-use meteroid_store::domain::enums::InvoiceStatusEnum;
+use meteroid_domain::enums::InvoiceStatusEnum;
 
 use crate::data::ids::*;
 use crate::harness::{TestEnv, subscription, test_env_with_seed};

@@ -19,13 +19,13 @@ use axum::response::{IntoResponse, Response};
 use common_domain::ids::{CustomerId, ResourceId, SubscriptionId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::{HeaderMap, HeaderValue, StatusCode, header};
-use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_store::domain::entitlement_checks::{
+use meteroid_domain::entitlement_checks::{
     FeatureScope as DomainScope, LevelValue, Snapshot, SnapshotFeature, SnapshotLevel,
     SnapshotRead, usage_warnings,
 };
-use meteroid_store::domain::entitlements::{Feature, FeatureKind, LimitCountedBy};
-use meteroid_store::domain::resources::ResourceInput;
+use meteroid_domain::entitlements::{Feature, FeatureKind, LimitCountedBy};
+use meteroid_domain::resources::ResourceInput;
+use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::repositories::ResourcesInterface;
 use meteroid_store::services::entitlements::app_counts::{AppCountOp, AppCountWrite};
 use rust_decimal::Decimal;

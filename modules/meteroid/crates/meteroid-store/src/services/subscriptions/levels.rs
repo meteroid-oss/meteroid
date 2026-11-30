@@ -3,19 +3,6 @@
 //! is scheduled for the period's end. Both are amendments overriding the component with the
 //! level's price, which `resolve_amendment` checks is a level of its cell.
 
-use crate::StoreResult;
-use crate::domain::Price;
-use crate::domain::entity_activity::Actor;
-use crate::domain::price_components::PriceEntry;
-use crate::domain::prices::Pricing;
-use crate::domain::subscription_amendment::{
-    AddOnChanges, CapacityLevel, ComponentChanges, ComponentLevels, EditComponent,
-    LevelChangeOutcome, LevelChangePreview, SubscriptionAmendment,
-};
-use crate::domain::subscription_changes::{ChangeDirection, PlanChangeMode};
-use crate::domain::subscription_components::{SubscriptionComponent, SubscriptionFee};
-use crate::domain::{Subscription, SubscriptionDetails};
-use crate::errors::StoreError;
 use crate::repositories::SubscriptionInterface;
 use crate::services::Services;
 use crate::store::PgConn;
@@ -24,6 +11,19 @@ use diesel_models::enums::SubscriptionChangeKindEnum;
 use diesel_models::plan_component_prices::PlanComponentPriceRow;
 use diesel_models::prices::PriceRow;
 use error_stack::Report;
+use meteroid_domain::Price;
+use meteroid_domain::StoreResult;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::price_components::PriceEntry;
+use meteroid_domain::prices::Pricing;
+use meteroid_domain::subscription_amendment::{
+    AddOnChanges, CapacityLevel, ComponentChanges, ComponentLevels, EditComponent,
+    LevelChangeOutcome, LevelChangePreview, SubscriptionAmendment,
+};
+use meteroid_domain::subscription_changes::{ChangeDirection, PlanChangeMode};
+use meteroid_domain::subscription_components::{SubscriptionComponent, SubscriptionFee};
+use meteroid_domain::{Subscription, SubscriptionDetails};
 
 pub(crate) const LOWER_LEVEL_AT_PERIOD_END: &str =
     "A lower level takes effect at the end of the billing period.";
@@ -151,7 +151,7 @@ pub(in crate::services) async fn refuse_while_a_change_is_pending(
     .await?;
     if !pending.is_empty() {
         return Err(
-            crate::errors::StateRefusal::SubscriptionChangePending
+            meteroid_domain::errors::StateRefusal::SubscriptionChangePending
                 .report(StoreError::FailedPrecondition(
                 "A change is already scheduled for this subscription: cancel it to change level"
                     .to_string(),

@@ -20,14 +20,14 @@ use meteroid_app::errors::RestApiError;
 use meteroid_app::features::{SCOPED_CREDIT_NOT_IN_PLAN, ensure_change_allowed, gates};
 use meteroid_app::rest::denomination::{Denominations, requested_code};
 use meteroid_app::rest::writes::{fingerprint, idempotency_key, invalid, store_error};
-use meteroid_rest_common::error::RestErrorResponse;
-use meteroid_rest_common::extract::{ApiJson, ApiPath, ApiValid};
-use meteroid_store::domain::PaymentStatusEnum;
-use meteroid_store::domain::credit::{
+use meteroid_domain::PaymentStatusEnum;
+use meteroid_domain::credit::{
     ApiIdempotency, AutoTopUpChange, AutomaticTopUpConfig, ConfigureCreditWallet,
     CreditApplication, FundingReference, GrantScope, TopUpWallet, UnitPriceChange,
 };
-use meteroid_store::errors::StoreError;
+use meteroid_domain::errors::StoreError;
+use meteroid_rest_common::error::RestErrorResponse;
+use meteroid_rest_common::extract::{ApiJson, ApiPath, ApiValid};
 use meteroid_store::hooks::USAGE_CONTROLS_UNAVAILABLE;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit::customer_credit::DEFAULT_PRIORITY;

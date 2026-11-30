@@ -2,6 +2,9 @@ use common_domain::auth::OrgMemberRole;
 use common_domain::country::CountryCode;
 use common_domain::ids::{OrganizationId, UserId};
 use common_grpc::middleware::server::auth::RequestExt;
+use meteroid_domain::{
+    InvoicingEntityNew, OrganizationNew, Tenant, TenantEnvironmentEnum, TenantNew,
+};
 use meteroid_grpc::meteroid::api::organizations::v1::{
     CreateOrganizationRequest, CreateOrganizationResponse, DeleteOrganizationRequest,
     DeleteOrganizationResponse, GetCurrentOrganizationRequest, GetCurrentOrganizationResponse,
@@ -10,9 +13,6 @@ use meteroid_grpc::meteroid::api::organizations::v1::{
 };
 use meteroid_middleware::server::auth::{SupportGrantMode, honours_support_grants};
 use meteroid_store::Store;
-use meteroid_store::domain::{
-    InvoicingEntityNew, OrganizationNew, Tenant, TenantEnvironmentEnum, TenantNew,
-};
 use meteroid_store::repositories::RolesInterface;
 use meteroid_store::repositories::organizations::OrganizationsInterface;
 use meteroid_store::repositories::tenants::TenantInterface;
@@ -184,7 +184,7 @@ impl OrganizationsService for OrganizationsServiceComponents {
             trade_name: request.trade_name.clone(),
             country: CountryCode::from_proto(request.country.clone())?,
             invoicing_entity: invoicing_language.map(|language| {
-                meteroid_store::domain::InvoicingEntityNew {
+                meteroid_domain::InvoicingEntityNew {
                     invoicing_language: Some(language),
                     ..Default::default()
                 }

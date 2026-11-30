@@ -9,13 +9,7 @@
 
 use std::collections::HashMap;
 
-use crate::domain::entity_list_views::{
-    EntityListView, EntityListViewNew, EntityListViewPatch, EntityListViews,
-    LIST_VIEW_CONFIG_MAX_BYTES, LIST_VIEW_NAME_MAX_CHARS, LIST_VIEWS_MAX_PER_USER,
-};
-use crate::domain::enums::EntityListType;
-use crate::errors::StoreError;
-use crate::{Store, StoreResult};
+use crate::Store;
 use common_domain::ids::{BaseId, EntityListViewId, TenantId, UserId};
 use diesel_models::PgConn;
 use diesel_models::entity_list_views::{
@@ -23,6 +17,13 @@ use diesel_models::entity_list_views::{
 };
 use diesel_models::users::UserRow;
 use error_stack::{Report, bail};
+use meteroid_domain::StoreResult;
+use meteroid_domain::entity_list_views::{
+    EntityListView, EntityListViewNew, EntityListViewPatch, EntityListViews,
+    LIST_VIEW_CONFIG_MAX_BYTES, LIST_VIEW_NAME_MAX_CHARS, LIST_VIEWS_MAX_PER_USER,
+};
+use meteroid_domain::enums::EntityListType;
+use meteroid_domain::errors::StoreError;
 use scoped_futures::ScopedFutureExt;
 
 #[async_trait::async_trait]

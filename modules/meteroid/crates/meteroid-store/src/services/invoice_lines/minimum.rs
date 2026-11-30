@@ -13,14 +13,6 @@ use chrono::NaiveDate;
 use rust_decimal::prelude::{FromPrimitive, ToPrimitive};
 use rust_decimal::{Decimal, RoundingStrategy};
 
-use crate::StoreResult;
-use crate::domain::enums::{BillingPeriodEnum, InvoiceType};
-use crate::domain::plan_minimums::MinimumScope;
-use crate::domain::subscription_minimums::SubscriptionMinimum;
-use crate::domain::{
-    AppliedCouponDetailed, ChargeType, LineItem, LineItemKind, SubscriptionDetails,
-};
-use crate::errors::StoreError;
 use crate::services::invoice_lines::charges::{Lineages, evaluated_charge_key};
 use crate::services::invoice_lines::discount::Queue;
 use crate::store::PgConn;
@@ -31,6 +23,14 @@ use common_domain::ids::{
     AddOnId, AppliedCouponId, InvoiceId, ProductId, SubscriptionId, TenantId,
 };
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::enums::{BillingPeriodEnum, InvoiceType};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::plan_minimums::MinimumScope;
+use meteroid_domain::subscription_minimums::SubscriptionMinimum;
+use meteroid_domain::{
+    AppliedCouponDetailed, ChargeType, LineItem, LineItemKind, SubscriptionDetails,
+};
 
 /// Display name shown on the invoice for the synthesized shortfall line.
 const MINIMUM_COMMITMENT_LINE_NAME: &str = "Minimum commitment";
@@ -220,10 +220,10 @@ pub(crate) fn closed_period(
     invoice_date: NaiveDate,
     cycle_index: u32,
     cadence: &BillingPeriodEnum,
-    run: Option<&crate::utils::periods::CadenceRun>,
+    run: Option<&meteroid_domain::utils::periods::CadenceRun>,
 ) -> Option<ClosedPeriod> {
-    use crate::domain::Period;
-    use crate::utils::periods::{
+    use meteroid_domain::Period;
+    use meteroid_domain::utils::periods::{
         calculate_arrear_period_range, find_period_containing_date, subtract_months_at_billing_day,
     };
     let sub = &details.subscription;
@@ -238,8 +238,8 @@ pub(crate) fn closed_period(
     // keeps the period holding its day before.
     let months = cadence.as_months();
     let fee_run = match run {
-        Some(run) => crate::utils::periods::FeeRun::of_cadence_run(run, months, anchor),
-        None => crate::utils::periods::FeeRun::from_start(
+        Some(run) => meteroid_domain::utils::periods::FeeRun::of_cadence_run(run, months, anchor),
+        None => meteroid_domain::utils::periods::FeeRun::from_start(
             (
                 billing_start,
                 crate::services::invoice_lines::invoice_lines::billing_from(details, billing_start),
@@ -332,7 +332,7 @@ pub(in crate::services) async fn load_period_true_up(
     details: &SubscriptionDetails,
     invoice_date: NaiveDate,
     cycle_index: u32,
-    invoice: Option<&crate::domain::Invoice>,
+    invoice: Option<&meteroid_domain::Invoice>,
 ) -> StoreResult<Option<PeriodTrueUp>> {
     load_period_true_up_priced(
         conn,
@@ -352,7 +352,7 @@ pub(in crate::services) async fn load_period_true_up_priced(
     details: &SubscriptionDetails,
     invoice_date: NaiveDate,
     cycle_index: u32,
-    invoice: Option<&crate::domain::Invoice>,
+    invoice: Option<&meteroid_domain::Invoice>,
     nominals: &Nominals,
 ) -> StoreResult<Option<PeriodTrueUp>> {
     let sub = &details.subscription;
@@ -404,7 +404,7 @@ pub(in crate::services) async fn load_period_true_up_priced(
     // longer fee's past an ending on the period's end too.
     let ended_here =
         period.cut_short || (sub.current_period_end.is_none() && sub.current_period_start == end);
-    let cut = (sub.status == crate::domain::SubscriptionStatusEnum::Cancelled && ended_here)
+    let cut = (sub.status == meteroid_domain::SubscriptionStatusEnum::Cancelled && ended_here)
         .then_some(end);
     let mut prior = Vec::new();
     let mut provisional = Vec::new();
@@ -429,13 +429,13 @@ pub(in crate::services) async fn load_period_true_up_priced(
     .map_err(Into::<Report<StoreError>>::into)?;
     let add_on_ids = super::discount::load_add_on_ids(conn, details).await?;
     for row in rows {
-        let invoice: crate::domain::Invoice = row.try_into()?;
+        let invoice: meteroid_domain::Invoice = row.try_into()?;
         // A copy reissuing an invoice is read with the invoice it corrects.
         if invoice.parent_invoice_id.is_some() {
             continue;
         }
         let (lines, corrected) = period_lines(conn, sub.id, &invoice).await?;
-        let voided = invoice.status == crate::domain::InvoiceStatusEnum::Void
+        let voided = invoice.status == meteroid_domain::InvoiceStatusEnum::Void
             || merged_into_void(conn, sub.tenant_id, &invoice).await?;
         // A copy bills what its parent's correction took back; under a goodwill note of an
         // earlier release the parent still counts as billed and its copy does not.
@@ -444,8 +444,8 @@ pub(in crate::services) async fn load_period_true_up_priced(
         {
             let (copy_lines, copy_corrected) = period_lines(conn, sub.id, &copy).await?;
             for line in &copy_lines {
-                let voided = copy.status == crate::domain::InvoiceStatusEnum::Void;
-                if !voided && copy.status != crate::domain::InvoiceStatusEnum::Draft {
+                let voided = copy.status == meteroid_domain::InvoiceStatusEnum::Void;
+                if !voided && copy.status != meteroid_domain::InvoiceStatusEnum::Draft {
                     trued_up += true_up_billed(line, &copy, &copy_corrected, start, end);
                 }
                 prior.extend(regular_spend(
@@ -470,7 +470,7 @@ pub(in crate::services) async fn load_period_true_up_priced(
             .iter()
             .filter(|line| line.kind != LineItemKind::MinimumShortfall)
             .collect();
-        let mut draft = (!voided && invoice.status == crate::domain::InvoiceStatusEnum::Draft)
+        let mut draft = (!voided && invoice.status == meteroid_domain::InvoiceStatusEnum::Draft)
             .then(|| Provisional {
                 id: invoice.id,
                 shown: invoice
@@ -498,7 +498,7 @@ pub(in crate::services) async fn load_period_true_up_priced(
                 up_front.push((line.start_date, line.end_date, quoted));
             }
             // A draft is no issued document: its true-up is computed again when it is.
-            if !voided && invoice.status != crate::domain::InvoiceStatusEnum::Draft {
+            if !voided && invoice.status != meteroid_domain::InvoiceStatusEnum::Draft {
                 trued_up += true_up_billed(line, &invoice, &corrected, start, end);
             }
             if let Some(spend) =
@@ -573,7 +573,7 @@ pub(in crate::services) async fn load_reopened_true_ups(
     ended: NaiveDate,
     nominals: &Nominals,
 ) -> StoreResult<Vec<PeriodTrueUp>> {
-    use crate::domain::InvoiceStatusEnum;
+    use meteroid_domain::InvoiceStatusEnum;
     let sub = &details.subscription;
     let rows = diesel_models::invoices::InvoiceRow::list_period_spend_invoices(
         conn,
@@ -585,7 +585,7 @@ pub(in crate::services) async fn load_reopened_true_ups(
     )
     .await
     .map_err(Into::<Report<StoreError>>::into)?;
-    let invoices: Vec<crate::domain::Invoice> = rows
+    let invoices: Vec<meteroid_domain::Invoice> = rows
         .into_iter()
         .map(TryInto::try_into)
         .collect::<Result<_, _>>()?;
@@ -601,7 +601,7 @@ pub(in crate::services) async fn load_reopened_true_ups(
         .map(|line| line.start_date)
         .collect();
     // The invoice closing the period holding each: the first renewal after its start.
-    let mut closing: Vec<&crate::domain::Invoice> = Vec::new();
+    let mut closing: Vec<&meteroid_domain::Invoice> = Vec::new();
     for from in cut_from {
         let next = invoices
             .iter()
@@ -663,7 +663,7 @@ pub(in crate::services) async fn load_reopened_true_ups(
 async fn period_lines(
     conn: &mut PgConn,
     subscription_id: SubscriptionId,
-    invoice: &crate::domain::Invoice,
+    invoice: &meteroid_domain::Invoice,
 ) -> StoreResult<(Vec<LineItem>, HashMap<String, i64>)> {
     let mut lines = invoice.line_items.clone();
     if invoice.subscription_id.is_none() {
@@ -690,7 +690,7 @@ async fn reissued_copy(
     conn: &mut PgConn,
     tenant_id: TenantId,
     parent: common_domain::ids::InvoiceId,
-) -> StoreResult<Option<crate::domain::Invoice>> {
+) -> StoreResult<Option<meteroid_domain::Invoice>> {
     let db = |e| Into::<Report<StoreError>>::into(e);
     let Some(id) =
         diesel_models::invoices::InvoiceRow::find_child_id_by_parent(conn, tenant_id, parent)
@@ -807,7 +807,7 @@ impl Nominals {
 /// A regular line of `invoice` dated in `[start, end)` as the minimum reads it.
 fn regular_spend(
     line: &LineItem,
-    invoice: &crate::domain::Invoice,
+    invoice: &meteroid_domain::Invoice,
     corrected: &HashMap<String, i64>,
     voided: bool,
     (start, end): (NaiveDate, NaiveDate),
@@ -830,7 +830,7 @@ fn regular_spend(
 /// in the figures the floor is in.
 fn true_up_billed(
     line: &LineItem,
-    invoice: &crate::domain::Invoice,
+    invoice: &meteroid_domain::Invoice,
     corrected: &HashMap<String, i64>,
     start: NaiveDate,
     end: NaiveDate,
@@ -862,7 +862,7 @@ fn true_up_billed(
 async fn merged_into_void(
     conn: &mut PgConn,
     tenant_id: TenantId,
-    invoice: &crate::domain::Invoice,
+    invoice: &meteroid_domain::Invoice,
 ) -> StoreResult<bool> {
     let Some(parent) = invoice.consolidated_into_invoice_id else {
         return Ok(false);
@@ -912,7 +912,7 @@ pub(crate) async fn load_up_front_shortfall(
     .map_err(Into::<Report<StoreError>>::into)?;
     let lines: Vec<LineItem> = match opening {
         Some(row) => {
-            let invoice: crate::domain::Invoice = row.try_into()?;
+            let invoice: meteroid_domain::Invoice = row.try_into()?;
             invoice
                 .line_items
                 .into_iter()
@@ -1101,7 +1101,7 @@ async fn outgoing_terms(
         .into_iter()
         .filter(|row| row.effective_to == Some(period_end))
     {
-        let period: crate::domain::enums::SubscriptionFeeBillingPeriod = row.period.into();
+        let period: meteroid_domain::enums::SubscriptionFeeBillingPeriod = row.period.into();
         if let Some(period) = period.as_billing_period_opt() {
             cadence = Some(cadence.map_or(period, |c| {
                 if period.as_months() < c.as_months() {
@@ -1442,8 +1442,8 @@ pub fn project_minimum_shortfall(
 /// A line that grows with the period: a usage fee's line (a capacity fee's lines, commitment and
 /// overage alike, are stamped `Usage` too) on a metric that sums or counts.
 fn extrapolates(details: &SubscriptionDetails, line: &LineItem) -> bool {
-    use crate::domain::enums::BillingMetricAggregateEnum as Aggregate;
-    use crate::domain::subscription_components::SubscriptionFee;
+    use meteroid_domain::enums::BillingMetricAggregateEnum as Aggregate;
+    use meteroid_domain::subscription_components::SubscriptionFee;
 
     if line.charge_type != Some(ChargeType::Usage) {
         return false;

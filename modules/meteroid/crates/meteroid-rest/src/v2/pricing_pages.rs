@@ -15,7 +15,7 @@ use axum::extract::State;
 use chrono::NaiveDate;
 use common_domain::ids::{PlanId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
-use meteroid_store::domain::pricing_pages as domain;
+use meteroid_domain::pricing_pages as domain;
 use meteroid_store::repositories::{
     CatalogCodesInterface, PricingPagesInterface, ProductFamilyInterface,
 };
@@ -268,8 +268,8 @@ fn after_trial(card: &domain::PricingCard, currency: &str, today: NaiveDate) -> 
     let days = card.trial_days.filter(|days| *days > 0)?;
     let price = card.price.as_ref()?;
     let own = price.period?;
-    let precision = meteroid_store::constants::Currencies::resolve_currency_precision(currency)?;
-    let mut amounts: Vec<(meteroid_store::domain::enums::BillingPeriodEnum, i64)> = Vec::new();
+    let precision = meteroid_domain::constants::Currencies::resolve_currency_precision(currency)?;
+    let mut amounts: Vec<(meteroid_domain::enums::BillingPeriodEnum, i64)> = Vec::new();
     for extra in &price.extras {
         let period = match extra.kind {
             domain::CardExtraKind::Base => own,

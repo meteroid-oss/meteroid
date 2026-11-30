@@ -7,6 +7,10 @@ use common_domain::ids::{BillableMetricId, ProductFamilyId, ProductId};
 use common_grpc::middleware::server::auth::RequestExt;
 use error_stack::Report;
 use meteroid_app::features::ensure_usage_breakdown_allowed;
+use meteroid_domain as domain;
+use meteroid_domain::BillableMetric;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::misc::UsagePeriod;
 use meteroid_grpc::meteroid::api::billablemetrics::v1::{
     ArchiveBillableMetricRequest, ArchiveBillableMetricResponse, BillableMetricMeta,
     CreateBillableMetricRequest, CreateBillableMetricResponse, GetBillableMetricRequest,
@@ -18,10 +22,6 @@ use meteroid_grpc::meteroid::api::billablemetrics::v1::{
     billable_metrics_service_server::BillableMetricsService,
 };
 use meteroid_grpc_mapping::utils::PaginationExt;
-use meteroid_store::domain;
-use meteroid_store::domain::BillableMetric;
-use meteroid_store::domain::misc::UsagePeriod;
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 use meteroid_store::services::clients::usage::TenantUsageGrain;
 use rust_decimal::prelude::ToPrimitive;

@@ -769,7 +769,7 @@ async fn test_plan_subscription_counts() {
     use crate::data::ids::TENANT_ID;
     use common_domain::ids::BaseId;
     use diesel_async::RunQueryDsl;
-    use meteroid_store::domain::{PaginationRequest, PlanFilters};
+    use meteroid_domain::{PaginationRequest, PlanFilters};
     use meteroid_store::repositories::PlansInterface;
     use meteroid_store::repositories::stats::StatsInterface;
 
@@ -893,7 +893,7 @@ async fn test_plan_subscription_counts() {
 async fn a_draft_copies_each_charge_with_its_own_prices() {
     use crate::data::ids::{PLAN_VERSION_NOTION_ID, TENANT_ID};
     use common_domain::actor::Actor;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
+    use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
     use meteroid_store::repositories::PlansInterface;
     use meteroid_store::repositories::price_components::PriceComponentInterface;
     use meteroid_store::repositories::price_components::PriceComponentInterfaceAuto;

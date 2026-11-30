@@ -1,11 +1,10 @@
 //! The store's price models as `billing_core::pricing` reads them, and its lines back.
 
-use crate::StoreResult;
-use crate::domain::enums::UnitConversionRoundingEnum;
-use crate::domain::{SubLineAttributes, SubLineItem, TierRow, UsagePricingModel};
-use crate::errors::StoreError;
 use billing_core::pricing;
 use error_stack::{Report, ResultExt};
+use meteroid_domain::StoreResult;
+use meteroid_domain::UsagePricingModel;
+use meteroid_domain::errors::StoreError;
 use rust_decimal::Decimal;
 
 pub(crate) fn pricing_error(error: pricing::PricingError) -> Report<StoreError> {
@@ -22,140 +21,6 @@ pub(crate) fn pricing_error(error: pricing::PricingError) -> Report<StoreError> 
             "usage no rate of its price or rate card rates: add a rate for it, then billing resumes"
                 .to_owned(),
         )),
-    }
-}
-
-impl From<&TierRow> for pricing::Tier {
-    fn from(row: &TierRow) -> Self {
-        pricing::Tier {
-            first_unit: row.first_unit,
-            rate: row.rate,
-            flat_fee: row.flat_fee,
-            flat_cap: row.flat_cap,
-        }
-    }
-}
-
-impl From<&UsagePricingModel> for pricing::UsageModel {
-    fn from(model: &UsagePricingModel) -> Self {
-        let tiers = |tiers: &[TierRow]| tiers.iter().map(Into::into).collect();
-        match model {
-            UsagePricingModel::PerUnit { rate } => pricing::UsageModel::PerUnit { rate: *rate },
-            UsagePricingModel::Tiered {
-                tiers: t,
-                block_size,
-            } => pricing::UsageModel::Tiered {
-                tiers: tiers(t),
-                block_size: *block_size,
-            },
-            UsagePricingModel::Volume {
-                tiers: t,
-                block_size,
-            } => pricing::UsageModel::Volume {
-                tiers: tiers(t),
-                block_size: *block_size,
-            },
-            UsagePricingModel::Package { block_size, rate } => pricing::UsageModel::Package {
-                block_size: *block_size,
-                rate: *rate,
-            },
-            // The price's own rates, rated as a card's entries are (R-136).
-            UsagePricingModel::DimensionRates(rates) => {
-                pricing::UsageModel::RateCard(rates.card_rates())
-            }
-            // The loader resolves the card's entries; unresolved, every row is unrated.
-            UsagePricingModel::RateCard {
-                multiplier,
-                overrides,
-                ..
-            } => pricing::UsageModel::RateCard(
-                crate::domain::price_components::card_rates_with_overrides(
-                    &pricing::CardRates {
-                        dimensions: Vec::new(),
-                        entries: Vec::new(),
-                        unit_size: Decimal::ONE,
-                        multiplier: Decimal::ONE,
-                        ignore_unrated: false,
-                        on: chrono::NaiveDate::MIN,
-                    },
-                    *multiplier,
-                    overrides,
-                ),
-            ),
-            UsagePricingModel::Percentage { percent } => pricing::UsageModel::Percentage {
-                rate: *percent / Decimal::ONE_HUNDRED,
-            },
-            UsagePricingModel::Dynamic => pricing::UsageModel::PerUnit { rate: Decimal::ONE },
-        }
-    }
-}
-
-impl From<&UnitConversionRoundingEnum> for pricing::UnitRounding {
-    fn from(rounding: &UnitConversionRoundingEnum) -> Self {
-        match rounding {
-            UnitConversionRoundingEnum::Up => pricing::UnitRounding::Up,
-            UnitConversionRoundingEnum::Down => pricing::UnitRounding::Down,
-            UnitConversionRoundingEnum::Nearest => pricing::UnitRounding::Nearest,
-            UnitConversionRoundingEnum::NearestHalf => pricing::UnitRounding::NearestHalf,
-            UnitConversionRoundingEnum::NearestDecile => pricing::UnitRounding::NearestDecile,
-            UnitConversionRoundingEnum::None => pricing::UnitRounding::None,
-        }
-    }
-}
-
-impl From<pricing::SubLineAttributes> for SubLineAttributes {
-    fn from(attributes: pricing::SubLineAttributes) -> Self {
-        match attributes {
-            pricing::SubLineAttributes::Package { raw_usage } => {
-                SubLineAttributes::Package { raw_usage }
-            }
-            pricing::SubLineAttributes::Tiered {
-                first_unit,
-                last_unit,
-                flat_cap,
-                flat_fee,
-            } => SubLineAttributes::Tiered {
-                first_unit,
-                last_unit,
-                flat_cap,
-                flat_fee,
-            },
-            pricing::SubLineAttributes::Volume {
-                first_unit,
-                last_unit,
-                flat_cap,
-                flat_fee,
-            } => SubLineAttributes::Volume {
-                first_unit,
-                last_unit,
-                flat_cap,
-                flat_fee,
-            },
-            pricing::SubLineAttributes::Matrix {
-                dimension1_key,
-                dimension1_value,
-                dimension2_key,
-                dimension2_value,
-            } => SubLineAttributes::Matrix {
-                dimension1_key,
-                dimension1_value,
-                dimension2_key,
-                dimension2_value,
-            },
-        }
-    }
-}
-
-impl From<pricing::SubLine> for SubLineItem {
-    fn from(subline: pricing::SubLine) -> Self {
-        SubLineItem {
-            local_id: String::new(),
-            name: subline.name,
-            total: subline.total,
-            quantity: subline.quantity,
-            unit_price: subline.unit_price,
-            attributes: subline.attributes.map(Into::into),
-        }
     }
 }
 
@@ -231,13 +96,13 @@ mod tests {
 
     fn rates(
         keys: &[(&[&str], rust_decimal::Decimal)],
-    ) -> crate::domain::price_components::DimensionRates {
-        crate::domain::price_components::DimensionRates {
+    ) -> meteroid_domain::price_components::DimensionRates {
+        meteroid_domain::price_components::DimensionRates {
             dimensions: vec!["model".to_owned(), "token_type".to_owned()],
             rates: keys
                 .iter()
                 .map(
-                    |(key, rate)| crate::domain::price_components::DimensionRate {
+                    |(key, rate)| meteroid_domain::price_components::DimensionRate {
                         key: key.iter().map(|p| (*p).to_owned()).collect(),
                         rate: *rate,
                         label: None,
@@ -245,7 +110,7 @@ mod tests {
                 )
                 .collect(),
             unit_size: dec!(1000000),
-            on_unmatched: crate::domain::rate_cards::RateCardUnmatched::Hold,
+            on_unmatched: meteroid_domain::rate_cards::RateCardUnmatched::Hold,
         }
     }
 
@@ -328,8 +193,8 @@ mod tests {
             ),
             Err(pricing::PricingError::Unrated)
         );
-        let ignored = crate::domain::price_components::DimensionRates {
-            on_unmatched: crate::domain::rate_cards::RateCardUnmatched::Ignore,
+        let ignored = meteroid_domain::price_components::DimensionRates {
+            on_unmatched: meteroid_domain::rate_cards::RateCardUnmatched::Ignore,
             ..held
         };
         assert!(

@@ -7,10 +7,11 @@ use error_stack::ResultExt;
 use meteroid_app::services::credit_note_rendering::{
     CreditNoteGenerateResult, CreditNotePdfRenderingService,
 };
-use meteroid_store::domain::customer_emails::{EmailContext, EmailKind};
-use meteroid_store::domain::pgmq::{CreditNotePdfRequestEvent, PgmqMessage};
+use meteroid_domain::StoreResult;
+use meteroid_domain::customer_emails::{EmailContext, EmailKind};
+use meteroid_domain::pgmq::{CreditNotePdfRequestEvent, PgmqMessage};
+use meteroid_store::Store;
 use meteroid_store::repositories::CustomerEmailsInterface;
-use meteroid_store::{Store, StoreResult};
 use std::sync::Arc;
 
 pub(crate) struct CreditNotePdfRender {

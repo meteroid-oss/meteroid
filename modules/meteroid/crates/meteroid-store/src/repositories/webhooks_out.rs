@@ -14,22 +14,23 @@ use scoped_futures::ScopedFutureExt;
 use secrecy::SecretString;
 use std::collections::HashMap;
 
-use crate::crypt;
-use crate::domain::enums::{WebhookDeliveryStatus, WebhookEndpointDisabledReason};
-use crate::domain::misc::{PaginatedVec, PaginationRequest};
-use crate::domain::webhooks_out::{
+use crate::Store;
+use crate::services::webhooks::out::headers::{SensitiveHeaderValues, merge_headers};
+use crate::services::webhooks::out::schedule::{MAX_ATTEMPTS, PROBE_THRESHOLD, RETRY_DELAYS_SECS};
+use crate::services::webhooks::out::secret::generate_secret;
+use crate::store::PgConn;
+use meteroid_domain::StoreResult;
+use meteroid_domain::crypt;
+use meteroid_domain::enums::{WebhookDeliveryStatus, WebhookEndpointDisabledReason};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::misc::{PaginatedVec, PaginationRequest};
+use meteroid_domain::webhooks_out::{
     ImportedSvixWebhookEndpoint, SvixWebhookEndpointImport, WebhookAttemptOutcome, WebhookDelivery,
     WebhookDeliveryDetails, WebhookDeliveryListItem, WebhookEndpoint, WebhookEndpointHeader,
     WebhookEndpointNew, WebhookEndpointPatch, WebhookEndpointWithSecrets, WebhookHeaderInput,
     WebhookOutMessage, WebhookOutMessageNew, WebhookOutMessageVersion, WebhookOutTarget,
 };
-use crate::domain::webhooks_out::{WebhookDailyStats, WebhookEndpointStats};
-use crate::errors::StoreError;
-use crate::services::webhooks::out::headers::{SensitiveHeaderValues, merge_headers};
-use crate::services::webhooks::out::schedule::{MAX_ATTEMPTS, PROBE_THRESHOLD, RETRY_DELAYS_SECS};
-use crate::services::webhooks::out::secret::generate_secret;
-use crate::store::PgConn;
-use crate::{Store, StoreResult};
+use meteroid_domain::webhooks_out::{WebhookDailyStats, WebhookEndpointStats};
 
 /// A rotated-out secret keeps verifying consumer-side for this long: every secret rotated out
 /// within it signs beside the current one.

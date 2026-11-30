@@ -8,6 +8,9 @@ use crate::pricecomponents::mapping::components::{
 use common_domain::ids::{AddOnId, PlanVersionId, PriceId, ProductFamilyId};
 use common_grpc::middleware::server::auth::RequestExt;
 use meteroid_app::features::ensure_credit_pricing_allowed;
+use meteroid_domain::add_ons::{AddOnPatch, AddOnPriceChange};
+use meteroid_domain::plan_version_add_ons::PlanVersionAddOnNew;
+use meteroid_domain::price_components::PriceEntry;
 use meteroid_grpc::meteroid::api::addons::v1::add_ons_service_server::AddOnsService;
 use meteroid_grpc::meteroid::api::addons::v1::{
     AttachAddOnToPlanVersionRequest, AttachAddOnToPlanVersionResponse, CreateAddOnRequest,
@@ -17,9 +20,6 @@ use meteroid_grpc::meteroid::api::addons::v1::{
     RemoveAddOnRequest, RemoveAddOnResponse,
 };
 use meteroid_grpc_mapping::utils::PaginationExt;
-use meteroid_store::domain::add_ons::{AddOnPatch, AddOnPriceChange};
-use meteroid_store::domain::plan_version_add_ons::PlanVersionAddOnNew;
-use meteroid_store::domain::price_components::PriceEntry;
 use meteroid_store::repositories::add_ons::AddOnInterface;
 use meteroid_store::repositories::plan_version_add_ons::PlanVersionAddOnInterface;
 use meteroid_store::repositories::product_families::ProductFamilyInterface;

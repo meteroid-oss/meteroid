@@ -11,7 +11,7 @@ use rstest::rstest;
 use crate::data::ids::*;
 use crate::harness::{InvoicesAssertExt, SubscriptionAssertExt, TestEnv, subscription, test_env};
 use diesel_models::enums::SubscriptionStatusEnum;
-use meteroid_store::domain::subscription_trial::EffectivePlanSource;
+use meteroid_domain::subscription_trial::EffectivePlanSource;
 
 // =============================================================================
 // EFFECTIVE PLAN RESOLUTION TESTS
@@ -1071,7 +1071,7 @@ async fn a_trial_keeps_the_freeness_it_started_with(#[future] test_env: TestEnv)
         .plan
         .id;
     let trial = |duration_days| {
-        Some(meteroid_store::domain::trials::TrialTerms {
+        Some(meteroid_domain::trials::TrialTerms {
             duration_days,
             free: true,
             trial_plan_id: None,
@@ -1085,9 +1085,9 @@ async fn a_trial_keeps_the_freeness_it_started_with(#[future] test_env: TestEnv)
             Actor::System,
             TENANT_ID,
             plan_id,
-            meteroid_store::domain::offers::StartOfferChange::Inline {
-                trial: meteroid_store::domain::offers::Keep::Set(trial(45)),
-                grants: meteroid_store::domain::offers::Keep::Keep,
+            meteroid_domain::offers::StartOfferChange::Inline {
+                trial: meteroid_domain::offers::Keep::Set(trial(45)),
+                grants: meteroid_domain::offers::Keep::Keep,
                 eligibility: None,
             },
         )
@@ -1106,9 +1106,9 @@ async fn a_trial_keeps_the_freeness_it_started_with(#[future] test_env: TestEnv)
             Actor::System,
             TENANT_ID,
             plan_id,
-            meteroid_store::domain::offers::StartOfferChange::Inline {
-                trial: meteroid_store::domain::offers::Keep::Set(trial(30)),
-                grants: meteroid_store::domain::offers::Keep::Keep,
+            meteroid_domain::offers::StartOfferChange::Inline {
+                trial: meteroid_domain::offers::Keep::Set(trial(30)),
+                grants: meteroid_domain::offers::Keep::Keep,
                 eligibility: None,
             },
         )

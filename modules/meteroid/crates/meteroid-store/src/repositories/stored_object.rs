@@ -1,9 +1,10 @@
-use crate::domain::stored_object::{StoredObject, StoredObjectNew};
-use crate::errors::StoreError;
-use crate::{Store, StoreResult};
+use crate::Store;
 use common_domain::ids::{StoredDocumentId, TenantId};
 use diesel_models::stored_object::{StoredObjectRow, StoredObjectRowNew};
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::stored_object::{StoredObject, StoredObjectNew};
 
 #[async_trait::async_trait]
 pub trait StoredObjectInterface {

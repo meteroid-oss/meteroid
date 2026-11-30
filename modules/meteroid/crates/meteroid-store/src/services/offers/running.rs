@@ -20,17 +20,17 @@ use super::codes::{
 };
 use super::follow::{AddOnEndMove, move_add_on_end_tx};
 use super::{catalog, db, invalid};
-use crate::StoreResult;
-use crate::domain::entity_activity::{Activity, ActivityType, AuditInput, EntityType};
-use crate::domain::enums::ScheduledEventTypeEnum;
-use crate::domain::offers::{GrantDefinition, GrantTarget, Offer, OfferSource};
-use crate::domain::usage_alert_events::GrantEndReason;
-use crate::domain::{Subscription, SubscriptionDetails, SubscriptionStatusEnum};
-use crate::errors::{NotApplicable, OfferRefusal, StoreError};
 use crate::repositories::SubscriptionInterface;
-use crate::repositories::credit::customer_credit::source;
 use crate::repositories::entity_activity::EntityActivityInterface;
 use crate::services::Services;
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit::source;
+use meteroid_domain::entity_activity::{Activity, ActivityType, AuditInput, EntityType};
+use meteroid_domain::enums::ScheduledEventTypeEnum;
+use meteroid_domain::errors::{NotApplicable, OfferRefusal, StoreError};
+use meteroid_domain::offers::{GrantDefinition, GrantTarget, Offer, OfferSource};
+use meteroid_domain::usage_alert_events::GrantEndReason;
+use meteroid_domain::{Subscription, SubscriptionDetails, SubscriptionStatusEnum};
 
 fn midnight(day: NaiveDate) -> DateTime<Utc> {
     day.and_time(NaiveTime::MIN).and_utc()
@@ -71,7 +71,7 @@ fn ensure_running(details: &SubscriptionDetails) -> StoreResult<()> {
         )
     }) {
         return Err(
-            crate::errors::StateRefusal::SubscriptionChangePending.report(
+            meteroid_domain::errors::StateRefusal::SubscriptionChangePending.report(
                 StoreError::FailedPrecondition(
                     "the subscription has a pending cancellation or plan change".to_string(),
                 ),

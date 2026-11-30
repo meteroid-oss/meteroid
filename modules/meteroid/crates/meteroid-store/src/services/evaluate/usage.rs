@@ -9,11 +9,11 @@ use error_stack::Report;
 
 use super::load::LoadedFacts;
 use super::pricer::StorePricer;
-use crate::StoreResult;
-use crate::domain::UsagePeriod;
-use crate::errors::StoreError;
 use crate::services::clients::usage::UsageClient;
 use crate::store::PgConn;
+use meteroid_domain::StoreResult;
+use meteroid_domain::UsagePeriod;
+use meteroid_domain::errors::StoreError;
 
 /// The usage windows evaluating `loaded` at `now` reads, before any is read.
 pub fn plan_usage(loaded: &LoadedFacts, now: DateTime<Utc>) -> StoreResult<Vec<UsageNeed>> {
@@ -105,7 +105,7 @@ impl BreakdownRead {
         charges: &[&billing_core::evaluate::Charge],
         fee: &super::pricer::StoreFee,
     ) -> Option<Self> {
-        let crate::domain::SubscriptionFee::Usage { metric_id, .. } = &fee.fee else {
+        let meteroid_domain::SubscriptionFee::Usage { metric_id, .. } = &fee.fee else {
             return None;
         };
         let windows = charges.iter().filter_map(|charge| charge.usage);
@@ -131,7 +131,7 @@ impl BreakdownRead {
 pub(super) async fn attach_breakdowns(
     client: &dyn UsageClient,
     loaded: &LoadedFacts,
-    lines: &mut [(crate::domain::LineItem, Option<BreakdownRead>)],
+    lines: &mut [(meteroid_domain::LineItem, Option<BreakdownRead>)],
 ) {
     for (line, read) in lines.iter_mut() {
         let Some(read) = read else {

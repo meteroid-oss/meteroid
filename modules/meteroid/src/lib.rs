@@ -17,4 +17,5 @@ pub use meteroid_app::{
 pub use meteroid_grpc_mapping::parse_uuid;
 pub use meteroid_kit as module;
 pub use meteroid_kit::{eventbus, process};
+#[cfg(feature = "workers")]
 pub use meteroid_workers as workers;

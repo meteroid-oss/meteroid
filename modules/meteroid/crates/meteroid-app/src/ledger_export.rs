@@ -5,19 +5,20 @@ use chrono::SecondsFormat;
 use common_domain::ids::{CustomerId, LedgerEntryId, SubscriptionId, TenantId, WalletId};
 use error_stack::Report;
 use futures::Stream;
-use meteroid_store::constants::Currencies;
-use meteroid_store::domain::credit::{
+use meteroid_domain::StoreResult;
+use meteroid_domain::constants::Currencies;
+use meteroid_domain::credit::{
     CreditGrantSource, GrantClassification, LedgerEntryKind, is_removal_reason,
 };
-use meteroid_store::domain::credit_ledger_labels::LedgerMovement;
-use meteroid_store::errors::StoreError;
+use meteroid_domain::credit_ledger_labels::LedgerMovement;
+use meteroid_domain::errors::StoreError;
+use meteroid_store::Store;
 use meteroid_store::repositories::credit::activity::LabelledLedgerEntry;
 use meteroid_store::repositories::credit::{
     CustomerCreditActivityInterface, CustomerCreditWalletsInterface,
 };
 use meteroid_store::repositories::customers::CustomersInterfaceAuto;
 use meteroid_store::repositories::subscriptions::SubscriptionInterface;
-use meteroid_store::{Store, StoreResult};
 use rust_decimal::Decimal;
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
@@ -65,7 +66,7 @@ pub fn sign(
         exp: (common_clock::wall() + chrono::Duration::minutes(LINK_MINUTES)).timestamp() as usize,
         scope,
     };
-    meteroid_store::jwt::encode(
+    meteroid_domain::jwt::encode(
         &jsonwebtoken::Header::default(),
         &claims,
         &jsonwebtoken::EncodingKey::from_secret(secret.expose_secret().as_bytes()),
@@ -74,7 +75,7 @@ pub fn sign(
 
 /// The scope a valid, unexpired export link names.
 pub fn verify(token: &str, secret: &SecretString) -> Option<LedgerScope> {
-    meteroid_store::jwt::decode::<LedgerExportClaims>(
+    meteroid_domain::jwt::decode::<LedgerExportClaims>(
         token,
         &jsonwebtoken::DecodingKey::from_secret(secret.expose_secret().as_bytes()),
         &jsonwebtoken::Validation::default(),
@@ -297,9 +298,7 @@ mod tests {
     use super::*;
     use chrono::{TimeZone, Utc};
     use common_domain::ids::{BaseId, CreditGrantId, InvoiceId};
-    use meteroid_store::domain::credit::{
-        CANCELLATION_REMOVAL, CreditApplication, CreditLedgerEntry,
-    };
+    use meteroid_domain::credit::{CANCELLATION_REMOVAL, CreditApplication, CreditLedgerEntry};
 
     fn row(kind: LedgerEntryKind, amount_minor: i64, reason: &str) -> LabelledLedgerEntry {
         LabelledLedgerEntry {

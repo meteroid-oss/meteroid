@@ -5,13 +5,14 @@ use diesel_models::query::lifecycle_notices::claim_ending_trials;
 use error_stack::Report;
 use scoped_futures::ScopedFutureExt;
 
-use crate::domain::outbox_event::OutboxEvent;
-use crate::domain::trials::{TrialEnd, TrialWithoutCard};
-use crate::domain::usage_alert_events::TrialEndingEvent;
-use crate::errors::StoreError;
-use crate::{Store, StoreResult};
+use crate::Store;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::trials::{TrialEnd, TrialWithoutCard};
+use meteroid_domain::usage_alert_events::TrialEndingEvent;
 
-pub use crate::domain::trials::TRIAL_NOTICE_DAYS as LEAD_DAYS;
+pub use meteroid_domain::trials::TRIAL_NOTICE_DAYS as LEAD_DAYS;
 
 /// Publishes the notices due at `now` and returns how many.
 pub async fn notify_trial_endings(store: &Store, now: DateTime<Utc>) -> StoreResult<usize> {

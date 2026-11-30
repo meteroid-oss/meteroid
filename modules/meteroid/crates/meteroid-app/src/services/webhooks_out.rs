@@ -1,11 +1,12 @@
 use std::collections::HashSet;
 
 use common_domain::ids::TenantId;
-use meteroid_store::domain::webhooks_out::WebhookHeaderInput;
+use meteroid_domain::StoreResult;
+use meteroid_domain::webhooks_out::WebhookHeaderInput;
+use meteroid_store::Store;
 use meteroid_store::repositories::tenants::TenantInterface;
-use meteroid_store::{Store, StoreResult};
 
-pub use meteroid_store::domain::webhooks_out::{
+pub use meteroid_domain::webhooks_out::{
     MAX_IN_FLIGHT_PRODUCTION, MAX_IN_FLIGHT_SANDBOX, max_in_flight_for,
 };
 
@@ -142,7 +143,7 @@ pub fn description_patch(description: Option<String>) -> Option<Option<String>> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use meteroid_store::domain::enums::TenantEnvironmentEnum;
+    use meteroid_domain::enums::TenantEnvironmentEnum;
 
     #[test]
     fn only_production_endpoints_get_the_production_cap() {

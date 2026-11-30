@@ -64,6 +64,7 @@ encoding_rs.workspace = true
 jsonwebtoken = { workspace = true }
 image = { workspace = true }
 meteroid-store.workspace = true
+meteroid-domain.workspace = true
 meteroid-invoicing.workspace = true
 meteroid-mailer.workspace = true
 rand.workspace = true

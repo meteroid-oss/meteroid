@@ -1,10 +1,10 @@
-use crate::StoreResult;
-use crate::domain::outbox_event;
-use crate::errors::StoreError;
 use crate::store::{PgConn, StoreInternal};
 use diesel_models::pgmq::PgmqMessageRowNew;
 use diesel_models::query::pgmq;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event;
 
 impl StoreInternal {
     /// Publishes events to their topic routing keys in-tx, in order: one `send_batch_topic`
@@ -59,9 +59,9 @@ fn batches_in_order(
 #[cfg(test)]
 mod tests {
     use super::batches_in_order;
-    use crate::domain::outbox_event::OutboxEvent;
-    use crate::domain::usage_alert_events::{AlertReading, BudgetAlertEvent};
     use common_domain::ids::{BaseId, BudgetId, CustomerId, EventId, TenantId};
+    use meteroid_domain::outbox_event::OutboxEvent;
+    use meteroid_domain::usage_alert_events::{AlertReading, BudgetAlertEvent};
     use rust_decimal_macros::dec;
 
     fn budget_alert(threshold_pct: u32) -> OutboxEvent {

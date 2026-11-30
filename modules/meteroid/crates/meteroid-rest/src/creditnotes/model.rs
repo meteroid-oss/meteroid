@@ -12,7 +12,7 @@ use utoipa::{IntoParams, ToSchema};
 use validator::Validate;
 
 #[derive(o2o, Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[map_owned(meteroid_store::domain::enums::CreditNoteStatus)]
+#[map_owned(meteroid_domain::enums::CreditNoteStatus)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 #[schema(title = "CreditNoteStatus")]
 pub enum CreditNoteStatus {
@@ -22,7 +22,7 @@ pub enum CreditNoteStatus {
 }
 
 #[derive(o2o, Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[map_owned(meteroid_store::domain::enums::CreditType)]
+#[map_owned(meteroid_domain::enums::CreditType)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 #[schema(title = "CreditType")]
 pub enum CreditType {

@@ -18,7 +18,7 @@ use meteroid_store::repositories::ResourcesInterface;
 use meteroid_store::repositories::resources::{ResourceTypeNew, ResourceTypePatch, ResourceUpsert};
 use tonic::{Request, Response, Status};
 
-fn store<T>(result: meteroid_store::StoreResult<T>) -> Result<T, Status> {
+fn store<T>(result: meteroid_domain::StoreResult<T>) -> Result<T, Status> {
     result.map_err(|e| ResourcesApiError::from(e).into())
 }
 

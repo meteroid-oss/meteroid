@@ -1,7 +1,7 @@
 //! Meteroid counts amounts in ISO 4217 minor units; Stripe's API counts ISK and UGX with two
 //! decimals (a multiple of 100) and MGA with none. Every amount sent to or read from Stripe
 //! converts here.
-use crate::constants::Currencies;
+use meteroid_domain::constants::Currencies;
 
 /// Three-decimal currencies Stripe takes only in multiples of 10 (docs.stripe.com/currencies).
 const IN_TENS: [&str; 5] = ["BHD", "JOD", "KWD", "OMR", "TND"];

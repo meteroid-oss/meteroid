@@ -8,8 +8,8 @@ use diesel_models::offers::{OfferApplicationItemRow, OfferApplicationRow};
 use itertools::Itertools;
 
 use super::{catalog, db};
-use crate::StoreResult;
-use crate::domain::offers::{GrantStatus, GrantTarget, OfferApplication, SubscriptionGrant};
+use meteroid_domain::StoreResult;
+use meteroid_domain::offers::{GrantStatus, GrantTarget, OfferApplication, SubscriptionGrant};
 
 pub(crate) async fn subscription_grants_tx(
     conn: &mut PgConn,

@@ -3,20 +3,16 @@
 use chrono::{Days, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, BillableMetricId, CreditGrantId, InvoiceId, SubscriptionId};
-use meteroid_store::clients::usage::{GroupedUsageData, UsageData};
-use meteroid_store::domain::credit::{GrantClassification, GrantScope};
-use meteroid_store::domain::credit_outlook::{CreditGroupKind, UpcomingInvoiceForecast};
-use meteroid_store::domain::enums::{BillingPeriodEnum, FeeTypeEnum};
-use meteroid_store::domain::price_components::{
-    PriceEntry, PriceInput, ProductRef, UsagePricingModel,
-};
-use meteroid_store::domain::prices::{FeeStructure, Pricing};
-use meteroid_store::domain::subscription_components::{
-    CreateSubscriptionComponents, ExtraComponent,
-};
-use meteroid_store::domain::{
+use meteroid_domain::credit::{GrantClassification, GrantScope};
+use meteroid_domain::credit_outlook::{CreditGroupKind, UpcomingInvoiceForecast};
+use meteroid_domain::enums::{BillingPeriodEnum, FeeTypeEnum};
+use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef, UsagePricingModel};
+use meteroid_domain::prices::{FeeStructure, Pricing};
+use meteroid_domain::subscription_components::{CreateSubscriptionComponents, ExtraComponent};
+use meteroid_domain::{
     CreateSubscription, LineItem, SubscriptionActivationCondition, SubscriptionNew, UsagePeriod,
 };
+use meteroid_store::clients::usage::{GroupedUsageData, UsageData};
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit::customer_credit::DEFAULT_PRIORITY;
 use meteroid_store::repositories::credit::customer_credit_wallets::FundCustomerCreditWallet;
@@ -522,8 +518,8 @@ async fn the_next_invoice_applies_a_scheduled_plan_change_as_executing_it_will(
     #[future] test_env: TestEnv,
 ) {
     use crate::data::ids::{COMP_STARTER_SEATS_ID, PLAN_VERSION_STARTER_ID, QUANTITY_SEATS_ID};
-    use meteroid_store::domain::credit_outlook::UpcomingChange;
-    use meteroid_store::domain::subscription_components::{
+    use meteroid_domain::credit_outlook::UpcomingChange;
+    use meteroid_domain::subscription_components::{
         ComponentParameterization, ComponentParameters,
     };
     use meteroid_store::repositories::subscriptions::slots::SubscriptionSlotsInterfaceAuto;
@@ -705,7 +701,7 @@ async fn a_draft_reserves_what_finalizing_it_will_bill_from_current_usage() {
     );
     assert_ne!(
         march.status,
-        meteroid_store::domain::enums::InvoiceStatusEnum::Draft,
+        meteroid_domain::enums::InvoiceStatusEnum::Draft,
         "billed, not estimated"
     );
     assert_eq!(march.total, next.content.total);
@@ -938,9 +934,9 @@ impl meteroid_store::clients::usage::UsageClient for BlockingUsage {
         &self,
         tenant_id: &common_domain::ids::TenantId,
         customer_id: &common_domain::ids::CustomerId,
-        metric: &meteroid_store::domain::BillableMetric,
+        metric: &meteroid_domain::BillableMetric,
         period: UsagePeriod,
-    ) -> meteroid_store::StoreResult<UsageData> {
+    ) -> meteroid_domain::StoreResult<UsageData> {
         if self.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
             self.entered.notify_one();
             self.release.notified().await;
@@ -954,10 +950,10 @@ impl meteroid_store::clients::usage::UsageClient for BlockingUsage {
         &self,
         tenant_id: &common_domain::ids::TenantId,
         customer_id: &common_domain::ids::CustomerId,
-        metric: &meteroid_store::domain::BillableMetric,
+        metric: &meteroid_domain::BillableMetric,
         group_by: &str,
         period: UsagePeriod,
-    ) -> meteroid_store::StoreResult<UsageData> {
+    ) -> meteroid_domain::StoreResult<UsageData> {
         self.inner
             .fetch_usage_grouped_by(tenant_id, customer_id, metric, group_by, period)
             .await
@@ -967,9 +963,9 @@ impl meteroid_store::clients::usage::UsageClient for BlockingUsage {
         &self,
         tenant_id: &common_domain::ids::TenantId,
         customer_id: &common_domain::ids::CustomerId,
-        metric: &meteroid_store::domain::BillableMetric,
+        metric: &meteroid_domain::BillableMetric,
         period: UsagePeriod,
-    ) -> meteroid_store::StoreResult<Decimal> {
+    ) -> meteroid_domain::StoreResult<Decimal> {
         self.inner
             .fetch_total_usage(tenant_id, customer_id, metric, period)
             .await
@@ -979,9 +975,9 @@ impl meteroid_store::clients::usage::UsageClient for BlockingUsage {
         &self,
         tenant_id: &common_domain::ids::TenantId,
         customer_id: &common_domain::ids::CustomerId,
-        metric: &meteroid_store::domain::BillableMetric,
+        metric: &meteroid_domain::BillableMetric,
         period: UsagePeriod,
-    ) -> meteroid_store::StoreResult<meteroid_store::clients::usage::WindowedUsageData> {
+    ) -> meteroid_domain::StoreResult<meteroid_store::clients::usage::WindowedUsageData> {
         self.inner
             .fetch_windowed_usage(tenant_id, customer_id, metric, period)
             .await
@@ -991,9 +987,9 @@ impl meteroid_store::clients::usage::UsageClient for BlockingUsage {
         &self,
         tenant_id: &common_domain::ids::TenantId,
         customer_id: Option<&common_domain::ids::CustomerId>,
-        metric: &meteroid_store::domain::BillableMetric,
+        metric: &meteroid_domain::BillableMetric,
         period: UsagePeriod,
-    ) -> meteroid_store::StoreResult<UsageData> {
+    ) -> meteroid_domain::StoreResult<UsageData> {
         self.inner
             .fetch_usage_summary(tenant_id, customer_id, metric, period)
             .await
@@ -1003,7 +999,7 @@ impl meteroid_store::clients::usage::UsageClient for BlockingUsage {
         &self,
         tenant_id: &common_domain::ids::TenantId,
         options: meteroid_store::clients::usage::EventSearchOptions,
-    ) -> meteroid_store::StoreResult<meteroid_store::clients::usage::EventSearchResult> {
+    ) -> meteroid_domain::StoreResult<meteroid_store::clients::usage::EventSearchResult> {
         self.inner.search_events(tenant_id, options).await
     }
 
@@ -1011,7 +1007,7 @@ impl meteroid_store::clients::usage::UsageClient for BlockingUsage {
         &self,
         tenant_id: &common_domain::ids::TenantId,
         request: meteroid_store::clients::usage::IngestEventsRequest,
-    ) -> meteroid_store::StoreResult<meteroid_store::clients::usage::IngestEventsResult> {
+    ) -> meteroid_domain::StoreResult<meteroid_store::clients::usage::IngestEventsResult> {
         self.inner.ingest_events(tenant_id, request).await
     }
 }
@@ -1024,7 +1020,7 @@ impl meteroid_store::clients::usage::UsageClient for BlockingUsage {
 async fn a_previewed_change_reads_metering_without_holding_its_subscription() {
     use crate::data::ids::{PLAN_VERSION_USAGE_ALPHA_ID, PLAN_VERSION_USAGE_BETA_ID};
     use diesel_async::SimpleAsyncConnection;
-    use meteroid_store::domain::credit_outlook::UpcomingChange;
+    use meteroid_domain::credit_outlook::UpcomingChange;
 
     let inner = meteroid_store::clients::usage::MutableMockUsageClient::new();
     let at = NaiveDateTime::default();

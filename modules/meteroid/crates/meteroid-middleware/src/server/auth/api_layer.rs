@@ -22,9 +22,9 @@ use common_grpc::middleware::server::auth::{AuthenticatedState, DelegatedCredent
 use futures_util::TryFutureExt;
 use futures_util::future::BoxFuture;
 use http::StatusCode;
+use meteroid_domain::portal_tokens::PORTAL_LINK_EXPIRED;
+use meteroid_domain::users::UserSessionState;
 use meteroid_store::Store;
-use meteroid_store::domain::portal_tokens::PORTAL_LINK_EXPIRED;
-use meteroid_store::domain::users::UserSessionState;
 use meteroid_store::repositories::OrganizationsInterface;
 use std::task::{Context, Poll};
 use tonic::Status;

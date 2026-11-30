@@ -7,16 +7,16 @@ use common_domain::ids::{ScheduledEventId, SubscriptionId, SubscriptionPriceComp
 use diesel_models::enums::SubscriptionChangeKindEnum;
 use diesel_models::subscription_changes::SubscriptionChangeRow;
 use diesel_models::subscription_facts::SubscriptionEndingRow;
-use meteroid_store::domain::scheduled_events::PhaseSeats;
-use meteroid_store::domain::subscription_amendment::{
+use meteroid_domain::scheduled_events::PhaseSeats;
+use meteroid_domain::subscription_amendment::{
     AddOnChanges, ComponentChanges, SubscriptionAmendment,
 };
-use meteroid_store::domain::subscription_changes::PlanChangeMode;
-use meteroid_store::domain::subscription_components::SubscriptionFee;
-use meteroid_store::domain::subscription_phases::{
+use meteroid_domain::subscription_changes::PlanChangeMode;
+use meteroid_domain::subscription_components::SubscriptionFee;
+use meteroid_domain::subscription_phases::{
     PhaseComponent, PhaseMinimum, PhaseTerms, RewriteEffect, SubscriptionPhaseInput,
 };
-use meteroid_store::domain::{
+use meteroid_domain::{
     ComponentParameterization, ComponentParameters, CreateSubscriptionComponents,
 };
 use meteroid_store::repositories::CreditNoteInterface;
@@ -190,8 +190,7 @@ pub(super) async fn set_phases(
     env: &TestEnv,
     sub_id: SubscriptionId,
     phases: Vec<SubscriptionPhaseInput>,
-) -> meteroid_store::StoreResult<Vec<meteroid_store::domain::subscription_phases::SubscriptionPhase>>
-{
+) -> meteroid_domain::StoreResult<Vec<meteroid_domain::subscription_phases::SubscriptionPhase>> {
     env.services()
         .set_subscription_phases(Actor::System, TENANT_ID, sub_id, phases)
         .await
@@ -564,7 +563,7 @@ async fn a_seat_floor_bills_at_least_its_seats(#[future] test_env: TestEnv) {
             sub_id,
             COMP_STARTER_SEATS_ID,
             1,
-            meteroid_store::domain::SlotUpgradeBillingMode::Optimistic,
+            meteroid_domain::SlotUpgradeBillingMode::Optimistic,
             Actor::System,
         )
         .await
@@ -647,8 +646,8 @@ async fn a_phase_minimum_binds_its_own_periods(#[future] test_env: TestEnv) {
 async fn item(
     env: &TestEnv,
     sub_id: SubscriptionId,
-    input: meteroid_store::domain::subscription_phases::TimelineItemInput,
-) -> meteroid_store::StoreResult<meteroid_store::domain::subscription_phases::TimelineItem> {
+    input: meteroid_domain::subscription_phases::TimelineItemInput,
+) -> meteroid_domain::StoreResult<meteroid_domain::subscription_phases::TimelineItem> {
     env.services()
         .add_timeline_item(Actor::System, TENANT_ID, sub_id, input)
         .await
@@ -667,9 +666,7 @@ fn sso_lines(lines: Vec<String>) -> Vec<String> {
 #[rstest]
 #[tokio::test]
 async fn a_free_add_on_trial_converts_to_paid_on_its_end(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::subscription_phases::{
-        ItemEnd, TimelineItemInput, TimelineItemTerms,
-    };
+    use meteroid_domain::subscription_phases::{ItemEnd, TimelineItemInput, TimelineItemTerms};
     let env = test_env.await;
     env.set_now(at(1, 15, 12));
     let starter = starter_from_jan_1(&env).await;
@@ -711,9 +708,7 @@ async fn a_free_add_on_trial_converts_to_paid_on_its_end(#[future] test_env: Tes
 #[rstest]
 #[tokio::test]
 async fn a_dated_add_on_bills_its_window_and_a_removed_one_nothing(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::subscription_phases::{
-        ItemEnd, TimelineItemInput, TimelineItemTerms,
-    };
+    use meteroid_domain::subscription_phases::{ItemEnd, TimelineItemInput, TimelineItemTerms};
     let env = test_env.await;
     env.set_now(at(1, 15, 12));
     let starter = starter_from_jan_1(&env).await;
@@ -762,9 +757,7 @@ async fn a_dated_add_on_bills_its_window_and_a_removed_one_nothing(#[future] tes
 #[rstest]
 #[tokio::test]
 async fn a_dated_add_on_is_guarded_and_withdrawn_at_termination(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::subscription_phases::{
-        ItemEnd, TimelineItemInput, TimelineItemTerms,
-    };
+    use meteroid_domain::subscription_phases::{ItemEnd, TimelineItemInput, TimelineItemTerms};
     let env = test_env.await;
     env.set_now(at(1, 15, 12));
     let starter = starter_from_jan_1(&env).await;
@@ -838,13 +831,13 @@ async fn discount(
     percent: Decimal,
     start: NaiveDate,
     until: NaiveDate,
-) -> meteroid_store::StoreResult<meteroid_store::domain::subscription_phases::DatedDiscount> {
+) -> meteroid_domain::StoreResult<meteroid_domain::subscription_phases::DatedDiscount> {
     env.services()
         .add_dated_discount(
             Actor::System,
             TENANT_ID,
             sub_id,
-            meteroid_store::domain::subscription_phases::DatedDiscountInput {
+            meteroid_domain::subscription_phases::DatedDiscountInput {
                 component,
                 percent,
                 start_date: start,
@@ -1045,10 +1038,10 @@ pub(super) fn edit_price(
     cents: i64,
     slot: bool,
 ) -> SubscriptionAmendment {
-    use meteroid_store::domain::enums::BillingPeriodEnum;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput};
-    use meteroid_store::domain::prices::Pricing;
-    use meteroid_store::domain::subscription_amendment::EditComponent;
+    use meteroid_domain::enums::BillingPeriodEnum;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput};
+    use meteroid_domain::prices::Pricing;
+    use meteroid_domain::subscription_amendment::EditComponent;
     let rate = Decimal::new(cents, 2);
     SubscriptionAmendment {
         apply_mode: PlanChangeMode::Immediate,
@@ -1061,9 +1054,7 @@ pub(super) fn edit_price(
                     currency: "EUR".to_string(),
                     pricing: if slot {
                         Pricing::Slot {
-                            model: meteroid_store::domain::price_components::RatingModel::PerUnit {
-                                rate,
-                            },
+                            model: meteroid_domain::price_components::RatingModel::PerUnit { rate },
                             min_slots: None,
                             max_slots: None,
                         }
@@ -1086,9 +1077,7 @@ pub(super) fn edit_price(
 #[rstest]
 #[tokio::test]
 async fn far_dated_timeline_changes_keep_their_day(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::subscription_phases::{
-        ItemEnd, TimelineItemInput, TimelineItemTerms,
-    };
+    use meteroid_domain::subscription_phases::{ItemEnd, TimelineItemInput, TimelineItemTerms};
     let env = test_env.await;
     env.set_now(at(1, 15, 12));
     let starter = starter_from_jan_1(&env).await;
@@ -1312,9 +1301,9 @@ async fn edits_ahead_of_the_timeline_rewrite_it(#[future] test_env: TestEnv) {
                 apply_mode: PlanChangeMode::EndOfPeriod,
                 component_changes: ComponentChanges::default(),
                 add_on_changes: AddOnChanges {
-                    added: vec![meteroid_store::domain::CreateSubscriptionAddOn {
+                    added: vec![meteroid_domain::CreateSubscriptionAddOn {
                         add_on_id: sso,
-                        customization: meteroid_store::domain::SubscriptionAddOnCustomization::None,
+                        customization: meteroid_domain::SubscriptionAddOnCustomization::None,
                         quantity: 1,
                     }],
                     edited: vec![],
@@ -1451,9 +1440,9 @@ async fn a_change_moving_renewals_off_a_phase_is_refused(#[future] test_env: Tes
                 apply_mode: PlanChangeMode::Immediate,
                 component_changes: ComponentChanges::default(),
                 add_on_changes: AddOnChanges {
-                    added: vec![meteroid_store::domain::CreateSubscriptionAddOn {
+                    added: vec![meteroid_domain::CreateSubscriptionAddOn {
                         add_on_id: sso,
-                        customization: meteroid_store::domain::SubscriptionAddOnCustomization::None,
+                        customization: meteroid_domain::SubscriptionAddOnCustomization::None,
                         quantity: 1,
                     }],
                     edited: vec![],
@@ -1536,7 +1525,7 @@ pub(super) fn switch_to(
                 ..Default::default()
             })
             .collect(),
-        plan: Some(meteroid_store::domain::subscription_phases::PhasePlan {
+        plan: Some(meteroid_domain::subscription_phases::PhasePlan {
             plan_version_id,
             option: None,
             component_params: vec![],
@@ -1866,7 +1855,7 @@ async fn a_discount_inside_periods_settles_each_boundary(#[future] test_env: Tes
             Actor::System,
             TENANT_ID,
             starter.sub_id,
-            meteroid_store::domain::subscription_phases::DatedDiscountInput {
+            meteroid_domain::subscription_phases::DatedDiscountInput {
                 component: starter.platform,
                 percent: dec!(20),
                 start_date: day(3, 15),
@@ -1906,13 +1895,13 @@ async fn set_term(
     auto_renew: bool,
     uplift: Option<Decimal>,
     notice_days: u32,
-) -> meteroid_store::StoreResult<meteroid_store::domain::subscription_phases::SubscriptionTerm> {
+) -> meteroid_domain::StoreResult<meteroid_domain::subscription_phases::SubscriptionTerm> {
     env.services()
         .set_subscription_term(
             Actor::System,
             TENANT_ID,
             sub_id,
-            meteroid_store::domain::subscription_phases::SubscriptionTermInput {
+            meteroid_domain::subscription_phases::SubscriptionTermInput {
                 term_end,
                 auto_renew,
                 renewal_months: 2,
@@ -2175,10 +2164,8 @@ async fn a_projection_bills_a_change_inside_the_period_once(#[future] test_env: 
     );
 }
 
-fn term_input(
-    term_end: NaiveDate,
-) -> meteroid_store::domain::subscription_phases::SubscriptionTermInput {
-    meteroid_store::domain::subscription_phases::SubscriptionTermInput {
+fn term_input(term_end: NaiveDate) -> meteroid_domain::subscription_phases::SubscriptionTermInput {
+    meteroid_domain::subscription_phases::SubscriptionTermInput {
         term_end,
         auto_renew: false,
         renewal_months: 2,
@@ -2193,7 +2180,7 @@ fn term_input(
 #[rstest]
 #[tokio::test]
 async fn a_batch_of_timeline_edits_applies_in_order(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::subscription_phases::TimelineOp;
+    use meteroid_domain::subscription_phases::TimelineOp;
     let env = test_env.await;
     env.set_now(at(1, 15, 12));
     let starter = starter_from_jan_1(&env).await;
@@ -2223,7 +2210,7 @@ async fn a_batch_of_timeline_edits_applies_in_order(#[future] test_env: TestEnv)
 #[rstest]
 #[tokio::test]
 async fn a_refused_edit_rolls_its_whole_batch_back(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::subscription_phases::{DatedDiscountInput, TimelineOp};
+    use meteroid_domain::subscription_phases::{DatedDiscountInput, TimelineOp};
     let env = test_env.await;
     env.set_now(at(1, 15, 12));
     let starter = starter_from_jan_1(&env).await;
@@ -2314,7 +2301,7 @@ async fn a_phase_switches_to_another_option_of_its_plan(#[future] test_env: Test
             day(3, 1),
             "Annual",
             PhaseTerms {
-                plan: Some(meteroid_store::domain::subscription_phases::PhasePlan {
+                plan: Some(meteroid_domain::subscription_phases::PhasePlan {
                     plan_version_id: pro,
                     option: Some("annual".to_string()),
                     component_params: vec![],
@@ -2396,9 +2383,9 @@ async fn an_uplift_renewal_renews_beside_an_amendment_of_its_day(#[future] test_
                 apply_mode: PlanChangeMode::EndOfPeriod,
                 component_changes: ComponentChanges::default(),
                 add_on_changes: AddOnChanges {
-                    added: vec![meteroid_store::domain::CreateSubscriptionAddOn {
+                    added: vec![meteroid_domain::CreateSubscriptionAddOn {
                         add_on_id: sso,
-                        customization: meteroid_store::domain::SubscriptionAddOnCustomization::None,
+                        customization: meteroid_domain::SubscriptionAddOnCustomization::None,
                         quantity: 1,
                     }],
                     edited: vec![],

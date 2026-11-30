@@ -9,20 +9,20 @@ use tonic::Code;
 use common_domain::ids::{
     BaseId, CreditOperationId, CustomerId, CustomerPaymentMethodId, EventId, WalletId,
 };
-use meteroid_grpc::meteroid::portal::checkout::v1 as portal;
-use meteroid_store::domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
-use meteroid_store::domain::connectors::MockChargeBehavior;
-use meteroid_store::domain::coupons::{CouponCreditScope, CouponDiscount, CouponNew};
-use meteroid_store::domain::credit::TopUpWallet;
-use meteroid_store::domain::customer_emails::{EmailContext, EmailKind};
-use meteroid_store::domain::entity_activity::Actor;
-use meteroid_store::domain::outbox_event::InvoicePdfGeneratedEvent;
-use meteroid_store::domain::{
+use meteroid_domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
+use meteroid_domain::connectors::MockChargeBehavior;
+use meteroid_domain::coupons::{CouponCreditScope, CouponDiscount, CouponNew};
+use meteroid_domain::credit::TopUpWallet;
+use meteroid_domain::customer_emails::{EmailContext, EmailKind};
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::jwt_claims::ResourceAccess;
+use meteroid_domain::outbox_event::InvoicePdfGeneratedEvent;
+use meteroid_domain::{
     CreateCheckoutSession, CustomerPatch, InvoicePaymentStatus, InvoicingEntityPatch,
     PaymentStatusEnum,
 };
-use meteroid_store::errors::StoreError;
-use meteroid_store::jwt_claims::ResourceAccess;
+use meteroid_grpc::meteroid::portal::checkout::v1 as portal;
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::customers::CustomersInterfaceAuto;
@@ -531,7 +531,7 @@ async fn portal_add_card(
     for_payment: bool,
 ) -> CustomerPaymentMethodId {
     use meteroid_grpc::meteroid::portal::shared::v1 as shared;
-    let token = meteroid_store::jwt_claims::generate_portal_token(
+    let token = meteroid_domain::jwt_claims::generate_portal_token(
         &env.setup.config.jwt_secret,
         TENANT_ID,
         resource,
@@ -1120,7 +1120,7 @@ fn session_with_code(customer: CustomerId, coupon_code: Option<&str>) -> CreateC
         billing_day_anchor: Some(15),
         net_terms: None,
         offer: Default::default(),
-        trial: meteroid_store::domain::trials::TrialRequest::None,
+        trial: meteroid_domain::trials::TrialRequest::None,
         end_date: None,
         auto_advance_invoices: true,
         charge_automatically: true,
@@ -1148,7 +1148,7 @@ async fn checkout_with_code(
     session: common_domain::ids::CheckoutSessionId,
     code: Option<&str>,
 ) -> Result<portal::Checkout, tonic::Status> {
-    let token = meteroid_store::jwt_claims::generate_portal_token(
+    let token = meteroid_domain::jwt_claims::generate_portal_token(
         &env.setup.config.jwt_secret,
         TENANT_ID,
         ResourceAccess::CheckoutSession(session),

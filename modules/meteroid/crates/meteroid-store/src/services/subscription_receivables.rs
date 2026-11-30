@@ -15,15 +15,15 @@ use diesel_models::query::account_signals::{
 use error_stack::Report;
 use uuid::Uuid;
 
-use crate::StoreResult;
-use crate::domain::{LineItem, LineItemKind};
-use crate::errors::StoreError;
-use crate::repositories::credit::customer_credit::source;
 use crate::repositories::credit_notes::cumulative_grant_reversal;
 use crate::repositories::subscriptions::SubscriptionInterface;
 use crate::services::ServicesEdge;
 use crate::services::credit::invalid;
 use crate::services::credit::mint::credit_line_source;
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit::source;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{LineItem, LineItemKind};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OverdueInvoice {

@@ -5,11 +5,11 @@ use common_domain::pgmq::{MessageId, MessageReadQty, MessageReadVtSec, ReadCt};
 use common_logging::GLOBAL_METER;
 use error_stack::ResultExt;
 use itertools::Itertools;
+use meteroid_domain::dead_letter::DeadLetterMessageNew;
+use meteroid_domain::pgmq::extract_tenant_id_from_headers;
+use meteroid_domain::pgmq::{PgmqMessage, PgmqQueue};
+use meteroid_domain::workflow_origin::{self, OriginLink};
 use meteroid_store::Store;
-use meteroid_store::domain::dead_letter::DeadLetterMessageNew;
-use meteroid_store::domain::pgmq::extract_tenant_id_from_headers;
-use meteroid_store::domain::pgmq::{PgmqMessage, PgmqQueue};
-use meteroid_store::domain::workflow_origin::{self, OriginLink};
 use meteroid_store::repositories::dead_letter::DeadLetterInterface;
 use meteroid_store::repositories::pgmq::PgmqInterface;
 use opentelemetry::KeyValue;
@@ -472,7 +472,7 @@ mod tests {
     #[tokio::test]
     async fn a_message_caused_by_a_workflow_is_handled_within_its_origin() {
         use common_domain::ids::{BaseId, WorkflowId, WorkflowRunId};
-        use meteroid_store::domain::outbox_event::{EventType, OutboxPgmqHeaders};
+        use meteroid_domain::outbox_event::{EventType, OutboxPgmqHeaders};
 
         let link = || OriginLink {
             workflow_id: WorkflowId::new(),

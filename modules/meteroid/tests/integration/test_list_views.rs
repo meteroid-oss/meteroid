@@ -14,15 +14,13 @@ use rstest::rstest;
 use serde_json::json;
 use tonic::Code;
 
+use meteroid_domain::StoreResult;
+use meteroid_domain::entity_list_views::{EntityListView, EntityListViewNew, EntityListViewPatch};
+use meteroid_domain::enums::{EntityListType, TenantEnvironmentEnum};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::tenants::TenantNew;
 use meteroid_grpc::meteroid::api::listviews::v1 as grpc;
 use meteroid_grpc::meteroid::api::listviews::v1::EntityListType as ProtoEntityType;
-use meteroid_store::StoreResult;
-use meteroid_store::domain::entity_list_views::{
-    EntityListView, EntityListViewNew, EntityListViewPatch,
-};
-use meteroid_store::domain::enums::{EntityListType, TenantEnvironmentEnum};
-use meteroid_store::domain::tenants::TenantNew;
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::{EntityListViewsInterface, TenantInterface};
 
 use crate::data::ids::*;
@@ -744,7 +742,7 @@ async fn test_views_are_tenant_isolated(#[future] test_env_minimal: TestEnv) {
             TenantNew {
                 name: "Other tenant".to_string(),
                 environment: TenantEnvironmentEnum::Development,
-                email_delivery_mode: Some(meteroid_store::domain::enums::EmailDeliveryMode::Off),
+                email_delivery_mode: Some(meteroid_domain::enums::EmailDeliveryMode::Off),
                 invoicing_entity: None,
             },
             ORGANIZATION_ID,

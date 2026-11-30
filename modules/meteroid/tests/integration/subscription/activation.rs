@@ -14,7 +14,7 @@ use rstest::rstest;
 use crate::data::ids::*;
 use crate::harness::{InvoicesAssertExt, SubscriptionAssertExt, TestEnv, subscription, test_env};
 use diesel_models::enums::SubscriptionStatusEnum;
-use meteroid_store::domain::SubscriptionActivationCondition;
+use meteroid_domain::SubscriptionActivationCondition;
 use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 
 // =============================================================================

@@ -1,9 +1,10 @@
-use crate::domain::oauth::{OauthConnection, OauthVerifier, OauthVerifierData};
-use crate::errors::StoreError;
-use crate::{Store, StoreResult};
+use crate::Store;
 use async_trait::async_trait;
 use diesel_models::oauth_verifiers::OauthVerifierRow;
 use error_stack::{Report, ResultExt};
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::oauth::{OauthConnection, OauthVerifier, OauthVerifierData};
 use meteroid_oauth::model::{OAuthTokens, OauthProvider};
 use secrecy::{ExposeSecret, SecretString};
 use std::ops::Sub;

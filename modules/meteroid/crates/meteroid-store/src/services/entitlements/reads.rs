@@ -1,8 +1,9 @@
 //! Keyset pages of entitlement rows for the APIs: an owner's open rows, a row's versions.
-use crate::domain::entitlements::Entitlement;
-use crate::{Store, StoreResult};
+use crate::Store;
 use common_domain::ids::{EntitlementEntityId, EntitlementId, FeatureId, TenantId};
 use diesel_models::entitlements::EntitlementRow;
+use meteroid_domain::StoreResult;
+use meteroid_domain::entitlements::Entitlement;
 
 fn sql_limit(limit: usize) -> i64 {
     i64::try_from(limit).unwrap_or(i64::MAX)

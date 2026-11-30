@@ -5,14 +5,15 @@ use crate::pgmq::processor::{HandleResult, PgmqHandler};
 use common_domain::pgmq::MessageId;
 use common_eventbus::Event;
 use error_stack::ResultExt;
-use meteroid_store::domain::PaymentStatusEnum;
-use meteroid_store::domain::outbox_event::OutboxEvent;
-use meteroid_store::domain::pgmq::{
+use meteroid_domain::PaymentStatusEnum;
+use meteroid_domain::StoreResult;
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::pgmq::{
     CreditNotePdfRequestEvent, InvoicePdfRequestEvent, PgmqMessage, PgmqMessageNew, PgmqQueue,
 };
-use meteroid_store::domain::workflow_origin::spawn_in_origin;
+use meteroid_domain::workflow_origin::spawn_in_origin;
 use meteroid_store::repositories::pgmq::PgmqInterface;
-use meteroid_store::{Services, Store, StoreResult};
+use meteroid_store::{Services, Store};
 use std::sync::Arc;
 
 #[derive(Clone)]

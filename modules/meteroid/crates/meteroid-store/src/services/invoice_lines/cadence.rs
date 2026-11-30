@@ -6,17 +6,17 @@
 use chrono::NaiveDate;
 use error_stack::Report;
 
-use crate::StoreResult;
-use crate::domain::SubscriptionDetails;
-use crate::errors::StoreError;
 use crate::store::PgConn;
-use crate::utils::periods::CadenceRun;
 use common_domain::ids::{SubscriptionId, SubscriptionPriceComponentId, TenantId};
 use diesel_models::invoices::InvoiceRow;
 use diesel_models::lock::CustomerLock;
 use diesel_models::subscription_components::SubscriptionComponentRow;
 use diesel_models::subscription_events::SubscriptionEventRow;
 use diesel_models::subscriptions::SubscriptionRow;
+use meteroid_domain::StoreResult;
+use meteroid_domain::SubscriptionDetails;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::utils::periods::CadenceRun;
 
 /// The subscription a cadence is read for, as it stands when the invoice is computed.
 #[derive(Clone, Copy, Debug)]
@@ -41,7 +41,7 @@ impl CadenceSubject {
         }
     }
 
-    pub(crate) fn of_subscription(sub: &crate::domain::Subscription) -> Self {
+    pub(crate) fn of_subscription(sub: &meteroid_domain::Subscription) -> Self {
         Self {
             tenant_id: sub.tenant_id,
             subscription_id: sub.id,
@@ -258,7 +258,7 @@ async fn bills_new_cadence_on(
     .await
     .map_err(Into::<Report<StoreError>>::into)?
     {
-        let period: crate::domain::enums::SubscriptionFeeBillingPeriod = row.period.into();
+        let period: meteroid_domain::enums::SubscriptionFeeBillingPeriod = row.period.into();
         if period
             .as_billing_period_opt()
             .is_some_and(|period| period.as_months() == months)
@@ -318,7 +318,7 @@ async fn cadences_around(
         .await
         .map_err(Into::<Report<StoreError>>::into)?;
     let months = |window: &diesel_models::subscription_facts::SubscriptionPlanWindowRow| {
-        crate::domain::enums::BillingPeriodEnum::from(window.cadence.clone()).as_months()
+        meteroid_domain::enums::BillingPeriodEnum::from(window.cadence.clone()).as_months()
     };
     let before = windows
         .iter()
@@ -342,7 +342,7 @@ async fn cadences_around(
         if !is_closed && !is_opened {
             continue;
         }
-        let period: crate::domain::enums::SubscriptionFeeBillingPeriod = row.period.into();
+        let period: meteroid_domain::enums::SubscriptionFeeBillingPeriod = row.period.into();
         let Some(months) = period
             .as_billing_period_opt()
             .map(|period| period.as_months())

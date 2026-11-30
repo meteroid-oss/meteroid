@@ -1,31 +1,12 @@
 use super::context::SubscriptionCreationContext;
-use super::payment_method::PaymentSetupResult;
-use crate::constants::{Currencies, Currency};
-use crate::domain::checkout_sessions::{CheckoutType, CreateCheckoutSession};
-use crate::domain::coupons::Coupon;
-use crate::domain::custom_property_definitions::CustomPropertyMode;
-use crate::domain::entity_activity::Actor;
-use crate::domain::enums::BillingPeriodEnum;
-use crate::domain::enums::{CustomPropertyEntityType, SubscriptionEventType};
-use crate::domain::outbox_event::SubscriptionOrigin;
-use crate::domain::slot_transactions::SlotTransactionNewInternal;
-use crate::domain::{
-    CreateSubscription, CreateSubscriptionAddOns, CreateSubscriptionComponents,
-    CreateSubscriptionFromQuote, CreatedSubscription, Customer, PaymentMethodsConfig,
-    SubscriptionActivationCondition, SubscriptionAddOnNew, SubscriptionAddOnNewInternal,
-    SubscriptionComponentNew, SubscriptionComponentNewInternal, SubscriptionNew,
-    SubscriptionNewEnriched, SubscriptionStatusEnum,
-};
-use crate::errors::{StoreError, StoreErrorReport};
 use crate::services::InvoiceBillingMode;
+use crate::services::Services;
 use crate::services::subscriptions::currency::{SubscriptionCurrency, add_on_term};
 use crate::services::subscriptions::utils::{
     PendingMaterialization, creation_minimum_for_mrr, extract_billing_period,
     process_create_subscription_add_ons, process_create_subscription_components,
 };
 use crate::store::PgConn;
-use crate::utils::periods::{calculate_advance_period_range, find_period_containing_date};
-use crate::{StoreResult, services::Services};
 use chrono::{Datelike, NaiveDate};
 use common_domain::ids::{BaseId, CouponId, QuoteId, SubscriptionId, TenantId};
 use common_eventbus::{Event, EventBus};
@@ -39,6 +20,28 @@ use diesel_models::subscription_events::SubscriptionEventRow;
 use diesel_models::subscriptions::{SubscriptionRow, SubscriptionRowNew};
 use error_stack::{Report, ResultExt};
 use futures::TryFutureExt;
+use meteroid_domain::StoreResult;
+use meteroid_domain::checkout_sessions::{CheckoutType, CreateCheckoutSession};
+use meteroid_domain::constants::{Currencies, Currency};
+use meteroid_domain::coupons::Coupon;
+use meteroid_domain::custom_property_definitions::CustomPropertyMode;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::enums::BillingPeriodEnum;
+use meteroid_domain::enums::{CustomPropertyEntityType, SubscriptionEventType};
+use meteroid_domain::errors::{StoreError, StoreErrorReport};
+use meteroid_domain::outbox_event::SubscriptionOrigin;
+use meteroid_domain::slot_transactions::SlotTransactionNewInternal;
+use meteroid_domain::subscriptions::PaymentSetupResult;
+use meteroid_domain::utils::periods::{
+    calculate_advance_period_range, find_period_containing_date,
+};
+use meteroid_domain::{
+    CreateSubscription, CreateSubscriptionAddOns, CreateSubscriptionComponents,
+    CreateSubscriptionFromQuote, CreatedSubscription, Customer, PaymentMethodsConfig,
+    SubscriptionActivationCondition, SubscriptionAddOnNew, SubscriptionAddOnNewInternal,
+    SubscriptionComponentNew, SubscriptionComponentNewInternal, SubscriptionNew,
+    SubscriptionNewEnriched, SubscriptionStatusEnum,
+};
 use scoped_futures::ScopedFutureExt;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -50,11 +53,11 @@ use uuid::Uuid;
 pub struct ProcessedSubscription {
     subscription: SubscriptionRowNew,
     /// Its trial, resolved once (R-153); recorded with its facts.
-    trial: Option<crate::domain::trials::ResolvedTrial>,
+    trial: Option<meteroid_domain::trials::ResolvedTrial>,
     /// Its offer, resolved with its trial (R-170); recorded after its codes.
-    offer: Option<crate::domain::offers::ResolvedOffer>,
+    offer: Option<meteroid_domain::offers::ResolvedOffer>,
     /// The later phases of its template or quote, written with it (R-154, R-155).
-    later_phases: Vec<crate::domain::trial_offers::PlanPhaseTemplate>,
+    later_phases: Vec<meteroid_domain::trial_offers::PlanPhaseTemplate>,
     components: Vec<SubscriptionComponentRowNew>,
     add_ons: Vec<SubscriptionAddOnRowNew>,
     /// The coupons it is created with, in the order asked, each once: redeemed as it is
@@ -75,13 +78,13 @@ pub struct ProcessedSubscription {
     skip_checkout_session: bool,
     /// When true, skip billing for this subscription (migration mode).
     skip_past_invoices: bool,
-    entitlements: Vec<crate::domain::entitlements::EntitlementSpec>,
+    entitlements: Vec<meteroid_domain::entitlements::EntitlementSpec>,
     excluded_components: Vec<common_domain::ids::PriceComponentId>,
     /// Snapshot of the plan minimum at subscription creation time. None when the plan has no minimum.
-    minimum: Option<crate::domain::plan_minimums::PlanMinimum>,
+    minimum: Option<meteroid_domain::plan_minimums::PlanMinimum>,
     /// Operator-set minimum override. When present it supersedes `minimum` and is written as
     /// an `is_override = true` row.
-    minimum_override: Option<(i64, crate::domain::plan_minimums::CreateMinimumScope)>,
+    minimum_override: Option<(i64, meteroid_domain::plan_minimums::CreateMinimumScope)>,
     /// When true (and no override), the plan minimum snapshot is skipped entirely.
     drop_minimum: bool,
     /// Inserted not started: the lifecycle starts it and bills its first period.
@@ -141,9 +144,9 @@ pub struct DetailedSubscription {
     pub slot_transactions: Vec<SlotTransactionNewInternal>,
     pub pending_materializations: Vec<PendingMaterialization>,
     pub pending_addon_materializations: Vec<PendingMaterialization>,
-    pub entitlements: Vec<crate::domain::entitlements::EntitlementSpec>,
+    pub entitlements: Vec<meteroid_domain::entitlements::EntitlementSpec>,
     /// Operator-set minimum override applied at creation. Replaces the plan snapshot when present.
-    minimum_override: Option<(i64, crate::domain::plan_minimums::CreateMinimumScope)>,
+    minimum_override: Option<(i64, meteroid_domain::plan_minimums::CreateMinimumScope)>,
     /// When true (and no override), the plan minimum snapshot is skipped entirely.
     drop_minimum: bool,
     /// The tax the quoted prices carry, resolved in the gather step. `None` for a
@@ -153,11 +156,11 @@ pub struct DetailedSubscription {
     excluded_components: Vec<common_domain::ids::PriceComponentId>,
     /// The later phases of its plan version's template or its quote, written with it (R-154,
     /// R-155).
-    later_phases: Vec<crate::domain::trial_offers::PlanPhaseTemplate>,
+    later_phases: Vec<meteroid_domain::trial_offers::PlanPhaseTemplate>,
     /// Its trial, resolved with the context (R-153).
-    pub trial: Option<crate::domain::trials::ResolvedTrial>,
+    pub trial: Option<meteroid_domain::trials::ResolvedTrial>,
     /// Its offer, resolved with its trial (R-170).
-    pub offer: Option<crate::domain::offers::ResolvedOffer>,
+    pub offer: Option<meteroid_domain::offers::ResolvedOffer>,
 }
 
 impl DetailedSubscription {
@@ -189,8 +192,8 @@ impl DetailedSubscription {
     /// prices its fees, the later ones are written with it (R-154, R-155).
     pub(crate) fn with_phases(
         &mut self,
-        phases: Vec<crate::domain::trial_offers::PlanPhaseTemplate>,
-    ) -> crate::StoreResult<()> {
+        phases: Vec<meteroid_domain::trial_offers::PlanPhaseTemplate>,
+    ) -> meteroid_domain::StoreResult<()> {
         let mut phases = phases;
         let fees: Vec<_> = self
             .components
@@ -198,8 +201,9 @@ impl DetailedSubscription {
             .map(|component| (component.price_component_id, &component.fee))
             .collect();
         let precision = u32::from(self.currency.precision);
-        crate::services::plan_phases::price_list_rates(&mut phases, &fees, precision)?;
-        let priced = crate::services::plan_phases::priced_at_start(&phases, &fees, precision)?;
+        meteroid_domain::subscription_phases::price_list_rates(&mut phases, &fees, precision)?;
+        let priced =
+            meteroid_domain::subscription_phases::priced_at_start(&phases, &fees, precision)?;
         for (component, fee) in self.components.iter_mut().zip(priced) {
             if let Some(fee) = fee {
                 component.fee = fee;
@@ -502,7 +506,7 @@ impl Services {
         let sells_credit = sub.components.iter().any(|c| c.fee.sells_credit())
             || sub.add_ons.iter().any(|a| a.fee.sells_credit());
         let net_terms = sub.subscription.net_terms.unwrap_or_else(|| {
-            crate::domain::subscriptions::default_net_terms(
+            meteroid_domain::subscriptions::default_net_terms(
                 sells_credit,
                 u32::try_from(plan.net_terms).unwrap_or(0),
             )
@@ -583,7 +587,7 @@ impl Services {
                     } else {
                         // Trial has ended (or no trial): the current period on the grid its fees
                         // bill on, from the billing start or the free trial's end (R-084).
-                        let grid = crate::utils::periods::base_grid(
+                        let grid = meteroid_domain::utils::periods::base_grid(
                             billing_start_date,
                             effective_billing_start,
                             u32::from(billing_day_anchor),
@@ -595,7 +599,7 @@ impl Services {
                             ))
                         })?;
                         let on = |at| {
-                            crate::utils::periods::cycle_on(&grid, at).ok_or_else(|| {
+                            meteroid_domain::utils::periods::cycle_on(&grid, at).ok_or_else(|| {
                                 Report::new(StoreError::InvalidArgument(
                                     "no billing period on the date".to_string(),
                                 ))
@@ -834,7 +838,7 @@ impl Services {
         subscription: &SubscriptionNew,
         context: &SubscriptionCreationContext,
         resolved: &super::context::ResolvedCustomComponents,
-        plan: &crate::domain::PlanForSubscription,
+        plan: &meteroid_domain::PlanForSubscription,
         sold_in: &SubscriptionCurrency,
     ) -> Result<
         (
@@ -864,7 +868,7 @@ impl Services {
         add_ons: &Option<CreateSubscriptionAddOns>,
         subscription: &SubscriptionNew,
         context: &SubscriptionCreationContext,
-        plan: &crate::domain::PlanForSubscription,
+        plan: &meteroid_domain::PlanForSubscription,
         sold_in: &SubscriptionCurrency,
         term: Option<BillingPeriodEnum>,
     ) -> Result<
@@ -897,8 +901,8 @@ impl Services {
         add_ons: &[SubscriptionAddOnNewInternal],
         _coupons: &[Coupon],
         precision: u8,
-        minimum: Option<&(i64, crate::domain::plan_minimums::MinimumScope)>,
-        period: crate::domain::enums::BillingPeriodEnum,
+        minimum: Option<&(i64, meteroid_domain::plan_minimums::MinimumScope)>,
+        period: meteroid_domain::enums::BillingPeriodEnum,
     ) -> Result<SubscriptionEventRow, StoreErrorReport> {
         // Floor the MRR by the minimum commitment: a subscription whose line spend is below its
         // committed floor still recognizes the floor as recurring revenue (e.g. rate 80 / minimum
@@ -936,7 +940,7 @@ async fn ensure_resources(
     tenant_id: TenantId,
     rows: &[SubscriptionRowNew],
     metric_ids: &HashMap<SubscriptionId, &[common_domain::ids::BillableMetricId]>,
-) -> StoreResult<HashMap<SubscriptionId, crate::domain::SaleWarnings>> {
+) -> StoreResult<HashMap<SubscriptionId, meteroid_domain::SaleWarnings>> {
     use crate::repositories::subscriptions::usage_attribution::{
         ensure_resource_for, ensure_resource_unsold, sale_warnings,
     };
@@ -1092,10 +1096,12 @@ async fn redeem_codes_tx(
         if let Some(offer) = proc.offer.as_ref()
             && let Some(same) = checked.iter().find(|c| c.offer.id == offer.offer_id)
         {
-            return Err(crate::errors::OfferRefusal::AlreadyApplied.report(format!(
-                "coupon {} gives an offer already applied to this subscription",
-                same.coupon.code
-            )));
+            return Err(
+                meteroid_domain::errors::OfferRefusal::AlreadyApplied.report(format!(
+                    "coupon {} gives an offer already applied to this subscription",
+                    same.coupon.code
+                )),
+            );
         }
         let redemptions: Vec<codes::Redemption<'_>> = checked
             .iter()
@@ -1103,7 +1109,7 @@ async fn redeem_codes_tx(
                 subscription_id: row.id,
                 tenant_id,
                 checked,
-                source: crate::domain::offers::OfferSource::Coupon,
+                source: meteroid_domain::offers::OfferSource::Coupon,
                 anchoring: codes::Anchoring::Created,
             })
             .collect();
@@ -1209,7 +1215,7 @@ impl Services {
                     > = HashMap::new();
                     for (sub_idx, proc) in processed.iter().enumerate() {
                         for mat in &proc.pending_materializations {
-                            use crate::domain::price_components::PriceComponentNewInternal;
+                            use meteroid_domain::price_components::PriceComponentNewInternal;
                             use crate::repositories::price_components::resolve_component_internal;
 
                             let internal = PriceComponentNewInternal {
@@ -1245,7 +1251,7 @@ impl Services {
                     > = HashMap::new();
                     for (sub_idx, proc) in processed.iter().enumerate() {
                         for mat in &proc.pending_addon_materializations {
-                            use crate::domain::price_components::PriceComponentNewInternal;
+                            use meteroid_domain::price_components::PriceComponentNewInternal;
                             use crate::repositories::price_components::resolve_component_internal;
 
                             let internal = PriceComponentNewInternal {
@@ -1494,12 +1500,12 @@ impl Services {
                             // product ids + the freshly-minted ones in `materialized`).
                             let effective: Option<(
                                 i64,
-                                crate::domain::plan_minimums::MinimumScope,
+                                meteroid_domain::plan_minimums::MinimumScope,
                                 bool,
                             )> = match &proc.minimum_override {
                                 Some((amount_subunit, create_scope)) => {
                                     let scope = if create_scope.is_all_components() {
-                                        crate::domain::plan_minimums::MinimumScope::AllComponents
+                                        meteroid_domain::plan_minimums::MinimumScope::AllComponents
                                     } else {
                                         // (name, product_id) for this sub's components (existing
                                         // product ids + the freshly-minted ones in `materialized`).
@@ -1540,12 +1546,12 @@ impl Services {
                                     amount_subunit,
                                     includes_all_components: matches!(
                                         scope,
-                                        crate::domain::plan_minimums::MinimumScope::AllComponents
+                                        meteroid_domain::plan_minimums::MinimumScope::AllComponents
                                     ),
                                     is_override,
                                     effective_from: proc.subscription.start_date,
                                 });
-                                if let crate::domain::plan_minimums::MinimumScope::Products(ids) =
+                                if let meteroid_domain::plan_minimums::MinimumScope::Products(ids) =
                                     &scope
                                 {
                                     for &product_id in ids {
@@ -1667,11 +1673,11 @@ impl Services {
                                 billing_start_date: sub.billing_start_date,
                                 billing_day_anchor: Some(sub.billing_day_anchor),
                                 net_terms: Some(sub.net_terms),
-                                offer: crate::domain::offers::OfferRequest::None,
+                                offer: meteroid_domain::offers::OfferRequest::None,
                                 trial: proc.trial.as_ref().map_or(
-                                    crate::domain::trials::TrialRequest::None,
-                                    |trial| crate::domain::trials::TrialRequest::Custom {
-                                        length: crate::domain::trials::TrialLength::Days(
+                                    meteroid_domain::trials::TrialRequest::None,
+                                    |trial| meteroid_domain::trials::TrialRequest::Custom {
+                                        length: meteroid_domain::trials::TrialLength::Days(
                                             trial.days,
                                         ),
                                         free: Some(trial.free),

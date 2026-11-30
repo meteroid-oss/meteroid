@@ -10,11 +10,9 @@ use std::fmt;
 
 use common_domain::ids::{TenantId, WebhookEndpointId};
 use egress_http::{EgressClient, Url};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::webhooks_out::{ImportedSvixWebhookEndpoint, SvixWebhookEndpointImport};
 use meteroid_store::Store;
-use meteroid_store::domain::webhooks_out::{
-    ImportedSvixWebhookEndpoint, SvixWebhookEndpointImport,
-};
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::WebhookOutInterface;
 use meteroid_store::repositories::tenants::TenantInterface;
 use meteroid_store::services::webhooks::out::secret::decode_key;
@@ -430,7 +428,7 @@ fn write_indented(f: &mut fmt::Formatter<'_>, text: &str) -> fmt::Result {
 #[cfg(test)]
 mod tests {
     use common_domain::ids::BaseId;
-    use meteroid_store::domain::webhooks_out::WebhookHeaderInput;
+    use meteroid_domain::webhooks_out::WebhookHeaderInput;
 
     use super::*;
 

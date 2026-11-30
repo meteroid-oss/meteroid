@@ -1,15 +1,7 @@
-use crate::StoreResult;
 use crate::adapters::payment::bridge::payment_intent_from_outcome;
 use crate::adapters::payment::error::{AdoptedCharge, ConnectorError};
 use crate::adapters::payment::model::{ChargeRequest, IdempotencyKey, PaymentDescriptor};
 use crate::adapters::payment::{PaymentConnector, initialize_payment_connector};
-use crate::domain::CheckoutSession;
-use crate::domain::connectors::Connector;
-use crate::domain::entity_activity::Actor;
-use crate::domain::outbox_event::PaymentTransactionEvent;
-use crate::domain::payment_transactions::{PaymentIntent, PaymentNextAction, PaymentTransaction};
-use crate::domain::{DeclineKind, PaymentStatusEnum as DomainPaymentStatus};
-use crate::errors::StoreError;
 use crate::repositories::invoice_account;
 use crate::repositories::payment_transactions::PaymentTransactionInterface;
 use crate::services::InvoiceDelivery;
@@ -32,6 +24,14 @@ use diesel_models::payments::{
     PaymentTransactionRow, PaymentTransactionRowNew, PaymentTransactionRowPatch,
 };
 use error_stack::{Report, ResultExt};
+use meteroid_domain::CheckoutSession;
+use meteroid_domain::StoreResult;
+use meteroid_domain::connectors::Connector;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::PaymentTransactionEvent;
+use meteroid_domain::payment_transactions::{PaymentIntent, PaymentNextAction, PaymentTransaction};
+use meteroid_domain::{DeclineKind, PaymentStatusEnum as DomainPaymentStatus};
 use scoped_futures::ScopedFutureExt;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -364,8 +364,8 @@ impl Services {
                             // settlement completes the checkout past its expiry.
                             matches!(
                                 CheckoutSession::from(session).status,
-                                crate::domain::checkout_sessions::CheckoutSessionStatus::Created
-                                    | crate::domain::checkout_sessions::CheckoutSessionStatus::AwaitingPayment
+                                meteroid_domain::checkout_sessions::CheckoutSessionStatus::Created
+                                    | meteroid_domain::checkout_sessions::CheckoutSessionStatus::AwaitingPayment
                             )
                         }
                         (None, None) => true,
@@ -1054,12 +1054,12 @@ mod tests {
         ConnectorRef, GoCardlessConnector, MollieConnector, PaymentConnector, StancerConnector,
         StripeConnector,
     };
-    use crate::domain::connectors::{
-        GocardlessEnvironment, GocardlessPublicData, GocardlessSensitiveData, MollieSensitiveData,
-        StancerSensitiveData, StripePublicData, StripeSensitiveData,
-    };
     use common_domain::ids::{
         BaseId, ConnectorId, CustomerPaymentMethodId, InvoiceId, PaymentTransactionId, TenantId,
+    };
+    use meteroid_domain::connectors::{
+        GocardlessEnvironment, GocardlessPublicData, GocardlessSensitiveData, MollieSensitiveData,
+        StancerSensitiveData, StripePublicData, StripeSensitiveData,
     };
     use secrecy::SecretString;
 

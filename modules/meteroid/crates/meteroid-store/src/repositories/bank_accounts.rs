@@ -1,12 +1,12 @@
-use crate::domain::entity_activity::Actor;
-use crate::domain::{BankAccount, BankAccountPatch};
-use crate::errors::StoreError;
 use crate::store::Store;
-use crate::{StoreResult, domain};
 use common_domain::ids::{BankAccountId, TenantId};
 use common_eventbus::Event;
 use diesel_models::bank_accounts::{BankAccountRow, BankAccountRowNew, BankAccountRowPatch};
 use error_stack::Report;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{self as domain, StoreResult};
+use meteroid_domain::{BankAccount, BankAccountPatch};
 
 #[async_trait::async_trait]
 pub trait BankAccountsInterface {

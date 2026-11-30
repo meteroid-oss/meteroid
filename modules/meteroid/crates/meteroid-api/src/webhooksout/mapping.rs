@@ -1,9 +1,9 @@
 pub mod webhooks {
     use meteroid_app::conversions::{AsProtoOpt, ProtoConv};
+    use meteroid_domain::enums as domain_enum;
+    use meteroid_domain::webhooks_out as domain;
     use meteroid_grpc::meteroid::api::webhooks::out::v1 as server;
     use meteroid_rest_common::api_versions::receives_v2_payloads;
-    use meteroid_store::domain::enums as domain_enum;
-    use meteroid_store::domain::webhooks_out as domain;
 
     pub fn disabled_reason_to_server(
         value: &domain_enum::WebhookEndpointDisabledReason,

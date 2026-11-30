@@ -8,7 +8,7 @@ license.workspace = true
 [dependencies]
 meteroid-grpc-mapping.workspace = true
 meteroid-rest-common.workspace = true
-meteroid-kit.workspace = true
+meteroid-kit = { workspace = true, features = ["api"] }
 meteroid-app.workspace = true
 billing-core.workspace = true
 error-stack.workspace = true
@@ -57,6 +57,7 @@ url.workspace = true
 image = { workspace = true }
 resvg = { workspace = true }
 meteroid-store.workspace = true
+meteroid-domain.workspace = true
 meteroid-invoicing.workspace = true
 meteroid-mailer.workspace = true
 lazy-regex.workspace = true

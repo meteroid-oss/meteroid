@@ -1,17 +1,6 @@
 //! The snapshot (ADR 0011 §3.10, §3.11): every feature at every level with its read usage, and an
 //! etag over all of it but usage, computed on read.
-use crate::domain::entitlement_checks::{
-    LevelUsage, LevelValue, ResolvedCustomer, ResolvedFeature, ResolvedLevel, ResourceSnapshot,
-    Snapshot, SnapshotFeature, SnapshotLevel, SnapshotRead, usage_warnings,
-};
-use crate::domain::entitlement_etag::{FeatureFingerprint, Fingerprint, LevelFingerprint, etag};
-use crate::domain::entitlement_fold::{Contribution, EvalLevel, Tier};
-use crate::domain::entitlement_levels::{LevelOutcome, combined_value};
-use crate::domain::entitlements::{Feature, FeatureKind, LimitCountedBy, ResetPeriod};
-use crate::domain::resources::{
-    Attributes, ResolvedResource, Resource, ResourceInput, ResourceType, resolve_input,
-};
-use crate::errors::StoreError;
+use crate::Store;
 use crate::repositories::entitlements::SourceNames;
 use crate::repositories::resources::load_types;
 use crate::services::entitlements::limits::load_metrics;
@@ -19,13 +8,25 @@ use crate::services::entitlements::resolve::{
     CustomerRows, UsageReading, resolve_feature, resolve_resource_input,
 };
 use crate::services::entitlements::winning;
-use crate::{Store, StoreResult};
 use chrono::{DateTime, Utc};
 use common_domain::ids::{CustomerId, FeatureId, ResourceId, TenantId};
 use diesel_models::resources::ResourceRow;
 use error_stack::{Report, bail};
 use futures::{StreamExt, TryStreamExt, stream};
 use itertools::Itertools;
+use meteroid_domain::StoreResult;
+use meteroid_domain::entitlement_checks::{
+    LevelUsage, LevelValue, ResolvedCustomer, ResolvedFeature, ResolvedLevel, ResourceSnapshot,
+    Snapshot, SnapshotFeature, SnapshotLevel, SnapshotRead, usage_warnings,
+};
+use meteroid_domain::entitlement_etag::{FeatureFingerprint, Fingerprint, LevelFingerprint, etag};
+use meteroid_domain::entitlement_fold::{Contribution, EvalLevel, Tier};
+use meteroid_domain::entitlement_levels::{LevelOutcome, combined_value};
+use meteroid_domain::entitlements::{Feature, FeatureKind, LimitCountedBy, ResetPeriod};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::resources::{
+    Attributes, ResolvedResource, Resource, ResourceInput, ResourceType, resolve_input,
+};
 use std::collections::{BTreeMap, HashMap};
 
 pub fn fingerprint(

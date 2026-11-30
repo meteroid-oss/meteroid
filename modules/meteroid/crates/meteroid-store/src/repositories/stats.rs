@@ -1,12 +1,6 @@
-use crate::domain::stats::{
-    CountAndValue, SignupDataPoint, SignupSeries, SignupSparklineResponse, Trend, TrendScope,
-    TrialConversionDataPoint, TrialConversionMetaDataPoint, TrialConversionRateResponse,
-    TrialConversionSeries,
-};
-use crate::errors::StoreError;
+use crate::Store;
 use crate::repositories::TenantInterface;
 use crate::repositories::historical_rates::convert_currency;
-use crate::{Store, StoreResult};
 use common_domain::ids::TenantId;
 use diesel_models::stats::{
     ActiveSubscriptionsCountRow, DailyNewSignups90DaysRow, NewSignupsTrend90DaysRow,
@@ -14,6 +8,13 @@ use diesel_models::stats::{
     SubscriptionTrialToPaidConversionRow,
 };
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::stats::{
+    CountAndValue, SignupDataPoint, SignupSeries, SignupSparklineResponse, Trend, TrendScope,
+    TrialConversionDataPoint, TrialConversionMetaDataPoint, TrialConversionRateResponse,
+    TrialConversionSeries,
+};
 use rust_decimal::prelude::ToPrimitive;
 
 /// Operational dashboard counters over live Postgres tables. The financial

@@ -6,13 +6,13 @@ use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 
 use common_domain::ids::{BaseId, CustomerId, ProductId};
-use meteroid_store::domain::coupons::{CouponDiscount, CouponNew};
-use meteroid_store::domain::credit::{CreditGrant, CreditGrantSource, GrantClassification};
-use meteroid_store::domain::enums::{BillingPeriodEnum, FeeTypeEnum};
-use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-use meteroid_store::domain::prices::{FeeStructure, Pricing};
-use meteroid_store::domain::{Invoice, LineItemKind};
-use meteroid_store::errors::StoreError;
+use meteroid_domain::coupons::{CouponDiscount, CouponNew};
+use meteroid_domain::credit::{CreditGrant, CreditGrantSource, GrantClassification};
+use meteroid_domain::enums::{BillingPeriodEnum, FeeTypeEnum};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+use meteroid_domain::prices::{FeeStructure, Pricing};
+use meteroid_domain::{Invoice, LineItemKind};
 use meteroid_store::repositories::coupons::CouponInterface;
 use meteroid_store::repositories::coupons::CouponInterfaceAuto;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
@@ -213,11 +213,11 @@ async fn a_once_credit_cannot_roll_over(#[future] test_env: TestEnv) {
                     unit_price: Decimal::ZERO,
                     quantity: 1,
                     credit_amount: dec!(20),
-                    expiry: Some(meteroid_store::domain::price_components::CreditExpiry::Month(1)),
+                    expiry: Some(meteroid_domain::price_components::CreditExpiry::Month(1)),
                     credit_unit_id: None,
-                    rollover: Some(meteroid_store::domain::price_components::CreditRollover {
+                    rollover: Some(meteroid_domain::price_components::CreditRollover {
                         max_amount: None,
-                        expiry: meteroid_store::domain::price_components::CreditExpiry::Month(1),
+                        expiry: meteroid_domain::price_components::CreditExpiry::Month(1),
                     }),
                     once: true,
                     pays_for: Vec::new(),
@@ -424,7 +424,7 @@ async fn a_credit_coupon_is_validated_on_save(#[future] test_env: TestEnv) {
         .store()
         .update_coupon(
             common_domain::actor::Actor::System,
-            meteroid_store::domain::coupons::CouponPatch {
+            meteroid_domain::coupons::CouponPatch {
                 id: coupon_id,
                 tenant_id: TENANT_ID,
                 description: None,
@@ -526,10 +526,8 @@ async fn a_promo_code_at_checkout_funds_credit_once_paid(#[future] test_env: Tes
 async fn an_abandoned_3ds_checkout_grants_no_credit(#[future] test_env: TestEnv) {
     let env = test_env.await;
     env.seed_payments().await;
-    env.set_mock_charge_behavior(
-        meteroid_store::domain::connectors::MockChargeBehavior::RequiresAction,
-    )
-    .await;
+    env.set_mock_charge_behavior(meteroid_domain::connectors::MockChargeBehavior::RequiresAction)
+        .await;
     env.create_coupon(credit_coupon("WELCOME25", "EUR", None))
         .await;
     let sub_id = pending_checkout().create(env.services()).await;
@@ -888,10 +886,10 @@ async fn concurrent_redemptions_respect_the_redemption_limit(#[future] test_env:
 async fn a_once_credit_added_on_the_first_day_is_billed_at_the_first_renewal(
     #[future] test_env: TestEnv,
 ) {
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::subscription_amendment::{
         AddExtraComponent, AddOnChanges, ComponentChanges, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
 
     let env = test_env.await;
     let start = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
@@ -1058,7 +1056,7 @@ async fn every_start_path_funds_promo_credit_once(
     env.seed_payments().await;
     if matches!(path, StartPath::CheckoutSettledAfter3ds) {
         env.set_mock_charge_behavior(
-            meteroid_store::domain::connectors::MockChargeBehavior::RequiresAction,
+            meteroid_domain::connectors::MockChargeBehavior::RequiresAction,
         )
         .await;
     }
@@ -1188,9 +1186,7 @@ async fn every_start_path_funds_promo_credit_once(
                 .expect("transactions")
                 .into_iter()
                 .map(|detailed| detailed.transaction)
-                .find(|tx| {
-                    tx.payment_type == meteroid_store::domain::enums::PaymentTypeEnum::Payment
-                })
+                .find(|tx| tx.payment_type == meteroid_domain::enums::PaymentTypeEnum::Payment)
                 .expect("the pending charge");
             env.deliver_mock_webhook(
                 format!(
@@ -1237,13 +1233,13 @@ async fn a_once_credit_on_an_add_on_without_its_fee_snapshot_is_found_billed(
     use diesel_async::RunQueryDsl;
     use diesel_models::invoices::InvoiceRow;
     use diesel_models::schema::subscription_add_on::dsl as a;
-    use meteroid_store::domain::subscription_add_ons::{
+    use meteroid_domain::subscription_add_ons::{
         CreateSubscriptionAddOn, SubscriptionAddOnCustomization,
     };
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::subscription_amendment::{
         AddOnChanges, ComponentChanges, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
     use meteroid_store::repositories::add_ons::AddOnInterface;
 
     let env = test_env.await;

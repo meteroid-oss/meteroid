@@ -1,13 +1,4 @@
 use super::{ChargeShapes, fetch_price_credit_units, fetch_prices, resolve_fee_from_maps};
-use crate::StoreResult;
-use crate::domain::credit_units::CreditUnitsById;
-use crate::domain::prices::Price;
-use crate::domain::subscription_add_ons::SubscriptionAddOn;
-use crate::domain::{
-    AttributedResource, AttributedSubscription, MeteredSpan, MetricCodes, SaleWarnings,
-    Subscription, SubscriptionComponent, SubscriptionUsageScopes, UsageFloor, scopes_for,
-};
-use crate::errors::StoreError;
 use crate::repositories::resources::resource_at_fault;
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use common_domain::ids::{
@@ -25,6 +16,15 @@ use diesel_models::subscription_add_ons::SubscriptionAddOnRow;
 use diesel_models::subscription_components::SubscriptionComponentRow;
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::{Report, bail};
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit_units::CreditUnitsById;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::prices::Price;
+use meteroid_domain::subscription_add_ons::SubscriptionAddOn;
+use meteroid_domain::{
+    AttributedResource, AttributedSubscription, MeteredSpan, MetricCodes, SaleWarnings,
+    Subscription, SubscriptionComponent, SubscriptionUsageScopes, UsageFloor, scopes_for,
+};
 use std::collections::HashMap;
 
 pub(crate) fn midnight(date: NaiveDate) -> NaiveDateTime {
@@ -711,8 +711,8 @@ pub(crate) async fn subscription_usage_scopes(
         end_date: subscription.end_date,
         activated_at: subscription.activated_at,
         on_start: subscription.activation_condition
-            == crate::domain::enums::SubscriptionActivationCondition::OnStart,
-        aborted: subscription.status == crate::domain::enums::SubscriptionStatusEnum::Aborted,
+            == meteroid_domain::enums::SubscriptionActivationCondition::OnStart,
+        aborted: subscription.status == meteroid_domain::enums::SubscriptionStatusEnum::Aborted,
         terminated_at: ended_at(
             &subscription.status.clone().into(),
             subscription.terminated_at,

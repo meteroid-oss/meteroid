@@ -6,21 +6,21 @@ use common_utils::decimals::ToSubunit;
 use error_stack::Report;
 use rust_decimal::Decimal;
 
-use crate::StoreResult;
-use crate::constants::Currencies;
-use crate::domain::quote_document::QuoteDocument;
-use crate::domain::quote_minimums::{QuoteMinimum, QuoteMinimumNew};
-use crate::domain::quotes::{
-    DetailedQuote, Quote, QuoteAddOn, QuoteCoupon, QuotePriceComponent, QuoteRecurringTotal,
-    QuoteTotals, UnsavedQuote,
-};
-use crate::domain::{SubscriptionFee, SubscriptionFeeBillingPeriod};
-use crate::errors::StoreError;
 use crate::repositories::customers::CustomersInterface;
 use crate::repositories::invoicing_entities::InvoicingEntityInterface;
 use crate::repositories::plans::PlansInterface;
 use crate::services::ServicesEdge;
 use crate::services::subscriptions::utils::{fee_period_total_cents, scale_fee};
+use meteroid_domain::StoreResult;
+use meteroid_domain::constants::Currencies;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::quote_document::QuoteDocument;
+use meteroid_domain::quote_minimums::{QuoteMinimum, QuoteMinimumNew};
+use meteroid_domain::quotes::{
+    DetailedQuote, Quote, QuoteAddOn, QuoteCoupon, QuotePriceComponent, QuoteRecurringTotal,
+    QuoteTotals, UnsavedQuote,
+};
+use meteroid_domain::{SubscriptionFee, SubscriptionFeeBillingPeriod};
 
 impl ServicesEdge {
     /// A stored quote's totals, with the contract value kept since its last write (R-165).
@@ -135,7 +135,7 @@ impl ServicesEdge {
             // Unless the editor sends one, a draft edited keeps the schedule saved with it.
             let schedule = match unsaved.schedule.clone() {
                 Some(schedule) => schedule,
-                None => crate::domain::quotes::QuoteSchedule {
+                None => meteroid_domain::quotes::QuoteSchedule {
                     phases: crate::services::plan_phases::quote_phases_tx(
                         &mut conn,
                         tenant_id,
@@ -150,7 +150,7 @@ impl ServicesEdge {
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?
                     .as_ref()
-                    .map(crate::domain::subscription_phases::QuoteTerm::from_row),
+                    .map(meteroid_domain::subscription_phases::QuoteTerm::from_row),
                 },
             };
             let customer = self
@@ -165,7 +165,7 @@ impl ServicesEdge {
                     Some(customer.invoicing_entity_id),
                 )
                 .await?;
-            let feature_names = crate::domain::quotes::promoted_feature_names_tx(
+            let feature_names = meteroid_domain::quotes::promoted_feature_names_tx(
                 &mut conn,
                 tenant_id,
                 &schedule.phases,
@@ -306,7 +306,7 @@ fn billed(fee: &SubscriptionFee, quantity: i32, precision: u8) -> Option<(i64, b
             quantity,
             model,
         } => Some((
-            crate::domain::price_components::fixed_quantity_minor(
+            meteroid_domain::price_components::fixed_quantity_minor(
                 rate,
                 Decimal::from(quantity),
                 model.as_ref(),
@@ -382,8 +382,8 @@ fn recurring_totals(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::enums::BillingType;
     use common_domain::ids::{BaseId, BillableMetricId};
+    use meteroid_domain::enums::BillingType;
     use rust_decimal_macros::dec;
 
     fn line<'a>(
@@ -425,7 +425,7 @@ mod tests {
         let fee = SubscriptionFee::Slot {
             unit: "seat".to_string(),
             quantity_id: None,
-            model: crate::domain::price_components::RatingModel::PerUnit { rate: dec!(12.50) },
+            model: meteroid_domain::price_components::RatingModel::PerUnit { rate: dec!(12.50) },
             min_slots: None,
             max_slots: None,
             initial_slots: 5,
@@ -463,7 +463,7 @@ mod tests {
     fn usage_is_left_out_and_flagged() {
         let usage = SubscriptionFee::Usage {
             metric_id: BillableMetricId::new(),
-            model: crate::domain::UsagePricingModel::PerUnit { rate: dec!(0.01) },
+            model: meteroid_domain::UsagePricingModel::PerUnit { rate: dec!(0.01) },
             credit_unit: None,
         };
         let rate = SubscriptionFee::Rate { rate: dec!(10) };
@@ -525,7 +525,7 @@ mod tests {
         let fee = SubscriptionFee::Slot {
             unit: "seat".to_string(),
             quantity_id: None,
-            model: crate::domain::price_components::RatingModel::PerUnit { rate: dec!(0.125) },
+            model: meteroid_domain::price_components::RatingModel::PerUnit { rate: dec!(0.125) },
             min_slots: None,
             max_slots: None,
             initial_slots: 1000,

@@ -1,14 +1,8 @@
 //! Dashboard reads of a customer's credit: how each grant was consumed, what each wallet added,
 //! used and lost over a window, and the statement labelled by where each grant came from.
-use crate::domain::credit::{
-    CreditGrant, CreditGrantSource, CreditGrantState, CreditLedgerEntry, CreditWallet,
-    GrantClassification,
-};
-use crate::domain::credit_units::CreditUnit;
-use crate::errors::StoreError;
+use crate::Store;
 use crate::repositories::credit::CustomerCreditWalletsInterface;
 use crate::repositories::credit::customer_credit_wallets::{rolling_tx, statement_entry};
-use crate::{Store, StoreResult};
 use chrono::{DateTime, Utc};
 use common_domain::ids::{
     BaseId, CreditGrantId, CreditUnitId, CustomerId, SubscriptionId, TenantId, WalletId,
@@ -20,6 +14,13 @@ use diesel_models::query::customer_credit_activity::{
     CustomerCreditLabelledStatementRow,
 };
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit::{
+    CreditGrant, CreditGrantSource, CreditGrantState, CreditLedgerEntry, CreditWallet,
+    GrantClassification,
+};
+use meteroid_domain::credit_units::CreditUnit;
+use meteroid_domain::errors::StoreError;
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -299,8 +300,7 @@ impl CustomerCreditActivityInterface for Store {
                 let grant_classification =
                     GrantClassification::from_db_str(&row.grant_classification)?;
                 let grant_bonus = grant_classification == GrantClassification::Promotional
-                    && row.statement.grant_reason
-                        == crate::repositories::credit::customer_credit::BONUS_CREDIT;
+                    && row.statement.grant_reason == meteroid_domain::credit::BONUS_CREDIT;
                 let entry = statement_entry(row.statement)?;
                 Ok(LabelledLedgerEntry {
                     invoice_number: row.invoice_number.or(row.grant_invoice_number),

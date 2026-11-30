@@ -20,7 +20,7 @@ pub async fn run_payment_reminder_sweeper(
     .await;
 }
 
-async fn run_once(services: &Arc<Services>) -> meteroid_store::StoreResult<()> {
+async fn run_once(services: &Arc<Services>) -> meteroid_domain::StoreResult<()> {
     let now = common_clock::now().naive_utc();
     let stats = services.run_payment_reminder_sweep(now).await?;
     if stats.did_work() {

@@ -53,55 +53,55 @@ pub struct OnlineMethodConfig {
     pub enabled: bool,
 }
 
-impl From<PaymentMethodsConfig> for meteroid_store::domain::subscriptions::PaymentMethodsConfig {
+impl From<PaymentMethodsConfig> for meteroid_domain::subscriptions::PaymentMethodsConfig {
     fn from(config: PaymentMethodsConfig) -> Self {
         match config {
             PaymentMethodsConfig::Online(c) => {
-                meteroid_store::domain::subscriptions::PaymentMethodsConfig::Online {
+                meteroid_domain::subscriptions::PaymentMethodsConfig::Online {
                     config: c.config.map(|c| c.into()),
                 }
             }
             PaymentMethodsConfig::BankTransfer(c) => {
-                meteroid_store::domain::subscriptions::PaymentMethodsConfig::BankTransfer {
+                meteroid_domain::subscriptions::PaymentMethodsConfig::BankTransfer {
                     account_id: c.account_id,
                 }
             }
             PaymentMethodsConfig::External(_) => {
-                meteroid_store::domain::subscriptions::PaymentMethodsConfig::External
+                meteroid_domain::subscriptions::PaymentMethodsConfig::External
             }
         }
     }
 }
 
-impl From<meteroid_store::domain::subscriptions::PaymentMethodsConfig> for PaymentMethodsConfig {
-    fn from(config: meteroid_store::domain::subscriptions::PaymentMethodsConfig) -> Self {
+impl From<meteroid_domain::subscriptions::PaymentMethodsConfig> for PaymentMethodsConfig {
+    fn from(config: meteroid_domain::subscriptions::PaymentMethodsConfig) -> Self {
         match config {
-            meteroid_store::domain::subscriptions::PaymentMethodsConfig::Online { config } => {
+            meteroid_domain::subscriptions::PaymentMethodsConfig::Online { config } => {
                 PaymentMethodsConfig::Online(OnlinePaymentMethodConfig {
                     config: config.map(|c| c.into()),
                 })
             }
-            meteroid_store::domain::subscriptions::PaymentMethodsConfig::BankTransfer {
-                account_id,
-            } => PaymentMethodsConfig::BankTransfer(BankTransferPaymentMethodConfig { account_id }),
-            meteroid_store::domain::subscriptions::PaymentMethodsConfig::External => {
+            meteroid_domain::subscriptions::PaymentMethodsConfig::BankTransfer { account_id } => {
+                PaymentMethodsConfig::BankTransfer(BankTransferPaymentMethodConfig { account_id })
+            }
+            meteroid_domain::subscriptions::PaymentMethodsConfig::External => {
                 PaymentMethodsConfig::External(ExternalPaymentMethodConfig {})
             }
         }
     }
 }
 
-impl From<OnlineMethodsConfig> for meteroid_store::domain::subscriptions::OnlineMethodsConfig {
+impl From<OnlineMethodsConfig> for meteroid_domain::subscriptions::OnlineMethodsConfig {
     fn from(config: OnlineMethodsConfig) -> Self {
-        meteroid_store::domain::subscriptions::OnlineMethodsConfig {
+        meteroid_domain::subscriptions::OnlineMethodsConfig {
             card: config.card.map(|c| c.into()),
             direct_debit: config.direct_debit.map(|c| c.into()),
         }
     }
 }
 
-impl From<meteroid_store::domain::subscriptions::OnlineMethodsConfig> for OnlineMethodsConfig {
-    fn from(config: meteroid_store::domain::subscriptions::OnlineMethodsConfig) -> Self {
+impl From<meteroid_domain::subscriptions::OnlineMethodsConfig> for OnlineMethodsConfig {
+    fn from(config: meteroid_domain::subscriptions::OnlineMethodsConfig) -> Self {
         OnlineMethodsConfig {
             card: config.card.map(|c| c.into()),
             direct_debit: config.direct_debit.map(|c| c.into()),
@@ -109,16 +109,16 @@ impl From<meteroid_store::domain::subscriptions::OnlineMethodsConfig> for Online
     }
 }
 
-impl From<OnlineMethodConfig> for meteroid_store::domain::subscriptions::OnlineMethodConfig {
+impl From<OnlineMethodConfig> for meteroid_domain::subscriptions::OnlineMethodConfig {
     fn from(config: OnlineMethodConfig) -> Self {
-        meteroid_store::domain::subscriptions::OnlineMethodConfig {
+        meteroid_domain::subscriptions::OnlineMethodConfig {
             enabled: config.enabled,
         }
     }
 }
 
-impl From<meteroid_store::domain::subscriptions::OnlineMethodConfig> for OnlineMethodConfig {
-    fn from(config: meteroid_store::domain::subscriptions::OnlineMethodConfig) -> Self {
+impl From<meteroid_domain::subscriptions::OnlineMethodConfig> for OnlineMethodConfig {
+    fn from(config: meteroid_domain::subscriptions::OnlineMethodConfig) -> Self {
         OnlineMethodConfig {
             enabled: config.enabled,
         }
@@ -470,7 +470,7 @@ pub struct SubscriptionCreateRequest {
 }
 
 #[derive(o2o, Clone, ToSchema, Serialize, Deserialize, Debug)]
-#[map_owned(meteroid_store::domain::enums::SubscriptionActivationCondition)]
+#[map_owned(meteroid_domain::enums::SubscriptionActivationCondition)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum SubscriptionActivationConditionEnum {
     OnStart,
@@ -479,7 +479,7 @@ pub enum SubscriptionActivationConditionEnum {
 }
 
 #[derive(o2o, Clone, ToSchema, Serialize, Deserialize, Debug)]
-#[map_owned(meteroid_store::domain::enums::SubscriptionFeeBillingPeriod)]
+#[map_owned(meteroid_domain::enums::SubscriptionFeeBillingPeriod)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum SubscriptionFeeBillingPeriodEnum {
     OneTime,
@@ -509,9 +509,9 @@ pub enum SubscriptionStatusEnum {
     Errored,
 }
 
-impl From<meteroid_store::domain::enums::SubscriptionStatusEnum> for SubscriptionStatusEnum {
-    fn from(status: meteroid_store::domain::enums::SubscriptionStatusEnum) -> Self {
-        use meteroid_store::domain::enums::SubscriptionStatusEnum as Domain;
+impl From<meteroid_domain::enums::SubscriptionStatusEnum> for SubscriptionStatusEnum {
+    fn from(status: meteroid_domain::enums::SubscriptionStatusEnum) -> Self {
+        use meteroid_domain::enums::SubscriptionStatusEnum as Domain;
         match status {
             Domain::PendingActivation => Self::PendingActivation,
             Domain::TrialActive => Self::TrialActive,
@@ -526,8 +526,8 @@ impl From<meteroid_store::domain::enums::SubscriptionStatusEnum> for Subscriptio
 
 impl SubscriptionStatusEnum {
     /// The stored status it names, none for those no subscription holds.
-    pub fn held(self) -> Option<meteroid_store::domain::enums::SubscriptionStatusEnum> {
-        use meteroid_store::domain::enums::SubscriptionStatusEnum as Domain;
+    pub fn held(self) -> Option<meteroid_domain::enums::SubscriptionStatusEnum> {
+        use meteroid_domain::enums::SubscriptionStatusEnum as Domain;
         match self {
             Self::PendingActivation => Some(Domain::PendingActivation),
             Self::TrialActive => Some(Domain::TrialActive),
@@ -615,8 +615,8 @@ pub struct CreditPackUnit {
     pub precision: u8,
 }
 
-impl From<meteroid_store::domain::credit_units::CreditUnitRef> for CreditPackUnit {
-    fn from(unit: meteroid_store::domain::credit_units::CreditUnitRef) -> Self {
+impl From<meteroid_domain::credit_units::CreditUnitRef> for CreditPackUnit {
+    fn from(unit: meteroid_domain::credit_units::CreditUnitRef) -> Self {
         Self {
             credit_unit_id: unit.unit_id,
             code: unit.code,
@@ -672,8 +672,8 @@ pub struct FeeCreditUnit {
     pub rate: rust_decimal::Decimal,
 }
 
-impl From<meteroid_store::domain::credit_units::FeeCreditUnit> for FeeCreditUnit {
-    fn from(unit: meteroid_store::domain::credit_units::FeeCreditUnit) -> Self {
+impl From<meteroid_domain::credit_units::FeeCreditUnit> for FeeCreditUnit {
+    fn from(unit: meteroid_domain::credit_units::FeeCreditUnit) -> Self {
         Self {
             credit_unit_id: unit.unit_id,
             code: unit.code,
@@ -729,9 +729,9 @@ pub enum SubscriptionFee {
     Credit(CreditFee),
 }
 
-impl From<meteroid_store::domain::subscription_components::SubscriptionFee> for SubscriptionFee {
-    fn from(fee: meteroid_store::domain::subscription_components::SubscriptionFee) -> Self {
-        use meteroid_store::domain::subscription_components::SubscriptionFee as DomainFee;
+impl From<meteroid_domain::subscription_components::SubscriptionFee> for SubscriptionFee {
+    fn from(fee: meteroid_domain::subscription_components::SubscriptionFee) -> Self {
+        use meteroid_domain::subscription_components::SubscriptionFee as DomainFee;
         match fee {
             DomainFee::Rate { rate } => SubscriptionFee::Rate(RateFee { rate }),
             DomainFee::OneTime {
@@ -822,7 +822,7 @@ impl From<meteroid_store::domain::subscription_components::SubscriptionFee> for 
 fn fixed_quantity_model_from_rest(
     model: Option<UsagePricingModel>,
 ) -> Result<
-    Option<meteroid_store::domain::price_components::RatingModel>,
+    Option<meteroid_domain::price_components::RatingModel>,
     meteroid_app::errors::RestApiError,
 > {
     model
@@ -830,11 +830,11 @@ fn fixed_quantity_model_from_rest(
         .transpose()
 }
 
-impl TryFrom<SubscriptionFee> for meteroid_store::domain::subscription_components::SubscriptionFee {
+impl TryFrom<SubscriptionFee> for meteroid_domain::subscription_components::SubscriptionFee {
     type Error = meteroid_app::errors::RestApiError;
 
     fn try_from(fee: SubscriptionFee) -> Result<Self, Self::Error> {
-        use meteroid_store::domain::subscription_components::SubscriptionFee as DomainFee;
+        use meteroid_domain::subscription_components::SubscriptionFee as DomainFee;
         Ok(match fee {
             SubscriptionFee::Rate(f) => DomainFee::Rate { rate: f.rate },
             SubscriptionFee::OneTime(f) => DomainFee::OneTime {
@@ -860,9 +860,7 @@ impl TryFrom<SubscriptionFee> for meteroid_store::domain::subscription_component
                 unit: f.unit,
                 quantity_id: None,
                 model: fixed_quantity_model_from_rest(f.model)?.unwrap_or(
-                    meteroid_store::domain::price_components::RatingModel::PerUnit {
-                        rate: f.unit_rate,
-                    },
+                    meteroid_domain::price_components::RatingModel::PerUnit { rate: f.unit_rate },
                 ),
                 min_slots: f.min_slots,
                 max_slots: f.max_slots,
@@ -880,7 +878,7 @@ impl TryFrom<SubscriptionFee> for meteroid_store::domain::subscription_component
                 credit_amount: f.credit_amount,
                 expiry: f.expiry.map(|expiry| {
                     use crate::plans::model::CreditExpiryUnit;
-                    use meteroid_store::domain::price_components::CreditExpiry;
+                    use meteroid_domain::price_components::CreditExpiry;
                     match expiry.unit {
                         CreditExpiryUnit::Day => CreditExpiry::Day(expiry.value),
                         CreditExpiryUnit::Month => CreditExpiry::Month(expiry.value),
@@ -902,7 +900,7 @@ impl TryFrom<SubscriptionFee> for meteroid_store::domain::subscription_component
 pub use crate::plans::model::{DimensionRatesPlanPricing, MatrixRow, TierRow};
 
 #[derive(o2o, Clone, ToSchema, Serialize, Deserialize, Debug)]
-#[map_owned(meteroid_store::domain::enums::BillingType)]
+#[map_owned(meteroid_domain::enums::BillingType)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum BillingTypeEnum {
     Advance,
@@ -978,9 +976,9 @@ pub enum UsagePricingModel {
     Dynamic,
 }
 
-impl From<meteroid_store::domain::price_components::UsagePricingModel> for UsagePricingModel {
-    fn from(model: meteroid_store::domain::price_components::UsagePricingModel) -> Self {
-        use meteroid_store::domain::price_components::UsagePricingModel as DomainModel;
+impl From<meteroid_domain::price_components::UsagePricingModel> for UsagePricingModel {
+    fn from(model: meteroid_domain::price_components::UsagePricingModel) -> Self {
+        use meteroid_domain::price_components::UsagePricingModel as DomainModel;
         match model {
             DomainModel::PerUnit { rate } => UsagePricingModel::PerUnit(PerUnitPricing { rate }),
             DomainModel::Tiered { tiers, block_size } => UsagePricingModel::Tiered(TieredPricing {
@@ -1019,9 +1017,9 @@ impl From<meteroid_store::domain::price_components::UsagePricingModel> for Usage
     }
 }
 
-impl From<UsagePricingModel> for meteroid_store::domain::price_components::UsagePricingModel {
+impl From<UsagePricingModel> for meteroid_domain::price_components::UsagePricingModel {
     fn from(model: UsagePricingModel) -> Self {
-        use meteroid_store::domain::price_components::UsagePricingModel as DomainModel;
+        use meteroid_domain::price_components::UsagePricingModel as DomainModel;
         match model {
             UsagePricingModel::PerUnit(p) => DomainModel::PerUnit { rate: p.rate },
             UsagePricingModel::Tiered(p) => DomainModel::Tiered {
@@ -1053,7 +1051,7 @@ impl From<UsagePricingModel> for meteroid_store::domain::price_components::Usage
 
 // Read-only: components are written through plans, overrides and amendments.
 #[derive(o2o, ToSchema, Serialize, Deserialize, Clone, Debug)]
-#[from_owned(meteroid_store::domain::subscription_components::SubscriptionComponent)]
+#[from_owned(meteroid_domain::subscription_components::SubscriptionComponent)]
 pub struct SubscriptionComponent {
     #[serde(default, with = "string_serde_opt")]
     pub price_component_id: Option<PriceComponentId>,
@@ -1067,7 +1065,7 @@ pub struct SubscriptionComponent {
 }
 
 #[derive(o2o, ToSchema, Serialize, Deserialize, Clone, Debug)]
-#[map_owned(meteroid_store::domain::subscription_components::ComponentParameterization)]
+#[map_owned(meteroid_domain::subscription_components::ComponentParameterization)]
 pub struct ComponentParameterization {
     #[serde(with = "string_serde")]
     pub component_id: PriceComponentId,
@@ -1076,7 +1074,7 @@ pub struct ComponentParameterization {
 }
 
 #[derive(o2o, ToSchema, Serialize, Deserialize, Clone, Debug)]
-#[map_owned(meteroid_store::domain::subscription_components::ComponentParameters)]
+#[map_owned(meteroid_domain::subscription_components::ComponentParameters)]
 pub struct ComponentParameters {
     pub initial_slot_count: Option<u32>,
     #[map(~.map(| x | x.into()))]
@@ -1191,20 +1189,20 @@ pub struct NewProductRef {
 
 // ── PriceEntry / ProductRef From conversions ───────────────────
 
-impl From<PriceEntry> for meteroid_store::domain::price_components::PriceEntry {
+impl From<PriceEntry> for meteroid_domain::price_components::PriceEntry {
     fn from(val: PriceEntry) -> Self {
         match val {
             PriceEntry::Existing(e) => {
-                meteroid_store::domain::price_components::PriceEntry::Existing(e.id)
+                meteroid_domain::price_components::PriceEntry::Existing(e.id)
             }
             PriceEntry::New(input) => {
-                meteroid_store::domain::price_components::PriceEntry::New(input.into())
+                meteroid_domain::price_components::PriceEntry::New(input.into())
             }
         }
     }
 }
 
-impl From<PriceInput> for meteroid_store::domain::price_components::PriceInput {
+impl From<PriceInput> for meteroid_domain::price_components::PriceInput {
     fn from(val: PriceInput) -> Self {
         Self {
             cadence: val.cadence.into(),
@@ -1215,29 +1213,29 @@ impl From<PriceInput> for meteroid_store::domain::price_components::PriceInput {
     }
 }
 
-impl From<Pricing> for meteroid_store::domain::prices::Pricing {
+impl From<Pricing> for meteroid_domain::prices::Pricing {
     fn from(val: Pricing) -> Self {
         match val {
-            Pricing::Rate(r) => meteroid_store::domain::prices::Pricing::Rate { rate: r.rate },
-            Pricing::Slot(s) => meteroid_store::domain::prices::Pricing::Slot {
-                model: meteroid_store::domain::price_components::RatingModel::PerUnit {
+            Pricing::Rate(r) => meteroid_domain::prices::Pricing::Rate { rate: r.rate },
+            Pricing::Slot(s) => meteroid_domain::prices::Pricing::Slot {
+                model: meteroid_domain::price_components::RatingModel::PerUnit {
                     rate: s.unit_rate,
                 },
                 min_slots: s.min_slots,
                 max_slots: s.max_slots,
             },
-            Pricing::Capacity(c) => meteroid_store::domain::prices::Pricing::Capacity {
+            Pricing::Capacity(c) => meteroid_domain::prices::Pricing::Capacity {
                 rate: c.rate,
                 included: c.included,
                 overage_rate: c.overage_rate,
             },
-            Pricing::Usage(u) => meteroid_store::domain::prices::Pricing::Usage(u.model.into()),
-            Pricing::ExtraRecurring(e) => meteroid_store::domain::prices::Pricing::ExtraRecurring {
+            Pricing::Usage(u) => meteroid_domain::prices::Pricing::Usage(u.model.into()),
+            Pricing::ExtraRecurring(e) => meteroid_domain::prices::Pricing::ExtraRecurring {
                 unit_price: e.unit_price,
                 quantity: e.quantity,
                 model: None,
             },
-            Pricing::OneTime(o) => meteroid_store::domain::prices::Pricing::OneTime {
+            Pricing::OneTime(o) => meteroid_domain::prices::Pricing::OneTime {
                 unit_price: o.unit_price,
                 quantity: o.quantity,
                 model: None,
@@ -1246,13 +1244,13 @@ impl From<Pricing> for meteroid_store::domain::prices::Pricing {
     }
 }
 
-impl From<ProductRef> for meteroid_store::domain::price_components::ProductRef {
+impl From<ProductRef> for meteroid_domain::price_components::ProductRef {
     fn from(val: ProductRef) -> Self {
         match val {
             ProductRef::Existing(e) => {
-                meteroid_store::domain::price_components::ProductRef::Existing(e.id)
+                meteroid_domain::price_components::ProductRef::Existing(e.id)
             }
-            ProductRef::New(n) => meteroid_store::domain::price_components::ProductRef::New {
+            ProductRef::New(n) => meteroid_domain::price_components::ProductRef::New {
                 name: n.name,
                 fee_type: n.fee_type.into(),
                 fee_structure: n.fee_structure.into(),
@@ -1271,9 +1269,7 @@ pub struct ComponentOverride {
     pub price_entry: PriceEntry,
 }
 
-impl From<ComponentOverride>
-    for meteroid_store::domain::subscription_components::ComponentOverride
-{
+impl From<ComponentOverride> for meteroid_domain::subscription_components::ComponentOverride {
     fn from(val: ComponentOverride) -> Self {
         Self {
             component_id: val.component_id,
@@ -1290,7 +1286,7 @@ pub struct ExtraComponent {
     pub price_entry: PriceEntry,
 }
 
-impl From<ExtraComponent> for meteroid_store::domain::subscription_components::ExtraComponent {
+impl From<ExtraComponent> for meteroid_domain::subscription_components::ExtraComponent {
     fn from(val: ExtraComponent) -> Self {
         Self {
             name: val.name,
@@ -1320,8 +1316,8 @@ pub struct SubscriptionAddOn {
     pub quantity: u32,
 }
 
-impl From<meteroid_store::domain::subscription_add_ons::SubscriptionAddOn> for SubscriptionAddOn {
-    fn from(val: meteroid_store::domain::subscription_add_ons::SubscriptionAddOn) -> Self {
+impl From<meteroid_domain::subscription_add_ons::SubscriptionAddOn> for SubscriptionAddOn {
+    fn from(val: meteroid_domain::subscription_add_ons::SubscriptionAddOn) -> Self {
         SubscriptionAddOn {
             id: val.id,
             add_on_id: val.add_on_id,
@@ -1334,7 +1330,7 @@ impl From<meteroid_store::domain::subscription_add_ons::SubscriptionAddOn> for S
 }
 
 #[derive(o2o, ToSchema, Serialize, Deserialize, Clone, Debug)]
-#[map_owned(meteroid_store::domain::subscription_add_ons::SubscriptionAddOnParameterization)]
+#[map_owned(meteroid_domain::subscription_add_ons::SubscriptionAddOnParameterization)]
 pub struct SubscriptionAddOnParameterization {
     pub initial_slot_count: Option<u32>,
     #[map(~.map(| x | x.into()))]
@@ -1433,7 +1429,7 @@ pub struct SubscriptionUpdateResponse {
 #[cfg(test)]
 mod fee_model_tests {
     use super::*;
-    use meteroid_store::domain::subscription_components::SubscriptionFee as DomainFee;
+    use meteroid_domain::subscription_components::SubscriptionFee as DomainFee;
 
     fn recurring(model: UsagePricingModel) -> SubscriptionFee {
         SubscriptionFee::Recurring(RecurringFee {
@@ -1464,12 +1460,10 @@ mod fee_model_tests {
         assert!(matches!(
             DomainFee::try_from(package),
             Ok(DomainFee::Recurring {
-                model: Some(
-                    meteroid_store::domain::price_components::RatingModel::Package {
-                        block_size: 10,
-                        ..
-                    }
-                ),
+                model: Some(meteroid_domain::price_components::RatingModel::Package {
+                    block_size: 10,
+                    ..
+                }),
                 ..
             })
         ));

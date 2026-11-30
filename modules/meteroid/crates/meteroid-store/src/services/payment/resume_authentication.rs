@@ -13,13 +13,9 @@
 //! and the `requires_action` webhook, idempotently) lands with the dunning and email customization
 //! work, along with the expiry policy for a charge nobody authenticates.
 
-use crate::StoreResult;
 use crate::adapters::payment::bridge::next_action_from_instruction;
 use crate::adapters::payment::error::CustomerFacingMessage;
 use crate::adapters::payment::initialize_payment_connector;
-use crate::domain::connectors::Connector;
-use crate::domain::payment_transactions::{PaymentNextAction, row_awaits_authentication};
-use crate::errors::StoreError;
 use crate::services::Services;
 use common_domain::ids::{InvoiceId, TenantId};
 use diesel_models::customer_connection::CustomerConnectionDetailsRow;
@@ -27,6 +23,10 @@ use diesel_models::enums::{InvoiceStatusEnum, PaymentStatusEnum};
 use diesel_models::invoices::InvoiceRow;
 use diesel_models::payments::{PaymentTransactionRow, PaymentTransactionRowPatch};
 use error_stack::{Report, ResultExt};
+use meteroid_domain::StoreResult;
+use meteroid_domain::connectors::Connector;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::payment_transactions::{PaymentNextAction, row_awaits_authentication};
 
 /// Refusals are shown to the customer as is.
 fn refuse(message: &str) -> Report<StoreError> {

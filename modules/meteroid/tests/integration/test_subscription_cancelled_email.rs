@@ -6,9 +6,9 @@ use rstest::rstest;
 
 use common_domain::ids::SubscriptionId;
 use diesel_models::enums::SubscriptionStatusEnum;
+use meteroid_domain::InvoicingEntityPatch;
+use meteroid_domain::entity_activity::Actor;
 use meteroid_mailer::model::Email;
-use meteroid_store::domain::InvoicingEntityPatch;
-use meteroid_store::domain::entity_activity::Actor;
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterface;
 use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 

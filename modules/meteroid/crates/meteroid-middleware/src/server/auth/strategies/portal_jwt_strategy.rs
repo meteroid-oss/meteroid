@@ -12,11 +12,9 @@ use common_grpc::middleware::server::AuthorizedState;
 use common_grpc::middleware::server::auth::{
     AuthenticatedState, AuthorizedAsPortalUser, ResourceAccess as GrpcResourceAccess,
 };
+use meteroid_domain::jwt_claims::{PortalJwtClaims, PortalTokenError, ResourceAccess};
+use meteroid_domain::portal_tokens::{PORTAL_LINK_EXPIRED, PortalTokenStatus, is_portal_token};
 use meteroid_store::Store;
-use meteroid_store::domain::portal_tokens::{
-    PORTAL_LINK_EXPIRED, PortalTokenStatus, is_portal_token,
-};
-use meteroid_store::jwt_claims::{PortalJwtClaims, PortalTokenError, ResourceAccess};
 use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 
 /// Customer portal methods open to a token without the `manage` scope. Fails closed: any other
@@ -294,7 +292,7 @@ mod tests {
     use chrono::TimeZone;
     use common_domain::ids::{BaseId, CustomerId, InvoiceId};
     use common_grpc::middleware::server::auth::ResourceAccess as PortalResource;
-    use meteroid_store::jwt_claims::generate_portal_token;
+    use meteroid_domain::jwt_claims::generate_portal_token;
     use prost::Message;
     use prost_types::FileDescriptorSet;
     use tonic::Code;
@@ -465,7 +463,7 @@ mod tests {
         let token = generate_portal_token(
             &secret(),
             TenantId::new(),
-            meteroid_store::jwt_claims::ResourceAccess::Customer(CustomerId::new()),
+            meteroid_domain::jwt_claims::ResourceAccess::Customer(CustomerId::new()),
             Some(vec![PortalScope::Read]),
             Some(chrono::Duration::hours(1)),
             false,
@@ -484,7 +482,7 @@ mod tests {
     fn a_delegated_session_only_reads_credit_and_spending_controls() {
         let token = PortalJwtClaims::new(
             TenantId::new(),
-            meteroid_store::jwt_claims::ResourceAccess::Customer(CustomerId::new()),
+            meteroid_domain::jwt_claims::ResourceAccess::Customer(CustomerId::new()),
             None,
             Some(chrono::Duration::hours(1)),
         )
@@ -541,7 +539,7 @@ mod tests {
         let direct = generate_portal_token(
             &secret(),
             TenantId::new(),
-            meteroid_store::jwt_claims::ResourceAccess::Customer(CustomerId::new()),
+            meteroid_domain::jwt_claims::ResourceAccess::Customer(CustomerId::new()),
             None,
             Some(chrono::Duration::hours(1)),
             false,
@@ -561,7 +559,7 @@ mod tests {
     fn a_legacy_customer_token_is_treated_as_delegated() {
         let mut legacy = PortalJwtClaims::new(
             TenantId::new(),
-            meteroid_store::jwt_claims::ResourceAccess::Customer(CustomerId::new()),
+            meteroid_domain::jwt_claims::ResourceAccess::Customer(CustomerId::new()),
             None,
             Some(chrono::Duration::hours(1)),
         )
@@ -582,7 +580,7 @@ mod tests {
         let expired = generate_portal_token(
             &secret(),
             TenantId::new(),
-            meteroid_store::jwt_claims::ResourceAccess::Customer(CustomerId::new()),
+            meteroid_domain::jwt_claims::ResourceAccess::Customer(CustomerId::new()),
             None,
             Some(chrono::Duration::seconds(-10)),
             false,
@@ -602,7 +600,7 @@ mod tests {
         let invoice_token = generate_portal_token(
             &secret(),
             TenantId::new(),
-            meteroid_store::jwt_claims::ResourceAccess::Invoice(InvoiceId::new()),
+            meteroid_domain::jwt_claims::ResourceAccess::Invoice(InvoiceId::new()),
             None,
             None,
             false,
@@ -611,7 +609,7 @@ mod tests {
         let sdk_token = generate_portal_token(
             &secret(),
             TenantId::new(),
-            meteroid_store::jwt_claims::ResourceAccess::Customer(CustomerId::new()),
+            meteroid_domain::jwt_claims::ResourceAccess::Customer(CustomerId::new()),
             None,
             Some(chrono::Duration::hours(1)),
             false,

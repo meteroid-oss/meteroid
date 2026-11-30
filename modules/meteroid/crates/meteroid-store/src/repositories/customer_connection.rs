@@ -1,8 +1,9 @@
-use crate::domain::CustomerConnection;
-use crate::errors::StoreError;
-use crate::{Store, StoreResult};
+use crate::Store;
 use common_domain::ids::{CustomerConnectionId, CustomerId, TenantId};
 use diesel_models::customer_connection::CustomerConnectionRow;
+use meteroid_domain::CustomerConnection;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
 
 #[async_trait::async_trait]
 pub trait CustomerConnectionInterface {

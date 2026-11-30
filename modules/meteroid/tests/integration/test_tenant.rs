@@ -143,7 +143,7 @@ async fn test_tenant_keep_last_events_setting() {
         .store
         .update_tenant(
             common_domain::actor::Actor::System,
-            meteroid_store::domain::TenantUpdate {
+            meteroid_domain::TenantUpdate {
                 keep_last_events: Some(true),
                 ..Default::default()
             },

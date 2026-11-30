@@ -14,15 +14,15 @@ use error_stack::Report;
 use super::bill::{as_written, evaluated_at, slot_on};
 use super::load::load_facts;
 use super::pricer::{StoreFee, StorePricer};
-use crate::StoreResult;
-use crate::domain::BillableMetric;
-use crate::domain::enums::InvoiceType;
-use crate::errors::StoreError;
 use crate::services::clients::usage::UsageClient;
 use crate::services::invoice_lines::fees::pricing_error;
 use crate::services::invoice_lines::invoice_lines::BilledSpan;
 use crate::services::volume_agreements::{PeerFacts, ReadPool, read_pool};
 use crate::store::PgConn;
+use meteroid_domain::BillableMetric;
+use meteroid_domain::StoreResult;
+use meteroid_domain::enums::InvoiceType;
+use meteroid_domain::errors::StoreError;
 
 /// A usage window an invoice carries: the fee row pricing it, the metric it reads, its days (an
 /// ending's day alone when both are that day), the instants it reads, the share of a

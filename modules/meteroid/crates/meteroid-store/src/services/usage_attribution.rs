@@ -1,10 +1,3 @@
-use crate::StoreResult;
-use crate::domain::entity_activity::Actor;
-use crate::domain::enums::BillingMetricAggregateEnum;
-use crate::domain::{
-    AttributedSubscription, AttributionPreview, BillableMetric, BillableMetricUpdate,
-    MetricAttribution, UsagePeriod, scopes_for, unclaimed_scope,
-};
 use crate::repositories::billable_metrics::{
     BillableMetricInterface, attribution_drafts, validate_attribution,
 };
@@ -13,6 +6,13 @@ use crate::repositories::subscriptions::usage_attribution::{
 };
 use crate::services::ServicesEdge;
 use common_domain::ids::{BillableMetricId, CustomerId, TenantId};
+use meteroid_domain::StoreResult;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::enums::BillingMetricAggregateEnum;
+use meteroid_domain::{
+    AttributedSubscription, AttributionPreview, BillableMetric, BillableMetricUpdate,
+    MetricAttribution, UsagePeriod, scopes_for, unclaimed_scope,
+};
 use rust_decimal::Decimal;
 
 /// Customers a preview reads: the split only differs for those with subscriptions for a resource.
@@ -162,7 +162,7 @@ impl ServicesEdge {
         tenant_id: TenantId,
         customer_id: CustomerId,
         metric: &BillableMetric,
-        scope: crate::domain::UsageScope,
+        scope: meteroid_domain::UsageScope,
         period: &UsagePeriod,
     ) -> StoreResult<Decimal> {
         let mut scoped = metric.clone();

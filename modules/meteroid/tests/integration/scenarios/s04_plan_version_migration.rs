@@ -3,9 +3,9 @@
 //! mechanics of an immediate change (R15). The welcome credit is never granted again (R16).
 use common_domain::actor::Actor;
 use common_domain::ids::{CustomerId, PlanVersionId, SubscriptionId};
-use meteroid_store::domain::enums::BillingPeriodEnum;
-use meteroid_store::domain::price_components::{CreditExpiry, PriceEntry, PriceInput, ProductRef};
-use meteroid_store::domain::prices::Pricing;
+use meteroid_domain::enums::BillingPeriodEnum;
+use meteroid_domain::price_components::{CreditExpiry, PriceEntry, PriceInput, ProductRef};
+use meteroid_domain::prices::Pricing;
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::PlansInterface;
 use meteroid_store::repositories::credit_notes::CreditType;
@@ -41,7 +41,7 @@ async fn scale_v2(h: &Halyard) -> PlanVersionId {
         .create_charge_from_ref(
             "Monthly credit pack".to_owned(),
             ProductRef::Existing(pack.product_id.expect("the pack's product")),
-            Some(meteroid_store::domain::prices::FeeStructure::Credit {}),
+            Some(meteroid_domain::prices::FeeStructure::Credit {}),
             vec![PriceEntry::New(PriceInput {
                 cadence: BillingPeriodEnum::Monthly,
                 currency: "USD".to_owned(),

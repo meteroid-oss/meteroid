@@ -9,6 +9,7 @@ license = { workspace = true }
 common-grpc = { workspace = true, features = ["server"], optional = true }
 common-domain = { workspace = true, optional = true }
 meteroid-store = { workspace = true, optional = true }
+meteroid-domain.workspace = true
 
 cached = { workspace = true, features = ["async", "tokio"], optional = true }
 tokio = { workspace = true, features = ["rt"], optional = true }

@@ -17,10 +17,10 @@ use common_domain::actor::Actor;
 use common_domain::ids::{
     AliasOr, BaseId, CustomerId, EntitlementEntityId, InvoiceId, SavedViewId,
 };
+use meteroid_domain::entitlement_fold::GrantValue;
+use meteroid_domain::entitlements::{EntitlementNew, EntitlementSpec};
+use meteroid_domain::jwt_claims::{PortalJwtClaims, PortalScope, ResourceAccess};
 use meteroid_grpc::meteroid::api;
-use meteroid_store::domain::entitlement_fold::GrantValue;
-use meteroid_store::domain::entitlements::{EntitlementNew, EntitlementSpec};
-use meteroid_store::jwt_claims::{PortalJwtClaims, PortalScope, ResourceAccess};
 use meteroid_store::repositories::EntitlementsInterface;
 use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 

@@ -1,10 +1,10 @@
 //! Rate cards between the store and the gRPC API, shared with the Enterprise cost cards.
-use meteroid_grpc::meteroid::api::activity::v1::ActivityEntry;
-use meteroid_grpc::meteroid::api::ratecards::v1 as proto;
-use meteroid_store::domain::entity_activity::ActivityType;
-use meteroid_store::domain::rate_cards::{
+use meteroid_domain::entity_activity::ActivityType;
+use meteroid_domain::rate_cards::{
     RateCard, RateCardDenomination, RateCardEntry, RateCardRatesChanged, RateCardUnmatched,
 };
+use meteroid_grpc::meteroid::api::activity::v1::ActivityEntry;
+use meteroid_grpc::meteroid::api::ratecards::v1 as proto;
 
 pub fn unmatched_from_proto(value: proto::RateCardUnmatched) -> RateCardUnmatched {
     match value {

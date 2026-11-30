@@ -9,6 +9,14 @@ use common_domain::ids::{
 };
 use common_grpc::middleware::server::auth::RequestExt;
 use meteroid_app::features::{SCOPED_CREDIT_NOT_IN_PLAN, ensure_change_allowed, gates};
+use meteroid_domain::credit::{
+    AutoTopUpChange, ConfigureCreditWallet, CreditApplication, CreditGrant, CreditWallet,
+    FundingReference, GrantClassification, GrantScope, GrantSubscriptionFilter, TopUpWallet,
+    UnitPriceChange,
+};
+use meteroid_domain::enums::PaymentStatusEnum;
+use meteroid_domain::price_components::CreditExpiry;
+use meteroid_domain::usage_costs::WalletUsageSpan;
 use meteroid_grpc::meteroid::api::wallets::v1::{
     ConfigureWalletRequest, ConfigureWalletResponse, CreateWalletRequest, CreateWalletResponse,
     CreditAppliesTo, CreditGrantType, ExportCustomerLedgerRequest, ExportCustomerLedgerResponse,
@@ -26,14 +34,6 @@ use meteroid_grpc::meteroid::api::wallets::v1::{
 };
 use meteroid_grpc_mapping::utils::PaginationExt;
 use meteroid_store::Store;
-use meteroid_store::domain::credit::{
-    AutoTopUpChange, ConfigureCreditWallet, CreditApplication, CreditGrant, CreditWallet,
-    FundingReference, GrantClassification, GrantScope, GrantSubscriptionFilter, TopUpWallet,
-    UnitPriceChange,
-};
-use meteroid_store::domain::enums::PaymentStatusEnum;
-use meteroid_store::domain::price_components::CreditExpiry;
-use meteroid_store::domain::usage_costs::WalletUsageSpan;
 use meteroid_store::repositories::credit::customer_credit::DEFAULT_PRIORITY;
 use meteroid_store::repositories::credit::customer_credit_wallets::{
     DebitCustomerCreditGrant, FundCustomerCreditWallet,

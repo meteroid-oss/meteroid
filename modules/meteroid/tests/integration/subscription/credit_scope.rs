@@ -3,8 +3,8 @@
 use chrono::Utc;
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, CreditGrantId, InvoiceId, SubscriptionId};
-use meteroid_store::domain::credit::{CreditApplication, GrantClassification, GrantScope};
-use meteroid_store::domain::{Invoice, LineItem};
+use meteroid_domain::credit::{CreditApplication, GrantClassification, GrantScope};
+use meteroid_domain::{Invoice, LineItem};
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit::customer_credit::DEFAULT_PRIORITY;
 use meteroid_store::repositories::credit::customer_credit_wallets::FundCustomerCreditWallet;
@@ -195,7 +195,7 @@ async fn old_invoice_lines_resolve_their_subscription(#[future] test_env: TestEn
 async fn a_grant_ends_once_with_its_subscription(#[future] test_env: TestEnv) {
     use diesel_async::SimpleAsyncConnection;
     use diesel_models::customer_credit::{CustomerCreditGrantRow, EndedSubscriptionCredit};
-    use meteroid_store::domain::credit::ENDED_WITH_SUBSCRIPTION;
+    use meteroid_domain::credit::ENDED_WITH_SUBSCRIPTION;
 
     let env = test_env.await;
 
@@ -301,7 +301,7 @@ async fn a_grant_ends_once_with_its_subscription(#[future] test_env: TestEnv) {
 #[tokio::test]
 async fn credit_given_back_to_an_ended_grant_lapses_at_once(#[future] test_env: TestEnv) {
     use diesel_models::customer_credit::CustomerCreditGrantRow;
-    use meteroid_store::domain::credit::{CreditGrantSource, ENDED_WITH_SUBSCRIPTION};
+    use meteroid_domain::credit::{CreditGrantSource, ENDED_WITH_SUBSCRIPTION};
     use meteroid_store::repositories::CreditNoteInterface;
     use meteroid_store::repositories::credit_notes::{
         CreateCreditNoteParams, CreditLineItem, CreditType,
@@ -409,7 +409,7 @@ async fn credit_given_back_to_an_ended_grant_lapses_at_once(#[future] test_env: 
 #[rstest]
 #[tokio::test]
 async fn editing_a_line_keeps_its_subscription(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::{UpdateInvoiceParams, UpdateLineItemParams};
+    use meteroid_domain::{UpdateInvoiceParams, UpdateLineItemParams};
 
     let env = test_env.await;
     let a = live_subscription(&env).await;

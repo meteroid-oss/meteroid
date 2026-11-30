@@ -5,8 +5,8 @@ use crate::pgmq::processor::{HandleResult, PgmqHandler};
 use common_domain::ids::InvoiceId;
 use error_stack::ResultExt;
 use meteroid_app::services::invoice_rendering::{GenerateResult, PdfRenderingService};
-use meteroid_store::StoreResult;
-use meteroid_store::domain::pgmq::{InvoicePdfRequestEvent, PgmqMessage};
+use meteroid_domain::StoreResult;
+use meteroid_domain::pgmq::{InvoicePdfRequestEvent, PgmqMessage};
 use std::sync::Arc;
 
 pub(crate) struct PdfRender {

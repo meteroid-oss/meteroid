@@ -1,12 +1,12 @@
 //! Where paid credit sits on a document's lines: each grant's share of each demand the allocator
 //! placed it on, spread over that demand's lines as `promotional::line_shares` spreads coverage.
 //! Revenue facts recognize credit on the lines it paid, not pro rata over the invoice.
-use crate::StoreResult;
-use crate::domain::LineItem;
 use crate::repositories::credit::allocation::{Allocation, CreditRequest};
 use crate::store::PgConn;
 use common_domain::ids::{CreditGrantId, CreditNoteId, InvoiceId, TenantId};
 use diesel_models::customer_credit::CreditLineAllocationRowNew;
+use meteroid_domain::LineItem;
+use meteroid_domain::StoreResult;
 
 /// Per grant, what it paid of each line (by local id), and of no line under `None`.
 pub(crate) fn line_allocation(
@@ -66,9 +66,9 @@ pub(crate) async fn record_line_allocation_tx(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::LineItemKind;
     use crate::repositories::credit::allocation::CreditDemand;
     use common_domain::ids::BaseId;
+    use meteroid_domain::LineItemKind;
 
     fn line(local_id: &str, amount: i64) -> LineItem {
         let day = chrono::NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();

@@ -16,4 +16,3 @@ pub(crate) use draft::PeriodBilling;
 pub(crate) use finalize::release_applied_coupons;
 pub use finalize::{InvoiceDelivery, IssueAt};
 pub use manual::{ManualInvoice, ManualInvoiceCustomer, ManualInvoiceLine};
-pub use update::CustomerDetailsUpdate;

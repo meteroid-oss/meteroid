@@ -2,14 +2,14 @@ use common_domain::ids::{FeatureId, ManagedQuantityId};
 use common_grpc::middleware::server::auth::RequestExt;
 use error_stack::Report;
 use meteroid_app::errors;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::managed_quantities::{ManagedQuantityNew, ManagedQuantityPatch};
 use meteroid_grpc::meteroid::api::quantities::v1::{
     CreateManagedQuantityRequest, CreateManagedQuantityResponse, ListManagedQuantitiesRequest,
     ListManagedQuantitiesResponse, QuantityDecrease, QuantityIncrease,
     SetFeatureLimitQuantityRequest, SetFeatureLimitQuantityResponse, UpdateManagedQuantityRequest,
     UpdateManagedQuantityResponse, managed_quantities_service_server::ManagedQuantitiesService,
 };
-use meteroid_store::domain::managed_quantities::{ManagedQuantityNew, ManagedQuantityPatch};
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::ManagedQuantitiesInterface;
 use tonic::{Request, Response, Status};
 

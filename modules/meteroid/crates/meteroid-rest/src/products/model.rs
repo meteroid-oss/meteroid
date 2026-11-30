@@ -21,34 +21,34 @@ pub enum ProductFeeTypeEnum {
     Credit,
 }
 
-impl From<meteroid_store::domain::enums::FeeTypeEnum> for ProductFeeTypeEnum {
-    fn from(value: meteroid_store::domain::enums::FeeTypeEnum) -> Self {
+impl From<meteroid_domain::enums::FeeTypeEnum> for ProductFeeTypeEnum {
+    fn from(value: meteroid_domain::enums::FeeTypeEnum) -> Self {
         match value {
-            meteroid_store::domain::enums::FeeTypeEnum::Rate => ProductFeeTypeEnum::Rate,
-            meteroid_store::domain::enums::FeeTypeEnum::Slot => ProductFeeTypeEnum::Slot,
-            meteroid_store::domain::enums::FeeTypeEnum::Capacity => ProductFeeTypeEnum::Capacity,
-            meteroid_store::domain::enums::FeeTypeEnum::Usage => ProductFeeTypeEnum::Usage,
-            meteroid_store::domain::enums::FeeTypeEnum::ExtraRecurring => {
+            meteroid_domain::enums::FeeTypeEnum::Rate => ProductFeeTypeEnum::Rate,
+            meteroid_domain::enums::FeeTypeEnum::Slot => ProductFeeTypeEnum::Slot,
+            meteroid_domain::enums::FeeTypeEnum::Capacity => ProductFeeTypeEnum::Capacity,
+            meteroid_domain::enums::FeeTypeEnum::Usage => ProductFeeTypeEnum::Usage,
+            meteroid_domain::enums::FeeTypeEnum::ExtraRecurring => {
                 ProductFeeTypeEnum::ExtraRecurring
             }
-            meteroid_store::domain::enums::FeeTypeEnum::OneTime => ProductFeeTypeEnum::OneTime,
-            meteroid_store::domain::enums::FeeTypeEnum::Credit => ProductFeeTypeEnum::Credit,
+            meteroid_domain::enums::FeeTypeEnum::OneTime => ProductFeeTypeEnum::OneTime,
+            meteroid_domain::enums::FeeTypeEnum::Credit => ProductFeeTypeEnum::Credit,
         }
     }
 }
 
-impl From<ProductFeeTypeEnum> for meteroid_store::domain::enums::FeeTypeEnum {
+impl From<ProductFeeTypeEnum> for meteroid_domain::enums::FeeTypeEnum {
     fn from(value: ProductFeeTypeEnum) -> Self {
         match value {
-            ProductFeeTypeEnum::Rate => meteroid_store::domain::enums::FeeTypeEnum::Rate,
-            ProductFeeTypeEnum::Slot => meteroid_store::domain::enums::FeeTypeEnum::Slot,
-            ProductFeeTypeEnum::Capacity => meteroid_store::domain::enums::FeeTypeEnum::Capacity,
-            ProductFeeTypeEnum::Usage => meteroid_store::domain::enums::FeeTypeEnum::Usage,
+            ProductFeeTypeEnum::Rate => meteroid_domain::enums::FeeTypeEnum::Rate,
+            ProductFeeTypeEnum::Slot => meteroid_domain::enums::FeeTypeEnum::Slot,
+            ProductFeeTypeEnum::Capacity => meteroid_domain::enums::FeeTypeEnum::Capacity,
+            ProductFeeTypeEnum::Usage => meteroid_domain::enums::FeeTypeEnum::Usage,
             ProductFeeTypeEnum::ExtraRecurring => {
-                meteroid_store::domain::enums::FeeTypeEnum::ExtraRecurring
+                meteroid_domain::enums::FeeTypeEnum::ExtraRecurring
             }
-            ProductFeeTypeEnum::OneTime => meteroid_store::domain::enums::FeeTypeEnum::OneTime,
-            ProductFeeTypeEnum::Credit => meteroid_store::domain::enums::FeeTypeEnum::Credit,
+            ProductFeeTypeEnum::OneTime => meteroid_domain::enums::FeeTypeEnum::OneTime,
+            ProductFeeTypeEnum::Credit => meteroid_domain::enums::FeeTypeEnum::Credit,
         }
     }
 }
@@ -88,7 +88,7 @@ pub enum ExtraRecurringBillingTypeEnum {
     Arrears,
 }
 
-impl From<UsageModelEnum> for meteroid_store::domain::prices::UsageModel {
+impl From<UsageModelEnum> for meteroid_domain::prices::UsageModel {
     fn from(val: UsageModelEnum) -> Self {
         match val {
             UsageModelEnum::PerUnit => Self::PerUnit,
@@ -103,23 +103,23 @@ impl From<UsageModelEnum> for meteroid_store::domain::prices::UsageModel {
     }
 }
 
-impl From<meteroid_store::domain::prices::UsageModel> for UsageModelEnum {
-    fn from(val: meteroid_store::domain::prices::UsageModel) -> Self {
+impl From<meteroid_domain::prices::UsageModel> for UsageModelEnum {
+    fn from(val: meteroid_domain::prices::UsageModel) -> Self {
         match val {
-            meteroid_store::domain::prices::UsageModel::PerUnit => Self::PerUnit,
-            meteroid_store::domain::prices::UsageModel::Tiered => Self::Tiered,
-            meteroid_store::domain::prices::UsageModel::Volume => Self::Volume,
-            meteroid_store::domain::prices::UsageModel::Package => Self::Package,
+            meteroid_domain::prices::UsageModel::PerUnit => Self::PerUnit,
+            meteroid_domain::prices::UsageModel::Tiered => Self::Tiered,
+            meteroid_domain::prices::UsageModel::Volume => Self::Volume,
+            meteroid_domain::prices::UsageModel::Package => Self::Package,
             // Every product priced by dimension was a matrix to v1 clients.
-            meteroid_store::domain::prices::UsageModel::DimensionRates => Self::Matrix,
-            meteroid_store::domain::prices::UsageModel::RateCard => Self::RateCard,
-            meteroid_store::domain::prices::UsageModel::Percentage => Self::Percentage,
-            meteroid_store::domain::prices::UsageModel::Dynamic => Self::Dynamic,
+            meteroid_domain::prices::UsageModel::DimensionRates => Self::Matrix,
+            meteroid_domain::prices::UsageModel::RateCard => Self::RateCard,
+            meteroid_domain::prices::UsageModel::Percentage => Self::Percentage,
+            meteroid_domain::prices::UsageModel::Dynamic => Self::Dynamic,
         }
     }
 }
 
-impl From<SlotUpgradePolicyEnum> for meteroid_store::domain::price_components::UpgradePolicy {
+impl From<SlotUpgradePolicyEnum> for meteroid_domain::price_components::UpgradePolicy {
     fn from(val: SlotUpgradePolicyEnum) -> Self {
         match val {
             SlotUpgradePolicyEnum::Prorated => Self::Prorated,
@@ -127,15 +127,15 @@ impl From<SlotUpgradePolicyEnum> for meteroid_store::domain::price_components::U
     }
 }
 
-impl From<meteroid_store::domain::price_components::UpgradePolicy> for SlotUpgradePolicyEnum {
-    fn from(val: meteroid_store::domain::price_components::UpgradePolicy) -> Self {
+impl From<meteroid_domain::price_components::UpgradePolicy> for SlotUpgradePolicyEnum {
+    fn from(val: meteroid_domain::price_components::UpgradePolicy) -> Self {
         match val {
-            meteroid_store::domain::price_components::UpgradePolicy::Prorated => Self::Prorated,
+            meteroid_domain::price_components::UpgradePolicy::Prorated => Self::Prorated,
         }
     }
 }
 
-impl From<SlotDowngradePolicyEnum> for meteroid_store::domain::price_components::DowngradePolicy {
+impl From<SlotDowngradePolicyEnum> for meteroid_domain::price_components::DowngradePolicy {
     fn from(val: SlotDowngradePolicyEnum) -> Self {
         match val {
             SlotDowngradePolicyEnum::RemoveAtEndOfPeriod => Self::RemoveAtEndOfPeriod,
@@ -143,17 +143,17 @@ impl From<SlotDowngradePolicyEnum> for meteroid_store::domain::price_components:
     }
 }
 
-impl From<meteroid_store::domain::price_components::DowngradePolicy> for SlotDowngradePolicyEnum {
-    fn from(val: meteroid_store::domain::price_components::DowngradePolicy) -> Self {
+impl From<meteroid_domain::price_components::DowngradePolicy> for SlotDowngradePolicyEnum {
+    fn from(val: meteroid_domain::price_components::DowngradePolicy) -> Self {
         match val {
-            meteroid_store::domain::price_components::DowngradePolicy::RemoveAtEndOfPeriod => {
+            meteroid_domain::price_components::DowngradePolicy::RemoveAtEndOfPeriod => {
                 Self::RemoveAtEndOfPeriod
             }
         }
     }
 }
 
-impl From<ExtraRecurringBillingTypeEnum> for meteroid_store::domain::enums::BillingType {
+impl From<ExtraRecurringBillingTypeEnum> for meteroid_domain::enums::BillingType {
     fn from(val: ExtraRecurringBillingTypeEnum) -> Self {
         match val {
             ExtraRecurringBillingTypeEnum::Advance => Self::Advance,
@@ -162,11 +162,11 @@ impl From<ExtraRecurringBillingTypeEnum> for meteroid_store::domain::enums::Bill
     }
 }
 
-impl From<meteroid_store::domain::enums::BillingType> for ExtraRecurringBillingTypeEnum {
-    fn from(val: meteroid_store::domain::enums::BillingType) -> Self {
+impl From<meteroid_domain::enums::BillingType> for ExtraRecurringBillingTypeEnum {
+    fn from(val: meteroid_domain::enums::BillingType) -> Self {
         match val {
-            meteroid_store::domain::enums::BillingType::Advance => Self::Advance,
-            meteroid_store::domain::enums::BillingType::Arrears => Self::Arrears,
+            meteroid_domain::enums::BillingType::Advance => Self::Advance,
+            meteroid_domain::enums::BillingType::Arrears => Self::Arrears,
         }
     }
 }
@@ -221,20 +221,20 @@ pub enum ProductFeeStructure {
 }
 
 impl ProductFeeStructure {
-    pub fn fee_type_enum(&self) -> meteroid_store::domain::enums::FeeTypeEnum {
+    pub fn fee_type_enum(&self) -> meteroid_domain::enums::FeeTypeEnum {
         match self {
-            Self::Rate(_) => meteroid_store::domain::enums::FeeTypeEnum::Rate,
-            Self::Slot(_) => meteroid_store::domain::enums::FeeTypeEnum::Slot,
-            Self::Capacity(_) => meteroid_store::domain::enums::FeeTypeEnum::Capacity,
-            Self::Usage(_) => meteroid_store::domain::enums::FeeTypeEnum::Usage,
-            Self::ExtraRecurring(_) => meteroid_store::domain::enums::FeeTypeEnum::ExtraRecurring,
-            Self::OneTime(_) => meteroid_store::domain::enums::FeeTypeEnum::OneTime,
-            Self::Credit(_) => meteroid_store::domain::enums::FeeTypeEnum::Credit,
+            Self::Rate(_) => meteroid_domain::enums::FeeTypeEnum::Rate,
+            Self::Slot(_) => meteroid_domain::enums::FeeTypeEnum::Slot,
+            Self::Capacity(_) => meteroid_domain::enums::FeeTypeEnum::Capacity,
+            Self::Usage(_) => meteroid_domain::enums::FeeTypeEnum::Usage,
+            Self::ExtraRecurring(_) => meteroid_domain::enums::FeeTypeEnum::ExtraRecurring,
+            Self::OneTime(_) => meteroid_domain::enums::FeeTypeEnum::OneTime,
+            Self::Credit(_) => meteroid_domain::enums::FeeTypeEnum::Credit,
         }
     }
 }
 
-impl From<ProductFeeStructure> for meteroid_store::domain::prices::FeeStructure {
+impl From<ProductFeeStructure> for meteroid_domain::prices::FeeStructure {
     fn from(val: ProductFeeStructure) -> Self {
         match val {
             ProductFeeStructure::Rate(_) => Self::Rate {},
@@ -261,13 +261,11 @@ impl From<ProductFeeStructure> for meteroid_store::domain::prices::FeeStructure 
     }
 }
 
-impl From<meteroid_store::domain::prices::FeeStructure> for ProductFeeStructure {
-    fn from(val: meteroid_store::domain::prices::FeeStructure) -> Self {
+impl From<meteroid_domain::prices::FeeStructure> for ProductFeeStructure {
+    fn from(val: meteroid_domain::prices::FeeStructure) -> Self {
         match val {
-            meteroid_store::domain::prices::FeeStructure::Rate {} => {
-                Self::Rate(RateFeeStructure {})
-            }
-            meteroid_store::domain::prices::FeeStructure::Slot {
+            meteroid_domain::prices::FeeStructure::Rate {} => Self::Rate(RateFeeStructure {}),
+            meteroid_domain::prices::FeeStructure::Slot {
                 unit_name,
                 upgrade_policy,
                 downgrade_policy,
@@ -277,26 +275,24 @@ impl From<meteroid_store::domain::prices::FeeStructure> for ProductFeeStructure 
                 upgrade_policy: upgrade_policy.into(),
                 downgrade_policy: downgrade_policy.into(),
             }),
-            meteroid_store::domain::prices::FeeStructure::Capacity { metric_id } => {
+            meteroid_domain::prices::FeeStructure::Capacity { metric_id } => {
                 Self::Capacity(CapacityFeeStructure { metric_id })
             }
-            meteroid_store::domain::prices::FeeStructure::Usage { metric_id, model } => {
+            meteroid_domain::prices::FeeStructure::Usage { metric_id, model } => {
                 Self::Usage(UsageFeeStructure {
                     metric_id,
                     model: model.into(),
                 })
             }
-            meteroid_store::domain::prices::FeeStructure::ExtraRecurring { billing_type } => {
+            meteroid_domain::prices::FeeStructure::ExtraRecurring { billing_type } => {
                 Self::ExtraRecurring(ExtraRecurringFeeStructure {
                     billing_type: billing_type.into(),
                 })
             }
-            meteroid_store::domain::prices::FeeStructure::OneTime {} => {
+            meteroid_domain::prices::FeeStructure::OneTime {} => {
                 Self::OneTime(OneTimeFeeStructure {})
             }
-            meteroid_store::domain::prices::FeeStructure::Credit {} => {
-                Self::Credit(CreditFeeStructure {})
-            }
+            meteroid_domain::prices::FeeStructure::Credit {} => Self::Credit(CreditFeeStructure {}),
         }
     }
 }

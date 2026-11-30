@@ -11,8 +11,8 @@ use crate::harness::{InvoicesAssertExt, TestEnv, subscription, test_env};
 
 use common_domain::ids::{BaseId, PaymentTransactionId};
 use diesel_models::payments::{PaymentTransactionRow, PaymentTransactionRowNew};
-use meteroid_store::domain::PaymentStatusEnum;
-use meteroid_store::domain::enums::ConnectorProviderEnum;
+use meteroid_domain::PaymentStatusEnum;
+use meteroid_domain::enums::ConnectorProviderEnum;
 use meteroid_store::repositories::payment_transactions::PaymentTransactionInterface;
 
 /// A finalized, unpaid invoice for Uber (no auto-charge, so it stays payable).
@@ -206,7 +206,7 @@ async fn insert_invoice_tx(
     marker: Option<&str>,
     next_action_url: Option<&str>,
 ) -> PaymentTransactionId {
-    use meteroid_store::domain::payment_transactions::PaymentNextAction;
+    use meteroid_domain::payment_transactions::PaymentNextAction;
 
     let id = PaymentTransactionId::new();
     let row = PaymentTransactionRowNew {
@@ -374,8 +374,8 @@ async fn insert_marked_tx(
 #[rstest]
 #[tokio::test]
 async fn test_settled_row_with_marker_stays_sweepable_until_released(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::CreateCheckoutSession;
-    use meteroid_store::domain::checkout_sessions::CheckoutType;
+    use meteroid_domain::CreateCheckoutSession;
+    use meteroid_domain::checkout_sessions::CheckoutType;
     use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 
     let env = test_env.await;

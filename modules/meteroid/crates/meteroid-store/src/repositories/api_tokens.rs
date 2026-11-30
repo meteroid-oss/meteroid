@@ -1,11 +1,4 @@
-use crate::domain::ApiTokenValidation;
-use crate::domain::api_key_permissions::{AccessLevel, ApiKeyPermissions};
-use crate::domain::api_tokens::{ApiToken, PublishableKey, SecretKeyPolicy};
-use crate::domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
-use crate::domain::enums::{ApiTokenKind, TenantEnvironmentEnum};
-use crate::errors::StoreError;
 use crate::store::Store;
-use crate::{StoreResult, domain};
 use argon2::{
     Argon2,
     password_hash::{PasswordHasher, SaltString, rand_core::OsRng},
@@ -17,6 +10,13 @@ use diesel_models::api_tokens::{
 };
 use diesel_models::tenants::TenantRow;
 use error_stack::Report;
+use meteroid_domain::ApiTokenValidation;
+use meteroid_domain::api_key_permissions::{AccessLevel, ApiKeyPermissions};
+use meteroid_domain::api_tokens::{ApiToken, PublishableKey, SecretKeyPolicy};
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
+use meteroid_domain::enums::{ApiTokenKind, TenantEnvironmentEnum};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{self as domain, StoreResult};
 use nanoid::nanoid;
 use scoped_futures::ScopedFutureExt;
 use secrecy::{ExposeSecret, SecretString};
@@ -140,7 +140,7 @@ impl ApiTokensInterface for Store {
         entity: domain::ApiTokenNew,
         allowed_origins: Vec<String>,
     ) -> StoreResult<ApiToken> {
-        let allowed_origins = crate::domain::tenants::normalize_embed_origins(allowed_origins)
+        let allowed_origins = meteroid_domain::tenants::normalize_embed_origins(allowed_origins)
             .map_err(Report::new)?;
         let env = tenant_environment(self, entity.tenant_id).await?;
 

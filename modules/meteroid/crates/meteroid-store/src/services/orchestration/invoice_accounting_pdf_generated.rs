@@ -1,9 +1,3 @@
-use crate::StoreResult;
-use crate::domain::customer_emails::{EmailContext, EmailKind};
-use crate::domain::entity_activity::Actor;
-use crate::domain::outbox_event::{InvoicePdfGeneratedEvent, OutboxEvent};
-use crate::domain::pgmq::{PaymentRequestEvent, PgmqMessageNew, PgmqQueue};
-use crate::domain::{Invoice, InvoicePaymentStatus, InvoiceType, ResolvedPaymentMethod};
 use crate::repositories::customer_emails::CustomerEmailsInterface;
 use crate::repositories::customer_payment_methods::CustomerPaymentMethodsInterface;
 use crate::repositories::payment_transactions::PaymentTransactionInterface;
@@ -13,6 +7,12 @@ use crate::services::Services;
 use common_domain::ids::TenantId;
 use diesel_models::enums::{InvoicePaymentStatus as DieselPaymentStatus, InvoiceStatusEnum};
 use diesel_models::invoices::InvoiceRow;
+use meteroid_domain::StoreResult;
+use meteroid_domain::customer_emails::{EmailContext, EmailKind};
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::outbox_event::{InvoicePdfGeneratedEvent, OutboxEvent};
+use meteroid_domain::pgmq::{PaymentRequestEvent, PgmqMessageNew, PgmqQueue};
+use meteroid_domain::{Invoice, InvoicePaymentStatus, InvoiceType, ResolvedPaymentMethod};
 use scoped_futures::ScopedFutureExt;
 
 impl Services {
@@ -144,7 +144,7 @@ impl Services {
         let mut conn = self.store.get_conn().await?;
         let invoice = InvoiceRow::find_by_id(&mut conn, tenant_id, invoice_id)
             .await
-            .map_err(Into::<error_stack::Report<crate::errors::StoreError>>::into)?;
+            .map_err(Into::<error_stack::Report<meteroid_domain::errors::StoreError>>::into)?;
         crate::services::invoices::carry_forward::below_provider_minimum_tx(&mut conn, &invoice)
             .await
     }
@@ -153,7 +153,7 @@ impl Services {
     /// email. A top-up arms its charge before it is finalized, so it never reads as awaiting one.
     async fn awaits_payment_by_invoice(&self, invoice: &Invoice) -> StoreResult<bool> {
         if invoice.invoice_type != InvoiceType::OneOff
-            || invoice.status != crate::domain::InvoiceStatusEnum::Finalized
+            || invoice.status != meteroid_domain::InvoiceStatusEnum::Finalized
             || invoice.payment_status == InvoicePaymentStatus::Paid
         {
             return Ok(false);
@@ -210,7 +210,9 @@ impl Services {
                             Some(common_clock::now().naive_utc()),
                         )
                         .await
-                        .map_err(Into::<error_stack::Report<crate::errors::StoreError>>::into)?;
+                        .map_err(
+                            Into::<error_stack::Report<meteroid_domain::errors::StoreError>>::into,
+                        )?;
                     }
                     self.store
                         .pgmq_send_batch_tx(conn, PgmqQueue::PaymentRequest, vec![evt])
@@ -234,7 +236,7 @@ impl Services {
             let mut conn = self.store.get_conn().await?;
             InvoiceRow::set_auto_charge_requested(&mut conn, invoice_id, tenant_id, None)
                 .await
-                .map_err(Into::<error_stack::Report<crate::errors::StoreError>>::into)?;
+                .map_err(Into::<error_stack::Report<meteroid_domain::errors::StoreError>>::into)?;
         }
         if invoice.pdf_document_id.is_none() {
             log::warn!("Invoice {invoice_id} has no PDF yet; no manual-payment email sent");

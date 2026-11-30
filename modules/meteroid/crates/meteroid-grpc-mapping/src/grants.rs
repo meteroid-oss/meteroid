@@ -4,12 +4,12 @@ use std::collections::BTreeMap;
 
 use common_domain::ids::{AddOnId, FeatureId};
 use meteroid_app::conversions::ProtoConv;
-use meteroid_grpc::meteroid::api::offers::v1 as proto;
-use meteroid_store::domain::coupons::{CouponCreditScope, CouponDiscount};
-use meteroid_store::domain::offers::{
+use meteroid_domain::coupons::{CouponCreditScope, CouponDiscount};
+use meteroid_domain::offers::{
     AddOnEnd, GrantAddOn, GrantAnchor, GrantCredit, GrantDefinition, GrantDiscount, GrantDuration,
     GrantEntitlement, GrantKind, GrantWindow, OfferGrant, OfferGrantNew,
 };
+use meteroid_grpc::meteroid::api::offers::v1 as proto;
 use rust_decimal::Decimal;
 use tonic::Status;
 

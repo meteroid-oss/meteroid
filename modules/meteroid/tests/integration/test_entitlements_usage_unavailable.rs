@@ -9,17 +9,17 @@ use crate::helpers::credit_recompute::{
 use chrono::Utc;
 use common_domain::actor::Actor;
 use common_domain::ids::{AliasOr, BaseId, BillableMetricId};
-use meteroid_store::domain::entitlement_checks::{
+use meteroid_domain::entitlement_checks::{
     CheckReason, CheckRequest, CheckResponse, ReasonType, Snapshot, SnapshotLevel, SnapshotRead,
     effective_usage_warnings,
 };
-use meteroid_store::domain::entitlement_fold::{GrantValue, LimitValue};
-use meteroid_store::domain::entitlement_policy::{AtLimit, FeaturePolicy};
-use meteroid_store::domain::entitlements::{
+use meteroid_domain::entitlement_fold::{GrantValue, LimitValue};
+use meteroid_domain::entitlement_policy::{AtLimit, FeaturePolicy};
+use meteroid_domain::entitlements::{
     EffectiveEntitlement, EffectiveEntitlementValue, Feature, FeatureKind, FeatureNew,
     LimitCountedBy,
 };
-use meteroid_store::domain::resources::ResourceInput;
+use meteroid_domain::resources::ResourceInput;
 use meteroid_store::repositories::resources::{ResourceTypeNew, ResourceUpsert};
 use meteroid_store::repositories::{EntitlementsInterface, ResourcesInterface};
 use rust_decimal::Decimal;
@@ -316,7 +316,7 @@ async fn the_subscription_usage_degrades_per_entry_when_metering_is_down() {
     let f = fixture_over_events().await;
     let subscription_id = linear_subscription(&f).await;
     let (calls, _, _) = features(&f).await;
-    let bar = |usage: &meteroid_store::domain::customer_summary::SubscriptionUsage| {
+    let bar = |usage: &meteroid_domain::customer_summary::SubscriptionUsage| {
         usage
             .usage
             .iter()
@@ -406,7 +406,7 @@ async fn the_batched_snapshots_carry_the_warning() {
         .await
         .unwrap();
     assert_eq!(
-        meteroid_store::domain::entitlement_checks::usage_warnings(&read),
+        meteroid_domain::entitlement_checks::usage_warnings(&read),
         vec![WARNING.to_owned()]
     );
 }

@@ -28,27 +28,27 @@ use common_domain::ids::{AddOnId, CouponId, ManagedQuantityId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::{HeaderMap, StatusCode};
 use meteroid_app::features::{ensure_credit_pricing_allowed, gates};
-use meteroid_store::domain::entitlement_fold::Tier;
-use meteroid_store::domain::entitlements::EntitlementSpec;
-use meteroid_store::domain::enums::BillingPeriodEnum;
-use meteroid_store::domain::plan_options::{PlanOption, PlanOptionRef};
-use meteroid_store::domain::price_cells::OptionPricing;
-use meteroid_store::domain::price_components::{PriceEntry, ProductRef};
-use meteroid_store::domain::prices::{FeeStructure, Pricing};
-use meteroid_store::domain::subscription_add_ons::{
+use meteroid_domain::entitlement_fold::Tier;
+use meteroid_domain::entitlements::EntitlementSpec;
+use meteroid_domain::enums::BillingPeriodEnum;
+use meteroid_domain::errors::OfferRefusal;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::plan_options::{PlanOption, PlanOptionRef};
+use meteroid_domain::price_cells::OptionPricing;
+use meteroid_domain::price_components::{PriceEntry, ProductRef};
+use meteroid_domain::prices::{FeeStructure, Pricing};
+use meteroid_domain::subscription_add_ons::{
     CreateSubscriptionAddOn, CreateSubscriptionAddOns, SubscriptionAddOnCustomization,
     SubscriptionAddOnParameterization,
 };
-use meteroid_store::domain::trial_offers::PlanPhaseTemplate;
-use meteroid_store::domain::trials::{TrialLength, TrialRequest};
-use meteroid_store::domain::usage_levels::settle_levels;
-use meteroid_store::domain::{
+use meteroid_domain::trial_offers::PlanPhaseTemplate;
+use meteroid_domain::trials::{TrialLength, TrialRequest};
+use meteroid_domain::usage_levels::settle_levels;
+use meteroid_domain::{
     ComponentOverride, ComponentParameterization, ComponentParameters,
     CreateSubscription as DomainCreate, CreateSubscriptionComponents, CreateSubscriptionCoupon,
     CreateSubscriptionCoupons, Customer, ExtraComponent, FullPlan, SubscriptionNew,
 };
-use meteroid_store::errors::OfferRefusal;
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::ResourcesInterface;
 use meteroid_store::repositories::add_ons::AddOnInterface;
 use meteroid_store::repositories::{CatalogCodesInterface, ManagedQuantitiesInterface};
@@ -696,7 +696,7 @@ pub(crate) async fn resolve_purchase(
         let path = format!("/levels/{code}");
         let included = count(raw, &path)?;
         let component = plan_charge(&fp, &cells, code, &path)?;
-        if meteroid_store::domain::usage_levels::levels(component).is_empty() {
+        if meteroid_domain::usage_levels::levels(component).is_empty() {
             return Err(Problem::field(
                 path,
                 "not_found",
@@ -881,7 +881,7 @@ pub(crate) async fn resolve_purchase(
 
 /// The cadence a subscription buying `cells` bills on, as the store sets it at creation: the
 /// shortest of its recurring fees', monthly when none recurs.
-pub(crate) fn bought_period(cells: &[meteroid_store::domain::PriceComponent]) -> BillingPeriodEnum {
+pub(crate) fn bought_period(cells: &[meteroid_domain::PriceComponent]) -> BillingPeriodEnum {
     cells
         .iter()
         .flat_map(|component| component.prices.iter())
@@ -1023,16 +1023,16 @@ mod tests {
         assert!(!names_code("anything", ""));
     }
 
-    fn charge(prices: Vec<(BillingPeriodEnum, Pricing)>) -> meteroid_store::domain::PriceComponent {
+    fn charge(prices: Vec<(BillingPeriodEnum, Pricing)>) -> meteroid_domain::PriceComponent {
         use common_domain::ids::{BaseId, PriceComponentId, PriceId, ProductId};
-        meteroid_store::domain::PriceComponent {
+        meteroid_domain::PriceComponent {
             id: PriceComponentId::new(),
             name: "charge".to_owned(),
             product_id: None,
             fee_structure: None,
             prices: prices
                 .into_iter()
-                .map(|(cadence, pricing)| meteroid_store::domain::prices::Price {
+                .map(|(cadence, pricing)| meteroid_domain::prices::Price {
                     id: PriceId::new(),
                     product_id: ProductId::new(),
                     cadence,

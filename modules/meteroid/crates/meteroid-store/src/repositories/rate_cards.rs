@@ -1,13 +1,6 @@
 //! The tenant's rate cards and their dated entries. Rates are set in bulk from one day, as a
 //! provider's price feed syncs them or a user edits the card: a repeated sync changes nothing.
 //! Each write is in the card's activity, with who made it.
-use crate::StoreResult;
-use crate::domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
-use crate::domain::rate_cards::{
-    RateCard, RateCardDenomination, RateCardEntry, RateCardNew, RateCardPurpose, RateCardRatesSet,
-    RateCardUnmatched, RateCardUpsert, plan_upsert, rates_changed,
-};
-use crate::errors::StoreError;
 use crate::store::{PgConn, Store};
 use common_domain::ids::{BaseId, BillableMetricId, RateCardId, TenantId};
 use diesel_models::billable_metrics::BillableMetricRow;
@@ -15,6 +8,13 @@ use diesel_models::credit_units::CreditUnitRow;
 use diesel_models::errors::DatabaseError;
 use diesel_models::rate_cards::{RateCardEntryRow, RateCardRow, RateCardRowNew};
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::rate_cards::{
+    RateCard, RateCardDenomination, RateCardEntry, RateCardNew, RateCardPurpose, RateCardRatesSet,
+    RateCardUnmatched, RateCardUpsert, plan_upsert, rates_changed,
+};
 use scoped_futures::ScopedFutureExt;
 
 #[async_trait::async_trait]
@@ -38,7 +38,7 @@ pub trait RateCardsInterface {
         tenant_id: TenantId,
         id: RateCardId,
         name: Option<String>,
-        on_unmatched: Option<crate::domain::rate_cards::RateCardUnmatched>,
+        on_unmatched: Option<meteroid_domain::rate_cards::RateCardUnmatched>,
     ) -> StoreResult<RateCard>;
 
     /// Ordered by code, archived cards left out; only the metric's cards when one is given, and
@@ -136,7 +136,7 @@ impl RateCardsInterface for Store {
         tenant_id: TenantId,
         id: RateCardId,
         name: Option<String>,
-        on_unmatched: Option<crate::domain::rate_cards::RateCardUnmatched>,
+        on_unmatched: Option<meteroid_domain::rate_cards::RateCardUnmatched>,
     ) -> StoreResult<RateCard> {
         let name = name.map(|name| name.trim().to_owned());
         if name.as_deref().is_some_and(str::is_empty) {

@@ -1,18 +1,16 @@
 use chrono::{DateTime, Utc};
 use common_domain::actor::{Actor, ActorType};
 use common_domain::ids::{CustomerPaymentMethodId, ProductId};
-use meteroid_grpc::meteroid::api::wallets::v1 as server;
-use meteroid_store::domain::credit::{
+use meteroid_domain::credit::{
     AutoTopUpMonthSpend, AutoTopUpStopReason, AutomaticTopUp, AutomaticTopUpConfig,
     AutomaticTopUpMethod, CreditApplication, CreditGrant, CreditGrantSource, CreditGrantState,
     CreditLedgerEntry, CreditWallet, CreditWalletSummary, GrantClassification, LedgerEntryKind,
     WalletHealth, WalletLiveBalance, WalletStatus,
 };
-use meteroid_store::domain::credit_exhausted::UsageAtZero;
-use meteroid_store::domain::credit_groups::{
-    self as groups, CreditGrantKind, CreditGroup, GrantPlans,
-};
-use meteroid_store::domain::credit_units::CreditUnit;
+use meteroid_domain::credit_exhausted::UsageAtZero;
+use meteroid_domain::credit_groups::{self as groups, CreditGrantKind, CreditGroup, GrantPlans};
+use meteroid_domain::credit_units::CreditUnit;
+use meteroid_grpc::meteroid::api::wallets::v1 as server;
 use meteroid_store::repositories::credit::grants_in_draw_order;
 use std::collections::HashMap;
 use tonic::Status;
@@ -429,7 +427,7 @@ pub fn ledger_entry(entry: &CreditLedgerEntry) -> server::LedgerEntry {
         credit_grant_id: entry.grant_id.as_proto(),
         sequence: entry.sequence,
         // Credit a plan change or cancellation removes reads as removed, refunded or not.
-        r#type: if meteroid_store::domain::credit::is_removal_reason(&entry.reason) {
+        r#type: if meteroid_domain::credit::is_removal_reason(&entry.reason) {
             server::LedgerEntryType::Removed
         } else {
             ledger_entry_type(entry.kind)

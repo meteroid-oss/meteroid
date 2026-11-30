@@ -10,11 +10,11 @@ use crate::meteroid_it::clients::AllClients;
 use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
 use common_domain::ids::{BaseId, CustomerId, WalletId};
 use meteroid::workers::pgmq::processors::run_once_invoice_orchestration;
+use meteroid_domain::jwt_claims::{PortalScope, ResourceAccess, generate_portal_token};
 use meteroid_grpc::meteroid::api;
 use meteroid_grpc::meteroid::api::wallets::v1 as wallets;
 use meteroid_grpc::meteroid::portal::wallets::v1 as portal;
 use meteroid_grpc::meteroid::portal::wallets::v1::portal_wallets_service_client::PortalWalletsServiceClient;
-use meteroid_store::jwt_claims::{PortalScope, ResourceAccess, generate_portal_token};
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::customers::CustomersInterfaceAuto;
 use reqwest::StatusCode;
@@ -1047,7 +1047,7 @@ async fn rest_top_up_authentication_url_is_a_checkout_session() {
     let fixture = fixture().await;
     crate::data::payment::set_mock_charge_behavior(
         &fixture.setup.store.pool,
-        meteroid_store::domain::connectors::MockChargeBehavior::RequiresAction,
+        meteroid_domain::connectors::MockChargeBehavior::RequiresAction,
     )
     .await;
     let (status, receipt) = fixture
@@ -1077,10 +1077,7 @@ async fn rest_top_up_authentication_url_is_a_checkout_session() {
         .await
         .unwrap()
         .invoice;
-    assert_eq!(
-        invoice.status,
-        meteroid_store::domain::InvoiceStatusEnum::Draft
-    );
+    assert_eq!(invoice.status, meteroid_domain::InvoiceStatusEnum::Draft);
     assert_eq!(invoice.invoice_number, "draft");
 }
 
@@ -1089,7 +1086,7 @@ async fn rest_top_up_authentication_url_is_a_checkout_session() {
 #[tokio::test]
 async fn wallets_collapse() {
     use crate::helpers::credit::{Grant, fund_grant};
-    use meteroid_store::domain::credit::CreditApplication;
+    use meteroid_domain::credit::CreditApplication;
     let fixture = fixture().await;
     let store = &fixture.setup.store;
     for (application, amount) in [
@@ -1293,7 +1290,7 @@ async fn the_ledger_downloads_as_csv_through_a_signed_link() {
 /// on a money wallet.
 #[tokio::test]
 async fn rest_patch_wallet_sets_and_clears_the_agreed_unit_price() {
-    use meteroid_store::domain::credit_units::CreditUnitNew;
+    use meteroid_domain::credit_units::CreditUnitNew;
     use meteroid_store::repositories::CreditUnitsInterface;
     let fixture = fixture().await;
     fixture

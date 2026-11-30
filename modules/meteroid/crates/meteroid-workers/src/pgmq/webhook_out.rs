@@ -6,6 +6,11 @@ use chrono::NaiveDateTime;
 use common_domain::ids::{EventId, TenantId};
 use common_domain::pgmq::MessageId;
 use error_stack::{Report, ResultExt};
+use meteroid_domain::outbox_event::{OutboxEvent, PaymentTransactionEvent};
+use meteroid_domain::pgmq::PgmqMessage;
+use meteroid_domain::webhooks_out::{
+    WebhookEndpoint, WebhookOutMessageNew, WebhookOutMessageVersion, WebhookOutTarget,
+};
 use meteroid_rest::v2::webhook_payloads::{self, Renderer};
 use meteroid_rest::webhooks::out_model::{
     API_V1_EVENT_TYPES, WebhookOutAddOnEvent, WebhookOutAddOnEventData, WebhookOutCouponEvent,
@@ -32,11 +37,6 @@ use meteroid_rest::webhooks::out_model::{
 };
 use meteroid_rest_common::api_versions::{self, receives_v2_payloads};
 use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_store::domain::outbox_event::{OutboxEvent, PaymentTransactionEvent};
-use meteroid_store::domain::pgmq::PgmqMessage;
-use meteroid_store::domain::webhooks_out::{
-    WebhookEndpoint, WebhookOutMessageNew, WebhookOutMessageVersion, WebhookOutTarget,
-};
 use meteroid_store::repositories::WebhookOutInterface;
 use meteroid_store::{Services, Store};
 use serde::Serialize;
@@ -802,8 +802,8 @@ impl PgmqHandler for WebhookOut {
 mod tests {
     use super::*;
     use common_domain::ids::{BaseId, InvoiceId, PaymentTransactionId};
-    use meteroid_store::domain::enums::DeclineKind;
-    use meteroid_store::domain::{PaymentStatusEnum, PaymentTypeEnum};
+    use meteroid_domain::enums::DeclineKind;
+    use meteroid_domain::{PaymentStatusEnum, PaymentTypeEnum};
 
     fn transaction(status: PaymentStatusEnum, payment_type: PaymentTypeEnum) -> OutboxEvent {
         let settled_now = status == PaymentStatusEnum::Settled;
@@ -881,7 +881,7 @@ mod tests {
         use chrono::TimeZone;
         use common_domain::ids::ResourceId;
         use common_domain::ids::{BudgetId, CustomerId, FeatureId, SubscriptionId};
-        use meteroid_store::domain::usage_alert_events::{
+        use meteroid_domain::usage_alert_events::{
             AlertLevel, AlertReading, AlertResource, AlertTarget, BudgetAlertEvent,
             EntitlementAlertEvent,
         };
@@ -1074,7 +1074,7 @@ mod tests {
     #[test]
     fn an_alert_without_a_metric_reads_across_releases() {
         use common_domain::ids::{CustomerId, FeatureId};
-        use meteroid_store::domain::usage_alert_events::{AlertReading, EntitlementAlertEvent};
+        use meteroid_domain::usage_alert_events::{AlertReading, EntitlementAlertEvent};
         let event = EntitlementAlertEvent::new(
             EventId::new(),
             TenantId::new(),
@@ -1151,7 +1151,7 @@ mod tests {
     #[test]
     fn a_payment_kept_as_credit_is_sent_as_its_own_event() {
         use common_domain::ids::{CheckoutSessionId, CustomerId, ResourceId};
-        use meteroid_store::domain::outbox_event::CheckoutPaymentKeptAsCreditEvent;
+        use meteroid_domain::outbox_event::CheckoutPaymentKeptAsCreditEvent;
         let customer_id = CustomerId::new();
         let checkout_session_id = CheckoutSessionId::new();
         let payment_transaction_id = PaymentTransactionId::new();

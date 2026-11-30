@@ -6,11 +6,11 @@ use common_domain::ids::{AliasOr, BaseId, CustomerId, ResourceTypeId};
 use diesel::{ExpressionMethods, QueryDsl};
 use diesel_async::RunQueryDsl;
 use diesel_models::enums::SubscriptionStatusEnum;
+use meteroid_domain::PaginationRequest;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::resources::{ResourceInput, ResourceRef, ResourceType};
 use meteroid_grpc::meteroid::api;
 use meteroid_store::Store;
-use meteroid_store::domain::PaginationRequest;
-use meteroid_store::domain::resources::{ResourceInput, ResourceRef, ResourceType};
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 use meteroid_store::repositories::resources::{
     ResourceRefusal, ResourceTypeNew, ResourceTypePatch, ResourceUpsert, load_for_check,
@@ -71,12 +71,12 @@ fn upsert(
     }
 }
 
-fn refusal<T: std::fmt::Debug>(result: meteroid_store::StoreResult<T>) -> ResourceRefusal {
+fn refusal<T: std::fmt::Debug>(result: meteroid_domain::StoreResult<T>) -> ResourceRefusal {
     let error = result.expect_err("refused");
     ResourceRefusal::of(&error).unwrap_or_else(|| panic!("no refusal code on {error:?}"))
 }
 
-fn precondition<T: std::fmt::Debug>(result: meteroid_store::StoreResult<T>) -> String {
+fn precondition<T: std::fmt::Debug>(result: meteroid_domain::StoreResult<T>) -> String {
     match result.expect_err("refused").current_context() {
         StoreError::FailedPrecondition(message) => message.clone(),
         other => panic!("expected a failed precondition, got {other:?}"),
@@ -87,7 +87,7 @@ async fn check(
     store: &Store,
     customer_id: CustomerId,
     given: ResourceInput,
-) -> meteroid_store::StoreResult<Option<meteroid_store::domain::resources::ResolvedResource>> {
+) -> meteroid_domain::StoreResult<Option<meteroid_domain::resources::ResolvedResource>> {
     let mut conn = store.get_conn().await.unwrap();
     load_for_check(&mut conn, TENANT_ID, customer_id, &given).await
 }
@@ -127,8 +127,8 @@ async fn unmark(store: &Store) {
 async fn test_a_resource_marks_its_customer_and_keeps_its_overrides() {
     use common_domain::actor::Actor;
     use common_domain::ids::EntitlementEntityId;
-    use meteroid_store::domain::entitlement_fold::{GrantValue, LimitValue};
-    use meteroid_store::domain::entitlements::{
+    use meteroid_domain::entitlement_fold::{GrantValue, LimitValue};
+    use meteroid_domain::entitlements::{
         EntitlementNew, EntitlementSpec, FeatureKind, FeatureNew, LimitCountedBy,
     };
     use meteroid_store::repositories::EntitlementsInterface;

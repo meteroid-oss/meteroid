@@ -2,16 +2,16 @@
 use crate::billing_period;
 use meteroid_app::conversions::ProtoConv;
 
-use meteroid_grpc::meteroid::api::prices::v1 as proto;
-use meteroid_grpc::meteroid::api::ratecards::v1::RateCardUnmatched as ProtoUnmatched;
-use meteroid_grpc::meteroid::api::shared::v1 as api_shared;
-use meteroid_store::domain;
-use meteroid_store::domain::price_components::{
+use meteroid_domain as domain;
+use meteroid_domain::price_components::{
     CreditExpiry, CreditRollover, DimensionRate, DimensionRates, MatrixDimension, TierRow,
     UsagePricingModel,
 };
-use meteroid_store::domain::prices::Pricing;
-use meteroid_store::domain::rate_cards::RateCardUnmatched;
+use meteroid_domain::prices::Pricing;
+use meteroid_domain::rate_cards::RateCardUnmatched;
+use meteroid_grpc::meteroid::api::prices::v1 as proto;
+use meteroid_grpc::meteroid::api::ratecards::v1::RateCardUnmatched as ProtoUnmatched;
+use meteroid_grpc::meteroid::api::shared::v1 as api_shared;
 use rust_decimal::Decimal;
 use tonic::Status;
 
@@ -178,7 +178,7 @@ pub fn credit_expiry_from_proto(expiry: &proto::CreditPackExpiry) -> Result<Cred
 
 /// A per-unit model travels as its rate alone; any other in `model`.
 pub fn rating_model_to_proto(
-    model: &meteroid_store::domain::price_components::RatingModel,
+    model: &meteroid_domain::price_components::RatingModel,
 ) -> Option<proto::UsagePricing> {
     model
         .per_unit_rate()
@@ -189,8 +189,8 @@ pub fn rating_model_to_proto(
 pub fn rating_model_from_proto(
     model: Option<&proto::UsagePricing>,
     unit_rate: &String,
-) -> Result<meteroid_store::domain::price_components::RatingModel, Status> {
-    use meteroid_store::domain::price_components::RatingModel;
+) -> Result<meteroid_domain::price_components::RatingModel, Status> {
+    use meteroid_domain::price_components::RatingModel;
     match model {
         Some(model) => RatingModel::from_usage_model(usage_model_from_proto(model)?)
             .map_err(|e| Status::invalid_argument(e.to_string())),
@@ -202,7 +202,7 @@ pub fn rating_model_from_proto(
 
 /// The model of an extra recurring or one-time price, when it has one.
 pub fn fixed_quantity_model_to_proto(
-    model: Option<&meteroid_store::domain::price_components::RatingModel>,
+    model: Option<&meteroid_domain::price_components::RatingModel>,
 ) -> Option<proto::UsagePricing> {
     model.map(|model| usage_model_to_proto(&model.as_usage_model()))
 }
@@ -215,11 +215,11 @@ pub fn fixed_quantity_model_from_proto(
 ) -> Result<
     (
         Decimal,
-        Option<meteroid_store::domain::price_components::RatingModel>,
+        Option<meteroid_domain::price_components::RatingModel>,
     ),
     Status,
 > {
-    use meteroid_store::domain::price_components::RatingModel;
+    use meteroid_domain::price_components::RatingModel;
     let Some(model) = model else {
         return Ok((Decimal::from_proto_ref(unit_price)?, None));
     };
@@ -683,8 +683,8 @@ pub fn matrix_update_preview_to_proto(
 #[cfg(test)]
 mod tests {
     use super::{usage_model_from_proto, usage_model_to_proto};
+    use meteroid_domain::price_components::UsagePricingModel;
     use meteroid_grpc::meteroid::api::prices::v1 as proto;
-    use meteroid_store::domain::price_components::UsagePricingModel;
     use rust_decimal_macros::dec;
 
     #[test]

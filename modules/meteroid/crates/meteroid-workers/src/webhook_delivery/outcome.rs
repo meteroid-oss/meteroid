@@ -1,7 +1,7 @@
 use chrono::NaiveDateTime;
 use common_domain::ids::{WebhookDeliveryId, WebhookEndpointId};
-use meteroid_store::domain::enums::{WebhookDeliveryStatus, WebhookEndpointDisabledReason};
-use meteroid_store::domain::webhooks_out::WebhookAttemptOutcome;
+use meteroid_domain::enums::{WebhookDeliveryStatus, WebhookEndpointDisabledReason};
+use meteroid_domain::webhooks_out::WebhookAttemptOutcome;
 use meteroid_store::services::webhooks::out::schedule::{
     EndpointHealth, is_endpoint_wide_failure, next_attempt_at, pause_after, should_auto_disable,
 };

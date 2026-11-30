@@ -1,8 +1,8 @@
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use meteroid_domain::usage_costs as domain;
+use meteroid_domain::usage_costs::MetricEventCursor;
 use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_store::domain::usage_costs as domain;
-use meteroid_store::services::clients::usage::MetricEventCursor;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;

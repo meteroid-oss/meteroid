@@ -3,13 +3,13 @@
 use chrono::{Days, NaiveDate, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::SubscriptionId;
-use meteroid_grpc::meteroid::api::subscriptions::v1 as api;
-use meteroid_grpc::meteroid::portal::subscription::v1 as portal;
-use meteroid_store::domain::InvoicingEntityPatch;
-use meteroid_store::domain::{
+use meteroid_domain::InvoicingEntityPatch;
+use meteroid_domain::{
     CreateSubscription, CreateSubscriptionComponents, SubscriptionActivationCondition,
     SubscriptionNew, SubscriptionStatusEnum,
 };
+use meteroid_grpc::meteroid::api::subscriptions::v1 as api;
+use meteroid_grpc::meteroid::portal::subscription::v1 as portal;
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterface;
 use meteroid_store::repositories::subscriptions::{
     CancellationEffectiveAt, SubscriptionInterfaceAuto,
@@ -23,7 +23,7 @@ use crate::data::ids::{
 };
 use crate::helpers::credit_recompute::{fixture, metric_component};
 use crate::meteroid_it::container::MeteroidSetup;
-use meteroid_store::domain::UsagePricingModel;
+use meteroid_domain::UsagePricingModel;
 
 /// The customer on usage at €1.00 a unit only (the plan's fee removed).
 fn usage_request(start: NaiveDate, trial_duration: Option<u32>) -> CreateSubscription {
@@ -40,7 +40,7 @@ fn usage_request(start: NaiveDate, trial_duration: Option<u32>) -> CreateSubscri
             billing_start_date: None,
             activation_condition: SubscriptionActivationCondition::OnStart,
             offer: Default::default(),
-            trial: meteroid_store::domain::trials::TrialRequest::from_days(trial_duration, None),
+            trial: meteroid_domain::trials::TrialRequest::from_days(trial_duration, None),
             billing_day_anchor: None,
             payment_methods_config: None,
             auto_advance_invoices: true,
@@ -221,7 +221,7 @@ async fn a_plan_change_at_a_free_trials_end_previews_no_trial_usage() {
         .expect("forecast");
     assert!(matches!(
         forecast.change,
-        Some(meteroid_store::domain::credit_outlook::UpcomingChange::PlanChange { .. })
+        Some(meteroid_domain::credit_outlook::UpcomingChange::PlanChange { .. })
     ));
     let trial_usage: i64 = forecast
         .content
@@ -309,10 +309,10 @@ async fn final_invoice_dates(grace_period_hours: i32, issued_days_later: u64) {
     assert_eq!(invoice.charge_date, charge_on.to_string());
     assert_eq!(invoice.new_plan_name, None);
 
-    let token = meteroid_store::jwt_claims::generate_portal_token(
+    let token = meteroid_domain::jwt_claims::generate_portal_token(
         &f.setup.config.jwt_secret,
         TENANT_ID,
-        meteroid_store::jwt_claims::ResourceAccess::Customer(CUST_UBER_ID),
+        meteroid_domain::jwt_claims::ResourceAccess::Customer(CUST_UBER_ID),
         None,
         None,
         false,

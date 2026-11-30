@@ -12,10 +12,10 @@ use diesel_models::enums::{PaymentStatusEnum, PaymentTypeEnum};
 use diesel_models::payments::PaymentTransactionRowNew;
 use http::HeaderMap;
 use meteroid::api_rest::webhooks::event_handler::handle_normalized_event;
+use meteroid_domain::coupons::{CouponCreditScope, CouponDiscount, CouponNew};
+use meteroid_domain::enums::InvoiceStatusEnum;
+use meteroid_domain::{Invoice, PaginationRequest};
 use meteroid_store::adapters::payment::initialize_payment_connector;
-use meteroid_store::domain::coupons::{CouponCreditScope, CouponDiscount, CouponNew};
-use meteroid_store::domain::enums::InvoiceStatusEnum;
-use meteroid_store::domain::{Invoice, PaginationRequest};
 use meteroid_store::repositories::connectors::ConnectorsInterface;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit_notes::{
@@ -701,7 +701,7 @@ impl Engine {
                 .await
                 .expect("notes")
                 .into_iter()
-                .filter(|n| n.status == meteroid_store::domain::enums::CreditNoteStatus::Finalized)
+                .filter(|n| n.status == meteroid_domain::enums::CreditNoteStatus::Finalized)
                 .map(|n| {
                     let kind = match n.credit_type {
                         CreditType::CreditToBalance => "Balance",

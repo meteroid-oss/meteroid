@@ -2,15 +2,15 @@ pub mod products {
     use crate::prices::mapping::prices::PriceWrapper;
     use meteroid_app::conversions::{AsProtoOpt, ProtoConv};
 
+    use meteroid_domain as domain;
+    use meteroid_domain::ProductWithLatestPrice;
+    use meteroid_domain::enums::FeeTypeEnum;
+    use meteroid_domain::prices::FeeStructure;
     use meteroid_grpc::meteroid::api::prices::v1 as prices_proto;
     use meteroid_grpc::meteroid::api::products::v1::{
         ListProductUsageResponse, Product, ProductAddOnUsage, ProductMeta, ProductPlanUsage,
         ProductWithPrice,
     };
-    use meteroid_store::domain;
-    use meteroid_store::domain::ProductWithLatestPrice;
-    use meteroid_store::domain::enums::FeeTypeEnum;
-    use meteroid_store::domain::prices::FeeStructure;
     use tonic::Status;
 
     pub struct ProductWrapper(pub Product);

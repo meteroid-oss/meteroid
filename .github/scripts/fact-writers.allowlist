@@ -5,31 +5,31 @@
 # Keep it short and current: an entry whose function no longer writes a fact fails the check.
 
 # Primitives: the diesel-models functions writing the fact tables. Their callers are checked.
-modules/meteroid/crates/diesel-models/src/query/subscription_facts.rs::SubscriptionPlanWindowRow::open | primitive | opens a plan window from its date, through open_replacing
-modules/meteroid/crates/diesel-models/src/query/subscription_facts.rs::SubscriptionPlanWindowRow::open_replacing | primitive | opens a plan window, closing or replacing the open one, and returns the one it replaced
-modules/meteroid/crates/diesel-models/src/query/subscription_facts.rs::SubscriptionPlanWindowRow::insert_batch | primitive | first plan windows of inserted subscriptions
-modules/meteroid/crates/diesel-models/src/query/subscription_facts.rs::SubscriptionPlanWindowRow::set_origin | primitive | a window's cadence origin decided after the migration, or moved with a free trial's end
-modules/meteroid/crates/diesel-models/src/query/subscription_facts.rs::record_window_origin | primitive | the origin a renewal records late on the switch opening a window
-modules/meteroid/crates/diesel-models/src/query/subscription_facts.rs::SubscriptionTrialRow::insert_batch | primitive | trials of inserted subscriptions
-modules/meteroid/crates/diesel-models/src/query/subscription_facts.rs::SubscriptionTrialRow::end_by | primitive | a plan change ends the trial on its date
-modules/meteroid/crates/diesel-models/src/query/subscription_facts.rs::SubscriptionTrialRow::move_end | primitive | an operator extends a running trial or ends it today
-modules/meteroid/crates/diesel-models/src/query/subscription_facts.rs::SubscriptionTrialRow::remove | primitive | a trial ended on the day it started never ran
-modules/meteroid/crates/diesel-models/src/query/subscription_facts.rs::SubscriptionTrialRow::record_outcome | primitive | how a trial ended (R-167), or running again once extended
-modules/meteroid/crates/diesel-models/src/query/subscription_facts.rs::SubscriptionStartSettledRow::insert_batch | primitive | settled starts, the first one kept
-modules/meteroid/crates/diesel-models/src/query/subscription_facts.rs::SubscriptionEndingRow::insert_batch | primitive | endings: a fixed term at insert
-modules/meteroid/crates/diesel-models/src/query/subscription_facts.rs::SubscriptionEndingRow::withdraw_cancellation | primitive | a cancellation withdrawn before it applied
-modules/meteroid/crates/diesel-models/src/query/subscription_facts.rs::SubscriptionEndingRow::record_cancellation | primitive | a cancellation, recorded or replaced when it is requested
-modules/meteroid/crates/diesel-models/src/query/subscription_facts.rs::SubscriptionEndingRow::record_completion | primitive | a live subscription's end date moved or withdrawn (R-140)
-modules/meteroid/crates/diesel-models/src/query/sandbox_seed.rs::backdate_sandbox_signatures | primitive | a seeded Sandbox's pending cancellations dated as given twelve days ahead
-modules/meteroid/crates/diesel-models/src/query/subscription_facts.rs::ScheduledRows::withdraw | primitive | withdraws what a scheduled change wrote dated its day (its window, the window it replaced, minimum, trial cut) when it is cancelled before it applies
-modules/meteroid/crates/diesel-models/src/query/subscription_facts.rs::ScheduledRows::defer | primitive | moves a scheduled amendment's rows to the renewal it waits for, withdrawing the plan window it opened
-modules/meteroid/crates/diesel-models/src/query/subscription_adjustments.rs::SubscriptionAdjustmentRow::end_current | primitive | closes the open minimum on a date, dropping later ones
-modules/meteroid/crates/diesel-models/src/query/subscription_adjustments.rs::SubscriptionAdjustmentRowNew::insert | primitive | one dated minimum
-modules/meteroid/crates/diesel-models/src/query/subscription_adjustments.rs::SubscriptionAdjustmentRowNew::insert_batch | primitive | dated minimums of inserted subscriptions
-modules/meteroid/crates/diesel-models/src/query/subscription_adjustments.rs::SubscriptionAdjustmentComponentRow::insert_batch | primitive | the products a dated minimum is scoped to
-modules/meteroid/crates/diesel-models/src/query/applied_coupons.rs::AppliedCouponRowNew::insert | primitive | one applied coupon, its effective_from with it
-modules/meteroid/crates/diesel-models/src/query/applied_coupons.rs::AppliedCouponRow::insert_batch | primitive | applied coupons, each with its effective_from
-modules/meteroid/crates/diesel-models/src/query/applied_coupons.rs::AppliedCouponRow::move_effective_from | primitive | an offer's discount, untouched yet, dated again when its trial moves (R-177)
+modules/meteroid/crates/diesel-models-billing/src/query/subscription_facts.rs::SubscriptionPlanWindowRow::open | primitive | opens a plan window from its date, through open_replacing
+modules/meteroid/crates/diesel-models-billing/src/query/subscription_facts.rs::SubscriptionPlanWindowRow::open_replacing | primitive | opens a plan window, closing or replacing the open one, and returns the one it replaced
+modules/meteroid/crates/diesel-models-billing/src/query/subscription_facts.rs::SubscriptionPlanWindowRow::insert_batch | primitive | first plan windows of inserted subscriptions
+modules/meteroid/crates/diesel-models-billing/src/query/subscription_facts.rs::SubscriptionPlanWindowRow::set_origin | primitive | a window's cadence origin decided after the migration, or moved with a free trial's end
+modules/meteroid/crates/diesel-models-billing/src/query/subscription_facts.rs::record_window_origin | primitive | the origin a renewal records late on the switch opening a window
+modules/meteroid/crates/diesel-models-billing/src/query/subscription_facts.rs::SubscriptionTrialRow::insert_batch | primitive | trials of inserted subscriptions
+modules/meteroid/crates/diesel-models-billing/src/query/subscription_facts.rs::SubscriptionTrialRow::end_by | primitive | a plan change ends the trial on its date
+modules/meteroid/crates/diesel-models-billing/src/query/subscription_facts.rs::SubscriptionTrialRow::move_end | primitive | an operator extends a running trial or ends it today
+modules/meteroid/crates/diesel-models-billing/src/query/subscription_facts.rs::SubscriptionTrialRow::remove | primitive | a trial ended on the day it started never ran
+modules/meteroid/crates/diesel-models-billing/src/query/subscription_facts.rs::SubscriptionTrialRow::record_outcome | primitive | how a trial ended (R-167), or running again once extended
+modules/meteroid/crates/diesel-models-billing/src/query/subscription_facts.rs::SubscriptionStartSettledRow::insert_batch | primitive | settled starts, the first one kept
+modules/meteroid/crates/diesel-models-billing/src/query/subscription_facts.rs::SubscriptionEndingRow::insert_batch | primitive | endings: a fixed term at insert
+modules/meteroid/crates/diesel-models-billing/src/query/subscription_facts.rs::SubscriptionEndingRow::withdraw_cancellation | primitive | a cancellation withdrawn before it applied
+modules/meteroid/crates/diesel-models-billing/src/query/subscription_facts.rs::SubscriptionEndingRow::record_cancellation | primitive | a cancellation, recorded or replaced when it is requested
+modules/meteroid/crates/diesel-models-billing/src/query/subscription_facts.rs::SubscriptionEndingRow::record_completion | primitive | a live subscription's end date moved or withdrawn (R-140)
+modules/meteroid/crates/diesel-models-org/src/query/sandbox_seed.rs::backdate_sandbox_signatures | primitive | a seeded Sandbox's pending cancellations dated as given twelve days ahead
+modules/meteroid/crates/diesel-models-billing/src/query/subscription_facts.rs::ScheduledRows::withdraw | primitive | withdraws what a scheduled change wrote dated its day (its window, the window it replaced, minimum, trial cut) when it is cancelled before it applies
+modules/meteroid/crates/diesel-models-billing/src/query/subscription_facts.rs::ScheduledRows::defer | primitive | moves a scheduled amendment's rows to the renewal it waits for, withdrawing the plan window it opened
+modules/meteroid/crates/diesel-models-billing/src/query/subscription_adjustments.rs::SubscriptionAdjustmentRow::end_current | primitive | closes the open minimum on a date, dropping later ones
+modules/meteroid/crates/diesel-models-billing/src/query/subscription_adjustments.rs::SubscriptionAdjustmentRowNew::insert | primitive | one dated minimum
+modules/meteroid/crates/diesel-models-billing/src/query/subscription_adjustments.rs::SubscriptionAdjustmentRowNew::insert_batch | primitive | dated minimums of inserted subscriptions
+modules/meteroid/crates/diesel-models-billing/src/query/subscription_adjustments.rs::SubscriptionAdjustmentComponentRow::insert_batch | primitive | the products a dated minimum is scoped to
+modules/meteroid/crates/diesel-models-offers/src/query/applied_coupons.rs::AppliedCouponRowNew::insert | primitive | one applied coupon, its effective_from with it
+modules/meteroid/crates/diesel-models-offers/src/query/applied_coupons.rs::AppliedCouponRow::insert_batch | primitive | applied coupons, each with its effective_from
+modules/meteroid/crates/diesel-models-offers/src/query/applied_coupons.rs::AppliedCouponRow::move_effective_from | primitive | an offer's discount, untouched yet, dated again when its trial moves (R-177)
 
 # The facts module: the writers.
 modules/meteroid/crates/meteroid-store/src/services/facts.rs::* | writer | records each fact when its path decides it (insert, settled start, plan and cadence changes, origins)
@@ -41,11 +41,11 @@ modules/meteroid/crates/meteroid-store/src/repositories/sandbox.rs::Store::backd
 modules/meteroid/crates/meteroid-seeder/src/presets/runner.rs::seed_sandbox_data | writer | the Sandbox seed dates its signatures as the store's seeding call does
 
 # An origin recorded late, on the switch rows the legacy cadence runs read.
-modules/meteroid/crates/diesel-models/src/query/subscription_events.rs::SubscriptionEventRow::record_cadence_origin | writer | the controller's step or a finalization recording a switch's origin late records its window's too, in one statement
+modules/meteroid/crates/diesel-models-billing/src/query/subscription_events.rs::SubscriptionEventRow::record_cadence_origin | writer | the controller's step or a finalization recording a switch's origin late records its window's too, in one statement
 
 # Minimums: dated rows, written where the minimum is set (the plan change's and the insert's
 # transactions own them; moving them into services::facts is a refactor of those paths).
-modules/meteroid/crates/meteroid-store/src/domain/subscription_minimums.rs::SubscriptionMinimumNew::to_row | writer | builds the dated minimum row its callers insert (minimum.rs, plan_change.rs)
+modules/meteroid/crates/meteroid-domain/src/subscription_minimums.rs::SubscriptionMinimumNew::to_row | writer | builds the dated minimum row its callers insert (minimum.rs, plan_change.rs)
 modules/meteroid/crates/meteroid-store/src/services/subscriptions/minimum.rs::Services::replace_subscription_minimum | writer | an operator's minimum: closes the open one today, opens the new one
 modules/meteroid/crates/meteroid-store/src/services/subscriptions/plan_change.rs::refresh_subscription_minimum_on_plan_change | writer | a plan change dates the new plan's minimum from its date
 modules/meteroid/crates/meteroid-store/src/services/subscriptions/insert/process.rs::Services::persist_subscriptions_internal | writer | a new subscription's first minimum and its scopes, from its start

@@ -7,12 +7,11 @@ use common_domain::actor::Actor;
 use common_domain::ids::CustomerId;
 use metering_grpc::meteroid::metering::v1::{Event, IngestRequest, event};
 use meteroid::clients::usage::MeteringUsageClient;
+use meteroid_domain::enums::BillingMetricAggregateEnum;
+use meteroid_domain::usage_costs::{MetricEvent, MetricEventCursor};
+use meteroid_domain::{BillableMetric, BillableMetricNew, UsagePeriod};
 use meteroid_mailer::config::MailerConfig;
-use meteroid_store::clients::usage::{
-    MetricEvent, MetricEventCursor, TenantUsageGrain, UsageClient,
-};
-use meteroid_store::domain::enums::BillingMetricAggregateEnum;
-use meteroid_store::domain::{BillableMetric, BillableMetricNew, UsagePeriod};
+use meteroid_store::clients::usage::{TenantUsageGrain, UsageClient};
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;

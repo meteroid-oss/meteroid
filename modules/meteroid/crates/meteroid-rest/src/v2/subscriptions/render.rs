@@ -21,18 +21,19 @@ use common_domain::ids::{
     AddOnId, BaseId, EntitlementEntityId, ManagedQuantityId, PlanId, PlanOptionId, PlanVersionId,
     ProductId, ResourceId, SubscriptionId, TenantId,
 };
-use meteroid_store::domain::credit_units::PriceCreditUnit;
-use meteroid_store::domain::enums::{
+use meteroid_domain::credit_units::PriceCreditUnit;
+use meteroid_domain::enums::{
     BillingPeriodEnum, ScheduledEventTypeEnum, SubscriptionFeeBillingPeriod,
 };
-use meteroid_store::domain::plan_minimums::MinimumScope;
-use meteroid_store::domain::price_components::{DowngradePolicy, UpgradePolicy};
-use meteroid_store::domain::prices::{FeeStructure, Pricing, UsageModel};
-use meteroid_store::domain::slot_transactions::SlotTransaction;
-use meteroid_store::domain::subscription_amendment::AmendmentPreviewExtended;
-use meteroid_store::domain::subscription_changes::{CancellationPreview, PlanChangeOutcome};
-use meteroid_store::domain::subscriptions::PendingScheduledEvent;
-use meteroid_store::domain::{
+use meteroid_domain::invoice_lines::ComputedInvoiceContent;
+use meteroid_domain::plan_minimums::MinimumScope;
+use meteroid_domain::price_components::{DowngradePolicy, UpgradePolicy};
+use meteroid_domain::prices::{FeeStructure, Pricing, UsageModel};
+use meteroid_domain::slot_transactions::SlotTransaction;
+use meteroid_domain::subscription_amendment::AmendmentPreviewExtended;
+use meteroid_domain::subscription_changes::{CancellationPreview, PlanChangeOutcome};
+use meteroid_domain::subscriptions::PendingScheduledEvent;
+use meteroid_domain::{
     SlotTransactionStatusEnum, Subscription as DomainSubscription, SubscriptionDetails,
     SubscriptionFee,
 };
@@ -48,7 +49,6 @@ use meteroid_store::repositories::{
     CatalogCodesInterface, ManagedQuantitiesInterface, SubscriptionInterface,
     SubscriptionPagesInterface,
 };
-use meteroid_store::services::invoice_lines::invoice_lines::ComputedInvoiceContent;
 use rust_decimal::Decimal;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -781,7 +781,7 @@ async fn read_whole(
 }
 
 /// A trial as lists read it: where it stands and its dates.
-pub fn listed_trial(trial: meteroid_store::domain::trials::SubscriptionTrial) -> SubscriptionTrial {
+pub fn listed_trial(trial: meteroid_domain::trials::SubscriptionTrial) -> SubscriptionTrial {
     let recorded = crate::v2::trials::RecordedTrial { trial, offer: None };
     SubscriptionTrial {
         status: recorded.status(),
@@ -819,7 +819,7 @@ pub async fn subscription_trial(
     let status = recorded.status();
     let end_action = recorded.end_action(details);
     let first_charge_estimate = if status == trials::TrialStatus::Active
-        && end_action == meteroid_store::domain::trials::TrialEndAction::Convert
+        && end_action == meteroid_domain::trials::TrialEndAction::Convert
     {
         trials::first_charge_estimate(state, details, recorded.billing_starts_on()).await
     } else {
@@ -845,10 +845,10 @@ pub async fn subscription_trial(
 
 /// How long a code's own discount lasts as redeemed; none for credit.
 fn redeemed_duration(
-    coupon: &meteroid_store::domain::coupons::Coupon,
+    coupon: &meteroid_domain::coupons::Coupon,
 ) -> Option<crate::v2::vocab::TermDuration> {
     use crate::v2::vocab::{ForeverDuration, InvoicesDuration, MonthsDuration, TermDuration};
-    use meteroid_store::domain::coupons::CouponDuration;
+    use meteroid_domain::coupons::CouponDuration;
     if coupon.is_credit() {
         return None;
     }
@@ -866,7 +866,7 @@ pub async fn redeemed_coupons(
     tenant_id: TenantId,
     details: &SubscriptionDetails,
 ) -> Result<Vec<AppliedCoupon>, Problem> {
-    use meteroid_store::domain::offers::GrantStatus;
+    use meteroid_domain::offers::GrantStatus;
     let id = details.subscription.id;
     let today = common_clock::now().date_naive();
     let applications = state

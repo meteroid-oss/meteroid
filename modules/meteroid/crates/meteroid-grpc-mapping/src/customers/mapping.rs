@@ -5,10 +5,10 @@ pub mod customer {
     use common_domain::country::CountryCode;
     use error_stack::Report;
     use meteroid_app::conversions::ProtoConv;
+    use meteroid_domain as domain;
+    use meteroid_domain::enums::ConnectorProviderEnum;
+    use meteroid_domain::errors::StoreError;
     use meteroid_grpc::meteroid::api::customers::v1 as server;
-    use meteroid_store::domain;
-    use meteroid_store::domain::enums::ConnectorProviderEnum;
-    use meteroid_store::errors::StoreError;
 
     pub fn customer_type_to_server(t: domain::CustomerType) -> server::CustomerType {
         match t {
@@ -314,8 +314,8 @@ pub mod customer {
 }
 pub mod customer_payment_method {
 
+    use meteroid_domain as domain;
     use meteroid_grpc::meteroid::api::customers::v1 as server;
-    use meteroid_store::domain;
 
     pub fn domain_to_server(
         method: domain::CustomerPaymentMethod,
@@ -356,9 +356,9 @@ pub mod customer_payment_method {
 
 pub mod summary {
     use meteroid_app::conversions::{AsProtoOpt, ProtoConv};
+    use meteroid_domain::customer_summary as domain;
+    use meteroid_domain::customer_summary::RenewalMode;
     use meteroid_grpc::meteroid::api::customers::v1 as server;
-    use meteroid_store::domain::customer_summary as domain;
-    use meteroid_store::domain::customer_summary::RenewalMode;
 
     fn totals(values: &[domain::MoneyTotal]) -> Vec<server::CustomerMoneyTotal> {
         values
@@ -404,8 +404,8 @@ pub mod summary {
 }
 
 pub mod hierarchy {
+    use meteroid_domain as domain;
     use meteroid_grpc::meteroid::api::customers::v1 as server;
-    use meteroid_store::domain;
 
     pub fn hierarchy_to_server(h: domain::CustomerHierarchy) -> server::CustomerHierarchy {
         let entry = |c: domain::CustomerBrief| server::CustomerHierarchyEntry {

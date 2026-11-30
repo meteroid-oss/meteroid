@@ -100,9 +100,9 @@ pub async fn list_subscriptions(
 /// The trial filter of `query`; the days ahead only with `trial=ending`.
 fn trial_filter(
     query: &SubscriptionListQuery,
-) -> Result<Option<meteroid_store::domain::trials::TrialListFilter>, Problem> {
+) -> Result<Option<meteroid_domain::trials::TrialListFilter>, Problem> {
     use super::model::TrialListParam;
-    use meteroid_store::domain::trials::{MAX_TRIAL_DAYS, TrialListFilter};
+    use meteroid_domain::trials::{MAX_TRIAL_DAYS, TrialListFilter};
     let days = query.trial_ends_within_days;
     if days.is_some() && query.trial != Some(TrialListParam::Ending) {
         return Err(Problem::query_refused(
@@ -115,9 +115,9 @@ fn trial_filter(
         ));
     }
     Ok(query.trial.map(|trial| match trial {
-        TrialListParam::Ending => TrialListFilter::EndingWithinDays(days.unwrap_or(
-            u32::try_from(meteroid_store::domain::trials::TRIAL_NOTICE_DAYS).unwrap_or(7),
-        )),
+        TrialListParam::Ending => TrialListFilter::EndingWithinDays(
+            days.unwrap_or(u32::try_from(meteroid_domain::trials::TRIAL_NOTICE_DAYS).unwrap_or(7)),
+        ),
         TrialListParam::AwaitingDecision => TrialListFilter::AwaitingDecision,
         TrialListParam::AwaitingPayment => TrialListFilter::AwaitingPayment,
     }))

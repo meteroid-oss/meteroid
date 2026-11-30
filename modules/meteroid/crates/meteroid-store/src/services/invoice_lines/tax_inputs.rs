@@ -6,13 +6,13 @@
 //! lives *only* in the product/category configuration: a caller that asked
 //! `calculate_customer_tax` alone would be told "no tax" and silently miss all of it.
 
-use crate::StoreResult;
-use crate::domain::accounting::ProductAccountingWithTaxes;
-use crate::domain::{Customer, InvoicingEntity, VatNumberValidationStatus};
 use crate::repositories::accounting::AccountingInterface;
 use crate::services::Services;
 use common_domain::ids::{ProductId, TaxCategoryId};
 use itertools::Itertools;
+use meteroid_domain::StoreResult;
+use meteroid_domain::accounting::ProductAccountingWithTaxes;
+use meteroid_domain::{Customer, InvoicingEntity, VatNumberValidationStatus};
 use std::collections::HashMap;
 
 /// The customer as the tax engines read them. `billing_address` is passed in because a
@@ -21,7 +21,7 @@ use std::collections::HashMap;
 pub(in crate::services) fn customer_for_tax(
     customer: &Customer,
     invoicing_entity: &InvoicingEntity,
-    billing_address: crate::domain::Address,
+    billing_address: meteroid_domain::Address,
 ) -> meteroid_tax::CustomerForTax {
     meteroid_tax::CustomerForTax {
         vat_number: customer.vat_number.clone(),
@@ -65,7 +65,7 @@ pub(in crate::services) struct ProductTaxConfig {
     default_category: Option<TaxCategoryId>,
     product_taxes: Vec<ProductAccountingWithTaxes>,
     category_keys: HashMap<TaxCategoryId, String>,
-    category_taxes: HashMap<TaxCategoryId, Vec<crate::domain::accounting::TaxRate>>,
+    category_taxes: HashMap<TaxCategoryId, Vec<meteroid_domain::accounting::TaxRate>>,
 }
 
 impl ProductTaxConfig {
@@ -146,7 +146,7 @@ pub(in crate::services) async fn product_tax_config_with_conn(
     let product_categories: HashMap<ProductId, Option<TaxCategoryId>> =
         ProductRow::list_by_ids(conn, &product_ids, invoicing_entity.tenant_id)
             .await
-            .map_err(Into::<Report<crate::errors::StoreError>>::into)?
+            .map_err(Into::<Report<meteroid_domain::errors::StoreError>>::into)?
             .into_iter()
             .map(|p| (p.id, p.tax_category_id))
             .collect();
@@ -179,7 +179,7 @@ pub(in crate::services) async fn product_tax_config_with_conn(
     } else {
         TaxCategoryRow::list_available(conn, invoicing_entity.tenant_id)
             .await
-            .map_err(Into::<Report<crate::errors::StoreError>>::into)?
+            .map_err(Into::<Report<meteroid_domain::errors::StoreError>>::into)?
             .into_iter()
             .map(|c| (c.id, c.key))
             .collect()

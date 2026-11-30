@@ -1,7 +1,7 @@
 use distributed_lock::LeaderElection;
 use meteroid_app::config::ParsedCron;
+use meteroid_domain::pgmq::{PgmqMessageNew, PgmqQueue, VatValidationRequestEvent};
 use meteroid_store::Store;
-use meteroid_store::domain::pgmq::{PgmqMessageNew, PgmqQueue, VatValidationRequestEvent};
 use meteroid_store::repositories::CustomersInterface;
 use meteroid_store::repositories::pgmq::PgmqInterface;
 use std::sync::Arc;
@@ -34,7 +34,7 @@ pub async fn run_vat_revalidation_worker(
     .await;
 }
 
-async fn run_once(store: &Arc<Store>) -> meteroid_store::StoreResult<()> {
+async fn run_once(store: &Arc<Store>) -> meteroid_domain::StoreResult<()> {
     let now = common_clock::now().naive_utc();
 
     let candidates = store

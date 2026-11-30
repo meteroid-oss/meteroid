@@ -4,15 +4,15 @@ use error_stack::Report;
 use common_domain::ids::{BaseId, OrganizationId, RoleId, UserId};
 use common_domain::rbac::RolePermissions;
 
-use crate::StoreResult;
-use crate::domain::enums::OrganizationUserRole;
-use crate::domain::org_security_audit_log::{
-    Actor, RecordSecurityEvent, SecurityEventType, SecurityRequestContext,
-};
-use crate::domain::roles::{MemberAccess, Role};
-use crate::errors::StoreError;
 use crate::repositories::org_security_audit_log::SecurityAuditInterface;
 use crate::store::Store;
+use meteroid_domain::StoreResult;
+use meteroid_domain::enums::OrganizationUserRole;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::org_security_audit_log::{
+    Actor, RecordSecurityEvent, SecurityEventType, SecurityRequestContext,
+};
+use meteroid_domain::roles::{MemberAccess, Role};
 
 use diesel_models::organization_members::OrganizationMemberRow;
 use diesel_models::roles::RoleRow;

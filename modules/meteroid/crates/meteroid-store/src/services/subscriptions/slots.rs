@@ -1,17 +1,5 @@
 #![allow(clippy::too_many_arguments)]
 
-use crate::StoreResult;
-use crate::constants::Currencies;
-use crate::domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
-use crate::domain::managed_quantities::{
-    ManagedQuantity, QuantityDecrease, QuantityIncrease, SeatChange,
-};
-use crate::domain::payment_transactions::PaymentNextAction;
-use crate::domain::slot_transactions::{SeatCharge, SlotUpgradeBillingMode, UpdateSlotsResult};
-use crate::domain::{
-    LineItem, PaymentTransaction, SlotForTransaction, SubscriptionFee, SubscriptionFeeInterface,
-};
-use crate::errors::StoreError;
 use crate::repositories::SubscriptionInterface;
 use crate::repositories::entity_activity::EntityActivityInterface;
 use crate::repositories::subscriptions::SubscriptionSlotsInterface as RepoInterface;
@@ -30,6 +18,18 @@ use diesel_models::slot_transactions::SlotTransactionRow;
 use diesel_models::subscription_events::SubscriptionEventRow;
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::constants::Currencies;
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::managed_quantities::{
+    ManagedQuantity, QuantityDecrease, QuantityIncrease, SeatChange,
+};
+use meteroid_domain::payment_transactions::PaymentNextAction;
+use meteroid_domain::slot_transactions::{SeatCharge, SlotUpgradeBillingMode, UpdateSlotsResult};
+use meteroid_domain::{
+    LineItem, PaymentTransaction, SlotForTransaction, SubscriptionFee, SubscriptionFeeInterface,
+};
 use rust_decimal::Decimal;
 use scoped_futures::ScopedFutureExt;
 use uuid::Uuid;
@@ -202,7 +202,7 @@ impl Services {
                         services
                             .derive_state_tx(
                                 conn,
-                                &crate::domain::entity_activity::Actor::System,
+                                &meteroid_domain::entity_activity::Actor::System,
                                 tenant_id,
                                 subscription_id,
                                 crate::services::evaluate::bill::midnight(now_date),
@@ -222,7 +222,7 @@ impl Services {
                                 )
                                 .without_packs(),
                                 "Seats removed",
-                                crate::domain::enums::CreditNoteOrigin::Amendment,
+                                meteroid_domain::enums::CreditNoteOrigin::Amendment,
                             )
                             .await?;
                     }
@@ -302,7 +302,7 @@ impl Services {
                             conn,
                             tenant_id,
                             subscription_id,
-                            crate::domain::outbox_event::SubscriptionUpdateType::UnitsChanged,
+                            meteroid_domain::outbox_event::SubscriptionUpdateType::UnitsChanged,
                         )
                         .await?;
                 }
@@ -348,7 +348,7 @@ impl Services {
     pub(in crate::services) async fn seat_purchase_documents(
         &self,
         conn: &mut PgConn,
-        details: &crate::domain::SubscriptionDetails,
+        details: &meteroid_domain::SubscriptionDetails,
         quantity: ManagedQuantityId,
         delta: i32,
         on: chrono::NaiveDate,
@@ -382,7 +382,7 @@ impl Services {
     async fn price_seats(
         &self,
         conn: &mut PgConn,
-        details: &crate::domain::SubscriptionDetails,
+        details: &meteroid_domain::SubscriptionDetails,
         quantity: ManagedQuantityId,
         delta: i32,
         on: chrono::NaiveDate,
@@ -411,7 +411,7 @@ impl Services {
     async fn seat_purchase_invoice_tx(
         &self,
         conn: &mut PgConn,
-        details: &crate::domain::SubscriptionDetails,
+        details: &meteroid_domain::SubscriptionDetails,
         bills: &[LineItem],
         on: chrono::NaiveDate,
         issue: bool,
@@ -485,7 +485,7 @@ impl Services {
         conn: &mut PgConn,
         lock: &CustomerLock,
         subscription_id: SubscriptionId,
-        subscription_details: &crate::domain::SubscriptionDetails,
+        subscription_details: &meteroid_domain::SubscriptionDetails,
         delta: i32,
         slot: &SlotForTransaction,
         priced: PricedSeats,
@@ -548,7 +548,7 @@ impl Services {
         conn: &mut PgConn,
         lock: &CustomerLock,
         subscription_id: SubscriptionId,
-        subscription_details: &crate::domain::SubscriptionDetails,
+        subscription_details: &meteroid_domain::SubscriptionDetails,
         delta: i32,
         slot: &SlotForTransaction,
         priced: PricedSeats,
@@ -581,7 +581,7 @@ impl Services {
             let old_mrr = subscription_details.subscription.mrr_cents as i64;
             self.derive_state_tx(
                 conn,
-                &crate::domain::entity_activity::Actor::System,
+                &meteroid_domain::entity_activity::Actor::System,
                 tenant_id,
                 subscription_id,
                 crate::services::evaluate::bill::midnight(start_date),
@@ -641,7 +641,7 @@ impl Services {
     async fn slot_period_end(
         &self,
         conn: &mut PgConn,
-        details: &crate::domain::SubscriptionDetails,
+        details: &meteroid_domain::SubscriptionDetails,
         quantity: ManagedQuantityId,
         on: chrono::NaiveDate,
     ) -> StoreResult<SeatRenewals> {
@@ -691,7 +691,7 @@ impl Services {
     /// subscription's charges counting it.
     pub(crate) fn extract_slot(
         &self,
-        subscription_details: &crate::domain::SubscriptionDetails,
+        subscription_details: &meteroid_domain::SubscriptionDetails,
         charge: SeatCharge,
     ) -> StoreResult<SlotForTransaction> {
         let (_, fee) = seat_charge_of(subscription_details, charge)?;
@@ -767,7 +767,7 @@ impl Services {
                             conn,
                             tenant_id,
                             transaction.subscription_id,
-                            crate::domain::outbox_event::SubscriptionUpdateType::UnitsChanged,
+                            meteroid_domain::outbox_event::SubscriptionUpdateType::UnitsChanged,
                         )
                         .await?;
                         results.push((transaction.subscription_id, new_count));
@@ -908,8 +908,8 @@ impl Services {
             ChargeAnswer::Outcome { intent, amount }
                 if matches!(
                     intent.status,
-                    crate::domain::PaymentStatusEnum::Failed
-                        | crate::domain::PaymentStatusEnum::Cancelled
+                    meteroid_domain::PaymentStatusEnum::Failed
+                        | meteroid_domain::PaymentStatusEnum::Cancelled
                 ) =>
             {
                 let status = intent.status.clone();
@@ -953,7 +953,7 @@ impl Services {
         subscription_id: SubscriptionId,
         invoice_id: InvoiceId,
         row: &diesel_models::payments::PaymentTransactionRow,
-        answered: Option<(crate::domain::payment_transactions::PaymentIntent, i64)>,
+        answered: Option<(meteroid_domain::payment_transactions::PaymentIntent, i64)>,
         quantity: ManagedQuantityId,
         at_ts: Option<chrono::NaiveDateTime>,
     ) -> StoreResult<(PaymentTransaction, i32, Option<PaymentNextAction>)> {
@@ -1021,7 +1021,7 @@ impl Services {
             })
             .await?;
 
-        if transaction.status == crate::domain::PaymentStatusEnum::Settled {
+        if transaction.status == meteroid_domain::PaymentStatusEnum::Settled {
             self.activate_pending_slot_transactions(tenant_id, invoice_id, at_ts)
                 .await?;
         }
@@ -1045,7 +1045,7 @@ impl Services {
         tenant_id: TenantId,
         invoice_id: InvoiceId,
         row: &diesel_models::payments::PaymentTransactionRow,
-        declined: Option<(crate::domain::payment_transactions::PaymentIntent, i64)>,
+        declined: Option<(meteroid_domain::payment_transactions::PaymentIntent, i64)>,
     ) -> StoreResult<()> {
         let declined = &declined;
         self.store
@@ -1125,7 +1125,7 @@ pub(crate) async fn deferred_to_period_end(
 
 /// Every seat fee of the subscription, plan charges then add-ons, with its lineage.
 pub(crate) fn seat_fees(
-    details: &crate::domain::SubscriptionDetails,
+    details: &meteroid_domain::SubscriptionDetails,
 ) -> impl Iterator<Item = (billing_core::charge::Fee, &SubscriptionFee)> {
     details
         .price_components
@@ -1142,7 +1142,7 @@ pub(crate) fn seat_fees(
 
 /// The subscription's fee of `charge`, with its lineage.
 pub(crate) fn seat_charge_of(
-    details: &crate::domain::SubscriptionDetails,
+    details: &meteroid_domain::SubscriptionDetails,
     charge: SeatCharge,
 ) -> StoreResult<(billing_core::charge::Fee, &SubscriptionFee)> {
     let found = match charge {

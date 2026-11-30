@@ -1860,8 +1860,8 @@ async fn enterprise_env() -> Env {
     Env { setup, clients }
 }
 
-fn twenty_percent_for(months: u32) -> meteroid_store::domain::offers::OfferGrantNew {
-    use meteroid_store::domain::offers::{
+fn twenty_percent_for(months: u32) -> meteroid_domain::offers::OfferGrantNew {
+    use meteroid_domain::offers::{
         GrantAnchor, GrantDefinition, GrantDiscount, GrantDuration, GrantWindow, OfferGrantNew,
     };
     OfferGrantNew {
@@ -1870,7 +1870,7 @@ fn twenty_percent_for(months: u32) -> meteroid_store::domain::offers::OfferGrant
             duration: GrantDuration::Months(months),
         },
         definition: GrantDefinition::Discount(GrantDiscount {
-            discount: meteroid_store::domain::coupons::CouponDiscount::Percentage(
+            discount: meteroid_domain::coupons::CouponDiscount::Percentage(
                 rust_decimal::Decimal::from(20),
             ),
             fixed_amounts: std::collections::BTreeMap::new(),
@@ -1884,8 +1884,8 @@ fn asks(asked: api::quotes::v1::quote_offer::Asked) -> Option<api::quotes::v1::Q
 }
 
 /// Notion's own start offer, 20 % for 3 months.
-async fn notion_start_offer(env: &Env) -> meteroid_store::domain::offers::Offer {
-    use meteroid_store::domain::offers::{Keep, StartOfferChange};
+async fn notion_start_offer(env: &Env) -> meteroid_domain::offers::Offer {
+    use meteroid_domain::offers::{Keep, StartOfferChange};
     env.setup
         .services
         .set_plan_start_offer(
@@ -1904,17 +1904,17 @@ async fn notion_start_offer(env: &Env) -> meteroid_store::domain::offers::Offer 
         .offer
 }
 
-async fn catalog_offer(env: &Env) -> meteroid_store::domain::offers::Offer {
+async fn catalog_offer(env: &Env) -> meteroid_domain::offers::Offer {
     env.setup
         .services
         .create_offer(
             TENANT_ID,
-            meteroid_store::domain::offers::OfferNew {
+            meteroid_domain::offers::OfferNew {
                 name: "Winter 2026".to_owned(),
                 description: None,
                 trial: None,
                 grants: vec![twenty_percent_for(6)],
-                eligibility: meteroid_store::domain::trials::TrialEligibility::Offer,
+                eligibility: meteroid_domain::trials::TrialEligibility::Offer,
             },
         )
         .await

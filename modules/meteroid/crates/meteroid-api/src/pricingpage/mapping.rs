@@ -1,6 +1,6 @@
 use common_domain::ids::{FeatureId, PlanId, ProductId};
+use meteroid_domain::pricing_pages as domain;
 use meteroid_grpc::meteroid::api::pricingpage::v1 as proto;
-use meteroid_store::domain::pricing_pages as domain;
 use rust_decimal::Decimal;
 use tonic::Status;
 

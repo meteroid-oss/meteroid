@@ -1,8 +1,6 @@
+use meteroid_domain::stats::{CountAndValue, MRRBreakdown, MrrMovementType, Trend, TrendScope};
 use meteroid_grpc::meteroid::api::stats::v1 as proto;
 use meteroid_grpc::meteroid::api::stats::v1::{BreakdownStat, MrrBreakdown};
-use meteroid_store::domain::stats::{
-    CountAndValue, MRRBreakdown, MrrMovementType, Trend, TrendScope,
-};
 
 pub fn trend_to_server(trend: &Trend) -> proto::Trend {
     proto::Trend {

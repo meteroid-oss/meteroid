@@ -1,6 +1,18 @@
 //! A plan's recurring price as the portal shows it, from its price components (never MRR).
 use common_domain::ids::{BillableMetricId, CreditUnitId, ProductId};
 use common_utils::decimals::ToSubunit;
+use meteroid_domain::BillableMetric;
+use meteroid_domain::constants::Currencies;
+use meteroid_domain::credit_units::{CreditUnit, CreditUnitsById};
+use meteroid_domain::enums::{BillingPeriodEnum, SubscriptionFeeBillingPeriod};
+use meteroid_domain::plans::FullPlan;
+use meteroid_domain::portal_credit::PortalPlanInputs;
+use meteroid_domain::price_components::UsagePricingModel;
+use meteroid_domain::price_components::{CreditExpiry, CreditRollover, fixed_quantity_amount};
+use meteroid_domain::prices::FeeStructure;
+use meteroid_domain::prices::Pricing;
+use meteroid_domain::subscription_components::SubscriptionFee;
+use meteroid_domain::subscription_coupons::AppliedCouponDetailed;
 use meteroid_grpc::meteroid::api::billablemetrics::v1::MetricUnitLabel;
 use meteroid_grpc::meteroid::api::subscriptions::v1 as sub_proto;
 use meteroid_grpc::meteroid::portal::subscription::v1::{
@@ -8,21 +20,7 @@ use meteroid_grpc::meteroid::portal::subscription::v1::{
     UsageRates,
 };
 use meteroid_grpc::meteroid::portal::wallets::v1::CreditUnitLabel;
-use meteroid_store::constants::Currencies;
-use meteroid_store::domain::BillableMetric;
-use meteroid_store::domain::credit_units::{CreditUnit, CreditUnitsById};
-use meteroid_store::domain::enums::{BillingPeriodEnum, SubscriptionFeeBillingPeriod};
-use meteroid_store::domain::plans::FullPlan;
-use meteroid_store::domain::portal_credit::PortalPlanInputs;
-use meteroid_store::domain::portal_credit::apply_discounts;
-use meteroid_store::domain::price_components::UsagePricingModel;
-use meteroid_store::domain::price_components::{
-    CreditExpiry, CreditRollover, fixed_quantity_amount,
-};
-use meteroid_store::domain::prices::FeeStructure;
-use meteroid_store::domain::prices::Pricing;
-use meteroid_store::domain::subscription_components::SubscriptionFee;
-use meteroid_store::domain::subscription_coupons::AppliedCouponDetailed;
+use meteroid_store::services::invoice_lines::discount::apply_discounts;
 use rust_decimal::Decimal;
 use std::collections::{HashMap, HashSet};
 use tonic::Status;
@@ -623,7 +621,7 @@ mod tests {
     /// Tiers at 5.00 per block of 1000 read per 1000 units, not 5.00 a unit.
     #[test]
     fn tiered_usage_rates_read_per_block() {
-        use meteroid_store::domain::price_components::TierRow;
+        use meteroid_domain::price_components::TierRow;
         let mut usage = UsageCollector::default();
         usage.add(
             BillableMetricId::new(),

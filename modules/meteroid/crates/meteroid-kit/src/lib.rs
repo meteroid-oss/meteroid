@@ -25,6 +25,7 @@ use common_eventbus::{Event, EventHandler};
 use meteroid_grpc::meteroid::portal::customer::v1::{
     GetLicenseActivationCodeResponse, ListLicensesResponse,
 };
+#[cfg(feature = "api")]
 use meteroid_middleware::server::auth::SharedSupportGrantReader;
 pub use meteroid_middleware::server::auth::rbac::{RouteAuth, RoutePolicy};
 pub use meteroid_rest_common::spec::{EditionSpec, OperationEdition};
@@ -44,6 +45,7 @@ use meteroid_app::config::Config;
 use meteroid_app::features::{Entitlements, FeatureGate, OssEntitlements};
 use meteroid_app::services::egress::Egress;
 use meteroid_app::services::storage::ObjectStoreService;
+#[cfg(feature = "api")]
 use meteroid_rest_common::delegated_auth::RestDelegatedAuth;
 
 pub struct ApiContext {
@@ -193,45 +195,54 @@ pub trait ApiModule: Send + Sync {
         &[]
     }
 
+    #[cfg(feature = "api")]
     fn grpc(&self, _ctx: &ApiContext, _routes: &mut tonic::service::RoutesBuilder) {}
 
+    #[cfg(feature = "api")]
     async fn rest(&self, _ctx: &ApiContext) -> RestRoutes {
         RestRoutes::default()
     }
 
+    #[cfg(feature = "api")]
     /// The operations `rest` publishes, for generating the spec without building any state.
     fn openapi(&self) -> Option<utoipa::openapi::OpenApi> {
         None
     }
 
+    #[cfg(feature = "api")]
     /// The client API operations `rest` publishes.
     fn client_openapi(&self) -> Option<utoipa::openapi::OpenApi> {
         None
     }
 
+    #[cfg(feature = "api")]
     /// The API v2 operations `rest` publishes (`RestRoutes::v2`).
     fn openapi_v2(&self) -> Option<utoipa::openapi::OpenApi> {
         None
     }
 
+    #[cfg(feature = "api")]
     /// The edition serving the operations this module publishes, marked on each of them in the
     /// specs (`x-meteroid-edition`); an Enterprise module's by default. Core's are `oss`.
     fn spec_edition(&self) -> OperationEdition {
         OperationEdition::Enterprise
     }
 
+    #[cfg(feature = "api")]
     /// The webhook events this module emits among those core documents but publishes only when
     /// a module emits them (`WebhookOutEventTypeEnum::needs_module`), by name.
     fn webhook_events(&self) -> &'static [&'static str] {
         &[]
     }
 
+    #[cfg(feature = "api")]
     /// The access callers need on the gRPC services whose protos this module owns; core
     /// classifies every service of a core proto.
     fn route_policies(&self) -> &'static [RoutePolicy] {
         &[]
     }
 
+    #[cfg(feature = "api")]
     /// Lets platform admins with a live grant into organizations they are not members of.
     fn support_grants(&self, _ctx: &ApiContext) -> Option<SharedSupportGrantReader> {
         None
@@ -242,10 +253,12 @@ pub trait ApiModule: Send + Sync {
         None
     }
 
+    #[cfg(feature = "api")]
     fn rest_auth(&self, _ctx: &ApiContext) -> Option<Arc<dyn RestDelegatedAuth>> {
         None
     }
 
+    #[cfg(feature = "api")]
     fn portal_licenses(&self, _ctx: &ApiContext) -> Option<Arc<dyn PortalLicenses>> {
         None
     }
@@ -345,7 +358,7 @@ pub trait WorkerModule: Send + Sync {
     fn spawn(&self, ctx: &WorkerContext, join_set: &mut JoinSet<()>);
 
     /// Queues bound to a topic in SQL that this module consumes; core drains the others.
-    fn consumed_queues(&self) -> &'static [meteroid_store::domain::pgmq::PgmqQueue] {
+    fn consumed_queues(&self) -> &'static [meteroid_domain::pgmq::PgmqQueue] {
         &[]
     }
 }
@@ -423,6 +436,7 @@ impl Modules {
         }
     }
 
+    #[cfg(feature = "api")]
     pub fn support_grants(&self, ctx: &ApiContext) -> Option<SharedSupportGrantReader> {
         self.api
             .iter()
@@ -436,10 +450,12 @@ impl Modules {
             .unwrap_or_else(|| Arc::new(SeededSandboxes::new(ctx)))
     }
 
+    #[cfg(feature = "api")]
     pub fn rest_auth(&self, ctx: &ApiContext) -> Option<Arc<dyn RestDelegatedAuth>> {
         self.api.iter().find_map(|module| module.rest_auth(ctx))
     }
 
+    #[cfg(feature = "api")]
     pub fn portal_licenses(&self, ctx: &ApiContext) -> Option<Arc<dyn PortalLicenses>> {
         self.api
             .iter()
@@ -486,7 +502,7 @@ impl Modules {
             .unwrap_or_else(no_quote_documents)
     }
 
-    pub fn consumes(&self, queue: meteroid_store::domain::pgmq::PgmqQueue) -> bool {
+    pub fn consumes(&self, queue: meteroid_domain::pgmq::PgmqQueue) -> bool {
         self.workers
             .iter()
             .any(|module| module.consumed_queues().contains(&queue))
@@ -539,6 +555,7 @@ impl Modules {
             .unwrap_or_else(no_analytics_hook)
     }
 
+    #[cfg(feature = "api")]
     pub fn route_policies(&self) -> Vec<RoutePolicy> {
         self.api
             .iter()
@@ -546,6 +563,7 @@ impl Modules {
             .collect()
     }
 
+    #[cfg(feature = "api")]
     /// The edition's modules' share of the REST specs, under the edition's license when it has one.
     pub fn spec(&self) -> EditionSpec {
         let license = self.edition.license().map(|id| {
@@ -596,6 +614,7 @@ impl Modules {
         }
     }
 
+    #[cfg(feature = "api")]
     /// The webhook events the modules emit among those only a module emits.
     pub fn webhook_events(&self) -> Vec<&'static str> {
         self.api

@@ -13,10 +13,10 @@ use common_domain::ids::AddOnId;
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::StatusCode;
 use meteroid_app::errors::RestApiError;
+use meteroid_domain::add_ons::{AddOnNew, AddOnPatch};
+use meteroid_domain::price_components::PriceEntry;
 use meteroid_rest_common::error::RestErrorResponse;
 use meteroid_rest_common::model::{PaginationExt, validate_order_by};
-use meteroid_store::domain::add_ons::{AddOnNew, AddOnPatch};
-use meteroid_store::domain::price_components::PriceEntry;
 use meteroid_store::repositories::add_ons::AddOnInterface;
 
 // ── List add-ons ──────────────────────────────────────────────
@@ -127,7 +127,7 @@ pub async fn create_addon(
     State(app_state): State<AppState>,
     ApiValid(ApiJson(payload)): ApiValid<ApiJson<CreateAddOnRequest>>,
 ) -> Result<impl IntoResponse, RestApiError> {
-    use meteroid_store::domain::prices::FeeStructure;
+    use meteroid_domain::prices::FeeStructure;
     // The add-on owns its structure; without one, it bills as its price tells it unambiguously
     // (as v1 add-ons billed as their product).
     let fee_structure = match payload.fee_structure {

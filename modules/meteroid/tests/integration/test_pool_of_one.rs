@@ -2,16 +2,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::NaiveDate;
-use meteroid_store::Services;
-use meteroid_store::domain::checkout_sessions::{
-    CheckoutCompletionResult, CheckoutSession, CheckoutType,
-};
-use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-use meteroid_store::domain::prices::{FeeStructure, Pricing};
-use meteroid_store::domain::{
+use meteroid_domain::checkout_sessions::{CheckoutCompletionResult, CheckoutSession, CheckoutType};
+use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+use meteroid_domain::prices::{FeeStructure, Pricing};
+use meteroid_domain::{
     BillingPeriodEnum, CreateCheckoutSession, CreateSubscriptionAddOn, CreateSubscriptionAddOns,
     SubscriptionAddOnCustomization, enums::FeeTypeEnum,
 };
+use meteroid_store::Services;
 use meteroid_store::repositories::add_ons::AddOnInterface;
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 use meteroid_store::repositories::customers::CustomersInterfaceAuto;
@@ -195,7 +193,7 @@ async fn self_serve_session(env: &TestEnv) -> CheckoutSession {
             billing_day_anchor: Some(15),
             net_terms: None,
             offer: Default::default(),
-            trial: meteroid_store::domain::trials::TrialRequest::None,
+            trial: meteroid_domain::trials::TrialRequest::None,
             end_date: None,
             auto_advance_invoices: true,
             charge_automatically: true,

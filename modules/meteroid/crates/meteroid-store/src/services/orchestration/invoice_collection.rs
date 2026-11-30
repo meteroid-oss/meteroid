@@ -1,11 +1,5 @@
 //! An invoice's collection read back as the retries see it: the failures counted on the card,
 //! the retries still planned from the tenant's dunning policy and what follows them.
-use crate::StoreResult;
-use crate::domain::dunning_policy::{DunningPolicy, ExhaustedAction};
-use crate::domain::invoice_collection::{
-    AttemptOutcome, CollectionAttempt, CollectionEnd, InvoiceCollection,
-};
-use crate::errors::StoreError;
 use crate::repositories::invoice_account::{self, is_issued};
 use crate::services::Services;
 use crate::services::orchestration::payment_transaction_failed::hard_declined_on;
@@ -17,6 +11,12 @@ use diesel_models::invoices::InvoiceRow;
 use diesel_models::payments::{PaymentTransactionRow, PaymentTransactionWithMethodRow};
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::dunning_policy::{DunningPolicy, ExhaustedAction};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::invoice_collection::{
+    AttemptOutcome, CollectionAttempt, CollectionEnd, InvoiceCollection,
+};
 
 impl Services {
     pub(in crate::services) async fn invoice_collection(

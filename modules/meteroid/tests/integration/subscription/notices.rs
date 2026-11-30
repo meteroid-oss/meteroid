@@ -4,8 +4,8 @@ use common_domain::actor::Actor;
 use common_domain::ids::EntitlementEntityId;
 use diesel::{ExpressionMethods, QueryDsl};
 use diesel_async::RunQueryDsl;
-use meteroid_store::domain::entitlement_fold::GrantValue;
-use meteroid_store::domain::entitlements::{
+use meteroid_domain::entitlement_fold::GrantValue;
+use meteroid_domain::entitlements::{
     EntitlementNew, EntitlementSpec, EntitlementUpdate, FeatureKind, FeatureNew,
 };
 use meteroid_store::repositories::entitlements::EntitlementsInterface;

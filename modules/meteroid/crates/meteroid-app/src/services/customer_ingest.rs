@@ -1,6 +1,6 @@
 use common_domain::country::CountryCode;
 use common_domain::ids::{InvoicingEntityId, string_serde_opt};
-use meteroid_store::domain::{Address, ShippingAddress};
+use meteroid_domain::{Address, ShippingAddress};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde::de::Deserializer;

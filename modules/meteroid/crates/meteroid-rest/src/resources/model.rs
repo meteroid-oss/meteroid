@@ -1,7 +1,7 @@
 use common_domain::ids::{CustomerId, ResourceId, ResourceTypeId, string_serde, string_serde_opt};
+use meteroid_domain::resources as domain;
 use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_rest_common::model::{PaginatedRequest, PaginationResponse};
-use meteroid_store::domain::resources as domain;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use utoipa::{IntoParams, ToSchema};

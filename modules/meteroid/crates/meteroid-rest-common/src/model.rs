@@ -1,4 +1,4 @@
-use meteroid_store::domain;
+use meteroid_domain as domain;
 use o2o::o2o;
 use serde_with::{DisplayFromStr, serde_as};
 use utoipa::{IntoParams, ToSchema};
@@ -94,7 +94,7 @@ pub fn validate_order_by(
 #[derive(
     o2o, Copy, Clone, ToSchema, serde::Serialize, serde::Deserialize, Debug, PartialEq, Eq, Hash,
 )]
-#[map_owned(meteroid_store::domain::enums::BillingPeriodEnum)]
+#[map_owned(meteroid_domain::enums::BillingPeriodEnum)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum BillingPeriodEnum {
     Monthly,

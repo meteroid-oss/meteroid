@@ -18,23 +18,23 @@ use crate::harness::{TestEnv, subscription, test_env, test_env_with_usage};
 use common_domain::actor::Actor;
 use common_domain::ids::*;
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
+use meteroid_domain::enums::InvoiceType;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::price_components::PriceEntry;
+use meteroid_domain::prices::Pricing;
+use meteroid_domain::product_family_journeys::ProductFamilyJourney;
+use meteroid_domain::subscription_amendment::{
+    AddOnChanges, ComponentChanges, EditComponent, LevelChangeOutcome, SubscriptionAmendment,
+};
+use meteroid_domain::subscription_changes::{ChangeDirection, PlanChangeMode};
+use meteroid_domain::{
+    ComponentOverride, ComponentParameterization, ComponentParameters,
+    CreateSubscriptionComponents, UsagePeriod,
+};
 use meteroid_grpc::meteroid::portal::subscription::v1 as portal;
 use meteroid_store::clients::usage::{
     GroupedUsageData, MockUsageClient, MockUsageDataParams, UsageData,
 };
-use meteroid_store::domain::enums::InvoiceType;
-use meteroid_store::domain::price_components::PriceEntry;
-use meteroid_store::domain::prices::Pricing;
-use meteroid_store::domain::product_family_journeys::ProductFamilyJourney;
-use meteroid_store::domain::subscription_amendment::{
-    AddOnChanges, ComponentChanges, EditComponent, LevelChangeOutcome, SubscriptionAmendment,
-};
-use meteroid_store::domain::subscription_changes::{ChangeDirection, PlanChangeMode};
-use meteroid_store::domain::{
-    ComponentOverride, ComponentParameterization, ComponentParameters,
-    CreateSubscriptionComponents, UsagePeriod,
-};
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::ProductFamilyJourneysInterface;
 use meteroid_store::repositories::credit_notes::CreditNoteInterface;
 
@@ -520,7 +520,7 @@ async fn journey(env: &TestEnv, self_serve_downgrade: bool) {
 }
 
 async fn sales_led(env: &TestEnv, sales_led: bool) {
-    use meteroid_store::domain::pricing_pages::PlanPricingPage;
+    use meteroid_domain::pricing_pages::PlanPricingPage;
     use meteroid_store::repositories::PricingPagesInterface;
     env.store()
         .update_plan_pricing_page(
@@ -817,7 +817,7 @@ async fn a_dated_discount_takes_the_overage_down_too() {
             Actor::System,
             TENANT_ID,
             sub_id,
-            meteroid_store::domain::subscription_phases::DatedDiscountInput {
+            meteroid_domain::subscription_phases::DatedDiscountInput {
                 component: held.id,
                 percent: Decimal::from(20),
                 start_date: d(2, 1),

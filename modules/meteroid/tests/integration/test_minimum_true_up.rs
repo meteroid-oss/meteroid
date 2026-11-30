@@ -14,21 +14,19 @@ use diesel::{ExpressionMethods, QueryDsl};
 use diesel_async::RunQueryDsl;
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
 use diesel_models::plan_version_adjustments::PlanVersionAdjustmentRowNew;
-use meteroid_store::clients::usage::{
-    GroupedUsageData, MockUsageDataParams, MutableMockUsageClient, UsageData,
-};
-use meteroid_store::domain::enums::{FeeTypeEnum, InvoiceStatusEnum, TaxResolverEnum};
-use meteroid_store::domain::plan_minimums::MinimumScope;
-use meteroid_store::domain::price_components::{
-    PriceEntry, PriceInput, ProductRef, UsagePricingModel,
-};
-use meteroid_store::domain::prices::{FeeStructure, Pricing};
-use meteroid_store::domain::subscription_amendment::{
+use meteroid_domain::enums::{FeeTypeEnum, InvoiceStatusEnum, TaxResolverEnum};
+use meteroid_domain::plan_minimums::MinimumScope;
+use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef, UsagePricingModel};
+use meteroid_domain::prices::{FeeStructure, Pricing};
+use meteroid_domain::subscription_amendment::{
     AddExtraComponent, AddOnChanges, ComponentChanges, SubscriptionAmendment,
 };
-use meteroid_store::domain::subscription_changes::PlanChangeMode;
-use meteroid_store::domain::{
+use meteroid_domain::subscription_changes::PlanChangeMode;
+use meteroid_domain::{
     Address, BillingPeriodEnum, Invoice, InvoicingEntityPatch, LineItemKind, UsagePeriod,
+};
+use meteroid_store::clients::usage::{
+    GroupedUsageData, MockUsageDataParams, MutableMockUsageClient, UsageData,
 };
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::credit_notes::{
@@ -279,7 +277,7 @@ async fn a_backdated_cancellation_trues_up_the_days_served_on_the_final_invoice_
         .get_invoices(sub_id)
         .await
         .into_iter()
-        .find(|invoice| invoice.invoice_type == meteroid_store::domain::enums::InvoiceType::Final)
+        .find(|invoice| invoice.invoice_type == meteroid_domain::enums::InvoiceType::Final)
         .expect("the final invoice");
     assert_eq!(last.invoice_date, day(2024, 11, 5));
     assert_eq!(
@@ -518,7 +516,7 @@ async fn french_customer(env: &TestEnv) -> CustomerId {
 /// taxed with its product: 4.54 and 3.13.
 #[tokio::test]
 async fn a_product_scoped_true_up_is_split_and_taxed_by_its_products() {
-    use meteroid_store::domain::accounting::{TaxRateNew, TaxRateRule};
+    use meteroid_domain::accounting::{TaxRateNew, TaxRateRule};
     use meteroid_store::repositories::accounting::AccountingInterface;
     use meteroid_store::repositories::products::{ProductInterface, ProductUpdate};
     use meteroid_store::repositories::tax_categories::TaxCategoryInterface;
@@ -2162,7 +2160,7 @@ async fn a_cadence_change_trues_up_each_period_once_under_its_own_terms() {
 /// Rules: R-084, R-002
 #[tokio::test]
 async fn a_fixed_term_ending_mid_period_bills_its_days() {
-    use meteroid_store::domain::BillingType;
+    use meteroid_domain::BillingType;
     let (env, usage) = usage_env().await;
     env.set_now(day(2024, 1, 1).and_hms_opt(1, 0, 0).unwrap().and_utc());
     let plan = PlanVersionId::new();
@@ -2394,7 +2392,7 @@ async fn a_correction_lowers_the_spend_a_minimum_counts() {
                 custom_properties: None,
             },
             false,
-            meteroid_store::domain::enums::OperatorNoteKind::Correction,
+            meteroid_domain::enums::OperatorNoteKind::Correction,
         )
         .await
         .expect("correction note");
@@ -2432,7 +2430,7 @@ async fn a_reissued_invoice_counts_once_toward_the_minimum() {
                 custom_properties: None,
             },
             true,
-            meteroid_store::domain::enums::OperatorNoteKind::default(),
+            meteroid_domain::enums::OperatorNoteKind::default(),
         )
         .await
         .expect("credit and reissue");
@@ -2479,8 +2477,8 @@ async fn a_voided_invoice_is_no_spend_of_the_minimum() {
 /// Rules: X5, R17, R-022
 #[tokio::test]
 async fn raising_an_arrears_fee_under_a_minimum_applies_at_once() {
-    use meteroid_store::domain::BillingType;
-    use meteroid_store::domain::subscription_amendment::EditComponent;
+    use meteroid_domain::BillingType;
+    use meteroid_domain::subscription_amendment::EditComponent;
     let (env, _usage) = usage_env().await;
     let plan = PlanVersionId::new();
     PlanSeed::new(PlanId::new(), "Fee and support in arrears", plan)

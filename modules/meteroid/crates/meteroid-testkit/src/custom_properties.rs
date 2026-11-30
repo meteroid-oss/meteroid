@@ -7,10 +7,10 @@ use diesel_async::RunQueryDsl;
 use diesel_models::custom_property_definitions::CustomPropertyDefinitionRow;
 use diesel_models::enums::{CustomPropertyEntityTypeEnum, CustomPropertyTypeEnum};
 use diesel_models::schema::custom_property_definition as cpd;
-use meteroid_store::Store;
-use meteroid_store::domain::custom_property_definitions::{
+use meteroid_domain::custom_property_definitions::{
     CustomPropertyDefinition, CustomPropertyDefinitionNew,
 };
+use meteroid_store::Store;
 
 pub async fn create_custom_property_definition(
     store: &Store,

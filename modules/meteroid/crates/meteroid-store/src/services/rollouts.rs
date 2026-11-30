@@ -15,24 +15,26 @@ use error_stack::Report;
 use rust_decimal::Decimal;
 use scoped_futures::{ScopedBoxFuture, ScopedFutureExt};
 
-use crate::domain::enums::{BillingPeriodEnum, ScheduledEventTypeEnum, SubscriptionStatusEnum};
-use crate::domain::rollouts::{
-    Adjustment, ChangeState, ContractCap, LineChange, Outcome, Prepared, PriceBasis, PriceLine,
-    Proposal, ProposedPhase, RolloutChange, RolloutSettings, SaleFacts, Segment, Track, any_rise,
-    capped, indexed, midpoint, negotiated_price, segment_of, self_serve_track, uplifted,
-};
-use crate::domain::subscription_components::{SubscriptionComponent, SubscriptionFee};
-use crate::domain::subscription_phases::{
-    PhaseComponent, PhasePlan, PhaseTerms, SubscriptionPhaseInput, precision_of, price_of,
-};
-use crate::errors::StoreError;
+use crate::Store;
 use crate::repositories::SubscriptionInterface;
 use crate::services::subscriptions::phases::{self, RowFees, list_phases_tx};
 use crate::services::subscriptions::plan_change::{ListedFee, listed_fees_tx};
 use crate::services::subscriptions::terms;
-use crate::services::timeline::{Projection, project_tx};
+use crate::services::timeline::project_tx;
 use crate::services::{Services, ServicesEdge};
-use crate::{Store, StoreResult};
+use meteroid_domain::StoreResult;
+use meteroid_domain::enums::{BillingPeriodEnum, ScheduledEventTypeEnum, SubscriptionStatusEnum};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::rollouts::{
+    Adjustment, ChangeState, ContractCap, LineChange, Outcome, Prepared, PriceBasis, PriceLine,
+    Proposal, ProposedPhase, RolloutChange, RolloutSettings, SaleFacts, Segment, Track, any_rise,
+    capped, indexed, midpoint, negotiated_price, segment_of, self_serve_track, uplifted,
+};
+use meteroid_domain::subscription_components::{SubscriptionComponent, SubscriptionFee};
+use meteroid_domain::subscription_phases::{
+    PhaseComponent, PhasePlan, PhaseTerms, SubscriptionPhaseInput, precision_of, price_of,
+};
+use meteroid_domain::timeline::Projection;
 
 /// What a rollout asks of one subscription.
 #[derive(Debug, Clone, Copy)]
@@ -366,7 +368,7 @@ pub async fn pending_rollout_phases_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
-) -> StoreResult<Vec<crate::domain::subscription_phases::SubscriptionPhase>> {
+) -> StoreResult<Vec<meteroid_domain::subscription_phases::SubscriptionPhase>> {
     let today = common_clock::now().date_naive();
     Ok(list_phases_tx(conn, tenant_id, subscription_id)
         .await?
@@ -509,9 +511,9 @@ struct Contract {
 }
 
 struct Context {
-    details: crate::domain::SubscriptionDetails,
+    details: meteroid_domain::SubscriptionDetails,
     segment: Segment,
-    reasons: Vec<crate::domain::rollouts::SegmentReason>,
+    reasons: Vec<meteroid_domain::rollouts::SegmentReason>,
     contract: Option<Contract>,
     notice_days: u32,
     plan_name: String,
@@ -672,7 +674,7 @@ fn usage(fee: &SubscriptionFee) -> bool {
 fn shown_price(fee: &SubscriptionFee) -> Option<Decimal> {
     price_of(fee).or(match fee {
         SubscriptionFee::Usage {
-            model: crate::domain::UsagePricingModel::PerUnit { rate },
+            model: meteroid_domain::UsagePricingModel::PerUnit { rate },
             ..
         } => Some(*rate),
         _ => None,
@@ -919,7 +921,7 @@ async fn plan(
                 // A negotiated price by tiers or usage cannot be carried: never reset to list.
                 if price_of(&fee.fee).is_none()
                     && line.change == LineChange::Repriced
-                    && ask.settings.negotiated != crate::domain::rollouts::NegotiatedPrices::List
+                    && ask.settings.negotiated != meteroid_domain::rollouts::NegotiatedPrices::List
                     && fee
                         .continues
                         .and_then(|id| components.iter().find(|c| c.id == id))
@@ -1372,7 +1374,7 @@ impl RolloutEngine {
         if last.currency != proposal.currency {
             return Ok(None);
         }
-        let lines: Vec<crate::domain::invoice_lines::LineItem> =
+        let lines: Vec<meteroid_domain::invoice_lines::LineItem> =
             serde_json::from_value(last.line_items)
                 .map_err(|e| Report::new(StoreError::SerdeError("invoice lines".into(), e)))?;
         // Every component it billed by, ended ones too: an invoice names the one of its time.
@@ -1390,7 +1392,8 @@ impl RolloutEngine {
         .map(|c| (c.id, c.lineage))
         .collect();
         let precision =
-            crate::constants::Currencies::resolve_currency_precision(&last.currency).unwrap_or(2);
+            meteroid_domain::constants::Currencies::resolve_currency_precision(&last.currency)
+                .unwrap_or(2);
         Ok(usage_rebilled(&lines, &lineages, proposal, precision))
     }
 }
@@ -1398,7 +1401,7 @@ impl RolloutEngine {
 /// Each usage line billed again: as it was when its rate is kept, nothing when its fee ends,
 /// its quantity at the new rate when priced by one; a month of the lines' span.
 fn usage_rebilled(
-    lines: &[crate::domain::invoice_lines::LineItem],
+    lines: &[meteroid_domain::invoice_lines::LineItem],
     lineages: &std::collections::HashMap<
         common_domain::ids::SubscriptionPriceComponentId,
         common_domain::ids::SubscriptionPriceComponentId,
@@ -1509,7 +1512,7 @@ mod tests {
         quantity: Decimal,
         amount: i64,
         tiered: bool,
-    ) -> crate::domain::invoice_lines::LineItem {
+    ) -> meteroid_domain::invoice_lines::LineItem {
         serde_json::from_value(serde_json::json!({
             "local_id": "l",
             "name": "Tokens",
@@ -1616,7 +1619,7 @@ mod tests {
         let unknown = usage_proposal(lineage, LineChange::Repriced, None, None);
         assert_eq!(usage_rebilled(&lines, &lineages, &unknown, 2), None);
     }
-    use crate::services::timeline::{ProjectedInvoice, ProjectedLine};
+    use meteroid_domain::timeline::{ProjectedInvoice, ProjectedLine};
 
     fn d(y: i32, m: u32, day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, day).unwrap()
@@ -1679,7 +1682,7 @@ pub struct PendingPriceChange {
     pub change_ids: Vec<common_domain::ids::ScheduledEventId>,
     pub on: NaiveDate,
     pub plan_name: Option<String>,
-    pub lines: Vec<crate::domain::customer_emails::NoticeLine>,
+    pub lines: Vec<meteroid_domain::customer_emails::NoticeLine>,
     /// What the rollout wrote, its amounts with it.
     pub proposal: Option<Proposal>,
 }
@@ -1726,7 +1729,7 @@ pub async fn pending_price_changes(
                 p.lines
                     .iter()
                     .filter(|line| line.change != LineChange::Kept)
-                    .map(|line| crate::domain::customer_emails::NoticeLine {
+                    .map(|line| meteroid_domain::customer_emails::NoticeLine {
                         name: line.name.clone(),
                         current: (line.change != LineChange::Added)
                             .then_some(line.current)

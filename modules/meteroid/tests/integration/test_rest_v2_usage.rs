@@ -8,14 +8,14 @@ use crate::meteroid_it::container::SeedLevel;
 use crate::test_rest_v2::Fixture;
 use chrono::{Duration, NaiveDateTime, SecondsFormat, Utc};
 use common_domain::ids::{BillableMetricId, CustomerId, TenantId};
+use meteroid_domain::StoreResult;
+use meteroid_domain::usage_costs::{MetricEvent, MetricEventCursor};
+use meteroid_domain::{BillableMetric, UsagePeriod};
 use meteroid_grpc::meteroid::api;
-use meteroid_store::StoreResult;
 use meteroid_store::clients::usage::{
     EventSearchOptions, EventSearchResult, GroupedUsageData, IngestEventsRequest,
-    IngestEventsResult, MetricEvent, MetricEventCursor, MutableMockUsageClient, UsageClient,
-    UsageData, WindowedUsageData,
+    IngestEventsResult, MutableMockUsageClient, UsageClient, UsageData, WindowedUsageData,
 };
-use meteroid_store::domain::{BillableMetric, UsagePeriod};
 use meteroid_testkit::mailer::MockMailerService;
 use reqwest::StatusCode;
 use rust_decimal::Decimal;

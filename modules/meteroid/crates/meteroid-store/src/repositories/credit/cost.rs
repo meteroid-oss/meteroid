@@ -1,12 +1,12 @@
 //! The money behind credit: what each grant cost, and the share of it each ledger movement
 //! carries. A grant's cost is split cumulatively over what it no longer holds, rounded once, so
 //! its entries always sum exactly to its cost whatever the order and size of the movements.
-use crate::StoreResult;
-use crate::domain::credit::{CreditCost, GrantClassification};
-use crate::domain::credit_units::DenominationCode;
 use crate::repositories::credit_notes::cumulative_grant_reversal;
 use crate::services::credit::{invalid, precondition};
 use diesel_models::customer_credit::CustomerCreditGrantRow;
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit::{CreditCost, GrantClassification};
+use meteroid_domain::credit_units::DenominationCode;
 
 /// `C(x)`: cost of the first `consumed` minor units of a grant of `amount` that cost `cost`,
 /// rounded half up.

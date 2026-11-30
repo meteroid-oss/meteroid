@@ -8,13 +8,13 @@ use rust_decimal_macros::dec;
 use common_domain::actor::Actor;
 use common_domain::ids::SubscriptionId;
 use diesel_models::customer_credit::{CustomerCreditEntryRow, CustomerCreditGrantRow};
+use meteroid_domain::enums::InvoiceStatusEnum;
+use meteroid_domain::price_components::{CreditExpiry, ProductRef, UsagePricingModel};
+use meteroid_domain::prices::{FeeStructure, Pricing, UsageModel};
+use meteroid_domain::{Invoice, UsagePeriod};
 use meteroid_store::clients::usage::{
     GroupedUsageData, MockUsageDataParams, MutableMockUsageClient, UsageData,
 };
-use meteroid_store::domain::enums::InvoiceStatusEnum;
-use meteroid_store::domain::price_components::{CreditExpiry, ProductRef, UsagePricingModel};
-use meteroid_store::domain::prices::{FeeStructure, Pricing, UsageModel};
-use meteroid_store::domain::{Invoice, UsagePeriod};
 
 use super::credit_plan_change::{
     LARGE, add_component, date, grant_rows, new_pack_product, pay, start, usage_env,
@@ -23,11 +23,9 @@ use crate::data::ids::*;
 use crate::harness::TestEnv;
 use crate::harness::subscription;
 use common_domain::ids::{BaseId, ProductId};
-use meteroid_store::domain::enums::BillingPeriodEnum;
-use meteroid_store::domain::price_components::{PriceEntry, PriceInput};
-use meteroid_store::domain::subscription_components::{
-    CreateSubscriptionComponents, ExtraComponent,
-};
+use meteroid_domain::enums::BillingPeriodEnum;
+use meteroid_domain::price_components::{PriceEntry, PriceInput};
+use meteroid_domain::subscription_components::{CreateSubscriptionComponents, ExtraComponent};
 use meteroid_store::repositories::price_components::PriceComponentInterface;
 
 fn set(
@@ -463,7 +461,7 @@ async fn rolled_over_credit_keeps_the_products_it_pays_for() {
             credit_amount: dec!(20),
             expiry: Some(CreditExpiry::BillingPeriod),
             credit_unit_id: None,
-            rollover: Some(meteroid_store::domain::price_components::CreditRollover {
+            rollover: Some(meteroid_domain::price_components::CreditRollover {
                 max_amount: None,
                 expiry: CreditExpiry::Month(1),
             }),

@@ -12,14 +12,14 @@ use diesel_models::enums::ReminderEnrolledViaEnum;
 use diesel_models::payment_reminders::InvoicePaymentReminderRow;
 use diesel_models::query::payment_reminders::InvoiceReminderUpdates;
 use meteroid::services::storage::ObjectKind;
-use meteroid_store::domain::customer_emails::EmailKind;
-use meteroid_store::domain::entity_activity::Actor;
-use meteroid_store::domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum, InvoiceType};
-use meteroid_store::domain::payment_reminders::{
+use meteroid_domain::customer_emails::EmailKind;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum, InvoiceType};
+use meteroid_domain::payment_reminders::{
     Audience, CustomerReminderPreference, EmailCopy, EmailCopyByLocale, PaymentReminderSequence,
     PaymentReminderSequenceNew, PaymentReminderSequencePatch, PaymentReminderStepInput,
 };
-use meteroid_store::domain::{CustomerPatch, InvoiceNew};
+use meteroid_domain::{CustomerPatch, InvoiceNew};
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterfaceAuto;
 use meteroid_store::repositories::payment_reminders::SequenceWithInFlight;
 use meteroid_store::repositories::{

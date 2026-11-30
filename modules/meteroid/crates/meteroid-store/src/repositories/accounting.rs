@@ -1,8 +1,3 @@
-use crate::StoreResult;
-use crate::domain::accounting::{
-    ProductAccounting, ProductAccountingWithTaxes, TaxRate, TaxRateNew, TaxRateRule,
-};
-use crate::errors::StoreError;
 use crate::repositories::products::validate_tax_category;
 use crate::store::{PgConn, Store};
 use common_domain::ids::{
@@ -10,6 +5,11 @@ use common_domain::ids::{
 };
 use diesel_models::accounting::{CustomTaxRow, ProductAccountingRow, ProductAccountingWithTaxRow};
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::accounting::{
+    ProductAccounting, ProductAccountingWithTaxes, TaxRate, TaxRateNew, TaxRateRule,
+};
+use meteroid_domain::errors::StoreError;
 use scoped_futures::ScopedFutureExt;
 use std::collections::HashMap;
 

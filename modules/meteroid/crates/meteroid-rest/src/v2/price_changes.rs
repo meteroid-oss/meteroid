@@ -2,8 +2,8 @@
 //! `subscription.price_change.*` webhooks carry, and what the rollouts module's routes read.
 use chrono::NaiveDate;
 use common_domain::ids::RolloutId;
-use meteroid_store::domain::price_change_events::PriceChangeEvent;
-use meteroid_store::domain::rollouts::{LineChange, PriceLine, Proposal};
+use meteroid_domain::price_change_events::PriceChangeEvent;
+use meteroid_domain::rollouts::{LineChange, PriceLine, Proposal};
 use rust_decimal::Decimal;
 use serde::Serialize;
 use utoipa::ToSchema;

@@ -17,20 +17,18 @@ use rstest::rstest;
 use tokio::sync::{Barrier, watch};
 
 use meteroid::api_rest::webhooks::event_handler::handle_normalized_event;
-use meteroid_store::adapters::payment::initialize_payment_connector;
-use meteroid_store::domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
-use meteroid_store::domain::connectors::{
+use meteroid_domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
+use meteroid_domain::connectors::{
     Connector, ConnectorConfig, CredentialState, MockChargeBehavior, MockPublicData,
     MockSensitiveData, PaymentConnectorConfig, PaymentProviderConfig,
 };
-use meteroid_store::domain::credit::CreditApplication;
-use meteroid_store::domain::enums::{
-    ConnectorStatusEnum, CustomerType, InvoiceStatusEnum, ReversalKind,
-};
-use meteroid_store::domain::{
+use meteroid_domain::credit::CreditApplication;
+use meteroid_domain::enums::{ConnectorStatusEnum, CustomerType, InvoiceStatusEnum, ReversalKind};
+use meteroid_domain::{
     CreateCheckoutSession, CustomerNew, CustomerTaxStatus, Invoice, PaymentStatusEnum,
     SlotUpgradeBillingMode,
 };
+use meteroid_store::adapters::payment::initialize_payment_connector;
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 use meteroid_store::repositories::credit::customer_credit::DEFAULT_PRIORITY;
 use meteroid_store::repositories::credit_notes::{CreateCreditNoteParams, CreditType};

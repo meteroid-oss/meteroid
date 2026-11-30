@@ -12,13 +12,13 @@ use chrono::NaiveDate;
 use common_domain::ids::{
     AppliedCouponId, BankAccountId, CheckoutSessionId, ScheduledEventId, SubscriptionId,
 };
-use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_store::domain::SubscriptionStatusEnum;
-use meteroid_store::domain::enums::SubscriptionActivationCondition;
-use meteroid_store::domain::subscription_changes::ChangeDirection;
-use meteroid_store::domain::subscriptions::{
+use meteroid_domain::SubscriptionStatusEnum;
+use meteroid_domain::enums::SubscriptionActivationCondition;
+use meteroid_domain::subscription_changes::ChangeDirection;
+use meteroid_domain::subscriptions::{
     OnlineMethodConfig, OnlineMethodsConfig, PaymentMethodsConfig,
 };
+use meteroid_rest_common::datetime::ApiDateTime;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -1218,10 +1218,10 @@ pub struct TimelineEntry {
     pub details: Vec<String>,
 }
 
-impl From<meteroid_store::domain::subscription_phases::TimelineEffect> for TimelineEffect {
-    fn from(effect: meteroid_store::domain::subscription_phases::TimelineEffect) -> Self {
-        use meteroid_store::domain::subscription_phases::{RewriteEffect, TimelineOwner};
-        let totals = |projection: &meteroid_store::services::timeline::Projection| {
+impl From<meteroid_domain::subscription_phases::TimelineEffect> for TimelineEffect {
+    fn from(effect: meteroid_domain::subscription_phases::TimelineEffect) -> Self {
+        use meteroid_domain::subscription_phases::{RewriteEffect, TimelineOwner};
+        let totals = |projection: &meteroid_domain::timeline::Projection| {
             projection
                 .invoices
                 .iter()

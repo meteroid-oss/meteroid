@@ -6,10 +6,10 @@ use diesel::{ExpressionMethods, QueryDsl, SelectableHelper};
 use diesel_async::RunQueryDsl;
 use diesel_models::customer_credit::CustomerCreditOperationRow;
 use meteroid::workers::pgmq::processors::run_once_invoice_orchestration;
-use meteroid_store::adapters::payment::reset_mock_provider_invocations;
-use meteroid_store::domain::credit::{
+use meteroid_domain::credit::{
     AutoTopUpChange, AutomaticTopUpConfig, AutomaticTopUpMethod, ConfigureCreditWallet,
 };
+use meteroid_store::adapters::payment::reset_mock_provider_invocations;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit::customer_credit_wallets::DebitCustomerCreditGrant;
 use meteroid_store::repositories::customers::CustomersInterfaceAuto;
@@ -125,8 +125,8 @@ pub async fn configure(
                 None => AutoTopUpChange::Remove,
             },
             low_balance_thresholds_minor: Some(threshold.into_iter().collect()),
-            usage_at_zero: Some(meteroid_store::domain::credit_exhausted::UsageAtZero::FollowPlan),
-            unit_price: meteroid_store::domain::credit::UnitPriceChange::Keep,
+            usage_at_zero: Some(meteroid_domain::credit_exhausted::UsageAtZero::FollowPlan),
+            unit_price: meteroid_domain::credit::UnitPriceChange::Keep,
             actor_id: Some(USER_ID.as_uuid()),
             consent_attested_by: Some(common_domain::actor::Actor::User { id: USER_ID }),
         })

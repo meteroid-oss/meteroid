@@ -9,7 +9,7 @@ use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
 use common_domain::ids::{BaseId, ConnectorId, CustomerId, InvoiceId, TenantId};
 use diesel_models::connectors::ConnectorRowNew;
 use diesel_models::enums::{ConnectorProviderEnum as DbConnectorProviderEnum, ConnectorTypeEnum};
-use meteroid_store::domain::{ConnectorProviderEnum, LineItemKind};
+use meteroid_domain::{ConnectorProviderEnum, LineItemKind};
 use meteroid_store::repositories::CustomersInterface;
 use meteroid_store::repositories::InvoiceInterface;
 use meteroid_store::repositories::customers::CustomersInterfaceAuto;

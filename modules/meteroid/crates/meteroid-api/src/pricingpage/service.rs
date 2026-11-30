@@ -2,13 +2,13 @@ use common_domain::ids::{PlanId, ProductFamilyId};
 use common_grpc::middleware::server::auth::RequestExt;
 use error_stack::Report;
 use meteroid_app::errors;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::pricing_pages::PricingPageRequest;
 use meteroid_grpc::meteroid::api::pricingpage::v1::{
     GetPlanPricingPageRequest, GetPlanPricingPageResponse, GetPricingPageRequest,
     GetPricingPageResponse, UpdatePlanPricingPageRequest, UpdatePlanPricingPageResponse,
     pricing_page_service_server::PricingPageService,
 };
-use meteroid_store::domain::pricing_pages::PricingPageRequest;
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::{PricingPagesInterface, ProductFamilyInterface};
 use tonic::{Request, Response, Status};
 

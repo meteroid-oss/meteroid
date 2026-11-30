@@ -178,7 +178,7 @@ async fn assert_archive_blocks_new_pricing_but_not_existing_resolution(
         .expect_err("an archived unit must refuse new pricing");
     assert!(matches!(
         refused.current_context(),
-        meteroid_store::errors::StoreError::FailedPrecondition(_)
+        meteroid_domain::errors::StoreError::FailedPrecondition(_)
     ));
 
     let mut conn = store.get_conn().await.expect("conn");

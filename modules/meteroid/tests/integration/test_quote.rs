@@ -1,11 +1,11 @@
 use crate::data::ids;
 use crate::helpers;
 use common_domain::ids::{BaseId, QuoteId, SubscriptionId};
+use meteroid_domain::SubscriptionFee;
+use meteroid_domain::customer_emails::EmailKind;
+use meteroid_domain::enums::QuoteStatusEnum;
+use meteroid_domain::quotes::QuoteSignatureNew;
 use meteroid_grpc::meteroid::api;
-use meteroid_store::domain::SubscriptionFee;
-use meteroid_store::domain::customer_emails::EmailKind;
-use meteroid_store::domain::enums::QuoteStatusEnum;
-use meteroid_store::domain::quotes::QuoteSignatureNew;
 use meteroid_store::repositories::customer_emails::CustomerEmailsInterface;
 use meteroid_store::repositories::subscriptions::slots::SubscriptionSlotsInterfaceAuto;
 use meteroid_store::repositories::{EntitlementsInterface, QuotesInterface};
@@ -266,7 +266,7 @@ async fn test_quote_update() {
                 ip_address: None,
                 user_agent: None,
                 verification_token: None,
-                signer_role: meteroid_store::domain::enums::QuoteSignerRoleEnum::Customer,
+                signer_role: meteroid_domain::enums::QuoteSignerRoleEnum::Customer,
                 revision: None,
                 document_hash: None,
                 consent_text: None,
@@ -426,7 +426,7 @@ async fn test_quote_conversion_happy_path() {
 /// subscription it converts to holds the same.
 #[tokio::test]
 async fn test_quote_custom_priced_seats_keep_their_count() {
-    use meteroid_store::domain::price_components::RatingModel;
+    use meteroid_domain::price_components::RatingModel;
     use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
     use rust_decimal_macros::dec;
 
@@ -646,7 +646,7 @@ async fn test_quote_minimum_floors_the_converted_mrr() {
     use diesel::{ExpressionMethods, QueryDsl};
     use diesel_async::RunQueryDsl;
     use diesel_models::schema::bi_mrr_movement_log::dsl as m;
-    use meteroid_store::domain::plan_minimums::CreateMinimumScope;
+    use meteroid_domain::plan_minimums::CreateMinimumScope;
     use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 
     let TestContext { setup, clients } = setup_test(SeedLevel::PLANS).await.unwrap();
@@ -1011,7 +1011,7 @@ async fn test_quote_with_inline_entitlements() {
     );
 
     match &ent.value {
-        meteroid_store::domain::entitlement_fold::GrantValue::Boolean(enabled) => {
+        meteroid_domain::entitlement_fold::GrantValue::Boolean(enabled) => {
             assert!(*enabled, "Inline entitlement enabled must be true");
         }
         other => panic!("expected boolean entitlement value, got: {:?}", other),
@@ -1204,7 +1204,7 @@ async fn test_quote_conversion_carries_entitlements() {
     );
 
     match &ent.value {
-        meteroid_store::domain::entitlement_fold::GrantValue::Boolean(enabled) => {
+        meteroid_domain::entitlement_fold::GrantValue::Boolean(enabled) => {
             assert!(
                 *enabled,
                 "Subscription entitlement must carry over enabled=true from the quote"
@@ -1221,10 +1221,10 @@ async fn test_quote_conversion_carries_entitlements() {
 async fn test_quote_custom_properties_and_list_filters() {
     use api::quotes::v1::ListQuotesRequest;
     use common_grpc::meteroid::common::v1::{Filter, FilterOperator};
-    use meteroid_store::domain::custom_property_definitions::{
+    use meteroid_domain::custom_property_definitions::{
         CustomPropertyDefinitionNew, PropertyConfig, SelectOption,
     };
-    use meteroid_store::domain::enums::{CustomPropertyEntityType, CustomPropertyType};
+    use meteroid_domain::enums::{CustomPropertyEntityType, CustomPropertyType};
     use meteroid_testkit::custom_properties::create_custom_property_definition;
 
     let TestContext { setup, clients } = setup_test(SeedLevel::PLANS).await.unwrap();

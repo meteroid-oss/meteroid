@@ -1,10 +1,5 @@
 //! Configuring an invoice-credit wallet: its unit price, and through the usage controls its live
 //! settings; and the wallets with their automatic top-up.
-use crate::StoreResult;
-use crate::domain::credit::{
-    ApiIdempotency, AutomaticTopUp, ConfigureCreditWallet, CreditWallet, UnitPriceChange,
-};
-use crate::errors::StoreError;
 use crate::hooks::CreditControlHooks;
 use crate::repositories::api_idempotency::{ClaimOutcome, claim_tx};
 use crate::repositories::credit::CustomerCreditWalletsInterface;
@@ -16,6 +11,11 @@ use diesel_models::customer_credit::CustomerCreditAccountRow;
 use diesel_models::customers::CustomerRow;
 use diesel_models::lock::CustomerLock;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit::{
+    ApiIdempotency, AutomaticTopUp, ConfigureCreditWallet, CreditWallet, UnitPriceChange,
+};
+use meteroid_domain::errors::StoreError;
 use scoped_futures::ScopedFutureExt;
 
 /// Lock order is always the idempotency key, then the wallet. Unset fields are resolved under
@@ -59,7 +59,7 @@ async fn set_unit_price_tx(
         UnitPriceChange::Keep => return Ok(false),
         UnitPriceChange::Clear => None,
         UnitPriceChange::Set(price) => {
-            Some(crate::domain::credit_units::validate_credit_unit_price(*price)?.normalize())
+            Some(meteroid_domain::credit_units::validate_credit_unit_price(*price)?.normalize())
         }
     };
     let account = CustomerCreditAccountRow::lock_by_id(conn, lock, wallet_id)

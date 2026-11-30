@@ -1,6 +1,6 @@
 //! Currency credit is a prepayment: the usage it later pays is taxed on its own invoice, so the
 //! purchase itself carries no tax. A credit unit is no money prepayment: it is taxed when sold.
-use crate::domain::LineItem;
+use meteroid_domain::LineItem;
 
 /// Whether the tax pass leaves this line untaxed because its tax is due at redemption. The rule
 /// lives on the line (`LineItem::credit_taxed_at_redemption`), shared with documents and analytics.
@@ -11,8 +11,8 @@ pub(in crate::services) fn taxed_at_redemption(line: &LineItem) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::LineItemKind;
     use chrono::NaiveDate;
+    use meteroid_domain::LineItemKind;
     use rust_decimal::Decimal;
 
     fn credit_line() -> LineItem {

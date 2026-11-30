@@ -10,15 +10,15 @@ use common_domain::ids::{
     BaseId, PlanId, PlanVersionId, PriceComponentId, PriceId, ProductId, SubscriptionId,
 };
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
+use meteroid_domain::price_components::{
+    DimensionRate, DimensionRates, MatrixDimension, UsagePricingModel,
+};
+use meteroid_domain::prices::{MatrixDimensionKey, MatrixPriceUpdate, MatrixRowAdd};
+use meteroid_domain::products::ProductNew;
+use meteroid_domain::{Invoice, UsagePeriod};
 use meteroid_store::clients::usage::{
     GroupedUsageData, MockUsageDataParams, MutableMockUsageClient, UsageData,
 };
-use meteroid_store::domain::price_components::{
-    DimensionRate, DimensionRates, MatrixDimension, UsagePricingModel,
-};
-use meteroid_store::domain::prices::{MatrixDimensionKey, MatrixPriceUpdate, MatrixRowAdd};
-use meteroid_store::domain::products::ProductNew;
-use meteroid_store::domain::{Invoice, UsagePeriod};
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::products::ProductInterface;
 use rust_decimal::Decimal;
@@ -112,7 +112,7 @@ async fn matrix_plan(env: &TestEnv, name: &'static str) -> (ProductId, PlanVersi
                 }],
                 unit_size: Decimal::ONE,
                 // As a matrix: usage of a region without a rate is not billed.
-                on_unmatched: meteroid_store::domain::rate_cards::RateCardUnmatched::Ignore,
+                on_unmatched: meteroid_domain::rate_cards::RateCardUnmatched::Ignore,
             }),
         )])
         .seed(&mut env.conn().await)
@@ -125,7 +125,7 @@ async fn edit(
     env: &TestEnv,
     product: ProductId,
     update: MatrixPriceUpdate,
-) -> meteroid_store::StoreResult<()> {
+) -> meteroid_domain::StoreResult<()> {
     env.services()
         .update_matrix_prices(TENANT_ID, product, update, uuid::Uuid::nil())
         .await
@@ -350,8 +350,8 @@ async fn an_immediate_plan_change_after_a_matrix_edit_bills_each_part_once() {
 /// Rules: R-097
 #[tokio::test]
 async fn a_period_end_change_previews_the_prices_in_force_on_its_date() {
-    use meteroid_store::domain::SubscriptionFee;
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::SubscriptionFee;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
 
     let usage = MutableMockUsageClient::new();
     let env = test_env_with_seed_and_usage(SeedLevel::PLANS, Arc::new(usage.clone())).await;

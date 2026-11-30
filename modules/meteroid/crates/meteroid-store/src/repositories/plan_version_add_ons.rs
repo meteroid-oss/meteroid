@@ -1,13 +1,14 @@
-use crate::domain::plan_version_add_ons::{PlanVersionAddOn, PlanVersionAddOnNew};
-use crate::errors::StoreError;
+use crate::Store;
 use crate::repositories::price_components::PriceComponentInterface;
-use crate::{Store, StoreResult};
 use common_domain::ids::{AddOnId, PlanVersionId, TenantId};
 use diesel_models::add_ons::{AddOnPriceRow, AddOnRow};
 use diesel_models::plan_version_add_ons::{PlanVersionAddOnRow, PlanVersionAddOnRowNew};
 use diesel_models::plan_versions::PlanVersionRow;
 use diesel_models::prices::PriceRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::plan_version_add_ons::{PlanVersionAddOn, PlanVersionAddOnNew};
 
 #[async_trait::async_trait]
 pub trait PlanVersionAddOnInterface {

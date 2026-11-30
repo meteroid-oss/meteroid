@@ -21,13 +21,13 @@ use axum::response::Response;
 use common_domain::ids::{BaseId, CreditNoteId, InvoiceId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::{HeaderMap, StatusCode};
-use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_store::domain::CreditNote as DomainCreditNote;
-use meteroid_store::domain::InvoiceStatusEnum;
-use meteroid_store::domain::enums::{
+use meteroid_domain::CreditNote as DomainCreditNote;
+use meteroid_domain::InvoiceStatusEnum;
+use meteroid_domain::enums::{
     CreditNoteOrigin as DomainOrigin, CreditNoteStatus as DomainStatus, CreditType,
     OperatorNoteKind,
 };
+use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::repositories::credit_notes::{
     CreateCreditNoteParams, CreditLineItem, CreditSubLineItem,
 };
@@ -342,7 +342,7 @@ pub struct IssueCreditNote {
 /// by exactly one of a positive quantity, a positive amount or its sub-lines.
 fn credited_lines(
     lines: &[CreditedLine],
-    invoice_lines: &[meteroid_store::domain::LineItem],
+    invoice_lines: &[meteroid_domain::LineItem],
 ) -> Result<Vec<CreditLineItem>, Problem> {
     lines
         .iter()

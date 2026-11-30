@@ -11,9 +11,9 @@ use crate::test_credit_promotional::{
 };
 use crate::test_customer_credit::{finalize, line};
 use common_domain::ids::{CreditGrantId, ProductId};
-use meteroid_store::domain::LineItem;
-use meteroid_store::domain::credit::{CreditApplication, GrantClassification};
-use meteroid_store::domain::credit_units::CreditUnitNew;
+use meteroid_domain::LineItem;
+use meteroid_domain::credit::{CreditApplication, GrantClassification};
+use meteroid_domain::credit_units::CreditUnitNew;
 use meteroid_store::repositories::CreditUnitsInterface;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit::customer_credit_wallets::FundCustomerCreditWallet;
@@ -224,7 +224,7 @@ async fn credit_unit_grants_cannot_be_restricted_to_products() -> TestResult {
                 actor_id: None,
                 cost: None,
             },
-            meteroid_store::domain::credit::GrantScope::customer_wide()
+            meteroid_domain::credit::GrantScope::customer_wide()
                 .with_products(vec![PRODUCT_SEATS_ID]),
         )
         .await

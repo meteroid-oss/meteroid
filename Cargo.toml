@@ -27,7 +27,17 @@ members = [
   "modules/meteroid/crates/hubspot-client",
   "modules/meteroid/crates/pennylane-client",
   "modules/meteroid/crates/diesel-models",
+  "modules/meteroid/crates/diesel-models-billing",
+  "modules/meteroid/crates/diesel-models-catalog",
+  "modules/meteroid/crates/diesel-models-core",
+  "modules/meteroid/crates/diesel-models-credit",
+  "modules/meteroid/crates/diesel-models-dunning",
+  "modules/meteroid/crates/diesel-models-offers",
+  "modules/meteroid/crates/diesel-models-ops",
+  "modules/meteroid/crates/diesel-models-org",
+  "modules/meteroid/crates/diesel-models-quotes",
   "modules/meteroid/crates/diesel-schema",
+  "modules/meteroid/crates/meteroid-domain",
   "modules/meteroid/crates/meteroid-store",
   "modules/meteroid/crates/billing-core",
   "modules/meteroid/crates/meteroid-store-macros",
@@ -288,7 +298,17 @@ metering = { path = "modules/metering" }
 metering-server = { path = "modules/metering/crates/metering-server", default-features = false }
 metric-core = { path = "modules/metric-core" }
 diesel-models = { path = "modules/meteroid/crates/diesel-models" }
+diesel-models-billing = { path = "modules/meteroid/crates/diesel-models-billing" }
+diesel-models-catalog = { path = "modules/meteroid/crates/diesel-models-catalog" }
+diesel-models-core = { path = "modules/meteroid/crates/diesel-models-core" }
+diesel-models-credit = { path = "modules/meteroid/crates/diesel-models-credit" }
+diesel-models-dunning = { path = "modules/meteroid/crates/diesel-models-dunning" }
+diesel-models-offers = { path = "modules/meteroid/crates/diesel-models-offers" }
+diesel-models-ops = { path = "modules/meteroid/crates/diesel-models-ops" }
+diesel-models-org = { path = "modules/meteroid/crates/diesel-models-org" }
+diesel-models-quotes = { path = "modules/meteroid/crates/diesel-models-quotes" }
 diesel-schema = { path = "modules/meteroid/crates/diesel-schema" }
+meteroid-domain = { path = "modules/meteroid/crates/meteroid-domain" }
 meteroid-store = { path = "modules/meteroid/crates/meteroid-store" }
 billing-core = { path = "modules/meteroid/crates/billing-core" }
 meteroid-store-macros = { path = "modules/meteroid/crates/meteroid-store-macros" }

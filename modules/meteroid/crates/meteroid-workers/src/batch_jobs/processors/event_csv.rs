@@ -8,9 +8,9 @@ use common_domain::ids::{AliasOr, CustomerId};
 use csv::ReaderBuilder;
 use metering_grpc::meteroid::metering::v1::Event;
 use metering_grpc::meteroid::metering::v1::event::CustomerId as EventCustomerId;
+use meteroid_domain::batch_jobs::{BatchJob, BatchJobChunk};
 use meteroid_store::Store;
 use meteroid_store::clients::usage::UsageClient;
-use meteroid_store::domain::batch_jobs::{BatchJob, BatchJobChunk};
 use serde::Deserialize;
 
 use crate::batch_jobs::engine::{BatchJobProcessor, ChunkDefinition, ChunkResult, ItemFailure};

@@ -1,16 +1,16 @@
 //! The card charge of a top-up a sandbox replay of past billing records: off-session, through
 //! the card's gateway, keyed by the replay's payment so a retry never charges twice.
 use crate::Store;
-use crate::StoreResult;
 use crate::adapters::payment::bridge::payment_intent_from_outcome;
 use crate::adapters::payment::model::{ChargeRequest, IdempotencyKey, connector_webhook_url};
-use crate::domain::payment_transactions::PaymentIntent;
-use crate::errors::StoreError;
 use crate::services::payment::resolve_connector_for_method;
 use common_domain::ids::{BaseId, CustomerPaymentMethodId, PaymentTransactionId, TenantId};
 use diesel_models::customer_connection::CustomerConnectionDetailsRow;
 use diesel_models::customer_payment_methods::CustomerPaymentMethodRow;
 use error_stack::ResultExt;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::payment_transactions::PaymentIntent;
 
 /// Charges `method_id` off-session through its gateway for the replay's `payment_id`, keyed by it.
 pub(super) async fn charge_card_off_session(

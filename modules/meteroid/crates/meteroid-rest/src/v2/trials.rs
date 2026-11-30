@@ -11,15 +11,15 @@ use crate::v2::refs::PlanRef;
 use chrono::NaiveDate;
 use common_domain::ids::{PlanId, PlanVersionId, TenantId};
 use error_stack::Report;
-use meteroid_store::domain::trials as domain;
-use meteroid_store::domain::{PlanVersionFilter, SubscriptionDetails};
-use meteroid_store::errors::StoreError;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::trials as domain;
+use meteroid_domain::{PlanVersionFilter, SubscriptionDetails};
 use meteroid_store::repositories::CatalogCodesInterface;
 use meteroid_store::repositories::plans::{PlansInterface, PlansInterfaceAuto};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-pub use meteroid_store::domain::trials::TRIAL_IS_FREE;
+pub use meteroid_domain::trials::TRIAL_IS_FREE;
 
 /// The longest trial an offer gives.
 pub const MAX_OFFER_TRIAL_DAYS: u32 = domain::MAX_TRIAL_DAYS;
@@ -352,7 +352,7 @@ fn present<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
 pub async fn offer_trial_out(
     reader: &impl Reader,
     tenant_id: TenantId,
-    trial: &meteroid_store::domain::offers::OfferTrial,
+    trial: &meteroid_domain::offers::OfferTrial,
 ) -> Result<OfferTrial, Problem> {
     let entitlements_from = match trial.trial_plan_id {
         Some(plan_id) => Some(plan_ref(reader, tenant_id, plan_id).await?),
@@ -373,10 +373,10 @@ pub async fn offer_trial_out(
 pub async fn offer_trial_in(
     reader: &impl Reader,
     tenant_id: TenantId,
-    current: Option<&meteroid_store::domain::offers::OfferTrial>,
+    current: Option<&meteroid_domain::offers::OfferTrial>,
     patch: &OfferTrialPatch,
     pointer: &str,
-) -> Result<meteroid_store::domain::offers::OfferTrial, Problem> {
+) -> Result<meteroid_domain::offers::OfferTrial, Problem> {
     let days = patch
         .days
         .or(current.map(|trial| trial.days))
@@ -425,7 +425,7 @@ pub async fn offer_trial_in(
             trial.without_card
         }),
     };
-    Ok(meteroid_store::domain::offers::OfferTrial {
+    Ok(meteroid_domain::offers::OfferTrial {
         days,
         free: true,
         trial_plan_id,
@@ -617,7 +617,7 @@ pub async fn missing_payment_method_out(
 /// A store refusal of the trial asked at `pointer`, at it; none for another refusal (an offer's
 /// answers at its own pointer, `Problem::refused`).
 pub fn trial_refusal(error: &Report<StoreError>, pointer: &str) -> Option<Problem> {
-    use meteroid_store::errors::TrialRefusal;
+    use meteroid_domain::errors::TrialRefusal;
     Some(match TrialRefusal::of(error)? {
         TrialRefusal::Billed => Problem::field(pointer, "invalid", TRIAL_IS_FREE),
         TrialRefusal::AlreadyHad => Problem::field(
@@ -739,7 +739,7 @@ pub async fn has_payment_method(
     tenant_id: TenantId,
     details: &SubscriptionDetails,
 ) -> Result<bool, Problem> {
-    use meteroid_store::domain::customer_payment_methods::ResolvedPaymentMethod;
+    use meteroid_domain::customer_payment_methods::ResolvedPaymentMethod;
     use meteroid_store::repositories::customer_payment_methods::CustomerPaymentMethodsInterface;
     let resolved = reader
         .store()
@@ -753,8 +753,7 @@ pub async fn opening_invoice(
     reader: &impl Reader,
     details: &SubscriptionDetails,
     on: NaiveDate,
-) -> Result<meteroid_store::services::invoice_lines::invoice_lines::ComputedInvoiceContent, Problem>
-{
+) -> Result<meteroid_domain::invoice_lines::ComputedInvoiceContent, Problem> {
     let mut from = details.clone();
     from.subscription.billing_start_date = Some(on);
     Ok(reader
@@ -790,7 +789,7 @@ pub async fn first_charge_estimate(
 pub async fn after_trial_of_session(
     reader: &impl Reader,
     tenant_id: TenantId,
-    session: &meteroid_store::domain::checkout_sessions::CheckoutSession,
+    session: &meteroid_domain::checkout_sessions::CheckoutSession,
 ) -> Option<AfterTrial> {
     let details = match reader
         .services()

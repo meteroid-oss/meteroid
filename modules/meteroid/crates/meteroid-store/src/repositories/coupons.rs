@@ -1,17 +1,6 @@
-use crate::domain::coupons::{
-    Coupon, CouponDiscount, CouponFilter, CouponNew, CouponOptions, CouponPatch, CouponShape,
-    CouponStatusPatch, CouponTerms, fixed_amounts_to_row, validate_duration_months,
-    validate_fixed_amounts,
-};
-use crate::domain::eligibility::Eligibility;
-use crate::domain::entity_activity::Actor;
-use crate::domain::offers::GrantDefinition;
-use crate::domain::outbox_event::OutboxEvent;
-use crate::domain::{AppliedCouponForDisplay, PaginatedVec, PaginationRequest};
-use crate::errors::{NotRedeemable, OfferRefusal, StoreError};
+use crate::Store;
 use crate::services::offers::codes::{self, CodeAsk};
 use crate::store::PgConn;
-use crate::{Store, StoreResult};
 use common_domain::ids::{AddOnId, CouponId, OfferId, PlanId, TenantId};
 use diesel_models::add_ons::AddOnRow;
 use diesel_models::applied_coupons::{AppliedCouponForDisplayRow, AppliedCouponRow};
@@ -22,6 +11,18 @@ use diesel_models::plans::PlanRow;
 use diesel_models::query::coupons::CodeMatch;
 use diesel_models::quote_coupons::QuoteCouponRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::coupons::{
+    Coupon, CouponDiscount, CouponFilter, CouponNew, CouponOptions, CouponPatch, CouponShape,
+    CouponStatusPatch, CouponTerms, fixed_amounts_to_row, validate_duration_months,
+    validate_fixed_amounts,
+};
+use meteroid_domain::eligibility::Eligibility;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::errors::{NotRedeemable, OfferRefusal, StoreError};
+use meteroid_domain::offers::GrantDefinition;
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::{AppliedCouponForDisplay, PaginatedVec, PaginationRequest};
 use meteroid_store_macros::with_conn_delegate;
 use scoped_futures::ScopedFutureExt;
 

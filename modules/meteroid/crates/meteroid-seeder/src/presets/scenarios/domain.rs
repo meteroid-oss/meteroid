@@ -1,23 +1,23 @@
-use meteroid_store::domain::credit_exhausted::CreditExhaustedRule;
+use meteroid_domain::credit_exhausted::CreditExhaustedRule;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::NaiveDate;
 use common_domain::ids::{CreditUnitId, QuoteTemplateId, RateCardId, TenantId};
 use educe::Educe;
-use meteroid_store::StoreResult;
-use meteroid_store::domain::credit_units::PriceCreditUnit;
-use meteroid_store::domain::eligibility::Eligibility;
-use meteroid_store::domain::enums::TaxResolverEnum;
-use meteroid_store::domain::price_components::{CreditExpiry, CreditRollover};
-use meteroid_store::domain::rate_cards::RateCardPurpose;
-use meteroid_store::domain::{
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit_units::PriceCreditUnit;
+use meteroid_domain::eligibility::Eligibility;
+use meteroid_domain::enums::TaxResolverEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::price_components::{CreditExpiry, CreditRollover};
+use meteroid_domain::rate_cards::RateCardPurpose;
+use meteroid_domain::{
     Address, BillingMetricAggregateEnum, BillingPeriodEnum, BillingType, CapacityThreshold,
     CustomerTaxRate, DowngradePolicy, PlanTypeEnum, Pricing, RatingModel, SegmentationMatrix,
     ShippingAddress, TermRate, TierRow, UnitConversionRoundingEnum, UpgradePolicy,
     UsagePricingModel,
 };
-use meteroid_store::errors::StoreError;
 use rust_decimal::Decimal;
 
 use super::timeline::{Event, History};
@@ -986,10 +986,10 @@ pub struct PriceComponent {
 impl PriceComponent {
     pub fn to_domain(
         &self,
-        metrics: &[meteroid_store::domain::BillableMetric],
+        metrics: &[meteroid_domain::BillableMetric],
         currency: &str,
         credit_units: &HashMap<String, CreditUnitId>,
-    ) -> StoreResult<meteroid_store::domain::PriceComponentNewInternal> {
+    ) -> StoreResult<meteroid_domain::PriceComponentNewInternal> {
         let unit_id = |code: &str| {
             credit_units.get(code).copied().ok_or_else(|| {
                 StoreError::ValueNotFound(format!("Credit unit was not found {code}"))
@@ -1000,8 +1000,8 @@ impl PriceComponent {
         let maybe_metric = maybe_metric_code
             .and_then(|metric_code| metrics.iter().find(|metric| metric.code == metric_code));
 
-        let domain_fee: meteroid_store::domain::FeeType = match &self.fee {
-            FeeType::Rate { rates } => meteroid_store::domain::FeeType::Rate {
+        let domain_fee: meteroid_domain::FeeType = match &self.fee {
+            FeeType::Rate { rates } => meteroid_domain::FeeType::Rate {
                 rates: rates.clone(),
             },
             FeeType::Slot {
@@ -1012,7 +1012,7 @@ impl PriceComponent {
                 minimum_count,
                 quota,
                 ..
-            } => meteroid_store::domain::FeeType::Slot {
+            } => meteroid_domain::FeeType::Slot {
                 rates: rates.clone(),
                 slot_unit_name: slot_unit_name.clone(),
                 upgrade_policy: upgrade_policy.clone(),
@@ -1028,7 +1028,7 @@ impl PriceComponent {
                 let metric = maybe_metric.ok_or(StoreError::ValueNotFound(format!(
                     "Metric was not found {metric_code}"
                 )))?;
-                meteroid_store::domain::FeeType::Capacity {
+                meteroid_domain::FeeType::Capacity {
                     metric_id: metric.id,
                     thresholds: thresholds.clone(),
                     cadence: *cadence,
@@ -1043,7 +1043,7 @@ impl PriceComponent {
                 let metric = maybe_metric.ok_or(StoreError::ValueNotFound(format!(
                     "Metric was not found {metric_code}"
                 )))?;
-                meteroid_store::domain::FeeType::Usage {
+                meteroid_domain::FeeType::Usage {
                     metric_id: metric.id,
                     pricing: pricing.clone(),
                     cadence: *cadence,
@@ -1060,7 +1060,7 @@ impl PriceComponent {
                 quantity,
                 billing_type,
                 cadence,
-            } => meteroid_store::domain::FeeType::ExtraRecurring {
+            } => meteroid_domain::FeeType::ExtraRecurring {
                 unit_price: *unit_price,
                 quantity: *quantity,
                 billing_type: billing_type.clone(),
@@ -1069,7 +1069,7 @@ impl PriceComponent {
             FeeType::OneTime {
                 unit_price,
                 quantity,
-            } => meteroid_store::domain::FeeType::OneTime {
+            } => meteroid_domain::FeeType::OneTime {
                 unit_price: *unit_price,
                 quantity: *quantity,
             },
@@ -1080,7 +1080,7 @@ impl PriceComponent {
                 expiry,
                 once,
                 ..
-            } => meteroid_store::domain::FeeType::Credit {
+            } => meteroid_domain::FeeType::Credit {
                 unit_price: *unit_price,
                 quantity: *quantity,
                 credit_amount: *credit_amount,
@@ -1089,8 +1089,8 @@ impl PriceComponent {
             },
         };
 
-        use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-        use meteroid_store::domain::prices::{extract_fee_structure, extract_pricing};
+        use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+        use meteroid_domain::prices::{extract_fee_structure, extract_pricing};
 
         let (fee_type_enum, fee_structure) = extract_fee_structure(&domain_fee);
         let mut pricing_list = extract_pricing(&domain_fee);
@@ -1153,7 +1153,7 @@ impl PriceComponent {
             .collect();
 
         // The charge owns its structure: it stays when the product is reused by name.
-        Ok(meteroid_store::domain::PriceComponentNewInternal {
+        Ok(meteroid_domain::PriceComponentNewInternal {
             name: self.name.clone(),
             product_ref: ProductRef::New {
                 name: self.name.clone(),

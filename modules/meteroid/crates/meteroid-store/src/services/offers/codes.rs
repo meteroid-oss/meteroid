@@ -27,14 +27,14 @@ use super::apply::{
     write_at_creation_tx,
 };
 use super::{catalog, db, invalid};
-use crate::StoreResult;
-use crate::domain::coupons::{Coupon, CouponDiscount, CouponShape, CouponValidationError};
-use crate::domain::eligibility::{self, CustomerFacts};
-use crate::domain::offers::{GrantDefinition, GrantTarget, Offer, OfferGrant, OfferSource};
-use crate::domain::trials::TrialEligibility;
-use crate::errors::{NotApplicable, NotRedeemable, OfferRefusal, StoreError};
 use crate::services::Services;
 use crate::services::credit::coupon_grant::{CODE_ALREADY_REDEEMED, has_started};
+use meteroid_domain::StoreResult;
+use meteroid_domain::coupons::{Coupon, CouponDiscount, CouponShape, CouponValidationError};
+use meteroid_domain::eligibility::{self, CustomerFacts};
+use meteroid_domain::errors::{NotApplicable, NotRedeemable, OfferRefusal, StoreError};
+use meteroid_domain::offers::{GrantDefinition, GrantTarget, Offer, OfferGrant, OfferSource};
+use meteroid_domain::trials::TrialEligibility;
 
 /// A coupon asked for: by the code typed, or by its id.
 #[derive(Debug, Clone, Copy)]
@@ -327,7 +327,7 @@ async fn named_rows_tx(
                 .iter()
                 .find(|row| row.id == *id)
                 .filter(|row| {
-                    !crate::domain::coupons::is_grant_code(
+                    !meteroid_domain::coupons::is_grant_code(
                         row.id,
                         row.code.as_deref().unwrap_or(""),
                     )
@@ -629,7 +629,7 @@ async fn check_one_tx(
                             conn, &customer, &tenant_id,
                         )
                         .await)?;
-                        let customer: crate::domain::Customer = row.try_into()?;
+                        let customer: meteroid_domain::Customer = row.try_into()?;
                         facts.customer = Some(CustomerFacts::of(&customer));
                     }
                     facts.customer.as_ref()

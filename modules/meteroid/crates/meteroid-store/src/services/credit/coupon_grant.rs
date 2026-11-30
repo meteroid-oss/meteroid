@@ -1,16 +1,8 @@
 //! Promotional credit coupons: each redemption (an applied coupon) funds one promotional grant
 //! on the customer's wallet in the coupon currency, and never discounts an invoice.
-use crate::StoreResult;
-use crate::domain::coupons::{
-    Coupon, CouponCreditRedemption, CouponCreditScope, CouponDiscount, RedeemableSubscription,
-    SubscriptionRequired,
-};
-use crate::domain::credit::{CreditCost, GrantClassification, GrantScope};
-use crate::domain::offers::OfferSource;
-use crate::errors::{OfferRefusal, StoreError};
 use crate::hooks::CreditControlHooks;
 use crate::repositories::credit::customer_credit::{
-    self as credit, CreditFunding, DEFAULT_PRIORITY, source,
+    self as credit, CreditFunding, DEFAULT_PRIORITY,
 };
 use crate::services::ServicesEdge;
 use crate::services::credit::{invalid, precondition};
@@ -29,6 +21,15 @@ use diesel_models::subscription_add_ons::SubscriptionAddOnRow;
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
 use itertools::Itertools;
+use meteroid_domain::StoreResult;
+use meteroid_domain::coupons::{
+    Coupon, CouponCreditRedemption, CouponCreditScope, CouponDiscount, RedeemableSubscription,
+    SubscriptionRequired,
+};
+use meteroid_domain::credit::source;
+use meteroid_domain::credit::{CreditCost, GrantClassification, GrantScope};
+use meteroid_domain::errors::{OfferRefusal, StoreError};
+use meteroid_domain::offers::OfferSource;
 use scoped_futures::ScopedFutureExt;
 use std::collections::HashMap;
 

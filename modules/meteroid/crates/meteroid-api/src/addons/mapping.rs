@@ -2,8 +2,8 @@ pub mod addons {
     use crate::prices::mapping::prices::PriceWrapper;
     use crate::productitems::mapping::products::{fee_structure_to_proto, fee_type_to_proto};
     use meteroid_app::conversions::{AsProtoOpt, ProtoConv};
+    use meteroid_domain as domain;
     use meteroid_grpc::meteroid::api::addons::v1 as server;
-    use meteroid_store::domain;
 
     pub struct AddOnWrapper(pub server::AddOn);
     impl From<domain::add_ons::AddOn> for AddOnWrapper {

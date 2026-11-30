@@ -233,18 +233,18 @@ async fn a_coupon_code_check_answers_its_refusal_and_offer_coupons_are_enterpris
         .services
         .create_offer(
             crate::data::ids::TENANT_ID,
-            meteroid_store::domain::offers::OfferNew {
+            meteroid_domain::offers::OfferNew {
                 name: "Launch".to_owned(),
                 description: None,
                 trial: None,
-                grants: vec![meteroid_store::domain::offers::OfferGrantNew {
-                    window: meteroid_store::domain::offers::GrantWindow {
-                        anchor: meteroid_store::domain::offers::GrantAnchor::BillingStart,
-                        duration: meteroid_store::domain::offers::GrantDuration::Months(3),
+                grants: vec![meteroid_domain::offers::OfferGrantNew {
+                    window: meteroid_domain::offers::GrantWindow {
+                        anchor: meteroid_domain::offers::GrantAnchor::BillingStart,
+                        duration: meteroid_domain::offers::GrantDuration::Months(3),
                     },
-                    definition: meteroid_store::domain::offers::GrantDefinition::Discount(
-                        meteroid_store::domain::offers::GrantDiscount {
-                            discount: meteroid_store::domain::coupons::CouponDiscount::Percentage(
+                    definition: meteroid_domain::offers::GrantDefinition::Discount(
+                        meteroid_domain::offers::GrantDiscount {
+                            discount: meteroid_domain::coupons::CouponDiscount::Percentage(
                                 rust_decimal::Decimal::from(20),
                             ),
                             fixed_amounts: std::collections::BTreeMap::new(),
@@ -252,7 +252,7 @@ async fn a_coupon_code_check_answers_its_refusal_and_offer_coupons_are_enterpris
                         },
                     ),
                 }],
-                eligibility: meteroid_store::domain::trials::TrialEligibility::Offer,
+                eligibility: meteroid_domain::trials::TrialEligibility::Offer,
             },
         )
         .await

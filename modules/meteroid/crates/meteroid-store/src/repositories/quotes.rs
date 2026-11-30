@@ -1,18 +1,3 @@
-use crate::StoreResult;
-use crate::domain::customer_emails::EmailKind;
-use crate::domain::entitlements::Entitlement;
-use crate::domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
-use crate::domain::{
-    PaginatedVec, PaginationRequest, Quote, QuoteNew, QuoteWithCustomer, SubscriptionFee,
-    enums::QuoteStatusEnum,
-    outbox_event::OutboxEvent,
-    pgmq::{PgmqQueue, SendEmailRequest},
-    quotes::{
-        DetailedQuote, QuoteAddOn, QuoteAddOnNew, QuoteCouponNew, QuotePriceComponent,
-        QuotePriceComponentNew, QuoteSignature, QuoteSignatureNew,
-    },
-};
-use crate::errors::{StoreError, StoreErrorReport};
 use crate::repositories::pgmq::PgmqInterface;
 use crate::store::Store;
 use common_domain::ids::{
@@ -28,6 +13,21 @@ use diesel_models::quotes::{
     QuoteSignatureRow, QuoteSignatureRowNew,
 };
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::customer_emails::EmailKind;
+use meteroid_domain::entitlements::Entitlement;
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
+use meteroid_domain::errors::{StoreError, StoreErrorReport};
+use meteroid_domain::{
+    PaginatedVec, PaginationRequest, Quote, QuoteNew, QuoteWithCustomer, SubscriptionFee,
+    enums::QuoteStatusEnum,
+    outbox_event::OutboxEvent,
+    pgmq::{PgmqQueue, SendEmailRequest},
+    quotes::{
+        DetailedQuote, QuoteAddOn, QuoteAddOnNew, QuoteCouponNew, QuotePriceComponent,
+        QuotePriceComponentNew, QuoteSignature, QuoteSignatureNew,
+    },
+};
 use scoped_futures::ScopedFutureExt;
 
 /// A quote names a stored, unarchived resource of its customer; returns what the subscription it
@@ -37,7 +37,7 @@ async fn quote_sale_warnings(
     quote: &QuoteNew,
     components: &[QuotePriceComponentNew],
     add_ons: &[QuoteAddOnNew],
-) -> StoreResult<crate::domain::SaleWarnings> {
+) -> StoreResult<meteroid_domain::SaleWarnings> {
     use crate::repositories::subscriptions::usage_attribution::{
         ensure_resource_for, sale_warnings,
     };
@@ -119,7 +119,7 @@ pub trait QuotesInterface {
         customer_id: Option<CustomerId>,
         status: Option<QuoteStatusEnum>,
         search: Option<String>,
-        filters: Vec<crate::domain::filters::Filter>,
+        filters: Vec<meteroid_domain::filters::Filter>,
         order_by: Option<String>,
         pagination: PaginationRequest,
     ) -> StoreResult<PaginatedVec<QuoteWithCustomer>>;
@@ -208,8 +208,8 @@ pub trait QuotesInterface {
         add_ons: Vec<QuoteAddOnNew>,
         coupons: Vec<QuoteCouponNew>,
         pending_addon_materializations: Vec<crate::services::PendingMaterialization>,
-        minimum: Option<(i64, crate::domain::plan_minimums::CreateMinimumScope)>,
-        schedule: Option<crate::domain::quotes::QuoteSchedule>,
+        minimum: Option<(i64, meteroid_domain::plan_minimums::CreateMinimumScope)>,
+        schedule: Option<meteroid_domain::quotes::QuoteSchedule>,
         actor: Actor,
     ) -> StoreResult<Quote>;
 
@@ -224,8 +224,8 @@ pub trait QuotesInterface {
         add_ons: Vec<QuoteAddOnNew>,
         coupons: Vec<QuoteCouponNew>,
         pending_addon_materializations: Vec<crate::services::PendingMaterialization>,
-        minimum: Option<(i64, crate::domain::plan_minimums::CreateMinimumScope)>,
-        schedule: Option<crate::domain::quotes::QuoteSchedule>,
+        minimum: Option<(i64, meteroid_domain::plan_minimums::CreateMinimumScope)>,
+        schedule: Option<meteroid_domain::quotes::QuoteSchedule>,
         actor: Actor,
         bump_revision: bool,
         expected_updated_at: Option<Option<chrono::NaiveDateTime>>,
@@ -269,7 +269,7 @@ pub trait QuotesInterface {
         &self,
         tenant_id: TenantId,
         quote_id: QuoteId,
-    ) -> StoreResult<Option<crate::domain::QuoteMinimum>>;
+    ) -> StoreResult<Option<meteroid_domain::QuoteMinimum>>;
 
     /// Set or replace the quote-level minimum override. Draft-only.
     async fn set_quote_minimum(
@@ -277,8 +277,8 @@ pub trait QuotesInterface {
         tenant_id: TenantId,
         quote_id: QuoteId,
         amount_subunit: i64,
-        scope: crate::domain::plan_minimums::CreateMinimumScope,
-    ) -> StoreResult<crate::domain::QuoteMinimum>;
+        scope: meteroid_domain::plan_minimums::CreateMinimumScope,
+    ) -> StoreResult<meteroid_domain::QuoteMinimum>;
 
     /// Remove the quote-level minimum override. Draft-only.
     async fn clear_quote_minimum(&self, tenant_id: TenantId, quote_id: QuoteId) -> StoreResult<()>;
@@ -287,7 +287,7 @@ pub trait QuotesInterface {
 #[async_trait::async_trait]
 impl QuotesInterface for Store {
     async fn insert_quote(&self, quote: QuoteNew) -> StoreResult<Quote> {
-        crate::domain::trials::refuse_billed(quote.trial_free)?;
+        meteroid_domain::trials::refuse_billed(quote.trial_free)?;
         self.transaction(|conn| {
             async move {
                 ensure_quotable_customers(
@@ -331,7 +331,7 @@ impl QuotesInterface for Store {
 
     async fn insert_quote_batch(&self, quotes: Vec<QuoteNew>) -> StoreResult<Vec<Quote>> {
         for quote in &quotes {
-            crate::domain::trials::refuse_billed(quote.trial_free)?;
+            meteroid_domain::trials::refuse_billed(quote.trial_free)?;
         }
         self.transaction(|conn| {
             async move {
@@ -425,7 +425,7 @@ impl QuotesInterface for Store {
         customer_id: Option<CustomerId>,
         status: Option<QuoteStatusEnum>,
         search: Option<String>,
-        filters: Vec<crate::domain::filters::Filter>,
+        filters: Vec<meteroid_domain::filters::Filter>,
         order_by: Option<String>,
         pagination: PaginationRequest,
     ) -> StoreResult<PaginatedVec<QuoteWithCustomer>> {
@@ -440,7 +440,7 @@ impl QuotesInterface for Store {
                 .load_active(
                     &mut conn,
                     tenant_id,
-                    crate::domain::enums::CustomPropertyEntityType::Quote,
+                    meteroid_domain::enums::CustomPropertyEntityType::Quote,
                 )
                 .await?;
             crate::repositories::filter_resolution::resolve_list_filters(
@@ -612,7 +612,7 @@ impl QuotesInterface for Store {
                         tenant_id,
                         actor,
                         vec![OutboxEvent::quote_declined(
-                            crate::domain::outbox_event::QuoteStatusEvent::new(
+                            meteroid_domain::outbox_event::QuoteStatusEvent::new(
                                 quote_id,
                                 tenant_id,
                                 updated_row.customer_id,
@@ -625,8 +625,8 @@ impl QuotesInterface for Store {
                     conn,
                     tenant_id,
                     &updated_row,
-                    crate::domain::quote_signing::QuoteEvidenceNew {
-                        kind: crate::domain::quote_signing::QuoteEvidenceKind::Declined,
+                    meteroid_domain::quote_signing::QuoteEvidenceNew {
+                        kind: meteroid_domain::quote_signing::QuoteEvidenceKind::Declined,
                         actor_email: match actor {
                             Actor::QuoteRecipient { email } => Some(email.clone()),
                             _ => None,
@@ -695,7 +695,7 @@ impl QuotesInterface for Store {
                         tenant_id,
                         actor,
                         vec![OutboxEvent::quote_sent(
-                            crate::domain::outbox_event::QuoteStatusEvent::new(
+                            meteroid_domain::outbox_event::QuoteStatusEvent::new(
                                 quote_id,
                                 tenant_id,
                                 updated_row.customer_id,
@@ -708,8 +708,8 @@ impl QuotesInterface for Store {
                     conn,
                     tenant_id,
                     &updated_row,
-                    crate::domain::quote_signing::QuoteEvidenceNew {
-                        kind: crate::domain::quote_signing::QuoteEvidenceKind::Published,
+                    meteroid_domain::quote_signing::QuoteEvidenceNew {
+                        kind: meteroid_domain::quote_signing::QuoteEvidenceKind::Published,
                         actor_email: None,
                         origin: Default::default(),
                         details: serde_json::json!({}),
@@ -839,11 +839,11 @@ impl QuotesInterface for Store {
         add_ons: Vec<QuoteAddOnNew>,
         coupons: Vec<QuoteCouponNew>,
         pending_addon_materializations: Vec<crate::services::PendingMaterialization>,
-        minimum: Option<(i64, crate::domain::plan_minimums::CreateMinimumScope)>,
-        schedule: Option<crate::domain::quotes::QuoteSchedule>,
+        minimum: Option<(i64, meteroid_domain::plan_minimums::CreateMinimumScope)>,
+        schedule: Option<meteroid_domain::quotes::QuoteSchedule>,
         actor: Actor,
     ) -> StoreResult<Quote> {
-        crate::domain::trials::refuse_billed(quote.trial_free)?;
+        meteroid_domain::trials::refuse_billed(quote.trial_free)?;
         if let Some((amount_subunit, scope)) = &minimum {
             validate_quote_minimum(*amount_subunit, scope)?;
         }
@@ -871,10 +871,10 @@ impl QuotesInterface for Store {
                     .validate_and_normalize_custom_properties(
                         conn,
                         tenant_id,
-                        crate::domain::enums::CustomPropertyEntityType::Quote,
+                        meteroid_domain::enums::CustomPropertyEntityType::Quote,
                         &quote.custom_properties,
                         &serde_json::json!({}),
-                        crate::domain::custom_property_definitions::CustomPropertyMode::Replace,
+                        meteroid_domain::custom_property_definitions::CustomPropertyMode::Replace,
                     )
                     .await?;
 
@@ -903,7 +903,7 @@ impl QuotesInterface for Store {
                     .await?;
 
                 if let Some((amount_subunit, scope)) = minimum {
-                    let new = crate::domain::quote_minimums::QuoteMinimumNew {
+                    let new = meteroid_domain::quote_minimums::QuoteMinimumNew {
                         quote_id,
                         amount_subunit,
                         scope,
@@ -958,16 +958,16 @@ impl QuotesInterface for Store {
         add_ons: Vec<QuoteAddOnNew>,
         coupons: Vec<QuoteCouponNew>,
         pending_addon_materializations: Vec<crate::services::PendingMaterialization>,
-        minimum: Option<(i64, crate::domain::plan_minimums::CreateMinimumScope)>,
-        schedule: Option<crate::domain::quotes::QuoteSchedule>,
+        minimum: Option<(i64, meteroid_domain::plan_minimums::CreateMinimumScope)>,
+        schedule: Option<meteroid_domain::quotes::QuoteSchedule>,
         actor: Actor,
         bump_revision: bool,
         expected_updated_at: Option<Option<chrono::NaiveDateTime>>,
     ) -> StoreResult<Quote> {
-        crate::domain::trials::refuse_billed(quote.trial_free)?;
-        use crate::domain::quote_minimums::QuoteMinimumNew;
+        meteroid_domain::trials::refuse_billed(quote.trial_free)?;
         use diesel_models::quote_adjustments::QuoteAdjustmentRow;
         use diesel_models::quotes::QuoteRowReplace;
+        use meteroid_domain::quote_minimums::QuoteMinimumNew;
 
         if let Some((amount_subunit, scope)) = &minimum {
             validate_quote_minimum(*amount_subunit, scope)?;
@@ -1028,10 +1028,10 @@ impl QuotesInterface for Store {
                     .validate_and_normalize_custom_properties(
                         conn,
                         tenant_id,
-                        crate::domain::enums::CustomPropertyEntityType::Quote,
+                        meteroid_domain::enums::CustomPropertyEntityType::Quote,
                         &quote.custom_properties,
                         &existing.custom_properties,
-                        crate::domain::custom_property_definitions::CustomPropertyMode::Replace,
+                        meteroid_domain::custom_property_definitions::CustomPropertyMode::Replace,
                     )
                     .await?;
 
@@ -1113,7 +1113,7 @@ impl QuotesInterface for Store {
                     Some(schedule) => schedule,
                     None => {
                         let kept = detailed_quote_tx(conn, tenant_id, quote_id).await?;
-                        crate::domain::quotes::QuoteSchedule {
+                        meteroid_domain::quotes::QuoteSchedule {
                             phases: kept.phases,
                             term: kept.term,
                         }
@@ -1164,8 +1164,8 @@ impl QuotesInterface for Store {
                         conn,
                         tenant_id,
                         &updated,
-                        crate::domain::quote_signing::QuoteEvidenceNew {
-                            kind: crate::domain::quote_signing::QuoteEvidenceKind::Revised,
+                        meteroid_domain::quote_signing::QuoteEvidenceNew {
+                            kind: meteroid_domain::quote_signing::QuoteEvidenceKind::Revised,
                             actor_email: None,
                             origin: Default::default(),
                             details: serde_json::json!({ "revision": updated.revision }),
@@ -1241,7 +1241,7 @@ impl QuotesInterface for Store {
                         tenant_id,
                         actor,
                         vec![OutboxEvent::quote_expired(
-                            crate::domain::outbox_event::QuoteStatusEvent::new(
+                            meteroid_domain::outbox_event::QuoteStatusEvent::new(
                                 quote_id,
                                 tenant_id,
                                 updated_row.customer_id,
@@ -1340,7 +1340,7 @@ impl QuotesInterface for Store {
                         tenant_id,
                         actor,
                         vec![OutboxEvent::quote_cancelled(
-                            crate::domain::outbox_event::QuoteStatusEvent::new(
+                            meteroid_domain::outbox_event::QuoteStatusEvent::new(
                                 quote_id,
                                 tenant_id,
                                 updated_row.customer_id,
@@ -1410,7 +1410,7 @@ impl QuotesInterface for Store {
                                 tenant_id,
                                 actor,
                                 vec![OutboxEvent::quote_sent(
-                                    crate::domain::outbox_event::QuoteStatusEvent::new(
+                                    meteroid_domain::outbox_event::QuoteStatusEvent::new(
                                         quote_id,
                                         tenant_id,
                                         quote.customer_id,
@@ -1468,7 +1468,7 @@ impl QuotesInterface for Store {
                 }
 
                 // Parse recipients from JSON
-                let recipients: Vec<crate::domain::quotes::RecipientDetails> =
+                let recipients: Vec<meteroid_domain::quotes::RecipientDetails> =
                     serde_json::from_value(quote.recipients.clone()).map_err(|e| {
                         Report::new(StoreError::InvalidArgument(format!(
                             "Failed to parse recipients: {e}"
@@ -1486,7 +1486,7 @@ impl QuotesInterface for Store {
                 let emailed: Vec<String> = match recipient_email.as_deref().map(str::trim) {
                     None => recipients.iter().map(|r| r.email.clone()).collect(),
                     Some(requested) => {
-                        let countersigners: Vec<crate::domain::quotes::QuoteCountersigner> =
+                        let countersigners: Vec<meteroid_domain::quotes::QuoteCountersigner> =
                             serde_json::from_value(quote.countersigners.clone()).map_err(|e| {
                                 StoreError::SerdeError(
                                     "Failed to deserialize countersigners".to_string(),
@@ -1562,8 +1562,8 @@ impl QuotesInterface for Store {
                     conn,
                     tenant_id,
                     &updated_quote,
-                    crate::domain::quote_signing::QuoteEvidenceNew {
-                        kind: crate::domain::quote_signing::QuoteEvidenceKind::Sent,
+                    meteroid_domain::quote_signing::QuoteEvidenceNew {
+                        kind: meteroid_domain::quote_signing::QuoteEvidenceKind::Sent,
                         actor_email: None,
                         origin: Default::default(),
                         details: serde_json::json!({ "recipients": emailed }),
@@ -1582,7 +1582,7 @@ impl QuotesInterface for Store {
         &self,
         tenant_id: TenantId,
         quote_id: QuoteId,
-    ) -> StoreResult<Option<crate::domain::QuoteMinimum>> {
+    ) -> StoreResult<Option<meteroid_domain::QuoteMinimum>> {
         use diesel_models::quote_adjustments::{QuoteAdjustmentComponentRow, QuoteAdjustmentRow};
 
         let mut conn = self.get_conn().await?;
@@ -1604,7 +1604,7 @@ impl QuotesInterface for Store {
                 .await
                 .map_err(Into::<Report<StoreError>>::into)?
         };
-        Ok(Some(crate::domain::QuoteMinimum::from_rows(
+        Ok(Some(meteroid_domain::QuoteMinimum::from_rows(
             row, components,
         )))
     }
@@ -1614,10 +1614,10 @@ impl QuotesInterface for Store {
         tenant_id: TenantId,
         quote_id: QuoteId,
         amount_subunit: i64,
-        scope: crate::domain::plan_minimums::CreateMinimumScope,
-    ) -> StoreResult<crate::domain::QuoteMinimum> {
-        use crate::domain::quote_minimums::QuoteMinimumNew;
+        scope: meteroid_domain::plan_minimums::CreateMinimumScope,
+    ) -> StoreResult<meteroid_domain::QuoteMinimum> {
         use diesel_models::quote_adjustments::{QuoteAdjustmentComponentRow, QuoteAdjustmentRow};
+        use meteroid_domain::quote_minimums::QuoteMinimumNew;
 
         validate_quote_minimum(amount_subunit, &scope)?;
 
@@ -1658,7 +1658,7 @@ impl QuotesInterface for Store {
                 .await
                 .map_err(Into::<Report<StoreError>>::into)?
         };
-        Ok(crate::domain::QuoteMinimum::from_rows(row, components))
+        Ok(meteroid_domain::QuoteMinimum::from_rows(row, components))
     }
 
     async fn clear_quote_minimum(&self, tenant_id: TenantId, quote_id: QuoteId) -> StoreResult<()> {
@@ -1731,8 +1731,8 @@ async fn insert_quote_children(
         common_domain::ids::PriceId,
     > = std::collections::HashMap::new();
     for mat in pending_addon_materializations {
-        use crate::domain::price_components::PriceComponentNewInternal;
         use crate::repositories::price_components::resolve_component_internal;
+        use meteroid_domain::price_components::PriceComponentNewInternal;
 
         let internal = PriceComponentNewInternal {
             name: mat.name.clone(),
@@ -1788,9 +1788,9 @@ async fn insert_quote_children(
 
 fn validate_quote_minimum(
     amount_subunit: i64,
-    scope: &crate::domain::plan_minimums::CreateMinimumScope,
+    scope: &meteroid_domain::plan_minimums::CreateMinimumScope,
 ) -> StoreResult<()> {
-    use crate::domain::plan_minimums::CreateMinimumScope;
+    use meteroid_domain::plan_minimums::CreateMinimumScope;
 
     if amount_subunit <= 0 {
         return Err(Report::new(StoreError::InvalidArgument(
@@ -1813,7 +1813,7 @@ fn validate_quote_minimum(
 
 async fn write_quote_minimum(
     conn: &mut diesel_models::PgConn,
-    minimum: &crate::domain::quote_minimums::QuoteMinimumNew,
+    minimum: &meteroid_domain::quote_minimums::QuoteMinimumNew,
 ) -> StoreResult<()> {
     use diesel_models::quote_adjustments::QuoteAdjustmentComponentRow;
 
@@ -1939,10 +1939,10 @@ impl Store {
         let customer = CustomerRow::find_by_id(conn, &quote.customer_id, &tenant_id)
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
-        let mut messages: Vec<crate::domain::pgmq::PgmqMessageNew> = vec![];
+        let mut messages: Vec<meteroid_domain::pgmq::PgmqMessageNew> = vec![];
 
         if accepted {
-            let recipients: Vec<crate::domain::quotes::RecipientDetails> =
+            let recipients: Vec<meteroid_domain::quotes::RecipientDetails> =
                 serde_json::from_value(quote.recipients.clone()).map_err(|e| {
                     StoreError::SerdeError("Failed to deserialize recipients".to_string(), e)
                 })?;
@@ -2011,7 +2011,7 @@ impl Store {
         quote_id: QuoteId,
         recipient_email: &str,
         custom_message: Option<String>,
-    ) -> StoreResult<crate::domain::pgmq::PgmqMessageNew> {
+    ) -> StoreResult<meteroid_domain::pgmq::PgmqMessageNew> {
         use diesel_models::customers::CustomerRow;
 
         let quote = QuoteRow::find_by_id(conn, tenant_id, quote_id)
@@ -2259,7 +2259,7 @@ pub(crate) async fn detailed_quote_tx(
     .await?;
 
     let coupon_ids: Vec<CouponId> = coupons.iter().map(|c| c.coupon_id).collect();
-    let coupon_details: Vec<crate::domain::coupons::Coupon> = if coupon_ids.is_empty() {
+    let coupon_details: Vec<meteroid_domain::coupons::Coupon> = if coupon_ids.is_empty() {
         vec![]
     } else {
         diesel_models::coupons::CouponRow::list_by_ids(conn, &coupon_ids, &tenant_id)
@@ -2294,7 +2294,7 @@ pub(crate) async fn detailed_quote_tx(
                         .await
                         .map_err(Into::<Report<StoreError>>::into)?
                 };
-                Some(crate::domain::QuoteMinimum::from_rows(row, components))
+                Some(meteroid_domain::QuoteMinimum::from_rows(row, components))
             }
             None => None,
         }
@@ -2312,7 +2312,7 @@ pub(crate) async fn detailed_quote_tx(
 
     let phases = crate::services::plan_phases::quote_phases_tx(conn, tenant_id, quote_id).await?;
     let feature_names =
-        crate::domain::quotes::promoted_feature_names_tx(conn, tenant_id, &phases).await?;
+        meteroid_domain::quotes::promoted_feature_names_tx(conn, tenant_id, &phases).await?;
     let offer =
         crate::services::quotes::quote_offer_view_tx(conn, tenant_id, &quote_with_customer.quote)
             .await?;
@@ -2335,7 +2335,7 @@ pub(crate) async fn detailed_quote_tx(
             .await
             .map_err(Into::<Report<StoreError>>::into)?
             .as_ref()
-            .map(crate::domain::subscription_phases::QuoteTerm::from_row),
+            .map(meteroid_domain::subscription_phases::QuoteTerm::from_row),
         conversion_failure: diesel_models::quote_lifecycle::QuoteConversionFailureRow::list_for(
             conn,
             tenant_id,
@@ -2345,7 +2345,7 @@ pub(crate) async fn detailed_quote_tx(
         .map_err(Into::<Report<StoreError>>::into)?
         .into_iter()
         .next()
-        .map(|row| crate::domain::quotes::QuoteConversionFailure {
+        .map(|row| meteroid_domain::quotes::QuoteConversionFailure {
             error: row.error,
             failed_at: row.failed_at,
         }),

@@ -2,7 +2,7 @@ use crate::creditnotes::model::CreditNote;
 use crate::currencies;
 use crate::invoices::mapping::{map_line_item_to_rest, map_tax_breakdown_to_rest};
 use meteroid_app::errors::RestApiError;
-use meteroid_store::domain;
+use meteroid_domain as domain;
 
 pub fn domain_to_rest(d: domain::CreditNote) -> Result<CreditNote, RestApiError> {
     Ok(CreditNote {

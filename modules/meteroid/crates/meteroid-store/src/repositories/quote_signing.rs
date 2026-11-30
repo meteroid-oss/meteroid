@@ -17,22 +17,23 @@ use error_stack::Report;
 use rand::RngExt;
 use scoped_futures::ScopedFutureExt;
 
-use crate::domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
-use crate::domain::enums::QuoteSignerRoleEnum;
-use crate::domain::pgmq::{PgmqQueue, SendEmailRequest};
-use crate::domain::quote_document::{QuoteDocument, hex_sha256, max_discount_percent};
-use crate::domain::quote_signing::{
-    QuoteEvidenceEvent, QuoteEvidenceKind, QuoteEvidenceNew, QuoteRecipientEngagement,
-    QuoteRevision, QuoteSignatureCertificate, QuoteViewSession, RequestOrigin,
-    SignatureCodeChannel, chain_hash,
-};
-use crate::domain::quotes::{Quote, QuoteSignature};
-use crate::errors::StoreError;
+use crate::Store;
 use crate::repositories::customer_emails::CustomerEmailsInterface;
 use crate::repositories::pgmq::PgmqInterface;
 use crate::repositories::quote_comments::refresh_changes_requested_tx;
 use crate::store::PgConn;
-use crate::{Store, StoreResult};
+use meteroid_domain::StoreResult;
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
+use meteroid_domain::enums::QuoteSignerRoleEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::pgmq::{PgmqQueue, SendEmailRequest};
+use meteroid_domain::quote_document::{QuoteDocument, hex_sha256, max_discount_percent};
+use meteroid_domain::quote_signing::{
+    QuoteEvidenceEvent, QuoteEvidenceKind, QuoteEvidenceNew, QuoteRecipientEngagement,
+    QuoteRevision, QuoteSignatureCertificate, QuoteViewSession, RequestOrigin,
+    SignatureCodeChannel, chain_hash,
+};
+use meteroid_domain::quotes::{Quote, QuoteSignature};
 
 const CODE_TTL_MINUTES: i64 = 10;
 const CODE_MAX_ATTEMPTS: i32 = 5;
@@ -1194,7 +1195,7 @@ impl QuoteSigningInterface for Store {
         tenant_id: TenantId,
         quote_id: QuoteId,
     ) -> StoreResult<()> {
-        use crate::domain::pgmq::{HubspotSyncQuote, HubspotSyncRequestEvent};
+        use meteroid_domain::pgmq::{HubspotSyncQuote, HubspotSyncRequestEvent};
 
         let mut conn = self.get_conn().await?;
         let quote = QuoteRow::find_by_id(&mut conn, tenant_id, quote_id)

@@ -3,10 +3,11 @@
 
 use chrono::{DateTime, NaiveDate, Utc};
 use common_config::instance_telemetry::{InstanceTelemetryConfig, TelemetryDecision};
+use meteroid_domain::StoreResult;
+use meteroid_store::Store;
 use meteroid_store::repositories::instance_telemetry::{
     InstanceTelemetry, InstanceTelemetryInterface, InstanceUsage,
 };
-use meteroid_store::{Store, StoreResult};
 use serde::Serialize;
 use std::time::Duration;
 

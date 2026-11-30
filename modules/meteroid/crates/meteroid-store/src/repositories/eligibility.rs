@@ -1,11 +1,11 @@
-use crate::StoreResult;
-use crate::domain::eligibility::Eligibility;
-use crate::domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
-use crate::errors::StoreError;
 use crate::store::Store;
 use common_domain::ids::{BaseId, PlanId, TenantId};
 use diesel_models::plans::PlanRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::eligibility::Eligibility;
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
+use meteroid_domain::errors::StoreError;
 use scoped_futures::ScopedFutureExt;
 
 #[async_trait::async_trait]

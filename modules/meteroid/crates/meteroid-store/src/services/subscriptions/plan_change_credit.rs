@@ -5,17 +5,9 @@
 //!
 //! An invoice of the period still a draft at the change is settled the same way once issued,
 //! from what the change recorded: the components it closed and its plan switch.
-use crate::StoreResult;
-use crate::domain::credit_notes::CreditNote;
-use crate::domain::credit_units::CreditUnitRef;
-use crate::domain::entity_activity::Actor;
-use crate::domain::invoice_lines::LineItem;
-use crate::domain::subscription_changes::{PackChange, PackChangeKind};
-use crate::domain::{Invoice, LineItemKind, Subscription, SubscriptionAddOn, SubscriptionDetails};
-use crate::errors::StoreError;
 use crate::repositories::credit::customer_credit::{
     self as credit, LockedGrants, PeriodCreditRemoval, list_grants_tx, lock_customer_tx,
-    lock_grants_tx, normalized_currency, source,
+    lock_grants_tx, normalized_currency,
 };
 use crate::repositories::credit_notes::CreditLineItem;
 use crate::services::Services;
@@ -44,11 +36,22 @@ use diesel_models::lock::CustomerLock;
 use diesel_models::subscription_add_ons::SubscriptionAddOnRow;
 use diesel_models::subscription_events::SettlingEnding;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit::source;
+use meteroid_domain::credit_notes::CreditNote;
+use meteroid_domain::credit_units::CreditUnitRef;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::invoice_lines::LineItem;
+use meteroid_domain::subscription_changes::{PackChange, PackChangeKind};
+use meteroid_domain::{
+    Invoice, LineItemKind, Subscription, SubscriptionAddOn, SubscriptionDetails,
+};
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::{Decimal, RoundingStrategy};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-pub(crate) use crate::domain::credit::{
+pub(crate) use meteroid_domain::credit::{
     CANCELLATION_NOTE_REASON, LATE_PAYMENT_NOTE_REASON, PLAN_CHANGE_NOTE_REASON,
 };
 
@@ -357,7 +360,7 @@ impl Ending {
         .into_iter()
         .filter(|row| row.effective_to == Some(at))
         .map(|row| {
-            reach(&crate::domain::enums::SubscriptionFeeBillingPeriod::from(
+            reach(&meteroid_domain::enums::SubscriptionFeeBillingPeriod::from(
                 row.period,
             ))
         });
@@ -371,7 +374,7 @@ impl Ending {
         .into_iter()
         .filter(|row| row.effective_to == Some(at))
         .map(|row| {
-            reach(&crate::domain::enums::SubscriptionFeeBillingPeriod::from(
+            reach(&meteroid_domain::enums::SubscriptionFeeBillingPeriod::from(
                 row.period,
             ))
         });
@@ -394,7 +397,7 @@ impl Ending {
 
 /// How many months back an ending of a fee of `period` reaches: its own period's, none for a fee
 /// billed once.
-fn reach(period: &crate::domain::enums::SubscriptionFeeBillingPeriod) -> u32 {
+fn reach(period: &meteroid_domain::enums::SubscriptionFeeBillingPeriod) -> u32 {
     period
         .as_billing_period_opt()
         .map_or(0, |period| period.as_months())
@@ -408,8 +411,8 @@ async fn reach_of_rows_from(
     at: NaiveDate,
     until: NaiveDate,
 ) -> StoreResult<u32> {
-    use crate::domain::enums::SubscriptionFeeBillingPeriod;
     use diesel_models::subscription_components::SubscriptionComponentRow;
+    use meteroid_domain::enums::SubscriptionFeeBillingPeriod;
     let until = until.max(at.succ_opt().unwrap_or(at));
     let components = SubscriptionComponentRow::list_component_history_for_period(
         conn,
@@ -1290,7 +1293,7 @@ impl Services {
         let Some(planned) = self.plan_ending_tx(conn, scope, ending).await? else {
             return Ok(vec![]);
         };
-        use crate::domain::enums::CreditNoteOrigin;
+        use meteroid_domain::enums::CreditNoteOrigin;
         let (reason, origin) = match ending.kind {
             _ if ending.amendment => ("Subscription amendment", CreditNoteOrigin::Amendment),
             PeriodCreditRemoval::PlanChange => {
@@ -1384,8 +1387,8 @@ impl Services {
         &self,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
-        target: impl Into<crate::domain::subscription_changes::PlanTarget>,
-        component_params: &[crate::domain::subscription_components::ComponentParameterization],
+        target: impl Into<meteroid_domain::subscription_changes::PlanTarget>,
+        component_params: &[meteroid_domain::subscription_components::ComponentParameterization],
         change_date: NaiveDate,
     ) -> StoreResult<Option<UsageReads>> {
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
@@ -1508,7 +1511,8 @@ impl Services {
             usage.insert(denomination, read);
         }
         let currency_precision =
-            crate::constants::Currencies::resolve_currency_precision(&scope.currency).unwrap_or(2);
+            meteroid_domain::constants::Currencies::resolve_currency_precision(&scope.currency)
+                .unwrap_or(2);
         let mut fold = EndingFold::default();
         let mut packs = Vec::new();
         for (denomination, lines) in tied_pack_lines(&ctx, ending, &settled) {
@@ -1627,7 +1631,7 @@ impl Services {
             }
             let settled = Settled::read(conn, tenant_id, subscription_id, &ctx).await?;
             let currency_precision =
-                crate::constants::Currencies::resolve_currency_precision(&scope.currency)
+                meteroid_domain::constants::Currencies::resolve_currency_precision(&scope.currency)
                     .unwrap_or(2);
 
             let mut packs = Vec::new();
@@ -1767,12 +1771,12 @@ impl Services {
         funded_at: DateTime<Utc>,
         forgiveness: Option<Forgiveness>,
     ) -> StoreResult<()> {
-        use crate::domain::credit::LedgerEntryKind;
-        use crate::domain::price_components::CreditExpiry;
         use crate::services::credit::mint::{
             credit_line_source, credit_period_tx, credited_by_finalized_notes_tx,
         };
         use crate::services::subscriptions::late_pack::{LatePack, pack_face_drawn_on_time_tx};
+        use meteroid_domain::credit::LedgerEntryKind;
+        use meteroid_domain::price_components::CreditExpiry;
         let tenant_id = invoice.tenant_id;
         let late_packs: Vec<&LineItem> = invoice
             .line_items
@@ -1937,7 +1941,7 @@ impl Services {
                         LATE_PAYMENT_NOTE_REASON,
                         true,
                         Some(funded_at),
-                        crate::domain::enums::CreditNoteOrigin::LatePack,
+                        meteroid_domain::enums::CreditNoteOrigin::LatePack,
                     )
                     .await?;
                 notes.iter().find_map(|note| {
@@ -2002,12 +2006,12 @@ impl Services {
         tenant_id: TenantId,
         credit_note_id: CreditNoteId,
     ) -> StoreResult<()> {
-        use crate::domain::enums::InvoicePaymentStatus;
         use crate::services::credit::mint::funding_time;
         use diesel_models::credit_notes::CreditNoteRow;
         use diesel_models::enums::CreditNoteStatus;
         use diesel_models::invoices::InvoiceRow;
         use diesel_models::payments::PaymentTransactionRow;
+        use meteroid_domain::enums::InvoicePaymentStatus;
         use scoped_futures::ScopedFutureExt;
 
         self.store
@@ -2164,7 +2168,7 @@ mod tests {
             cost_currency: None,
             rollover: None,
             subscription_id: None,
-            application: crate::domain::credit::CreditApplication::Invoice
+            application: meteroid_domain::credit::CreditApplication::Invoice
                 .as_db_str()
                 .to_owned(),
             ends_at: None,

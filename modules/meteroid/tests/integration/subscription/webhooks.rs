@@ -10,9 +10,9 @@ use rstest::rstest;
 
 use crate::data::ids::*;
 use crate::harness::{TestEnv, subscription, test_env};
-use meteroid_store::domain::SubscriptionPatch;
-use meteroid_store::domain::outbox_event::{OutboxEvent, SubscriptionUpdateType};
-use meteroid_store::domain::pgmq::PgmqQueue;
+use meteroid_domain::SubscriptionPatch;
+use meteroid_domain::outbox_event::{OutboxEvent, SubscriptionUpdateType};
+use meteroid_domain::pgmq::PgmqQueue;
 use meteroid_store::repositories::SubscriptionInterface;
 use meteroid_store::repositories::pgmq::PgmqInterface;
 use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;

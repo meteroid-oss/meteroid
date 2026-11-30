@@ -1,8 +1,8 @@
 pub use meteroid_app::mapping::aggregation_type;
 
 pub mod unit_conversion_rounding {
+    use meteroid_domain as domain;
     use meteroid_grpc::meteroid::api::billablemetrics::v1::aggregation::unit_conversion as server;
-    use meteroid_store::domain;
 
     pub fn server_to_domain(
         value: server::UnitConversionRounding,
@@ -37,13 +37,13 @@ pub mod metric {
     use meteroid_grpc::meteroid::api::billablemetrics::v1 as server;
     use std::collections::HashMap;
 
-    use meteroid_grpc::meteroid::api::billablemetrics::v1::segmentation_matrix::Matrix;
-    use meteroid_grpc_mapping::shared::mapping::datetime::chrono_to_timestamp;
-    use meteroid_store::domain;
-    use meteroid_store::domain::billable_metrics::{
+    use meteroid_domain as domain;
+    use meteroid_domain::billable_metrics::{
         Dimension, MetricFilter, MetricFilterOp, MetricFilters, MetricUnitLabel, SegmentationMatrix,
     };
-    use meteroid_store::errors::StoreError;
+    use meteroid_domain::errors::StoreError;
+    use meteroid_grpc::meteroid::api::billablemetrics::v1::segmentation_matrix::Matrix;
+    use meteroid_grpc_mapping::shared::mapping::datetime::chrono_to_timestamp;
 
     pub struct ServerBillableMetricWrapper(pub server::BillableMetric);
 
@@ -339,11 +339,11 @@ pub mod metric {
 #[cfg(test)]
 mod tests {
     use super::metric::map_segmentation_matrix_from_server;
+    use meteroid_domain::billable_metrics::SegmentationMatrix as Domain;
     use meteroid_grpc::meteroid::api::billablemetrics::v1::SegmentationMatrix;
     use meteroid_grpc::meteroid::api::billablemetrics::v1::segmentation_matrix::{
         Dimension, Matrix, SegmentationMatrixDouble,
     };
-    use meteroid_store::domain::billable_metrics::SegmentationMatrix as Domain;
 
     fn double(dimension2: Option<Dimension>) -> Option<SegmentationMatrix> {
         Some(SegmentationMatrix {

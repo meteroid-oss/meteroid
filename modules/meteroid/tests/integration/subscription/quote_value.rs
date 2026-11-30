@@ -2,7 +2,7 @@
 //! transaction rolled back, valued as billing bills it.
 
 use common_domain::actor::Actor;
-use meteroid_store::domain::enums::SubscriptionFeeBillingPeriod;
+use meteroid_domain::enums::SubscriptionFeeBillingPeriod;
 use rstest::rstest;
 use rust_decimal_macros::dec;
 
@@ -27,7 +27,7 @@ async fn a_quote_is_valued_as_billing_bills_it(#[future] test_env: TestEnv) {
         .set_quote_phases(
             TENANT_ID,
             quote_id,
-            meteroid_store::domain::trial_offers::escalator(
+            meteroid_domain::trial_offers::escalator(
                 &[(COMP_STARTER_PLATFORM_FEE_ID, dec!(29.00))],
                 dec!(10),
                 2,

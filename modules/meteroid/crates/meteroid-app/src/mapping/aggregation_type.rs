@@ -1,6 +1,6 @@
 use metering_grpc::meteroid::metering::v1 as metering;
+use meteroid_domain as domain;
 use meteroid_grpc::meteroid::api::billablemetrics::v1::aggregation as server;
-use meteroid_store::domain;
 
 pub fn server_to_domain(
     value: server::AggregationType,

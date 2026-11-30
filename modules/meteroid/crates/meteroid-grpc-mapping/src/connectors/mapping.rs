@@ -1,19 +1,20 @@
 pub mod connectors {
     use crate::connectors::error::ConnectorApiError;
     use meteroid_app::conversions::ProtoConv;
+    use meteroid_domain::connector_sync_issues::{ConnectorSyncIssue, SyncResource};
+    use meteroid_domain::connectors as domain;
+    use meteroid_domain::connectors::{
+        ConnectionMeta, ConnectorConfig, GocardlessEnvironment, PaymentCredentialsUpdate,
+    };
+    use meteroid_domain::enums as domain_enum;
     use meteroid_grpc::meteroid::api::connectors::v1 as server;
     use meteroid_grpc::meteroid::api::connectors::v1::HubspotConnectorData;
+    use meteroid_store::adapters::payment::account::ConnectorCapabilities;
     use meteroid_store::adapters::payment::model::connector_webhook_url;
     use meteroid_store::adapters::payment::{
         HostedSetupCompletion, MandateSetupMode, PaymentCapabilities, payment_capabilities,
         requires_webhook_secret,
     };
-    use meteroid_store::domain::connector_sync_issues::{ConnectorSyncIssue, SyncResource};
-    use meteroid_store::domain::connectors as domain;
-    use meteroid_store::domain::connectors::{
-        ConnectionMeta, ConnectorConfig, GocardlessEnvironment, PaymentCredentialsUpdate,
-    };
-    use meteroid_store::domain::enums as domain_enum;
     use meteroid_store::repositories::connectors::RoutedInvoicingEntity;
     use server::connect_payment_provider_request::Credentials;
     use server::update_payment_provider_credentials_request::Credentials as UpdateCredentials;

@@ -186,7 +186,7 @@ async fn test_rest_public_api_gaps() {
 /// letters: a code naming no live coupon, or several, is a 400 instead of a full-price checkout.
 #[tokio::test]
 async fn checkout_session_coupon_codes_are_checked_at_creation() {
-    use meteroid_store::domain::coupons::{CouponDiscount, CouponNew};
+    use meteroid_domain::coupons::{CouponDiscount, CouponNew};
     use meteroid_store::repositories::coupons::CouponInterface;
 
     helpers::init::logging();

@@ -10,11 +10,11 @@ use common_domain::ids::{BaseId, ConnectorId, TenantId};
 use error_stack::{Report, ResultExt};
 use meteroid_app::errors;
 use meteroid_app::services::storage::{self, ObjectKind};
+use meteroid_domain::connectors::Connector;
+use meteroid_domain::enums::ConnectorStatusEnum;
+use meteroid_domain::webhooks::WebhookInEventNew;
 use meteroid_store::adapters::payment::connector::REQUEST_QUERY_HEADER;
 use meteroid_store::adapters::payment::initialize_payment_connector;
-use meteroid_store::domain::connectors::Connector;
-use meteroid_store::domain::enums::ConnectorStatusEnum;
-use meteroid_store::domain::webhooks::WebhookInEventNew;
 use meteroid_store::repositories::connectors::ConnectorsInterface;
 
 /// Upper bound on the inbound webhook body we will buffer. Stripe does not

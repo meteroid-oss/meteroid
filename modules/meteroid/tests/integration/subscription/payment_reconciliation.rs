@@ -20,8 +20,8 @@ use crate::data::ids::*;
 use crate::harness::{InvoicesAssertExt, TestEnv, subscription, test_env};
 
 use common_domain::ids::{InvoiceId, PaymentTransactionId};
-use meteroid_store::domain::PaymentStatusEnum;
-use meteroid_store::domain::connectors::{MockChargeBehavior, MockReconcileStatus};
+use meteroid_domain::PaymentStatusEnum;
+use meteroid_domain::connectors::{MockChargeBehavior, MockReconcileStatus};
 use meteroid_store::repositories::payment_transactions::PaymentTransactionInterface;
 
 /// A finalized, unpaid card invoice to charge in each test.
@@ -230,7 +230,7 @@ async fn test_uncertain_charge_is_not_recorded_as_a_decline(#[future] test_env: 
         .expect_err("a second attempt waits for the first one's outcome");
     assert!(matches!(
         err.current_context(),
-        meteroid_store::errors::StoreError::PaymentError(_)
+        meteroid_domain::errors::StoreError::PaymentError(_)
     ));
 
     // The sweep re-sends it under its committed key, and the provider's answer settles it.
@@ -288,7 +288,7 @@ async fn test_unsent_charge_past_its_replay_window_is_failed(#[future] test_env:
         .expect_err("uncertain charge");
     assert!(matches!(
         err.current_context(),
-        meteroid_store::errors::StoreError::PaymentProviderError
+        meteroid_domain::errors::StoreError::PaymentProviderError
     ));
 
     let unsent = env
@@ -391,7 +391,7 @@ async fn test_unsent_charge_is_not_resent_once_the_invoice_is_settled(#[future] 
     assert_eq!(tx.status, PaymentStatusEnum::Failed, "never re-sent");
     assert_eq!(
         tx.decline_kind,
-        Some(meteroid_store::domain::DeclineKind::Unconfirmed)
+        Some(meteroid_domain::DeclineKind::Unconfirmed)
     );
 }
 
@@ -439,7 +439,7 @@ async fn test_refused_resend_keeps_the_attempt(#[future] test_env: TestEnv) {
     assert_eq!(tx.status, PaymentStatusEnum::Failed);
     assert_eq!(
         tx.decline_kind,
-        Some(meteroid_store::domain::DeclineKind::Unconfirmed)
+        Some(meteroid_domain::DeclineKind::Unconfirmed)
     );
 }
 
@@ -489,7 +489,7 @@ async fn awaiting_authentication(env: &TestEnv, invoice_id: InvoiceId) -> Vec<bo
 async fn test_resume_authentication_returns_the_challenge_then_settles(
     #[future] test_env: TestEnv,
 ) {
-    use meteroid_store::domain::payment_transactions::PaymentNextAction;
+    use meteroid_domain::payment_transactions::PaymentNextAction;
 
     let env = test_env.await;
     env.seed_payments().await;
@@ -560,7 +560,7 @@ async fn test_resume_authentication_refuses_a_payment_not_awaiting_it(#[future] 
         .expect_err("nothing awaits authentication");
     assert!(matches!(
         err.current_context(),
-        meteroid_store::errors::StoreError::FailedPrecondition(_)
+        meteroid_domain::errors::StoreError::FailedPrecondition(_)
     ));
 }
 
@@ -572,7 +572,7 @@ async fn assert_resume_refused(env: &TestEnv, invoice_id: InvoiceId) {
         .expect_err("the payment must not be resumable");
     assert!(matches!(
         err.current_context(),
-        meteroid_store::errors::StoreError::FailedPrecondition(_)
+        meteroid_domain::errors::StoreError::FailedPrecondition(_)
     ));
 }
 

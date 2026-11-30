@@ -12,11 +12,11 @@ use axum::extract::State;
 use common_domain::ids::{BaseId, ManagedQuantityId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::StatusCode;
-use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_store::domain::managed_quantities::{
+use meteroid_domain::managed_quantities::{
     ManagedQuantity as DomainQuantity, ManagedQuantityNew, ManagedQuantityPatch, QuantityDecrease,
     QuantityIncrease, validate_quantity_code,
 };
+use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::repositories::ManagedQuantitiesInterface;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};

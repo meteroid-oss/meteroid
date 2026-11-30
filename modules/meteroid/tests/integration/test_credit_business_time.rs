@@ -9,12 +9,12 @@ use chrono::{DateTime, Datelike, Duration, Months, NaiveDate, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, CreditGrantId, EventId, StoredDocumentId, WalletId};
 use meteroid::workers::pgmq::processors::run_once_invoice_orchestration;
-use meteroid_store::domain::credit::GrantRollover;
-use meteroid_store::domain::credit::{CreditGrantSource, GrantClassification, LedgerEntryKind};
-use meteroid_store::domain::enums::InvoicePaymentStatus;
-use meteroid_store::domain::outbox_event::InvoicePdfGeneratedEvent;
-use meteroid_store::domain::price_components::CreditExpiry;
-use meteroid_store::domain::{Invoice, LineItem, LineItemKind};
+use meteroid_domain::credit::GrantRollover;
+use meteroid_domain::credit::{CreditGrantSource, GrantClassification, LedgerEntryKind};
+use meteroid_domain::enums::InvoicePaymentStatus;
+use meteroid_domain::outbox_event::InvoicePdfGeneratedEvent;
+use meteroid_domain::price_components::CreditExpiry;
+use meteroid_domain::{Invoice, LineItem, LineItemKind};
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::InvoiceInterface;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
@@ -433,7 +433,7 @@ async fn finalize_at(
         .invoice)
 }
 
-async fn purchases(setup: &MeteroidSetup) -> Vec<meteroid_store::domain::credit::CreditGrant> {
+async fn purchases(setup: &MeteroidSetup) -> Vec<meteroid_domain::credit::CreditGrant> {
     setup
         .store
         .customer_credit_wallets(TENANT_ID, CUST_UBER_ID)

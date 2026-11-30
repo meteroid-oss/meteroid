@@ -6,13 +6,13 @@
 use common_domain::actor::Actor;
 use common_domain::ids::{CustomerId, PlanVersionId, SubscriptionId};
 use diesel_models::enums::SubscriptionStatusEnum;
-use meteroid_store::domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
-use meteroid_store::domain::offers::{Keep, OfferNew, OfferRequest, OfferTrial, StartOfferChange};
-use meteroid_store::domain::trials::{
+use meteroid_domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
+use meteroid_domain::offers::{Keep, OfferNew, OfferRequest, OfferTrial, StartOfferChange};
+use meteroid_domain::trials::{
     TrialEligibility, TrialEnd, TrialEndAction, TrialLength, TrialListFilter, TrialRequest,
     TrialStatus, TrialTerms, TrialWithoutCard,
 };
-use meteroid_store::domain::{CreateCheckoutSession, PaginationRequest};
+use meteroid_domain::{CreateCheckoutSession, PaginationRequest};
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 use meteroid_store::repositories::subscriptions::{
     SubscriptionInterface, SubscriptionInterfaceAuto,
@@ -287,7 +287,7 @@ async fn a_quote_deciding_at_the_end_converts_to_a_manual_trial(#[future] test_e
     let quote_id = super::trial_offers::draft_quote(
         &env,
         Some(14),
-        meteroid_store::domain::enums::SubscriptionFeeBillingPeriod::Monthly,
+        meteroid_domain::enums::SubscriptionFeeBillingPeriod::Monthly,
     )
     .await;
     diesel::sql_query("UPDATE quote SET trial_end_action = 'MANUAL' WHERE id = $1")
@@ -302,7 +302,7 @@ async fn a_quote_deciding_at_the_end_converts_to_a_manual_trial(#[future] test_e
         .expect("read");
     assert_eq!(
         quote.trial_end_action,
-        meteroid_store::domain::quotes::QuoteTrialEnd::Manual
+        meteroid_domain::quotes::QuoteTrialEnd::Manual
     );
     env.store()
         .publish_quote(Actor::System, quote_id, TENANT_ID)
@@ -427,10 +427,7 @@ async fn trials_ending_and_awaiting_payment_narrow_the_list(#[future] test_env: 
             .iter()
             .map(|entry| (entry.amount, entry.period))
             .collect::<Vec<_>>(),
-        vec![(
-            3900,
-            meteroid_store::domain::enums::BillingPeriodEnum::Monthly
-        )]
+        vec![(3900, meteroid_domain::enums::BillingPeriodEnum::Monthly)]
     );
     assert!(running.invoice_to_pay.is_none());
 
@@ -465,8 +462,8 @@ async fn trials_ending_and_awaiting_payment_narrow_the_list(#[future] test_env: 
 #[rstest]
 #[tokio::test]
 async fn a_signup_on_a_trial_asking_a_card_goes_through_checkout(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::SubscriptionActivationCondition;
-    use meteroid_store::domain::product_family_journeys::ProductFamilyJourney;
+    use meteroid_domain::SubscriptionActivationCondition;
+    use meteroid_domain::product_family_journeys::ProductFamilyJourney;
     use meteroid_store::repositories::ProductFamilyJourneysInterface;
     let env = test_env.await;
     env.seed_mock_payment_provider(false).await;

@@ -1,14 +1,3 @@
-use crate::StoreResult;
-use crate::domain::InvoicingEntity;
-use crate::domain::customer_emails::{EmailContext, EmailKind};
-use crate::domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
-use crate::domain::payment_reminders::{
-    Audience, CustomerReminderPreference, EmailCopy, EmailCopyByLocale, InvoiceReminderState,
-    MAX_OFFSET_DAYS, MAX_STEPS, MIN_OFFSET_DAYS, PaymentReminderSequence,
-    PaymentReminderSequenceNew, PaymentReminderSequencePatch, PaymentReminderStepInput,
-    SequenceRef,
-};
-use crate::errors::StoreError;
 use crate::repositories::CustomerEmailsInterface;
 use crate::services::customer_locale::customer_enabled_locales;
 use crate::services::payment_reminders::audience::{
@@ -44,6 +33,17 @@ use diesel_models::query::payment_reminders::{
     count_distinct_customers, list_open_invoice_ids_for_entity, manual_reminder_recorded,
 };
 use error_stack::Report;
+use meteroid_domain::InvoicingEntity;
+use meteroid_domain::StoreResult;
+use meteroid_domain::customer_emails::{EmailContext, EmailKind};
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::payment_reminders::{
+    Audience, CustomerReminderPreference, EmailCopy, EmailCopyByLocale, InvoiceReminderState,
+    MAX_OFFSET_DAYS, MAX_STEPS, MIN_OFFSET_DAYS, PaymentReminderSequence,
+    PaymentReminderSequenceNew, PaymentReminderSequencePatch, PaymentReminderStepInput,
+    SequenceRef,
+};
 use scoped_futures::ScopedFutureExt;
 use std::collections::{HashMap, HashSet};
 

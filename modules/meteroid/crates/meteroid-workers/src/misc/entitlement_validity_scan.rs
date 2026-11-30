@@ -9,8 +9,9 @@ use diesel_async::RunQueryDsl;
 use distributed_lock::LeaderElection;
 use error_stack::Report;
 use meteroid_app::config::ParsedCron;
-use meteroid_store::errors::StoreError;
-use meteroid_store::{Store, StoreResult};
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_store::Store;
 use scoped_futures::ScopedFutureExt;
 use std::sync::Arc;
 

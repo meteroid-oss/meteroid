@@ -1,8 +1,8 @@
 use common_domain::ids::{BaseId, CustomerId, EventId, FeatureId, SubscriptionId, TenantId};
 use diesel_models::PgConn;
 use diesel_models::pgmq::PgmqMessageRowNew;
-use meteroid_store::domain::outbox_event::OutboxEvent;
-use meteroid_store::domain::usage_alert_events::{AlertReading, EntitlementAlertEvent};
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::usage_alert_events::{AlertReading, EntitlementAlertEvent};
 
 /// Publishes a beta `entitlement.limit_reached` event, as the usage-monitor engine does.
 pub async fn publish_entitlement_limit_reached(conn: &mut PgConn, tenant_id: TenantId) {

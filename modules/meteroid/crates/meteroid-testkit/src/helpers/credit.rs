@@ -1,10 +1,10 @@
 //! Customer credit reads and grants every credit test states its amounts through.
 use chrono::{DateTime, Utc};
 use common_domain::ids::{BaseId, CreditGrantId, CustomerId, ProductId, SubscriptionId, TenantId};
-use meteroid_store::Store;
-use meteroid_store::domain::credit::{
+use meteroid_domain::credit::{
     CreditApplication, CreditCost, CreditWallet, GrantClassification, GrantScope,
 };
+use meteroid_store::Store;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit::customer_credit::DEFAULT_PRIORITY;
 use meteroid_store::repositories::credit::customer_credit_wallets::{
@@ -310,7 +310,7 @@ pub async fn effective_from_fixture_start(store: &Store, grant_id: CreditGrantId
 /// grant never holds more than it was funded with. An unswept expiry appears as a synthesized
 /// line leaving only what the sweep will roll over, which the wallet's balance counts too.
 pub async fn assert_ledger_balances(store: &Store, tenant_id: TenantId, customer_id: CustomerId) {
-    use meteroid_store::domain::credit::CreditGrantState;
+    use meteroid_domain::credit::CreditGrantState;
     for wallet in wallets(store, tenant_id, customer_id).await {
         let (entries, total) = store
             .customer_credit_ledger(tenant_id, wallet.id, 1000, 0)
@@ -520,8 +520,8 @@ pub async fn reduced_tax_unit_product(
 ) -> ProductId {
     use crate::data::ids::{INVOICING_ENTITY_ID, PRODUCT_FAMILY_ID, TENANT_ID};
     use diesel_models::products::ProductRowNew;
-    use meteroid_store::domain::accounting::{TaxRateNew, TaxRateRule};
-    use meteroid_store::domain::credit_units::CreditUnitPatch;
+    use meteroid_domain::accounting::{TaxRateNew, TaxRateRule};
+    use meteroid_domain::credit_units::CreditUnitPatch;
     use meteroid_store::repositories::CreditUnitsInterface;
     use meteroid_store::repositories::accounting::AccountingInterface;
     use meteroid_store::repositories::tax_categories::TaxCategoryInterface;
@@ -587,7 +587,7 @@ pub async fn add_paid(
     customer_id: CustomerId,
     face: i64,
     cost: i64,
-) -> meteroid_store::StoreResult<FundedCustomerCreditWallet> {
+) -> meteroid_domain::StoreResult<FundedCustomerCreditWallet> {
     let currency = store
         .find_customer_by_id(customer_id, tenant_id)
         .await?

@@ -13,10 +13,10 @@ use common_domain::ids::{
 };
 use diesel_async::SimpleAsyncConnection;
 use diesel_models::enums::{BillingPeriodEnum as DieselBillingPeriodEnum, SubscriptionStatusEnum};
+use meteroid_domain::{UsagePeriod, UsagePricingModel};
 use meteroid_store::clients::usage::{
     GroupedUsageData, MockUsageClient, MockUsageDataParams, UsageData,
 };
-use meteroid_store::domain::{UsagePeriod, UsagePricingModel};
 use rust_decimal::Decimal;
 
 use crate::data::ids::*;
@@ -339,7 +339,7 @@ async fn a_draft_invoiced_at_creation_is_issued_once_at_the_start() {
     assert_eq!(draft.len(), 1);
     assert_eq!(
         draft[0].status,
-        meteroid_store::domain::enums::InvoiceStatusEnum::Draft
+        meteroid_domain::enums::InvoiceStatusEnum::Draft
     );
     sql(
         &env,
@@ -364,7 +364,7 @@ async fn a_draft_invoiced_at_creation_is_issued_once_at_the_start() {
             .collect::<Vec<_>>(),
         vec![(
             draft[0].id,
-            meteroid_store::domain::enums::InvoiceStatusEnum::Finalized,
+            meteroid_domain::enums::InvoiceStatusEnum::Finalized,
             RATE_CENTS + SETUP_CENTS
         )]
     );
@@ -485,8 +485,8 @@ async fn a_manually_activated_paid_trial_bills_its_first_period() {
         .plan_version(PLAN_VERSION_PAID_TRIAL_ID)
         .start_date(day(2024, 1, 1))
         .manual()
-        .trial(meteroid_store::domain::trials::TrialRequest::Custom {
-            length: meteroid_store::domain::trials::TrialLength::Days(7),
+        .trial(meteroid_domain::trials::TrialRequest::Custom {
+            length: meteroid_domain::trials::TrialLength::Days(7),
             free: None,
             trial_plan: Some(None),
             at_end: None,
@@ -533,9 +533,9 @@ async fn a_manually_activated_paid_trial_bills_its_first_period() {
 #[tokio::test]
 async fn replay_entry_points_refuse_a_tenant_that_is_not_a_sandbox() {
     use common_domain::actor::Actor;
-    use meteroid_store::domain::coupons::{CouponDiscount, CouponNew};
-    use meteroid_store::domain::enums::SubscriptionActivationCondition;
-    use meteroid_store::domain::{CreateSubscription, SubscriptionNew};
+    use meteroid_domain::coupons::{CouponDiscount, CouponNew};
+    use meteroid_domain::enums::SubscriptionActivationCondition;
+    use meteroid_domain::{CreateSubscription, SubscriptionNew};
     use meteroid_store::services::InvoiceDelivery;
     use meteroid_store::services::sandbox_replay::SandboxReplayInterface;
 

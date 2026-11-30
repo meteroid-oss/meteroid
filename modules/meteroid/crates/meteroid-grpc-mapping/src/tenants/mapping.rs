@@ -1,12 +1,12 @@
 pub mod tenants {
     use crate::tenants::error::TenantApiError;
+    use meteroid_domain as domain;
     use meteroid_grpc::meteroid::api::tenants::v1::CreateTenantRequest;
     use meteroid_grpc::meteroid::api::tenants::v1::EmailDeliveryMode as GrpcEmailDeliveryMode;
     use meteroid_grpc::meteroid::api::tenants::v1::Tenant;
     use meteroid_grpc::meteroid::api::tenants::v1::TenantEnvironmentEnum as GrpcTenantEnvironmentEnum;
     use meteroid_grpc::meteroid::api::tenants::v1::TenantStatusEnum as GrpcTenantStatusEnum;
     use meteroid_grpc::meteroid::api::tenants::v1::TenantUpdate as GrpcTenantUpdate;
-    use meteroid_store::domain;
 
     pub fn domain_to_server(tenant: domain::Tenant) -> Tenant {
         Tenant {
@@ -151,7 +151,7 @@ pub mod tenants {
 #[cfg(test)]
 mod tests {
     use super::tenants::delivery_mode_from_grpc;
-    use meteroid_store::domain::enums::EmailDeliveryMode;
+    use meteroid_domain::enums::EmailDeliveryMode;
 
     #[test]
     fn unknown_delivery_mode_is_refused_not_live() {

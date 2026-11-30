@@ -1,0 +1,32 @@
+[package]
+name = "diesel-models-dunning"
+version = "0.1.0"
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+diesel-models-core.workspace = true
+chrono = { workspace = true, features = [ "serde"] }
+diesel = { workspace = true, features = ["64-column-tables", "chrono"] }
+diesel-async.workspace = true
+uuid = { workspace = true, features = ["serde", "v5"] }
+serde_json.workspace = true
+error-stack.workspace = true
+common-clock = { workspace = true }
+common-domain = { workspace = true, features = ["diesel"] }
+serde = { workspace = true, features = ["derive"] }
+workspace-hack = { version = "0.1", path = "../../../../crates/workspace-hack" }
+
+[package.metadata.cargo-machete]
+# used via derives, which machete misses
+ignored = ["serde"]
+
+[package.metadata.cargo-shear]
+ignored = ["serde"]
+
+# `RUSTFLAGS="--cfg diesel_backend_check"` turns on diesel's check_for_backend: clearer errors for a
+# field whose type does not match its column, at ~1 s of type checking per model.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(diesel_backend_check)"] }

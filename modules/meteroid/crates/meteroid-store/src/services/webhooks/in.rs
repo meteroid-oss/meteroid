@@ -1,12 +1,12 @@
-use crate::StoreResult;
-use crate::domain::pgmq::{PgmqQueue, WebhookInProcessEvent};
-use crate::domain::webhooks::{WebhookInEvent, WebhookInEventNew};
-use crate::errors::StoreError;
 use crate::repositories::pgmq::PgmqInterface;
 use crate::services::ServicesEdge;
 use common_domain::ids::TenantId;
 use diesel_models::webhooks::{WebhookInEventRow, WebhookInEventRowNew};
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::pgmq::{PgmqQueue, WebhookInProcessEvent};
+use meteroid_domain::webhooks::{WebhookInEvent, WebhookInEventNew};
 use scoped_futures::ScopedFutureExt;
 use uuid::Uuid;
 

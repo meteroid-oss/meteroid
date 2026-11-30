@@ -15,10 +15,10 @@ use common_grpc::middleware::server::auth::api_token_validator::{
 use common_grpc::middleware::server::auth::{AuthorizedAsTenant, TenantActor, TenantEnv};
 use http::request::Parts;
 use http::{HeaderMap, Request};
+use meteroid_domain::api_key_permissions::{AccessLevel, ApiKeyPermissions, ApiResource};
+use meteroid_domain::errors::StoreError;
 use meteroid_rest_common::error::{ErrorCode, RestErrorResponse};
 use meteroid_store::Store;
-use meteroid_store::domain::api_key_permissions::{AccessLevel, ApiKeyPermissions, ApiResource};
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::OrganizationsInterface;
 use meteroid_store::repositories::api_tokens::{ApiTokensInterface, is_publishable_key};
 use tracing::{error, log};
@@ -296,7 +296,7 @@ impl RestrictedKeyPermissions {
     /// Whether `restricted`, the request's key grants when restricted, allows `resource`.
     pub fn allow(
         restricted: Option<&Self>,
-        resource: meteroid_store::domain::api_key_permissions::ApiResource,
+        resource: meteroid_domain::api_key_permissions::ApiResource,
         write: bool,
     ) -> bool {
         restricted.is_none_or(|key| key.0.allows(resource, write))
@@ -471,7 +471,7 @@ async fn validate_api_token_by_id_cached(
         });
     }
 
-    use meteroid_store::domain::enums::TenantEnvironmentEnum;
+    use meteroid_domain::enums::TenantEnvironmentEnum;
     let tenant_env = if res.environment == TenantEnvironmentEnum::Production {
         TenantEnv::Production
     } else {
@@ -555,9 +555,7 @@ mod tests {
         scope_permissions,
     };
     use http::Method;
-    use meteroid_store::domain::api_key_permissions::{
-        AccessLevel, ApiKeyPermissions, ApiResource,
-    };
+    use meteroid_domain::api_key_permissions::{AccessLevel, ApiKeyPermissions, ApiResource};
 
     #[test]
     fn an_unrestricted_key_allows_all_and_a_restricted_one_its_grants() {

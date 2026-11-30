@@ -16,10 +16,10 @@ use crate::v2::refs::{ReferenceIds, Refs};
 use crate::v2::subscriptions::render::fee_charge;
 use common_domain::ids::{AddOnId, PlanId, PlanVersionId, QuoteId, TenantId};
 use common_utils::decimals::ToSubunit;
-use meteroid_store::constants::Currencies;
-use meteroid_store::domain::enums::BillingPeriodEnum;
-use meteroid_store::domain::plan_minimums::MinimumScope;
-use meteroid_store::domain::quotes::{self as domain, DetailedQuote};
+use meteroid_domain::constants::Currencies;
+use meteroid_domain::enums::BillingPeriodEnum;
+use meteroid_domain::plan_minimums::MinimumScope;
+use meteroid_domain::quotes::{self as domain, DetailedQuote};
 use meteroid_store::repositories::QuotesInterface;
 use meteroid_store::repositories::plans::PlansInterfaceAuto;
 use rust_decimal::Decimal;
@@ -106,7 +106,7 @@ pub async fn totals(
     }
 }
 
-pub fn term_out(term: &meteroid_store::domain::subscription_phases::QuoteTerm) -> QuoteTerm {
+pub fn term_out(term: &meteroid_domain::subscription_phases::QuoteTerm) -> QuoteTerm {
     QuoteTerm {
         term_months: term.term_months,
         auto_renew: term.auto_renew,

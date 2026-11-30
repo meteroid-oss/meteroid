@@ -1,26 +1,26 @@
 //! Selling invoice credit: a one-off invoice with a single `Credit` line; paying it funds a paid
 //! grant exactly once.
-use crate::StoreResult;
-use crate::constants::Currencies;
-use crate::domain::credit::CreditWallet;
-use crate::domain::entity_activity::Actor;
-use crate::domain::enums::InvoiceStatusEnum;
-use crate::domain::price_components::CreditExpiry;
-use crate::domain::{ChargeType, CreditPurchaseLineName, Customer, DetailedInvoice, LineItem};
-use crate::errors::StoreError;
 use crate::repositories::InvoiceInterface;
 use crate::repositories::credit::CustomerCreditWalletsInterface;
-use crate::repositories::credit::customer_credit::source;
 use crate::services::credit::invalid;
 use crate::services::{InvoiceDelivery, IssueAt, Services, ServicesEdge};
 use crate::store::PgConn;
-use crate::utils::local_id::{IdType, LocalId};
 use common_domain::ids::{BaseId, CreditGrantId, CustomerId, TenantId, WalletId};
 use diesel_models::customer_credit::{
     CreditPurchaseRow, CreditPurchaseRowNew, CustomerCreditAccountRow, CustomerCreditGrantRow,
 };
 use diesel_models::customers::CustomerRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::constants::Currencies;
+use meteroid_domain::credit::CreditWallet;
+use meteroid_domain::credit::source;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::enums::InvoiceStatusEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::price_components::CreditExpiry;
+use meteroid_domain::utils::local_id::{IdType, LocalId};
+use meteroid_domain::{ChargeType, CreditPurchaseLineName, Customer, DetailedInvoice, LineItem};
 use rust_decimal::Decimal;
 use scoped_futures::ScopedFutureExt;
 
@@ -394,7 +394,7 @@ pub(super) fn credit_purchase_line(
         tax_rate: Decimal::ZERO,
         tax_details: vec![],
         group_by_dimensions: None,
-        kind: crate::domain::LineItemKind::Credit,
+        kind: meteroid_domain::LineItemKind::Credit,
         credit_grant_amount: Some(amount_minor),
         credit_grant_expiry: expires_in_months.map(CreditExpiry::Month),
         credit_grant_included: false,
@@ -429,7 +429,7 @@ mod tests {
         assert_eq!(line.quantity, Some(Decimal::ONE));
         assert_eq!(line.amount_subtotal, 5_000);
         assert_eq!(line.credit_grant_amount, Some(5_000));
-        assert_eq!(line.kind, crate::domain::LineItemKind::Credit);
+        assert_eq!(line.kind, meteroid_domain::LineItemKind::Credit);
     }
 
     #[test]
@@ -459,7 +459,7 @@ mod tests {
         let line = credit_purchase_line(1_200_000, 2, date(), Some(12));
         assert_eq!(
             line.credit_grant_expiry,
-            Some(crate::domain::price_components::CreditExpiry::Month(12))
+            Some(meteroid_domain::price_components::CreditExpiry::Month(12))
         );
         assert!(
             credit_purchase_line(1, 2, date(), None)

@@ -8,9 +8,9 @@ use diesel_models::trial_offers::{TrialOfferRow, TrialRedemptionRow};
 
 use super::resolve::{PlanRef, already_had};
 use super::{db, invalid};
-use crate::StoreResult;
-use crate::domain::trials::{ResolvedTrial, TrialEligibility, TrialEndAction, TrialOffer};
 use crate::services::Services;
+use meteroid_domain::StoreResult;
+use meteroid_domain::trials::{ResolvedTrial, TrialEligibility, TrialEndAction, TrialOffer};
 
 /// Whether `customer` was already given what `offer` gives once on `plan`.
 pub(super) async fn given_tx(

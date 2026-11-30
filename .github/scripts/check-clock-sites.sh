@@ -7,7 +7,8 @@ set -euo pipefail
 ROOT="${1:-.}"
 SOURCES=(
   "$ROOT/modules/meteroid/crates/meteroid-store/src"
-  "$ROOT/modules/meteroid/crates/diesel-models/src"
+  "$ROOT/modules/meteroid/crates/meteroid-domain/src"
+  "$ROOT"/modules/meteroid/crates/diesel-models*/src
   "$ROOT/modules/meteroid/crates/meteroid-workers/src"
   "$ROOT/modules/meteroid/crates/meteroid-api/src"
   "$ROOT/modules/meteroid/crates/meteroid-rest/src"

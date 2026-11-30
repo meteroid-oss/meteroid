@@ -1,8 +1,5 @@
 //! The customer credit an invoice may draw, and how the draw lands on its totals. Promotional
 //! credit comes off the lines before tax (`promotional`); paid credit pays the taxed total.
-use crate::StoreResult;
-use crate::domain::{InvoiceLinesPatch, LineItem, LineItemKind};
-use crate::errors::StoreError;
 #[cfg(test)]
 use crate::repositories::credit::allocation::CreditRequest;
 use crate::services::credit::forecast::CreditBooks;
@@ -17,6 +14,9 @@ use common_domain::ids::{CustomerId, InvoiceId, SubscriptionId, TenantId};
 use diesel_models::enums::{PaymentStatusEnum, PaymentTypeEnum};
 use diesel_models::payments::PaymentTransactionRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{InvoiceLinesPatch, LineItem, LineItemKind};
 
 /// Whose credit an invoice draws and which usage periods it bills, for an estimate of the draw
 /// finalizing at `at` would make.
@@ -164,9 +164,9 @@ pub(crate) fn record_applied_credit(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::invoice_lines::LineItem;
     use chrono::NaiveDate;
     use common_domain::ids::{BaseId, BillableMetricId, SubscriptionId};
+    use meteroid_domain::invoice_lines::LineItem;
     use rust_decimal::Decimal;
 
     fn line(amount: i64, usage: bool, kind: LineItemKind) -> LineItem {
@@ -278,7 +278,7 @@ mod tests {
         );
         assert_eq!(usage_gross_subtotal(&[taxed.clone()], true).unwrap(), 1_200);
 
-        taxed.tax_inclusive_quote = Some(crate::domain::invoice_lines::TaxInclusiveQuote {
+        taxed.tax_inclusive_quote = Some(meteroid_domain::invoice_lines::TaxInclusiveQuote {
             amount_subtotal: 1_199,
             unit_price: None,
             sub_lines: Vec::new(),

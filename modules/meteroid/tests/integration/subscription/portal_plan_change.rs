@@ -7,8 +7,8 @@ use crate::data::ids::*;
 use crate::harness::{TestEnv, subscription, test_env};
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, InvoiceId, PlanId, PlanVersionId, SubscriptionId};
+use meteroid_domain::PlanPatch;
 use meteroid_grpc::meteroid::portal::subscription::v1 as portal;
-use meteroid_store::domain::PlanPatch;
 use meteroid_store::repositories::{PlansInterface, PricingPagesInterface};
 
 pub(crate) async fn rank(env: &TestEnv, plan_id: PlanId, rank: Option<i32>) {
@@ -30,10 +30,10 @@ pub(crate) async fn rank(env: &TestEnv, plan_id: PlanId, rank: Option<i32>) {
 }
 
 pub(crate) fn request<T>(env: &TestEnv, message: T) -> tonic::Request<T> {
-    let token = meteroid_store::jwt_claims::generate_portal_token(
+    let token = meteroid_domain::jwt_claims::generate_portal_token(
         &env.setup.config.jwt_secret,
         TENANT_ID,
-        meteroid_store::jwt_claims::ResourceAccess::Customer(CUST_UBER_ID),
+        meteroid_domain::jwt_claims::ResourceAccess::Customer(CUST_UBER_ID),
         None,
         None,
         false,
@@ -206,7 +206,7 @@ async fn portal_plan_change_is_limited_to_the_offered_plans(#[future] test_env: 
 }
 
 async fn sell_by_sales(env: &TestEnv, plan_id: PlanId, sales_led: bool) {
-    use meteroid_store::domain::pricing_pages::PlanPricingPage;
+    use meteroid_domain::pricing_pages::PlanPricingPage;
     env.store()
         .update_plan_pricing_page(
             TENANT_ID,
@@ -264,7 +264,7 @@ async fn portal_never_offers_a_sales_led_plan(#[future] test_env: TestEnv) {
         .pricing_page(
             TENANT_ID,
             PRODUCT_FAMILY_ID,
-            meteroid_store::domain::pricing_pages::PricingPageRequest::default(),
+            meteroid_domain::pricing_pages::PricingPageRequest::default(),
         )
         .await
         .expect("the pricing page");
@@ -561,7 +561,7 @@ async fn awaiting_review(env: &TestEnv, invoice_id: InvoiceId) -> i64 {
 #[rstest]
 #[tokio::test]
 async fn a_customer_upgrade_without_auto_advance_awaits_review(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::enums::InvoiceStatusEnum;
+    use meteroid_domain::enums::InvoiceStatusEnum;
     use meteroid_store::repositories::InvoiceInterface;
 
     let env = test_env.await;

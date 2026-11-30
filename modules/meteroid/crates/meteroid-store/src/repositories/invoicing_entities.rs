@@ -1,19 +1,20 @@
-use crate::StoreResult;
-use crate::domain::customer_emails::{DEFAULT_REMINDER_SEND_HOUR, EmailKind};
-use crate::domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
-use crate::domain::invoicing_entities::{FooterTranslation, FooterTranslations, InvoicingEntity};
-use crate::domain::{
-    InvoicingEntityNew, InvoicingEntityPatch, InvoicingEntityProviders,
-    InvoicingEntityProvidersPatch, TaxResolverEnum,
-};
-use crate::errors::StoreError;
+use crate::adapters::payment::account::ConnectorCapabilities;
 use crate::repositories::connectors::ConnectorsInterface;
 use crate::services::customer_locale::customer_default_locale;
 use crate::services::utils::is_valid_number_pattern;
 use crate::store::{PgConn, Store, StoreInternal};
-use crate::utils::text::blank_to_none;
 use common_domain::country::CountryCode;
 use common_domain::ids::{BaseId, InvoicingEntityId, OrganizationId, TaxCategoryId, TenantId};
+use meteroid_domain::StoreResult;
+use meteroid_domain::customer_emails::{DEFAULT_REMINDER_SEND_HOUR, EmailKind};
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::invoicing_entities::{FooterTranslation, FooterTranslations, InvoicingEntity};
+use meteroid_domain::utils::text::blank_to_none;
+use meteroid_domain::{
+    InvoicingEntityNew, InvoicingEntityPatch, InvoicingEntityProviders,
+    InvoicingEntityProvidersPatch, TaxResolverEnum,
+};
 use uuid::uuid;
 
 /// Built-in "Digital services" tax category (seeded, standard-rated) — the default

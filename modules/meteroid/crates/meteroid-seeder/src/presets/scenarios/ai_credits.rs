@@ -18,13 +18,13 @@ use crate::presets::credit_traffic::{
     MODEL_PROPERTY, MODELS, TOKENS_METRIC, TOKENS_PER_PRICE_UNIT, TOKENS_PROPERTY, traffic_for,
 };
 use chrono::Duration;
-use meteroid_store::domain::credit_exhausted::{CreditExhaustedRule, UsageAtZero};
-use meteroid_store::domain::enums::TaxResolverEnum;
-use meteroid_store::domain::price_components::{
+use meteroid_domain::credit_exhausted::{CreditExhaustedRule, UsageAtZero};
+use meteroid_domain::enums::TaxResolverEnum;
+use meteroid_domain::price_components::{
     CreditExpiry, CreditRollover, DimensionRate, DimensionRates, UsagePricingModel,
 };
-use meteroid_store::domain::rate_cards::RateCardUnmatched;
-use meteroid_store::domain::{
+use meteroid_domain::rate_cards::RateCardUnmatched;
+use meteroid_domain::{
     BillingMetricAggregateEnum, BillingPeriodEnum, CustomerTaxRate, Dimension, PlanTypeEnum,
     SegmentationMatrix, UnitConversionRoundingEnum,
 };

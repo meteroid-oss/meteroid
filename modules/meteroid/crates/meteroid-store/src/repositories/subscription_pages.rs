@@ -1,8 +1,5 @@
 //! Subscriptions as API v2 reads them (ADR-0013 §10): with their external id and `updated_at`,
 //! listed by keyset in SQL, the collection being unbounded.
-use crate::StoreResult;
-use crate::domain::{Subscription, SubscriptionStatusEnum};
-use crate::errors::StoreError;
 use crate::store::Store;
 use chrono::{DateTime, Utc};
 use common_domain::ids::{CustomerId, PlanId, SubscriptionId, TenantId};
@@ -10,6 +7,9 @@ use diesel_models::PgConn;
 use diesel_models::query::subscriptions::subscription_activity;
 use diesel_models::subscriptions::{SubscriptionForDisplayRow, SubscriptionRow};
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{Subscription, SubscriptionStatusEnum};
 use std::collections::HashMap;
 
 /// What a page of subscriptions is narrowed to.
@@ -25,7 +25,7 @@ pub struct SubscriptionPageFilter {
     /// Only those created before it.
     pub created_before: Option<DateTime<Utc>>,
     /// Only those whose trial matches.
-    pub trial: Option<crate::domain::trials::TrialListFilter>,
+    pub trial: Option<meteroid_domain::trials::TrialListFilter>,
     /// Newest first, else oldest first.
     pub newest_first: bool,
 }

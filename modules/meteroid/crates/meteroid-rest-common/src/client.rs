@@ -1,7 +1,7 @@
 use common_domain::auth::PortalScope;
 use common_domain::ids::{ApiTokenId, CustomerId, TenantId};
 use common_grpc::middleware::server::auth::TenantEnv;
-use meteroid_store::jwt_claims::ClientClaims;
+use meteroid_domain::jwt_claims::ClientClaims;
 
 /// A customer portal token accepted on the client API.
 #[derive(Clone)]

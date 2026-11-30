@@ -6,19 +6,17 @@ use std::str::FromStr;
 use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, CustomerId, InvoiceId, PlanVersionId, SubscriptionId};
-use meteroid_store::domain::coupons::{CouponDiscount, CouponNew};
-use meteroid_store::domain::enums::{
+use meteroid_domain::coupons::{CouponDiscount, CouponNew};
+use meteroid_domain::enums::{
     BillingMetricAggregateEnum, BillingPeriodEnum, BillingType, CustomerType, InvoiceStatusEnum,
     PlanStatusEnum, PlanTypeEnum,
 };
-use meteroid_store::domain::price_components::{
+use meteroid_domain::price_components::{
     FeeType, PriceComponentNewInternal, PriceEntry, PriceInput, ProductRef, UsagePricingModel,
 };
-use meteroid_store::domain::prices::{extract_fee_structure, extract_pricing};
-use meteroid_store::domain::subscription_coupons::{
-    CreateSubscriptionCoupon, CreateSubscriptionCoupons,
-};
-use meteroid_store::domain::{
+use meteroid_domain::prices::{extract_fee_structure, extract_pricing};
+use meteroid_domain::subscription_coupons::{CreateSubscriptionCoupon, CreateSubscriptionCoupons};
+use meteroid_domain::{
     Address, BillableMetricNew, CustomerNew, CustomerTaxRate, CustomerTaxStatus, FullPlanNew,
     Invoice, PaginationRequest, PlanNew, PlanVersionNewInternal,
 };

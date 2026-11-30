@@ -4,12 +4,12 @@ use crate::services::storage::{self, ObjectKind, ObjectStoreService};
 use common_domain::ids::{InvoiceId, InvoicingEntityId, StoredDocumentId, TenantId};
 use error_stack::{Report, ResultExt};
 use image::ImageFormat::Png;
+use meteroid_domain::credit_units::CreditUnitsById;
+use meteroid_domain::einvoicing::{EInvoicingOutcome, EInvoicingReport};
+use meteroid_domain::subscriptions::PaymentMethodsConfig;
+use meteroid_domain::{Invoice, InvoicingEntity, LineItem, ResolvedPaymentMethod};
 use meteroid_invoicing::{einvoicing, pdf, svg};
 use meteroid_store::Store;
-use meteroid_store::domain::credit_units::CreditUnitsById;
-use meteroid_store::domain::einvoicing::{EInvoicingOutcome, EInvoicingReport};
-use meteroid_store::domain::subscriptions::PaymentMethodsConfig;
-use meteroid_store::domain::{Invoice, InvoicingEntity, LineItem, ResolvedPaymentMethod};
 use meteroid_store::repositories::CreditUnitsInterface;
 use meteroid_store::repositories::InvoiceInterface;
 use meteroid_store::repositories::bank_accounts::BankAccountsInterface;
@@ -72,16 +72,16 @@ async fn build_line_groups(
 /// The two parts of `invoice`'s carried balance, for its document.
 pub async fn invoice_carry(
     store: &Arc<Store>,
-    invoice: &meteroid_store::domain::Invoice,
-) -> Result<meteroid_store::domain::CarrySummary, Report<InvoicingRenderError>> {
+    invoice: &meteroid_domain::Invoice,
+) -> Result<meteroid_domain::CarrySummary, Report<InvoicingRenderError>> {
     if invoice.carried_balance == 0 && invoice.total >= 0 {
-        return Ok(meteroid_store::domain::CarrySummary::default());
+        return Ok(meteroid_domain::CarrySummary::default());
     }
     let links = store
         .list_carry_links(invoice.tenant_id, invoice.id)
         .await
         .change_context(InvoicingRenderError::StoreError)?;
-    Ok(meteroid_store::domain::CarrySummary::of(invoice, &links))
+    Ok(meteroid_domain::CarrySummary::of(invoice, &links))
 }
 
 pub async fn line_credit_units(
@@ -109,10 +109,10 @@ pub async fn line_credit_units(
 }
 
 fn document_purchase_name(
-    name: meteroid_store::domain::CreditPurchaseLineName,
+    name: meteroid_domain::CreditPurchaseLineName,
 ) -> meteroid_invoicing::typst_render::CreditPurchaseName {
+    use meteroid_domain::CreditPurchaseLineName;
     use meteroid_invoicing::typst_render::CreditPurchaseName;
-    use meteroid_store::domain::CreditPurchaseLineName;
     match name {
         CreditPurchaseLineName::WalletTopUp => CreditPurchaseName::WalletTopUp,
         CreditPurchaseLineName::AutomaticTopUp => CreditPurchaseName::AutomaticTopUp,
@@ -124,7 +124,7 @@ fn document_purchase_name(
 pub fn purchase_memo(memo: Option<String>, lines: &[LineItem], lang: &str) -> Option<String> {
     let name = memo
         .as_deref()
-        .and_then(meteroid_store::domain::CreditPurchaseLineName::from_stored_name)
+        .and_then(meteroid_domain::CreditPurchaseLineName::from_stored_name)
         .filter(|_| {
             lines
                 .iter()
@@ -149,10 +149,10 @@ pub fn purchase_line_text(
     currency: &str,
     credit_units: &CreditUnitsById,
 ) -> Option<(String, Option<String>)> {
+    use meteroid_domain::price_components::CreditExpiry;
     use meteroid_invoicing::typst_render::{
         CreditPurchaseDetail, CreditPurchaseName, credit_purchase_description, credit_purchase_name,
     };
-    use meteroid_store::domain::price_components::CreditExpiry;
 
     let name = document_purchase_name(line.credit_purchase_name()?);
     let valid_months = match source.credit_grant_expiry {
@@ -253,7 +253,7 @@ async fn resolve_payment_info(
     // A consolidated child is superseded by its parent and must never be presented as payable;
     // a carried invoice is collected with the next one.
     if invoice.is_consolidated_child()
-        || invoice.payment_status == meteroid_store::domain::enums::InvoicePaymentStatus::Carried
+        || invoice.payment_status == meteroid_domain::enums::InvoicePaymentStatus::Carried
     {
         return Ok(PaymentInfo::default());
     }
@@ -922,13 +922,13 @@ impl PdfRenderingService {
 mod mapper {
     use crate::errors::InvoicingRenderError;
     use error_stack::Report;
+    use meteroid_domain::constants::Countries;
     use meteroid_invoicing::model as invoicing_model;
-    use meteroid_store::constants::Countries;
 
+    use meteroid_domain as store_model;
+    use meteroid_domain::credit_units::CreditUnitsById;
+    use meteroid_domain::historical_rates::HistoricalRate;
     use meteroid_invoicing::model::Flags;
-    use meteroid_store::domain as store_model;
-    use meteroid_store::domain::credit_units::CreditUnitsById;
-    use meteroid_store::domain::historical_rates::HistoricalRate;
     use rust_decimal::Decimal;
     use rust_decimal::prelude::FromPrimitive;
     use std::collections::HashMap;
@@ -1070,7 +1070,7 @@ mod mapper {
         };
 
         let map_sub_line =
-            |sub_line: &meteroid_store::domain::SubLineItem| invoicing_model::InvoiceSubLine {
+            |sub_line: &meteroid_domain::SubLineItem| invoicing_model::InvoiceSubLine {
                 name: sub_line.name.clone(),
                 total: meteroid_money::Money::from_minor(sub_line.total, currency),
                 quantity: sub_line.quantity,
@@ -1216,9 +1216,9 @@ mod mapper {
         // mapping is a 1:1 structural copy into the invoicing model (cells stay typed; the renderer
         // formats money & dates with the invoice's currency and language).
         fn map_annex_cell(
-            cell: &meteroid_store::domain::invoices::InvoiceAnnexCell,
+            cell: &meteroid_domain::invoices::InvoiceAnnexCell,
         ) -> invoicing_model::AnnexCell {
-            use meteroid_store::domain::invoices::InvoiceAnnexCell as C;
+            use meteroid_domain::invoices::InvoiceAnnexCell as C;
             match cell {
                 C::Empty => invoicing_model::AnnexCell::Empty,
                 C::Text(s) => invoicing_model::AnnexCell::Text(s.clone()),
@@ -1268,10 +1268,10 @@ mod mapper {
             .tax_breakdown
             .iter()
             .map(|t| {
+                use meteroid_domain::invoices::SupplyBasis as StoreBasis;
+                use meteroid_domain::invoices::TaxExemptionType as StoreExemption;
                 use meteroid_invoicing::model::SupplyBasis as InvoicingBasis;
                 use meteroid_invoicing::model::TaxExemptionType as InvoicingExemption;
-                use meteroid_store::domain::invoices::SupplyBasis as StoreBasis;
-                use meteroid_store::domain::invoices::TaxExemptionType as StoreExemption;
 
                 let exemption_type = t.exemption_type.as_ref().map(|e| match e {
                     StoreExemption::ReverseCharge => InvoicingExemption::ReverseCharge,
@@ -1289,8 +1289,8 @@ mod mapper {
                 // What the levy is, so the renderer can word the row label in the
                 // document language; `None` (merchant custom taxes, rows persisted
                 // before the kind was recorded) keeps the stored name verbatim.
+                use meteroid_domain::invoices::TaxKind as StoreKind;
                 use meteroid_invoicing::model::TaxKind as InvoicingKind;
-                use meteroid_store::domain::invoices::TaxKind as StoreKind;
                 let tax_kind = t.tax_kind.map(|k| match k {
                     StoreKind::Vat => InvoicingKind::Vat,
                     StoreKind::Gst => InvoicingKind::Gst,
@@ -1453,8 +1453,8 @@ async fn get_logo_bytes_for_invoice(
 mod tests {
     use super::{purchase_line_text, purchase_memo};
     use common_domain::ids::{BaseId, CreditUnitId, TenantId};
-    use meteroid_store::domain::LineItem;
-    use meteroid_store::domain::credit_units::{CreditUnit, CreditUnitCode, CreditUnitsById};
+    use meteroid_domain::LineItem;
+    use meteroid_domain::credit_units::{CreditUnit, CreditUnitCode, CreditUnitsById};
 
     fn line(fields: serde_json::Value) -> LineItem {
         let mut base = serde_json::json!({

@@ -1,14 +1,8 @@
 use crate::hooks::CreditControlHooks;
 use crate::store::{PgConn, Store};
-use crate::{StoreResult, domain};
+use meteroid_domain::{self as domain, StoreResult};
 use scoped_futures::ScopedFutureExt;
 
-use crate::domain::entity_activity::Actor;
-use crate::domain::enums::ReversalKind;
-use crate::domain::outbox_event::OutboxEvent;
-use crate::domain::payment_transactions::{ObservedRefundStatus, PaymentTransaction};
-use crate::domain::{PaymentIntent, PaymentTransactionWithMethod};
-use crate::errors::StoreError;
 use crate::repositories::credit::customer_credit::PaymentMovement;
 use common_domain::ids::{BaseId, CreditNoteId, InvoiceId, PaymentTransactionId, TenantId};
 use diesel_models::invoices::InvoiceRow;
@@ -16,6 +10,12 @@ use diesel_models::payments::{
     PaymentTransactionRow, PaymentTransactionRowNew, PaymentTransactionRowPatch,
 };
 use error_stack::Report;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::enums::ReversalKind;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::payment_transactions::{ObservedRefundStatus, PaymentTransaction};
+use meteroid_domain::{PaymentIntent, PaymentTransactionWithMethod};
 
 /// A settled payment being INVOLUNTARILY clawed back: lost to a dispute or chargeback (the invoice
 /// stays paid, the loss is booked) or a failed collection (the invoice reopens). Drives
@@ -424,8 +424,8 @@ impl PaymentTransactionInterface for Store {
                         )
                         && let Some(invoice_id) = updated_transaction.invoice_id
                     {
-                        use crate::domain::customer_emails::{EmailContext, EmailKind};
                         use crate::repositories::customer_emails::CustomerEmailsInterface;
+                        use meteroid_domain::customer_emails::{EmailContext, EmailKind};
                         self.enqueue_customer_email_tx(
                             conn,
                             tenant_id,
@@ -443,7 +443,7 @@ impl PaymentTransactionInterface for Store {
 
                     // A pure id backfill is not a settlement event; don't broadcast it.
                     if status_changed {
-                        let mut event: crate::domain::outbox_event::PaymentTransactionEvent =
+                        let mut event: meteroid_domain::outbox_event::PaymentTransactionEvent =
                             transaction.clone().into();
                         event.settled_now = event.status == PaymentStatusEnum::Settled;
                         // A failed top-up discards its purchase document and detaches the payment.
@@ -724,7 +724,7 @@ impl PaymentTransactionInterface for Store {
                 tenant_id,
                 invoice_id,
                 None,
-                crate::domain::wallet_events::CreditUnrecoveredCause::PaymentRefunded,
+                meteroid_domain::wallet_events::CreditUnrecoveredCause::PaymentRefunded,
                 None,
             )
             .await?;
@@ -862,7 +862,7 @@ impl PaymentTransactionInterface for Store {
                         tenant_id,
                         invoice_id,
                         None,
-                        crate::domain::wallet_events::CreditUnrecoveredCause::PaymentRefunded,
+                        meteroid_domain::wallet_events::CreditUnrecoveredCause::PaymentRefunded,
                         None,
                     )
                     .await?;
@@ -907,7 +907,7 @@ impl PaymentTransactionInterface for Store {
                         tenant_id,
                         invoice_id,
                         None,
-                        crate::domain::wallet_events::CreditUnrecoveredCause::PaymentRefunded,
+                        meteroid_domain::wallet_events::CreditUnrecoveredCause::PaymentRefunded,
                         None,
                     )
                     .await?;

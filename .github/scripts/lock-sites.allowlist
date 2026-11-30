@@ -3,93 +3,93 @@
 # Keep it short and current: an entry whose function no longer locks fails the check.
 
 # The customer: first lock of every transaction that touches a customer's rows.
-modules/meteroid/crates/diesel-models/src/query/customers.rs::CustomerRow::lock | customer | the customer row, NO KEY UPDATE (inserts referencing it take KEY SHARE)
-modules/meteroid/crates/diesel-models/src/query/customers.rs::CustomerRow::select_for_update | customer | lock, returning the customer row
-modules/meteroid/crates/diesel-models/src/query/customers.rs::CustomerRow::lock_many | customer | several customers of a tenant in id order: the first lock of their transaction, or customers a batch upsert already locked (in conflict-key order) whose inputs it bumps
-modules/meteroid/crates/diesel-models/src/query/customers.rs::CustomerRow::lock_many_skip_locked | customer | signals reconcile: the first lock of its transaction, SKIP LOCKED, a busy customer waits for the next run
+modules/meteroid/crates/diesel-models-core/src/query/customers.rs::CustomerRow::lock | customer | the customer row, NO KEY UPDATE (inserts referencing it take KEY SHARE)
+modules/meteroid/crates/diesel-models-core/src/query/customers.rs::CustomerRow::select_for_update | customer | lock, returning the customer row
+modules/meteroid/crates/diesel-models-core/src/query/customers.rs::CustomerRow::lock_many | customer | several customers of a tenant in id order: the first lock of their transaction, or customers a batch upsert already locked (in conflict-key order) whose inputs it bumps
+modules/meteroid/crates/diesel-models-core/src/query/customers.rs::CustomerRow::lock_many_skip_locked | customer | signals reconcile: the first lock of its transaction, SKIP LOCKED, a busy customer waits for the next run
 
 # Rows read unlocked to find their customer, then locked behind it.
-modules/meteroid/crates/diesel-models/src/query/checkout_sessions.rs::CheckoutSessionRow::get_by_id_for_update | derive | the session's customer, then the session (NO KEY UPDATE: payments recorded against it take KEY SHARE)
+modules/meteroid/crates/diesel-models-quotes/src/query/checkout_sessions.rs::CheckoutSessionRow::get_by_id_for_update | derive | the session's customer, then the session (NO KEY UPDATE: payments recorded against it take KEY SHARE)
 
 # A customer's rows: locked only under its CustomerLock, in any order among themselves.
-modules/meteroid/crates/diesel-models/src/query/subscriptions_lifecycle.rs::SubscriptionRow::lock_subscription | dependent | subscription, NO KEY UPDATE (events, invoices and seats reference it)
-modules/meteroid/crates/diesel-models/src/query/slot_transactions.rs::SlotTransactionRow::fetch_by_subscription_id_and_quantity_locked | dependent | the seat checkpoint of a slot change, by managed quantity; reads take no lock
-modules/meteroid/crates/diesel-models/src/query/invoices.rs::InvoiceRow::lock_by_id | dependent | invoice, FOR UPDATE (drafts are deleted)
-modules/meteroid/crates/diesel-models/src/query/resources.rs::ResourceRow::lock_by_id | dependent | resource being deleted, FOR UPDATE: an override created meanwhile waits, then is seen
-modules/meteroid/crates/diesel-models/src/query/invoices.rs::InvoiceRow::find_consolidation_candidates | dependent | the customer's mergeable drafts, in id order
-modules/meteroid/crates/diesel-models/src/query/applied_coupons.rs::AppliedCouponDetailedRow::list_by_ids_for_update | dependent | the customer's applied coupons with their coupons (tenant rows), in coupon id order
-modules/meteroid/crates/diesel-models/src/query/credit_notes.rs::CreditNoteRow::find_by_id_for_update | dependent | credit note being finalized, voided or deleted
-modules/meteroid/crates/diesel-models/src/query/credit_notes.rs::CreditNoteRow::select_for_update_by_id | dependent | refund credit note drawn by a refund
-modules/meteroid/crates/diesel-models/src/query/customer_credit.rs::CustomerCreditAccountRow::lock_by_id | dependent | credit wallet (account), NO KEY UPDATE
-modules/meteroid/crates/diesel-models/src/query/customer_credit.rs::CustomerCreditGrantRow::lock_by_invoice | dependent | grants an invoice funded, in id order
-modules/meteroid/crates/diesel-models/src/query/customer_credit.rs::CustomerCreditGrantRow::lock_by_ids | dependent | the customer's grants among the ids, in id order
-modules/meteroid/crates/diesel-models/src/query/customer_credit.rs::CustomerCreditGrantRow::drawable | dependent | drawable grants of a wallet, in id order (unlocked when no lock is given)
-modules/meteroid/crates/diesel-models/src/query/customer_credit.rs::CustomerCreditGrantRow::lock_all | dependent | every grant of a wallet, in id order
-modules/meteroid/crates/diesel-models/src/query/customer_credit.rs::CreditUnrecoveredRow::find_for_update | dependent | the wallet's reported loss on one money flow
-modules/meteroid/crates/diesel-models/src/query/customer_credit_operation.rs::CustomerCreditOperationRow::lock_by_id | dependent | top-up operation
-modules/meteroid/crates/diesel-models/src/query/customer_credit_operation.rs::CustomerCreditOperationRow::find_idempotent_for_update | dependent | top-up idempotency anchor
-modules/meteroid/crates/diesel-models/src/query/customer_credit_operation.rs::CustomerCreditOperationRow::find_by_payment_transaction_for_update | dependent | top-up a payment funds
-modules/meteroid/crates/diesel-models/src/query/customer_credit_operation.rs::CustomerCreditOperationRow::find_settled_by_invoice_for_update | dependent | settled top-up a refund credit note takes credit back from
-modules/meteroid/crates/diesel-models/src/query/payment_transactions.rs::PaymentTransactionRow::get_by_id_for_update | dependent | payment, after its customer (lock_with_customer derives it)
-modules/meteroid/crates/diesel-models/src/query/payment_transactions.rs::PaymentTransactionRow::find_refund_by_provider_id | dependent | refund row patched under its parent payment
-modules/meteroid/crates/diesel-models/src/query/payment_reminders.rs::InvoicePaymentReminderRow::find_by_invoice_id_for_update | dependent | an invoice's reminder row, after the invoice
-modules/meteroid/crates/diesel-models/src/query/purchase_links.rs::PurchaseLinkSessionRow::lock_abandoned | dependent | abandoned purchase cleanup: the session, before cancelling its checkout and archiving its customer
+modules/meteroid/crates/diesel-models-billing/src/query/subscriptions_lifecycle.rs::SubscriptionRow::lock_subscription | dependent | subscription, NO KEY UPDATE (events, invoices and seats reference it)
+modules/meteroid/crates/diesel-models-dunning/src/query/slot_transactions.rs::SlotTransactionRow::fetch_by_subscription_id_and_quantity_locked | dependent | the seat checkpoint of a slot change, by managed quantity; reads take no lock
+modules/meteroid/crates/diesel-models-billing/src/query/invoices.rs::InvoiceRow::lock_by_id | dependent | invoice, FOR UPDATE (drafts are deleted)
+modules/meteroid/crates/diesel-models-ops/src/query/resources.rs::ResourceRow::lock_by_id | dependent | resource being deleted, FOR UPDATE: an override created meanwhile waits, then is seen
+modules/meteroid/crates/diesel-models-billing/src/query/invoices.rs::InvoiceRow::find_consolidation_candidates | dependent | the customer's mergeable drafts, in id order
+modules/meteroid/crates/diesel-models-offers/src/query/applied_coupons.rs::AppliedCouponDetailedRow::list_by_ids_for_update | dependent | the customer's applied coupons with their coupons (tenant rows), in coupon id order
+modules/meteroid/crates/diesel-models-billing/src/query/credit_notes.rs::CreditNoteRow::find_by_id_for_update | dependent | credit note being finalized, voided or deleted
+modules/meteroid/crates/diesel-models-billing/src/query/credit_notes.rs::CreditNoteRow::select_for_update_by_id | dependent | refund credit note drawn by a refund
+modules/meteroid/crates/diesel-models-credit/src/query/customer_credit.rs::CustomerCreditAccountRow::lock_by_id | dependent | credit wallet (account), NO KEY UPDATE
+modules/meteroid/crates/diesel-models-credit/src/query/customer_credit.rs::CustomerCreditGrantRow::lock_by_invoice | dependent | grants an invoice funded, in id order
+modules/meteroid/crates/diesel-models-credit/src/query/customer_credit.rs::CustomerCreditGrantRow::lock_by_ids | dependent | the customer's grants among the ids, in id order
+modules/meteroid/crates/diesel-models-credit/src/query/customer_credit.rs::CustomerCreditGrantRow::drawable | dependent | drawable grants of a wallet, in id order (unlocked when no lock is given)
+modules/meteroid/crates/diesel-models-credit/src/query/customer_credit.rs::CustomerCreditGrantRow::lock_all | dependent | every grant of a wallet, in id order
+modules/meteroid/crates/diesel-models-credit/src/query/customer_credit.rs::CreditUnrecoveredRow::find_for_update | dependent | the wallet's reported loss on one money flow
+modules/meteroid/crates/diesel-models-credit/src/query/customer_credit_operation.rs::CustomerCreditOperationRow::lock_by_id | dependent | top-up operation
+modules/meteroid/crates/diesel-models-credit/src/query/customer_credit_operation.rs::CustomerCreditOperationRow::find_idempotent_for_update | dependent | top-up idempotency anchor
+modules/meteroid/crates/diesel-models-credit/src/query/customer_credit_operation.rs::CustomerCreditOperationRow::find_by_payment_transaction_for_update | dependent | top-up a payment funds
+modules/meteroid/crates/diesel-models-credit/src/query/customer_credit_operation.rs::CustomerCreditOperationRow::find_settled_by_invoice_for_update | dependent | settled top-up a refund credit note takes credit back from
+modules/meteroid/crates/diesel-models-billing/src/query/payment_transactions.rs::PaymentTransactionRow::get_by_id_for_update | dependent | payment, after its customer (lock_with_customer derives it)
+modules/meteroid/crates/diesel-models-billing/src/query/payment_transactions.rs::PaymentTransactionRow::find_refund_by_provider_id | dependent | refund row patched under its parent payment
+modules/meteroid/crates/diesel-models-dunning/src/query/payment_reminders.rs::InvoicePaymentReminderRow::find_by_invoice_id_for_update | dependent | an invoice's reminder row, after the invoice
+modules/meteroid/crates/diesel-models-quotes/src/query/purchase_links.rs::PurchaseLinkSessionRow::lock_abandoned | dependent | abandoned purchase cleanup: the session, before cancelling its checkout and archiving its customer
 
 # Tenant rows.
-modules/meteroid/crates/diesel-models/src/query/invoicing_entities.rs::InvoicingEntityRow::select_for_update_by_id_and_tenant | tenant | document numbering after the customer and invoice; connector deletion takes it before the connector, as a checkout does
-modules/meteroid/crates/diesel-models/src/query/coupons.rs::CouponRow::list_by_ids_for_update | tenant | redemption limits, after the customers (checkout, credit codes, subscription creation lock them first), in id order
-modules/meteroid/crates/diesel-models/src/query/coupons.rs::CouponRow::lock_by_id | tenant | a discount edit, NO KEY UPDATE, before reading the open quotes using it; locks no customer
-modules/meteroid/crates/diesel-models/src/query/coupons.rs::CouponRow::lock_shared_by_quote_id | tenant | SHARE on a quote's coupons in id order, after the quote row, so its document hash waits for an in-flight discount edit; locks no customer
-modules/meteroid/crates/diesel-models/src/query/connectors.rs::ConnectorRow::lock_key_shared_by_id | tenant | KEY SHARE by paths starting a payment, after the customer and invoicing entity
-modules/meteroid/crates/diesel-models/src/query/prices.rs::PriceRow::lock_by_product_id | tenant | a matrix product's prices in id order, in a transaction that locks no customer and ends with the tenant's input bump
-modules/meteroid/crates/diesel-models/src/query/connectors.rs::ConnectorRow::lock_by_id | tenant | connector administration (activate, rename, credentials, status), locking no other row
-modules/meteroid/crates/diesel-models/src/query/tenants.rs::TenantRow::lock_and_count_production | tenant | the organization row, NO KEY UPDATE, then a count of its production tenants: tenant creation, copy and promotion only, locking no customer
-modules/meteroid/crates/diesel-models/src/query/connectors.rs::ConnectorRow::try_lock_by_id | tenant | deletion, after the routed invoicing entities: SKIP LOCKED, a payment in progress through it (KEY SHARE) makes the deletion refuse instead of waiting
-modules/meteroid/crates/diesel-models/src/query/payment_reminders.rs::PaymentReminderSequenceRow::find_by_id_for_update | tenant | reminder sequence, BEFORE any customer: archive and override then update the customers using it
-modules/meteroid/crates/diesel-models/src/query/payment_reminders.rs::PaymentReminderSequenceRow::find_live_for_share | tenant | enrolment's share of the sequence, taken before the invoice and its customer
-modules/meteroid/crates/diesel-models/src/query/payment_reminders.rs::PaymentReminderSequenceRow::find_default_for_update | tenant | an entity's default sequence, by sequence edits that lock no customer
+modules/meteroid/crates/diesel-models-org/src/query/invoicing_entities.rs::InvoicingEntityRow::select_for_update_by_id_and_tenant | tenant | document numbering after the customer and invoice; connector deletion takes it before the connector, as a checkout does
+modules/meteroid/crates/diesel-models-offers/src/query/coupons.rs::CouponRow::list_by_ids_for_update | tenant | redemption limits, after the customers (checkout, credit codes, subscription creation lock them first), in id order
+modules/meteroid/crates/diesel-models-offers/src/query/coupons.rs::CouponRow::lock_by_id | tenant | a discount edit, NO KEY UPDATE, before reading the open quotes using it; locks no customer
+modules/meteroid/crates/diesel-models-offers/src/query/coupons.rs::CouponRow::lock_shared_by_quote_id | tenant | SHARE on a quote's coupons in id order, after the quote row, so its document hash waits for an in-flight discount edit; locks no customer
+modules/meteroid/crates/diesel-models-org/src/query/connectors.rs::ConnectorRow::lock_key_shared_by_id | tenant | KEY SHARE by paths starting a payment, after the customer and invoicing entity
+modules/meteroid/crates/diesel-models-catalog/src/query/prices.rs::PriceRow::lock_by_product_id | tenant | a matrix product's prices in id order, in a transaction that locks no customer and ends with the tenant's input bump
+modules/meteroid/crates/diesel-models-org/src/query/connectors.rs::ConnectorRow::lock_by_id | tenant | connector administration (activate, rename, credentials, status), locking no other row
+modules/meteroid/crates/diesel-models-org/src/query/tenants.rs::TenantRow::lock_and_count_production | tenant | the organization row, NO KEY UPDATE, then a count of its production tenants: tenant creation, copy and promotion only, locking no customer
+modules/meteroid/crates/diesel-models-org/src/query/connectors.rs::ConnectorRow::try_lock_by_id | tenant | deletion, after the routed invoicing entities: SKIP LOCKED, a payment in progress through it (KEY SHARE) makes the deletion refuse instead of waiting
+modules/meteroid/crates/diesel-models-dunning/src/query/payment_reminders.rs::PaymentReminderSequenceRow::find_by_id_for_update | tenant | reminder sequence, BEFORE any customer: archive and override then update the customers using it
+modules/meteroid/crates/diesel-models-dunning/src/query/payment_reminders.rs::PaymentReminderSequenceRow::find_live_for_share | tenant | enrolment's share of the sequence, taken before the invoice and its customer
+modules/meteroid/crates/diesel-models-dunning/src/query/payment_reminders.rs::PaymentReminderSequenceRow::find_default_for_update | tenant | an entity's default sequence, by sequence edits that lock no customer
 
 # Claims and queues: SKIP LOCKED never waits; each is committed before any customer lock.
-modules/meteroid/crates/diesel-models/src/query/billing_controller.rs::BillingControllerRow::claim_due | claim | billing controller lease, one autocommitted statement before any customer lock
-modules/meteroid/crates/diesel-models/src/query/payment_reminders.rs::END_UNPAYABLE_SCHEDULED_SQL | claim | invoices skipped when locked, one autocommitted statement
-modules/meteroid/crates/diesel-models/src/query/payment_transactions.rs::PaymentTransactionRow::claim_unsent_charges | claim | unsent invoice charges a sweep re-sends, stamped and committed in their own short transaction
-modules/meteroid/crates/diesel-models/src/query/batch_jobs.rs::BatchJobRow::claim_pending_job | claim | batch job claim
-modules/meteroid/crates/diesel-models/src/query/batch_jobs.rs::BatchJobChunkRow::claim_pending_chunk | claim | batch chunk claim
-modules/meteroid/crates/diesel-models/src/query/webhooks_out.rs::WebhookOutDeliveryRow::claim_due | claim | outgoing webhook delivery lease
+modules/meteroid/crates/diesel-models-billing/src/query/billing_controller.rs::BillingControllerRow::claim_due | claim | billing controller lease, one autocommitted statement before any customer lock
+modules/meteroid/crates/diesel-models-dunning/src/query/payment_reminders.rs::END_UNPAYABLE_SCHEDULED_SQL | claim | invoices skipped when locked, one autocommitted statement
+modules/meteroid/crates/diesel-models-billing/src/query/payment_transactions.rs::PaymentTransactionRow::claim_unsent_charges | claim | unsent invoice charges a sweep re-sends, stamped and committed in their own short transaction
+modules/meteroid/crates/diesel-models-ops/src/query/batch_jobs.rs::BatchJobRow::claim_pending_job | claim | batch job claim
+modules/meteroid/crates/diesel-models-ops/src/query/batch_jobs.rs::BatchJobChunkRow::claim_pending_chunk | claim | batch chunk claim
+modules/meteroid/crates/diesel-models-org/src/query/webhooks_out.rs::WebhookOutDeliveryRow::claim_due | claim | outgoing webhook delivery lease
 
 # Rows locked in transactions that lock no customer.
-modules/meteroid/crates/diesel-models/src/query/tenants.rs::TenantRow::find_by_id_for_update | standalone | tenant settings update
-modules/meteroid/crates/diesel-models/src/query/organization_members.rs::OrganizationMemberRow::lock_membership | standalone | organization membership
-modules/meteroid/crates/diesel-models/src/query/organization_members.rs::OrganizationMemberRow::list_by_user_for_update | standalone | a user's memberships, on user deletion
-modules/meteroid/crates/diesel-models/src/query/plan_versions.rs::PlanVersionRow::select_for_update_by_id_and_tenant | standalone | plan minimum edits and price component changes serialize with publishing
-modules/meteroid/crates/diesel-models/src/query/plans.rs::PlanRow::lock_by_id | standalone | a plan, so two writes of its draft through API v2 run one after the other; locks no customer
-modules/meteroid/crates/diesel-models/src/query/plans.rs::PlanRow::lock_by_product_family | standalone | a product line's plans in id order, so two ladder rewrites run one after the other
-modules/meteroid/crates/diesel-models/src/query/webhooks_out.rs::WebhookOutEndpointRow::lock_by_id | standalone | a webhook endpoint, so two secret rotations run one after the other; locks no customer
-modules/meteroid/crates/diesel-models/src/query/rate_cards.rs::RateCardRow::find_for_update | standalone | a rate card, so writes of its entries (and of its terms) are serial
-modules/meteroid/crates/diesel-models/src/query/rate_cards.rs::RateCardRow::update_terms | standalone | a rate card's name and unmatched policy, read locked to audit the change
-modules/meteroid/crates/diesel-models/src/query/credit_units.rs::CreditUnitRow::lock_by_id | standalone | credit unit price edits
-modules/meteroid/crates/diesel-models/src/query/quotes.rs::QuoteRow::find_by_id_for_update | standalone | draft quote edit
-modules/meteroid/crates/diesel-models/src/query/entity_activity.rs::EntityActivityRow::find_by_id_for_update | standalone | activity entry of an email sent again
-modules/meteroid/crates/diesel-models/src/query/entity_list_views.rs::EntityListViewRow::get_visible_for_update | standalone | a user's saved list view
-modules/meteroid/crates/diesel-models/src/query/entitlements.rs::EntitlementRow::lock_open | standalone | an entitlement lineage's open row, revoked and succeeded in the same transaction
-modules/meteroid/crates/diesel-models/src/query/entitlement_app_counts.rs::EntitlementAppCountRow::lock_or_create | standalone | a customer's app count path: its op and count are written in a transaction that locks nothing else
+modules/meteroid/crates/diesel-models-org/src/query/tenants.rs::TenantRow::find_by_id_for_update | standalone | tenant settings update
+modules/meteroid/crates/diesel-models-org/src/query/organization_members.rs::OrganizationMemberRow::lock_membership | standalone | organization membership
+modules/meteroid/crates/diesel-models-org/src/query/organization_members.rs::OrganizationMemberRow::list_by_user_for_update | standalone | a user's memberships, on user deletion
+modules/meteroid/crates/diesel-models-core/src/query/plan_versions.rs::PlanVersionRow::select_for_update_by_id_and_tenant | standalone | plan minimum edits and price component changes serialize with publishing
+modules/meteroid/crates/diesel-models-catalog/src/query/plans.rs::PlanRow::lock_by_id | standalone | a plan, so two writes of its draft through API v2 run one after the other; locks no customer
+modules/meteroid/crates/diesel-models-catalog/src/query/plans.rs::PlanRow::lock_by_product_family | standalone | a product line's plans in id order, so two ladder rewrites run one after the other
+modules/meteroid/crates/diesel-models-org/src/query/webhooks_out.rs::WebhookOutEndpointRow::lock_by_id | standalone | a webhook endpoint, so two secret rotations run one after the other; locks no customer
+modules/meteroid/crates/diesel-models-catalog/src/query/rate_cards.rs::RateCardRow::find_for_update | standalone | a rate card, so writes of its entries (and of its terms) are serial
+modules/meteroid/crates/diesel-models-catalog/src/query/rate_cards.rs::RateCardRow::update_terms | standalone | a rate card's name and unmatched policy, read locked to audit the change
+modules/meteroid/crates/diesel-models-catalog/src/query/credit_units.rs::CreditUnitRow::lock_by_id | standalone | credit unit price edits
+modules/meteroid/crates/diesel-models-quotes/src/query/quotes.rs::QuoteRow::find_by_id_for_update | standalone | draft quote edit
+modules/meteroid/crates/diesel-models-ops/src/query/entity_activity.rs::EntityActivityRow::find_by_id_for_update | standalone | activity entry of an email sent again
+modules/meteroid/crates/diesel-models-ops/src/query/entity_list_views.rs::EntityListViewRow::get_visible_for_update | standalone | a user's saved list view
+modules/meteroid/crates/diesel-models-credit/src/query/entitlements.rs::EntitlementRow::lock_open | standalone | an entitlement lineage's open row, revoked and succeeded in the same transaction
+modules/meteroid/crates/diesel-models-credit/src/query/entitlement_app_counts.rs::EntitlementAppCountRow::lock_or_create | standalone | a customer's app count path: its op and count are written in a transaction that locks nothing else
 modules/meteroid/crates/meteroid-workers/src/misc/entitlement_validity_scan.rs::scan | standalone | the validity scan's one cursor row: marks crossed customers and moves it in one transaction that locks no customer
 
 # Advisory locks.
-modules/meteroid/crates/diesel-models/src/query/advisory_lock.rs::try_advisory_lock | advisory | session leader election of a worker, never waits, held outside any customer transaction
+modules/meteroid/crates/diesel-models-core/src/query/advisory_lock.rs::try_advisory_lock | advisory | session leader election of a worker, never waits, held outside any customer transaction
 modules/meteroid/crates/meteroid-app/src/migrations.rs::<top level> | standalone | RELEASE_TABLES_LOCKED: the release's one transaction locks the tables its backfills read, before any customer lock, so a running pod's write waits for its commit
 modules/meteroid/crates/meteroid-app/src/migrations.rs::TRY_LOCK | advisory | startup migrations and the OSS bridge: one process migrates at a time, polled (never waits inside a statement), on a connection detached from the pool, before any customer transaction
-modules/meteroid/crates/diesel-models/src/query/resources.rs::ResourceRow::count_locked | advisory | the stored-resource cap of a (customer, type), taken before the upsert it guards and held until it commits
-modules/meteroid/crates/diesel-models/src/query/resources.rs::ResourceTypeRow::lock_keys_exclusive | advisory | a type's key change, exclusive, first in a transaction that locks no customer: waits for the sales of its resources in flight
-modules/meteroid/crates/diesel-models/src/query/resources.rs::ResourceTypeRow::lock_keys_shared | advisory | a sale naming one of the type's resources (subscription, patch, quote, checkout), shared, after the customer lock when it holds one: waits for a key change in flight
-modules/meteroid/crates/diesel-models/src/query/invoices.rs::InvoiceRow::advisory_xact_lock | advisory | consolidation leader per merge partition, after the customer lock
-modules/meteroid/crates/diesel-models/src/query/coupons.rs::CouponRow::lock_redemption_funding | advisory | coupon credit funding, in coupon id order, after the customer
-modules/meteroid/crates/diesel-models/src/query/entitlements.rs::EntitlementRowNew::overlaps | advisory | an entitlement key's validity, checked and written in one transaction, after the owner's lock
-modules/meteroid/crates/diesel-models/src/query/promo_code_attempts.rs::lock_customer_attempts | advisory | one customer's promo-code try count, in a transaction that locks no customer
-modules/meteroid/crates/diesel-models/src/query/payment_reminders.rs::PaymentReminderSequenceRowNew::lock_entity_seed | advisory | default sequence seeding per entity, locking no customer
-modules/meteroid/crates/diesel-models/src/query/webhooks_out.rs::WebhookOutEndpointRow::lock_tenant_endpoints | advisory | a tenant's webhook endpoint writes, locking no customer
+modules/meteroid/crates/diesel-models-ops/src/query/resources.rs::ResourceRow::count_locked | advisory | the stored-resource cap of a (customer, type), taken before the upsert it guards and held until it commits
+modules/meteroid/crates/diesel-models-ops/src/query/resources.rs::ResourceTypeRow::lock_keys_exclusive | advisory | a type's key change, exclusive, first in a transaction that locks no customer: waits for the sales of its resources in flight
+modules/meteroid/crates/diesel-models-ops/src/query/resources.rs::ResourceTypeRow::lock_keys_shared | advisory | a sale naming one of the type's resources (subscription, patch, quote, checkout), shared, after the customer lock when it holds one: waits for a key change in flight
+modules/meteroid/crates/diesel-models-billing/src/query/invoices.rs::InvoiceRow::advisory_xact_lock | advisory | consolidation leader per merge partition, after the customer lock
+modules/meteroid/crates/diesel-models-offers/src/query/coupons.rs::CouponRow::lock_redemption_funding | advisory | coupon credit funding, in coupon id order, after the customer
+modules/meteroid/crates/diesel-models-credit/src/query/entitlements.rs::EntitlementRowNew::overlaps | advisory | an entitlement key's validity, checked and written in one transaction, after the owner's lock
+modules/meteroid/crates/diesel-models-ops/src/query/promo_code_attempts.rs::lock_customer_attempts | advisory | one customer's promo-code try count, in a transaction that locks no customer
+modules/meteroid/crates/diesel-models-dunning/src/query/payment_reminders.rs::PaymentReminderSequenceRowNew::lock_entity_seed | advisory | default sequence seeding per entity, locking no customer
+modules/meteroid/crates/diesel-models-org/src/query/webhooks_out.rs::WebhookOutEndpointRow::lock_tenant_endpoints | advisory | a tenant's webhook endpoint writes, locking no customer
 modules/meteroid/crates/meteroid-testkit/src/meteroid_it/container.rs::get_shared_postgres | advisory | integration tests: one process builds the template database, on the test server only
 modules/meteroid/crates/meteroid-testkit/src/meteroid_it/container.rs::reap_orphan_databases | advisory | integration tests: one process drops orphaned test databases, never waits
 modules/meteroid/crates/meteroid-testkit/src/meteroid_it/container.rs::ensure_seeded_template | advisory | integration tests: one process per seed level builds its seeded template database, on the test server only
-modules/meteroid/crates/diesel-models/src/query/volume_agreements.rs::VolumeAgreementMemberRow::lock_tenant_memberships | advisory | a tenant's volume agreement memberships: first in a join or leave (no customer), after the customer lock in a window close or a member's recheck, before any window lock
-modules/meteroid/crates/diesel-models/src/query/volume_agreements.rs::VolumeAgreementBasisRow::lock_window | advisory | the close of one volume agreement window, after the tenant's membership lock, in (agreement, window start) order
+modules/meteroid/crates/diesel-models-catalog/src/query/volume_agreements.rs::VolumeAgreementMemberRow::lock_tenant_memberships | advisory | a tenant's volume agreement memberships: first in a join or leave (no customer), after the customer lock in a window close or a member's recheck, before any window lock
+modules/meteroid/crates/diesel-models-catalog/src/query/volume_agreements.rs::VolumeAgreementBasisRow::lock_window | advisory | the close of one volume agreement window, after the tenant's membership lock, in (agreement, window start) order

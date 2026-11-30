@@ -12,8 +12,6 @@
 //! a retry); the marker is released only once the attempt is finished, so a
 //! settled-but-unmaterialized checkout is re-swept.
 
-use crate::StoreResult;
-use crate::errors::StoreError;
 use crate::services::Services;
 use crate::services::payment::hosted_setup::HostedSetupOutcome;
 use chrono::{DateTime, Utc};
@@ -24,6 +22,8 @@ use diesel_models::checkout_sessions::CheckoutSessionRow;
 use diesel_models::invoices::InvoiceRow;
 use diesel_models::payments::PaymentTransactionRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
 use scoped_futures::ScopedFutureExt;
 
 /// One hosted payment attempt awaiting completion, projected so the worker
@@ -361,10 +361,10 @@ impl Services {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::{CustomerPaymentMethod, PaymentMethodTypeEnum};
     use common_domain::ids::{
         BaseId, CustomerConnectionId, CustomerId, CustomerPaymentMethodId, TenantId,
     };
+    use meteroid_domain::{CustomerPaymentMethod, PaymentMethodTypeEnum};
 
     fn method() -> CustomerPaymentMethod {
         let now = common_clock::now().naive_utc();

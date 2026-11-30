@@ -33,17 +33,6 @@ use error_stack::Report;
 use uuid::Uuid;
 
 use super::pricer::{Resolved, StoreFee, fee_of, pinned_prices};
-use crate::StoreResult;
-use crate::constants::Currencies;
-use crate::domain::Price;
-use crate::domain::UsagePricingModel;
-use crate::domain::enums::BillingPeriodEnum;
-use crate::domain::rate_cards::{RateCard, RateCardEntry, RateCardUnmatched};
-use crate::domain::{
-    AppliedCouponDetailed, BillableMetric, LineItem, Subscription, SubscriptionAddOn,
-    SubscriptionComponent, SubscriptionDetails, SubscriptionFee,
-};
-use crate::errors::StoreError;
 use crate::repositories::subscriptions::slots::name_seat_quantities;
 use crate::repositories::subscriptions::{
     ChargeShapes, fetch_price_credit_units, fetch_price_lineages, price_in_force,
@@ -53,6 +42,17 @@ use crate::services::facts::pending::{MinimumChange, PendingFacts, PlanWindowFac
 use crate::store::PgConn;
 use billing_core::pricing::CardRates;
 use diesel_models::rate_cards::{RateCardEntryRow, RateCardRow};
+use meteroid_domain::Price;
+use meteroid_domain::StoreResult;
+use meteroid_domain::UsagePricingModel;
+use meteroid_domain::constants::Currencies;
+use meteroid_domain::enums::BillingPeriodEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::rate_cards::{RateCard, RateCardEntry, RateCardUnmatched};
+use meteroid_domain::{
+    AppliedCouponDetailed, BillableMetric, LineItem, Subscription, SubscriptionAddOn,
+    SubscriptionComponent, SubscriptionDetails, SubscriptionFee,
+};
 
 /// A fact the rows do not hold yet: the load fails rather than guess it.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -380,7 +380,7 @@ pub(crate) async fn load_facts_on_rows(
 /// What the trial's recorded end makes of its end: a manual end holds it until it converts, an
 /// end without a card awaiting payment leaves the start unsettled (R-179, R-167).
 pub(crate) fn after_trial(row: &SubscriptionTrialRow) -> AfterTrial {
-    use crate::domain::trials::{TrialEnd, TrialOutcome};
+    use meteroid_domain::trials::{TrialEnd, TrialOutcome};
     let outcome = row.outcome.as_deref().and_then(TrialOutcome::parse);
     // Cancelled after its end, it was awaiting a payment: never settled.
     let cancelled_after_its_end = outcome == Some(TrialOutcome::Cancelled)

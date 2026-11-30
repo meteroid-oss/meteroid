@@ -2,11 +2,9 @@ pub use meteroid_app::batch_job_files::{
     generate_error_csv_token, generate_input_file_token, generate_output_token,
 };
 use meteroid_app::conversions::ProtoConv;
+use meteroid_domain as domain;
+use meteroid_domain::enums::{BatchJobChunkStatusEnum, BatchJobStatusEnum, BatchJobTypeEnum};
 use meteroid_grpc::meteroid::api::batchjobs::v1 as proto;
-use meteroid_store::domain;
-use meteroid_store::domain::enums::{
-    BatchJobChunkStatusEnum, BatchJobStatusEnum, BatchJobTypeEnum,
-};
 use secrecy::SecretString;
 
 pub struct BatchJobTypeWrapper(pub proto::BatchJobType);

@@ -6,12 +6,12 @@ use crate::meteroid_it;
 use crate::meteroid_it::container::SeedLevel;
 use common_domain::ids::{BaseId, ConnectorId, InvoiceId};
 use diesel_models::connector_sync_issues::ConnectorSyncIssueRow;
-use meteroid_store::Store;
-use meteroid_store::domain::connector_sync_issues::SyncResource;
-use meteroid_store::domain::connectors::{
+use meteroid_domain::connector_sync_issues::SyncResource;
+use meteroid_domain::connectors::{
     ConnectorConfig, ConnectorNew, PennylanePublicData, PennylaneSensitiveData,
 };
-use meteroid_store::domain::enums::ConnectorStatusEnum;
+use meteroid_domain::enums::ConnectorStatusEnum;
+use meteroid_store::Store;
 use meteroid_store::repositories::connector_sync_issues::ConnectorSyncIssuesInterface;
 use meteroid_store::repositories::connectors::ConnectorsInterface;
 use secrecy::SecretString;

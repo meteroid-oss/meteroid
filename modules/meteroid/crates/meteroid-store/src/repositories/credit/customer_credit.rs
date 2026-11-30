@@ -1,20 +1,5 @@
 //! Invoice-time customer credit, kept beside the documents that move it: every movement commits in
 //! the same transaction as its invoice, credit note or operator request.
-use crate::StoreResult;
-use crate::domain::TaxDetail;
-use crate::domain::credit::{
-    CreditApplication, CreditCost, CreditGrantSource, DrawSource, GrantClassification,
-    GrantRollover, GrantScope, LedgerEntryKind,
-};
-use crate::domain::credit_units::DenominationCode;
-use crate::domain::outbox_event::{
-    CreditGrantExpiredEvent, CreditGrantUpdatedEvent, OutboxEvent, WalletCreditRecoveredEvent,
-    WalletCreditUnrecoveredEvent, WalletDebitedEvent, WalletFundedEvent,
-};
-use crate::domain::wallet_events::{
-    CreditLossNotice, CreditUnrecoveredCause, CreditUnrecoveredTrigger, GrantLapseReason,
-};
-use crate::errors::StoreError;
 use crate::hooks::CreditControlHooks;
 use crate::repositories::credit::allocation::{
     Allocation, CreditDemand, CreditRequest, GrantCandidate, GrantPool, allocate, assign,
@@ -38,28 +23,27 @@ use diesel_models::customers::CustomerRow;
 use diesel_models::lock::CustomerLock;
 use diesel_models::payment_reversal_movements::PaymentReversalMovementRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::TaxDetail;
+use meteroid_domain::credit::{BONUS_CREDIT, source};
+use meteroid_domain::credit::{
+    CreditApplication, CreditCost, CreditGrantSource, DrawSource, GrantClassification,
+    GrantRollover, GrantScope, LedgerEntryKind,
+};
+use meteroid_domain::credit_units::DenominationCode;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::{
+    CreditGrantExpiredEvent, CreditGrantUpdatedEvent, OutboxEvent, WalletCreditRecoveredEvent,
+    WalletCreditUnrecoveredEvent, WalletDebitedEvent, WalletFundedEvent,
+};
+use meteroid_domain::wallet_events::{
+    CreditLossNotice, CreditUnrecoveredCause, CreditUnrecoveredTrigger, GrantLapseReason,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 
 pub const DEFAULT_PRIORITY: i32 = 100;
-
-/// Why a grant exists; `(kind, source_id)` identifies it once per tenant.
-pub mod source {
-    pub const CUSTOMER_BALANCE: &str = "CUSTOMER_BALANCE";
-    pub const CREDIT_PURCHASE: &str = "CREDIT_PURCHASE";
-    pub const INCLUDED_CREDIT: &str = "INCLUDED_CREDIT";
-    pub const CREDIT_NOTE: &str = "CREDIT_NOTE";
-    pub const NEGATIVE_INVOICE: &str = "NEGATIVE_INVOICE";
-    pub const INVOICE_VOID_RESTORE: &str = "INVOICE_VOID_RESTORE";
-    pub const MANUAL: &str = "MANUAL";
-    /// Collected above what an invoice asked, or a payment no invoice took.
-    pub const OVERPAYMENT: &str = "OVERPAYMENT";
-    /// Carried from an expiring grant (`source_id` = that grant), exactly once.
-    pub const ROLLOVER: &str = "ROLLOVER";
-    /// Redeemed with a promotional credit coupon (`source_id` = the applied coupon), once.
-    pub const COUPON: &str = "COUPON";
-}
 
 /// One movement of a grant, dated by when it happened in business time. Only operator removals
 /// carry a reason and an author.
@@ -148,9 +132,6 @@ pub(crate) struct CreditFunding {
     /// The start of the usage it may pay when not `effective_at`; a bonus split from it inherits it.
     pub pays_usage_from: Option<DateTime<Utc>>,
 }
-
-/// What paid credit sold below its face mints beside its paid grant.
-pub(crate) const BONUS_CREDIT: &str = "Bonus credit";
 
 /// The source of the bonus credit funded beside the paid grant of `source_id`.
 pub(crate) fn bonus_source(source_id: Uuid) -> Uuid {
@@ -395,7 +376,7 @@ pub(crate) async fn fund_or_replay_tx(
             // Funded after its subscription ended (a pack paid late): it lapses, paying no other.
             ends_at: ended_at,
             end_reason: ended_at.map(|_| {
-                crate::domain::credit::GrantEndReason::SubscriptionEnded
+                meteroid_domain::credit::GrantEndReason::SubscriptionEnded
                     .as_db_str()
                     .to_owned()
             }),
@@ -590,7 +571,7 @@ fn movement_event(
             if !recorded
                 .reason
                 .as_deref()
-                .is_some_and(crate::domain::credit::is_removal_reason) =>
+                .is_some_and(meteroid_domain::credit::is_removal_reason) =>
         {
             OutboxEvent::credit_grant_expired(
                 CreditGrantExpiredEvent::new(
@@ -646,7 +627,7 @@ fn movement_event(
 
 /// The ledger's reason (`ended_reason`), so the webhook and the statement never disagree.
 fn lapse_reason(grant: &CustomerCreditGrantRow) -> GrantLapseReason {
-    if ended_reason(grant) == Some(crate::domain::credit::ENDED_WITH_SUBSCRIPTION) {
+    if ended_reason(grant) == Some(meteroid_domain::credit::ENDED_WITH_SUBSCRIPTION) {
         GrantLapseReason::SubscriptionEnded
     } else {
         GrantLapseReason::Expired
@@ -855,9 +836,9 @@ pub(crate) enum PeriodCreditRemoval {
 impl PeriodCreditRemoval {
     fn reason(self) -> &'static str {
         match self {
-            Self::PlanChange => crate::domain::credit::PLAN_CHANGE_REMOVAL,
-            Self::Cancellation => crate::domain::credit::CANCELLATION_REMOVAL,
-            Self::LatePayment => crate::domain::credit::LATE_PAYMENT_REMOVAL,
+            Self::PlanChange => meteroid_domain::credit::PLAN_CHANGE_REMOVAL,
+            Self::Cancellation => meteroid_domain::credit::CANCELLATION_REMOVAL,
+            Self::LatePayment => meteroid_domain::credit::LATE_PAYMENT_REMOVAL,
         }
     }
 
@@ -955,20 +936,20 @@ pub(crate) async fn follow_payment_tx(
             LedgerEntryKind::Reversal,
             match cause {
                 CreditUnrecoveredCause::PaymentRefunded => {
-                    crate::domain::credit_ledger_labels::PAYMENT_REFUNDED
+                    meteroid_domain::credit_ledger_labels::PAYMENT_REFUNDED
                 }
                 CreditUnrecoveredCause::PaymentDisputed => {
-                    crate::domain::credit_ledger_labels::PAYMENT_DISPUTE_LOST
+                    meteroid_domain::credit_ledger_labels::PAYMENT_DISPUTE_LOST
                 }
                 CreditUnrecoveredCause::PaymentReversed
                 | CreditUnrecoveredCause::CreditNoteRefunded => {
-                    crate::domain::credit_ledger_labels::PAYMENT_REVERSED
+                    meteroid_domain::credit_ledger_labels::PAYMENT_REVERSED
                 }
             },
         ),
         _ => (
             LedgerEntryKind::Reinstatement,
-            crate::domain::credit_ledger_labels::PAYMENT_RECOVERED,
+            meteroid_domain::credit_ledger_labels::PAYMENT_RECOVERED,
         ),
     };
     // Dated at the provider's event, never before the value it moves.
@@ -1270,7 +1251,7 @@ pub(crate) const MIN_SETTLEMENT_GRACE: Duration = Duration::minutes(30);
 /// on the invoice but no longer covered by the lapsed credit.
 pub(crate) fn settlement_grace(grace_period_hours: i32, consolidate: bool) -> Duration {
     let hours =
-        crate::services::invoices::bill::recurring_grace_hours(grace_period_hours, consolidate);
+        meteroid_domain::invoicing_entities::recurring_grace_hours(grace_period_hours, consolidate);
     MIN_SETTLEMENT_GRACE.max(Duration::hours(i64::from(hours)))
 }
 
@@ -1355,12 +1336,12 @@ fn ended_reason(grant: &CustomerCreditGrantRow) -> Option<&'static str> {
     }
     Some(match grant.end_reason.as_deref() {
         Some(diesel_models::query::customer_credit::PLAN_CHANGE_ENDED) => {
-            crate::domain::credit::PLAN_CHANGE_REMOVAL
+            meteroid_domain::credit::PLAN_CHANGE_REMOVAL
         }
         Some(diesel_models::query::customer_credit::REVOKED_ENDED) => {
-            crate::domain::credit::ENDED_EARLY
+            meteroid_domain::credit::ENDED_EARLY
         }
-        _ => crate::domain::credit::ENDED_WITH_SUBSCRIPTION,
+        _ => meteroid_domain::credit::ENDED_WITH_SUBSCRIPTION,
     })
 }
 
@@ -1989,7 +1970,7 @@ async fn lapse_given_back_tx(
             None,
             None,
         )
-        .because(crate::domain::credit::PLAN_CHANGE_REMOVAL),
+        .because(meteroid_domain::credit::PLAN_CHANGE_REMOVAL),
     )
     .await?;
     Ok(updated)
@@ -3339,7 +3320,7 @@ mod tests {
     /// effective since Feb 17 could not pay.
     #[test]
     fn settled_credit_covers_the_window_it_paid_never_an_earlier_one() {
-        use crate::domain::credit::{CreditApplication, GrantClassification, GrantScope};
+        use meteroid_domain::credit::{CreditApplication, GrantClassification, GrantScope};
         let day = |d| Utc.with_ymd_and_hms(2026, 2, d, 0, 0, 0).unwrap();
         let subscription_id = SubscriptionId::new();
         let usage = |amount_minor, before| CreditDemand {
@@ -3391,7 +3372,7 @@ mod tests {
     /// subscription's usage is never paid with it.
     #[test]
     fn settled_credit_never_moves_to_another_window_or_subscription() {
-        use crate::domain::credit::{CreditApplication, GrantClassification, GrantScope};
+        use meteroid_domain::credit::{CreditApplication, GrantClassification, GrantScope};
         let day = |d| Utc.with_ymd_and_hms(2026, 2, d, 0, 0, 0).unwrap();
         let (ours, theirs) = (SubscriptionId::new(), SubscriptionId::new());
         let usage = |subscription_id, amount_minor, before| CreditDemand {

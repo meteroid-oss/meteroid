@@ -9,9 +9,9 @@ use crate::data::ids::*;
 use crate::harness::{InvoicesAssertExt, TestEnv, subscription, test_env};
 use common_domain::actor::Actor;
 use common_domain::ids::CouponId;
-use meteroid_store::domain::PlanVersionFilter;
-use meteroid_store::domain::coupons::{CouponDiscount, CouponNew, CouponOptions};
-use meteroid_store::domain::eligibility::{Eligibility, PropertyMatch};
+use meteroid_domain::PlanVersionFilter;
+use meteroid_domain::coupons::{CouponDiscount, CouponNew, CouponOptions};
+use meteroid_domain::eligibility::{Eligibility, PropertyMatch};
 use meteroid_store::repositories::coupons::{CouponInterface, CouponInterfaceAuto};
 use meteroid_store::repositories::{EligibilityInterface, PlansInterface};
 
@@ -132,7 +132,7 @@ async fn a_fixed_coupon_takes_its_amount_in_the_subscription_currency(#[future] 
 #[rstest]
 #[tokio::test]
 async fn a_redemption_keeps_its_fixed_amount(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::coupons::CouponPatch;
+    use meteroid_domain::coupons::CouponPatch;
     use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 
     let env = test_env.await;

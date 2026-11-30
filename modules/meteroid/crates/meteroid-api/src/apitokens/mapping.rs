@@ -1,11 +1,9 @@
 pub mod api_token {
     use meteroid_app::conversions::ProtoConv;
+    use meteroid_domain as domain;
+    use meteroid_domain::api_key_permissions::{AccessLevel, ApiKeyPermissions, ApiResource};
     use meteroid_grpc::meteroid::api::apitokens::v1 as proto;
     use meteroid_grpc::meteroid::api::apitokens::v1::{ApiToken, ApiTokenKind};
-    use meteroid_store::domain;
-    use meteroid_store::domain::api_key_permissions::{
-        AccessLevel, ApiKeyPermissions, ApiResource,
-    };
 
     fn resource_to_api(resource: ApiResource) -> proto::ApiResource {
         match resource {

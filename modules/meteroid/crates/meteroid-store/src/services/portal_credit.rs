@@ -1,27 +1,4 @@
 //! The customer portal's read model of a customer's credit, limits and plan prices.
-use crate::StoreResult;
-use crate::domain::credit::{
-    AutomaticTopUp, CreditGrant, CreditGrantSource, CreditGrantState, CreditWallet, GrantRollover,
-    LedgerEntryKind, PortalCreditCapabilities,
-};
-use crate::domain::credit_outlook::CreditOutlook;
-use crate::domain::entitlement_fold::EvalLevel;
-use crate::domain::entitlements::{EffectiveEntitlementValue, OverageBehavior};
-use crate::domain::enums::SubscriptionStatusEnum;
-use crate::domain::invoice_lines::LineItem;
-use crate::domain::portal_credit::{
-    PortalCreditGrant, PortalCreditOverview, PortalCreditSource, PortalCreditTotals,
-    PortalExpiringCredit, PortalLimitGroupUsage, PortalLimitOrigin, PortalNextCredit,
-    PortalPlanInputs, PortalPlanInputsBySubscription, PortalUpcomingInvoice, PortalUsageLimit,
-    PortalUsageQuantity, PortalWalletOverview, component_in_effect,
-};
-use crate::domain::subscription_components::{SubscriptionComponent, SubscriptionFee};
-use crate::domain::subscription_coupons::AppliedCouponDetailed;
-use crate::domain::usage_alert_events::LIMIT_PCT;
-use crate::domain::{
-    BillableMetric, PaginationRequest, Subscription, SubscriptionDetails, UsagePeriod,
-};
-use crate::errors::StoreError;
 use crate::hooks::{ForecastRead, LimitCrossing};
 use crate::repositories::SubscriptionInterface;
 use crate::repositories::credit::grants_in_draw_order;
@@ -47,6 +24,29 @@ use diesel_models::subscription_components::SubscriptionComponentRow;
 use error_stack::Report;
 use futures::future::join_all;
 use itertools::Itertools;
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit::{
+    AutomaticTopUp, CreditGrant, CreditGrantSource, CreditGrantState, CreditWallet, GrantRollover,
+    LedgerEntryKind, PortalCreditCapabilities,
+};
+use meteroid_domain::credit_outlook::CreditOutlook;
+use meteroid_domain::entitlement_fold::EvalLevel;
+use meteroid_domain::entitlements::{EffectiveEntitlementValue, OverageBehavior};
+use meteroid_domain::enums::SubscriptionStatusEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::invoice_lines::LineItem;
+use meteroid_domain::portal_credit::{
+    PortalCreditGrant, PortalCreditOverview, PortalCreditSource, PortalCreditTotals,
+    PortalExpiringCredit, PortalLimitGroupUsage, PortalLimitOrigin, PortalNextCredit,
+    PortalPlanInputs, PortalPlanInputsBySubscription, PortalUpcomingInvoice, PortalUsageLimit,
+    PortalUsageQuantity, PortalWalletOverview, component_in_effect,
+};
+use meteroid_domain::subscription_components::{SubscriptionComponent, SubscriptionFee};
+use meteroid_domain::subscription_coupons::AppliedCouponDetailed;
+use meteroid_domain::usage_alert_events::LIMIT_PCT;
+use meteroid_domain::{
+    BillableMetric, PaginationRequest, Subscription, SubscriptionDetails, UsagePeriod,
+};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -54,7 +54,7 @@ use uuid::Uuid;
 
 /// Breakdowns and grouped usage list at most this many entries.
 const TOP_GROUPS: usize = 5;
-pub use crate::domain::usage_costs::MIN_PROJECTION_ELAPSED_SECONDS;
+pub use meteroid_domain::usage_costs::MIN_PROJECTION_ELAPSED_SECONDS;
 
 fn currency_key(currency: &str) -> String {
     currency.trim().to_uppercase()
@@ -1328,11 +1328,11 @@ async fn components_in_effect(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::TaxDetail;
-    use crate::domain::credit::GrantClassification;
-    use crate::domain::invoice_lines::LineItemKind;
-    use crate::repositories::credit::customer_credit::BONUS_CREDIT;
     use common_domain::ids::WalletId;
+    use meteroid_domain::TaxDetail;
+    use meteroid_domain::credit::BONUS_CREDIT;
+    use meteroid_domain::credit::GrantClassification;
+    use meteroid_domain::invoice_lines::LineItemKind;
 
     fn date(day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, 9, day).unwrap()
@@ -1512,7 +1512,7 @@ mod tests {
             created_by: None,
             created_at: day_start(date(1)),
             cost: None,
-            scope: crate::domain::credit::GrantScope::customer_wide(),
+            scope: meteroid_domain::credit::GrantScope::customer_wide(),
             ends_at: None,
             end_reason: None,
             rollover: None,

@@ -5,24 +5,22 @@ use common_domain::actor::Actor;
 use common_domain::ids::{
     AddOnId, BaseId, CustomerId, PlanId, PlanVersionId, PriceComponentId, PriceId, SubscriptionId,
 };
-use meteroid_store::domain::add_ons::{AddOn, AddOnPatch, AddOnPriceChange};
-use meteroid_store::domain::enums::{BillingPeriodEnum, FeeTypeEnum, SubscriptionFeeBillingPeriod};
-use meteroid_store::domain::price_components::{
-    PriceComponentNew, PriceEntry, PriceInput, ProductRef,
-};
-use meteroid_store::domain::prices::{FeeStructure, Pricing};
-use meteroid_store::domain::subscription_add_ons::{
+use meteroid_domain::add_ons::{AddOn, AddOnPatch, AddOnPriceChange};
+use meteroid_domain::enums::{BillingPeriodEnum, FeeTypeEnum, SubscriptionFeeBillingPeriod};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::price_components::{PriceComponentNew, PriceEntry, PriceInput, ProductRef};
+use meteroid_domain::prices::{FeeStructure, Pricing};
+use meteroid_domain::subscription_add_ons::{
     CreateSubscriptionAddOn, SubscriptionAddOnCustomization,
 };
-use meteroid_store::domain::subscription_amendment::{
+use meteroid_domain::subscription_amendment::{
     AddOnChanges, ComponentChanges, SubscriptionAmendment,
 };
-use meteroid_store::domain::subscription_changes::PlanChangeMode;
-use meteroid_store::domain::{
+use meteroid_domain::subscription_changes::PlanChangeMode;
+use meteroid_domain::{
     ComponentParameterization, ComponentParameters, CreateSubscriptionAddOns,
     CreateSubscriptionComponents, SubscriptionFee,
 };
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::add_ons::AddOnInterface;
 use meteroid_store::repositories::price_components::PriceComponentInterface;
 use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
@@ -153,7 +151,7 @@ async fn subscribe(
     version: PlanVersionId,
     components: CreateSubscriptionComponents,
     add_ons: Option<CreateSubscriptionAddOns>,
-) -> meteroid_store::StoreResult<SubscriptionId> {
+) -> meteroid_domain::StoreResult<SubscriptionId> {
     let mut request = subscription()
         .customer(customer)
         .plan_version(version)

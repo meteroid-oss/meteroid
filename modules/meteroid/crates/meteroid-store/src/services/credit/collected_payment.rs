@@ -2,13 +2,10 @@
 //! charge, never expiring, dated when the money was collected. A payment for a plan change that
 //! could no longer apply is kept whole, keyed by the payment's id; what payments collect above
 //! their invoice asks is kept per invoice (`reconcile_overpayment_tx`). Both follow the money.
-use crate::StoreResult;
-use crate::domain::credit::{CreditCost, GrantClassification, GrantScope, LedgerEntryKind};
-use crate::domain::wallet_events::{CreditUnrecoveredCause, CreditUnrecoveredTrigger};
 use crate::hooks::CreditControlHooks;
 use crate::repositories::credit::customer_credit::{
     self as credit, CreditFunding, PaymentMovement, balance_changed_tx, dispute_follow_up_tx,
-    follow_payment_tx, report_unrecovered_credit_tx, source,
+    follow_payment_tx, report_unrecovered_credit_tx,
 };
 use crate::store::PgConn;
 use chrono::{DateTime, Utc};
@@ -17,6 +14,10 @@ use diesel_models::customer_credit::{CustomerCreditEntryRow, CustomerCreditGrant
 use diesel_models::invoices::{InvoiceLockRow, InvoiceRow};
 use diesel_models::lock::CustomerLock;
 use diesel_models::payments::PaymentTransactionRow;
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit::source;
+use meteroid_domain::credit::{CreditCost, GrantClassification, GrantScope, LedgerEntryKind};
+use meteroid_domain::wallet_events::{CreditUnrecoveredCause, CreditUnrecoveredTrigger};
 
 /// A settled (or reinstated) payment and when, in business time, its money was collected.
 #[derive(Debug, Clone, Copy)]

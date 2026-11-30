@@ -1,6 +1,10 @@
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, CustomerId, EntityActivityId, InvoiceId, InvoicingEntityId};
 use common_grpc::middleware::server::auth::RequestExt;
+use meteroid_domain::InvoicingEntity;
+use meteroid_domain::customer_emails::{AudienceSubject, EmailContext, EmailKind, EmailSettings};
+use meteroid_domain::entity_activity::EntityType;
+use meteroid_domain::payment_reminders::{EmailCopy, PaymentReminderSequencePatch};
 use meteroid_grpc::meteroid::api::customeremails::v1::{
     ClearEmailKindAudienceRequest, ClearEmailKindAudienceResponse, EmailVariable,
     GetEmailSettingsRequest, GetEmailSettingsResponse, GetPaymentRemindersEnabledRequest,
@@ -19,12 +23,6 @@ use meteroid_grpc::meteroid::api::customeremails::v1::{
 use meteroid_mailer::copy::{self, VariableKind};
 use meteroid_mailer::model::EmailRecipient;
 use meteroid_mailer::render::render;
-use meteroid_store::domain::InvoicingEntity;
-use meteroid_store::domain::customer_emails::{
-    AudienceSubject, EmailContext, EmailKind, EmailSettings,
-};
-use meteroid_store::domain::entity_activity::EntityType;
-use meteroid_store::domain::payment_reminders::{EmailCopy, PaymentReminderSequencePatch};
 use meteroid_store::repositories::customer_emails::{
     SENT_EMAILS_DEFAULT_LIMIT, SentEmailFilter, SkippedEmailFilter,
 };
@@ -122,8 +120,7 @@ impl CustomerEmailsServiceComponents {
         &self,
         tenant_id: common_domain::ids::TenantId,
         entity_id: InvoicingEntityId,
-    ) -> Result<Vec<meteroid_store::domain::payment_reminders::PaymentReminderSequence>, Status>
-    {
+    ) -> Result<Vec<meteroid_domain::payment_reminders::PaymentReminderSequence>, Status> {
         Ok(self
             .store
             .list_reminder_sequences(tenant_id, entity_id, false)
@@ -574,7 +571,7 @@ impl CustomerEmailsService for CustomerEmailsServiceComponents {
             .public_url
             .trim_end_matches('/')
             .to_string();
-        let pay_link = move |_: InvoiceId| -> meteroid_store::StoreResult<String> {
+        let pay_link = move |_: InvoiceId| -> meteroid_domain::StoreResult<String> {
             Ok(format!("{public_url}/portal/invoice-payment?token=preview"))
         };
         let outcome = self

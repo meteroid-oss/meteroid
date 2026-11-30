@@ -4,23 +4,11 @@ pub(crate) use financial::{
     restore_invoice_credit_tx, reverse_missed_refund_credit_tx, take_back_invoice_granted_credit_tx,
 };
 
-use crate::StoreResult;
-use crate::constants::Currencies;
-use crate::domain::einvoicing::EInvoicingOutcome;
-use crate::domain::entity_activity::Actor;
-use crate::domain::invoice_lines::{LineItem, LineItemKind, TaxDetail};
-use crate::domain::invoices::TaxBreakdownItem;
-use crate::domain::{
-    CreditNote, CreditNoteNew, Invoice, InvoiceStatusEnum,
-    outbox_event::{InvoiceEvent, OutboxEvent},
-};
-use crate::errors::StoreError;
 use crate::repositories::invoice_account;
 use crate::repositories::payment_transactions::CreditNoteRefundSummary;
 use crate::services::payment_reminders::sweep::ReopenedReminders;
 use crate::services::utils::format_document_number;
 use crate::store::Store;
-use crate::utils::money::format_money;
 use billing_core::settlement::{Account, MoveStatus, NoteKind, NoteStatus, Refusal, Split, State};
 use chrono::{DateTime, NaiveDateTime, Utc};
 use common_domain::ids::{BaseId, CreditNoteId, CustomerId, InvoiceId, TenantId};
@@ -32,14 +20,26 @@ use diesel_models::invoicing_entities::InvoicingEntityRow;
 use diesel_models::lock::CustomerLock;
 use diesel_models::payments::PaymentTransactionRow;
 use error_stack::{Report, bail};
+use meteroid_domain::StoreResult;
+use meteroid_domain::constants::Currencies;
+use meteroid_domain::einvoicing::EInvoicingOutcome;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::invoice_lines::{LineItem, LineItemKind, TaxDetail};
+use meteroid_domain::invoices::TaxBreakdownItem;
+use meteroid_domain::utils::money::format_money;
+use meteroid_domain::{
+    CreditNote, CreditNoteNew, Invoice, InvoiceStatusEnum,
+    outbox_event::{InvoiceEvent, OutboxEvent},
+};
 use rust_decimal::Decimal;
 use scoped_futures::ScopedFutureExt;
 use std::collections::HashMap;
 
-pub use crate::domain::enums::CreditType;
-use crate::domain::enums::StoredObjectKindEnum;
-use crate::domain::stored_object::StoredObjectRef;
 use diesel_models::stored_object::StoredObjectRowNew;
+pub use meteroid_domain::enums::CreditType;
+use meteroid_domain::enums::StoredObjectKindEnum;
+use meteroid_domain::stored_object::StoredObjectRef;
 
 /// Specifies a line item to credit.
 #[derive(Debug, Clone)]
@@ -96,7 +96,7 @@ pub(crate) struct CreateCreditNoteTxParams {
     /// Line items to credit. If None, credits all invoice line items with full amounts.
     pub line_items: Option<Vec<CreditLineItem>>,
     /// Initial status of the credit note
-    pub status: crate::domain::enums::CreditNoteStatus,
+    pub status: meteroid_domain::enums::CreditNoteStatus,
     /// When the credit note was finalized (only set if status is Finalized)
     pub finalized_at: Option<NaiveDateTime>,
     /// Reason for the credit note
@@ -117,7 +117,7 @@ pub(crate) struct CreateCreditNoteTxParams {
     /// Issued by voiding the invoice, which returns the draws itself (R-128): the note returns
     /// nothing, and its void reversal reports the revenue it reverses.
     pub voids_invoice: bool,
-    pub origin: crate::domain::enums::CreditNoteOrigin,
+    pub origin: meteroid_domain::enums::CreditNoteOrigin,
 }
 
 #[async_trait::async_trait]
@@ -137,7 +137,7 @@ pub trait CreditNoteInterface {
         actor: Actor,
         tenant_id: TenantId,
         params: CreateCreditNoteParams,
-        kind: crate::domain::enums::OperatorNoteKind,
+        kind: meteroid_domain::enums::OperatorNoteKind,
         finalize: bool,
     ) -> StoreResult<CreditNote>;
 
@@ -156,12 +156,12 @@ pub trait CreditNoteInterface {
         tenant_id: TenantId,
         customer_id: Option<CustomerId>,
         invoice_id: Option<InvoiceId>,
-        status: Option<crate::domain::enums::CreditNoteStatus>,
+        status: Option<meteroid_domain::enums::CreditNoteStatus>,
         search: Option<String>,
-        filters: Vec<crate::domain::filters::Filter>,
+        filters: Vec<meteroid_domain::filters::Filter>,
         order_by: Option<String>,
-        pagination: crate::domain::PaginationRequest,
-    ) -> StoreResult<crate::domain::PaginatedVec<CreditNote>>;
+        pagination: meteroid_domain::PaginationRequest,
+    ) -> StoreResult<meteroid_domain::PaginatedVec<CreditNote>>;
 
     async fn get_credit_note_by_id(
         &self,
@@ -292,10 +292,10 @@ impl Returned {
 ///   set their `quantity`/`total` to the requested values (negated), drop the rest.
 /// - If None: simply negate the original sublines as-is.
 fn negate_sub_lines(
-    original: &[crate::domain::invoice_lines::SubLineItem],
+    original: &[meteroid_domain::invoice_lines::SubLineItem],
     override_: Option<&[SubLineOverride]>,
-) -> Vec<crate::domain::invoice_lines::SubLineItem> {
-    use crate::domain::invoice_lines::SubLineItem;
+) -> Vec<meteroid_domain::invoice_lines::SubLineItem> {
+    use meteroid_domain::invoice_lines::SubLineItem;
     match override_ {
         None => original
             .iter()
@@ -329,7 +329,7 @@ fn negate_sub_lines(
 /// tiers or a package, or of a seat line so priced, as the engine billed it on a line.
 #[derive(Debug, Clone)]
 struct FixedQuantityModel {
-    model: crate::domain::price_components::RatingModel,
+    model: meteroid_domain::price_components::RatingModel,
     quantity: Decimal,
     /// A seat line's minimum and maximum: the seats kept are billed within them, as billing
     /// bills the seats held.
@@ -348,10 +348,10 @@ async fn fixed_quantity_models_tx(
     HashMap<String, FixedQuantityModel>,
     std::collections::HashSet<String>,
 )> {
-    use crate::domain::SubscriptionFee;
     use diesel_models::subscription_add_ons::SubscriptionAddOnRow;
     use diesel_models::subscription_components::SubscriptionComponentRow;
     use itertools::Itertools;
+    use meteroid_domain::SubscriptionFee;
 
     let by_quantity: Vec<&LineItem> = invoice
         .line_items
@@ -1005,7 +1005,7 @@ async fn refuse_unfunded_purchase_credit_tx(
         .line_items
         .iter()
         .filter(|line| {
-            line.kind == crate::domain::LineItemKind::Credit
+            line.kind == meteroid_domain::LineItemKind::Credit
                 && !line.credit_grant_included
                 && line.credit_grant_amount.is_some_and(|amount| amount > 0)
                 && line_items_to_credit
@@ -1172,7 +1172,7 @@ pub(crate) async fn create_user_credit_note_tx(
     params: CreateCreditNoteParams,
     from_proration: bool,
     purchased_credit_removed: bool,
-    origin: crate::domain::enums::CreditNoteOrigin,
+    origin: meteroid_domain::enums::CreditNoteOrigin,
 ) -> StoreResult<CreditNote> {
     // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
     Box::pin(async move {
@@ -1233,7 +1233,7 @@ pub(crate) async fn create_user_credit_note_tx(
         CreateCreditNoteTxParams {
             invoice,
             line_items,
-            status: crate::domain::enums::CreditNoteStatus::Draft,
+            status: meteroid_domain::enums::CreditNoteStatus::Draft,
             finalized_at: None,
             reason: params.reason,
             memo: params.memo,
@@ -1477,7 +1477,7 @@ pub(crate) async fn create_credit_note_tx(
     params: CreateCreditNoteTxParams,
 ) -> StoreResult<CreditNote> {
     // Financial effects apply only on finalization, where the ledger moves with the note.
-    if params.status != crate::domain::enums::CreditNoteStatus::Draft {
+    if params.status != meteroid_domain::enums::CreditNoteStatus::Draft {
         bail!(StoreError::InvalidArgument(
             "a credit note is created as a draft and finalized separately".to_string()
         ));
@@ -1916,13 +1916,13 @@ pub(crate) async fn create_credit_note_tx(
         .validate_and_normalize_custom_properties(
             conn,
             tenant_id,
-            crate::domain::enums::CustomPropertyEntityType::CreditNote,
+            meteroid_domain::enums::CustomPropertyEntityType::CreditNote,
             &params
                 .custom_properties
                 .clone()
                 .unwrap_or(serde_json::Value::Null),
             &serde_json::json!({}),
-            crate::domain::custom_property_definitions::CustomPropertyMode::Replace,
+            meteroid_domain::custom_property_definitions::CustomPropertyMode::Replace,
         )
         .await?;
 
@@ -2007,7 +2007,7 @@ impl CreditNoteInterface for Store {
         actor: Actor,
         tenant_id: TenantId,
         params: CreateCreditNoteParams,
-        kind: crate::domain::enums::OperatorNoteKind,
+        kind: meteroid_domain::enums::OperatorNoteKind,
         finalize: bool,
     ) -> StoreResult<CreditNote> {
         self.transaction(|conn| {
@@ -2050,12 +2050,12 @@ impl CreditNoteInterface for Store {
         tenant_id: TenantId,
         customer_id: Option<CustomerId>,
         invoice_id: Option<InvoiceId>,
-        status: Option<crate::domain::enums::CreditNoteStatus>,
+        status: Option<meteroid_domain::enums::CreditNoteStatus>,
         search: Option<String>,
-        filters: Vec<crate::domain::filters::Filter>,
+        filters: Vec<meteroid_domain::filters::Filter>,
         order_by: Option<String>,
-        pagination: crate::domain::PaginationRequest,
-    ) -> StoreResult<crate::domain::PaginatedVec<CreditNote>> {
+        pagination: meteroid_domain::PaginationRequest,
+    ) -> StoreResult<meteroid_domain::PaginatedVec<CreditNote>> {
         let mut conn = self.get_conn().await?;
 
         let cp_filters = if filters.is_empty() {
@@ -2067,7 +2067,7 @@ impl CreditNoteInterface for Store {
                 .load_active(
                     &mut conn,
                     tenant_id,
-                    crate::domain::enums::CustomPropertyEntityType::CreditNote,
+                    meteroid_domain::enums::CustomPropertyEntityType::CreditNote,
                 )
                 .await?;
             crate::repositories::filter_resolution::resolve_list_filters(
@@ -2097,7 +2097,7 @@ impl CreditNoteInterface for Store {
             .map(std::convert::TryInto::try_into)
             .collect::<Result<Vec<_>, _>>()?;
 
-        Ok(crate::domain::PaginatedVec {
+        Ok(meteroid_domain::PaginatedVec {
             items,
             total_pages: rows.total_pages,
             total_results: rows.total_results,
@@ -2298,7 +2298,7 @@ impl CreditNoteInterface for Store {
     }
 
     async fn promotional_credit_restored(&self, credit_note: &CreditNote) -> StoreResult<i64> {
-        if credit_note.status == crate::domain::enums::CreditNoteStatus::Draft {
+        if credit_note.status == meteroid_domain::enums::CreditNoteStatus::Draft {
             return Ok(credit_note.promotional_credit_restored());
         }
         let mut conn = self.get_conn().await?;
@@ -2490,10 +2490,10 @@ impl CreditNoteInterface for Store {
             .validate_and_normalize_custom_properties(
                 &mut conn,
                 tenant_id,
-                crate::domain::enums::CustomPropertyEntityType::CreditNote,
+                meteroid_domain::enums::CustomPropertyEntityType::CreditNote,
                 &custom_properties,
                 &existing.custom_properties,
-                crate::domain::custom_property_definitions::CustomPropertyMode::Merge,
+                meteroid_domain::custom_property_definitions::CustomPropertyMode::Merge,
             )
             .await?;
 
@@ -2508,12 +2508,12 @@ impl CreditNoteInterface for Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::invoice_lines::{SubLineItem, TaxDetail};
     use chrono::NaiveDate;
+    use meteroid_domain::invoice_lines::{SubLineItem, TaxDetail};
     use rust_decimal_macros::dec;
 
     fn volume_line(quantity: Decimal) -> FixedQuantityModel {
-        use crate::domain::price_components::{RatingModel, TierRow};
+        use meteroid_domain::price_components::{RatingModel, TierRow};
         let tier = |first_unit: u64, rate: Decimal| TierRow {
             first_unit,
             rate,
@@ -2557,7 +2557,7 @@ mod tests {
 
     #[test]
     fn a_partial_credit_prices_each_instance_on_its_own_quantity() {
-        use crate::domain::price_components::{RatingModel, TierRow};
+        use meteroid_domain::price_components::{RatingModel, TierRow};
         let tier = |first_unit: u64, rate: Decimal| TierRow {
             first_unit,
             rate,
@@ -2676,7 +2676,7 @@ mod tests {
             metric_id: None,
             description: None,
             group_by_dimensions: None,
-            kind: crate::domain::LineItemKind::Regular,
+            kind: meteroid_domain::LineItemKind::Regular,
             credit_grant_amount: None,
             credit_grant_expiry: None,
             credit_grant_included: false,
@@ -2969,7 +2969,7 @@ mod tests {
             kind: LineItemKind::Credit,
             credit_grant_amount: Some(face),
             taxed_at_purchase: true,
-            credit_grant_unit: Some(crate::domain::credit_units::CreditUnitRef {
+            credit_grant_unit: Some(meteroid_domain::credit_units::CreditUnitRef {
                 unit_id: common_domain::ids::CreditUnitId::new(),
                 code: "CREDITS".to_owned(),
                 precision: 0,
@@ -3002,7 +3002,7 @@ mod tests {
     fn a_tax_inclusive_note_states_the_net_promotional_credit() {
         let source = LineItem {
             promotional_credit: Some(6_000),
-            tax_inclusive_quote: Some(crate::domain::TaxInclusiveQuote {
+            tax_inclusive_quote: Some(meteroid_domain::TaxInclusiveQuote {
                 amount_subtotal: 12_000,
                 unit_price: None,
                 sub_lines: Vec::new(),

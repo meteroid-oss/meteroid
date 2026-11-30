@@ -240,7 +240,7 @@ fn compare(model: &Model, observed: &super::engine::Observed) -> Vec<Diff> {
             inv.applied,
             inv.due(),
         ];
-        let void = *status == meteroid_store::domain::enums::InvoiceStatusEnum::Void;
+        let void = *status == meteroid_domain::enums::InvoiceStatusEnum::Void;
         if void != inv.void {
             diffs.push((
                 "invoice status".to_owned(),

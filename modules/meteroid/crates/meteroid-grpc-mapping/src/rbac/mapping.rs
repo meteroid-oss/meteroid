@@ -1,6 +1,6 @@
 use common_domain::rbac::{Permission, RolePermissions};
+use meteroid_domain::roles::Role;
 use meteroid_grpc::meteroid::api::rbac::v1 as server;
-use meteroid_store::domain::roles::Role;
 
 /// Stable identifiers for the built-in tiers. They are not `RoleId`s — the
 /// built-ins have no `role` row; they are surfaced for display only and are

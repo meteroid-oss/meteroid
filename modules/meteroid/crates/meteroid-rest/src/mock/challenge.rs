@@ -9,13 +9,13 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use common_domain::ids::{BaseId, ConnectorId, TenantId};
+use meteroid_domain::enums::PaymentStatusEnum;
+use meteroid_domain::enums::{DeclineKind, PaymentProvider};
 use meteroid_store::adapters::payment::events::{
     NormalizedEventKind, NormalizedWebhookEvent, PaymentFailedEvent, PaymentSucceededEvent,
     ReceivedAmount,
 };
 use meteroid_store::adapters::payment::initialize_payment_connector;
-use meteroid_store::domain::enums::PaymentStatusEnum;
-use meteroid_store::domain::enums::{DeclineKind, PaymentProvider};
 use meteroid_store::repositories::connectors::ConnectorsInterface;
 use meteroid_store::repositories::payment_transactions::PaymentTransactionInterface;
 use serde::{Deserialize, Serialize};

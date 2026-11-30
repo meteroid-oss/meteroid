@@ -15,21 +15,21 @@ use diesel_async::RunQueryDsl;
 use diesel_models::applied_coupons::{AppliedCouponDetailedRow, AppliedCouponRow};
 use diesel_models::customer_credit::{CustomerCreditEntryRow, CustomerCreditGrantRow};
 use diesel_models::offers::{OfferApplicationItemRow, OfferApplicationRow};
-use meteroid_store::StoreResult;
-use meteroid_store::domain::coupons::{CouponDiscount, CouponNew};
-use meteroid_store::domain::credit::{CreditGrant, CreditGrantSource, CreditGrantState};
-use meteroid_store::domain::entitlement_fold::GrantValue;
-use meteroid_store::domain::entitlements::{Entitlement, FeatureKind, FeatureNew};
-use meteroid_store::domain::enums::InvoiceStatusEnum;
-use meteroid_store::domain::offers::{
+use meteroid_domain::StoreResult;
+use meteroid_domain::coupons::{CouponDiscount, CouponNew};
+use meteroid_domain::credit::{CreditGrant, CreditGrantSource, CreditGrantState};
+use meteroid_domain::entitlement_fold::GrantValue;
+use meteroid_domain::entitlements::{Entitlement, FeatureKind, FeatureNew};
+use meteroid_domain::enums::InvoiceStatusEnum;
+use meteroid_domain::errors::{NotApplicable, OfferRefusal, StoreError};
+use meteroid_domain::offers::{
     GrantAnchor, GrantCredit, GrantDefinition, GrantDiscount, GrantDuration, GrantEntitlement,
     GrantKind, GrantStatus, GrantWindow, Keep, Offer, OfferGrant, OfferGrantNew, StartOfferChange,
     SubscriptionGrant,
 };
-use meteroid_store::domain::outbox_event::OutboxEvent;
-use meteroid_store::domain::pgmq::PgmqQueue;
-use meteroid_store::domain::usage_alert_events::{GrantEndReason, OfferGrantEndedEvent};
-use meteroid_store::errors::{NotApplicable, OfferRefusal, StoreError};
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::pgmq::PgmqQueue;
+use meteroid_domain::usage_alert_events::{GrantEndReason, OfferGrantEndedEvent};
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::entitlements::EntitlementsInterface;
 use meteroid_store::repositories::pgmq::PgmqInterface;
@@ -253,7 +253,7 @@ async fn ended_events(env: &TestEnv, grant: OfferGrantId) -> Vec<OfferGrantEnded
 }
 
 /// January's invoice, finalized.
-async fn issued_january(env: &TestEnv, sub_id: SubscriptionId) -> meteroid_store::domain::Invoice {
+async fn issued_january(env: &TestEnv, sub_id: SubscriptionId) -> meteroid_domain::Invoice {
     let january = env
         .get_invoices(sub_id)
         .await
@@ -725,7 +725,7 @@ async fn an_entitlement_a_grant_writes_changes_only_with_the_grant(#[future] tes
             &actor,
             row.id,
             TENANT_ID,
-            meteroid_store::domain::entitlements::EntitlementUpdate {
+            meteroid_domain::entitlements::EntitlementUpdate {
                 reason: Some(Some("by hand".to_string())),
                 ..Default::default()
             },

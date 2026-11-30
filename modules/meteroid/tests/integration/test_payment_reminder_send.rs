@@ -19,24 +19,24 @@ use diesel_models::payment_reminders::InvoicePaymentReminderRow;
 use diesel_models::query::sent_email::SentEmailFilter;
 use diesel_models::sent_email::SentEmailRow;
 use meteroid::api_rest::webhooks::event_handler::handle_normalized_event;
-use meteroid_mailer::model::Email;
-use meteroid_mailer::render::render;
-use meteroid_store::adapters::payment::initialize_payment_connector;
-use meteroid_store::domain::InvoicingEntityPatch;
-use meteroid_store::domain::PaymentStatusEnum;
-use meteroid_store::domain::connectors::{
+use meteroid_domain::InvoicingEntityPatch;
+use meteroid_domain::PaymentStatusEnum;
+use meteroid_domain::connectors::{
     Connector, ConnectorConfig, CredentialState, MockChargeBehavior, MockPublicData,
     MockSensitiveData, PaymentConnectorConfig, PaymentProviderConfig,
 };
-use meteroid_store::domain::customer_emails::{EmailContext, EmailKind, EmailSettingsPatch};
-use meteroid_store::domain::entity_activity::Actor;
-use meteroid_store::domain::payment_reminders::{
+use meteroid_domain::customer_emails::{EmailContext, EmailKind, EmailSettingsPatch};
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::payment_reminders::{
     EmailCopy, EmailCopyByLocale, NotEligibleReason, PaymentReminderSequence,
     PaymentReminderSequenceNew, PaymentReminderSequencePatch, PaymentReminderStepInput,
     ReminderEnrolledVia,
 };
-use meteroid_store::domain::subscriptions::PaymentMethodsConfig;
-use meteroid_store::errors::StoreError;
+use meteroid_domain::subscriptions::PaymentMethodsConfig;
+use meteroid_mailer::model::Email;
+use meteroid_mailer::render::render;
+use meteroid_store::adapters::payment::initialize_payment_connector;
 use meteroid_store::repositories::credit_notes::{CreateCreditNoteParams, CreditType};
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterface;
 use meteroid_store::repositories::payment_transactions::PaymentTransactionInterface;
@@ -94,7 +94,7 @@ async fn default_with_steps(env: &TestEnv, offsets: &[i32]) -> PaymentReminderSe
     env.set_sequence_steps(default.id, offsets).await
 }
 
-fn customer_audience(customer: CustomerId) -> meteroid_store::domain::payment_reminders::Audience {
+fn customer_audience(customer: CustomerId) -> meteroid_domain::payment_reminders::Audience {
     audience(json!([{ "customer": { "customer_ids": [customer] } }]))
 }
 
@@ -225,7 +225,7 @@ fn assert_failed_precondition<T: std::fmt::Debug>(
 
 fn mock_connector() -> Connector {
     Connector {
-        status: meteroid_store::domain::enums::ConnectorStatusEnum::Active,
+        status: meteroid_domain::enums::ConnectorStatusEnum::Active,
         credentials: CredentialState::Unverified,
         webhook_route: None,
         id: MOCK_CONNECTOR_ID,
@@ -1141,7 +1141,7 @@ async fn late_failure_reopen_restarts_and_sends_one_step(#[future] test_env: Tes
     .await;
     assert_eq!(
         env.get_customer_invoices(CUST_UBER_ID).await[0].payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Paid
+        meteroid_domain::enums::InvoicePaymentStatus::Paid
     );
     assert_eq!(row(&env, invoice).await.state, ReminderStateEnum::Ended);
     env.drain_email_queue().await;
@@ -1222,7 +1222,7 @@ async fn reopen_of_an_in_flight_ladder_never_resends_a_step(#[future] test_env: 
     .await;
     assert_eq!(
         env.get_customer_invoices(CUST_UBER_ID).await[0].payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Unpaid
+        meteroid_domain::enums::InvoicePaymentStatus::Unpaid
     );
     let r = row(&env, invoice).await;
     assert_eq!((r.state, r.generation), (ReminderStateEnum::Enrolled, 2));
@@ -1324,7 +1324,7 @@ async fn a_dispute_keeps_the_invoice_paid_and_its_reminders_ended(#[future] test
     .await;
     assert_eq!(
         env.get_customer_invoices(CUST_UBER_ID).await[0].payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Paid
+        meteroid_domain::enums::InvoicePaymentStatus::Paid
     );
     let r = row(&env, invoice).await;
     assert_eq!((r.state, r.generation), (ReminderStateEnum::Ended, 1));
@@ -1393,7 +1393,7 @@ async fn operator_stop_survives_a_reopen(#[future] test_env: TestEnv) {
     .await;
     assert_eq!(
         env.get_customer_invoices(CUST_UBER_ID).await[0].payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Unpaid
+        meteroid_domain::enums::InvoicePaymentStatus::Unpaid
     );
     let r = row(&env, invoice).await;
     assert_eq!((r.state, r.generation), (ReminderStateEnum::Enrolled, 1));
@@ -1423,7 +1423,7 @@ async fn operator_stop_survives_a_reopen(#[future] test_env: TestEnv) {
 async fn auto_charged_invoice(
     env: &TestEnv,
     behavior: MockChargeBehavior,
-) -> meteroid_store::domain::Invoice {
+) -> meteroid_domain::Invoice {
     env.seed_payments().await;
     env.set_mock_charge_behavior(behavior).await;
     let sub_id = subscription()
@@ -1437,7 +1437,7 @@ async fn auto_charged_invoice(
     env.get_invoices(sub_id).await[0].clone()
 }
 
-async fn load_invoice(env: &TestEnv, invoice: InvoiceId) -> meteroid_store::domain::Invoice {
+async fn load_invoice(env: &TestEnv, invoice: InvoiceId) -> meteroid_domain::Invoice {
     env.store()
         .get_invoice_by_id(TENANT_ID, invoice)
         .await
@@ -1484,7 +1484,7 @@ async fn late_failure_on_auto_charged_invoice_hands_it_to_reminders(#[future] te
     let invoice = auto_charged_invoice(&env, MockChargeBehavior::Succeeded).await;
     assert_eq!(
         invoice.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Paid
+        meteroid_domain::enums::InvoicePaymentStatus::Paid
     );
     assert!(
         invoice.auto_charge_requested_at.is_some(),
@@ -1497,7 +1497,7 @@ async fn late_failure_on_auto_charged_invoice_hands_it_to_reminders(#[future] te
     let reopened = load_invoice(&env, invoice.id).await;
     assert_eq!(
         reopened.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Unpaid
+        meteroid_domain::enums::InvoicePaymentStatus::Unpaid
     );
     assert!(
         reopened.auto_charge_requested_at.is_none(),
@@ -1524,7 +1524,7 @@ async fn late_failure_restarts_the_ended_ladder_of_an_errored_auto_charge(
     let invoice = auto_charged_invoice(&env, MockChargeBehavior::Failed).await;
     assert_eq!(
         invoice.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Errored
+        meteroid_domain::enums::InvoicePaymentStatus::Errored
     );
     assert!(invoice.auto_charge_requested_at.is_some());
     env.run_sweep(Utc::now().naive_utc()).await;
@@ -1551,7 +1551,7 @@ async fn late_failure_restarts_the_ended_ladder_of_an_errored_auto_charge(
     let paid = load_invoice(&env, invoice.id).await;
     assert_eq!(
         paid.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Paid
+        meteroid_domain::enums::InvoicePaymentStatus::Paid
     );
     assert!(paid.auto_charge_requested_at.is_some());
     assert_eq!(row(&env, invoice.id).await.state, ReminderStateEnum::Ended);
@@ -1579,7 +1579,7 @@ async fn chargeback_on_auto_charged_invoice_keeps_it_paid(#[future] test_env: Te
     let disputed = load_invoice(&env, invoice.id).await;
     assert_eq!(
         (disputed.payment_status, disputed.amount_due),
-        (meteroid_store::domain::enums::InvoicePaymentStatus::Paid, 0)
+        (meteroid_domain::enums::InvoicePaymentStatus::Paid, 0)
     );
     assert!(disputed.payment_disputed_at.is_some());
     assert!(
@@ -1606,7 +1606,7 @@ async fn unexplained_reversal_on_auto_charged_invoice_holds_it_for_the_operator(
     let reopened = load_invoice(&env, invoice.id).await;
     assert_eq!(
         reopened.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Unpaid
+        meteroid_domain::enums::InvoicePaymentStatus::Unpaid
     );
     assert!(
         reopened.auto_charge_requested_at.is_none(),
@@ -1645,7 +1645,7 @@ async fn cancelled_auto_charge_hands_the_invoice_to_reminders(#[future] test_env
     assert_eq!(tx[0].transaction.status, PaymentStatusEnum::Cancelled);
     assert_eq!(
         invoice.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Unpaid
+        meteroid_domain::enums::InvoicePaymentStatus::Unpaid
     );
     assert!(
         invoice.auto_charge_requested_at.is_none(),
@@ -1696,7 +1696,7 @@ async fn late_invoice_paid_never_ends_a_restarted_ladder(#[future] test_env: Tes
     let paid = load_invoice(&env, invoice).await;
     assert_eq!(
         paid.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Paid
+        meteroid_domain::enums::InvoicePaymentStatus::Paid
     );
     env.run_outbox_and_orchestration().await;
     assert_eq!(row(&env, invoice).await.state, ReminderStateEnum::Ended);
@@ -1736,7 +1736,7 @@ async fn reversal_commits_when_the_reminder_restart_fails(#[future] test_env: Te
     let invoice = auto_charged_invoice(&env, MockChargeBehavior::Succeeded).await;
     assert_eq!(
         invoice.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Paid
+        meteroid_domain::enums::InvoicePaymentStatus::Paid
     );
     // The stored audience no longer deserializes: resolving any sequence of the entity fails.
     sql(
@@ -1754,7 +1754,7 @@ async fn reversal_commits_when_the_reminder_restart_fails(#[future] test_env: Te
     let reopened = load_invoice(&env, invoice.id).await;
     assert_eq!(
         reopened.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Unpaid
+        meteroid_domain::enums::InvoicePaymentStatus::Unpaid
     );
     assert!(reopened.auto_charge_requested_at.is_none());
     let tx = env
@@ -2354,7 +2354,7 @@ async fn worker_sends_pdf_attached_localized_reminder_with_dedupe_key(#[future] 
         .expect("step 0");
     assert_eq!(
         sent.status,
-        meteroid_store::domain::payment_reminders::InvoiceReminderStepStatus::Sent
+        meteroid_domain::payment_reminders::InvoiceReminderStepStatus::Sent
     );
     assert_eq!(sent.sent_email_id, Some(rows[0].id));
     assert_eq!(state.enrolled_via, Some(ReminderEnrolledVia::Audience));

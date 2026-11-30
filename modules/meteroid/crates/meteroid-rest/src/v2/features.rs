@@ -22,14 +22,14 @@ use common_domain::ids::{
 };
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::StatusCode;
-use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_store::domain::entitlement_policy::FeaturePolicy;
-use meteroid_store::domain::entitlements::{
+use meteroid_domain::entitlement_policy::FeaturePolicy;
+use meteroid_domain::entitlements::{
     self as domain, FeatureKind as DomainKind, FeatureNew, FeatureProductRef, FeatureUpdate,
     ValueType,
 };
-use meteroid_store::domain::enums::FeatureStatusEnum;
-use meteroid_store::errors::StoreError;
+use meteroid_domain::enums::FeatureStatusEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::repositories::ManagedQuantitiesInterface;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 use meteroid_store::repositories::entitlements::{EntitlementsInterface, FeaturePageFilter};

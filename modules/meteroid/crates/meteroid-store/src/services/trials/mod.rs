@@ -10,9 +10,9 @@ pub(crate) mod running;
 use common_domain::actor::Actor;
 use common_domain::ids::{PlanId, SubscriptionId, TenantId};
 
-use crate::StoreResult;
-use crate::domain::trials::{PlanTrial, SubscriptionTrial, TrialMove, TrialOffer};
 use crate::services::ServicesEdge;
+use meteroid_domain::StoreResult;
+use meteroid_domain::trials::{PlanTrial, SubscriptionTrial, TrialMove, TrialOffer};
 
 pub(crate) use resolve::{PlanRef, resolve_trial_tx};
 pub(crate) use running::trial_of_tx;
@@ -21,8 +21,10 @@ fn db<T>(result: diesel_models::DbResult<T>) -> StoreResult<T> {
     result.map_err(Into::into)
 }
 
-fn invalid(message: impl Into<String>) -> error_stack::Report<crate::errors::StoreError> {
-    error_stack::Report::new(crate::errors::StoreError::InvalidArgument(message.into()))
+fn invalid(message: impl Into<String>) -> error_stack::Report<meteroid_domain::errors::StoreError> {
+    error_stack::Report::new(meteroid_domain::errors::StoreError::InvalidArgument(
+        message.into(),
+    ))
 }
 
 impl crate::Store {
@@ -32,9 +34,9 @@ impl crate::Store {
         &self,
         tenant_id: TenantId,
         plan_id: PlanId,
-        terms: &crate::domain::trials::TrialTerms,
+        terms: &meteroid_domain::trials::TrialTerms,
     ) -> StoreResult<bool> {
-        use crate::domain::trials::{TrialEndAction, TrialWithoutCard};
+        use meteroid_domain::trials::{TrialEndAction, TrialWithoutCard};
         let mut conn = self.get_conn().await?;
         let current = catalog::plan_trials_tx(&mut conn, tenant_id, &[plan_id])
             .await?
@@ -78,7 +80,7 @@ impl crate::Store {
     pub async fn trial_request_switches_to_paid(
         &self,
         tenant_id: TenantId,
-        request: &crate::domain::trials::TrialRequest,
+        request: &meteroid_domain::trials::TrialRequest,
     ) -> StoreResult<bool> {
         let versions = request.switches_to();
         if versions.is_empty() {
@@ -102,11 +104,11 @@ impl ServicesEdge {
     pub async fn customer_trial(
         &self,
         tenant_id: TenantId,
-        details: &crate::domain::SubscriptionDetails,
-    ) -> StoreResult<Option<crate::domain::trials::CustomerTrial>> {
-        use crate::domain::customer_payment_methods::ResolvedPaymentMethod;
-        use crate::domain::trials::{CustomerTrial, TrialEnd, TrialInvoiceToPay, TrialStatus};
+        details: &meteroid_domain::SubscriptionDetails,
+    ) -> StoreResult<Option<meteroid_domain::trials::CustomerTrial>> {
         use crate::repositories::customer_payment_methods::CustomerPaymentMethodsInterface;
+        use meteroid_domain::customer_payment_methods::ResolvedPaymentMethod;
+        use meteroid_domain::trials::{CustomerTrial, TrialEnd, TrialInvoiceToPay, TrialStatus};
         let subscription_id = details.subscription.id;
         let trial = {
             let mut conn = self.store.get_conn().await?;
@@ -184,9 +186,9 @@ impl ServicesEdge {
     /// What `details` bills each period once its trial ends, per cadence; none without a trial.
     pub async fn after_trial(
         &self,
-        details: &crate::domain::SubscriptionDetails,
-    ) -> StoreResult<Option<crate::domain::trials::AfterTrial>> {
-        use crate::domain::invoice_lines::ChargeType;
+        details: &meteroid_domain::SubscriptionDetails,
+    ) -> StoreResult<Option<meteroid_domain::trials::AfterTrial>> {
+        use meteroid_domain::invoice_lines::ChargeType;
         let Some(trial) = details.trial_config.as_ref() else {
             return Ok(None);
         };
@@ -211,7 +213,7 @@ impl ServicesEdge {
                     )
             })
             .map(|line| (line_period(details, line), line.amount_subtotal));
-        Ok(Some(crate::domain::trials::AfterTrial {
+        Ok(Some(meteroid_domain::trials::AfterTrial {
             currency: details.subscription.currency.clone(),
             starts_on,
             recurring: per_cadence(details.subscription.period, lines),
@@ -290,9 +292,9 @@ impl ServicesEdge {
         &self,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
-    ) -> StoreResult<crate::domain::trials::TrialEndPreview> {
-        use crate::domain::trials::TrialOutcome;
+    ) -> StoreResult<meteroid_domain::trials::TrialEndPreview> {
         use diesel_models::subscription_facts::SubscriptionTrialRow;
+        use meteroid_domain::trials::TrialOutcome;
         let mut conn = self.store.get_conn().await?;
         let row = db(
             diesel_models::subscriptions::SubscriptionRow::get_subscription_by_id(
@@ -318,9 +320,9 @@ impl ServicesEdge {
 
 /// The cadence a line bills on: its component's or add-on's, else the subscription's.
 fn line_period(
-    details: &crate::domain::SubscriptionDetails,
-    line: &crate::domain::invoice_lines::LineItem,
-) -> crate::domain::enums::BillingPeriodEnum {
+    details: &meteroid_domain::SubscriptionDetails,
+    line: &meteroid_domain::invoice_lines::LineItem,
+) -> meteroid_domain::enums::BillingPeriodEnum {
     let component = line.sub_component_id.and_then(|id| {
         details
             .price_components
@@ -346,10 +348,10 @@ fn line_period(
 /// `lines` summed per cadence, `own` first, then the others shortest first; a cadence summing to
 /// nothing is left out.
 fn per_cadence(
-    own: crate::domain::enums::BillingPeriodEnum,
-    lines: impl Iterator<Item = (crate::domain::enums::BillingPeriodEnum, i64)>,
-) -> Vec<crate::domain::trials::RecurringAmount> {
-    use crate::domain::trials::RecurringAmount;
+    own: meteroid_domain::enums::BillingPeriodEnum,
+    lines: impl Iterator<Item = (meteroid_domain::enums::BillingPeriodEnum, i64)>,
+) -> Vec<meteroid_domain::trials::RecurringAmount> {
+    use meteroid_domain::trials::RecurringAmount;
     let mut recurring: Vec<RecurringAmount> = Vec::new();
     for (period, amount) in lines {
         match recurring.iter_mut().find(|entry| entry.period == period) {
@@ -365,8 +367,8 @@ fn per_cadence(
 #[cfg(test)]
 mod tests {
     use super::per_cadence;
-    use crate::domain::enums::BillingPeriodEnum::{Annual, Monthly, Quarterly};
-    use crate::domain::trials::RecurringAmount;
+    use meteroid_domain::enums::BillingPeriodEnum::{Annual, Monthly, Quarterly};
+    use meteroid_domain::trials::RecurringAmount;
 
     #[test]
     fn recurring_fees_are_summed_per_cadence_the_subscription_s_first() {

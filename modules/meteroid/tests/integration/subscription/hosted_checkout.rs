@@ -25,19 +25,19 @@ use crate::data::ids::*;
 use crate::harness::{InvoicesAssertExt, SubscriptionAssertExt, TestEnv, subscription, test_env};
 
 use meteroid::api_rest::webhooks::event_handler::handle_normalized_event;
-use meteroid_store::adapters::payment::events::NormalizedEventKind;
-use meteroid_store::adapters::payment::initialize_payment_connector;
-use meteroid_store::domain::PaymentStatusEnum;
-use meteroid_store::domain::checkout_sessions::{
+use meteroid_domain::PaymentStatusEnum;
+use meteroid_domain::checkout_sessions::{
     CheckoutCompletionResult, CheckoutSession, CheckoutSessionStatus, CheckoutType,
 };
-use meteroid_store::domain::connectors::{
+use meteroid_domain::connectors::{
     Connector, ConnectorConfig, CredentialState, GocardlessEnvironment, GocardlessPublicData,
     GocardlessSensitiveData, PaymentConnectorConfig, PaymentProviderConfig,
 };
-use meteroid_store::domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum};
-use meteroid_store::domain::payment_transactions::PaymentNextAction;
-use meteroid_store::domain::{CreateCheckoutSession, PaymentTransaction};
+use meteroid_domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum};
+use meteroid_domain::payment_transactions::PaymentNextAction;
+use meteroid_domain::{CreateCheckoutSession, PaymentTransaction};
+use meteroid_store::adapters::payment::events::NormalizedEventKind;
+use meteroid_store::adapters::payment::initialize_payment_connector;
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 
 use common_domain::ids::{
@@ -55,7 +55,7 @@ const HOSTED_PAYMENT_ID: &str = "PM_HOSTED_CK_001";
 /// needed in the DB and no API credentials are used (parse is offline).
 fn gocardless_connector() -> Connector {
     Connector {
-        status: meteroid_store::domain::enums::ConnectorStatusEnum::Active,
+        status: meteroid_domain::enums::ConnectorStatusEnum::Active,
         credentials: CredentialState::Unverified,
         webhook_route: None,
         id: ConnectorId::new(),

@@ -11,10 +11,10 @@ use error_stack::Report;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
-use crate::StoreResult;
-use crate::domain::SubscriptionDetails;
-use crate::domain::subscription_phases::{Cancellation, LockInOverride, TerminationFee};
-use crate::errors::StoreError;
+use meteroid_domain::StoreResult;
+use meteroid_domain::SubscriptionDetails;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::subscription_phases::{Cancellation, LockInOverride, TerminationFee};
 
 fn db<T>(result: diesel_models::DbResult<T>) -> StoreResult<T> {
     result.map_err(Into::into)
@@ -103,7 +103,7 @@ pub(crate) async fn assess_priced_tx(
         row.termination_fee_percent,
     );
     let billing_start = sub.billing_start_date.unwrap_or(sub.start_date);
-    let in_trial = sub.status == crate::domain::SubscriptionStatusEnum::TrialActive;
+    let in_trial = sub.status == meteroid_domain::SubscriptionStatusEnum::TrialActive;
     let free_on = free_end(&row, u32::from(sub.billing_day_anchor), on, requested_on);
     let early = !in_trial && on >= billing_start && free_on.is_some_and(|free| on < free);
     let (Some(free_on), true, false) = (free_on, early, cancellation.is_anytime()) else {
@@ -300,10 +300,10 @@ pub(crate) fn one_time_row(
     currency: &str,
     on: NaiveDate,
 ) -> StoreResult<diesel_models::subscription_components::SubscriptionComponentRowNew> {
-    use crate::domain::subscription_components::{
+    use meteroid_domain::subscription_components::{
         SubscriptionComponentNew, SubscriptionComponentNewInternal, SubscriptionFee,
     };
-    let precision = crate::domain::subscription_phases::precision_of(currency);
+    let precision = meteroid_domain::subscription_phases::precision_of(currency);
     let rate = Decimal::new(amount_subunit, precision);
     let mut row: diesel_models::subscription_components::SubscriptionComponentRowNew =
         SubscriptionComponentNew {
@@ -312,7 +312,7 @@ pub(crate) fn one_time_row(
                 price_component_id: None,
                 product_id: None,
                 name: name.to_string(),
-                period: crate::domain::SubscriptionFeeBillingPeriod::OneTime,
+                period: meteroid_domain::SubscriptionFeeBillingPeriod::OneTime,
                 fee: SubscriptionFee::OneTime {
                     rate,
                     quantity: 1,

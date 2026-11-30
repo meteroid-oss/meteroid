@@ -1,9 +1,9 @@
 //! Customer-facing language of an invoicing entity (emails now, the portal later), decoupled
 //! from the invoice language. The invoice PDF keeps its own legal rule (`Countries`).
 
-use crate::constants::Countries;
-use crate::domain::InvoicingEntity;
 use common_domain::lang;
+use meteroid_domain::InvoicingEntity;
+use meteroid_domain::constants::Countries;
 
 /// What the invoice language resolves to for the entity alone (no customer preference).
 pub fn entity_locale(entity: &InvoicingEntity) -> &'static str {

@@ -30,11 +30,10 @@ tracing.workspace = true
 tracing-log = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
-serde_with = { workspace = true }
-o2o.workspace = true
 error-stack.workspace = true
 thiserror.workspace = true
 diesel-models.workspace = true
+meteroid-domain.workspace = true
 distributed-lock = { workspace = true, default-features = false, features = ["postgres-support"] }
 async-trait.workspace = true
 rand.workspace = true
@@ -44,7 +43,6 @@ meteroid-money = { workspace = true }
 common-utils = { workspace = true }
 itertools.workspace = true
 secrecy = { workspace = true, features = ["serde"] }
-chacha20poly1305 = { workspace = true }
 base64 = { workspace = true }
 hex = { workspace = true }
 hmac = { workspace = true }
@@ -70,7 +68,6 @@ common-domain = { workspace = true }
 metering-grpc = { workspace = true }
 prost-types = { workspace = true }
 log.workspace = true
-golden.workspace = true
 meteroid-store-macros = { workspace = true }
 meteroid-tax = { workspace = true }
 ordermap = { workspace = true }
@@ -78,21 +75,10 @@ world-tax = { workspace = true }
 envconfig = { workspace = true }
 urlencoding = { workspace = true }
 url = { workspace = true }
-validator = { workspace = true }
 http = { workspace = true }
-paste.workspace = true
 workspace-hack = { version = "0.1", path = "../../../../crates/workspace-hack" }
-
-[dev-dependencies]
-rstest = { workspace = true }
 
 [features]
 # Panics injected into a subscription's steps, in debug test builds only.
 test-faults = []
 
-[package.metadata.cargo-machete]
-# paste used via paste::paste! macro which machete cannot detect
-ignored = ["paste"]
-
-[package.metadata.cargo-shear]
-ignored = ["paste"]

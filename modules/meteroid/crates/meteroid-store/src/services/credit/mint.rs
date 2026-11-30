@@ -1,14 +1,9 @@
 //! Funding the credit an invoice's `Credit` lines sold: purchased credit when the invoice is paid,
 //! included credit when it is issued. Each line funds its grant exactly once.
-use crate::StoreResult;
-use crate::domain::credit::{CreditCost, GrantClassification, GrantScope};
-use crate::domain::price_components::CreditExpiry;
-use crate::domain::{Invoice, LineItem, LineItemKind};
-use crate::errors::StoreError;
 use crate::hooks::CreditControlHooks;
 use crate::repositories::credit::cost::purchased_cost;
 use crate::repositories::credit::customer_credit::{
-    self as credit, CreditFunding, DEFAULT_PRIORITY, source,
+    self as credit, CreditFunding, DEFAULT_PRIORITY,
 };
 use crate::repositories::credit_notes::cumulative_grant_reversal;
 use crate::repositories::invoice_account::{self, Settled};
@@ -27,6 +22,12 @@ use diesel_models::enums::CreditNoteStatus;
 use diesel_models::invoices::InvoiceRow;
 use diesel_models::subscription_components::SubscriptionComponentRow;
 use diesel_models::subscription_events::SubscriptionEventRow;
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit::source;
+use meteroid_domain::credit::{CreditCost, GrantClassification, GrantScope};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::price_components::CreditExpiry;
+use meteroid_domain::{Invoice, LineItem, LineItemKind};
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -450,7 +451,10 @@ pub(crate) async fn mint_purchased_credit_tx(
                 "Credit purchased on a paid invoice",
             )
         } else {
-            (GrantClassification::Promotional, credit::BONUS_CREDIT)
+            (
+                GrantClassification::Promotional,
+                meteroid_domain::credit::BONUS_CREDIT,
+            )
         };
         let premium = cost.amount_minor > amount_minor;
         let scope = match purchase {
@@ -594,7 +598,7 @@ pub(crate) async fn mint_included_credit_tx(
                 line_local_id: Some(line.local_id.clone()),
                 credit_note_id: None,
                 reason: if once {
-                    crate::domain::credit_groups::WELCOME_CREDIT.to_owned()
+                    meteroid_domain::credit_groups::WELCOME_CREDIT.to_owned()
                 } else {
                     "Credit included for the subscription period".to_owned()
                 },

@@ -6,7 +6,7 @@ use common_domain::actor::Actor;
 use common_domain::ids::CustomerId;
 use rstest::rstest;
 
-use meteroid_store::domain::{CustomerPatch, EInvoicingFormat, InvoicingEntityPatch};
+use meteroid_domain::{CustomerPatch, EInvoicingFormat, InvoicingEntityPatch};
 use meteroid_store::repositories::InvoiceInterface;
 use meteroid_store::repositories::customers::CustomersInterface;
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterface;

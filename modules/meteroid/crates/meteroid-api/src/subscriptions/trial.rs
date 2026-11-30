@@ -3,16 +3,16 @@ use chrono::NaiveDate;
 use common_domain::ids::{SubscriptionId, TenantId};
 use common_grpc::middleware::server::auth::RequestExt;
 use meteroid_app::conversions::ProtoConv;
+use meteroid_domain::SubscriptionDetails;
+use meteroid_domain::customer_payment_methods::ResolvedPaymentMethod;
+use meteroid_domain::subscription_changes::PlanChangeMode;
+use meteroid_domain::trials::{
+    SubscriptionTrial, TrialEnd, TrialEndAction, TrialMove, TrialOffer, TrialOutcome, TrialStatus,
+};
 use meteroid_grpc::meteroid::api::subscriptions::v1 as proto2;
 use meteroid_grpc::meteroid::api::trials::v1 as proto;
 use meteroid_grpc::meteroid::api::trials::v1::subscription_trials_service_server::{
     SubscriptionTrialsService, SubscriptionTrialsServiceServer,
-};
-use meteroid_store::domain::SubscriptionDetails;
-use meteroid_store::domain::customer_payment_methods::ResolvedPaymentMethod;
-use meteroid_store::domain::subscription_changes::PlanChangeMode;
-use meteroid_store::domain::trials::{
-    SubscriptionTrial, TrialEnd, TrialEndAction, TrialMove, TrialOffer, TrialOutcome, TrialStatus,
 };
 use meteroid_store::repositories::customer_payment_methods::CustomerPaymentMethodsInterface;
 use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
@@ -21,7 +21,7 @@ use tonic::{Request, Response, Status};
 
 use crate::plans::mapping::plans::{at_end_to_proto, without_card_to_proto};
 
-fn store_status(report: error_stack::Report<meteroid_store::errors::StoreError>) -> Status {
+fn store_status(report: error_stack::Report<meteroid_domain::errors::StoreError>) -> Status {
     meteroid_app::errors::store_status("Error in subscription trials service", &report)
 }
 

@@ -10,11 +10,11 @@ use diesel_models::trial_offers::TrialOfferRow;
 use error_stack::Report;
 
 use super::{db, invalid};
-use crate::StoreResult;
-use crate::domain::entity_activity::{Activity, ActivityType, AuditInput, EntityType};
-use crate::domain::offers::{Keep, StartOfferChange};
-use crate::domain::trials::{PlanTrial, TRIAL_IS_FREE, TrialOffer, TrialTerms};
-use crate::errors::StoreError;
+use meteroid_domain::StoreResult;
+use meteroid_domain::entity_activity::{Activity, ActivityType, AuditInput, EntityType};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::offers::{Keep, StartOfferChange};
+use meteroid_domain::trials::{PlanTrial, TRIAL_IS_FREE, TrialOffer, TrialTerms};
 
 pub(crate) async fn find_tx(
     conn: &mut PgConn,
@@ -75,7 +75,7 @@ pub(crate) async fn set_plan_trial_tx(
     terms: Option<TrialTerms>,
 ) -> StoreResult<()> {
     if terms.is_some_and(|terms| !terms.free) {
-        return Err(crate::errors::TrialRefusal::Billed.report(TRIAL_IS_FREE));
+        return Err(meteroid_domain::errors::TrialRefusal::Billed.report(TRIAL_IS_FREE));
     }
     crate::services::offers::catalog::set_plan_start_offer_tx(
         internal,

@@ -2,15 +2,18 @@ use common_domain::ids::{BaseId, QuoteApprovalId, QuoteId, TenantId, UserId};
 use diesel_models::quote_approvals::{QuoteApprovalRow, QuoteApprovalRowNew, QuoteApprovalRuleRow};
 use scoped_futures::ScopedFutureExt;
 
-use crate::domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
-use crate::domain::enums::QuoteApprovalStatusEnum;
 use diesel_models::quotes::{QuoteRow, QuoteRowUpdate};
 use error_stack::Report;
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
+use meteroid_domain::enums::QuoteApprovalStatusEnum;
 
-use crate::domain::quote_approvals::{QuoteApproval, QuoteApprovalRequirement, QuoteApprovalRule};
-use crate::domain::quotes::Quote;
-use crate::errors::StoreError;
-use crate::{Store, StoreResult};
+use crate::Store;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::quote_approvals::{
+    QuoteApproval, QuoteApprovalRequirement, QuoteApprovalRule,
+};
+use meteroid_domain::quotes::Quote;
 
 /// The reads publishing depends on. Rules are only created by the cpq module: without it the
 /// list is empty and nothing needs approval.
@@ -311,7 +314,7 @@ pub(crate) async fn hold_quote_for_approval_tx(
     quote_id: QuoteId,
 ) -> StoreResult<bool> {
     let (quote, requirement) = quote_approval_requirement_tx(conn, tenant_id, quote_id).await?;
-    if quote.status != crate::domain::enums::QuoteStatusEnum::Pending
+    if quote.status != meteroid_domain::enums::QuoteStatusEnum::Pending
         || requirement.is_satisfied(quote.document_hash.as_deref())
     {
         return Ok(false);

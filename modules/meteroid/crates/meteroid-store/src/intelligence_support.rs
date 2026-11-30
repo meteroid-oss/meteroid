@@ -8,13 +8,14 @@ use common_domain::ids::{CreditUnitId, CustomerId, PriceId, SubscriptionId, Tena
 use error_stack::Report;
 use scoped_futures::ScopedBoxFuture;
 
-use crate::domain::credit_units::CreditUnitsById;
-use crate::domain::filters::Filter;
-use crate::domain::usage_attribution::SubscriptionUsageScopes;
-use crate::domain::{LineItem, Price, SubscriptionFee, SubscriptionFeeBillingPeriod};
-use crate::errors::StoreError;
+use crate::Store;
 use crate::store::PgConn;
-use crate::{Store, StoreResult};
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit_units::CreditUnitsById;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::filters::Filter;
+use meteroid_domain::usage_attribution::SubscriptionUsageScopes;
+use meteroid_domain::{LineItem, Price, SubscriptionFee, SubscriptionFeeBillingPeriod};
 
 pub use crate::repositories::credit::customer_credit::give_back_source;
 pub use crate::services::credit::scope::{LineOwners, line_subscription};
@@ -136,7 +137,7 @@ pub async fn fetch_price_credit_units(
 
 pub fn resolve_fee_from_maps(
     price_id: Option<PriceId>,
-    fee_structure: Option<&crate::domain::prices::FeeStructure>,
+    fee_structure: Option<&meteroid_domain::prices::FeeStructure>,
     prices_by_id: &HashMap<PriceId, Price>,
     units: &CreditUnitsById,
 ) -> Option<(SubscriptionFeeBillingPeriod, SubscriptionFee)> {

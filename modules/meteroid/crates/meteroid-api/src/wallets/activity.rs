@@ -1,7 +1,7 @@
 use super::ledger_export::movement_label;
 use super::mapping;
+use meteroid_domain::credit::{CreditGrantSource, GrantClassification};
 use meteroid_grpc::meteroid::api::wallets::v1 as server;
-use meteroid_store::domain::credit::{CreditGrantSource, GrantClassification};
 use meteroid_store::repositories::credit::activity::{
     CreditAddedGroup, GrantActivity, LabelledLedgerEntry, WalletActivity,
 };

@@ -1,11 +1,3 @@
-use crate::StoreResult;
-use crate::domain::Price;
-use crate::domain::enums::BillingPeriodEnum;
-use crate::domain::enums::FeeTypeEnum;
-use crate::domain::plan_options::{PlanOption, cadence_option_name, in_cadence_option};
-use crate::domain::price_components::{FeeType, structure_json};
-use crate::domain::prices::{FeeStructure, extract_fee_structure, extract_pricing};
-use crate::errors::StoreError;
 use crate::repositories::plan_options::{insert_options_and_links, version_options};
 use crate::repositories::price_components::charge_structure_tx;
 use crate::store::{PgConn, Store};
@@ -20,6 +12,14 @@ use diesel_models::price_components::PriceComponentRow;
 use diesel_models::prices::PriceRowNew;
 use diesel_models::products::ProductRowNew;
 use error_stack::Report;
+use meteroid_domain::Price;
+use meteroid_domain::StoreResult;
+use meteroid_domain::enums::BillingPeriodEnum;
+use meteroid_domain::enums::FeeTypeEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::plan_options::{PlanOption, cadence_option_name, in_cadence_option};
+use meteroid_domain::price_components::{FeeType, structure_json};
+use meteroid_domain::prices::{FeeStructure, extract_fee_structure, extract_pricing};
 use scoped_futures::ScopedFutureExt;
 use std::collections::HashSet;
 

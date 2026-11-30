@@ -5,9 +5,9 @@ use super::mock::MockConnector;
 use super::mollie::MollieConnector;
 use super::stancer::StancerConnector;
 use super::stripe::StripeConnector;
-use crate::domain::connectors::{Connector, PaymentProviderConfig};
-use crate::domain::enums::{ConnectorProviderEnum, PaymentProvider};
 use error_stack::Report;
+use meteroid_domain::connectors::{Connector, PaymentProviderConfig};
+use meteroid_domain::enums::{ConnectorProviderEnum, PaymentProvider};
 
 /// Static capability matrix for a payment provider, without needing a
 /// configured [`Connector`].
@@ -66,7 +66,7 @@ pub fn initialize_payment_connector(
 mod tests {
     use super::provider_capabilities;
     use crate::adapters::payment::contract::assert_capabilities_consistent;
-    use crate::domain::enums::PaymentProvider;
+    use meteroid_domain::enums::PaymentProvider;
     use strum::IntoEnumIterator;
 
     /// Pins the per-provider capability matrix so a mistake in one adapter fails here.

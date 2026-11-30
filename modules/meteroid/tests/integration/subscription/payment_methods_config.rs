@@ -19,8 +19,8 @@ use rstest::rstest;
 use crate::data::ids::*;
 use crate::harness::{InvoicesAssertExt, SubscriptionAssertExt, TestEnv, subscription, test_env};
 use common_domain::actor::Actor;
-use meteroid_store::domain::SubscriptionPatch;
-use meteroid_store::domain::subscriptions::PaymentMethodsConfig;
+use meteroid_domain::SubscriptionPatch;
+use meteroid_domain::subscriptions::PaymentMethodsConfig;
 use meteroid_store::repositories::SubscriptionInterface;
 use meteroid_store::repositories::customers::CustomersInterfaceAuto;
 

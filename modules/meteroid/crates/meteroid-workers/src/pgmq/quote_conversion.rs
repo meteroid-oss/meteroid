@@ -3,10 +3,11 @@ use crate::pgmq::outbox::{decode_each, quote_from_outbox};
 use crate::pgmq::processor::{HandleResult, PgmqHandler};
 use common_domain::actor::Actor;
 use common_domain::ids::BaseId;
-use meteroid_store::domain::outbox_event::OutboxEvent;
-use meteroid_store::domain::pgmq::{PgmqMessage, QuoteConversionRequestEvent};
-use meteroid_store::domain::workflow_origin::spawn_in_origin;
-use meteroid_store::{Services, StoreResult};
+use meteroid_domain::StoreResult;
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::pgmq::{PgmqMessage, QuoteConversionRequestEvent};
+use meteroid_domain::workflow_origin::spawn_in_origin;
+use meteroid_store::Services;
 use std::sync::Arc;
 
 pub(crate) struct QuoteConversion {

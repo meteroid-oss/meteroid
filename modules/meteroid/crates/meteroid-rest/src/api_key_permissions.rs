@@ -2,7 +2,7 @@
 //! restricted secret key.
 
 use http::Method;
-use meteroid_store::domain::api_key_permissions::ApiResource;
+use meteroid_domain::api_key_permissions::ApiResource;
 
 use crate::auth::is_restricted_money_route;
 

@@ -12,13 +12,13 @@ use serde_json::{Value, json};
 use common_domain::actor::Actor;
 use common_domain::country::CountryCode;
 use common_domain::ids::{BaseId, ConnectedAccountId, PlanVersionId, SubscriptionId};
+use meteroid_domain::coupons::{CouponDiscount, CouponNew};
+use meteroid_domain::enums::{InvoiceStatusEnum, TenantEnvironmentEnum};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{ApiTokenNew, OrganizationNew, UsagePeriod};
 use meteroid_store::clients::usage::{
     GroupedUsageData, MockUsageDataParams, MutableMockUsageClient, UsageData,
 };
-use meteroid_store::domain::coupons::{CouponDiscount, CouponNew};
-use meteroid_store::domain::enums::{InvoiceStatusEnum, TenantEnvironmentEnum};
-use meteroid_store::domain::{ApiTokenNew, OrganizationNew, UsagePeriod};
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::OrganizationsInterface;
 use meteroid_store::repositories::api_tokens::ApiTokensInterface;
 use meteroid_store::repositories::coupons::CouponInterface;
@@ -775,9 +775,9 @@ async fn a_coupon_code_stored_with_surrounding_spaces_is_matched_by_the_code() {
     );
 }
 
-async fn webhook_events(env: &TestEnv) -> Vec<meteroid_store::domain::outbox_event::OutboxEvent> {
+async fn webhook_events(env: &TestEnv) -> Vec<meteroid_domain::outbox_event::OutboxEvent> {
     use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
-    use meteroid_store::domain::pgmq::PgmqQueue;
+    use meteroid_domain::pgmq::PgmqQueue;
     use meteroid_store::repositories::pgmq::PgmqInterface;
     env.store()
         .pgmq_read(
@@ -793,12 +793,9 @@ async fn webhook_events(env: &TestEnv) -> Vec<meteroid_store::domain::outbox_eve
         .collect()
 }
 
-fn funded_payload(
-    events: &[meteroid_store::domain::outbox_event::OutboxEvent],
-    grant_id: &str,
-) -> Value {
+fn funded_payload(events: &[meteroid_domain::outbox_event::OutboxEvent], grant_id: &str) -> Value {
     use meteroid::api_rest::webhooks::out_model::WebhookOutWalletFundedEventData;
-    use meteroid_store::domain::outbox_event::OutboxEvent;
+    use meteroid_domain::outbox_event::OutboxEvent;
     let funded = events
         .iter()
         .find_map(|event| match event {
@@ -1033,7 +1030,7 @@ async fn credit_ending_with_its_subscription_is_reported_as_such() {
     assert_eq!(env.store().expire_customer_credit(200).await.unwrap(), 1);
 
     use meteroid::api_rest::webhooks::out_model::WebhookOutCreditGrantExpiredEventData;
-    use meteroid_store::domain::outbox_event::OutboxEvent;
+    use meteroid_domain::outbox_event::OutboxEvent;
     let expired = webhook_events(&env)
         .await
         .into_iter()
@@ -1138,7 +1135,7 @@ async fn a_rest_v1_resend_of_a_pack_paying_for_some_products_is_refused() {
         "Included credit",
         super::credit_plan_change::LARGE,
         super::credit_plan_change::new_pack_product("Included credit"),
-        meteroid_store::domain::prices::Pricing::Credit {
+        meteroid_domain::prices::Pricing::Credit {
             unit_price: Decimal::ZERO,
             quantity: 1,
             credit_amount: Decimal::new(20, 0),
@@ -1171,7 +1168,7 @@ async fn a_rest_v1_resend_of_a_pack_paying_for_some_products_is_refused() {
 /// has no field for them: the replacement is refused rather than dropping them.
 #[tokio::test]
 async fn a_rest_v1_replacement_does_not_drop_a_rate_card_prices_own_rates() {
-    use meteroid_store::domain::rate_cards::{
+    use meteroid_domain::rate_cards::{
         RateCardDenomination, RateCardNew, RateCardPurpose, RateCardUnmatched,
     };
     use meteroid_store::repositories::RateCardsInterface;
@@ -1206,10 +1203,10 @@ async fn a_rest_v1_replacement_does_not_drop_a_rate_card_prices_own_rates() {
             METRIC_BANDWIDTH,
             common_domain::ids::PriceId::new(),
             diesel_models::enums::BillingPeriodEnum::Monthly,
-            meteroid_store::domain::price_components::UsagePricingModel::RateCard {
+            meteroid_domain::price_components::UsagePricingModel::RateCard {
                 rate_card_id: card.id,
                 multiplier: None,
-                overrides: vec![meteroid_store::domain::price_components::DimensionRate {
+                overrides: vec![meteroid_domain::price_components::DimensionRate {
                     key: vec!["gpt-4o".into()],
                     rate: Decimal::from(7),
                     label: None,
@@ -1261,7 +1258,7 @@ async fn the_messages_of_refused_codes_are_unchanged_in_api_v1() {
         .create_coupon_with_terms(
             Actor::System,
             percent("LATER1"),
-            meteroid_store::domain::coupons::CouponOptions {
+            meteroid_domain::coupons::CouponOptions {
                 valid_from: Some(now + chrono::Duration::days(10)),
                 ..Default::default()
             },
@@ -1275,7 +1272,7 @@ async fn the_messages_of_refused_codes_are_unchanged_in_api_v1() {
     env.store()
         .update_coupon_status(
             Actor::System,
-            meteroid_store::domain::coupons::CouponStatusPatch {
+            meteroid_domain::coupons::CouponStatusPatch {
                 id: disabled.id,
                 tenant_id: TENANT_ID,
                 archived_at: None,
@@ -1297,7 +1294,7 @@ async fn the_messages_of_refused_codes_are_unchanged_in_api_v1() {
     env.store()
         .update_coupon_status(
             Actor::System,
-            meteroid_store::domain::coupons::CouponStatusPatch {
+            meteroid_domain::coupons::CouponStatusPatch {
                 id: gone.id,
                 tenant_id: TENANT_ID,
                 archived_at: Some(Some(now)),

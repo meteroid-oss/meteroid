@@ -14,8 +14,8 @@ use rstest::rstest;
 use crate::data::ids::*;
 use crate::harness::{InvoicesAssertExt, SubscriptionAssertExt, TestEnv, test_env};
 use diesel_models::enums::PaymentStatusEnum;
-use meteroid_store::domain::CreateCheckoutSession;
-use meteroid_store::domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
+use meteroid_domain::CreateCheckoutSession;
+use meteroid_domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 
 // =============================================================================
@@ -54,7 +54,7 @@ async fn test_checkout_session_paid_trial_invoice_dates(#[future] test_env: Test
             billing_day_anchor: Some(15), // Bill on the 15th
             net_terms: None,
             offer: Default::default(),
-            trial: meteroid_store::domain::trials::TrialRequest::from_days(Some(7), None), // 7-day paid trial
+            trial: meteroid_domain::trials::TrialRequest::from_days(Some(7), None), // 7-day paid trial
             end_date: None,
             auto_advance_invoices: true,
             charge_automatically: true,
@@ -234,7 +234,7 @@ async fn test_checkout_session_free_trial_invoice_dates(#[future] test_env: Test
             billing_day_anchor: Some(1), // Bill on the 1st
             net_terms: None,
             offer: Default::default(),
-            trial: meteroid_store::domain::trials::TrialRequest::from_days(Some(14), None), // 14-day free trial
+            trial: meteroid_domain::trials::TrialRequest::from_days(Some(14), None), // 14-day free trial
             end_date: None,
             auto_advance_invoices: true,
             charge_automatically: true,
@@ -421,7 +421,7 @@ async fn test_checkout_session_free_trial_no_anchor(#[future] test_env: TestEnv)
             billing_day_anchor: None, // NO anchor - billing follows trial end naturally
             net_terms: None,
             offer: Default::default(),
-            trial: meteroid_store::domain::trials::TrialRequest::from_days(Some(14), None), // 14-day free trial
+            trial: meteroid_domain::trials::TrialRequest::from_days(Some(14), None), // 14-day free trial
             end_date: None,
             auto_advance_invoices: true,
             charge_automatically: true,
@@ -738,7 +738,7 @@ async fn test_checkout_session_100_percent_coupon(#[future] test_env: TestEnv) {
             billing_day_anchor: Some(15),
             net_terms: None,
             offer: Default::default(),
-            trial: meteroid_store::domain::trials::TrialRequest::None, // Explicitly no trial
+            trial: meteroid_domain::trials::TrialRequest::None, // Explicitly no trial
             end_date: None,
             auto_advance_invoices: true,
             charge_automatically: true,
@@ -858,7 +858,7 @@ async fn test_checkout_declined_charge_persists_failed_transaction(#[future] tes
             billing_day_anchor: Some(15),
             net_terms: None,
             offer: Default::default(),
-            trial: meteroid_store::domain::trials::TrialRequest::from_days(Some(7), None),
+            trial: meteroid_domain::trials::TrialRequest::from_days(Some(7), None),
             end_date: None,
             auto_advance_invoices: true,
             charge_automatically: true,
@@ -982,7 +982,7 @@ async fn a_mixed_cadence_checkout_charges_the_first_invoice_creation_bills(
     use crate::data::plans::{PlanSeed, SeedComp};
     use common_domain::ids::{BaseId, PlanId, PlanVersionId, PriceComponentId, PriceId};
     use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
-    use meteroid_store::domain::{BillingPeriodEnum, BillingType, SubscriptionFeeBillingPeriod};
+    use meteroid_domain::{BillingPeriodEnum, BillingType, SubscriptionFeeBillingPeriod};
     use rust_decimal_macros::dec;
 
     let env = test_env.await;

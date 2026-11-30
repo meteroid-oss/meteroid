@@ -1,6 +1,7 @@
 use common_domain::ids::{CreditUnitId, CreditUnitPriceId, ProductId, TenantId};
 use common_grpc::middleware::server::auth::RequestExt;
 use meteroid_app::features::ensure_credit_pricing_allowed;
+use meteroid_domain::credit_units::{self as domain, CreditUnitPatch};
 use meteroid_grpc::meteroid::api::creditunits::v1::{
     ArchiveCreditUnitPriceRequest, ArchiveCreditUnitPriceResponse, ArchiveCreditUnitRequest,
     ArchiveCreditUnitResponse, CreateCreditUnitRequest, CreateCreditUnitResponse, CreditUnit,
@@ -10,7 +11,6 @@ use meteroid_grpc::meteroid::api::creditunits::v1::{
     SetCreditUnitProductResponse, UpdateCreditUnitRequest, UpdateCreditUnitResponse,
     credit_units_service_server::CreditUnitsService,
 };
-use meteroid_store::domain::credit_units::{self as domain, CreditUnitPatch};
 use meteroid_store::repositories::CreditUnitsInterface;
 use tonic::{Request, Response, Status};
 

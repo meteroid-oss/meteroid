@@ -1,11 +1,12 @@
 //! The subscriptions credit grants belong to: their plans, which name the grants' groups, and
 //! whether a new grant may belong to one.
-use crate::domain::credit::CreditGrant;
-use crate::domain::credit_groups::GrantPlans;
-use crate::errors::StoreError;
+use crate::Store;
 use crate::repositories::credit::customer_credit::normalized_currency;
 use crate::services::credit::{invalid, scope::owning_subscription_tx};
-use crate::{Store, StoreResult};
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit::CreditGrant;
+use meteroid_domain::credit_groups::GrantPlans;
+use meteroid_domain::errors::StoreError;
 
 use common_domain::ids::{CustomerId, SubscriptionId, TenantId};
 use diesel_models::subscriptions::SubscriptionRow;
@@ -54,7 +55,7 @@ impl Store {
         if subscription.ended {
             return Err(
                 invalid("the subscription has ended; credit can no longer be added to it")
-                    .attach_opaque(crate::errors::StateRefusal::SubscriptionEnded),
+                    .attach_opaque(meteroid_domain::errors::StateRefusal::SubscriptionEnded),
             );
         }
         if let Some(currency) = currency

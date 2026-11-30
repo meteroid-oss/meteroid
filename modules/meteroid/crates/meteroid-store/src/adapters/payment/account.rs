@@ -2,12 +2,10 @@
 //! provider account has enabled, on top of the adapter's static [`PaymentCapabilities`].
 
 use super::factory::payment_capabilities;
-use crate::StoreResult;
-use crate::domain::connectors::{
+use meteroid_domain::connectors::{
     Connector, MethodState, PaymentConnectorPublicData, PaymentMethodAvailability, ProviderAccount,
 };
-use crate::domain::enums::{ConnectorStatusEnum, PaymentMethodTypeEnum};
-use crate::errors::StoreError;
+use meteroid_domain::enums::PaymentMethodTypeEnum;
 
 /// Result of a successful credential check.
 #[derive(Debug, Clone)]
@@ -58,7 +56,7 @@ pub fn mask_secret(secret: &str) -> String {
 }
 
 /// Whether the provider's capabilities require a webhook signing secret before going live.
-pub fn requires_webhook_secret(provider: crate::domain::enums::PaymentProvider) -> bool {
+pub fn requires_webhook_secret(provider: meteroid_domain::enums::PaymentProvider) -> bool {
     super::factory::provider_capabilities(provider).requires_webhook_secret()
 }
 
@@ -78,46 +76,19 @@ pub fn static_methods(
         .collect()
 }
 
-impl Connector {
-    pub fn is_active(&self) -> bool {
-        self.status == ConnectorStatusEnum::Active
-    }
+/// What a connector's provider and account let it take, from the adapters' static capabilities.
+pub trait ConnectorCapabilities {
+    fn method_state(&self, method: &PaymentMethodTypeEnum) -> MethodState;
+    fn is_method_enabled(&self, method: &PaymentMethodTypeEnum) -> bool;
+    fn supports_card(&self) -> bool;
+    fn supports_direct_debit(&self) -> bool;
+}
 
-    /// Guards every place that starts something new (charge, setup, checkout). Webhooks,
-    /// reconciliation and refunds deliberately don't call it.
-    pub fn ensure_active(&self) -> StoreResult<()> {
-        let state = match self.status {
-            ConnectorStatusEnum::Active => return Ok(()),
-            ConnectorStatusEnum::Draft => "isn't set up yet",
-            ConnectorStatusEnum::Disabled => "is disabled",
-            ConnectorStatusEnum::Deleted => "was deleted",
-        };
-        Err(error_stack::Report::new(StoreError::ConnectorNotActive(
-            format!("The payment connection '{}' {state}", self.alias),
-        )))
-    }
-
-    /// [`Self::ensure_active`] on a freshly locked row, for paths that start a payment inside a
-    /// transaction: a concurrent delete or disable waits for that transaction to commit.
-    pub async fn ensure_active_locked(&self, conn: &mut crate::store::PgConn) -> StoreResult<()> {
-        let row = diesel_models::connectors::ConnectorRow::lock_key_shared_by_id(
-            conn,
-            self.id,
-            self.tenant_id,
-        )
-        .await
-        .map_err(|e| StoreError::DatabaseError(e.error))?;
-        Connector {
-            status: row.status.into(),
-            ..self.clone()
-        }
-        .ensure_active()
-    }
-
+impl ConnectorCapabilities for Connector {
     /// The adapter must support the method and, once the account is known, the account must have
     /// it enabled. Connectors connected before account detection count their static methods as
     /// enabled until the first refresh.
-    pub fn method_state(&self, method: &PaymentMethodTypeEnum) -> MethodState {
+    fn method_state(&self, method: &PaymentMethodTypeEnum) -> MethodState {
         let supported = payment_capabilities(&self.provider())
             .is_some_and(|caps| caps.supported_payment_methods.contains(method));
         if !supported {
@@ -134,15 +105,15 @@ impl Connector {
         }
     }
 
-    pub fn is_method_enabled(&self, method: &PaymentMethodTypeEnum) -> bool {
+    fn is_method_enabled(&self, method: &PaymentMethodTypeEnum) -> bool {
         self.method_state(method) == MethodState::Enabled
     }
 
-    pub fn supports_card(&self) -> bool {
+    fn supports_card(&self) -> bool {
         self.is_method_enabled(&PaymentMethodTypeEnum::Card)
     }
 
-    pub fn supports_direct_debit(&self) -> bool {
+    fn supports_direct_debit(&self) -> bool {
         payment_capabilities(&self.provider()).is_some_and(|caps| {
             caps.supported_payment_methods
                 .iter()

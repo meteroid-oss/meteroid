@@ -13,26 +13,26 @@ use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, CreditGrantId, CustomerId, SubscriptionId};
 use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
 use diesel_models::customer_credit::{CustomerCreditEntryRow, CustomerCreditGrantRow};
-use meteroid_store::clients::usage::{
-    GroupedUsageData, MockUsageDataParams, MutableMockUsageClient, UsageData,
-};
-use meteroid_store::domain::coupons::{
+use meteroid_domain::coupons::{
     CouponCreditScope, CouponDiscount, CouponNew, SubscriptionRequired,
 };
-use meteroid_store::domain::credit::{
+use meteroid_domain::credit::{
     CANCELLATION_REMOVAL, CreditApplication, CreditGrantSource, ENDED_WITH_SUBSCRIPTION,
     GrantClassification, GrantScope, PLAN_CHANGE_REMOVAL,
 };
-use meteroid_store::domain::enums::{BillingPeriodEnum, FeeTypeEnum};
-use meteroid_store::domain::outbox_event::OutboxEvent;
-use meteroid_store::domain::pgmq::PgmqQueue;
-use meteroid_store::domain::price_components::{
+use meteroid_domain::enums::{BillingPeriodEnum, FeeTypeEnum};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::pgmq::PgmqQueue;
+use meteroid_domain::price_components::{
     CreditExpiry, PriceEntry, PriceInput, ProductRef, UsagePricingModel,
 };
-use meteroid_store::domain::prices::{FeeStructure, Pricing, UsageModel};
-use meteroid_store::domain::wallet_events::{CreditGrantExpiredEvent, GrantLapseReason};
-use meteroid_store::domain::{Invoice, LineItemKind, UsagePeriod};
-use meteroid_store::errors::StoreError;
+use meteroid_domain::prices::{FeeStructure, Pricing, UsageModel};
+use meteroid_domain::wallet_events::{CreditGrantExpiredEvent, GrantLapseReason};
+use meteroid_domain::{Invoice, LineItemKind, UsagePeriod};
+use meteroid_store::clients::usage::{
+    GroupedUsageData, MockUsageDataParams, MutableMockUsageClient, UsageData,
+};
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit::customer_credit::DEFAULT_PRIORITY;
@@ -481,7 +481,7 @@ async fn a_cancellation_while_the_period_invoice_is_a_draft_credits_it_once_issu
     let february = invoice(&env, sub_id, 1).await;
     assert_eq!(
         february.status,
-        meteroid_store::domain::enums::InvoiceStatusEnum::Draft
+        meteroid_domain::enums::InvoiceStatusEnum::Draft
     );
 
     cancel_on(
@@ -570,7 +570,7 @@ async fn a_note_on_an_invoice_issued_after_its_cancellation_is_dated_from_the_in
     let february = invoice(&env, sub_id, 1).await;
     assert_eq!(
         february.status,
-        meteroid_store::domain::enums::InvoiceStatusEnum::Draft
+        meteroid_domain::enums::InvoiceStatusEnum::Draft
     );
 
     cancel_on(
@@ -638,7 +638,7 @@ async fn pack_paid_after_its_period(units: i64) -> (TestEnv, Invoice, Invoice) {
     let february = invoice(&env, sub_id, 1).await;
     assert_eq!(
         february.status,
-        meteroid_store::domain::enums::InvoiceStatusEnum::Finalized
+        meteroid_domain::enums::InvoiceStatusEnum::Finalized
     );
     pay(&env, &january).await;
     assert_eq!(
@@ -692,7 +692,7 @@ async fn wallet_activity(env: &TestEnv) -> ((i64, i64, i64), Vec<CreditGrantSour
 /// late one, at once. No note; the 500.00 paid is breakage.
 #[tokio::test]
 async fn a_pack_paid_after_an_unused_period_lapses_whole() {
-    use meteroid_store::domain::credit::LATE_PAYMENT_REMOVAL;
+    use meteroid_domain::credit::LATE_PAYMENT_REMOVAL;
     let (env, january, _) = pack_paid_after_its_period(0).await;
 
     assert!(
@@ -737,7 +737,7 @@ async fn a_pack_paid_after_an_unused_period_lapses_whole() {
 /// much paid credit, so late pays what on time does; the other 100.00 and the bonus lapse.
 #[tokio::test]
 async fn a_pack_paid_after_its_period_was_invoiced_credits_back_what_it_would_have_paid() {
-    use meteroid_store::domain::credit::LATE_PAYMENT_REMOVAL;
+    use meteroid_domain::credit::LATE_PAYMENT_REMOVAL;
     let (env, january, february) = pack_paid_after_its_period(4_000).await;
     assert_eq!(
         money(&february),
@@ -799,7 +799,7 @@ async fn a_pack_paid_after_its_period_was_invoiced_credits_back_what_it_would_ha
 /// credited back, its paid credit reversed with it (no breakage), its bonus lapsing at no cost.
 #[tokio::test]
 async fn a_pack_paid_after_a_period_it_would_have_used_up_is_credited_back_whole() {
-    use meteroid_store::domain::credit::LATE_PAYMENT_REMOVAL;
+    use meteroid_domain::credit::LATE_PAYMENT_REMOVAL;
     let (env, january, _) = pack_paid_after_its_period(7_000).await;
 
     let ((kind, subtotal, tax, total), lines) = the_note(&env, &january).await;
@@ -866,7 +866,7 @@ async fn pay_on(env: &TestEnv, invoice: &Invoice, paid_on: chrono::NaiveDateTime
 /// Reverses the invoice's payment as a failed collection (the invoice reopens), then pays it
 /// again today.
 async fn charge_back_and_pay_again(env: &TestEnv, invoice: &Invoice) {
-    use meteroid_store::domain::enums::ReversalKind;
+    use meteroid_domain::enums::ReversalKind;
     use meteroid_store::repositories::payment_transactions::PaymentTransactionInterface;
     use meteroid_store::services::ReverseManualPaymentCommand;
     let payment = env
@@ -957,7 +957,7 @@ async fn a_pack_paid_on_time_then_charged_back_and_paid_again_is_not_credited_ba
 /// have paid on time: no note, the 450.00 left lapses as it would have at the period end.
 #[tokio::test]
 async fn a_late_pack_drawn_by_its_period_invoice_is_not_credited_back_for_what_it_could_not_use() {
-    use meteroid_store::domain::credit::LATE_PAYMENT_REMOVAL;
+    use meteroid_domain::credit::LATE_PAYMENT_REMOVAL;
     let (env, usage) = usage_env().await;
     env.set_consolidate_and_grace(false, 720).await;
     halyard(&env, CreditExpiry::BillingPeriod).await;
@@ -975,7 +975,7 @@ async fn a_late_pack_drawn_by_its_period_invoice_is_not_credited_back_for_what_i
     let next = invoice(&env, sub_id, 1).await;
     assert_eq!(
         next.status,
-        meteroid_store::domain::enums::InvoiceStatusEnum::Draft
+        meteroid_domain::enums::InvoiceStatusEnum::Draft
     );
 
     pay(&env, &first).await;
@@ -1527,7 +1527,7 @@ async fn a_subscription_promo_code_needs_its_subscription_named(#[future] test_e
 async fn credit_given_back_keeps_its_scope(#[future] test_env: TestEnv) {
     use crate::helpers::invoice_lines::line;
     use crate::helpers::invoices::{draft, pay_amount};
-    use meteroid_store::domain::LineItem;
+    use meteroid_domain::LineItem;
 
     let env = test_env.await;
     let a = subscription()
@@ -1672,10 +1672,10 @@ async fn credit_given_back_keeps_its_scope(#[future] test_env: TestEnv) {
 async fn a_once_credit_billed_on_a_consolidated_invoice_is_never_billed_again(
     #[future] test_env: TestEnv,
 ) {
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::subscription_amendment::{
         AddExtraComponent, AddOnChanges, ComponentChanges, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
 
     let env = test_env.await;
     env.set_consolidate_recurring_invoices(true).await;
@@ -1870,7 +1870,7 @@ async fn starter_anchored_on_the_first(env: &TestEnv, start: NaiveDate) -> Subsc
         .id
 }
 
-fn note_lines(note: &meteroid_store::domain::credit_notes::CreditNote) -> Vec<(String, i64)> {
+fn note_lines(note: &meteroid_domain::credit_notes::CreditNote) -> Vec<(String, i64)> {
     let mut lines: Vec<_> = note
         .line_items
         .iter()
@@ -1883,7 +1883,7 @@ fn note_lines(note: &meteroid_store::domain::credit_notes::CreditNote) -> Vec<(S
 async fn notes_of(
     env: &TestEnv,
     invoice: &Invoice,
-) -> Vec<meteroid_store::domain::credit_notes::CreditNote> {
+) -> Vec<meteroid_domain::credit_notes::CreditNote> {
     env.store()
         .list_credit_notes_by_invoice_id(TENANT_ID, invoice.id)
         .await

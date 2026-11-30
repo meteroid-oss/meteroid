@@ -5,14 +5,14 @@ pub mod quotes {
     use crate::subscriptions::mapping::price_components::{
         subscription_fee_billing_period_to_grpc, subscription_fee_to_grpc,
     };
+    use meteroid_domain as domain;
+    use meteroid_domain::subscriptions::PaymentMethodsConfig;
     use meteroid_grpc::meteroid::api::quotes::v1;
     use meteroid_grpc::meteroid::api::quotes::v1::{
         DetailedQuote, Quote, QuoteComponent, QuoteSignature, QuoteStatus, RecipientDetails,
     };
     use meteroid_grpc::meteroid::api::subscriptions::v1 as sub_proto;
     use meteroid_grpc::meteroid::api::subscriptions::v1::ActivationCondition;
-    use meteroid_store::domain;
-    use meteroid_store::domain::subscriptions::PaymentMethodsConfig;
     use meteroid_store::services::invoice_lines::fees::compute_usage_price;
 
     fn status_domain_to_server(value: domain::enums::QuoteStatusEnum) -> QuoteStatus {
@@ -167,10 +167,10 @@ pub mod quotes {
             trial_free: quote.trial_free,
             trial_plan_id: quote.trial_plan_id.map(|id| id.as_proto()),
             trial_end_action: match quote.trial_end_action {
-                meteroid_store::domain::quotes::QuoteTrialEnd::Convert => {
+                meteroid_domain::quotes::QuoteTrialEnd::Convert => {
                     meteroid_grpc::meteroid::api::quotes::v1::QuoteTrialEndAction::Convert
                 }
-                meteroid_store::domain::quotes::QuoteTrialEnd::Manual => {
+                meteroid_domain::quotes::QuoteTrialEnd::Manual => {
                     meteroid_grpc::meteroid::api::quotes::v1::QuoteTrialEndAction::Manual
                 }
             } as i32,
@@ -739,7 +739,7 @@ pub mod quotes {
     }
 
     pub fn contract_term_to_proto(
-        term: &meteroid_store::domain::subscription_phases::QuoteTerm,
+        term: &meteroid_domain::subscription_phases::QuoteTerm,
     ) -> v1::QuoteContractTerm {
         let (cancellation, termination_fee_subunit, termination_fee_percent) =
             term.cancellation.columns();
@@ -756,7 +756,7 @@ pub mod quotes {
     }
 
     pub fn milestones_to_proto(
-        milestones: &[meteroid_store::domain::subscription_phases::QuoteMilestone],
+        milestones: &[meteroid_domain::subscription_phases::QuoteMilestone],
     ) -> Vec<v1::QuoteMilestone> {
         milestones
             .iter()
@@ -890,7 +890,7 @@ pub mod quotes {
     pub fn payment_methods_config_to_domain(
         config: Option<sub_proto::PaymentMethodsConfig>,
     ) -> Option<PaymentMethodsConfig> {
-        use meteroid_store::domain::subscriptions::{OnlineMethodConfig, OnlineMethodsConfig};
+        use meteroid_domain::subscriptions::{OnlineMethodConfig, OnlineMethodsConfig};
 
         config.map(|proto_config| match proto_config.config {
             None => PaymentMethodsConfig::Online { config: None },

@@ -1,21 +1,21 @@
-use crate::domain::entity_activity::Actor;
-use crate::domain::subscription_changes::{ProrationLineItem, ProrationResult};
-use crate::domain::{
-    Customer, InlineCustomer, InlineInvoicingEntity, Invoice, InvoiceNew, InvoicePaymentStatus,
-    InvoiceStatusEnum, InvoiceType, LineItem, Subscription, SubscriptionDetails,
-};
-use crate::errors::{StoreError, StoreErrorReport};
 use crate::repositories::SubscriptionInterface;
 use crate::repositories::invoices::insert_invoice_tx;
 use crate::repositories::invoicing_entities::InvoicingEntityInterface;
 use crate::services::Services;
-use crate::services::invoice_lines::invoice_lines::ComputedInvoiceContent;
 use crate::store::PgConn;
 use chrono::{NaiveDate, NaiveTime};
 use common_domain::ids::{BaseId, InvoiceId, SubscriptionId, TenantId};
 use diesel_models::credit_notes::CreditNoteRow;
 use diesel_models::invoices::InvoiceRow;
 use error_stack::{Report, ResultExt, bail};
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::errors::{StoreError, StoreErrorReport};
+use meteroid_domain::invoice_lines::ComputedInvoiceContent;
+use meteroid_domain::subscription_changes::{ProrationLineItem, ProrationResult};
+use meteroid_domain::{
+    Customer, InlineCustomer, InlineInvoicingEntity, Invoice, InvoiceNew, InvoicePaymentStatus,
+    InvoiceStatusEnum, InvoiceType, LineItem, Subscription, SubscriptionDetails,
+};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::Zero;
 use scoped_futures::ScopedFutureExt;
@@ -101,9 +101,9 @@ fn proration_lines_to_invoice_lines(
                 description: None,
                 group_by_dimensions: None,
                 kind: if line.pack.is_some() {
-                    crate::domain::LineItemKind::Credit
+                    meteroid_domain::LineItemKind::Credit
                 } else {
-                    crate::domain::LineItemKind::Regular
+                    meteroid_domain::LineItemKind::Regular
                 },
                 credit_grant_amount: line.pack.as_ref().map(|pack| pack.credit_minor),
                 credit_grant_expiry: line.pack.as_ref().and_then(|pack| pack.expiry),
@@ -655,14 +655,14 @@ impl Services {
         tenant_id: TenantId,
         params: crate::repositories::credit_notes::CreateCreditNoteParams,
         reissue_as_draft: bool,
-        kind: crate::domain::enums::OperatorNoteKind,
-    ) -> Result<(crate::domain::CreditNote, Option<Invoice>), StoreErrorReport> {
+        kind: meteroid_domain::enums::OperatorNoteKind,
+    ) -> Result<(meteroid_domain::CreditNote, Option<Invoice>), StoreErrorReport> {
         use crate::repositories::credit_notes::{
             create_user_credit_note_tx, finalize_credit_note_tx,
         };
         // A reissue bills the invoice again: its note corrects what was billed (R-082).
         let kind = if reissue_as_draft {
-            crate::domain::enums::OperatorNoteKind::Correction
+            meteroid_domain::enums::OperatorNoteKind::Correction
         } else {
             kind
         };
@@ -717,8 +717,8 @@ impl Services {
         customer: &Customer,
         proration: &ProrationResult,
         arrears: &[LineItem],
-    ) -> crate::StoreResult<AdjustmentInvoiceContent> {
-        use crate::services::invoice_lines::invoice_lines::ComputedInvoiceContent;
+    ) -> meteroid_domain::StoreResult<AdjustmentInvoiceContent> {
+        use meteroid_domain::invoice_lines::ComputedInvoiceContent;
 
         // An included pack bills nothing yet grants its credit when the invoice is issued.
         if proration.lines.is_empty() && arrears.is_empty() {
@@ -749,9 +749,10 @@ impl Services {
         let netted =
             crate::services::subscriptions::proration::net_override_lines(&proration.lines);
 
-        let precision =
-            crate::constants::Currencies::resolve_currency_precision(&subscription.currency)
-                .unwrap_or(2);
+        let precision = meteroid_domain::constants::Currencies::resolve_currency_precision(
+            &subscription.currency,
+        )
+        .unwrap_or(2);
 
         let mut invoice_lines =
             proration_lines_to_invoice_lines(&netted, invoice_date, period_end, precision);
@@ -1049,7 +1050,7 @@ impl Services {
             conn,
             tenant_id,
             subscription_id,
-            crate::domain::outbox_event::SubscriptionUpdateType::Amended,
+            meteroid_domain::outbox_event::SubscriptionUpdateType::Amended,
         )
         .await?;
         let subscription = self
@@ -1074,7 +1075,7 @@ impl Services {
 
 pub(crate) struct AdjustmentInvoiceContent {
     pub computed: ComputedInvoiceContent,
-    pub invoicing_entity: Option<crate::domain::InvoicingEntity>,
+    pub invoicing_entity: Option<meteroid_domain::InvoicingEntity>,
 }
 
 /// Whether the subscription's cancellation was requested after the day it ends.

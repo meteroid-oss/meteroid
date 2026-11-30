@@ -4,8 +4,8 @@ use reqwest::StatusCode;
 use serde_json::json;
 
 use common_domain::actor::Actor;
-use meteroid_store::domain::api_key_permissions::{AccessLevel, ApiKeyPermissions, ApiResource};
-use meteroid_store::domain::{ApiTokenNew, SecretKeyPolicy};
+use meteroid_domain::api_key_permissions::{AccessLevel, ApiKeyPermissions, ApiResource};
+use meteroid_domain::{ApiTokenNew, SecretKeyPolicy};
 use meteroid_store::repositories::api_tokens::ApiTokensInterface;
 
 use crate::data::ids::TENANT_ID;

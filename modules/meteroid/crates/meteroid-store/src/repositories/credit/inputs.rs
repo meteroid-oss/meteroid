@@ -1,7 +1,7 @@
 //! Whose live-credit inputs a catalogue or entitlement write changes, and the matching bump.
 
+use crate::Store;
 use crate::store::PgConn;
-use crate::{Store, StoreResult};
 use chrono::{Days, NaiveDate};
 use common_domain::ids::{CustomerId, SubscriptionId, TenantId};
 use diesel_models::customers::CustomerRow;
@@ -9,6 +9,7 @@ use diesel_models::enums::EntitlementEntityTypeEnum;
 use diesel_models::lock::CustomerLock;
 use diesel_models::query::credit_inputs::{self, PartitionCreation};
 use diesel_models::subscriptions::SubscriptionRow;
+use meteroid_domain::StoreResult;
 use std::collections::BTreeSet;
 use uuid::Uuid;
 

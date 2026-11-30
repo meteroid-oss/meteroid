@@ -3,24 +3,30 @@ pub(crate) mod derived;
 
 /// A read the metering service cannot serve yet (one predating usage filters, during a deploy) is
 /// no failure of the work: it is retried later without counting against its retries.
-pub(super) fn waits_on_metering(error: &error_stack::Report<crate::errors::StoreError>) -> bool {
+pub(super) fn waits_on_metering(
+    error: &error_stack::Report<meteroid_domain::errors::StoreError>,
+) -> bool {
     error.frames().any(|frame| {
         frame
-            .downcast_ref::<crate::errors::StoreError>()
-            .is_some_and(|error| matches!(error, crate::errors::StoreError::MeteringNotReady))
+            .downcast_ref::<meteroid_domain::errors::StoreError>()
+            .is_some_and(|error| {
+                matches!(error, meteroid_domain::errors::StoreError::MeteringNotReady)
+            })
     })
 }
 
 /// A document whose credit shares do not add up to its draws (`settle`'s `Unbalanced`): the same
 /// inputs fail the same way, so the work stops and is logged instead of being retried.
-pub(super) fn violates_invariant(error: &error_stack::Report<crate::errors::StoreError>) -> bool {
+pub(super) fn violates_invariant(
+    error: &error_stack::Report<meteroid_domain::errors::StoreError>,
+) -> bool {
     error.frames().any(|frame| {
         frame
-            .downcast_ref::<crate::errors::StoreError>()
+            .downcast_ref::<meteroid_domain::errors::StoreError>()
             .is_some_and(|error| {
                 matches!(
                     error,
-                    crate::errors::StoreError::BillingInvariantViolated(_)
+                    meteroid_domain::errors::StoreError::BillingInvariantViolated(_)
                 )
             })
     })
@@ -33,8 +39,8 @@ pub(super) fn metering_retry_time() -> chrono::NaiveDateTime {
 
 #[cfg(test)]
 mod tests {
-    use crate::errors::StoreError;
     use error_stack::Report;
+    use meteroid_domain::errors::StoreError;
 
     /// `settle`'s `Unbalanced`, wrapped by the invoice computation, still stops the work; any
     /// other failure is retried.

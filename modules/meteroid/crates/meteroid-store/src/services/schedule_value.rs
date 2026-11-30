@@ -6,17 +6,17 @@ use common_domain::ids::{BaseId, CustomerId, PlanVersionId, TenantId};
 use error_stack::Report;
 use scoped_futures::ScopedFutureExt;
 
-use crate::StoreResult;
-use crate::constants::Currencies;
-use crate::domain::entity_activity::Actor;
-use crate::domain::enums::SubscriptionActivationCondition;
-use crate::domain::quotes::QuoteContractValue;
-use crate::domain::trial_offers::PlanPhaseTemplate;
-use crate::domain::{CreateSubscription, SubscriptionNew};
-use crate::errors::StoreError;
 use crate::services::ServicesEdge;
 use crate::services::quote_value::contract_value;
-use crate::services::timeline::ProjectedInvoice;
+use meteroid_domain::StoreResult;
+use meteroid_domain::constants::Currencies;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::enums::SubscriptionActivationCondition;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::quotes::QuoteContractValue;
+use meteroid_domain::timeline::ProjectedInvoice;
+use meteroid_domain::trial_offers::PlanPhaseTemplate;
+use meteroid_domain::{CreateSubscription, SubscriptionNew};
 
 const MAX_MONTHS: u32 = 120;
 
@@ -122,7 +122,7 @@ impl ServicesEdge {
                         option: ask
                             .option
                             .clone()
-                            .map(crate::domain::plan_options::PlanOptionRef::Alias),
+                            .map(meteroid_domain::plan_options::PlanOptionRef::Alias),
                         price_components: None,
                         add_ons: None,
                         coupons: None,
@@ -229,8 +229,8 @@ fn subscription_of(
         end_date: None,
         billing_start_date: None,
         activation_condition: SubscriptionActivationCondition::OnStart,
-        offer: crate::domain::offers::OfferRequest::None,
-        trial: crate::domain::trials::TrialRequest::None,
+        offer: meteroid_domain::offers::OfferRequest::None,
+        trial: meteroid_domain::trials::TrialRequest::None,
         billing_day_anchor: None,
         payment_methods_config: None,
         auto_advance_invoices: true,

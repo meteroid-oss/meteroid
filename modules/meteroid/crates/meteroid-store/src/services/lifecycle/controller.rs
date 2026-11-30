@@ -7,11 +7,6 @@
 //! every wake and counts the lost ones. A failing subscription step is recorded on the
 //! subscription and retried on its own, its customer's other work going on; any other failing
 //! step is recorded on the customer's row and retried there. Never a status: retried forever.
-use crate::StoreResult;
-use crate::domain::customer_payment_methods::ResolvedPaymentMethod;
-use crate::domain::dunning_policy::DunningPolicy;
-use crate::domain::pgmq::{PaymentRequestEvent, PgmqMessageNew, PgmqQueue};
-use crate::errors::StoreError;
 use crate::repositories::invoice_account::{self, is_issued};
 use crate::repositories::pgmq::PgmqInterface;
 use crate::services::Services;
@@ -31,6 +26,11 @@ use diesel_models::query::credit_inputs::{bump_customer, bump_customer_inputs};
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
 use futures::{FutureExt, StreamExt};
+use meteroid_domain::StoreResult;
+use meteroid_domain::customer_payment_methods::ResolvedPaymentMethod;
+use meteroid_domain::dunning_policy::DunningPolicy;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::pgmq::{PaymentRequestEvent, PgmqMessageNew, PgmqQueue};
 use scoped_futures::ScopedFutureExt;
 
 /// How long a run holds its customer: another replica takes it over past it.
@@ -85,7 +85,7 @@ static FAILING: std::sync::LazyLock<opentelemetry::metrics::Gauge<u64>> = std::s
     },
 );
 
-const ALERT_AFTER: i32 = crate::domain::subscriptions::BILLING_FAILURES_SHOWN;
+const ALERT_AFTER: i32 = meteroid_domain::subscriptions::BILLING_FAILURES_SHOWN;
 
 /// Failed tries of a dunning cancellation, an hour apart, before it is given up as an error.
 const DUNNING_CANCEL_ATTEMPTS: i32 = 24;

@@ -9,6 +9,10 @@ use meteroid_app::features::{
     QUOTE_MULTIPLE_SIGNERS_NOT_IN_PLAN, ensure_change_allowed, ensure_credit_pricing_allowed,
     gates, minimum_commitments_open, minimum_commitments_refused,
 };
+use meteroid_domain::customer_emails::EmailKind;
+use meteroid_domain::quote_drafts::{QuoteDraftSave, QuoteDraftSaveOutcome};
+use meteroid_domain::quotes::QuotePriceComponentNew;
+use meteroid_domain::quotes::{QuoteAddOnNew, QuoteCouponNew, UnsavedQuote};
 use meteroid_grpc::meteroid::api::quotes::v1::{
     CancelQuoteRequest, CancelQuoteResponse, ConvertQuoteToSubscriptionRequest,
     ConvertQuoteToSubscriptionResponse, CreateQuote, CreateQuoteRequest, CreateQuoteResponse,
@@ -29,10 +33,6 @@ use meteroid_grpc::meteroid::api::quotes::v1::{
     SaveQuoteDraftResponse,
 };
 use meteroid_grpc_mapping::utils::PaginationExt;
-use meteroid_store::domain::customer_emails::EmailKind;
-use meteroid_store::domain::quote_drafts::{QuoteDraftSave, QuoteDraftSaveOutcome};
-use meteroid_store::domain::quotes::QuotePriceComponentNew;
-use meteroid_store::domain::quotes::{QuoteAddOnNew, QuoteCouponNew, UnsavedQuote};
 use meteroid_store::repositories::QuotesInterface;
 use meteroid_store::repositories::customer_emails::CustomerEmailsInterface;
 use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
@@ -162,7 +162,7 @@ impl QuotesService for QuoteServiceComponents {
             mapping::quotes::detailed_quote_domain_to_proto(&detailed_quote_domain);
         detailed_quote.quote_email_enabled = Some(email_settings.is_enabled(EmailKind::QuoteReady));
         if detailed_quote_domain.quote.signature_level
-            == meteroid_store::domain::enums::QuoteSignatureLevelEnum::Verified
+            == meteroid_domain::enums::QuoteSignatureLevelEnum::Verified
         {
             // The rule the portal applies when a signer asks for a code.
             let signers: Vec<String> = detailed_quote_domain
@@ -184,9 +184,7 @@ impl QuotesService for QuoteServiceComponents {
                 .signature_code_channels(tenant_id, &signers)
                 .await
                 .map_err(Into::<QuoteApiError>::into)?
-                .contains(
-                    &meteroid_store::domain::quote_signing::SignatureCodeChannel::Unavailable,
-                );
+                .contains(&meteroid_domain::quote_signing::SignatureCodeChannel::Unavailable);
         }
         // Display-only: the quote still loads when its totals cannot be computed.
         detailed_quote.totals = match self
@@ -472,8 +470,8 @@ impl QuotesService for QuoteServiceComponents {
             .map_err(Into::<QuoteApiError>::into)?;
         if !matches!(
             existing.status,
-            meteroid_store::domain::enums::QuoteStatusEnum::Draft
-                | meteroid_store::domain::enums::QuoteStatusEnum::Pending
+            meteroid_domain::enums::QuoteStatusEnum::Draft
+                | meteroid_domain::enums::QuoteStatusEnum::Pending
         ) {
             return Err(Status::failed_precondition(
                 "Only draft or pending quotes can be edited",
@@ -554,7 +552,7 @@ impl QuotesService for QuoteServiceComponents {
             .await
             .map_err(Into::<QuoteApiError>::into)?;
         // A revision held for approval is recorded when it is published.
-        if revisions && replaced.status == meteroid_store::domain::enums::QuoteStatusEnum::Pending {
+        if revisions && replaced.status == meteroid_domain::enums::QuoteStatusEnum::Pending {
             self.services
                 .refresh_quote_contract_value(tenant_id, quote_id)
                 .await
@@ -954,7 +952,7 @@ impl QuotesService for QuoteServiceComponents {
             .await
             .map_err(Into::<QuoteApiError>::into)?;
         Ok(Response::new(ListQuoteEvidenceResponse {
-            chain_intact: meteroid_store::domain::quote_signing::evidence_chain_intact(&events),
+            chain_intact: meteroid_domain::quote_signing::evidence_chain_intact(&events),
             events: events
                 .iter()
                 .map(mapping::quotes::evidence_to_proto)
@@ -1026,7 +1024,7 @@ impl QuotesService for QuoteServiceComponents {
                 tenant_id,
                 SignQuoteInput {
                     quote_id,
-                    role: meteroid_store::domain::enums::QuoteSignerRoleEnum::Countersigner,
+                    role: meteroid_domain::enums::QuoteSignerRoleEnum::Countersigner,
                     signed_by_name: countersigner.name.clone(),
                     signed_by_email: countersigner.email.clone(),
                     signed_by_title: inner
@@ -1083,7 +1081,7 @@ impl QuotesService for QuoteServiceComponents {
             .get_quote_by_id(tenant_id, quote_id)
             .await
             .map_err(Into::<QuoteApiError>::into)?;
-        if quote.status != meteroid_store::domain::enums::QuoteStatusEnum::Pending {
+        if quote.status != meteroid_domain::enums::QuoteStatusEnum::Pending {
             return Err(Status::failed_precondition(
                 "Only pending quotes can be declined",
             ));
@@ -1117,10 +1115,10 @@ impl QuotesService for QuoteServiceComponents {
 async fn ensure_quote_offer_allowed(
     resolver: &dyn meteroid_app::features::Entitlements,
     organization_id: common_domain::ids::OrganizationId,
-    asked: Option<meteroid_store::domain::quotes::QuoteOfferAsk>,
-    stored: Option<meteroid_store::domain::quotes::QuoteOfferAsk>,
+    asked: Option<meteroid_domain::quotes::QuoteOfferAsk>,
+    stored: Option<meteroid_domain::quotes::QuoteOfferAsk>,
 ) -> Result<(), Status> {
-    use meteroid_store::domain::quotes::QuoteOfferAsk;
+    use meteroid_domain::quotes::QuoteOfferAsk;
     let changes = matches!(asked, Some(QuoteOfferAsk::Offer(_))) && asked != stored;
     crate::offers::ensure_offers_allowed(resolver, organization_id, changes).await
 }
@@ -1162,7 +1160,7 @@ impl QuoteServiceComponents {
         &self,
         tenant_id: common_domain::ids::TenantId,
         ids: Vec<String>,
-    ) -> Result<Vec<meteroid_store::domain::quotes::QuoteAttachment>, Status> {
+    ) -> Result<Vec<meteroid_domain::quotes::QuoteAttachment>, Status> {
         let ids = ids
             .iter()
             .map(common_domain::ids::QuoteAttachmentId::from_proto)
@@ -1237,16 +1235,13 @@ impl QuoteServiceComponents {
 }
 
 struct PreparedQuote {
-    quote_new: meteroid_store::domain::quotes::QuoteNew,
+    quote_new: meteroid_domain::quotes::QuoteNew,
     components: Vec<QuotePriceComponentNew>,
     add_ons: Vec<QuoteAddOnNew>,
     coupons: Vec<QuoteCouponNew>,
     pending_addon_materializations: Vec<meteroid_store::services::PendingMaterialization>,
-    minimum: Option<(
-        i64,
-        meteroid_store::domain::plan_minimums::CreateMinimumScope,
-    )>,
-    schedule: Option<meteroid_store::domain::quotes::QuoteSchedule>,
+    minimum: Option<(i64, meteroid_domain::plan_minimums::CreateMinimumScope)>,
+    schedule: Option<meteroid_domain::quotes::QuoteSchedule>,
     creates_credit_product: bool,
 }
 
@@ -1289,7 +1284,7 @@ impl QuoteServiceComponents {
             .schedule
             .take()
             .map(|schedule| {
-                Ok::<_, Status>(meteroid_store::domain::quotes::QuoteSchedule {
+                Ok::<_, Status>(meteroid_domain::quotes::QuoteSchedule {
                     phases: schedule
                         .phases
                         .into_iter()
@@ -1347,11 +1342,11 @@ impl QuoteServiceComponents {
 
         let requested_net_terms = quote.net_terms;
 
-        let mut quote_new = meteroid_store::domain::quotes::QuoteNew {
+        let mut quote_new = meteroid_domain::quotes::QuoteNew {
             // Set once the components are priced in an option, below.
             plan_option: None,
             id: quote_id,
-            status: meteroid_store::domain::enums::QuoteStatusEnum::Draft,
+            status: meteroid_domain::enums::QuoteStatusEnum::Draft,
             tenant_id,
             customer_id,
             plan_version_id,
@@ -1372,9 +1367,9 @@ impl QuoteServiceComponents {
                     Ok(meteroid_grpc::meteroid::api::quotes::v1::QuoteTrialEndAction::Manual)
                         if quote.trial_duration.unwrap_or(0) > 0 =>
                     {
-                        meteroid_store::domain::quotes::QuoteTrialEnd::Manual
+                        meteroid_domain::quotes::QuoteTrialEnd::Manual
                     }
-                    _ => meteroid_store::domain::quotes::QuoteTrialEnd::Convert,
+                    _ => meteroid_domain::quotes::QuoteTrialEnd::Convert,
                 },
             billing_start_date,
             billing_end_date: quote
@@ -1495,7 +1490,7 @@ impl QuoteServiceComponents {
             for component in quote_components.iter_mut() {
                 if matches!(
                     component.fee,
-                    meteroid_store::domain::SubscriptionFee::Usage { .. }
+                    meteroid_domain::SubscriptionFee::Usage { .. }
                 ) {
                     component.example_usage_quantity = component
                         .price_component_id

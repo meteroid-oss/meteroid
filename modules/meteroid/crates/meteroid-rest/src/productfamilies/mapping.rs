@@ -1,7 +1,7 @@
 use crate::productfamilies::model::{ProductFamily, ProductFamilyCreateRequest};
 use common_domain::ids::TenantId;
-use meteroid_store::domain;
-use meteroid_store::domain::ProductFamilyNew;
+use meteroid_domain as domain;
+use meteroid_domain::ProductFamilyNew;
 
 pub fn domain_to_rest(d: domain::ProductFamily) -> ProductFamily {
     ProductFamily {

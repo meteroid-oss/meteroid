@@ -6,7 +6,7 @@ use rstest::rstest;
 use crate::data::ids::*;
 use crate::harness::{TestEnv, test_env};
 use common_domain::ids::{BaseId, CustomerPaymentMethodId};
-use meteroid_store::domain::{CustomerPaymentMethodNew, PaymentMethodTypeEnum};
+use meteroid_domain::{CustomerPaymentMethodNew, PaymentMethodTypeEnum};
 use meteroid_store::repositories::customer_payment_methods::CustomerPaymentMethodsInterface;
 
 fn method(

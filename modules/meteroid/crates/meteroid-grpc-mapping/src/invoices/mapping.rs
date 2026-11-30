@@ -5,6 +5,9 @@ pub mod invoices {
     use error_stack::Report;
     use meteroid_app::conversions::{AsProtoOpt, ProtoConv};
     use meteroid_app::sharable::generate_entity_share_key;
+    use meteroid_domain as domain;
+    use meteroid_domain::errors::StoreError;
+    use meteroid_domain::invoice_lines as domain_invoice_lines;
     use meteroid_grpc::meteroid::api::invoices::v1::invoice_annex_cell::DateRangeValue as AnnexDateRangeValue;
     use meteroid_grpc::meteroid::api::invoices::v1::invoice_annex_cell::DateValue as AnnexDateValue;
     use meteroid_grpc::meteroid::api::invoices::v1::invoice_annex_cell::Value as AnnexCellValue;
@@ -14,9 +17,6 @@ pub mod invoices {
         InvoiceAnnexGroup as AnnexGroup, InvoiceAnnexRow as AnnexRow, InvoicePaymentStatus,
         InvoiceStatus, InvoiceType, LineItem, LineItemKind,
     };
-    use meteroid_store::domain;
-    use meteroid_store::domain::invoice_lines as domain_invoice_lines;
-    use meteroid_store::errors::StoreError;
     use secrecy::SecretString;
 
     pub fn status_domain_to_server(value: &domain::enums::InvoiceStatusEnum) -> InvoiceStatus {
@@ -645,13 +645,13 @@ pub mod invoices {
 pub mod transactions {
     use common_utils::integers::ToNonNegativeU64;
     use meteroid_app::conversions::AsProtoOpt;
+    use meteroid_domain as domain;
     use meteroid_grpc::meteroid::api::invoices::v1::PaymentMethodInfo;
     use meteroid_grpc::meteroid::api::invoices::v1::Transaction;
     use meteroid_grpc::meteroid::api::invoices::v1::payment_method_info::PaymentMethodTypeEnum;
     use meteroid_grpc::meteroid::api::invoices::v1::transaction::{
         PaymentStatusEnum, PaymentTypeEnum, RefundMode, ReversalKind,
     };
-    use meteroid_store::domain;
 
     fn status_domain_to_server(value: domain::enums::PaymentStatusEnum) -> PaymentStatusEnum {
         match value {
@@ -796,8 +796,8 @@ pub mod transactions {
     mod tests {
         use super::*;
         use common_domain::ids::{BaseId, CustomerConnectionId, PaymentTransactionId, TenantId};
-        use meteroid_store::domain::enums::{PaymentStatusEnum, PaymentTypeEnum};
-        use meteroid_store::domain::payment_transactions::PaymentTransaction;
+        use meteroid_domain::enums::{PaymentStatusEnum, PaymentTypeEnum};
+        use meteroid_domain::payment_transactions::PaymentTransaction;
 
         fn tx(
             status: PaymentStatusEnum,
@@ -879,10 +879,10 @@ pub mod transactions {
 }
 
 pub mod payment_action {
+    use meteroid_domain::payment_transactions::PaymentNextAction;
     use meteroid_grpc::meteroid::api::invoices::v1::{
         PaymentActionRequired, SdkAction, payment_action_required::Action,
     };
-    use meteroid_store::domain::payment_transactions::PaymentNextAction;
     use secrecy::ExposeSecret;
 
     pub fn domain_to_server(value: PaymentNextAction) -> PaymentActionRequired {

@@ -1,7 +1,8 @@
-use crate::errors::StoreError;
-use crate::{Store, StoreResult, crypt};
+use crate::Store;
 use diesel_models::query::encrypted_columns::ENCRYPTED_COLUMNS;
 use error_stack::{Report, ResultExt};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{StoreResult, crypt};
 use secrecy::ExposeSecret;
 
 const BATCH_SIZE: i64 = 200;

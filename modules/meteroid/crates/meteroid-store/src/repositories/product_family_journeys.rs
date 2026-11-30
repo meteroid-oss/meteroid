@@ -1,10 +1,4 @@
 //! A product line's self-serve journey, its defaults until saved.
-use crate::StoreResult;
-use crate::domain::plan_options::PlanOptionRef;
-use crate::domain::price_cells::{priced_options, resolve_option};
-use crate::domain::price_components::{PriceComponent, charges_nothing};
-use crate::domain::product_family_journeys::ProductFamilyJourney;
-use crate::errors::StoreError;
 use crate::repositories::price_components::PriceComponentInterface;
 use crate::store::Store;
 use common_domain::ids::{ProductFamilyId, TenantId};
@@ -14,6 +8,12 @@ use diesel_models::plans::PlanRow;
 use diesel_models::product_families::ProductFamilyRow;
 use diesel_models::product_family_journeys::ProductFamilyJourneyRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::plan_options::PlanOptionRef;
+use meteroid_domain::price_cells::{priced_options, resolve_option};
+use meteroid_domain::price_components::{PriceComponent, charges_nothing};
+use meteroid_domain::product_family_journeys::ProductFamilyJourney;
 
 #[async_trait::async_trait]
 pub trait ProductFamilyJourneysInterface {

@@ -1,10 +1,10 @@
-use crate::domain::enums::SubscriptionFeeBillingPeriod;
-use crate::domain::subscription_changes::{
-    AddedComponent, ChangeDirection, MatchedComponent, ProrationLineItem, RemovedComponent,
-};
-use crate::domain::subscription_components::SubscriptionFee;
 use chrono::NaiveDate;
 use common_utils::decimals::ToSubunit;
+use meteroid_domain::enums::SubscriptionFeeBillingPeriod;
+use meteroid_domain::subscription_changes::{
+    AddedComponent, ChangeDirection, MatchedComponent, ProrationLineItem, RemovedComponent,
+};
+use meteroid_domain::subscription_components::SubscriptionFee;
 use rust_decimal::Decimal;
 
 /// Per-period advance-billed amount (cents). Returns 0 for arrears/usage/onetime.
@@ -26,9 +26,9 @@ pub fn component_advance_amount_cents(
             billing_type,
             model,
         } => {
-            use crate::domain::enums::BillingType;
+            use meteroid_domain::enums::BillingType;
             match billing_type {
-                BillingType::Advance => crate::domain::price_components::fixed_quantity_minor(
+                BillingType::Advance => meteroid_domain::price_components::fixed_quantity_minor(
                     *rate,
                     Decimal::from(*quantity),
                     model.as_ref(),
@@ -136,7 +136,7 @@ pub fn is_period_tied(fee: &SubscriptionFee) -> bool {
     matches!(
         fee,
         SubscriptionFee::Credit {
-            expiry: Some(crate::domain::price_components::CreditExpiry::BillingPeriod),
+            expiry: Some(meteroid_domain::price_components::CreditExpiry::BillingPeriod),
             once: false,
             ..
         }
@@ -187,7 +187,7 @@ pub fn detect_plan_change_direction(
                 model,
                 ..
             } if !matches!(period, SubscriptionFeeBillingPeriod::OneTime) => {
-                crate::domain::price_components::fixed_quantity_minor(
+                meteroid_domain::price_components::fixed_quantity_minor(
                     *rate,
                     Decimal::from(*quantity),
                     model.as_ref(),
@@ -316,10 +316,10 @@ impl OwnGrid {
     /// The grid of `sub`, whose current period is `current`, at `change_date`.
     pub(crate) async fn read(
         conn: &mut crate::store::PgConn,
-        sub: &crate::domain::Subscription,
+        sub: &meteroid_domain::Subscription,
         current: (NaiveDate, NaiveDate),
         change_date: NaiveDate,
-    ) -> crate::StoreResult<Self> {
+    ) -> meteroid_domain::StoreResult<Self> {
         use crate::services::invoice_lines::cadence::{CadenceSubject, cadence_runs_of};
         let run = cadence_runs_of(
             conn,
@@ -339,7 +339,7 @@ impl OwnGrid {
                 billing_day,
                 sub.period.as_months(),
             ),
-            None => crate::utils::periods::base_grid(
+            None => meteroid_domain::utils::periods::base_grid(
                 billing_start,
                 billing_from,
                 billing_day,
@@ -479,7 +479,7 @@ mod tests {
         use common_domain::ids::BaseId;
         SubscriptionFee::Usage {
             metric_id: common_domain::ids::BillableMetricId::new(),
-            model: crate::domain::UsagePricingModel::PerUnit { rate: Decimal::ONE },
+            model: meteroid_domain::UsagePricingModel::PerUnit { rate: Decimal::ONE },
             credit_unit: None,
         }
     }
@@ -488,7 +488,7 @@ mod tests {
         SubscriptionFee::Slot {
             unit: "seat".to_string(),
             quantity_id: None,
-            model: crate::domain::price_components::RatingModel::PerUnit {
+            model: meteroid_domain::price_components::RatingModel::PerUnit {
                 rate: Decimal::new(rate, 0),
             },
             min_slots: None,
@@ -570,7 +570,7 @@ mod tests {
     /// Rules: X5
     #[test]
     fn an_arrears_fee_compares_by_its_amount() {
-        use crate::domain::enums::BillingType;
+        use meteroid_domain::enums::BillingType;
         let arrears = |cents: i64| SubscriptionFee::Recurring {
             rate: Decimal::new(cents, 2),
             quantity: 1,
@@ -845,7 +845,7 @@ mod tests {
 
     #[test]
     fn fee_instance_count_reads_count_from_fee() {
-        use crate::domain::enums::BillingType;
+        use meteroid_domain::enums::BillingType;
         use rust_decimal_macros::dec;
 
         // Count encoded in the fee.
@@ -876,17 +876,17 @@ mod tests {
     fn pack(
         rate: i64,
         credit: i64,
-        expiry: Option<crate::domain::price_components::CreditExpiry>,
+        expiry: Option<meteroid_domain::price_components::CreditExpiry>,
         unit: Option<&str>,
         rollover_cap: Option<i64>,
     ) -> SubscriptionFee {
-        use crate::domain::price_components::{CreditExpiry, CreditRollover};
+        use meteroid_domain::price_components::{CreditExpiry, CreditRollover};
         SubscriptionFee::Credit {
             rate: Decimal::new(rate, 0),
             quantity: 1,
             credit_amount: Decimal::new(credit, 0),
             expiry,
-            credit_unit: unit.map(|code| crate::domain::credit_units::CreditUnitRef {
+            credit_unit: unit.map(|code| meteroid_domain::credit_units::CreditUnitRef {
                 unit_id: {
                     use common_domain::ids::BaseId;
                     common_domain::ids::CreditUnitId::new()
@@ -908,7 +908,7 @@ mod tests {
         pack(
             rate,
             credit,
-            Some(crate::domain::price_components::CreditExpiry::BillingPeriod),
+            Some(meteroid_domain::price_components::CreditExpiry::BillingPeriod),
             None,
             None,
         )
@@ -976,7 +976,7 @@ mod tests {
         let studio_credits = pack(
             0,
             5_000,
-            Some(crate::domain::price_components::CreditExpiry::BillingPeriod),
+            Some(meteroid_domain::price_components::CreditExpiry::BillingPeriod),
             Some("CREDITS"),
             Some(1_000),
         );
@@ -1029,7 +1029,7 @@ mod tests {
         let lower_cap = pack(
             0,
             5_000,
-            Some(crate::domain::price_components::CreditExpiry::BillingPeriod),
+            Some(meteroid_domain::price_components::CreditExpiry::BillingPeriod),
             Some("CREDITS"),
             Some(500),
         );

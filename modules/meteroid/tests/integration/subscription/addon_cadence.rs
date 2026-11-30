@@ -5,18 +5,18 @@ use chrono::{Datelike, NaiveDate};
 use common_domain::actor::Actor;
 use common_domain::ids::{AddOnId, BaseId, PlanId, PlanVersionId, PriceComponentId, PriceId};
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
-use meteroid_store::domain::checkout_sessions::CheckoutCompletionResult;
-use meteroid_store::domain::enums::{FeeTypeEnum, InvoiceType};
-use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-use meteroid_store::domain::prices::{FeeStructure, Pricing};
-use meteroid_store::domain::subscription_add_ons::{
+use meteroid_domain::checkout_sessions::CheckoutCompletionResult;
+use meteroid_domain::enums::{FeeTypeEnum, InvoiceType};
+use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+use meteroid_domain::prices::{FeeStructure, Pricing};
+use meteroid_domain::subscription_add_ons::{
     CreateSubscriptionAddOn, SubscriptionAddOnCustomization,
 };
-use meteroid_store::domain::subscription_amendment::{
+use meteroid_domain::subscription_amendment::{
     AddOnChanges, ComponentChanges, SubscriptionAmendment,
 };
-use meteroid_store::domain::subscription_changes::PlanChangeMode;
-use meteroid_store::domain::{BillingPeriodEnum, Invoice};
+use meteroid_domain::subscription_changes::PlanChangeMode;
+use meteroid_domain::{BillingPeriodEnum, Invoice};
 use meteroid_store::repositories::add_ons::AddOnInterface;
 use rust_decimal_macros::dec;
 

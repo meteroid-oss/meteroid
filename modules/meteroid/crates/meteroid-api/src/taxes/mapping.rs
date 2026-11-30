@@ -1,10 +1,10 @@
 use common_domain::country::CountryCode;
 use common_domain::ids::{InvoicingEntityId, ProductId, TaxCategoryId};
 use meteroid_app::conversions::ProtoConv;
+use meteroid_domain::accounting::{ProductAccounting, TaxRate, TaxRateNew, TaxRateRule};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::tax_categories::TaxCategory;
 use meteroid_grpc::meteroid::api::taxes::v1 as server;
-use meteroid_store::domain::accounting::{ProductAccounting, TaxRate, TaxRateNew, TaxRateRule};
-use meteroid_store::domain::tax_categories::TaxCategory;
-use meteroid_store::errors::StoreError;
 use rust_decimal::Decimal;
 use std::str::FromStr;
 use tonic::Status;

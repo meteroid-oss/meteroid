@@ -1,28 +1,11 @@
 //! Features and their rows (ADR 0011 §3.1, §3.2). Rows are addressed by lineage, and every edit
 //! revokes the open row and inserts a successor.
-use crate::domain::entitlement_checks::ResolvedCustomer;
-use crate::domain::entitlement_fold::{
-    Condition, Contribution, Effect, EvalLevel, GrantValue, RowLevel, Tier, fold,
-};
-use crate::domain::entitlements::{
-    EntitlementSpec, FeatureKind, FeatureRef, ResolvedEntitlement, ResolvedEntitlementValue,
-    ResolvedOrigin, ValueType, from_json, to_json,
-};
-use crate::domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
-use crate::domain::enums::{FeatureStatusEnum, SubscriptionStatusEnum};
-use crate::domain::prices::FeeStructure;
-use crate::domain::resources::Attributes;
-use crate::domain::{
-    Entitlement, EntitlementNew, EntitlementUpdate, Feature, FeatureListOrder, FeatureNew,
-    FeatureUpdate, PaginatedVec, PaginationRequest,
-};
-use crate::errors::StoreError;
+use crate::Store;
 use crate::repositories::credit::inputs::InputsOwner;
 use crate::repositories::resources::ResourceRefusal;
 use crate::services::entitlements::resolve::{add_on_quantities, held_units, seat_quantities};
 use crate::services::entitlements::{readout_of, winning};
 use crate::store::PgConn;
-use crate::{Store, StoreResult};
 use common_domain::ids::{
     AddOnId, AliasOr, BaseId, CustomerId, EntitlementEntityId, EntitlementId, FeatureId,
     ManagedQuantityId, PlanId, PlanVersionId, ProductId, QuoteId, ResourceId, ResourceTypeId,
@@ -60,6 +43,24 @@ use diesel_models::subscription_components::SubscriptionComponentRow;
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
 use itertools::Itertools;
+use meteroid_domain::StoreResult;
+use meteroid_domain::entitlement_checks::ResolvedCustomer;
+use meteroid_domain::entitlement_fold::{
+    Condition, Contribution, Effect, EvalLevel, GrantValue, RowLevel, Tier, fold,
+};
+use meteroid_domain::entitlements::{
+    EntitlementSpec, FeatureKind, FeatureRef, ResolvedEntitlement, ResolvedEntitlementValue,
+    ResolvedOrigin, ValueType, from_json, to_json,
+};
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
+use meteroid_domain::enums::{FeatureStatusEnum, SubscriptionStatusEnum};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::prices::FeeStructure;
+use meteroid_domain::resources::Attributes;
+use meteroid_domain::{
+    Entitlement, EntitlementNew, EntitlementUpdate, Feature, FeatureListOrder, FeatureNew,
+    FeatureUpdate, PaginatedVec, PaginationRequest,
+};
 use scoped_futures::ScopedFutureExt;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -444,7 +445,7 @@ async fn validate_feature(
     conn: &mut PgConn,
     tenant_id: TenantId,
     kind: &FeatureKind,
-    policy: Option<&crate::domain::entitlement_policy::FeaturePolicy>,
+    policy: Option<&meteroid_domain::entitlement_policy::FeaturePolicy>,
     level_type_id: Option<ResourceTypeId>,
 ) -> StoreResult<()> {
     if let FeatureKind::Value(ValueType::Select { options, .. }) = kind
@@ -1948,11 +1949,13 @@ async fn replaced_by_deletion(
                 .await?
                 .into();
             if status.is_terminal() {
-                return Err(crate::errors::StateRefusal::SubscriptionEnded.report(
-                    StoreError::Conflict(
-                        "The subscription has ended: its entitlements no longer change".into(),
+                return Err(
+                    meteroid_domain::errors::StateRefusal::SubscriptionEnded.report(
+                        StoreError::Conflict(
+                            "The subscription has ended: its entitlements no longer change".into(),
+                        ),
                     ),
-                ));
+                );
             }
             Ok(false)
         }

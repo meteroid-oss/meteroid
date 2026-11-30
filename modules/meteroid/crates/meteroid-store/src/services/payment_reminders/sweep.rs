@@ -2,13 +2,6 @@
 //! per run, cursor advance and enqueue in one `FOR UPDATE` tx), pass 2 enrols candidates per
 //! entity with a keyset bounded by the ladder reach. Kill switches are holds, never burns.
 
-use crate::StoreResult;
-use crate::domain::customer_emails::{EmailContext, EmailKind};
-use crate::domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
-use crate::domain::enums::{ReminderEnrolledVia, ReversalKind};
-use crate::domain::payment_reminders::{PaymentReminderSequence, SendWindow};
-use crate::domain::{Customer, Invoice};
-use crate::errors::StoreError;
 use crate::repositories::CustomerEmailsInterface;
 use crate::services::customer_emails::SkipReason;
 use crate::services::invoices::carry_forward::below_provider_minimum_tx;
@@ -39,6 +32,13 @@ use diesel_models::query::payment_reminders::{
     list_reminder_due,
 };
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::customer_emails::{EmailContext, EmailKind};
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
+use meteroid_domain::enums::{ReminderEnrolledVia, ReversalKind};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::payment_reminders::{PaymentReminderSequence, SendWindow};
+use meteroid_domain::{Customer, Invoice};
 use scoped_futures::ScopedFutureExt;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration as StdDuration, Instant};

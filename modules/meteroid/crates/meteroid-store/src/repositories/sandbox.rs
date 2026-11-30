@@ -11,12 +11,13 @@ use diesel_models::tenants::TenantRow;
 use error_stack::{Report, bail};
 use scoped_futures::ScopedFutureExt;
 
-use crate::domain::Invoice;
-use crate::domain::sandbox_seeds::SandboxSeed;
-use crate::errors::StoreError;
-use crate::{Store, StoreResult};
+use crate::Store;
 use diesel_models::customer_credit::CreditRecomputeMarkRow;
 use diesel_models::sandbox_seed::SandboxSeedRow;
+use meteroid_domain::Invoice;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::sandbox_seeds::SandboxSeed;
 
 pub const INTERRUPTED_SEED_REASON: &str =
     "Seeding was interrupted. Create a new sandbox to try again.";

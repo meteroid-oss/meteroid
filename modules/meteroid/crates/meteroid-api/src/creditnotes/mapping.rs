@@ -3,11 +3,11 @@ use crate::invoices::mapping as invoice_mapping;
 use common_domain::ids::BaseId;
 use meteroid_app::conversions::{AsProtoOpt, ProtoConv};
 use meteroid_app::sharable::generate_entity_share_key;
-use meteroid_grpc::meteroid::api::creditnotes::v1;
-use meteroid_store::domain::{
+use meteroid_domain::{
     CreditNote as DomainCreditNote, CreditNoteStatus, CreditType as DomainCreditType,
     DetailedCreditNote, LineItem,
 };
+use meteroid_grpc::meteroid::api::creditnotes::v1;
 use meteroid_store::repositories::credit_notes::{CreditLineItem, CreditSubLineItem};
 use meteroid_store::repositories::payment_transactions::CreditNoteRefundSummary;
 use rust_decimal::Decimal;

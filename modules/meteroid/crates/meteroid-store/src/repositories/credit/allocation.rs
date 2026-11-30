@@ -1,15 +1,14 @@
 //! The store's grants and requests as `billing_core::credit::allocation` reads them: which
 //! grants pay how much of an invoice is decided there.
-use crate::StoreResult;
-use crate::domain::credit::{
-    CreditApplication, CreditGrant, CreditGrantState, GrantClassification, GrantRollover,
-    GrantScope,
-};
-use crate::domain::credit_units::DenominationCode;
 use crate::services::credit::invalid;
 use billing_core::credit::allocation as core;
 use chrono::{DateTime, Utc};
 use common_domain::ids::{BaseId, CreditGrantId, ProductId, SubscriptionId};
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit::{
+    CreditGrant, CreditGrantState, GrantClassification, GrantRollover, GrantScope,
+};
+use meteroid_domain::credit_units::DenominationCode;
 
 /// The grants a draw may take. Money credit is drawn from promotional grants before tax and from
 /// paid grants after it; a credit unit draws all of its grants at once.
@@ -41,28 +40,6 @@ impl From<GrantPool> for core::Pool {
             GrantPool::All => core::Pool::All,
             GrantPool::Promotional => core::Pool::Promotional,
             GrantPool::Paid => core::Pool::Paid,
-        }
-    }
-}
-
-impl From<GrantClassification> for core::Classification {
-    fn from(classification: GrantClassification) -> Self {
-        match classification {
-            GrantClassification::Paid => core::Classification::Paid,
-            GrantClassification::Promotional => core::Classification::Promotional,
-        }
-    }
-}
-
-impl From<&GrantScope> for core::Scope {
-    fn from(scope: &GrantScope) -> Self {
-        core::Scope {
-            subscription: scope.subscription_id,
-            application: match scope.application {
-                CreditApplication::Invoice => core::Application::Invoice,
-                CreditApplication::Usage => core::Application::Usage,
-            },
-            products: scope.product_ids.clone(),
         }
     }
 }
@@ -248,7 +225,7 @@ impl From<core::Allocation> for Allocation {
     }
 }
 
-fn overflow() -> error_stack::Report<crate::errors::StoreError> {
+fn overflow() -> error_stack::Report<meteroid_domain::errors::StoreError> {
     invalid("invoice credit exceeds the supported range")
 }
 
@@ -425,6 +402,7 @@ pub fn rollover_stand_in(
 mod tests {
     use super::*;
     use chrono::TimeZone;
+    use meteroid_domain::credit::CreditApplication;
 
     fn at(day: u32) -> DateTime<Utc> {
         Utc.with_ymd_and_hms(2026, 9, day, 12, 0, 0).unwrap()
@@ -564,7 +542,7 @@ mod tests {
             expired_minor: None,
             classification,
             priority,
-            source: crate::domain::credit::CreditGrantSource::Manual,
+            source: meteroid_domain::credit::CreditGrantSource::Manual,
             source_id: uuid::Uuid::now_v7(),
             invoice_id: None,
             credit_note_id: None,
@@ -702,7 +680,7 @@ mod tests {
         let wallet = CreditGrant {
             expires_at: Some(at(30)),
             ends_at: Some(at(8)),
-            end_reason: Some(crate::domain::credit::GrantEndReason::SubscriptionEnded),
+            end_reason: Some(meteroid_domain::credit::GrantEndReason::SubscriptionEnded),
             ..wallet_grant(CreditGrantState::Expired, 0, 100, Promotional, at(1), at(1))
         };
         assert_eq!(wallet.lapses_at(), Some(at(8)));

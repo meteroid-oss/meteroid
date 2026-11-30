@@ -648,9 +648,9 @@ async fn a_pending_plan_change_of_a_couponed_trial_is_written_as_facts() -> Test
     use common_domain::ids::{
         PlanVersionId, PriceComponentId, PriceId, ProductId, SubscriptionPriceComponentId,
     };
-    use meteroid_store::domain::enums::SubscriptionFeeBillingPeriod;
-    use meteroid_store::domain::scheduled_events::ComponentMapping;
-    use meteroid_store::domain::subscription_components::SubscriptionFee;
+    use meteroid_domain::enums::SubscriptionFeeBillingPeriod;
+    use meteroid_domain::scheduled_events::ComponentMapping;
+    use meteroid_domain::subscription_components::SubscriptionFee;
 
     let (_container, base_url) = server("pending-changes").await;
     let at = at_main(&base_url).await?;

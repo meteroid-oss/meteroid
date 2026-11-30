@@ -7,6 +7,9 @@ use common_grpc::middleware::server::auth::RequestExt;
 use error_stack::Report;
 use futures::StreamExt;
 use meteroid_app::errors::store_status;
+use meteroid_domain::enums::BillingMetricAggregateEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{MetricDefinition, UsagePeriod};
 use meteroid_grpc::meteroid::api::eventinsights::v1 as grpc;
 use meteroid_grpc::meteroid::api::eventinsights::v1::event_insights_service_server::EventInsightsService;
 use meteroid_grpc::meteroid::api::eventinsights::v1::query_metric_usage_request::{
@@ -16,9 +19,6 @@ use meteroid_store::clients::usage::{
     EventPropertiesProfile, MetricUsageBreakdown, MetricUsagePoint, MetricUsageQuery,
     TenantUsageGrain,
 };
-use meteroid_store::domain::enums::BillingMetricAggregateEnum;
-use meteroid_store::domain::{MetricDefinition, UsagePeriod};
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::CustomersInterface;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 use rust_decimal::Decimal;

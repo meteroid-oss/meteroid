@@ -7,7 +7,7 @@
 //! earlier cycles fall on that day of earlier months.
 
 use chrono::{Datelike, Duration, Months, NaiveDate, NaiveDateTime, NaiveTime};
-use meteroid_store::domain::price_components::CreditExpiry;
+use meteroid_domain::price_components::CreditExpiry;
 use rust_decimal::Decimal;
 
 use super::domain::{AutoTopUpSpec, BudgetSpec, CardSpec, EntitlementOverrideSpec};
@@ -205,7 +205,7 @@ pub enum Action {
     ConfigureWallet {
         denomination: &'static str,
         low_balance_thresholds: Vec<Decimal>,
-        usage_at_zero: meteroid_store::domain::credit_exhausted::UsageAtZero,
+        usage_at_zero: meteroid_domain::credit_exhausted::UsageAtZero,
         auto_top_up: Option<AutoTopUpSpec>,
     },
     SetEntitlementOverride(EntitlementOverrideSpec),
@@ -422,8 +422,8 @@ pub fn resolve_events(history: &History, clock: &Clock) -> Vec<(NaiveDateTime, A
 #[cfg(test)]
 mod tests {
     use super::*;
-    use meteroid_store::domain::BillingPeriodEnum;
-    use meteroid_store::utils::periods::find_period_containing_date;
+    use meteroid_domain::BillingPeriodEnum;
+    use meteroid_domain::utils::periods::find_period_containing_date;
 
     fn at(y: i32, m: u32, d: u32, h: u32) -> NaiveDateTime {
         NaiveDate::from_ymd_opt(y, m, d)

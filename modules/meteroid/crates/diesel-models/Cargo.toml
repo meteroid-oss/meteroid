@@ -6,38 +6,24 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
-
 [dependencies]
+diesel-models-billing.workspace = true
+diesel-models-catalog.workspace = true
+diesel-models-core.workspace = true
+diesel-models-credit.workspace = true
+diesel-models-dunning.workspace = true
+diesel-models-offers.workspace = true
+diesel-models-ops.workspace = true
+diesel-models-org.workspace = true
+diesel-models-quotes.workspace = true
 chrono = { workspace = true, features = [ "serde"] }
 diesel = { workspace = true, features = ["64-column-tables", "chrono"] }
-diesel-schema.workspace = true
 diesel-async.workspace = true
-uuid = { workspace = true, features = ["serde", "v5"] }
-serde_json.workspace = true
-error-stack.workspace = true
-thiserror.workspace = true
-log.workspace = true
-rust_decimal = { workspace = true, features = ["db-diesel2-postgres", "serde_json"] }
-tap.workspace = true
-itertools.workspace = true
-common-clock = { workspace = true }
 common-domain = { workspace = true, features = ["diesel"] }
-diesel-derive-newtype.workspace = true
-serde = { workspace = true, features = ["derive"] }
+error-stack.workspace = true
+serde_json.workspace = true
+uuid = { workspace = true, features = ["serde", "v5"] }
 workspace-hack = { version = "0.1", path = "../../../../crates/workspace-hack" }
 
 [features]
-debug-sql = []
-
-[package.metadata.cargo-machete]
-# used via #[derive(DieselNewType)] and #[derive(Serialize, Deserialize)] — machete misses derive macro usage
-ignored = ["diesel-derive-newtype", "serde"]
-
-[package.metadata.cargo-shear]
-ignored = ["diesel-derive-newtype", "serde"]
-
-# `RUSTFLAGS="--cfg diesel_backend_check"` turns on diesel's check_for_backend: clearer errors for a
-# field whose type does not match its column, at ~1 s of type checking per model.
-[lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(diesel_backend_check)"] }
+debug-sql = ["diesel-models-core/debug-sql"]

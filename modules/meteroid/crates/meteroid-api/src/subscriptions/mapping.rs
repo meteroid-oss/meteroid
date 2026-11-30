@@ -1,18 +1,18 @@
 pub mod subscriptions {
     use chrono::NaiveDate;
-    use meteroid_store::domain;
+    use meteroid_domain as domain;
 
     use crate::connectors::mapping::connectors::connection_metadata_to_server;
     use crate::entitlements::mapping::entitlement_spec_from_proto;
     use common_domain::ids::{CustomerId, PlanVersionId, ResourceId, SubscriptionId};
     use common_utils::integers::ToNonNegativeU64;
     use meteroid_app::conversions::{AsProtoOpt, FromProtoOpt, ProtoConv};
-    use meteroid_grpc::meteroid::api::subscriptions::v1 as proto2;
-    use meteroid_store::domain::SubscriptionStatusEnum;
-    use meteroid_store::domain::enums::{ScheduledEventTypeEnum, SubscriptionActivationCondition};
-    use meteroid_store::domain::subscriptions::{
+    use meteroid_domain::SubscriptionStatusEnum;
+    use meteroid_domain::enums::{ScheduledEventTypeEnum, SubscriptionActivationCondition};
+    use meteroid_domain::subscriptions::{
         OnlineMethodConfig, OnlineMethodsConfig, PaymentMethodsConfig, PendingScheduledEvent,
     };
+    use meteroid_grpc::meteroid::api::subscriptions::v1 as proto2;
     use tonic::Status;
 
     fn map_activation_condition_proto(
@@ -165,7 +165,7 @@ pub mod subscriptions {
     }
 
     pub(crate) fn trial_summary_to_proto(
-        trial: meteroid_store::domain::trials::TrialSummary,
+        trial: meteroid_domain::trials::TrialSummary,
     ) -> proto2::SubscriptionTrialSummary {
         proto2::SubscriptionTrialSummary {
             ends_on: trial.ends_on.as_proto(),
@@ -287,8 +287,8 @@ pub mod subscriptions {
     /// The offer a creation asks for; unset: its plan's start offer (R-170).
     fn offer_request_from_proto(
         offer: Option<proto2::OfferRequest>,
-    ) -> Result<meteroid_store::domain::offers::OfferRequest, Status> {
-        use meteroid_store::domain::offers::OfferRequest;
+    ) -> Result<meteroid_domain::offers::OfferRequest, Status> {
+        use meteroid_domain::offers::OfferRequest;
         use proto2::offer_request::Offer;
         Ok(match offer.and_then(|offer| offer.offer) {
             None | Some(Offer::Plan(_)) => OfferRequest::Plan,
@@ -306,7 +306,7 @@ pub mod subscriptions {
         trial: Option<proto2::TrialRequest>,
     ) -> Result<
         (
-            meteroid_store::domain::offers::OfferRequest,
+            meteroid_domain::offers::OfferRequest,
             domain::trials::TrialRequest,
         ),
         Status,
@@ -383,7 +383,7 @@ pub mod subscriptions {
     /// The trial as the subscription's details hold it; `subscriptions::trial::trial_config`
     /// reads its status, outcome, what its end does and its estimate.
     pub(crate) fn trial_config_to_proto(tc: domain::TrialConfig) -> proto2::TrialConfig {
-        use meteroid_store::domain::trials::{TrialEnd, TrialEndAction};
+        use meteroid_domain::trials::{TrialEnd, TrialEndAction};
         proto2::TrialConfig {
             duration_days: tc.duration_days,
             is_free: tc.is_free,
@@ -597,14 +597,14 @@ pub mod price_components {
     use crate::pricecomponents::mapping::components::{
         price_entries_from_proto, product_ref_from_proto,
     };
+    use meteroid_domain as domain;
     use meteroid_grpc::meteroid::api::components::v1 as api_components;
     use meteroid_grpc::meteroid::api::prices::v1 as api_prices;
     use meteroid_grpc::meteroid::api::shared::v1 as api_shared;
     use meteroid_grpc::meteroid::api::subscriptions::v1 as api;
-    use meteroid_store::domain;
 
     use common_domain::ids::{BillableMetricId, PriceComponentId};
-    use meteroid_store::domain::BillingPeriodEnum;
+    use meteroid_domain::BillingPeriodEnum;
     use tonic::{Result, Status};
 
     pub fn create_subscription_components_from_grpc(
@@ -863,7 +863,7 @@ pub mod price_components {
                     api::subscription_fee::OneTimeSubscriptionFee {
                         rate: rate.to_string(),
                         quantity: *quantity,
-                        total: meteroid_store::domain::price_components::fixed_quantity_amount(
+                        total: meteroid_domain::price_components::fixed_quantity_amount(
                             *rate,
                             rust_decimal::Decimal::from(*quantity),
                             model.as_ref(),
@@ -910,7 +910,7 @@ pub mod price_components {
                     api::subscription_fee::ExtraRecurringSubscriptionFee {
                         rate: rate.to_string(),
                         quantity: *quantity,
-                        total: meteroid_store::domain::price_components::fixed_quantity_amount(
+                        total: meteroid_domain::price_components::fixed_quantity_amount(
                             *rate,
                             rust_decimal::Decimal::from(*quantity),
                             model.as_ref(),
@@ -1078,9 +1078,9 @@ pub mod add_ons {
         subscription_fee_to_grpc,
     };
     use common_domain::ids::AddOnId;
+    use meteroid_domain as domain;
     use meteroid_grpc::meteroid::api::shared::v1 as api_shared;
     use meteroid_grpc::meteroid::api::subscriptions::v1 as api;
-    use meteroid_store::domain;
     use tonic::Status;
 
     pub fn subscription_add_on_to_grpc(
@@ -1175,11 +1175,11 @@ pub mod ext {
 }
 
 pub mod timeline {
-    use meteroid_grpc::meteroid::api::subscriptions::v1 as api;
-    use meteroid_store::domain::subscription_phases::{
+    use meteroid_domain::subscription_phases::{
         RewriteEffect, RewriteEntry, TimelineEffect, TimelineOwner,
     };
-    use meteroid_store::services::timeline::Projection;
+    use meteroid_domain::timeline::Projection;
+    use meteroid_grpc::meteroid::api::subscriptions::v1 as api;
 
     fn entry_to_proto(entry: RewriteEntry) -> api::TimelineEntry {
         let (owner_type, owner_id) = match entry.owner {
@@ -1234,14 +1234,14 @@ pub mod timeline {
 pub mod plan_change {
     use super::price_components::map_billing_period_from_grpc;
     use common_domain::ids::PriceComponentId;
-    use meteroid_grpc::meteroid::api::shared::v1 as api_shared;
-    use meteroid_grpc::meteroid::api::subscriptions::v1 as api;
-    use meteroid_store::domain::subscription_changes::{
+    use meteroid_domain::subscription_changes::{
         ChangeDirection, PlanChangeMode, ProrationSummary, TargetPrice,
     };
-    use meteroid_store::domain::subscription_components::{
+    use meteroid_domain::subscription_components::{
         ComponentParameterization, ComponentParameters,
     };
+    use meteroid_grpc::meteroid::api::shared::v1 as api_shared;
+    use meteroid_grpc::meteroid::api::subscriptions::v1 as api;
     use tonic::Status;
 
     /// The prices a plan change sets on the target's charges (R-163).
@@ -1322,9 +1322,9 @@ pub mod plan_change {
     }
 
     pub fn pack_change_to_grpc(
-        change: &meteroid_store::domain::subscription_changes::PackChange,
+        change: &meteroid_domain::subscription_changes::PackChange,
     ) -> api::PlanChangePackLine {
-        use meteroid_store::domain::subscription_changes::PackChangeKind;
+        use meteroid_domain::subscription_changes::PackChangeKind;
         api::PlanChangePackLine {
             name: change.name.clone(),
             kind: match change.kind {
@@ -1362,13 +1362,13 @@ pub mod amendment {
         price_entries_from_proto, product_ref_from_proto,
     };
     use common_domain::ids::{SubscriptionAddOnId, SubscriptionPriceComponentId};
-    use meteroid_grpc::meteroid::api::shared::v1 as api_shared;
-    use meteroid_grpc::meteroid::api::subscriptions::v1 as api;
-    use meteroid_store::domain;
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain as domain;
+    use meteroid_domain::subscription_amendment::{
         AddExtraComponent, AddOnChanges, ComponentChanges, EditComponent, EditSubscriptionAddOn,
         SubscriptionAmendment,
     };
+    use meteroid_grpc::meteroid::api::shared::v1 as api_shared;
+    use meteroid_grpc::meteroid::api::subscriptions::v1 as api;
     use tonic::{Result, Status};
 
     fn one_price_entry(
@@ -1524,10 +1524,10 @@ pub mod amendment {
 pub mod coupons {
     use crate::coupons::mapping::coupons as coupon_mapping;
     use common_domain::ids::CouponId;
+    use meteroid_domain as domain;
     use meteroid_grpc::meteroid::api::coupons::v1 as coupon_api;
     use meteroid_grpc::meteroid::api::subscriptions::v1 as api;
     use meteroid_grpc_mapping::shared::mapping::datetime::chrono_to_timestamp;
-    use meteroid_store::domain;
 
     pub fn create_subscription_coupons_from_grpc(
         data: &api::CreateSubscriptionCoupons,
@@ -1590,9 +1590,9 @@ pub mod coupons {
 
 pub mod slot_transactions {
     use meteroid_app::conversions::ProtoConv;
+    use meteroid_domain::SlotTransactionStatusEnum;
+    use meteroid_domain::slot_transactions::{SlotTransaction, SlotUpdatePreview};
     use meteroid_grpc::meteroid::api::subscriptions::v1 as proto;
-    use meteroid_store::domain::SlotTransactionStatusEnum;
-    use meteroid_store::domain::slot_transactions::{SlotTransaction, SlotUpdatePreview};
     use tonic::Status;
 
     pub fn domain_to_proto(transaction: SlotTransaction) -> Result<proto::SlotTransaction, Status> {
@@ -1642,17 +1642,17 @@ pub mod upcoming {
         domain_tax_breakdown_to_server,
     };
     use meteroid_app::conversions::ProtoConv;
+    use meteroid_domain::SubscriptionDetails;
+    use meteroid_domain::credit_outlook::{
+        CreditDeduction, UpcomingChange, UpcomingInvoiceForecast,
+    };
+    use meteroid_domain::invoice_lines::ComputedInvoiceContent;
+    use meteroid_domain::portal_credit::recurring_issue_and_due;
     use meteroid_grpc::meteroid::api::subscriptions::v1::{
         GetSubscriptionComponentUsageResponse, UpcomingBilledFirst, UpcomingCreditDeduction,
         UpcomingInvoice, UpcomingInvoiceChange, UsageDataPoint,
     };
-    use meteroid_store::domain::SubscriptionDetails;
-    use meteroid_store::domain::credit_outlook::{
-        CreditDeduction, UpcomingChange, UpcomingInvoiceForecast,
-    };
-    use meteroid_store::domain::portal_credit::recurring_issue_and_due;
     use meteroid_store::services::clients::usage::WindowedUsageData;
-    use meteroid_store::services::invoice_lines::invoice_lines::ComputedInvoiceContent;
 
     /// The issue (charge) and due dates of a recurring invoice billed on `invoice_date`.
     fn issue_and_due(
@@ -1867,8 +1867,8 @@ pub mod upcoming {
 pub mod usage {
     use crate::entitlements::mapping::product_ref_to_proto;
     use meteroid_app::conversions::{AsProtoOpt, ProtoConv};
+    use meteroid_domain::customer_summary as domain;
     use meteroid_grpc::meteroid::api::subscriptions::v1 as server;
-    use meteroid_store::domain::customer_summary as domain;
 
     pub fn usage_to_server(
         value: &domain::SubscriptionUsage,
@@ -1914,8 +1914,8 @@ pub mod usage {
 mod credit_unit_fee_tests {
     use super::price_components::subscription_fee_to_grpc;
     use common_domain::ids::{BaseId, BillableMetricId, CreditUnitId};
-    use meteroid_store::domain::credit_units::{CreditUnitRef, FeeCreditUnit};
-    use meteroid_store::domain::{BillingPeriodEnum, SubscriptionFee, UsagePricingModel};
+    use meteroid_domain::credit_units::{CreditUnitRef, FeeCreditUnit};
+    use meteroid_domain::{BillingPeriodEnum, SubscriptionFee, UsagePricingModel};
     use rust_decimal_macros::dec;
 
     /// A fee priced in credits shows its amounts in the unit, with the rate they bill at.

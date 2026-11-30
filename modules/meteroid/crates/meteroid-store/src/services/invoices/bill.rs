@@ -1,8 +1,3 @@
-use crate::StoreResult;
-use crate::domain::entity_activity::Actor;
-use crate::domain::payment_transactions::PaymentTransaction;
-use crate::domain::{Customer, DetailedInvoice, Invoice, PaymentStatusEnum, SubscriptionDetails};
-use crate::errors::StoreError;
 use crate::repositories::SubscriptionInterface;
 use crate::repositories::invoice_account;
 use crate::services::Services;
@@ -21,6 +16,12 @@ use diesel_models::invoices::InvoiceRow;
 use diesel_models::invoicing_entities::InvoicingEntityRow;
 use diesel_models::payments::PaymentTransactionRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::invoicing_entities::CONSOLIDATION_MIN_GRACE_HOURS;
+use meteroid_domain::payment_transactions::PaymentTransaction;
+use meteroid_domain::{Customer, DetailedInvoice, Invoice, PaymentStatusEnum, SubscriptionDetails};
 
 #[allow(clippy::large_enum_variant)]
 pub enum InvoiceBillingMode {
@@ -57,25 +58,6 @@ pub enum InvoiceBillingMode {
         amount: i64,
         currency: String,
     },
-}
-
-/// When consolidation is enabled, the recurring renewal finalization is floored to at least this
-/// many hours after the period boundary, so an aggressive (near-zero or negative) grace period
-/// can't push the shared finalize deadline into the past before a customer's same-day sibling
-/// drafts have been created (each is created lazily as its subscription's cycle is processed).
-///
-/// Best-effort, not a guarantee: same-day merging is reliable as long as the billing worker creates
-/// all of a customer's due drafts within this window; a sibling drafted later still finalizes
-/// standalone. The durable fix is a single per-(customer, date) finalization trigger.
-pub(crate) const CONSOLIDATION_MIN_GRACE_HOURS: i32 = 1;
-
-/// Hours after its period closes that a recurring invoice of the entity is issued.
-pub(crate) fn recurring_grace_hours(grace_period_hours: i32, consolidate: bool) -> i32 {
-    if consolidate {
-        grace_period_hours.max(CONSOLIDATION_MIN_GRACE_HOURS)
-    } else {
-        grace_period_hours.max(0)
-    }
 }
 
 /// A `Pending` charge with no next action that settles later: direct debit on every provider, and
@@ -240,7 +222,7 @@ impl Services {
                         .plan_is_free(conn, subscription.subscription.plan_version_id, tenant_id)
                         .await?);
             let elapsed = subscription.subscription.billing_start_date.map(|start| {
-                crate::utils::periods::calculate_elapsed_cycles(
+                meteroid_domain::utils::periods::calculate_elapsed_cycles(
                     start,
                     period_start,
                     &subscription.subscription.period,
@@ -357,7 +339,7 @@ impl Services {
                     self.as_detailed_invoice(draft_invoice, customer).map(Some)
                 }
                 InvoiceBillingMode::FinalizeAfterPayment { .. }
-                    if draft_invoice.status == crate::domain::InvoiceStatusEnum::Void =>
+                    if draft_invoice.status == meteroid_domain::InvoiceStatusEnum::Void =>
                 {
                     Err(Report::new(StoreError::InvalidArgument(
                         VOIDED_PERIOD_CHECKOUT.to_string(),
@@ -410,7 +392,7 @@ impl Services {
                 // scheduled path (the inline finalize below bypasses merging), so take it whenever
                 // the entity consolidates, even with a negative grace. A final invoice never merges.
                 let consolidates = invoicing_entity.consolidate_recurring_invoices
-                    && draft_invoice.invoice_type == crate::domain::InvoiceType::Recurring;
+                    && draft_invoice.invoice_type == meteroid_domain::InvoiceType::Recurring;
                 if invoicing_entity.grace_period_hours >= 0 || consolidates {
                     self.schedule_invoice_finalization(
                         conn,
@@ -608,7 +590,7 @@ impl Services {
                                     conn,
                                     tenant_id,
                                     actor,
-                                    vec![crate::domain::outbox_event::OutboxEvent::invoice_paid(
+                                    vec![meteroid_domain::outbox_event::OutboxEvent::invoice_paid(
                                         (&detailed.invoice).into(),
                                     )],
                                 )
@@ -774,7 +756,7 @@ impl Services {
                                 conn,
                                 tenant_id,
                                 actor,
-                                vec![crate::domain::outbox_event::OutboxEvent::invoice_paid(
+                                vec![meteroid_domain::outbox_event::OutboxEvent::invoice_paid(
                                     (&settled.invoice).into(),
                                 )],
                             )

@@ -13,10 +13,12 @@ use diesel_models::subscription_phases::SubscriptionTimelineItemRow;
 use itertools::Itertools;
 
 use super::{catalog, db, invalid};
-use crate::StoreResult;
-use crate::domain::offers::{GrantAnchor, GrantDefinition, GrantDuration, GrantKind, GrantTarget};
-use crate::domain::scheduled_events::{ScheduledEvent, ScheduledEventData};
 use crate::services::Services;
+use meteroid_domain::StoreResult;
+use meteroid_domain::offers::{
+    GrantAnchor, GrantDefinition, GrantDuration, GrantKind, GrantTarget,
+};
+use meteroid_domain::scheduled_events::{ScheduledEvent, ScheduledEventData};
 
 fn midnight(day: NaiveDate) -> DateTime<Utc> {
     day.and_time(chrono::NaiveTime::MIN).and_utc()

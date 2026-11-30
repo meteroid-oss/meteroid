@@ -4,7 +4,7 @@ use crate::pgmq::processor::{HandleResult, PgmqHandler};
 use common_domain::ids::{ConnectorId, StoredDocumentId};
 use error_stack::{Report, ResultExt};
 use meteroid_app::services::storage::{self, ObjectStoreService};
-use meteroid_store::domain::pgmq::{PgmqMessage, WebhookInProcessEvent};
+use meteroid_domain::pgmq::{PgmqMessage, WebhookInProcessEvent};
 use meteroid_store::repositories::connectors::ConnectorsInterface;
 use meteroid_store::{Services, Store};
 use std::sync::Arc;

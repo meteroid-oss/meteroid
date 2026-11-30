@@ -1,6 +1,7 @@
 //! Volume agreements in billing (ADR-0021): the volume a member's pooled fees pick their tiers at.
 //! Billing reads the agreements whatever the gate; the module manages them.
 
+use meteroid_domain::invoice_lines::PricedBasis;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
@@ -19,14 +20,14 @@ use diesel_models::volume_agreements::{
 use error_stack::Report;
 use rust_decimal::Decimal;
 
-use crate::StoreResult;
-use crate::domain::enums::BillingPeriodEnum;
-use crate::errors::StoreError;
 use crate::services::clients::usage::UsageClient;
 use crate::services::evaluate::bill::midnight;
 use crate::services::evaluate::load::LoadedFacts;
 use crate::services::evaluate::pricer::{StorePricer, billed_total};
 use crate::services::evaluate::usage::read_one;
+use meteroid_domain::StoreResult;
+use meteroid_domain::enums::BillingPeriodEnum;
+use meteroid_domain::errors::StoreError;
 
 /// An agreement window `[start, end)`.
 pub type Window = (NaiveDate, NaiveDate);
@@ -291,16 +292,6 @@ pub async fn serve_bases(
         reads.insert_basis(*read, basis);
     }
     Ok(())
-}
-
-/// The volume a member's pooled lines of one window were priced at: the window's closed basis,
-/// or a leaver's live volume at the instant its final invoice was priced (ADR-0021 §4).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PricedBasis {
-    pub agreement_id: VolumeAgreementId,
-    pub metric: BillableMetricId,
-    pub window: Window,
-    pub quantity: Decimal,
 }
 
 /// The bases `reads` priced the member's pooled reads at, one per agreement, metric and window.

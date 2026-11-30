@@ -1,29 +1,29 @@
-use crate::domain::{
+use cached::{Cached, TimedSizedCache};
+use error_stack::Report;
+use meteroid_domain::{
     InvoicingEntityNew, OrganizationWithTenants, Tenant, TenantEnvironmentEnum, TenantNew,
     TenantUpdate, TenantWithOrganization,
 };
-use cached::{Cached, TimedSizedCache};
-use error_stack::Report;
 use scoped_futures::ScopedFutureExt;
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use crate::constants::{Currencies, Currency};
-use crate::domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
-use crate::domain::enums::EmailDeliveryMode;
-use crate::errors::StoreError;
 use crate::repositories::OrganizationsInterface;
 use crate::repositories::org_security_audit_log::SecurityAuditInterface;
 use crate::store::{PgConn, PgPool, Store, StoreInternal, pool_conn};
-use crate::{StoreResult, domain};
 use common_domain::country::CountryCode;
 use common_domain::ids::{BaseId, OrganizationId, SubscriptionId, TenantId, UserId};
 use diesel_models::organizations::OrganizationRow;
 use diesel_models::tenants::{TenantRow, TenantRowNew, TenantRowPatch};
 use diesel_models::users::UserRow;
 use diesel_models::webhooks_out::WebhookOutEndpointRow;
+use meteroid_domain::constants::{Currencies, Currency};
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
+use meteroid_domain::enums::EmailDeliveryMode;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{self as domain, StoreResult};
 
 /// Tenants hard-deleted per transaction, to bound each cascading delete's size.
 const TENANT_HARD_DELETE_CHUNK: usize = 25;
@@ -151,7 +151,7 @@ pub trait TenantInterface {
         actor: UserId,
         organization_id: OrganizationId,
         tenant_id: TenantId,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<bool>;
 
     /// Tenants of the organization deleted within the restore window, most recent first.
@@ -166,7 +166,7 @@ pub trait TenantInterface {
         actor: UserId,
         organization_id: OrganizationId,
         tenant_id: TenantId,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<Tenant>;
 
     /// Up to `limit` ids of tenants pending deletion past the restore window — the
@@ -562,7 +562,7 @@ impl TenantInterface for Store {
                         .await
                         .map_err(Into::<Report<StoreError>>::into)?;
                     if before.environment != updated_tenant.environment {
-                        use crate::domain::webhooks_out::max_in_flight_for;
+                        use meteroid_domain::webhooks_out::max_in_flight_for;
                         WebhookOutEndpointRow::retune_max_in_flight(
                             conn,
                             tenant_id,
@@ -787,7 +787,7 @@ impl TenantInterface for Store {
         actor: UserId,
         organization_id: OrganizationId,
         tenant_id: TenantId,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<bool> {
         // Admin authorization is enforced at the gRPC layer (require_admin).
         let mut conn = self.get_conn().await?;
@@ -835,10 +835,11 @@ impl TenantInterface for Store {
             .ok()
             .map(|u| u.email);
         self.record_security_event_best_effort(
-            crate::domain::org_security_audit_log::RecordSecurityEvent {
+            meteroid_domain::org_security_audit_log::RecordSecurityEvent {
                 organization_id,
-                event_type: crate::domain::org_security_audit_log::SecurityEventType::TenantDeleted,
-                actor: crate::domain::org_security_audit_log::Actor::User { id: actor },
+                event_type:
+                    meteroid_domain::org_security_audit_log::SecurityEventType::TenantDeleted,
+                actor: meteroid_domain::org_security_audit_log::Actor::User { id: actor },
                 actor_email,
                 target_user_id: None,
                 target_email: None,
@@ -878,7 +879,7 @@ impl TenantInterface for Store {
         actor: UserId,
         organization_id: OrganizationId,
         tenant_id: TenantId,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<Tenant> {
         // Admin authorization is enforced at the gRPC layer (require_admin).
         let now = common_clock::now().naive_utc();
@@ -935,11 +936,11 @@ impl TenantInterface for Store {
             .ok()
             .map(|u| u.email);
         self.record_security_event_best_effort(
-            crate::domain::org_security_audit_log::RecordSecurityEvent {
+            meteroid_domain::org_security_audit_log::RecordSecurityEvent {
                 organization_id,
                 event_type:
-                    crate::domain::org_security_audit_log::SecurityEventType::TenantDeletionCanceled,
-                actor: crate::domain::org_security_audit_log::Actor::User { id: actor },
+                    meteroid_domain::org_security_audit_log::SecurityEventType::TenantDeletionCanceled,
+                actor: meteroid_domain::org_security_audit_log::Actor::User { id: actor },
                 actor_email,
                 target_user_id: None,
                 target_email: None,

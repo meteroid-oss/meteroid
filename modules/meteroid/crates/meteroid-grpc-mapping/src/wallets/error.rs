@@ -2,7 +2,7 @@ use std::error::Error;
 
 use common_grpc_error_as_tonic_macros_impl::ErrorAsTonic;
 use error_stack::Report;
-use meteroid_store::errors::{RateLimited, StoreError};
+use meteroid_domain::errors::{RateLimited, StoreError};
 use thiserror::Error;
 
 #[derive(Debug, Error, ErrorAsTonic)]

@@ -1,11 +1,6 @@
 //! Carry forward: an amount due too small for the payment providers to collect is not charged but
 //! owed on the customer's next invoice, after tax (Stripe's minimum-charge behaviour); a negative
 //! total is never refunded but credited to the customer's balance (see finalization).
-use crate::StoreResult;
-use crate::domain::Invoice;
-use crate::domain::enums::PaymentProvider;
-use crate::domain::fx::FxTable;
-use crate::errors::StoreError;
 use crate::repositories::historical_rates::get_historical_rate_from_usd_by_date_cached;
 use crate::services::credit::value_application;
 use crate::services::lifecycle::derived::plan_is_free_tx;
@@ -22,6 +17,11 @@ use diesel_models::invoicing_entities::InvoicingEntityRow;
 use diesel_models::lock::CustomerLock;
 use diesel_models::subscription_changes::SubscriptionChangeRow;
 use error_stack::Report;
+use meteroid_domain::Invoice;
+use meteroid_domain::StoreResult;
+use meteroid_domain::enums::PaymentProvider;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::fx::FxTable;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 
@@ -52,7 +52,7 @@ fn provider_minimum_major(provider: PaymentProvider, currency: &str) -> Option<D
 /// The smallest charge `provider` accepts in `currency`, in minor units.
 pub fn provider_minimum_charge(provider: PaymentProvider, currency: &str) -> Option<i64> {
     let currency = currency.to_ascii_uppercase();
-    let precision = crate::constants::Currencies::resolve_currency_precision(&currency)?;
+    let precision = meteroid_domain::constants::Currencies::resolve_currency_precision(&currency)?;
     let major = provider_minimum_major(provider, &currency)?;
     (major * Decimal::from(10_i64.pow(u32::from(precision))))
         .trunc()
@@ -156,7 +156,7 @@ async fn connector_provider(
     let connector = ConnectorRow::get_connector_by_id(conn, id, tenant_id)
         .await
         .map_err(Into::<Report<StoreError>>::into)?;
-    let provider: crate::domain::enums::ConnectorProviderEnum = connector.provider.into();
+    let provider: meteroid_domain::enums::ConnectorProviderEnum = connector.provider.into();
     Ok(provider.as_payment())
 }
 

@@ -14,15 +14,13 @@ use common_domain::ids::{
 use diesel::{ExpressionMethods, QueryDsl};
 use diesel_async::RunQueryDsl;
 use diesel_models::query::credit_inputs;
-use meteroid_store::StoreResult;
-use meteroid_store::domain::entitlement_fold::{Effect, GrantValue, LimitValue};
-use meteroid_store::domain::entitlements::{
+use meteroid_domain::StoreResult;
+use meteroid_domain::entitlement_fold::{Effect, GrantValue, LimitValue};
+use meteroid_domain::entitlements::{
     Entitlement, EntitlementSpec, Feature, FeatureKind, FeatureNew, LimitCountedBy,
 };
-use meteroid_store::domain::managed_quantities::{
-    ManagedQuantityNew, QuantityDecrease, QuantityIncrease,
-};
-use meteroid_store::errors::StoreError;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::managed_quantities::{ManagedQuantityNew, QuantityDecrease, QuantityIncrease};
 use meteroid_store::repositories::entitlements::EntitlementsInterface;
 use meteroid_store::repositories::{ManagedQuantitiesInterface, PlansInterface};
 use rstest::rstest;

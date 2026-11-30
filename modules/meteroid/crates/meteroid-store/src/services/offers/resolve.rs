@@ -8,13 +8,13 @@ use diesel_models::query::trial_offers::RedemptionScope;
 use diesel_models::trial_offers::TrialRedemptionRow;
 
 use super::{catalog, db};
-use crate::StoreResult;
-use crate::domain::offers::{
+use crate::services::trials::PlanRef;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::{NotApplicable, OfferRefusal};
+use meteroid_domain::offers::{
     GrantDefinition, Offer, OfferGrant, OfferRequest, OfferSource, ResolvedOffer,
 };
-use crate::domain::trials::{ResolvedTrial, TrialEligibility, TrialRequest};
-use crate::errors::{NotApplicable, OfferRefusal};
-use crate::services::trials::PlanRef;
+use meteroid_domain::trials::{ResolvedTrial, TrialEligibility, TrialRequest};
 
 /// The trial and the offer a creation on `plan` in `currency` gets (R-153, R-172, R-173): an
 /// offer already had gives nothing asked by default, else is refused; a grant not givable in
@@ -162,7 +162,7 @@ pub(crate) async fn resolve_tx(
 /// Why `grant` cannot be given on a subscription in `currency` (R-189): credit in another
 /// currency, a fixed discount with no amount in it.
 pub(crate) fn not_givable_in(grant: &OfferGrant, currency: &str) -> Option<NotApplicable> {
-    use crate::domain::coupons::CouponDiscount;
+    use meteroid_domain::coupons::CouponDiscount;
     match &grant.definition {
         GrantDefinition::Credit(credit) if credit.currency != currency => {
             Some(NotApplicable::Currency)
@@ -276,12 +276,12 @@ mod tests {
     use rust_decimal::Decimal;
 
     use super::not_givable_in;
-    use crate::domain::coupons::CouponDiscount;
-    use crate::domain::offers::{
+    use meteroid_domain::coupons::CouponDiscount;
+    use meteroid_domain::errors::NotApplicable;
+    use meteroid_domain::offers::{
         GrantAnchor, GrantCredit, GrantDefinition, GrantDiscount, GrantDuration, GrantWindow,
         OfferGrant,
     };
-    use crate::errors::NotApplicable;
 
     fn grant(definition: GrantDefinition) -> OfferGrant {
         OfferGrant {

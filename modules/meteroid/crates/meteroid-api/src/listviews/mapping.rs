@@ -2,9 +2,9 @@ pub mod list_views {
     use crate::listviews::error::ListViewsApiError;
     use common_domain::ids::UserId;
     use meteroid_app::conversions::{AsProtoOpt, ProtoConv};
+    use meteroid_domain::entity_list_views as domain;
+    use meteroid_domain::enums::EntityListType;
     use meteroid_grpc::meteroid::api::listviews::v1 as server;
-    use meteroid_store::domain::entity_list_views as domain;
-    use meteroid_store::domain::enums::EntityListType;
 
     pub fn entity_type_from_proto(v: i32) -> Result<EntityListType, ListViewsApiError> {
         use EntityListType as D;

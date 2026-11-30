@@ -10,11 +10,11 @@ use crate::adapters::payment::error::ConnectorError;
 use crate::adapters::payment::model::{
     ChargeFailure, ChargeOutcome, DeclineKind, PrepareWalletChargeRequest,
 };
-use crate::domain::PaymentStatusEnum;
-use crate::domain::payment_transactions::PaymentTransaction;
 use async_trait::async_trait;
 use common_domain::ids::BaseId;
 use error_stack::Report;
+use meteroid_domain::PaymentStatusEnum;
+use meteroid_domain::payment_transactions::PaymentTransaction;
 use std::collections::HashMap;
 use stripe_client::error::StripeError;
 use stripe_client::payment_intents::{

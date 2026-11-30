@@ -1,13 +1,14 @@
-use crate::domain::connector_sync_issues::{ConnectorSyncIssue, SyncResource};
-use crate::errors::StoreError;
+use crate::Store;
 use crate::repositories::{CustomersInterface, InvoiceInterface};
-use crate::{Store, StoreResult};
 use common_domain::ids::{ConnectorId, TenantId};
 use diesel_models::PgConn;
 use diesel_models::connector_sync_issues::ConnectorSyncIssueRow;
 use diesel_models::connectors::ConnectorRow;
 use diesel_models::query::advisory_lock;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::connector_sync_issues::{ConnectorSyncIssue, SyncResource};
+use meteroid_domain::errors::StoreError;
 
 const MAX_LISTED_ISSUES: i64 = 500;
 

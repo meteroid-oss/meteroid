@@ -1,22 +1,9 @@
-use crate::domain::add_ons::{
-    AddOn, AddOnNew, AddOnPatch, AddOnPriceChange, ensure_one_price_per_cell, instances_allowed,
-    same_cell,
-};
-use crate::domain::entitlements::{Entitlement, EntitlementSpec};
-use crate::domain::entity_activity::Actor;
-use crate::domain::outbox_event::OutboxEvent;
-use crate::domain::price_components::{
-    PriceComponentNewInternal, PriceEntry, PriceInput, ProductRef,
-};
-use crate::domain::prices::FeeStructure;
-use crate::domain::{PaginatedVec, PaginationRequest, Price};
-use crate::errors::StoreError;
+use crate::Store;
 use crate::repositories::entitlements::{insert_entitlement_specs, replace_entitlements_tx};
 use crate::repositories::price_components::{
     charge_structure_tx, ensure_prices_fit_charge, resolve_component_internal,
 };
 use crate::store::PgConn;
-use crate::{Store, StoreResult};
 use common_domain::ids::{
     AddOnId, BaseId, EntitlementEntityId, PlanVersionId, PriceId, ProductFamilyId, ProductId,
     TenantId,
@@ -26,6 +13,20 @@ use diesel_models::entitlements::EntitlementRow;
 use diesel_models::prices::PriceRow;
 use diesel_models::products::ProductRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::add_ons::{
+    AddOn, AddOnNew, AddOnPatch, AddOnPriceChange, ensure_one_price_per_cell, instances_allowed,
+    same_cell,
+};
+use meteroid_domain::entitlements::{Entitlement, EntitlementSpec};
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::price_components::{
+    PriceComponentNewInternal, PriceEntry, PriceInput, ProductRef,
+};
+use meteroid_domain::prices::FeeStructure;
+use meteroid_domain::{PaginatedVec, PaginationRequest, Price};
 use meteroid_store_macros::with_conn_delegate;
 use scoped_futures::ScopedFutureExt;
 
@@ -307,8 +308,11 @@ async fn insert_add_on_price(
     product_id: ProductId,
     input: PriceInput,
 ) -> StoreResult<PriceId> {
-    crate::domain::prices::validate_pricing(&input.pricing, &input.currency)?;
-    crate::domain::prices::validate_price_credit_unit(&input.pricing, input.credit_unit.as_ref())?;
+    meteroid_domain::prices::validate_pricing(&input.pricing, &input.currency)?;
+    meteroid_domain::prices::validate_price_credit_unit(
+        &input.pricing,
+        input.credit_unit.as_ref(),
+    )?;
     crate::repositories::price_components::ensure_credit_units_usable(
         conn,
         tenant_id,
@@ -716,7 +720,7 @@ impl AddOnInterface for Store {
         entitlements: Vec<EntitlementSpec>,
     ) -> StoreResult<AddOn> {
         if let Some(code) = code.as_deref() {
-            crate::domain::catalog_codes::validate_code(code, AddOnId::PREFIX)
+            meteroid_domain::catalog_codes::validate_code(code, AddOnId::PREFIX)
                 .map_err(Report::new)?;
         }
         let fee_structure = fee_structure
@@ -947,9 +951,9 @@ impl Store {
         product_id: ProductId,
         price_id: PriceId,
     ) -> StoreResult<Option<FeeStructure>> {
-        use crate::domain::price_components::{DowngradePolicy, UpgradePolicy};
-        use crate::domain::prices::{Pricing, validate_pricing_fits};
-        use crate::domain::products::single_structure;
+        use meteroid_domain::price_components::{DowngradePolicy, UpgradePolicy};
+        use meteroid_domain::prices::{Pricing, validate_pricing_fits};
+        use meteroid_domain::products::single_structure;
 
         let mut conn = self.get_conn().await?;
         let price = Price::try_from(

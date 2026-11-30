@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use common_logging::GLOBAL_METER;
 use egress_http::{EgressClient, EgressError};
+use meteroid_domain::webhooks_out::WebhookDelivery;
 use meteroid_store::Store;
-use meteroid_store::domain::webhooks_out::WebhookDelivery;
 use meteroid_store::repositories::WebhookOutInterface;
 use meteroid_store::services::webhooks::out::schedule::{
     DEFAULT_AUTO_DISABLE_AFTER_HOURS, EndpointHealth, random_jitter,
@@ -399,7 +399,7 @@ async fn defer_for_egress(
 
 async fn record(
     store: &Arc<Store>,
-    outcome: meteroid_store::domain::webhooks_out::WebhookAttemptOutcome,
+    outcome: meteroid_domain::webhooks_out::WebhookAttemptOutcome,
 ) -> bool {
     let delivery_id = outcome.delivery_id;
     let succeeded = outcome.succeeded;

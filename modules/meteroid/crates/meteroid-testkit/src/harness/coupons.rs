@@ -1,7 +1,7 @@
 //! Coupon test helpers.
 
 use common_domain::ids::{CouponId, PlanId};
-use meteroid_store::domain::coupons::{
+use meteroid_domain::coupons::{
     CouponDiscount, CouponNew, CouponOptions, CouponPatch, CouponStatusPatch,
 };
 use meteroid_store::repositories::coupons::CouponInterface;

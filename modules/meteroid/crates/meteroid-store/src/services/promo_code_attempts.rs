@@ -1,7 +1,6 @@
 //! Promotional-code tries counted in Postgres, for when the shared rate limiter cannot answer: a
 //! customer gets a budget of failed tries either way, never an unlimited one. The two budgets are
 //! independent, so a customer whose Redis budget is spent gets this one while Redis flaps.
-use crate::StoreResult;
 use crate::services::ServicesEdge;
 use chrono::{DateTime, Duration, Utc};
 use common_domain::ids::{CustomerId, TenantId};
@@ -9,6 +8,7 @@ use diesel_models::promo_code_attempts::PromoCodeAttemptRowNew;
 use diesel_models::query::promo_code_attempts::{
     attempts_since, delete_attempt, lock_customer_attempts,
 };
+use meteroid_domain::StoreResult;
 use scoped_futures::ScopedFutureExt;
 use uuid::Uuid;
 

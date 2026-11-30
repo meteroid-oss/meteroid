@@ -2,7 +2,7 @@
 //! and grants all in the unit's minor units.
 use crate::data::ids::TENANT_ID;
 use crate::test_rest_wallets::{Fixture, customer_path, fixture};
-use meteroid_store::domain::credit_units::CreditUnitNew;
+use meteroid_domain::credit_units::CreditUnitNew;
 use meteroid_store::repositories::CreditUnitsInterface;
 use reqwest::StatusCode;
 use serde_json::{Value, json};

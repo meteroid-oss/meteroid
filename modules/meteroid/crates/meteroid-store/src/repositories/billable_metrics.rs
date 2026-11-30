@@ -1,15 +1,5 @@
-use crate::domain::billable_metrics::{
-    normalize_usage_breakdown_key, validate_usage_breakdown_key,
-};
-use crate::domain::entity_activity::Actor;
-use crate::domain::outbox_event::OutboxEvent;
-use crate::domain::{
-    BillableMetric, BillableMetricMeta, BillableMetricNew, MetricAttribution, MetricUnitLabel,
-    PaginatedVec, PaginationRequest,
-};
-use crate::errors::StoreError;
+use crate::Store;
 use crate::repositories::subscriptions::usage_attribution::PricingSubscription;
-use crate::{Store, StoreResult, domain};
 use common_domain::identifiers::validate_code;
 use common_domain::ids::{BaseId, BillableMetricId, ProductFamilyId, TenantId};
 use common_eventbus::Event;
@@ -20,6 +10,17 @@ use diesel_models::customer_credit::CreditRecomputeMarkRow;
 use diesel_models::product_families::ProductFamilyRow;
 use diesel_models::resources::ResourceTypeRow;
 use error_stack::{Report, bail};
+use meteroid_domain::billable_metrics::{
+    normalize_usage_breakdown_key, validate_usage_breakdown_key,
+};
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::{self as domain, StoreResult};
+use meteroid_domain::{
+    BillableMetric, BillableMetricMeta, BillableMetricNew, MetricAttribution, MetricUnitLabel,
+    PaginatedVec, PaginationRequest,
+};
 use scoped_futures::ScopedFutureExt;
 
 #[async_trait::async_trait]
@@ -209,7 +210,7 @@ impl BillableMetricInterface for Store {
         validate_code(&billable_metric.code)
             .map_err(|e| Report::new(StoreError::InvalidArgument(e.to_string())))?;
         if let Some(code) = billable_metric.catalog_code.as_deref() {
-            crate::domain::catalog_codes::validate_code(code, BillableMetricId::PREFIX)?;
+            meteroid_domain::catalog_codes::validate_code(code, BillableMetricId::PREFIX)?;
         }
         let usage_breakdown_key =
             normalize_usage_breakdown_key(billable_metric.usage_breakdown_key);

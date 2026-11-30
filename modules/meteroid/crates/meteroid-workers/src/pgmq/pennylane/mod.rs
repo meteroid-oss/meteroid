@@ -17,16 +17,16 @@ use error_stack::Report;
 use itertools::Itertools;
 use mapping::Unsyncable;
 use meteroid_app::services::storage::{self, ObjectStoreService};
-use meteroid_store::Store;
-use meteroid_store::domain::connector_sync_issues::SyncResource;
-use meteroid_store::domain::connectors::ConnectorAccessToken;
-use meteroid_store::domain::enums::{
+use meteroid_domain::connector_sync_issues::SyncResource;
+use meteroid_domain::connectors::ConnectorAccessToken;
+use meteroid_domain::enums::{
     CreditNoteStatus, InvoicePaymentStatus, InvoiceStatusEnum, PaymentProvider, PaymentStatusEnum,
     PaymentTypeEnum,
 };
-use meteroid_store::domain::pgmq::{PennylaneSyncRequestEvent, PgmqMessage};
-use meteroid_store::domain::{ConnectorProviderEnum, Customer, DetailedInvoice, Invoice};
-use meteroid_store::errors::StoreError;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::pgmq::{PennylaneSyncRequestEvent, PgmqMessage};
+use meteroid_domain::{ConnectorProviderEnum, Customer, DetailedInvoice, Invoice};
+use meteroid_store::Store;
 use meteroid_store::repositories::connector_sync_issues::ConnectorSyncIssuesInterface;
 use meteroid_store::repositories::connectors::ConnectorsInterface;
 use meteroid_store::repositories::customer_connection::CustomerConnectionInterface;

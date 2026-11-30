@@ -12,15 +12,16 @@ use diesel_models::subscription_phases::SubscriptionTermRow;
 use error_stack::Report;
 use scoped_futures::ScopedFutureExt;
 
-use crate::domain::customer_emails::{EmailContext, EmailKind};
-use crate::domain::outbox_event::OutboxEvent;
-use crate::domain::renewals::{
+use crate::Store;
+use crate::services::subscriptions::terms;
+use meteroid_domain::StoreResult;
+use meteroid_domain::customer_emails::{EmailContext, EmailKind};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::renewals::{
     NoticeAudience, Renewal, RenewalMode, RenewalNotice, RenewalSettings, RenewalSource,
     RenewalTermSnapshot, RenewalUpcomingEvent,
 };
-use crate::errors::StoreError;
-use crate::services::subscriptions::terms;
-use crate::{Store, StoreResult};
 
 const MAX_CHECKPOINTS: usize = 6;
 const MAX_DAYS: u32 = 365;
@@ -63,7 +64,7 @@ pub fn next_renewal(row: &RenewalCandidateRow, today: NaiveDate) -> Option<Renew
         |date,
          mode,
          source,
-         term: Option<&crate::domain::subscription_phases::SubscriptionTerm>| {
+         term: Option<&meteroid_domain::subscription_phases::SubscriptionTerm>| {
             let snapshot = term.map(|term| RenewalTermSnapshot {
                 auto_renew: term.auto_renew,
                 renewal_months: term.renewal_months,
@@ -602,7 +603,7 @@ mod tests {
 
     #[test]
     fn the_nearest_checkpoint_not_past_is_reached() {
-        let checkpoints = crate::domain::renewals::DEFAULT_CHECKPOINTS;
+        let checkpoints = meteroid_domain::renewals::DEFAULT_CHECKPOINTS;
         assert_eq!(reached_checkpoint(&checkpoints, 120), None);
         assert_eq!(reached_checkpoint(&checkpoints, 90), Some(90));
         assert_eq!(reached_checkpoint(&checkpoints, 61), Some(90));

@@ -1,9 +1,9 @@
 //! Renewals (R-160) and their notices, for the core renewals service and the retention overview.
 use chrono::NaiveDate;
-use meteroid_grpc::meteroid::api::renewals::v1 as proto;
-use meteroid_store::domain::renewals::{
+use meteroid_domain::renewals::{
     NoticeAudience, Renewal, RenewalMode, RenewalNotice, RenewalSettings, RenewalSource,
 };
+use meteroid_grpc::meteroid::api::renewals::v1 as proto;
 
 use crate::wallets::timestamp;
 

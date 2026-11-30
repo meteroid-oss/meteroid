@@ -5,10 +5,10 @@ use crate::data::payment::{
 };
 use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
 use common_domain::ids::{CustomerId, WalletId};
+use meteroid_domain::connectors::MockChargeBehavior;
+use meteroid_domain::credit::TopUpWallet;
+use meteroid_domain::errors::StoreError;
 use meteroid_store::adapters::payment::error::CustomerFacingMessage;
-use meteroid_store::domain::connectors::MockChargeBehavior;
-use meteroid_store::domain::credit::TopUpWallet;
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::customers::CustomersInterfaceAuto;
 use meteroid_store::services::promo_code_attempts::{

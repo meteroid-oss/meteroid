@@ -8,12 +8,10 @@ use crate::v2::bounds;
 use crate::v2::problem::Problem;
 use chrono::{DateTime, Utc};
 use common_domain::ids::{BaseId, FeatureId, ProductId, TenantId};
-use meteroid_store::domain::entitlement_fold::{Condition, Tier};
-use meteroid_store::domain::entitlements::{
-    Entitlement as DomainEntitlement, EntitlementSpec, Feature,
-};
-use meteroid_store::domain::enums::FeatureStatusEnum;
-use meteroid_store::domain::resources::ResourceType;
+use meteroid_domain::entitlement_fold::{Condition, Tier};
+use meteroid_domain::entitlements::{Entitlement as DomainEntitlement, EntitlementSpec, Feature};
+use meteroid_domain::enums::FeatureStatusEnum;
+use meteroid_domain::resources::ResourceType;
 use meteroid_store::repositories::ResourcesInterface;
 use meteroid_store::repositories::entitlements::{EntitlementsInterface, FeaturePageFilter};
 use model::FeatureKey;

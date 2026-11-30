@@ -9,16 +9,16 @@ use rust_decimal::Decimal;
 use scoped_futures::ScopedFutureExt;
 use tracing::log;
 
-use crate::StoreResult;
-use crate::constants::Currencies;
-use crate::domain::entity_activity::Actor;
-use crate::domain::enums::SubscriptionActivationCondition;
-use crate::domain::quotes::{DetailedQuote, QuoteContractValue};
-use crate::errors::StoreError;
 use crate::services::ServicesEdge;
 use crate::services::quotes::build_subscription_from_quote;
-use crate::services::timeline::Projection;
 use crate::store::PgConn;
+use meteroid_domain::StoreResult;
+use meteroid_domain::constants::Currencies;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::enums::SubscriptionActivationCondition;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::quotes::{DetailedQuote, QuoteContractValue};
+use meteroid_domain::timeline::Projection;
 
 const MAX_MONTHS: u32 = 120;
 
@@ -51,7 +51,7 @@ impl ServicesEdge {
                 .await
             }
             // A sent quote keeps the value its documents state.
-            Err(error) if quote.quote.status != crate::domain::enums::QuoteStatusEnum::Draft => {
+            Err(error) if quote.quote.status != meteroid_domain::enums::QuoteStatusEnum::Draft => {
                 log::warn!("quote {quote_id:?} keeps its contract value: {error:?}");
                 Ok(())
             }
@@ -194,11 +194,11 @@ impl ServicesEdge {
 /// signature or an event), its first invoice billing those due on signature (R-165, R-197).
 fn with_milestones(
     value: &mut QuoteContractValue,
-    milestones: &[crate::domain::subscription_phases::QuoteMilestone],
+    milestones: &[meteroid_domain::subscription_phases::QuoteMilestone],
     start: NaiveDate,
     precision: u8,
 ) {
-    use crate::domain::subscription_phases::MilestoneDue;
+    use meteroid_domain::subscription_phases::MilestoneDue;
     if milestones.is_empty() {
         return;
     }
@@ -329,7 +329,7 @@ pub async fn stored_contract_value(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::timeline::ProjectedInvoice;
+    use meteroid_domain::timeline::ProjectedInvoice;
     use rust_decimal_macros::dec;
 
     /// 100.01 over a 24-month term is 50.005 a year: 50.01, half away from zero (R-001).

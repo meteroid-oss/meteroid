@@ -4,7 +4,7 @@
 //! holds: after a 5000 wire refund, a full chargeback takes 25000 and a late failure reopens the
 //! invoice for 25000 only, so a replacement keeps the true excess.
 use common_domain::actor::Actor;
-use meteroid_store::domain::InvoicePaymentStatus;
+use meteroid_domain::InvoicePaymentStatus;
 use meteroid_store::repositories::InvoiceInterface;
 use meteroid_store::repositories::payment_transactions::PaymentTransactionInterface;
 use meteroid_store::services::OfflineRefundCommand;

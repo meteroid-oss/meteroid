@@ -1,7 +1,7 @@
 //! The wallet mappings the gRPC API and the modules share.
 use chrono::{DateTime, Utc};
+use meteroid_domain::credit_outlook::CreditGroupKind;
 use meteroid_grpc::meteroid::api::wallets::v1 as server;
-use meteroid_store::domain::credit_outlook::CreditGroupKind;
 
 mod error;
 
@@ -26,13 +26,13 @@ pub fn group_kind(kind: CreditGroupKind) -> server::CreditGrantKind {
 /// The customer portal's wallet messages.
 pub mod portal {
     use super::timestamp;
-    use meteroid_grpc::meteroid::portal::wallets::v1 as server;
-    use meteroid_store::adapters::payment::error::CustomerFacingMessage;
-    use meteroid_store::domain::credit::{
+    use meteroid_domain::credit::{
         AutoTopUpStopReason, AutomaticTopUpConfig, AutomaticTopUpMethod, TopUpWalletQuote,
     };
-    use meteroid_store::domain::credit_units::CreditUnit;
-    use meteroid_store::errors::StoreError;
+    use meteroid_domain::credit_units::CreditUnit;
+    use meteroid_domain::errors::StoreError;
+    use meteroid_grpc::meteroid::portal::wallets::v1 as server;
+    use meteroid_store::adapters::payment::error::CustomerFacingMessage;
     use meteroid_store::services::customer_safe_decline_reason;
     use tonic::Status;
 

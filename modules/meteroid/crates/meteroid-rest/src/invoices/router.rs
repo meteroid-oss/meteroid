@@ -476,7 +476,7 @@ pub async fn download_invoice_xml(
 
 async fn settled_by_credit_notes(
     app_state: &AppState,
-    invoice: &meteroid_store::domain::Invoice,
+    invoice: &meteroid_domain::Invoice,
 ) -> Result<bool, RestApiError> {
     Ok(app_state
         .store

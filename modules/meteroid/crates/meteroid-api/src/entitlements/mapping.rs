@@ -4,24 +4,22 @@ use common_domain::ids::{
     AddOnId, AliasOr, BillableMetricId, CustomerId, EntitlementEntityId, FeatureId, PlanId,
     PlanVersionId, ProductId, QuoteId, ResourceTypeId, SubscriptionId,
 };
-use meteroid_grpc::meteroid::api::entitlements::v1 as proto;
-use meteroid_store::domain::entitlement_checks::{
+use meteroid_domain::entitlement_checks::{
     AppCountExplain, CheckLevel, CheckLevelExplain, CheckRequest, CheckResponse, DecidingCandidate,
     FeatureScope, LevelValue, ResourceSnapshot, Snapshot, SnapshotFeature, SnapshotLevel,
     SnapshotRead, UsageSource,
 };
-use meteroid_store::domain::entitlement_fold::{
-    Condition, Contribution, Discarded, RowLevel, Tier,
-};
-use meteroid_store::domain::entitlement_levels::{CheckReason, ReasonType};
-use meteroid_store::domain::entitlement_policy::{AtLimit, FeaturePolicy, Period, Resets};
-use meteroid_store::domain::entitlements::{
+use meteroid_domain::entitlement_fold::{Condition, Contribution, Discarded, RowLevel, Tier};
+use meteroid_domain::entitlement_levels::{CheckReason, ReasonType};
+use meteroid_domain::entitlement_policy::{AtLimit, FeaturePolicy, Period, Resets};
+use meteroid_domain::entitlements::{
     EffectiveEntitlementValue, EntitlementSpec, EntitlementUpdate, FeatureKind, FeatureProductRef,
     LimitCountedBy, OverageBehavior, PeriodUnit, ResetPeriod, ResolvedEntitlement,
     ResolvedEntitlementValue, ResolvedOrigin, SubscriptionGrant, ValueType,
 };
-use meteroid_store::domain::enums::FeatureStatusEnum;
-use meteroid_store::domain::{EffectiveEntitlement, Entitlement, Feature};
+use meteroid_domain::enums::FeatureStatusEnum;
+use meteroid_domain::{EffectiveEntitlement, Entitlement, Feature};
+use meteroid_grpc::meteroid::api::entitlements::v1 as proto;
 use meteroid_store::services::CreditPaidFeature;
 use meteroid_store::services::entitlements::app_counts::{
     AppCountOp, AppCountResult, AppCountWrite,
@@ -771,9 +769,7 @@ pub fn entity_from_proto(
     }
 }
 
-pub fn feature_ref_to_proto(
-    f: meteroid_store::domain::entitlements::FeatureRef,
-) -> proto::FeatureRef {
+pub fn feature_ref_to_proto(f: meteroid_domain::entitlements::FeatureRef) -> proto::FeatureRef {
     proto::FeatureRef {
         id: f.id.as_proto(),
         name: f.name,

@@ -2035,12 +2035,53 @@ name = "diesel-models"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "common-domain",
+ "diesel",
+ "diesel-async",
+ "diesel-models-billing",
+ "diesel-models-catalog",
+ "diesel-models-core",
+ "diesel-models-credit",
+ "diesel-models-dunning",
+ "diesel-models-offers",
+ "diesel-models-ops",
+ "diesel-models-org",
+ "diesel-models-quotes",
+ "error-stack",
+ "serde_json",
+ "uuid",
+ "workspace-hack",
+]
+
+[[package]]
+name = "diesel-models-billing"
+version = "0.1.0"
+dependencies = [
+ "chrono",
  "common-clock",
  "common-domain",
  "diesel",
  "diesel-async",
- "diesel-derive-newtype",
- "diesel-schema",
+ "diesel-models-core",
+ "error-stack",
+ "itertools 0.14.0",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "uuid",
+ "workspace-hack",
+]
+
+[[package]]
+name = "diesel-models-catalog"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "common-clock",
+ "common-domain",
+ "diesel",
+ "diesel-async",
+ "diesel-models-core",
  "error-stack",
  "itertools 0.14.0",
  "log",
@@ -2048,7 +2089,138 @@ dependencies = [
  "serde",
  "serde_json",
  "tap",
+ "uuid",
+ "workspace-hack",
+]
+
+[[package]]
+name = "diesel-models-core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "common-clock",
+ "common-domain",
+ "diesel",
+ "diesel-async",
+ "diesel-schema",
+ "error-stack",
+ "itertools 0.14.0",
+ "log",
+ "rust_decimal",
+ "serde_json",
+ "tap",
  "thiserror 2.0.21",
+ "uuid",
+ "workspace-hack",
+]
+
+[[package]]
+name = "diesel-models-credit"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "common-clock",
+ "common-domain",
+ "diesel",
+ "diesel-async",
+ "diesel-models-core",
+ "error-stack",
+ "itertools 0.14.0",
+ "log",
+ "rust_decimal",
+ "serde_json",
+ "uuid",
+ "workspace-hack",
+]
+
+[[package]]
+name = "diesel-models-dunning"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "common-clock",
+ "common-domain",
+ "diesel",
+ "diesel-async",
+ "diesel-models-core",
+ "error-stack",
+ "serde",
+ "serde_json",
+ "uuid",
+ "workspace-hack",
+]
+
+[[package]]
+name = "diesel-models-offers"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "common-clock",
+ "common-domain",
+ "diesel",
+ "diesel-async",
+ "diesel-models-core",
+ "error-stack",
+ "log",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "tap",
+ "uuid",
+ "workspace-hack",
+]
+
+[[package]]
+name = "diesel-models-ops"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "common-clock",
+ "common-domain",
+ "diesel",
+ "diesel-async",
+ "diesel-models-core",
+ "error-stack",
+ "log",
+ "rust_decimal",
+ "serde_json",
+ "tap",
+ "uuid",
+ "workspace-hack",
+]
+
+[[package]]
+name = "diesel-models-org"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "common-clock",
+ "common-domain",
+ "diesel",
+ "diesel-async",
+ "diesel-models-core",
+ "error-stack",
+ "log",
+ "serde_json",
+ "tap",
+ "uuid",
+ "workspace-hack",
+]
+
+[[package]]
+name = "diesel-models-quotes"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "common-clock",
+ "common-domain",
+ "diesel",
+ "diesel-async",
+ "diesel-models-core",
+ "error-stack",
+ "log",
+ "rust_decimal",
+ "serde_json",
  "uuid",
  "workspace-hack",
 ]
@@ -4823,6 +4995,7 @@ dependencies = [
  "metering-server",
  "meteroid-api",
  "meteroid-app",
+ "meteroid-domain",
  "meteroid-grpc",
  "meteroid-grpc-mapping",
  "meteroid-invoicing",
@@ -4887,6 +5060,7 @@ dependencies = [
  "log",
  "metering-grpc",
  "meteroid-app",
+ "meteroid-domain",
  "meteroid-grpc",
  "meteroid-grpc-mapping",
  "meteroid-invoicing",
@@ -4967,6 +5141,7 @@ dependencies = [
  "license-protocol",
  "log",
  "metering-grpc",
+ "meteroid-domain",
  "meteroid-grpc",
  "meteroid-invoicing",
  "meteroid-mailer",
@@ -4995,6 +5170,54 @@ dependencies = [
  "tokio",
  "tonic",
  "tower-http 0.7.1",
+ "tracing",
+ "url",
+ "uuid",
+ "validator",
+ "workspace-hack",
+]
+
+[[package]]
+name = "meteroid-domain"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "billing-core",
+ "cached",
+ "chacha20poly1305",
+ "chrono",
+ "chrono-tz",
+ "common-clock",
+ "common-domain",
+ "common-utils",
+ "diesel",
+ "diesel-models",
+ "error-stack",
+ "golden",
+ "hex",
+ "hmac 0.13.0",
+ "jsonwebtoken",
+ "log",
+ "meteroid-mailer",
+ "meteroid-money",
+ "meteroid-oauth",
+ "meteroid-tax",
+ "nanoid",
+ "o2o",
+ "paste",
+ "rand 0.10.4",
+ "rstest",
+ "rust_decimal",
+ "rust_decimal_macros",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "serde_with",
+ "sha2 0.11.1",
+ "signature 2.2.0",
+ "strum 0.28.0",
+ "thiserror 2.0.21",
+ "tokio",
  "tracing",
  "url",
  "uuid",
@@ -5042,6 +5265,7 @@ dependencies = [
  "common-utils",
  "error-stack",
  "meteroid-app",
+ "meteroid-domain",
  "meteroid-grpc",
  "meteroid-invoicing",
  "meteroid-store",
@@ -5100,6 +5324,7 @@ dependencies = [
  "error-stack",
  "fred",
  "meteroid-app",
+ "meteroid-domain",
  "meteroid-grpc",
  "meteroid-mailer",
  "meteroid-middleware",
@@ -5160,6 +5385,7 @@ dependencies = [
  "http",
  "hyper",
  "jsonwebtoken",
+ "meteroid-domain",
  "meteroid-grpc",
  "meteroid-store",
  "prost",
@@ -5272,6 +5498,7 @@ dependencies = [
  "log",
  "metering-grpc",
  "meteroid-app",
+ "meteroid-domain",
  "meteroid-grpc",
  "meteroid-invoicing",
  "meteroid-oauth",
@@ -5316,6 +5543,7 @@ dependencies = [
  "common-domain",
  "common-grpc",
  "http",
+ "meteroid-domain",
  "meteroid-store",
  "meteroid-utoipa",
  "meteroid-utoipa-config",
@@ -5343,6 +5571,7 @@ dependencies = [
  "futures",
  "log",
  "metering-grpc",
+ "meteroid-domain",
  "meteroid-money",
  "meteroid-store",
  "rust_decimal",
@@ -5364,7 +5593,6 @@ dependencies = [
  "base64 0.22.1",
  "billing-core",
  "cached",
- "chacha20poly1305",
  "chrono",
  "chrono-tz",
  "common-clock",
@@ -5382,7 +5610,6 @@ dependencies = [
  "error-stack",
  "futures",
  "gocardless-client",
- "golden",
  "hex",
  "hmac 0.13.0",
  "http",
@@ -5390,6 +5617,7 @@ dependencies = [
  "jsonwebtoken",
  "log",
  "metering-grpc",
+ "meteroid-domain",
  "meteroid-mailer",
  "meteroid-money",
  "meteroid-oauth",
@@ -5397,13 +5625,10 @@ dependencies = [
  "meteroid-tax",
  "mollie-client",
  "nanoid",
- "o2o",
  "opentelemetry",
  "ordermap",
- "paste",
  "prost-types",
  "rand 0.10.4",
- "rstest",
  "rust_decimal",
  "rust_decimal_macros",
  "rust_iso3166",
@@ -5412,7 +5637,6 @@ dependencies = [
  "secrecy",
  "serde",
  "serde_json",
- "serde_with",
  "sha2 0.11.1",
  "signature 2.2.0",
  "stancer-client",
@@ -5428,7 +5652,6 @@ dependencies = [
  "url",
  "urlencoding",
  "uuid",
- "validator",
  "workspace-hack",
  "world-tax",
 ]
@@ -5501,6 +5724,7 @@ dependencies = [
  "metering-server",
  "meteroid",
  "meteroid-app",
+ "meteroid-domain",
  "meteroid-grpc",
  "meteroid-mailer",
  "meteroid-middleware",
@@ -5620,6 +5844,7 @@ dependencies = [
  "log",
  "metering-grpc",
  "meteroid-app",
+ "meteroid-domain",
  "meteroid-invoicing",
  "meteroid-kit",
  "meteroid-mailer",
@@ -11021,6 +11246,7 @@ dependencies = [
  "fastrand",
  "flate2",
  "form_urlencoded",
+ "futures",
  "futures-channel",
  "futures-core",
  "futures-executor",

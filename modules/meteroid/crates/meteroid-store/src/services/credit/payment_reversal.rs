@@ -4,13 +4,10 @@
 //! that comes back (reinstated, paid again, a refund that failed) restores what was taken and
 //! withdraws the report.
 use super::invalid;
-use crate::StoreResult;
-use crate::domain::credit::{GrantClassification, LedgerEntryKind};
-use crate::domain::wallet_events::{CreditUnrecoveredCause, CreditUnrecoveredTrigger};
 use crate::hooks::{CreditControlHooks, ReversedPayment};
 use crate::repositories::credit::customer_credit::{
     PaymentMovement, balance_changed_tx, dispute_follow_up_tx, follow_payment_tx,
-    report_unrecovered_credit_tx, source,
+    report_unrecovered_credit_tx,
 };
 use crate::repositories::invoice_account;
 use crate::store::PgConn;
@@ -20,6 +17,10 @@ use diesel_models::customer_credit::{
 };
 use diesel_models::invoices::InvoiceRow;
 use diesel_models::lock::CustomerLock;
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit::source;
+use meteroid_domain::credit::{GrantClassification, LedgerEntryKind};
+use meteroid_domain::wallet_events::{CreditUnrecoveredCause, CreditUnrecoveredTrigger};
 
 /// Aligns a purchase invoice the previous release left reversed, under the invoice lock.
 pub(crate) async fn reconcile_reversed_purchase_tx(
@@ -310,7 +311,7 @@ fn moved_out(_moved: &PaymentMovement, followed: &[Followed], shares: &[i64]) ->
         .any(|(followed, share)| *share > followed.clawed)
 }
 
-fn out_of_range() -> error_stack::Report<crate::errors::StoreError> {
+fn out_of_range() -> error_stack::Report<meteroid_domain::errors::StoreError> {
     invalid("the purchased credit exceeds the supported range")
 }
 
@@ -434,7 +435,7 @@ fn followed_by_grant(
 #[cfg(test)]
 mod tests {
     use super::{Backing, Followed, credit_share, grant_shares, plan_movements};
-    use crate::domain::wallet_events::CreditUnrecoveredCause;
+    use meteroid_domain::wallet_events::CreditUnrecoveredCause;
 
     fn fresh(capacities: &[i64]) -> Vec<Followed> {
         capacities

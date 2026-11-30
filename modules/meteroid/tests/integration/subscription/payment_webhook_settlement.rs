@@ -16,13 +16,13 @@ use chrono::NaiveDate;
 use crate::data::ids::*;
 use crate::harness::{InvoicesAssertExt, SubscriptionAssertExt, TestEnv, mock_connector, test_env};
 
-use meteroid_store::domain::PaymentStatusEnum;
-use meteroid_store::domain::connectors::MockChargeBehavior;
-use meteroid_store::domain::enums::{
+use meteroid_domain::PaymentStatusEnum;
+use meteroid_domain::connectors::MockChargeBehavior;
+use meteroid_domain::enums::{
     InvoicePaymentStatus, InvoiceStatusEnum, PaymentTypeEnum, RefundMode, ReversalKind,
 };
-use meteroid_store::domain::outbox_event::OutboxEvent;
-use meteroid_store::domain::pgmq::PgmqQueue;
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::pgmq::PgmqQueue;
 use meteroid_store::repositories::payment_transactions::PaymentTransactionInterface;
 use meteroid_store::repositories::pgmq::PgmqInterface;
 
@@ -32,7 +32,7 @@ use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
 async fn transaction_for_invoice(
     env: &TestEnv,
     invoice_id: InvoiceId,
-) -> meteroid_store::domain::payment_transactions::PaymentTransaction {
+) -> meteroid_domain::payment_transactions::PaymentTransaction {
     let mut txs: Vec<_> = env
         .store()
         .list_payment_tx_by_invoice_id(TENANT_ID, invoice_id)
@@ -50,7 +50,7 @@ async fn transaction_for_invoice(
 async fn refunds_of(
     env: &TestEnv,
     parent_id: PaymentTransactionId,
-) -> Vec<meteroid_store::domain::payment_transactions::PaymentTransaction> {
+) -> Vec<meteroid_domain::payment_transactions::PaymentTransaction> {
     use diesel_models::payments::PaymentTransactionRow;
     let mut conn = env.conn().await;
     PaymentTransactionRow::list_refunds_by_parent(&mut conn, parent_id, TENANT_ID)
@@ -1488,8 +1488,7 @@ async fn test_stale_settled_event_after_reversal_keeps_invoice_unpaid(#[future] 
     let external_id = tx.provider_transaction_id.clone().unwrap();
 
     // Snapshot the Settled event as it sat on the queue before the reversal.
-    let stale_event: meteroid_store::domain::outbox_event::PaymentTransactionEvent =
-        tx.clone().into();
+    let stale_event: meteroid_domain::outbox_event::PaymentTransactionEvent = tx.clone().into();
 
     // A full late failure reopens the invoice as Unpaid.
     env.deliver_mock_webhook(&late_failure_payload(&external_id))
@@ -1530,7 +1529,7 @@ async fn amend_remove_rate_component(
     env: &TestEnv,
     sub_id: common_domain::ids::SubscriptionId,
     invoice_id: InvoiceId,
-) -> meteroid_store::domain::credit_notes::CreditNote {
+) -> meteroid_domain::credit_notes::CreditNote {
     use meteroid_store::repositories::credit_notes::CreditNoteInterface;
 
     try_amend_remove_rate_component(env, sub_id)
@@ -1549,11 +1548,11 @@ async fn amend_remove_rate_component(
 async fn try_amend_remove_rate_component(
     env: &TestEnv,
     sub_id: common_domain::ids::SubscriptionId,
-) -> meteroid_store::StoreResult<()> {
-    use meteroid_store::domain::subscription_amendment::{
+) -> meteroid_domain::StoreResult<()> {
+    use meteroid_domain::subscription_amendment::{
         AddOnChanges, ComponentChanges, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
 
     let rate = env
         .get_subscription_components(sub_id)
@@ -1588,7 +1587,7 @@ async fn try_amend_remove_rate_component(
 #[rstest]
 #[tokio::test]
 async fn test_debt_cancellation_survives_later_settlement(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::enums::CreditType;
+    use meteroid_domain::enums::CreditType;
 
     let env = test_env.await;
     let (sub_id, invoice_id) = env.unpaid_card_invoice().await;
@@ -1640,7 +1639,7 @@ async fn test_debt_cancellation_survives_later_settlement(#[future] test_env: Te
 #[rstest]
 #[tokio::test]
 async fn test_amendment_waits_for_an_in_flight_debit(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::enums::CreditType;
+    use meteroid_domain::enums::CreditType;
 
     let env = test_env.await;
     let (sub_id, invoice_id) = env.unpaid_card_invoice().await;
@@ -1704,8 +1703,8 @@ async fn test_amendment_waits_for_an_in_flight_debit(#[future] test_env: TestEnv
 async fn test_selfserve_checkout_with_existing_mandate_activates_in_flight(
     #[future] test_env: TestEnv,
 ) {
-    use meteroid_store::domain::CreateCheckoutSession;
-    use meteroid_store::domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
+    use meteroid_domain::CreateCheckoutSession;
+    use meteroid_domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
     use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 
     let env = test_env.await;
@@ -1831,8 +1830,8 @@ async fn test_selfserve_checkout_with_existing_mandate_activates_in_flight(
 async fn test_deferred_checkout_materialization_prices_at_charge_date(#[future] test_env: TestEnv) {
     use diesel::prelude::*;
     use diesel_async::RunQueryDsl;
-    use meteroid_store::domain::CreateCheckoutSession;
-    use meteroid_store::domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
+    use meteroid_domain::CreateCheckoutSession;
+    use meteroid_domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
     use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 
     let env = test_env.await;
@@ -1951,7 +1950,7 @@ async fn test_deferred_checkout_materialization_prices_at_charge_date(#[future] 
 #[tokio::test]
 async fn test_disabled_connector_starts_no_charge_but_still_settles(#[future] test_env: TestEnv) {
     use common_domain::actor::Actor;
-    use meteroid_store::errors::StoreError;
+    use meteroid_domain::errors::StoreError;
     use meteroid_store::repositories::connectors::ConnectorsInterface;
 
     let env = test_env.await;
@@ -2076,7 +2075,7 @@ async fn pending_card_charge(
 ) -> (
     common_domain::ids::SubscriptionId,
     InvoiceId,
-    meteroid_store::domain::payment_transactions::PaymentTransaction,
+    meteroid_domain::payment_transactions::PaymentTransaction,
 ) {
     let (sub_id, invoice_id) = env.unpaid_card_invoice().await;
     env.set_mock_charge_behavior(MockChargeBehavior::Pending)
@@ -2209,7 +2208,7 @@ async fn test_setup_received_by_another_connector_is_not_attached(#[future] test
             .is_some()
         }
     };
-    let other = meteroid_store::domain::connectors::Connector {
+    let other = meteroid_domain::connectors::Connector {
         id: MOCK_CONNECTOR_2_ID,
         ..mock_connector()
     };

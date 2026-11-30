@@ -12,15 +12,15 @@ use diesel_models::subscription_components::SubscriptionComponentRow;
 use diesel_models::subscription_phases::{SubscriptionTermRow, SubscriptionTimelineItemRow};
 use error_stack::Report;
 
-use crate::StoreResult;
-use crate::domain::scheduled_events::{ScheduledEvent, ScheduledEventData};
-use crate::domain::subscription_phases::{
-    RewriteEffect, RewriteEntry, SubscriptionPhase, SubscriptionPhaseInput, TimelineOwner,
-};
-use crate::errors::StoreError;
 use crate::services::Services;
 use crate::services::subscriptions::phases::{PhaseWrite, list_phases_tx, write_phase_as_tx};
 use crate::services::subscriptions::timeline_items::{ChangeRows, schedule_replayed_tx};
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::scheduled_events::{ScheduledEvent, ScheduledEventData};
+use meteroid_domain::subscription_phases::{
+    RewriteEffect, RewriteEntry, SubscriptionPhase, SubscriptionPhaseInput, TimelineOwner,
+};
 
 fn db<T>(result: diesel_models::DbResult<T>) -> StoreResult<T> {
     result.map_err(Into::into)
@@ -85,8 +85,8 @@ impl Lifted {
     pub fn replace_switch_on(
         &mut self,
         day: NaiveDate,
-        plan: crate::domain::subscription_phases::PhasePlan,
-        prices: &[crate::domain::subscription_changes::TargetPrice],
+        plan: meteroid_domain::subscription_phases::PhasePlan,
+        prices: &[meteroid_domain::subscription_changes::TargetPrice],
     ) -> Option<common_domain::ids::SubscriptionPhaseId> {
         let phase = self
             .phases
@@ -95,11 +95,13 @@ impl Lifted {
         phase.terms.plan = Some(plan);
         phase.terms.components = prices
             .iter()
-            .map(|price| crate::domain::subscription_phases::PhaseComponent {
-                plan_component: Some(price.component_id),
-                price: Some(price.price),
-                ..Default::default()
-            })
+            .map(
+                |price| meteroid_domain::subscription_phases::PhaseComponent {
+                    plan_component: Some(price.component_id),
+                    price: Some(price.price),
+                    ..Default::default()
+                },
+            )
             .collect();
         Some(phase.id)
     }
@@ -536,7 +538,7 @@ pub(in crate::services) async fn replay_with_tx(
 
 fn item_label(row: &SubscriptionTimelineItemRow) -> String {
     row.label.clone().unwrap_or_else(|| {
-        if row.kind == crate::domain::subscription_phases::ITEM_DISCOUNT {
+        if row.kind == meteroid_domain::subscription_phases::ITEM_DISCOUNT {
             "Dated discount".to_string()
         } else {
             "Dated add-on".to_string()
@@ -714,7 +716,7 @@ pub(in crate::services) async fn effect_of<'a, F>(
     on: NaiveDate,
     immediate: bool,
     edit: F,
-) -> StoreResult<Option<crate::domain::subscription_phases::TimelineEffect>>
+) -> StoreResult<Option<meteroid_domain::subscription_phases::TimelineEffect>>
 where
     F: for<'r> FnOnce(
             &'r mut PgConn,
@@ -769,7 +771,7 @@ where
         .await;
     match (written, rolled_back) {
         (Some((entries, after)), _) => {
-            Ok(Some(crate::domain::subscription_phases::TimelineEffect {
+            Ok(Some(meteroid_domain::subscription_phases::TimelineEffect {
                 entries,
                 before,
                 after,
@@ -790,10 +792,10 @@ impl Services {
         actor: Actor,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
-        target: crate::domain::subscription_changes::PlanTarget,
-        component_params: Vec<crate::domain::ComponentParameterization>,
+        target: meteroid_domain::subscription_changes::PlanTarget,
+        component_params: Vec<meteroid_domain::ComponentParameterization>,
         immediate: bool,
-    ) -> StoreResult<Option<crate::domain::subscription_phases::TimelineEffect>> {
+    ) -> StoreResult<Option<meteroid_domain::subscription_phases::TimelineEffect>> {
         use crate::repositories::SubscriptionInterface;
         use scoped_futures::ScopedFutureExt;
         let today = common_clock::now().date_naive();

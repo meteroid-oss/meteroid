@@ -9,9 +9,9 @@ use crate::harness::{TestEnv, test_env};
 use crate::helpers::credit::{Grant, assert_ledger_balances, fund_grant, grant_remaining};
 use common_domain::ids::{CheckoutSessionId, CreditGrantId};
 use diesel_models::payments::PaymentTransactionRow;
+use meteroid_domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
+use meteroid_domain::{CreateCheckoutSession, InvoicePaymentStatus};
 use meteroid_grpc::meteroid::portal::checkout::v1 as portal;
-use meteroid_store::domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
-use meteroid_store::domain::{CreateCheckoutSession, InvoicePaymentStatus};
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 use meteroid_store::repositories::credit_notes::CreditNoteInterface;
 
@@ -30,7 +30,7 @@ async fn leetcode_session_until(env: &TestEnv, end_date: Option<NaiveDate>) -> C
             billing_day_anchor: Some(15),
             net_terms: None,
             offer: Default::default(),
-            trial: meteroid_store::domain::trials::TrialRequest::None,
+            trial: meteroid_domain::trials::TrialRequest::None,
             end_date,
             auto_advance_invoices: true,
             charge_automatically: true,
@@ -58,10 +58,10 @@ async fn leetcode_session_until(env: &TestEnv, end_date: Option<NaiveDate>) -> C
 
 /// (total, applied credits, amount due) as the portal quotes the checkout.
 async fn quote(env: &TestEnv, session: CheckoutSessionId) -> (u64, u64, u64) {
-    let token = meteroid_store::jwt_claims::generate_portal_token(
+    let token = meteroid_domain::jwt_claims::generate_portal_token(
         &env.setup.config.jwt_secret,
         TENANT_ID,
-        meteroid_store::jwt_claims::ResourceAccess::CheckoutSession(session),
+        meteroid_domain::jwt_claims::ResourceAccess::CheckoutSession(session),
         None,
         None,
         false,
@@ -227,10 +227,10 @@ async fn a_checkout_covered_by_customer_credit_charges_nothing(#[future] test_en
 }
 
 async fn rate_add_on(env: &TestEnv, rate_cents: i64) -> common_domain::ids::AddOnId {
-    use meteroid_store::domain::BillingPeriodEnum;
-    use meteroid_store::domain::enums::FeeTypeEnum;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-    use meteroid_store::domain::prices::{FeeStructure, Pricing};
+    use meteroid_domain::BillingPeriodEnum;
+    use meteroid_domain::enums::FeeTypeEnum;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+    use meteroid_domain::prices::{FeeStructure, Pricing};
     use meteroid_store::repositories::add_ons::AddOnInterface;
     env.store()
         .create_add_on_from_ref(
@@ -268,7 +268,7 @@ async fn rate_add_on(env: &TestEnv, rate_cents: i64) -> common_domain::ids::AddO
 async fn an_add_on_covered_by_customer_credit_is_billed_and_paid_by_it(
     #[future] test_env: TestEnv,
 ) {
-    use meteroid_store::domain::enums::{InvoiceStatusEnum, InvoiceType};
+    use meteroid_domain::enums::{InvoiceStatusEnum, InvoiceType};
     let env = test_env.await;
     env.seed_payments().await;
     let subscription_id = crate::harness::subscription()
@@ -353,11 +353,11 @@ async fn an_add_on_covered_by_customer_credit_is_billed_and_paid_by_it(
 async fn an_add_on_bought_through_checkout_and_removed_gives_back_its_unused_time(
     #[future] test_env: TestEnv,
 ) {
-    use meteroid_store::domain::enums::InvoiceType;
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::enums::InvoiceType;
+    use meteroid_domain::subscription_amendment::{
         AddOnChanges, ComponentChanges, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
     let env = test_env.await;
     env.seed_payments().await;
     let day = |d: u32| NaiveDate::from_ymd_opt(2024, 3, d).unwrap();
@@ -484,7 +484,7 @@ async fn an_add_on_bought_through_checkout_and_removed_gives_back_its_unused_tim
 #[rstest]
 #[tokio::test]
 async fn an_add_on_is_bought_on_the_day_its_checkout_is_paid(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::enums::InvoiceType;
+    use meteroid_domain::enums::InvoiceType;
     let env = test_env.await;
     env.seed_payments().await;
     let day = |d: u32| NaiveDate::from_ymd_opt(2024, 3, d).unwrap();

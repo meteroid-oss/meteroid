@@ -1,10 +1,11 @@
-use crate::domain::dead_letter::DeadLetterMessageNew;
-use crate::domain::pgmq::PgmqQueue;
-use crate::errors::StoreError;
-use crate::{Store, StoreResult};
+use crate::Store;
 use common_domain::pgmq::MessageId;
 use diesel_models::query::pgmq;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::dead_letter::DeadLetterMessageNew;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::pgmq::PgmqQueue;
 use scoped_futures::ScopedFutureExt;
 
 #[async_trait::async_trait]

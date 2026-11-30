@@ -3,15 +3,15 @@
 
 use common_domain::actor::Actor;
 use common_domain::ids::{AddOnId, SubscriptionId, SubscriptionPriceComponentId};
-use meteroid_store::domain::coupons::CouponDiscount;
-use meteroid_store::domain::enums::BillingPeriodEnum;
-use meteroid_store::domain::offers::{GrantDefinition, GrantDiscount};
-use meteroid_store::domain::price_components::{PriceEntry, PriceInput, RatingModel, TierRow};
-use meteroid_store::domain::prices::{FeeStructure, Pricing};
-use meteroid_store::domain::subscription_phases::{
+use meteroid_domain::coupons::CouponDiscount;
+use meteroid_domain::enums::BillingPeriodEnum;
+use meteroid_domain::offers::{GrantDefinition, GrantDiscount};
+use meteroid_domain::price_components::{PriceEntry, PriceInput, RatingModel, TierRow};
+use meteroid_domain::prices::{FeeStructure, Pricing};
+use meteroid_domain::subscription_phases::{
     PhaseAddOn, PhaseComponent, PhaseProduct, PhasePromotion, PhaseTerms,
 };
-use meteroid_store::domain::trial_offers::PlanPhaseTemplate;
+use meteroid_domain::trial_offers::PlanPhaseTemplate;
 use rstest::rstest;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -752,7 +752,7 @@ async fn an_uplift_scales_a_tiered_price(#[future] test_env: TestEnv) {
             Actor::System,
             TENANT_ID,
             starter.sub_id,
-            meteroid_store::domain::subscription_phases::SubscriptionTermInput {
+            meteroid_domain::subscription_phases::SubscriptionTermInput {
                 term_end: day(3, 1),
                 auto_renew: true,
                 renewal_months: 2,

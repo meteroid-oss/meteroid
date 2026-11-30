@@ -1,6 +1,6 @@
 pub mod address {
     use crate::addresses::model::Address;
-    use meteroid_store::domain;
+    use meteroid_domain as domain;
 
     pub fn domain_to_rest(d: domain::Address) -> Address {
         Address {
@@ -28,7 +28,7 @@ pub mod address {
 pub mod shipping_address {
     use crate::addresses::mapping;
     use crate::addresses::model::ShippingAddress;
-    use meteroid_store::domain;
+    use meteroid_domain as domain;
 
     pub fn domain_to_rest(d: domain::ShippingAddress) -> ShippingAddress {
         ShippingAddress {

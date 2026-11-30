@@ -18,11 +18,6 @@ use rust_decimal::Decimal;
 
 use super::load::load_facts;
 use super::usage::plan_usage;
-use crate::StoreResult;
-use crate::domain::enums::InvoiceType;
-use crate::domain::invoice_lines::SubLineItem;
-use crate::domain::{Invoice, UsagePeriod};
-use crate::errors::StoreError;
 use crate::services::clients::usage::{
     EventSearchOptions, EventSearchResult, IngestEventsRequest, IngestEventsResult, UsageClient,
     UsageData, WindowedUsageData,
@@ -32,6 +27,11 @@ use crate::services::invoice_lines::credit_units::CreditUnitCover;
 use crate::services::invoices::upcoming::upcoming_invoice_details_on;
 use crate::services::{Services, ServicesEdge};
 use crate::store::PgConn;
+use meteroid_domain::StoreResult;
+use meteroid_domain::enums::InvoiceType;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::invoice_lines::SubLineItem;
+use meteroid_domain::{Invoice, UsagePeriod};
 
 /// A usage line of a period open at the instant, as its invoice would bill the usage so far.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,7 +87,7 @@ impl UsageClient for UsageUntil {
         &self,
         tenant_id: &TenantId,
         customer_id: &CustomerId,
-        metric: &crate::domain::BillableMetric,
+        metric: &meteroid_domain::BillableMetric,
         period: UsagePeriod,
     ) -> StoreResult<UsageData> {
         match capped(period.clone(), self.until) {
@@ -104,7 +104,7 @@ impl UsageClient for UsageUntil {
         &self,
         tenant_id: &TenantId,
         customer_id: &CustomerId,
-        metric: &crate::domain::BillableMetric,
+        metric: &meteroid_domain::BillableMetric,
         group_by: &str,
         period: UsagePeriod,
     ) -> StoreResult<UsageData> {
@@ -122,7 +122,7 @@ impl UsageClient for UsageUntil {
         &self,
         tenant_id: &TenantId,
         customer_id: &CustomerId,
-        metric: &crate::domain::BillableMetric,
+        metric: &meteroid_domain::BillableMetric,
         period: UsagePeriod,
     ) -> StoreResult<Decimal> {
         match capped(period, self.until) {
@@ -139,7 +139,7 @@ impl UsageClient for UsageUntil {
         &self,
         tenant_id: &TenantId,
         customer_id: &CustomerId,
-        metric: &crate::domain::BillableMetric,
+        metric: &meteroid_domain::BillableMetric,
         period: UsagePeriod,
     ) -> StoreResult<WindowedUsageData> {
         match capped(period.clone(), self.until) {
@@ -159,7 +159,7 @@ impl UsageClient for UsageUntil {
         &self,
         tenant_id: &TenantId,
         customer_id: Option<&CustomerId>,
-        metric: &crate::domain::BillableMetric,
+        metric: &meteroid_domain::BillableMetric,
         period: UsagePeriod,
     ) -> StoreResult<UsageData> {
         match capped(period.clone(), self.until) {

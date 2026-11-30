@@ -4,8 +4,8 @@
 use chrono::Duration;
 use common_domain::actor::Actor;
 use common_domain::ids::{CustomerId, SubscriptionId};
-use meteroid_store::domain::credit::{GrantClassification, GrantScope};
-use meteroid_store::domain::{Invoice, LineItemKind};
+use meteroid_domain::credit::{GrantClassification, GrantScope};
+use meteroid_domain::{Invoice, LineItemKind};
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit::customer_credit::DEFAULT_PRIORITY;
 use meteroid_store::repositories::credit::customer_credit_wallets::FundCustomerCreditWallet;

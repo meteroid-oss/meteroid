@@ -6,10 +6,10 @@ use rstest::rstest;
 
 use common_domain::auth::PortalScope;
 use common_domain::ids::BaseId;
+use meteroid_domain::InvoicingEntityPatch;
+use meteroid_domain::customer_emails::EmailKind;
+use meteroid_domain::entity_activity::Actor;
 use meteroid_mailer::model::Email;
-use meteroid_store::domain::InvoicingEntityPatch;
-use meteroid_store::domain::customer_emails::EmailKind;
-use meteroid_store::domain::entity_activity::Actor;
 use meteroid_store::repositories::customer_emails::CustomerEmailsInterface;
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterface;
 use meteroid_store::repositories::portal_tokens::PortalTokensInterface;

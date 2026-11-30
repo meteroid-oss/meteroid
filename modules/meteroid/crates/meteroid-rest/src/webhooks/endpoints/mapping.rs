@@ -1,5 +1,5 @@
-use meteroid_store::domain::enums as domain_enums;
-use meteroid_store::domain::webhooks_out as domain;
+use meteroid_domain::enums as domain_enums;
+use meteroid_domain::webhooks_out as domain;
 
 use super::model::*;
 

@@ -27,30 +27,30 @@ use diesel_models::enums::SubscriptionStatusEnum;
 use diesel_models::subscriptions::SubscriptionRow;
 use metering_grpc::meteroid::metering::v1::{Event, IngestRequest, event};
 use meteroid::clients::usage::MeteringUsageClient;
-use meteroid_mailer::config::MailerConfig;
-use meteroid_store::clients::usage::UsageClient;
-use meteroid_store::domain::billable_metrics::{Dimension, SegmentationMatrix};
-use meteroid_store::domain::enums::BillingMetricAggregateEnum;
-use meteroid_store::domain::enums::{InvoiceStatusEnum, InvoiceType};
-use meteroid_store::domain::invoice_annex_templates::{
+use meteroid_domain::billable_metrics::{Dimension, SegmentationMatrix};
+use meteroid_domain::enums::BillingMetricAggregateEnum;
+use meteroid_domain::enums::{InvoiceStatusEnum, InvoiceType};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::invoice_annex_templates::{
     AnnexColumn, AnnexDefinition, AnnexTemplateNew, ColumnAggregation, ColumnSource, EventSource,
     EventTableDefinition,
 };
-use meteroid_store::domain::invoices::InvoiceAnnexCell;
-use meteroid_store::domain::price_components::{DimensionRate, DimensionRates, UsagePricingModel};
-use meteroid_store::domain::rate_cards::RateCardUnmatched;
-use meteroid_store::domain::subscription_amendment::{
+use meteroid_domain::invoices::InvoiceAnnexCell;
+use meteroid_domain::price_components::{DimensionRate, DimensionRates, UsagePricingModel};
+use meteroid_domain::rate_cards::RateCardUnmatched;
+use meteroid_domain::subscription_amendment::{
     AddExtraComponent, AddOnChanges, ComponentChanges, SubscriptionAmendment,
 };
-use meteroid_store::domain::subscription_changes::PlanChangeMode;
-use meteroid_store::domain::subscription_components::CreateSubscriptionComponents;
-use meteroid_store::domain::{
+use meteroid_domain::subscription_changes::PlanChangeMode;
+use meteroid_domain::subscription_components::CreateSubscriptionComponents;
+use meteroid_domain::{
     ApiTokenNew, BillableMetric, BillableMetricNew, CreateSubscription, CreatedSubscription,
     Invoice, InvoicingEntityPatch, MetricAttribution, PaginationRequest, ResourceMatch,
     ScopeSegment, SubscriptionActivationCondition, SubscriptionNew, SubscriptionPatch,
     TenantUpdate, UsagePeriod, UsageScope,
 };
-use meteroid_store::errors::StoreError;
+use meteroid_mailer::config::MailerConfig;
+use meteroid_store::clients::usage::UsageClient;
 use meteroid_store::repositories::ResourcesInterface;
 use meteroid_store::repositories::api_tokens::ApiTokensInterface;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
@@ -425,7 +425,7 @@ impl Stack {
         &self,
         subscription_id: SubscriptionId,
         on: NaiveDate,
-        component: meteroid_store::domain::subscription_components::ExtraComponent,
+        component: meteroid_domain::subscription_components::ExtraComponent,
     ) {
         self.meteroid
             .services
@@ -460,7 +460,7 @@ impl Stack {
         start: NaiveDate,
     ) -> (
         SubscriptionId,
-        meteroid_store::domain::subscription_components::ExtraComponent,
+        meteroid_domain::subscription_components::ExtraComponent,
     ) {
         let key_a = self.resource(customer, "key-A").await;
         let mut request = self.request(customer, start, Some(key_a));
@@ -514,7 +514,7 @@ impl Stack {
             .into_iter()
             .map(|invoice| invoice.invoice)
             .filter(|invoice| {
-                invoice.status == meteroid_store::domain::enums::InvoiceStatusEnum::Finalized
+                invoice.status == meteroid_domain::enums::InvoiceStatusEnum::Finalized
             })
             .flat_map(|invoice| invoice.line_items)
             .filter(|line| line.metric_id == Some(self.metric.id) && line.start_date >= from)
@@ -616,7 +616,7 @@ impl Stack {
         &self,
         subscription_id: SubscriptionId,
         resource_id: Option<ResourceId>,
-    ) -> Result<meteroid_store::domain::Subscription, error_stack::Report<StoreError>> {
+    ) -> Result<meteroid_domain::Subscription, error_stack::Report<StoreError>> {
         self.meteroid
             .store
             .patch_subscription(
@@ -1706,9 +1706,9 @@ async fn test_a_subscription_for_a_resource_is_scoped_to_its_customer() {
         .meteroid
         .store
         .insert_quote_with_details(
-            meteroid_store::domain::quotes::QuoteNew {
+            meteroid_domain::quotes::QuoteNew {
                 id: quote_id,
-                status: meteroid_store::domain::enums::QuoteStatusEnum::Draft,
+                status: meteroid_domain::enums::QuoteStatusEnum::Draft,
                 tenant_id: TENANT_ID,
                 customer_id: CUST_SPOTIFY_ID,
                 plan_version_id: PLAN_VERSION_1_LEETCODE_ID,
@@ -2786,10 +2786,10 @@ fn quote_for(
     customer_id: CustomerId,
     resource_id: ResourceId,
     start: NaiveDate,
-) -> meteroid_store::domain::quotes::QuoteNew {
-    meteroid_store::domain::quotes::QuoteNew {
+) -> meteroid_domain::quotes::QuoteNew {
+    meteroid_domain::quotes::QuoteNew {
         id: QuoteId::new(),
-        status: meteroid_store::domain::enums::QuoteStatusEnum::Draft,
+        status: meteroid_domain::enums::QuoteStatusEnum::Draft,
         tenant_id: TENANT_ID,
         customer_id,
         plan_version_id: PLAN_VERSION_1_LEETCODE_ID,
@@ -2844,8 +2844,8 @@ fn quote_for(
 fn self_serve_checkout(
     resource_id: ResourceId,
     start: NaiveDate,
-) -> meteroid_store::domain::CreateCheckoutSession {
-    meteroid_store::domain::CreateCheckoutSession {
+) -> meteroid_domain::CreateCheckoutSession {
+    meteroid_domain::CreateCheckoutSession {
         tenant_id: TENANT_ID,
         customer_id: CUST_UBER_ID,
         plan_version_id: PLAN_VERSION_1_LEETCODE_ID,
@@ -2874,7 +2874,7 @@ fn self_serve_checkout(
         coupon_ids: vec![],
         expires_in_hours: Some(24),
         metadata: None,
-        checkout_type: meteroid_store::domain::checkout_sessions::CheckoutType::SelfServe,
+        checkout_type: meteroid_domain::checkout_sessions::CheckoutType::SelfServe,
         subscription_id: None,
         change_date: None,
         success_url: None,
@@ -3381,9 +3381,9 @@ async fn pending_checkout(
     start: NaiveDate,
 ) -> (
     common_domain::ids::CheckoutSessionId,
-    meteroid_store::domain::PaymentTransaction,
+    meteroid_domain::PaymentTransaction,
 ) {
-    use meteroid_store::domain::checkout_sessions::CheckoutCompletionResult;
+    use meteroid_domain::checkout_sessions::CheckoutCompletionResult;
     use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
     let session = env
         .store()
@@ -3408,7 +3408,7 @@ async fn pending_checkout(
     (session.id, transaction)
 }
 
-async fn settle(env: &TestEnv, mut transaction: meteroid_store::domain::PaymentTransaction) {
+async fn settle(env: &TestEnv, mut transaction: meteroid_domain::PaymentTransaction) {
     use diesel_async::RunQueryDsl;
     diesel::sql_query(
         "UPDATE payment_transaction SET status = 'SETTLED', processed_at = now() WHERE id = $1",
@@ -3417,7 +3417,7 @@ async fn settle(env: &TestEnv, mut transaction: meteroid_store::domain::PaymentT
     .execute(&mut env.conn().await)
     .await
     .unwrap();
-    transaction.status = meteroid_store::domain::PaymentStatusEnum::Settled;
+    transaction.status = meteroid_domain::PaymentStatusEnum::Settled;
     transaction.processed_at = Some(Utc::now().naive_utc());
     env.services()
         .on_payment_transaction_settled(transaction.into())
@@ -3435,7 +3435,7 @@ async fn test_a_checkout_settled_after_a_renewal_creates_its_subscription(
     use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
     let env = test_env.await;
     env.seed_payments().await;
-    env.set_mock_charge_behavior(meteroid_store::domain::connectors::MockChargeBehavior::Pending)
+    env.set_mock_charge_behavior(meteroid_domain::connectors::MockChargeBehavior::Pending)
         .await;
     let today = Utc::now().date_naive();
     let customer_level = env
@@ -3503,7 +3503,7 @@ async fn test_a_checkout_whose_resource_was_archived_keeps_its_payment_as_credit
     use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
     let env = test_env.await;
     env.seed_payments().await;
-    env.set_mock_charge_behavior(meteroid_store::domain::connectors::MockChargeBehavior::Pending)
+    env.set_mock_charge_behavior(meteroid_domain::connectors::MockChargeBehavior::Pending)
         .await;
     let today = Utc::now().date_naive();
     let key_a = api_key_resource(env.store(), TENANT_ID, CUST_UBER_ID, "key-A").await;
@@ -3524,7 +3524,7 @@ async fn test_a_checkout_whose_resource_was_archived_keeps_its_payment_as_credit
     assert_eq!(session.subscription_id, None);
     assert_eq!(
         session.status,
-        meteroid_store::domain::checkout_sessions::CheckoutSessionStatus::Cancelled
+        meteroid_domain::checkout_sessions::CheckoutSessionStatus::Cancelled
     );
     #[derive(diesel::QueryableByName)]
     struct Kept {
@@ -3594,10 +3594,10 @@ async fn test_a_checkout_whose_resource_was_archived_keeps_its_payment_as_credit
 
 async fn kept_as_credit_events(
     env: &TestEnv,
-) -> Vec<meteroid_store::domain::outbox_event::CheckoutPaymentKeptAsCreditEvent> {
+) -> Vec<meteroid_domain::outbox_event::CheckoutPaymentKeptAsCreditEvent> {
     use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
-    use meteroid_store::domain::outbox_event::OutboxEvent;
-    use meteroid_store::domain::pgmq::PgmqQueue;
+    use meteroid_domain::outbox_event::OutboxEvent;
+    use meteroid_domain::pgmq::PgmqQueue;
     use meteroid_store::repositories::pgmq::PgmqInterface;
     env.store()
         .pgmq_read(
@@ -3628,7 +3628,7 @@ async fn test_a_checkout_refused_for_another_reason_than_its_resource_is_retried
     use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
     let env = test_env.await;
     env.seed_payments().await;
-    env.set_mock_charge_behavior(meteroid_store::domain::connectors::MockChargeBehavior::Pending)
+    env.set_mock_charge_behavior(meteroid_domain::connectors::MockChargeBehavior::Pending)
         .await;
     let today = Utc::now().date_naive();
     let key_a = api_key_resource(env.store(), TENANT_ID, CUST_UBER_ID, "key-A").await;
@@ -3656,7 +3656,7 @@ async fn test_a_checkout_refused_for_another_reason_than_its_resource_is_retried
         .await
         .unwrap();
     }
-    transaction.status = meteroid_store::domain::PaymentStatusEnum::Settled;
+    transaction.status = meteroid_domain::PaymentStatusEnum::Settled;
     transaction.processed_at = Some(Utc::now().naive_utc());
     let refused = env
         .services()
@@ -3674,7 +3674,7 @@ async fn test_a_checkout_refused_for_another_reason_than_its_resource_is_retried
         .unwrap();
     assert_ne!(
         session.status,
-        meteroid_store::domain::checkout_sessions::CheckoutSessionStatus::Cancelled
+        meteroid_domain::checkout_sessions::CheckoutSessionStatus::Cancelled
     );
     let grants: i64 = {
         #[derive(diesel::QueryableByName)]
@@ -4342,7 +4342,7 @@ async fn test_the_conversion_gives_a_filter_whose_code_is_taken_a_type_of_its_ow
 #[tokio::test]
 async fn test_the_conversion_attributes_a_metric_priced_by_an_add_on(#[future] test_env: TestEnv) {
     use diesel_async::RunQueryDsl;
-    use meteroid_store::domain::prices::{FeeStructure, UsageModel};
+    use meteroid_domain::prices::{FeeStructure, UsageModel};
     let env = test_env.await;
     let priced = insert_bandwidth(&env).await;
     let filtered = env
@@ -4709,7 +4709,7 @@ async fn test_colliding_properties_get_distinct_type_codes(#[future] test_env: T
 async fn test_the_preflight_lists_no_add_on_value_converted_rows_keep(#[future] test_env: TestEnv) {
     use crate::data::ids::PLAN_LEETCODE_ID;
     use diesel_async::{RunQueryDsl, SimpleAsyncConnection};
-    use meteroid_store::domain::prices::{FeeStructure, UsageModel};
+    use meteroid_domain::prices::{FeeStructure, UsageModel};
     let env = test_env.await;
     let subscription = insert_bandwidth(&env).await;
     let add_on = Uuid::now_v7();
@@ -5287,10 +5287,10 @@ async fn test_a_type_key_change_is_refused_once_an_ended_subscription_invoiced_i
 /// Rules: R-143
 #[tokio::test]
 async fn test_an_add_on_settled_after_a_renewal_bills_its_metric_from_the_invoiced_ground() {
-    use meteroid_store::domain::checkout_sessions::CheckoutCompletionResult;
-    use meteroid_store::domain::enums::FeeTypeEnum;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-    use meteroid_store::domain::prices::{FeeStructure, Pricing};
+    use meteroid_domain::checkout_sessions::CheckoutCompletionResult;
+    use meteroid_domain::enums::FeeTypeEnum;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+    use meteroid_domain::prices::{FeeStructure, Pricing};
     use meteroid_store::repositories::add_ons::AddOnInterface;
     let stack = Stack::start().await;
     let pool = &stack.meteroid.store.pool;
@@ -5298,7 +5298,7 @@ async fn test_an_add_on_settled_after_a_renewal_bills_its_metric_from_the_invoic
     crate::data::payment::run_customer_payment_methods_seed(pool).await;
     crate::data::payment::set_mock_charge_behavior(
         pool,
-        meteroid_store::domain::connectors::MockChargeBehavior::Pending,
+        meteroid_domain::connectors::MockChargeBehavior::Pending,
     )
     .await;
     let customer = CUST_UBER_ID;
@@ -5354,7 +5354,7 @@ async fn test_an_add_on_settled_after_a_renewal_bills_its_metric_from_the_invoic
                 },
             },
             PriceEntry::New(PriceInput {
-                cadence: meteroid_store::domain::BillingPeriodEnum::Monthly,
+                cadence: meteroid_domain::BillingPeriodEnum::Monthly,
                 currency: "EUR".to_string(),
                 pricing: Pricing::Capacity {
                     rate: dec!(10),
@@ -5430,7 +5430,7 @@ async fn test_an_add_on_settled_after_a_renewal_bills_its_metric_from_the_invoic
         .await
         .unwrap();
     }
-    transaction.status = meteroid_store::domain::PaymentStatusEnum::Settled;
+    transaction.status = meteroid_domain::PaymentStatusEnum::Settled;
     transaction.processed_at = Some(Utc::now().naive_utc());
     stack
         .meteroid
@@ -6010,7 +6010,7 @@ async fn test_a_draft_whose_usage_moved_is_refreshed_before_a_hand_edit() {
         .await
         .expect("the key's subscription, over the draft's period");
 
-    let discount = || meteroid_store::domain::UpdateInvoiceParams {
+    let discount = || meteroid_domain::UpdateInvoiceParams {
         memo: None,
         reference: None,
         purchase_order: None,

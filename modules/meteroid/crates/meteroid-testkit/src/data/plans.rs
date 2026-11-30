@@ -13,9 +13,9 @@ use diesel_models::plans::{PlanRowNew, PlanRowPatch};
 use diesel_models::price_components::PriceComponentRowNew;
 use diesel_models::prices::PriceRowNew;
 use diesel_models::products::ProductRowNew;
-use meteroid_store::domain::price_components::CapacityThreshold;
-use meteroid_store::domain::prices::{FeeStructure, Pricing, UsageModel};
-use meteroid_store::domain::{
+use meteroid_domain::price_components::CapacityThreshold;
+use meteroid_domain::prices::{FeeStructure, Pricing, UsageModel};
+use meteroid_domain::{
     BillingPeriodEnum, BillingType, DowngradePolicy, FeeType, TermRate, UpgradePolicy,
     UsagePricingModel,
 };
@@ -31,7 +31,7 @@ pub fn option_id(version_id: PlanVersionId, alias: &str) -> PlanOptionId {
 pub fn default_option_id(version_id: PlanVersionId) -> PlanOptionId {
     option_id(
         version_id,
-        meteroid_store::domain::plan_options::DEFAULT_OPTION_ALIAS,
+        meteroid_domain::plan_options::DEFAULT_OPTION_ALIAS,
     )
 }
 
@@ -55,8 +55,8 @@ pub async fn seed_default_option(
         id,
         tenant_id,
         plan_version_id: version_id,
-        name: meteroid_store::domain::plan_options::DEFAULT_OPTION_NAME.to_owned(),
-        alias: meteroid_store::domain::plan_options::DEFAULT_OPTION_ALIAS.to_owned(),
+        name: meteroid_domain::plan_options::DEFAULT_OPTION_NAME.to_owned(),
+        alias: meteroid_domain::plan_options::DEFAULT_OPTION_ALIAS.to_owned(),
         position: 0,
         hidden: false,
     }
@@ -797,9 +797,8 @@ impl SeedComp {
         if let Some(structure) = &self.fee_structure {
             return Some(structure.clone());
         }
-        catalog_structure(self.product_id).or_else(|| {
-            Some(meteroid_store::domain::prices::extract_fee_structure(&self.legacy_fee).1)
-        })
+        catalog_structure(self.product_id)
+            .or_else(|| Some(meteroid_domain::prices::extract_fee_structure(&self.legacy_fee).1))
     }
 
     /// The charge billing its product as `structure` says: a product charged another way than
@@ -882,9 +881,7 @@ impl SeedComp {
                 id: pid,
                 cadence: c,
                 pricing: Pricing::Slot {
-                    model: meteroid_store::domain::price_components::RatingModel::PerUnit {
-                        rate: r,
-                    },
+                    model: meteroid_domain::price_components::RatingModel::PerUnit { rate: r },
                     min_slots: Some(1),
                     max_slots: None,
                 },

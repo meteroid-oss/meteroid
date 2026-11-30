@@ -1,7 +1,5 @@
+use meteroid_domain::purchase_links::{AllowedBuyerTypes, PurchaseLinkWithStats, TaxIdCollection};
 use meteroid_grpc::meteroid::api::purchaselinks::v1 as server;
-use meteroid_store::domain::purchase_links::{
-    AllowedBuyerTypes, PurchaseLinkWithStats, TaxIdCollection,
-};
 
 use meteroid_app::conversions::{AsProtoOpt, ProtoConv};
 

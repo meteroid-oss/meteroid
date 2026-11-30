@@ -11,17 +11,18 @@ use error_stack::{Report, ResultExt};
 use itertools::Itertools;
 use meteroid_app::features::WhitelabelResolver;
 use meteroid_app::services::storage::{self, ObjectStoreService};
+use meteroid_domain::StoreResult;
+use meteroid_domain::customer_emails::{AudienceSubject, EmailContext, EmailKind};
+use meteroid_domain::entity_activity::{Activity, ActivityType, AuditInput, EntityType};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::pgmq::{
+    EmailSendAttempts, PgmqMessage, PgmqMessageNew, PgmqQueue, SendEmailRequest,
+};
 use meteroid_mailer::model::{
     Email, EmailAttachment, EmailAttachmentType, EmailRecipient, is_test_address,
 };
 use meteroid_mailer::render::{Body, Cta, Subject, render};
 use meteroid_mailer::service::MailerService;
-use meteroid_store::domain::customer_emails::{AudienceSubject, EmailContext, EmailKind};
-use meteroid_store::domain::entity_activity::{Activity, ActivityType, AuditInput, EntityType};
-use meteroid_store::domain::pgmq::{
-    EmailSendAttempts, PgmqMessage, PgmqMessageNew, PgmqQueue, SendEmailRequest,
-};
-use meteroid_store::errors::StoreError;
 use meteroid_store::hooks::QuoteDocuments;
 use meteroid_store::repositories::customer_emails::{
     CLAIM_IN_FLIGHT_WINDOW, ClaimFinish, ClaimOutcome,
@@ -40,7 +41,7 @@ use meteroid_store::services::customer_emails::{
     layout_for_entity, sender_ctx, tenant_test_mode,
 };
 use meteroid_store::services::customer_locale::customer_locale_for;
-use meteroid_store::{Services, Store, StoreResult};
+use meteroid_store::{Services, Store};
 use std::sync::Arc;
 
 /// Transport retries: 1 min doubling to 1 h, for about a day.

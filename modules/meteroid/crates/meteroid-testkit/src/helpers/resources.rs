@@ -2,9 +2,9 @@
 //! earlier scenarios became, and a customer's resource per key.
 use common_domain::actor::Actor;
 use common_domain::ids::{AliasOr, CustomerId, ResourceId, TenantId};
+use meteroid_domain::resources::ResourceType;
+use meteroid_domain::{BillableMetricUpdate, MetricAttribution};
 use meteroid_store::Store;
-use meteroid_store::domain::resources::ResourceType;
-use meteroid_store::domain::{BillableMetricUpdate, MetricAttribution};
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 use meteroid_store::repositories::resources::{
     ResourceTypeNew, ResourceUpsert, ResourcesInterface,

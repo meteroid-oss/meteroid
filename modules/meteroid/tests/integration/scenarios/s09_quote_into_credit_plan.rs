@@ -5,13 +5,11 @@
 //! override directly (see FOLLOWUPS "Scenario tests").
 use common_domain::ids::{CreditGrantId, CustomerId, PriceComponentId, SubscriptionId};
 use diesel_models::customer_credit::CustomerCreditEntryRow;
-use meteroid_store::domain::Invoice;
-use meteroid_store::domain::enums::BillingPeriodEnum;
-use meteroid_store::domain::price_components::{CreditExpiry, PriceEntry, PriceInput};
-use meteroid_store::domain::prices::Pricing;
-use meteroid_store::domain::subscription_components::{
-    ComponentOverride, CreateSubscriptionComponents,
-};
+use meteroid_domain::Invoice;
+use meteroid_domain::enums::BillingPeriodEnum;
+use meteroid_domain::price_components::{CreditExpiry, PriceEntry, PriceInput};
+use meteroid_domain::prices::Pricing;
+use meteroid_domain::subscription_components::{ComponentOverride, CreateSubscriptionComponents};
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::credit_notes::CreditType;
 use rust_decimal_macros::dec;
@@ -252,8 +250,8 @@ async fn s09_late_pack_paid_in_part_then_forgiven_credits_the_paid_share_back() 
 /// 10000 is credited back.
 async fn forgiven_late_pack(paid_on: chrono::DateTime<chrono::Utc>, via_sweep: bool, used: bool) {
     use common_domain::actor::Actor;
-    use meteroid_store::domain::LineItemKind;
-    use meteroid_store::domain::enums::InvoicePaymentStatus;
+    use meteroid_domain::LineItemKind;
+    use meteroid_domain::enums::InvoicePaymentStatus;
     use meteroid_store::repositories::credit_notes::{CreateCreditNoteParams, CreditLineItem};
 
     let h = Halyard::new().await;

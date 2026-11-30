@@ -8,15 +8,15 @@ use crate::v2::problem::{Problem, ProblemCode};
 use common_domain::ids::{
     BillableMetricId, CreditUnitId, ManagedQuantityId, ProductId, RateCardId,
 };
-use meteroid_store::domain::credit_units::PriceCreditUnit as DomainCreditUnit;
-use meteroid_store::domain::enums::{BillingPeriodEnum, BillingType};
-use meteroid_store::domain::price_components::{
+use meteroid_domain::credit_units::PriceCreditUnit as DomainCreditUnit;
+use meteroid_domain::enums::{BillingPeriodEnum, BillingType};
+use meteroid_domain::price_components::{
     CreditExpiry as DomainExpiry, CreditRollover as DomainRollover, DimensionRate as DomainRate,
     DimensionRates as DomainRates, DowngradePolicy, PriceInput, RatingModel, TierRow,
     UpgradePolicy, UsagePricingModel,
 };
-use meteroid_store::domain::prices::{FeeStructure, Pricing, UsageModel};
-use meteroid_store::domain::rate_cards::RateCardUnmatched;
+use meteroid_domain::prices::{FeeStructure, Pricing, UsageModel};
+use meteroid_domain::rate_cards::RateCardUnmatched;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -878,7 +878,7 @@ pub fn decimal_map(
 
 pub fn check_price(price: &ChargePrice, metered: bool, path: &str) -> Result<(), Problem> {
     let currency = price.currency.trim().to_ascii_uppercase();
-    if meteroid_store::constants::Currencies::resolve_currency(&currency).is_none() {
+    if meteroid_domain::constants::Currencies::resolve_currency(&currency).is_none() {
         return Err(Problem::field(
             format!("{path}/currency"),
             "invalid",

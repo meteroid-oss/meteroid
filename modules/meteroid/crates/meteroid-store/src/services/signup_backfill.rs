@@ -1,11 +1,6 @@
 //! Starts the customers of a product line with no plan there on its free sign-up plan.
 use std::collections::BTreeSet;
 
-use crate::StoreResult;
-use crate::domain::Address;
-use crate::domain::eligibility::{self, CustomerFacts};
-use crate::domain::outbox_event::SubscriptionOrigin;
-use crate::errors::StoreError;
 use crate::repositories::credit::customer_credit::lock_customer_tx;
 use crate::repositories::customers::CustomersInterfaceAuto;
 use crate::services::ServicesEdge;
@@ -19,6 +14,11 @@ use diesel_models::query::product_family_journeys::{
     count_planless, count_unfinished, is_planless, planless_customer_facts, planless_customer_ids,
 };
 use error_stack::Report;
+use meteroid_domain::Address;
+use meteroid_domain::StoreResult;
+use meteroid_domain::eligibility::{self, CustomerFacts};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::SubscriptionOrigin;
 use scoped_futures::ScopedFutureExt;
 
 /// Who a backfill would start on the sign-up plan, and who it leaves off, as counts.

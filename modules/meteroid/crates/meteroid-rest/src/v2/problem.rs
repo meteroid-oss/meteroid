@@ -5,11 +5,11 @@ use axum::response::{IntoResponse, Response};
 use error_stack::Report;
 use http::{HeaderValue, StatusCode};
 use meteroid_app::errors::RestApiError;
-use meteroid_store::adapters::payment::error::CustomerFacingMessage;
-use meteroid_store::errors::{
+use meteroid_domain::errors::{
     EntitlementRefusal, IdempotencyKeyReused, IdempotencyRunCommitted, NotInPlan, OfferRefusal,
     PaymentDeclined, RateLimited, StateRefusal, StoreError,
 };
+use meteroid_store::adapters::payment::error::CustomerFacingMessage;
 use meteroid_store::repositories::resources::{ResourceAtFault, ResourceRefusal};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -1122,7 +1122,7 @@ mod tests {
     }
 
     fn every_refusal() -> Vec<OfferRefusal> {
-        use meteroid_store::errors::{NotApplicable, NotRedeemable};
+        use meteroid_domain::errors::{NotApplicable, NotRedeemable};
         let mut all = vec![
             OfferRefusal::Unavailable,
             OfferRefusal::AlreadyGiven,
@@ -1195,7 +1195,7 @@ mod tests {
         assert_eq!(given.errors[0].message, "had it");
         let expired = Problem::at(
             "/coupons/0",
-            OfferRefusal::NotRedeemable(meteroid_store::errors::NotRedeemable::Expired)
+            OfferRefusal::NotRedeemable(meteroid_domain::errors::NotRedeemable::Expired)
                 .report("Coupon WINTER20 has expired"),
         );
         assert_eq!(expired.errors[0].path, "/coupons/0");

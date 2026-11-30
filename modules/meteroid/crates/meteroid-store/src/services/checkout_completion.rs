@@ -1,7 +1,3 @@
-use crate::StoreResult;
-use crate::domain::CheckoutSession;
-use crate::domain::payment_transactions::{PaymentIntent, PaymentNextAction, PaymentTransaction};
-use crate::errors::StoreError;
 use crate::repositories::purchase_links::checkout_accepts_coupon_codes_tx;
 use crate::services::Services;
 use crate::services::payment::process_payment::{ChargeAnswer, CheckoutChargeClaim};
@@ -18,6 +14,10 @@ use diesel_models::enums::PaymentStatusEnum;
 use diesel_models::errors::DatabaseError;
 use diesel_models::payments::{PaymentTransactionRow, PaymentTransactionRowPatch};
 use error_stack::Report;
+use meteroid_domain::CheckoutSession;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::payment_transactions::{PaymentIntent, PaymentNextAction, PaymentTransaction};
 use scoped_futures::ScopedFutureExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -360,7 +360,7 @@ impl Services {
             .store
             .consolidate_intent_and_transaction_tx(
                 conn,
-                &crate::domain::entity_activity::Actor::System,
+                &meteroid_domain::entity_activity::Actor::System,
                 row.into(),
                 answer.payment_intent.clone(),
             )
@@ -499,7 +499,7 @@ impl Services {
                 .map_err(Into::<Report<StoreError>>::into)?;
             self.adopt_default_payment_method_tx(
                 conn,
-                &crate::domain::entity_activity::Actor::Customer {
+                &meteroid_domain::entity_activity::Actor::Customer {
                     id: method.customer_id,
                 },
                 tenant_id,
@@ -685,18 +685,17 @@ fn direct_charge_result(
     payment_method_id: CustomerPaymentMethodId,
 ) -> StoreResult<DirectChargeResult> {
     match payment_intent.status {
-        crate::domain::PaymentStatusEnum::Settled | crate::domain::PaymentStatusEnum::Pending => {
-            Ok(DirectChargeResult {
-                payment_intent,
-                transaction_id,
-                amount,
-                currency,
-                payment_method_id,
-            })
-        }
-        status @ (crate::domain::PaymentStatusEnum::Failed
-        | crate::domain::PaymentStatusEnum::Cancelled) => {
-            let cancelled = status == crate::domain::PaymentStatusEnum::Cancelled;
+        meteroid_domain::PaymentStatusEnum::Settled
+        | meteroid_domain::PaymentStatusEnum::Pending => Ok(DirectChargeResult {
+            payment_intent,
+            transaction_id,
+            amount,
+            currency,
+            payment_method_id,
+        }),
+        status @ (meteroid_domain::PaymentStatusEnum::Failed
+        | meteroid_domain::PaymentStatusEnum::Cancelled) => {
+            let cancelled = status == meteroid_domain::PaymentStatusEnum::Cancelled;
             let error_message = payment_intent
                 .last_payment_error
                 .clone()
@@ -726,7 +725,8 @@ fn direct_charge_result(
                 ),
             )
         }
-        crate::domain::PaymentStatusEnum::Ready | crate::domain::PaymentStatusEnum::Refunded => {
+        meteroid_domain::PaymentStatusEnum::Ready
+        | meteroid_domain::PaymentStatusEnum::Refunded => {
             // A fresh charge is never Ready or already-Refunded; treat as unexpected.
             Err(Report::new(StoreError::PaymentError(
                 "Payment intent in unexpected state".to_string(),

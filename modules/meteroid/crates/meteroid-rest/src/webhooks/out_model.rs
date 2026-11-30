@@ -25,10 +25,8 @@ use common_domain::ids::{
     ResourceId, RetentionSessionId, RolloutId, SqlQueryId, SqlQueryRunId, SqlQueryScheduleId,
     SubscriptionId, WorkflowId, WorkflowRunId, string_serde, string_serde_opt, string_serde_vec,
 };
-use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_rest_common::model::BillingPeriodEnum;
-use meteroid_store::domain::alert_events::AlertTriggeredEvent;
-use meteroid_store::domain::outbox_event::{
+use meteroid_domain::alert_events::AlertTriggeredEvent;
+use meteroid_domain::outbox_event::{
     AddOnEvent, BillableMetricEvent, BudgetAlertEvent, CheckoutPaymentKeptAsCreditEvent,
     CouponEvent, CreditGrantExpiredEvent, CreditGrantUpdatedEvent, CreditNoteEvent, CustomerEvent,
     EntitlementAlertEvent, InvoiceEvent, InvoicePdfGeneratedEvent, OfferAppliedEvent,
@@ -39,14 +37,16 @@ use meteroid_store::domain::outbox_event::{
     WalletCreditRecoveredEvent, WalletCreditUnrecoveredEvent, WalletDebitedEvent,
     WalletDepletedEvent, WalletFundedEvent, WalletRecoveredEvent,
 };
-use meteroid_store::domain::renewals::{RenewalMode, RenewalSource, RenewalUpcomingEvent};
-use meteroid_store::domain::retention_events::{
+use meteroid_domain::renewals::{RenewalMode, RenewalSource, RenewalUpcomingEvent};
+use meteroid_domain::retention_events::{
     RetentionOfferKind, RetentionOutcome, RetentionSessionEvent,
 };
-use meteroid_store::domain::rollouts::{LineChange, PriceLine};
-use meteroid_store::domain::sql_query_events::SqlScheduledRunEvent;
-use meteroid_store::domain::usage_alert_events::{AlertLevel, AlertResource, GrantEndReason};
-use meteroid_store::domain::wallet_events::GrantLapseReason;
+use meteroid_domain::rollouts::{LineChange, PriceLine};
+use meteroid_domain::sql_query_events::SqlScheduledRunEvent;
+use meteroid_domain::usage_alert_events::{AlertLevel, AlertResource, GrantEndReason};
+use meteroid_domain::wallet_events::GrantLapseReason;
+use meteroid_rest_common::datetime::ApiDateTime;
+use meteroid_rest_common::model::BillingPeriodEnum;
 use o2o::o2o;
 use serde::{Deserialize, Serialize};
 use serde_with::skip_serializing_none;
@@ -119,9 +119,9 @@ pub enum SubscriptionUpdateType {
     CancellationScheduled,
 }
 
-impl From<meteroid_store::domain::outbox_event::SubscriptionUpdateType> for SubscriptionUpdateType {
-    fn from(value: meteroid_store::domain::outbox_event::SubscriptionUpdateType) -> Self {
-        use meteroid_store::domain::outbox_event::SubscriptionUpdateType as Domain;
+impl From<meteroid_domain::outbox_event::SubscriptionUpdateType> for SubscriptionUpdateType {
+    fn from(value: meteroid_domain::outbox_event::SubscriptionUpdateType) -> Self {
+        use meteroid_domain::outbox_event::SubscriptionUpdateType as Domain;
         match value {
             Domain::Activated => Self::Activated,
             Domain::TrialEnded => Self::TrialEnded,
@@ -140,7 +140,7 @@ impl From<meteroid_store::domain::outbox_event::SubscriptionUpdateType> for Subs
 
 /// What created a subscription, on a `subscription.created` it was not asked for alone.
 #[derive(Clone, Copy, Debug, Serialize, o2o, utoipa::ToSchema)]
-#[from_owned(meteroid_store::domain::outbox_event::SubscriptionOrigin)]
+#[from_owned(meteroid_domain::outbox_event::SubscriptionOrigin)]
 #[schema(as = SubscriptionOrigin)]
 #[serde(rename_all = "snake_case")]
 pub enum SubscriptionOrigin {
@@ -250,8 +250,8 @@ impl From<QuoteAcceptedEvent> for WebhookOutQuoteEventData {
     }
 }
 
-impl From<meteroid_store::domain::outbox_event::QuoteStatusEvent> for WebhookOutQuoteEventData {
-    fn from(value: meteroid_store::domain::outbox_event::QuoteStatusEvent) -> Self {
+impl From<meteroid_domain::outbox_event::QuoteStatusEvent> for WebhookOutQuoteEventData {
+    fn from(value: meteroid_domain::outbox_event::QuoteStatusEvent) -> Self {
         WebhookOutQuoteEventData {
             quote_id: value.quote_id,
             customer_id: value.customer_id,
@@ -1562,10 +1562,8 @@ pub struct WebhookOutWorkflowRunEventData {
     pub finished_at: Option<ApiDateTime>,
 }
 
-impl From<meteroid_store::domain::workflow_events::WorkflowRunEvent>
-    for WebhookOutWorkflowRunEventData
-{
-    fn from(event: meteroid_store::domain::workflow_events::WorkflowRunEvent) -> Self {
+impl From<meteroid_domain::workflow_events::WorkflowRunEvent> for WebhookOutWorkflowRunEventData {
+    fn from(event: meteroid_domain::workflow_events::WorkflowRunEvent) -> Self {
         Self {
             run_id: event.run_id,
             workflow_id: event.workflow_id,
@@ -1613,10 +1611,10 @@ pub struct WebhookOutCustomerSignalEventData {
     pub evidence: Option<serde_json::Value>,
 }
 
-impl From<meteroid_store::domain::customer_signal_events::CustomerSignalEvent>
+impl From<meteroid_domain::customer_signal_events::CustomerSignalEvent>
     for WebhookOutCustomerSignalEventData
 {
-    fn from(event: meteroid_store::domain::customer_signal_events::CustomerSignalEvent) -> Self {
+    fn from(event: meteroid_domain::customer_signal_events::CustomerSignalEvent) -> Self {
         let text = |value: serde_json::Value| value.as_str().map(str::to_owned);
         Self {
             signal_id: event.signal_id.to_string(),
@@ -1892,9 +1890,9 @@ pub enum WebhookOutTrialOutcome {
     AwaitingDecision,
 }
 
-impl From<meteroid_store::domain::trials::TrialOutcome> for WebhookOutTrialOutcome {
-    fn from(outcome: meteroid_store::domain::trials::TrialOutcome) -> Self {
-        use meteroid_store::domain::trials::TrialOutcome as Domain;
+impl From<meteroid_domain::trials::TrialOutcome> for WebhookOutTrialOutcome {
+    fn from(outcome: meteroid_domain::trials::TrialOutcome) -> Self {
+        use meteroid_domain::trials::TrialOutcome as Domain;
         match outcome {
             Domain::Converted => Self::Converted,
             Domain::Cancelled => Self::Cancelled,
@@ -1955,7 +1953,7 @@ pub enum WebhookOutOfferSource {
 
 impl WebhookOutOfferSource {
     fn named(raw: &str) -> Option<Self> {
-        use meteroid_store::domain::offers::OfferSource as Domain;
+        use meteroid_domain::offers::OfferSource as Domain;
         [
             (Domain::Plan, Self::Plan),
             (Domain::Operator, Self::Catalog),
@@ -2019,7 +2017,7 @@ pub enum WebhookOutGrantKind {
 
 impl WebhookOutGrantKind {
     fn named(raw: &str) -> Option<Self> {
-        use meteroid_store::domain::offers::GrantKind as Domain;
+        use meteroid_domain::offers::GrantKind as Domain;
         [
             (Domain::Discount, Self::Discount),
             (Domain::Credit, Self::Credit),
@@ -3330,8 +3328,8 @@ mod wallet_payload_tests {
     use super::*;
 
     use common_domain::ids::{TenantId, WalletId};
-    use meteroid_store::domain::credit::GrantScope;
-    use meteroid_store::domain::wallet_events::{
+    use meteroid_domain::credit::GrantScope;
+    use meteroid_domain::wallet_events::{
         WalletAutoTopUpConsentChangedEvent, WalletBalanceLowEvent, WalletDebitedEvent,
         WalletRecoveredEvent,
     };
@@ -3464,20 +3462,20 @@ mod wallet_payload_tests {
 
 /// Whether a saved payment is a collection that failed: what `payment.failed` announces.
 pub fn is_failed_collection(
-    event: &meteroid_store::domain::outbox_event::PaymentTransactionEvent,
+    event: &meteroid_domain::outbox_event::PaymentTransactionEvent,
 ) -> bool {
     event.payment_type.is_collection()
-        && event.status == meteroid_store::domain::PaymentStatusEnum::Failed
+        && event.status == meteroid_domain::PaymentStatusEnum::Failed
         && event.refunded_at.is_none()
 }
 
 /// The save that settled a collection: `payment.succeeded`. A partial refund or reversal saves
 /// the payment again, still `Settled`; that save is not a second success.
 pub fn is_settled_collection(
-    event: &meteroid_store::domain::outbox_event::PaymentTransactionEvent,
+    event: &meteroid_domain::outbox_event::PaymentTransactionEvent,
 ) -> bool {
     event.payment_type.is_collection()
-        && event.status == meteroid_store::domain::PaymentStatusEnum::Settled
+        && event.status == meteroid_domain::PaymentStatusEnum::Settled
         && event.settled_now
 }
 
@@ -3485,9 +3483,9 @@ pub fn is_settled_collection(
 /// can differ from the outbox routing key (`add_on.*` is `addon.*`, `checkout.*` is
 /// `checkout_session.*`, as the resource it is about).
 pub fn webhook_event_type(
-    event: &meteroid_store::domain::outbox_event::OutboxEvent,
+    event: &meteroid_domain::outbox_event::OutboxEvent,
 ) -> Option<WebhookOutEventTypeEnum> {
-    use meteroid_store::domain::outbox_event::OutboxEvent;
+    use meteroid_domain::outbox_event::OutboxEvent;
     use std::str::FromStr;
     match event {
         OutboxEvent::PaymentTransactionSaved(e) if is_failed_collection(e) => {
@@ -3516,7 +3514,7 @@ fn webhook_name(routing_key: &str) -> String {
 #[cfg(test)]
 mod webhook_event_type_tests {
     use super::*;
-    use meteroid_store::domain::outbox_event::EventType;
+    use meteroid_domain::outbox_event::EventType;
     use std::str::FromStr;
     use strum::IntoEnumIterator;
 

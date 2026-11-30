@@ -4,13 +4,6 @@
 //! payment (`amount_disputed`) and the invoice (`payment_disputed_at`), and booked. A failed
 //! collection (a direct debit returned by the bank) reopens the invoice instead. Neither ever takes
 //! more than the payment still holds: what a provider withdraws above it is kept as excess.
-use crate::StoreResult;
-use crate::domain::PaymentIntent;
-use crate::domain::entity_activity::Actor;
-use crate::domain::enums::{PaymentStatusEnum as S, ReversalKind};
-use crate::domain::outbox_event::OutboxEvent;
-use crate::domain::payment_transactions::PaymentTransaction;
-use crate::errors::StoreError;
 use crate::repositories::credit::customer_credit::PaymentMovement;
 use crate::repositories::invoice_account;
 use crate::repositories::payment_transactions::{
@@ -30,6 +23,13 @@ use diesel_models::payment_reversal_movements::{
 use diesel_models::payments::{PaymentTransactionRow, PaymentTransactionRowPatch};
 use diesel_models::query::payment_reversal_movements::held_ref;
 use error_stack::Report;
+use meteroid_domain::PaymentIntent;
+use meteroid_domain::StoreResult;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::enums::{PaymentStatusEnum as S, ReversalKind};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::payment_transactions::PaymentTransaction;
 use uuid::Uuid;
 
 /// What the payment still holds for a reversal: what neither a refund nor a refund in flight gave

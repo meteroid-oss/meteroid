@@ -8,7 +8,7 @@ use axum::response::IntoResponse;
 use common_domain::ids::CouponId;
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::StatusCode;
-use meteroid_store::domain::coupons::{
+use meteroid_domain::coupons::{
     CouponNew, CouponOptions, CouponPatch, CouponShape, CouponStatusPatch,
 };
 use meteroid_store::repositories::coupons::CouponInterface;
@@ -59,10 +59,10 @@ pub async fn list_coupons(
     State(app_state): State<AppState>,
 ) -> Result<impl IntoResponse, RestApiError> {
     let filter = match request.filter {
-        Some(CouponFilterEnum::All) | None => meteroid_store::domain::coupons::CouponFilter::ALL,
-        Some(CouponFilterEnum::Active) => meteroid_store::domain::coupons::CouponFilter::ACTIVE,
-        Some(CouponFilterEnum::Inactive) => meteroid_store::domain::coupons::CouponFilter::INACTIVE,
-        Some(CouponFilterEnum::Archived) => meteroid_store::domain::coupons::CouponFilter::ARCHIVED,
+        Some(CouponFilterEnum::All) | None => meteroid_domain::coupons::CouponFilter::ALL,
+        Some(CouponFilterEnum::Active) => meteroid_domain::coupons::CouponFilter::ACTIVE,
+        Some(CouponFilterEnum::Inactive) => meteroid_domain::coupons::CouponFilter::INACTIVE,
+        Some(CouponFilterEnum::Archived) => meteroid_domain::coupons::CouponFilter::ARCHIVED,
     };
 
     let order_by = validate_order_by(

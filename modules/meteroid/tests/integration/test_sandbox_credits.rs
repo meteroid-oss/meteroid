@@ -10,14 +10,14 @@ use diesel::{ExpressionMethods, QueryDsl};
 use diesel_async::RunQueryDsl;
 use error_stack::bail;
 use metering_grpc::meteroid::metering::v1::event::CustomerId as EventCustomerId;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{BillableMetric, SegmentationMatrix, UsagePeriod};
 use meteroid_seeder::presets;
-use meteroid_store::StoreResult;
 use meteroid_store::clients::usage::{
     EventSearchOptions, EventSearchResult, GroupedUsageData, IngestEventsRequest,
     IngestEventsResult, UsageClient, UsageData, WindowedUsageData,
 };
-use meteroid_store::domain::{BillableMetric, SegmentationMatrix, UsagePeriod};
-use meteroid_store::errors::StoreError;
 use rust_decimal::Decimal;
 
 use crate::data::ids::ORGANIZATION_ID;
@@ -229,7 +229,7 @@ async fn pulse_future_start_subscription_renews_into_cycle_one() {
     use diesel_async::SimpleAsyncConnection;
     use diesel_models::enums::SubscriptionStatusEnum;
     use diesel_models::schema::{billable_metric::dsl as m, subscription::dsl as s};
-    use meteroid_store::domain::LineItem;
+    use meteroid_domain::LineItem;
     use meteroid_store::services::InvoiceDelivery;
 
     let log = Arc::new(EventLog::default());

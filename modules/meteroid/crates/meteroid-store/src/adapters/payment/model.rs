@@ -1,7 +1,7 @@
-use crate::domain::PaymentMethodTypeEnum;
-pub use crate::domain::enums::DeclineKind;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use common_domain::ids::PaymentTransactionId;
+use meteroid_domain::PaymentMethodTypeEnum;
+pub use meteroid_domain::enums::DeclineKind;
 use secrecy::SecretString;
 
 /// Caller-supplied idempotency key for any mutating provider call; adapters MUST
@@ -132,13 +132,13 @@ pub struct PrepareWalletChargeRequest<'a> {
 /// Where the provider sends this connector's webhooks, per its [`ConnectorWebhookRouteEnum`];
 /// `None` for connectors that receive none.
 ///
-/// [`ConnectorWebhookRouteEnum`]: crate::domain::enums::ConnectorWebhookRouteEnum
+/// [`ConnectorWebhookRouteEnum`]: meteroid_domain::enums::ConnectorWebhookRouteEnum
 pub fn connector_webhook_url(
     webhook_base_url: &str,
-    connector: &crate::domain::connectors::Connector,
+    connector: &meteroid_domain::connectors::Connector,
 ) -> Option<String> {
-    use crate::domain::enums::ConnectorWebhookRouteEnum;
     use common_domain::ids::BaseId;
+    use meteroid_domain::enums::ConnectorWebhookRouteEnum;
     let base = webhook_base_url.trim_end_matches('/');
     connector.webhook_route.map(|route| match route {
         ConnectorWebhookRouteEnum::ConnectorId => {
@@ -449,14 +449,14 @@ pub enum RemoteTransactionStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::connectors::{ConnectorConfig, CredentialState, PaymentConnectorConfig};
     use common_domain::ids::{BaseId, TenantId};
+    use meteroid_domain::connectors::{ConnectorConfig, CredentialState, PaymentConnectorConfig};
 
     #[test]
     fn connector_webhook_url_uses_the_id_unless_legacy() {
-        use crate::domain::connectors::Connector;
-        use crate::domain::enums::{ConnectorStatusEnum, ConnectorWebhookRouteEnum};
         use common_domain::ids::ConnectorId;
+        use meteroid_domain::connectors::Connector;
+        use meteroid_domain::enums::{ConnectorStatusEnum, ConnectorWebhookRouteEnum};
 
         let mut connector = Connector {
             id: ConnectorId::new(),
@@ -464,7 +464,7 @@ mod tests {
             tenant_id: TenantId::new(),
             alias: "mollie eu".to_string(),
             config: ConnectorConfig::Payment(PaymentConnectorConfig::draft(
-                crate::domain::enums::PaymentProvider::Mollie,
+                meteroid_domain::enums::PaymentProvider::Mollie,
             )),
             status: ConnectorStatusEnum::Active,
             credentials: CredentialState::Unverified,

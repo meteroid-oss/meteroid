@@ -6,8 +6,8 @@ use diesel_models::PgConn;
 use diesel_models::plans::PlanRow;
 
 use super::{catalog, db, eligibility, invalid};
-use crate::StoreResult;
-use crate::domain::trials::{
+use meteroid_domain::StoreResult;
+use meteroid_domain::trials::{
     MAX_TRIAL_DAYS, ResolvedTrial, TrialEligibility, TrialEndAction, TrialLength, TrialOffer,
     TrialRequest, TrialWithoutCard,
 };
@@ -51,7 +51,7 @@ pub(crate) async fn resolve_trial_tx(
     signed: bool,
 ) -> StoreResult<Option<ResolvedTrial>> {
     if !signed && let TrialRequest::Custom { free, .. } = request {
-        crate::domain::trials::refuse_billed(*free)?;
+        meteroid_domain::trials::refuse_billed(*free)?;
     }
     resolve_tx(conn, tenant_id, plan, billing_start, customer, request).await
 }
@@ -153,8 +153,10 @@ fn of_offer(offer: &TrialOffer, plan_id: PlanId) -> ResolvedTrial {
     }
 }
 
-pub(super) fn already_had(offer: &TrialOffer) -> error_stack::Report<crate::errors::StoreError> {
-    crate::errors::TrialRefusal::AlreadyHad.report(format!(
+pub(super) fn already_had(
+    offer: &TrialOffer,
+) -> error_stack::Report<meteroid_domain::errors::StoreError> {
+    meteroid_domain::errors::TrialRefusal::AlreadyHad.report(format!(
         "the customer has already had this trial ({})",
         offer.name
     ))

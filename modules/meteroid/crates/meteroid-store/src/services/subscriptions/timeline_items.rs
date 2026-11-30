@@ -16,18 +16,18 @@ use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
 use scoped_futures::ScopedFutureExt;
 
-use crate::StoreResult;
-use crate::domain::scheduled_events::{
+use crate::repositories::subscriptions::SubscriptionInterface;
+use crate::services::Services;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::scheduled_events::{
     ResolvedAddOnInsert, ResolvedComponentInsert, ScheduledEventData, ScheduledEventNew,
 };
-use crate::domain::subscription_components::SubscriptionFee;
-use crate::domain::subscription_phases::{
+use meteroid_domain::subscription_components::SubscriptionFee;
+use meteroid_domain::subscription_phases::{
     DatedDiscount, DatedDiscountInput, DiscountTerms, ITEM_ADD_ON, ITEM_DISCOUNT, ItemEnd,
     TimelineItem, TimelineItemInput, price_of, repriced,
 };
-use crate::errors::StoreError;
-use crate::repositories::subscriptions::SubscriptionInterface;
-use crate::services::Services;
 
 fn db<T>(result: diesel_models::DbResult<T>) -> StoreResult<T> {
     result.map_err(Into::into)
@@ -184,7 +184,7 @@ pub(crate) async fn remove_item_tx(
         })?;
     let started = item.start_date <= common_clock::now().date_naive();
     let free = item.kind == ITEM_ADD_ON
-        && serde_json::from_value::<crate::domain::subscription_phases::TimelineItemTerms>(
+        && serde_json::from_value::<meteroid_domain::subscription_phases::TimelineItemTerms>(
             item.terms.clone(),
         )
         .is_ok_and(|terms| terms.free);
@@ -766,10 +766,10 @@ pub(in crate::services) async fn write_discount_tx(
             .subscription
             .currency;
     // The whole charge, as a quote line's discount or a coupon on its line: a capacity's overage too.
-    let discounted = crate::domain::quote_document::discount_fee(
+    let discounted = meteroid_domain::quote_document::discount_fee(
         &fee,
         input.percent,
-        crate::domain::subscription_phases::precision_of(&currency),
+        meteroid_domain::subscription_phases::precision_of(&currency),
     );
 
     let item_id = uuid::Uuid::now_v7();

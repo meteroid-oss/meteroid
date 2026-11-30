@@ -2,8 +2,8 @@
 
 use diesel_models::enums::SubscriptionStatusEnum;
 use diesel_models::subscriptions::SubscriptionRow;
-use meteroid_store::domain::Invoice;
-use meteroid_store::domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum};
+use meteroid_domain::Invoice;
+use meteroid_domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum};
 
 use super::TestEnv;
 
@@ -15,7 +15,7 @@ use super::TestEnv;
 /// to its current period; none before billing starts.
 pub fn derived_cycle_index(sub: &SubscriptionRow) -> Option<i32> {
     sub.billing_start_date.map(|start| {
-        meteroid_store::utils::periods::calculate_elapsed_cycles(
+        meteroid_domain::utils::periods::calculate_elapsed_cycles(
             start,
             sub.current_period_start,
             &sub.period.clone().into(),

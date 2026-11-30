@@ -11,15 +11,15 @@ use diesel_models::plans::{PlanRowNew, PlanRowPatch};
 use diesel_models::price_components::PriceComponentRowNew;
 use diesel_models::products::ProductRowNew;
 use meteroid::workers::pgmq::processors::run_once_invoice_orchestration;
-use meteroid_store::clients::usage::MockUsageClient;
-use meteroid_store::domain::coupons::{CouponDiscount, CouponNew};
-use meteroid_store::domain::enums::InvoiceStatusEnum;
-use meteroid_store::domain::subscription_coupons::CreateSubscriptionCoupon;
-use meteroid_store::domain::{
+use meteroid_domain::coupons::{CouponDiscount, CouponNew};
+use meteroid_domain::enums::InvoiceStatusEnum;
+use meteroid_domain::subscription_coupons::CreateSubscriptionCoupon;
+use meteroid_domain::{
     Address, BillingPeriodEnum, CreateSubscription, CreateSubscriptionCoupons, CustomerTaxRate,
     FeeType, InvoicingEntityPatch, PaginationRequest, SubscriptionActivationCondition,
     SubscriptionNew, TermRate,
 };
+use meteroid_store::clients::usage::MockUsageClient;
 use meteroid_store::repositories::coupons::CouponInterface;
 use meteroid_store::repositories::credit_notes::{
     CreateCreditNoteParams, CreditLineItem, CreditType,
@@ -62,7 +62,7 @@ async fn test_credit_note_partial_credits() {
             common_domain::actor::Actor::System,
             InvoicingEntityPatch {
                 id: INVOICING_ENTITY_ID,
-                tax_resolver: Some(meteroid_store::domain::enums::TaxResolverEnum::Manual),
+                tax_resolver: Some(meteroid_domain::enums::TaxResolverEnum::Manual),
                 ..Default::default()
             },
             TENANT_ID,
@@ -898,7 +898,7 @@ async fn test_credit_note_refund_with_applied_credits() {
 
     assert_eq!(
         credit_note.status,
-        meteroid_store::domain::enums::CreditNoteStatus::Draft,
+        meteroid_domain::enums::CreditNoteStatus::Draft,
         "Credit note should be draft until processed"
     );
 
@@ -930,7 +930,7 @@ async fn test_credit_note_refund_with_applied_credits() {
 
     assert_eq!(
         finalized.status,
-        meteroid_store::domain::enums::CreditNoteStatus::Finalized,
+        meteroid_domain::enums::CreditNoteStatus::Finalized,
         "Credit note should be finalized"
     );
 
@@ -948,7 +948,7 @@ async fn test_credit_note_refund_with_applied_credits() {
     assert_eq!(after.amount_due, 0, "nothing is billed any more");
     assert_eq!(
         after.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Paid
+        meteroid_domain::enums::InvoicePaymentStatus::Paid
     );
 }
 
@@ -980,7 +980,7 @@ async fn test_credit_note_partial_amounts() {
             common_domain::actor::Actor::System,
             InvoicingEntityPatch {
                 id: INVOICING_ENTITY_ID,
-                tax_resolver: Some(meteroid_store::domain::enums::TaxResolverEnum::Manual),
+                tax_resolver: Some(meteroid_domain::enums::TaxResolverEnum::Manual),
                 ..Default::default()
             },
             TENANT_ID,
@@ -1271,7 +1271,7 @@ async fn test_credit_note_partial_amounts() {
 async fn mark_invoice_paid_and_settle(
     services: &meteroid_store::Services,
     store: &meteroid_store::Store,
-    invoice: &meteroid_store::domain::Invoice,
+    invoice: &meteroid_domain::Invoice,
 ) {
     services
         .mark_invoice_as_paid(
@@ -1292,7 +1292,7 @@ pub(crate) async fn setup_unpaid_invoice() -> (
     meteroid_it::container::MeteroidSetup,
     meteroid_store::Services,
     meteroid_store::Store,
-    meteroid_store::domain::Invoice,
+    meteroid_domain::Invoice,
 ) {
     setup_unpaid_invoice_with_credit(0).await
 }
@@ -1305,7 +1305,7 @@ async fn setup_unpaid_invoice_with_credit(
     meteroid_it::container::MeteroidSetup,
     meteroid_store::Services,
     meteroid_store::Store,
-    meteroid_store::domain::Invoice,
+    meteroid_domain::Invoice,
 ) {
     helpers::init::logging();
     let postgres_connection_string =
@@ -1398,7 +1398,7 @@ async fn setup_unpaid_invoice_with_credit(
     assert_eq!(invoice.status, InvoiceStatusEnum::Finalized);
     assert_eq!(
         invoice.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Unpaid
+        meteroid_domain::enums::InvoicePaymentStatus::Unpaid
     );
     assert!(invoice.amount_due > 0);
 
@@ -1408,7 +1408,7 @@ async fn setup_unpaid_invoice_with_credit(
 async fn fetch_invoice(
     store: &meteroid_store::Store,
     invoice_id: common_domain::ids::InvoiceId,
-) -> meteroid_store::domain::Invoice {
+) -> meteroid_domain::Invoice {
     store
         .get_invoice_by_id(TENANT_ID, invoice_id)
         .await
@@ -1444,7 +1444,7 @@ async fn test_credit_note_debt_cancellation_full_settles_invoice() {
     assert_eq!(before.amount_due, invoice.amount_due);
     assert_eq!(
         before.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Unpaid
+        meteroid_domain::enums::InvoicePaymentStatus::Unpaid
     );
 
     // Finalize and verify settlement.
@@ -1461,7 +1461,7 @@ async fn test_credit_note_debt_cancellation_full_settles_invoice() {
     assert_eq!(after.amount_due, 0, "Invoice should be fully settled");
     assert_eq!(
         after.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Paid,
+        meteroid_domain::enums::InvoicePaymentStatus::Paid,
         "Invoice should be marked Paid"
     );
     assert!(after.paid_at.is_some(), "paid_at should be set");
@@ -1516,7 +1516,7 @@ async fn test_credit_note_debt_cancellation_partial_leaves_unpaid() {
     assert!(after.amount_due > 0);
     assert_eq!(
         after.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Unpaid,
+        meteroid_domain::enums::InvoicePaymentStatus::Unpaid,
         "Invoice should still be Unpaid"
     );
 }
@@ -1612,7 +1612,7 @@ async fn test_credit_note_debt_cancellation_void_reverts_invoice() {
     let paid = fetch_invoice(&store, invoice.id).await;
     assert_eq!(
         paid.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Paid
+        meteroid_domain::enums::InvoicePaymentStatus::Paid
     );
     assert_eq!(paid.amount_due, 0);
 
@@ -1629,7 +1629,7 @@ async fn test_credit_note_debt_cancellation_void_reverts_invoice() {
     );
     assert_eq!(
         reverted.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Unpaid,
+        meteroid_domain::enums::InvoicePaymentStatus::Unpaid,
         "Invoice with no payments should revert to Unpaid"
     );
     assert!(
@@ -1714,7 +1714,7 @@ async fn test_credit_note_void_locks_customer_before_note() {
 /// Finalized DebtCancellation credit note, ready to be reissued as a correction.
 pub(crate) async fn create_and_finalize_debt_cancellation_cn(
     store: &meteroid_store::Store,
-    invoice: &meteroid_store::domain::Invoice,
+    invoice: &meteroid_domain::Invoice,
 ) {
     let cn = store
         .create_credit_note(
@@ -1754,7 +1754,7 @@ async fn test_create_corrected_invoice_after_debt_cancellation() {
     assert_eq!(corrected.currency, invoice.currency);
     assert_eq!(
         corrected.invoice_type,
-        meteroid_store::domain::InvoiceType::OneOff,
+        meteroid_domain::InvoiceType::OneOff,
         "a correction is a one-time remediation, not recurring revenue"
     );
     assert!(corrected.manual);
@@ -1952,7 +1952,7 @@ async fn test_cn_with_reissue_unpaid_full_dc_happy_path() {
                 custom_properties: None,
             },
             true,
-            meteroid_store::domain::enums::OperatorNoteKind::Goodwill,
+            meteroid_domain::enums::OperatorNoteKind::Goodwill,
         )
         .await
         .unwrap();
@@ -1961,7 +1961,7 @@ async fn test_cn_with_reissue_unpaid_full_dc_happy_path() {
 
     assert_eq!(
         credit_note.status,
-        meteroid_store::domain::enums::CreditNoteStatus::Finalized
+        meteroid_domain::enums::CreditNoteStatus::Finalized
     );
     assert_eq!(credit_note.credit_type, CreditType::DebtCancellation);
     assert_eq!(credit_note.total.abs(), invoice.total);
@@ -1970,16 +1970,13 @@ async fn test_cn_with_reissue_unpaid_full_dc_happy_path() {
     assert_eq!(parent.amount_due, 0);
     assert_eq!(
         parent.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Paid
+        meteroid_domain::enums::InvoicePaymentStatus::Paid
     );
 
     assert_eq!(corrected.status, InvoiceStatusEnum::Draft);
     assert_eq!(corrected.parent_invoice_id, Some(invoice.id));
     assert_eq!(corrected.subscription_id, invoice.subscription_id);
-    assert_eq!(
-        corrected.invoice_type,
-        meteroid_store::domain::InvoiceType::OneOff
-    );
+    assert_eq!(corrected.invoice_type, meteroid_domain::InvoiceType::OneOff);
     assert!(corrected.manual);
     assert_eq!(corrected.line_items.len(), invoice.line_items.len());
 
@@ -2007,7 +2004,7 @@ async fn test_cn_with_reissue_rejected_if_already_reissued() {
                 custom_properties: None,
             },
             true,
-            meteroid_store::domain::enums::OperatorNoteKind::Goodwill,
+            meteroid_domain::enums::OperatorNoteKind::Goodwill,
         )
         .await
         .unwrap();
@@ -2051,7 +2048,7 @@ async fn test_cn_with_reissue_rejected_when_partial() {
                 custom_properties: None,
             },
             true,
-            meteroid_store::domain::enums::OperatorNoteKind::Goodwill,
+            meteroid_domain::enums::OperatorNoteKind::Goodwill,
         )
         .await
         .expect_err("partial CN + reissue must fail");
@@ -2094,7 +2091,7 @@ async fn test_cn_with_reissue_paid_full_refund_happy_path() {
                 custom_properties: None,
             },
             true,
-            meteroid_store::domain::enums::OperatorNoteKind::Goodwill,
+            meteroid_domain::enums::OperatorNoteKind::Goodwill,
         )
         .await
         .unwrap();
@@ -2103,7 +2100,7 @@ async fn test_cn_with_reissue_paid_full_refund_happy_path() {
 
     assert_eq!(
         credit_note.status,
-        meteroid_store::domain::enums::CreditNoteStatus::Finalized
+        meteroid_domain::enums::CreditNoteStatus::Finalized
     );
     assert_eq!(credit_note.credit_type, CreditType::Refund);
     assert_eq!(credit_note.total.abs(), invoice.total);
@@ -2112,7 +2109,7 @@ async fn test_cn_with_reissue_paid_full_refund_happy_path() {
     let parent = fetch_invoice(&store, invoice.id).await;
     assert_eq!(
         parent.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Paid
+        meteroid_domain::enums::InvoicePaymentStatus::Paid
     );
 
     assert_eq!(corrected.status, InvoiceStatusEnum::Draft);
@@ -2140,7 +2137,7 @@ async fn test_cn_with_reissue_paid_full_ctb_happy_path() {
                 custom_properties: None,
             },
             true,
-            meteroid_store::domain::enums::OperatorNoteKind::Goodwill,
+            meteroid_domain::enums::OperatorNoteKind::Goodwill,
         )
         .await
         .unwrap();
@@ -2327,8 +2324,8 @@ async fn create_customer_with_tax(conn: &mut PgConn) -> CustomerId {
 // Corrected invoice annexes
 // =============================================================================
 
-fn sample_annex(rows: usize) -> meteroid_store::domain::invoices::InvoiceAnnex {
-    use meteroid_store::domain::invoices::{
+fn sample_annex(rows: usize) -> meteroid_domain::invoices::InvoiceAnnex {
+    use meteroid_domain::invoices::{
         InvoiceAnnex, InvoiceAnnexCell, InvoiceAnnexGroup, InvoiceAnnexRow, InvoiceAnnexTable,
     };
 
@@ -2358,7 +2355,7 @@ fn sample_annex(rows: usize) -> meteroid_store::domain::invoices::InvoiceAnnex {
 async fn set_invoice_annexes(
     conn: &mut PgConn,
     invoice_id: common_domain::ids::InvoiceId,
-    annexes: &[meteroid_store::domain::invoices::InvoiceAnnex],
+    annexes: &[meteroid_domain::invoices::InvoiceAnnex],
 ) {
     use diesel::prelude::*;
     use diesel_async::RunQueryDsl;
@@ -2399,7 +2396,7 @@ async fn test_corrected_invoice_inherits_and_freezes_parent_annexes() {
         .update_draft_invoice(
             corrected.id,
             TENANT_ID,
-            meteroid_store::domain::UpdateInvoiceParams {
+            meteroid_domain::UpdateInvoiceParams {
                 memo: None,
                 reference: None,
                 purchase_order: None,
@@ -2432,10 +2429,10 @@ async fn test_corrected_invoice_inherits_and_freezes_parent_annexes() {
 /// A plain (non-correction) draft, copied off a finalized invoice.
 pub(crate) async fn insert_plain_draft(
     store: &meteroid_store::Store,
-    from: &meteroid_store::domain::Invoice,
-) -> meteroid_store::domain::Invoice {
+    from: &meteroid_domain::Invoice,
+) -> meteroid_domain::Invoice {
     store
-        .insert_invoice(meteroid_store::domain::InvoiceNew {
+        .insert_invoice(meteroid_domain::InvoiceNew {
             status: InvoiceStatusEnum::Draft,
             tenant_id: from.tenant_id,
             customer_id: from.customer_id,
@@ -2443,7 +2440,7 @@ pub(crate) async fn insert_plain_draft(
             // one-invoice-per-subscription-period constraint.
             subscription_id: None,
             plan_version_id: from.plan_version_id,
-            invoice_type: meteroid_store::domain::InvoiceType::OneOff,
+            invoice_type: meteroid_domain::InvoiceType::OneOff,
             cycle_index: None,
             currency: from.currency.clone(),
             line_items: from.line_items.clone(),
@@ -2470,7 +2467,7 @@ pub(crate) async fn insert_plain_draft(
             customer_details: from.customer_details.clone(),
             seller_details: from.seller_details.clone(),
             auto_advance: false,
-            payment_status: meteroid_store::domain::InvoicePaymentStatus::Unpaid,
+            payment_status: meteroid_domain::InvoicePaymentStatus::Unpaid,
             tax_breakdown: from.tax_breakdown.clone(),
             manual: false,
             invoicing_entity_id: from.invoicing_entity_id,
@@ -2495,7 +2492,7 @@ async fn test_annex_edit_on_a_plain_draft_freezes_it() {
         .update_draft_invoice(
             draft.id,
             TENANT_ID,
-            meteroid_store::domain::UpdateInvoiceParams {
+            meteroid_domain::UpdateInvoiceParams {
                 memo: None,
                 reference: None,
                 purchase_order: None,
@@ -2526,7 +2523,7 @@ async fn test_annex_edit_on_a_plain_draft_freezes_it() {
 /// from the billed period's events on demand. Everything else keeps the inherited snapshot.
 #[tokio::test]
 async fn test_regenerate_annexes_on_correction_rederives_from_templates() {
-    use meteroid_store::domain::invoice_annex_templates::{
+    use meteroid_domain::invoice_annex_templates::{
         AnnexDefinition, AnnexTemplateNew, StaticTextDefinition,
     };
     use meteroid_testkit::annex_templates::{
@@ -2586,7 +2583,7 @@ async fn test_regenerate_annexes_on_correction_rederives_from_templates() {
 /// as a correction once the events behind it are fixed.
 #[tokio::test]
 async fn test_regenerate_annexes_on_a_hand_edited_draft() {
-    use meteroid_store::domain::invoice_annex_templates::{
+    use meteroid_domain::invoice_annex_templates::{
         AnnexDefinition, AnnexTemplateNew, StaticTextDefinition,
     };
     use meteroid_testkit::annex_templates::{
@@ -2600,7 +2597,7 @@ async fn test_regenerate_annexes_on_a_hand_edited_draft() {
         .update_draft_invoice(
             draft.id,
             TENANT_ID,
-            meteroid_store::domain::UpdateInvoiceParams {
+            meteroid_domain::UpdateInvoiceParams {
                 memo: None,
                 reference: None,
                 purchase_order: None,
@@ -2655,7 +2652,7 @@ async fn test_regenerate_annexes_on_a_hand_edited_draft() {
 /// into a fixed grid, so a short or long one shifts every cell after it instead of failing.
 #[tokio::test]
 async fn test_annex_row_width_is_enforced() {
-    use meteroid_store::domain::invoices::{InvoiceAnnexCell, InvoiceAnnexRow};
+    use meteroid_domain::invoices::{InvoiceAnnexCell, InvoiceAnnexRow};
 
     let (_setup, services, store, invoice) = setup_unpaid_invoice().await;
 
@@ -2678,7 +2675,7 @@ async fn test_annex_row_width_is_enforced() {
         vec![annex]
     };
 
-    let update = |annexes| meteroid_store::domain::UpdateInvoiceParams {
+    let update = |annexes| meteroid_domain::UpdateInvoiceParams {
         memo: None,
         reference: None,
         purchase_order: None,
@@ -2840,7 +2837,7 @@ async fn test_debt_cancellation_written_without_the_cancelled_amount_still_cance
     assert_eq!(settled.amount_due, 0);
     assert_eq!(
         settled.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Paid
+        meteroid_domain::enums::InvoicePaymentStatus::Paid
     );
 
     store
@@ -2851,7 +2848,7 @@ async fn test_debt_cancellation_written_without_the_cancelled_amount_still_cance
     assert_eq!(reverted.amount_due, invoice.amount_due);
     assert_eq!(
         reverted.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Unpaid
+        meteroid_domain::enums::InvoicePaymentStatus::Unpaid
     );
 }
 
@@ -2897,7 +2894,7 @@ async fn a_reissued_invoice_gives_back_only_its_unused_days() {
                 custom_properties: None,
             },
             true,
-            meteroid_store::domain::enums::OperatorNoteKind::default(),
+            meteroid_domain::enums::OperatorNoteKind::default(),
         )
         .await
         .expect("credit and reissue");
@@ -2920,7 +2917,7 @@ async fn a_reissued_invoice_gives_back_only_its_unused_days() {
     env.process_cycles().await;
     env.process_cycles().await;
 
-    let lines_of = |notes: Vec<meteroid_store::domain::CreditNote>| {
+    let lines_of = |notes: Vec<meteroid_domain::CreditNote>| {
         let mut lines: Vec<(String, i64)> = notes
             .iter()
             .flat_map(|note| note.line_items.iter())
@@ -2958,7 +2955,7 @@ async fn a_reissued_invoice_gives_back_only_its_unused_days() {
 async fn an_unresolvable_priced_row_reads_flagged_and_refuses_billing_and_quantity_credits() {
     use common_domain::actor::Actor;
     use diesel_async::RunQueryDsl;
-    use meteroid_store::errors::StoreError;
+    use meteroid_domain::errors::StoreError;
     use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 
     let env = crate::harness::test_env_with_seed(SeedLevel::PLANS).await;
@@ -3086,7 +3083,7 @@ async fn credit_of(store: &meteroid_store::Store, customer_id: CustomerId) -> i6
 /// A collection committed toward the invoice and not settled yet: a charge in flight.
 async fn collection_in_flight(
     store: &meteroid_store::Store,
-    invoice: &meteroid_store::domain::Invoice,
+    invoice: &meteroid_domain::Invoice,
     amount: i64,
 ) {
     let mut conn = store.pool.get().await.unwrap();
@@ -3121,9 +3118,9 @@ async fn collection_in_flight(
 async fn pay_part(
     services: &meteroid_store::Services,
     store: &meteroid_store::Store,
-    invoice: &meteroid_store::domain::Invoice,
+    invoice: &meteroid_domain::Invoice,
     amount: Decimal,
-) -> meteroid_store::domain::payment_transactions::PaymentTransaction {
+) -> meteroid_domain::payment_transactions::PaymentTransaction {
     let payment = services
         .add_manual_payment_transaction(
             common_domain::actor::Actor::System,
@@ -3145,8 +3142,8 @@ async fn invoice_paid_partly_with_credits() -> (
     meteroid_it::container::MeteroidSetup,
     meteroid_store::Services,
     meteroid_store::Store,
-    meteroid_store::domain::Invoice,
-    meteroid_store::domain::payment_transactions::PaymentTransaction,
+    meteroid_domain::Invoice,
+    meteroid_domain::payment_transactions::PaymentTransaction,
 ) {
     let (setup, services, store, invoice) = setup_unpaid_invoice_with_credit(3_000).await;
     assert_eq!(invoice.total, 10_000);
@@ -3159,7 +3156,7 @@ async fn invoice_paid_partly_with_credits() -> (
     assert_eq!(invoice.amount_due, 5_000);
     assert_eq!(
         invoice.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::PartiallyPaid
+        meteroid_domain::enums::InvoicePaymentStatus::PartiallyPaid
     );
     assert_eq!(credit_of(&store, invoice.customer_id).await, 0);
     (setup, services, store, invoice, payment)
@@ -3168,9 +3165,9 @@ async fn invoice_paid_partly_with_credits() -> (
 /// A Refund note crediting `amounts` (line subtotal, cents credited on it) of the invoice.
 async fn draft_refund_note(
     store: &meteroid_store::Store,
-    invoice: &meteroid_store::domain::Invoice,
+    invoice: &meteroid_domain::Invoice,
     amounts: &[(i64, i64)],
-) -> meteroid_store::StoreResult<meteroid_store::domain::CreditNote> {
+) -> meteroid_domain::StoreResult<meteroid_domain::CreditNote> {
     let line_items = amounts
         .iter()
         .map(|(line_subtotal, amount_cents)| CreditLineItem::Amount {
@@ -3202,8 +3199,8 @@ async fn draft_refund_note(
 
 async fn finalize_note(
     store: &meteroid_store::Store,
-    note: &meteroid_store::domain::CreditNote,
-) -> meteroid_store::domain::CreditNote {
+    note: &meteroid_domain::CreditNote,
+) -> meteroid_domain::CreditNote {
     store
         .finalize_credit_note(common_domain::actor::Actor::System, TENANT_ID, note.id)
         .await
@@ -3212,10 +3209,10 @@ async fn finalize_note(
 
 async fn refund_offline(
     services: &meteroid_store::Services,
-    payment: &meteroid_store::domain::payment_transactions::PaymentTransaction,
+    payment: &meteroid_domain::payment_transactions::PaymentTransaction,
     credit_note_id: common_domain::ids::CreditNoteId,
     amount: i64,
-) -> meteroid_store::StoreResult<meteroid_store::domain::payment_transactions::PaymentTransaction> {
+) -> meteroid_domain::StoreResult<meteroid_domain::payment_transactions::PaymentTransaction> {
     services
         .record_offline_refund(
             common_domain::actor::Actor::System,
@@ -3263,7 +3260,7 @@ async fn test_refund_note_returns_credits_first_and_keeps_amount_due() {
     );
     assert_eq!(
         after.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::PartiallyPaid
+        meteroid_domain::enums::InvoicePaymentStatus::PartiallyPaid
     );
     let refunds = store
         .get_credit_note_refunds(TENANT_ID, note.id)
@@ -3306,7 +3303,7 @@ async fn test_refund_note_cash_never_exceeds_cash_paid() {
     assert_eq!(promised.amount_due, 5_000);
     assert_eq!(
         promised.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Unpaid
+        meteroid_domain::enums::InvoicePaymentStatus::Unpaid
     );
     let refunds = store
         .get_credit_note_refunds(TENANT_ID, note.id)
@@ -3342,7 +3339,7 @@ async fn test_refund_note_cash_never_exceeds_cash_paid() {
     assert_eq!(after.amount_due, 5_000, "the unpaid 50.00 is still owed");
     assert_eq!(
         after.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Unpaid
+        meteroid_domain::enums::InvoicePaymentStatus::Unpaid
     );
 }
 
@@ -3398,7 +3395,7 @@ async fn test_successive_refund_notes_cross_from_credits_to_cash() {
     );
     assert_eq!(
         after.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Unpaid
+        meteroid_domain::enums::InvoicePaymentStatus::Unpaid
     );
 }
 
@@ -3452,16 +3449,13 @@ async fn test_debt_cancellation_rechecked_when_payment_lands_before_finalize() {
     assert_eq!(after.amount_due, 7_000);
     assert_eq!(
         after.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::PartiallyPaid
+        meteroid_domain::enums::InvoicePaymentStatus::PartiallyPaid
     );
     let note = store
         .get_credit_note_by_id(TENANT_ID, credit_note.id)
         .await
         .unwrap();
-    assert_eq!(
-        note.status,
-        meteroid_store::domain::enums::CreditNoteStatus::Draft
-    );
+    assert_eq!(note.status, meteroid_domain::enums::CreditNoteStatus::Draft);
 }
 
 /// Voiding a DebtCancellation note raises what is owed. A collection in flight is already
@@ -3514,7 +3508,7 @@ async fn test_debt_cancellation_void_refused_while_payment_in_flight() {
     assert_eq!(after.amount_due, owed);
     assert_eq!(
         after.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Unpaid
+        meteroid_domain::enums::InvoicePaymentStatus::Unpaid
     );
     let note = store
         .get_credit_note_by_id(TENANT_ID, finalized.id)
@@ -3522,7 +3516,7 @@ async fn test_debt_cancellation_void_refused_while_payment_in_flight() {
         .unwrap();
     assert_eq!(
         note.status,
-        meteroid_store::domain::enums::CreditNoteStatus::Finalized
+        meteroid_domain::enums::CreditNoteStatus::Finalized
     );
 }
 
@@ -3589,7 +3583,7 @@ async fn test_void_after_a_credits_first_refund_returns_only_the_credit_left() {
     );
     assert_eq!(
         refunded.payment_status,
-        meteroid_store::domain::enums::InvoicePaymentStatus::Unpaid
+        meteroid_domain::enums::InvoicePaymentStatus::Unpaid
     );
 
     let voided = store

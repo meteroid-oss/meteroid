@@ -22,10 +22,10 @@ use bytes::Bytes;
 use chrono::{Duration, NaiveDate};
 use common_domain::ids::{BatchJobId, InvoiceId};
 use meteroid_app::services::storage::{self, ObjectKind, ObjectStoreService};
+use meteroid_domain::batch_jobs::{BatchJob, BatchJobChunk};
+use meteroid_domain::enums::{BatchJobChunkStatusEnum, BatchJobStatusEnum};
+use meteroid_domain::tax_report::{TaxTransactionRow, transaction_row};
 use meteroid_store::Store;
-use meteroid_store::domain::batch_jobs::{BatchJob, BatchJobChunk};
-use meteroid_store::domain::enums::{BatchJobChunkStatusEnum, BatchJobStatusEnum};
-use meteroid_store::domain::tax_report::{TaxTransactionRow, transaction_row};
 use meteroid_store::repositories::batch_jobs::BatchJobsInterface;
 use meteroid_store::repositories::invoices::InvoiceInterface;
 

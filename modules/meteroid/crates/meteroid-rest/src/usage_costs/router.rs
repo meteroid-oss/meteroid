@@ -12,10 +12,10 @@ use common_domain::ids::{AliasOr, BillableMetricId, CustomerId, SubscriptionId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use meteroid_app::errors::RestApiError;
 use meteroid_app::features::gates;
+use meteroid_domain::usage_costs::{MetricRef, UsageOwner};
 use meteroid_rest_common::QueryParams;
 use meteroid_rest_common::error::RestErrorResponse;
 use meteroid_rest_common::extract::{ApiPath, ApiValid};
-use meteroid_store::domain::usage_costs::{MetricRef, UsageOwner};
 
 const DEFAULT_EVENTS_LIMIT: u32 = 100;
 

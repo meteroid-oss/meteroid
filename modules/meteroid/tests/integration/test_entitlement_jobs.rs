@@ -282,7 +282,7 @@ async fn the_validity_scan_marks_the_customers_a_bound_reaches_and_never_skips_o
 #[tokio::test]
 async fn the_phase_two_rekey_copies_alert_state_to_the_customer_level() {
     use diesel_async::SimpleAsyncConnection;
-    use meteroid_store::domain::entitlement_fold::EvalLevel;
+    use meteroid_domain::entitlement_fold::EvalLevel;
     use meteroid_store::usage_controls_support::limits::level_monitor_id;
     helpers::init::logging();
     let db = meteroid_it::container::create_test_database().await;

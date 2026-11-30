@@ -1,13 +1,13 @@
 //! Customers as API v2 reads them (ADR-0013 §11): with when they last changed, listed by keyset in
 //! SQL, the collection being unbounded.
-use crate::StoreResult;
-use crate::domain::Customer;
-use crate::errors::StoreError;
 use crate::store::Store;
 use chrono::{DateTime, Utc};
 use common_domain::ids::{CustomerId, TenantId};
 use diesel_models::customers::CustomerRow;
 use error_stack::Report;
+use meteroid_domain::Customer;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
 
 /// What a page of customers is narrowed to.
 #[derive(Debug, Clone, Default)]

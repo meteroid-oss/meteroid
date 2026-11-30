@@ -1,7 +1,7 @@
 use chrono::NaiveDate;
 use common_domain::ids::{AliasOr, CustomerId, PlanId};
-use meteroid_store::domain::PaymentMethodsConfig;
-use meteroid_store::domain::enums::SubscriptionActivationCondition;
+use meteroid_domain::PaymentMethodsConfig;
+use meteroid_domain::enums::SubscriptionActivationCondition;
 use serde::Deserialize;
 
 use super::csv_ingest::{

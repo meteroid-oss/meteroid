@@ -6,8 +6,8 @@ use diesel_async::RunQueryDsl;
 use diesel_models::schema::dead_letter_message as dlm;
 use rstest::rstest;
 
-use meteroid_store::domain::dead_letter::DeadLetterMessageNew;
-use meteroid_store::domain::pgmq::{PgmqMessage, PgmqMessageNew, PgmqQueue};
+use meteroid_domain::dead_letter::DeadLetterMessageNew;
+use meteroid_domain::pgmq::{PgmqMessage, PgmqMessageNew, PgmqQueue};
 use meteroid_store::repositories::dead_letter::DeadLetterInterface;
 use meteroid_store::repositories::pgmq::PgmqInterface;
 

@@ -1,15 +1,6 @@
 //! Per-entity email settings, the claim-before-send state machine and the sent-email
 //! reads behind `CustomerEmailsService`.
 
-use crate::StoreResult;
-use crate::domain::customer_emails::{
-    AudienceSubject, EmailAudienceMode, EmailContext, EmailDelivery, EmailKind, EmailKindAudience,
-    EmailKindAudiencePreview, EmailSettings, EmailSettingsPatch, MAX_BCC,
-};
-use crate::domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
-use crate::domain::payment_reminders::{Audience, SendWindow};
-use crate::domain::pgmq::{PgmqMessageNew, PgmqQueue, SendEmailRequest};
-use crate::errors::StoreError;
 use crate::repositories::entity_activity::SentEmail;
 use crate::repositories::pgmq::PgmqInterface;
 use crate::services::payment_reminders::audience::{
@@ -40,6 +31,15 @@ pub use diesel_models::query::sent_email::{
 };
 use diesel_models::sent_email::{SentEmailRow, SentEmailWithEntityRow};
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::customer_emails::{
+    AudienceSubject, EmailAudienceMode, EmailContext, EmailDelivery, EmailKind, EmailKindAudience,
+    EmailKindAudiencePreview, EmailSettings, EmailSettingsPatch, MAX_BCC,
+};
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::payment_reminders::{Audience, SendWindow};
+use meteroid_domain::pgmq::{PgmqMessageNew, PgmqQueue, SendEmailRequest};
 use scoped_futures::ScopedFutureExt;
 use std::collections::HashSet;
 use std::str::FromStr;
@@ -982,8 +982,8 @@ impl CustomerEmailsInterface for Store {
         let tenant = diesel_models::tenants::TenantRow::find_by_id(&mut conn, tenant_id)
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
-        let mode: crate::domain::enums::EmailDeliveryMode = tenant.email_delivery_mode.into();
-        let members = if mode == crate::domain::enums::EmailDeliveryMode::Test {
+        let mode: meteroid_domain::enums::EmailDeliveryMode = tenant.email_delivery_mode.into();
+        let members = if mode == meteroid_domain::enums::EmailDeliveryMode::Test {
             diesel_models::users::UserRow::list_by_org_id(&mut conn, tenant.organization_id)
                 .await
                 .map_err(Into::<Report<StoreError>>::into)?

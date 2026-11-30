@@ -8,11 +8,13 @@ use diesel_models::subscription_facts::SubscriptionTrialRow;
 use scoped_futures::ScopedFutureExt;
 
 use super::{db, invalid};
-use crate::StoreResult;
-use crate::domain::outbox_event::SubscriptionUpdateType;
-use crate::domain::subscription_phases::SubscriptionPhaseInput;
-use crate::domain::trials::{MAX_TRIAL_DAYS, SubscriptionTrial, TrialEnd, TrialMove, TrialOutcome};
 use crate::services::Services;
+use meteroid_domain::StoreResult;
+use meteroid_domain::outbox_event::SubscriptionUpdateType;
+use meteroid_domain::subscription_phases::SubscriptionPhaseInput;
+use meteroid_domain::trials::{
+    MAX_TRIAL_DAYS, SubscriptionTrial, TrialEnd, TrialMove, TrialOutcome,
+};
 
 /// The subscription's trial: its fact, the one record of it (I29).
 pub(crate) async fn trial_of_tx(

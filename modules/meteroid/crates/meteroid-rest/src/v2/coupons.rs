@@ -26,16 +26,16 @@ use common_domain::ids::{AddOnId, BaseId, CouponId, OfferId, PlanId, Subscriptio
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use error_stack::Report;
 use http::StatusCode;
-use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_store::domain::coupons::{
+use meteroid_domain::coupons::{
     Coupon as DomainCoupon, CouponDiscount, CouponDuration, CouponFilter, CouponNew, CouponOptions,
     CouponPatch, CouponShape, CouponStatusPatch, CouponTerms, MAX_COUPON_DURATION_MONTHS,
 };
-use meteroid_store::domain::eligibility::{
+use meteroid_domain::eligibility::{
     Eligibility as DomainEligibility, PropertyMatch as DomainPropertyMatch,
 };
-use meteroid_store::domain::offers::GrantDefinition;
-use meteroid_store::errors::{NotApplicable, NotRedeemable, OfferRefusal, StoreError};
+use meteroid_domain::errors::{NotApplicable, NotRedeemable, OfferRefusal, StoreError};
+use meteroid_domain::offers::GrantDefinition;
+use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::repositories::CatalogCodesInterface;
 use meteroid_store::repositories::add_ons::AddOnInterfaceAuto;
 use meteroid_store::repositories::coupons::CouponInterface;
@@ -655,7 +655,7 @@ fn check_code(code: &str) -> Result<(), Problem> {
 
 fn currency(raw: &str, path: &str) -> Result<String, Problem> {
     let code = raw.trim().to_ascii_uppercase();
-    if meteroid_store::constants::Currencies::resolve_currency(&code).is_some() {
+    if meteroid_domain::constants::Currencies::resolve_currency(&code).is_some() {
         Ok(code)
     } else {
         Err(Problem::field(

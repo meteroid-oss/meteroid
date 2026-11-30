@@ -11,14 +11,15 @@ use diesel_models::enums::MrrMovementType as DbMovementType;
 use diesel_models::revenue_stats::{CustomerNameRow, MrrLogRow, MrrMovementDayRow, RevenueDayRow};
 use error_stack::Report;
 
-use crate::domain::fx::FxTable;
-use crate::domain::stats::{
+use crate::Store;
+use crate::repositories::historical_rates::HistoricalRatesInterface;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::fx::FxTable;
+use meteroid_domain::stats::{
     MrrLogEntry, MrrMovementType, MrrOpeningBalanceRow, MrrTimeseriesPointRow, MrrTimeseriesRows,
     RevenueByCustomer, RevenueDailyPointRow,
 };
-use crate::errors::StoreError;
-use crate::repositories::historical_rates::HistoricalRatesInterface;
-use crate::{Store, StoreResult};
 
 #[async_trait::async_trait]
 pub trait RevenueStats: Send + Sync {

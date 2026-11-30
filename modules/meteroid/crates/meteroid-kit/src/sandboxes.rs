@@ -4,13 +4,14 @@ use std::sync::Arc;
 
 use common_domain::ids::OrganizationId;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::Tenant;
+use meteroid_domain::enums::EmailDeliveryMode;
+use meteroid_domain::errors::StoreError;
 use meteroid_grpc::meteroid::api::tenants::v1::SandboxPreset;
 use meteroid_seeder::{presets, warmup};
-use meteroid_store::domain::Tenant;
-use meteroid_store::domain::enums::EmailDeliveryMode;
-use meteroid_store::errors::StoreError;
 use meteroid_store::hooks::AnalyticsHook;
-use meteroid_store::{Services, Store, StoreResult};
+use meteroid_store::{Services, Store};
 
 use crate::ApiContext;
 

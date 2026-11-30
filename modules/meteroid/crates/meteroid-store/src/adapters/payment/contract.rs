@@ -19,10 +19,10 @@ use super::events::NormalizedEventSubscription;
 use super::model::{
     ChargeRequest, CreateCustomerRequest, IdempotencyKey, MandateSetupRequest, RefundRequest,
 };
-use crate::domain::PaymentMethodTypeEnum;
-use crate::domain::connectors::Connector;
 use common_domain::ids::{BaseId, PaymentTransactionId};
 use http::HeaderMap;
+use meteroid_domain::PaymentMethodTypeEnum;
+use meteroid_domain::connectors::Connector;
 
 /// Run the full contract suite against a connector implementation. Panics on
 /// any contract violation so the calling test fails clearly.
@@ -181,13 +181,13 @@ pub fn assert_capabilities_consistent(caps: &PaymentCapabilities) {
 
 // ── test fixtures ──────────────────────────────────────────────────
 
-fn make_test_customer(connector: &Connector) -> crate::domain::Customer {
+fn make_test_customer(connector: &Connector) -> meteroid_domain::Customer {
     use common_domain::ids::{CustomerId, InvoicingEntityId};
-    crate::domain::Customer {
+    meteroid_domain::Customer {
         id: CustomerId::new(),
         tenant_id: connector.tenant_id,
         name: "Contract Test Customer".to_string(),
-        customer_type: crate::domain::enums::CustomerType::Company,
+        customer_type: meteroid_domain::enums::CustomerType::Company,
         first_name: None,
         last_name: None,
         payment_reminders_opt_out: false,
@@ -208,7 +208,7 @@ fn make_test_customer(connector: &Connector) -> crate::domain::Customer {
         legal_number: None,
         buyer_reference: None,
         current_payment_method_id: None,
-        tax_status: crate::domain::CustomerTaxStatus::Taxable,
+        tax_status: meteroid_domain::CustomerTaxStatus::Taxable,
         exemption_reason: None,
         custom_taxes: vec![],
         custom_properties: serde_json::Value::Null,
@@ -222,9 +222,9 @@ fn make_test_customer(connector: &Connector) -> crate::domain::Customer {
     }
 }
 
-fn make_test_connection(connector: &Connector) -> crate::domain::CustomerConnection {
+fn make_test_connection(connector: &Connector) -> meteroid_domain::CustomerConnection {
     use common_domain::ids::{CustomerConnectionId, CustomerId};
-    crate::domain::CustomerConnection {
+    meteroid_domain::CustomerConnection {
         id: CustomerConnectionId::new(),
         customer_id: CustomerId::new(),
         connector_id: connector.id,
@@ -244,14 +244,14 @@ mod tests {
     use crate::adapters::payment::{
         GoCardlessConnector, MockConnector, MollieConnector, StancerConnector,
     };
-    use crate::domain::connectors::{
+    use meteroid_domain::connectors::{
         Connector, CredentialState, GocardlessEnvironment, GocardlessPublicData,
         GocardlessSensitiveData, MockPublicData, MollieSensitiveData, StancerSensitiveData,
     };
-    use crate::domain::connectors::{
+    use meteroid_domain::connectors::{
         ConnectorConfig, MockSensitiveData, PaymentConnectorConfig, PaymentProviderConfig,
     };
-    use crate::domain::enums::PaymentProvider;
+    use meteroid_domain::enums::PaymentProvider;
 
     use chrono::NaiveDateTime;
     use common_domain::ids::{ConnectorId, TenantId};
@@ -259,7 +259,7 @@ mod tests {
     #[tokio::test]
     async fn mock_satisfies_contract() {
         let connector = Connector {
-            status: crate::domain::enums::ConnectorStatusEnum::Active,
+            status: meteroid_domain::enums::ConnectorStatusEnum::Active,
             credentials: CredentialState::Unverified,
             webhook_route: None,
             id: ConnectorId::new(),
@@ -393,7 +393,7 @@ mod tests {
     #[tokio::test]
     async fn mollie_capabilities_and_webhook_contract() {
         let connector = Connector {
-            status: crate::domain::enums::ConnectorStatusEnum::Active,
+            status: meteroid_domain::enums::ConnectorStatusEnum::Active,
             credentials: CredentialState::Unverified,
             webhook_route: None,
             id: ConnectorId::new(),
@@ -453,7 +453,7 @@ mod tests {
 
         // Other adapters keep the default (no resource resolution).
         let stancer_connector = Connector {
-            status: crate::domain::enums::ConnectorStatusEnum::Active,
+            status: meteroid_domain::enums::ConnectorStatusEnum::Active,
             credentials: CredentialState::Unverified,
             webhook_route: None,
             config: ConnectorConfig::Payment(PaymentConnectorConfig::configured(
@@ -482,7 +482,7 @@ mod tests {
     #[tokio::test]
     async fn stancer_register_webhook_is_unsupported() {
         let connector = Connector {
-            status: crate::domain::enums::ConnectorStatusEnum::Active,
+            status: meteroid_domain::enums::ConnectorStatusEnum::Active,
             credentials: CredentialState::Unverified,
             webhook_route: None,
             id: ConnectorId::new(),
@@ -534,7 +534,7 @@ mod tests {
     #[tokio::test]
     async fn gocardless_register_webhook_is_unsupported() {
         let connector = Connector {
-            status: crate::domain::enums::ConnectorStatusEnum::Active,
+            status: meteroid_domain::enums::ConnectorStatusEnum::Active,
             credentials: CredentialState::Unverified,
             webhook_route: None,
             id: ConnectorId::new(),

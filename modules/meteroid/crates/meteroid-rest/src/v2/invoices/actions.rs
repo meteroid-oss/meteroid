@@ -21,7 +21,7 @@ use axum::response::Response;
 use common_domain::ids::{InvoiceId, PaymentTransactionId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::{HeaderMap, StatusCode};
-use meteroid_store::domain::credit::ApiIdempotency;
+use meteroid_domain::credit::ApiIdempotency;
 use meteroid_store::repositories::InvoiceInterface;
 use meteroid_store::services::{
     ManualInvoicePayment, ManualInvoicePaymentKind, ReverseManualPaymentCommand,
@@ -386,7 +386,7 @@ pub async fn create_invoice_payment_link(
     Path(id): Path<String>,
 ) -> Result<Response, Problem> {
     use axum::response::IntoResponse;
-    use meteroid_store::domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum};
+    use meteroid_domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum};
     use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 
     let invoice = invoice_of(&state, auth.tenant_id, &id).await?;

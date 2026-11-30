@@ -6,7 +6,7 @@ use diesel::prelude::*;
 use diesel_async::RunQueryDsl;
 use diesel_models::enums::SubscriptionStatusEnum;
 use diesel_models::schema::billing_controller as bc;
-use meteroid_store::domain::SubscriptionActivationCondition;
+use meteroid_domain::SubscriptionActivationCondition;
 use rstest::rstest;
 
 use crate::data::ids::*;

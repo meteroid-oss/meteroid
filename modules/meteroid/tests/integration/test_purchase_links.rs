@@ -14,16 +14,16 @@ use meteroid::services::proof_of_work::{self, Challenge, ProofOfWork};
 use meteroid::services::purchase_links::{
     BillingAddressInput, Buyer, PurchaseError, PurchaseLinks, StartPurchase, StartedPurchase,
 };
-use meteroid_store::domain::InvoicingEntityPatch;
-use meteroid_store::domain::checkout_sessions::{
+use meteroid_domain::InvoicingEntityPatch;
+use meteroid_domain::checkout_sessions::{
     CheckoutCompletionResult, CheckoutSessionStatus, CheckoutType, CreateCheckoutSession,
 };
-use meteroid_store::domain::enums::{CustomerType, SubscriptionFeeBillingPeriod};
-use meteroid_store::domain::purchase_links::{
+use meteroid_domain::enums::{CustomerType, SubscriptionFeeBillingPeriod};
+use meteroid_domain::purchase_links::{
     AllowedBuyerTypes, InstanceId, PurchaseLinkNew, PurchaseLinkUpdate, PurchaseLinkWithStats,
     TaxIdCollection,
 };
-use meteroid_store::domain::subscription_components::SubscriptionFee;
+use meteroid_domain::subscription_components::SubscriptionFee;
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 use meteroid_store::repositories::customers::CustomersInterfaceAuto;
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterface;
@@ -1121,7 +1121,7 @@ async fn test_abandoned_purchases_are_cleaned_up(#[future] test_env: TestEnv) {
         .unwrap();
     assert_eq!(cleaned, 1);
 
-    let archived = |customer: meteroid_store::domain::Customer| customer.archived_at.is_some();
+    let archived = |customer: meteroid_domain::Customer| customer.archived_at.is_some();
     for (started, expected) in [
         (&abandoned, true),
         (&paid, false),
@@ -1378,7 +1378,7 @@ async fn test_a_link_sells_an_option_its_fees_on_their_own_cadences(#[future] te
     use crate::data::plans::{PlanSeed, SeedComp, SeedPrice};
     use common_domain::ids::{PlanId, PlanVersionId, PriceComponentId, PriceId};
     use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
-    use meteroid_store::domain::prices::Pricing;
+    use meteroid_domain::prices::Pricing;
     use rust_decimal_macros::dec;
 
     let env = test_env.await;
@@ -1639,8 +1639,8 @@ async fn test_a_links_coupon_code_is_checked_in_every_currency_it_sells_in(
     use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
     use diesel_models::plan_component_prices::PlanComponentPriceRowNew;
     use diesel_models::prices::PriceRowNew;
-    use meteroid_store::domain::coupons::{CouponDiscount, CouponNew, CouponOptions};
-    use meteroid_store::domain::prices::Pricing;
+    use meteroid_domain::coupons::{CouponDiscount, CouponNew, CouponOptions};
+    use meteroid_domain::prices::Pricing;
     use meteroid_store::repositories::coupons::CouponInterface;
     use rust_decimal_macros::dec;
     use std::collections::BTreeMap;
@@ -1776,8 +1776,8 @@ async fn checkout_levels(env: &TestEnv, id: CheckoutSessionId) -> Vec<Option<u64
 async fn test_purchase_starts_on_the_level_picked(#[future] test_env: TestEnv) {
     use common_domain::ids::{PlanId, PlanVersionId, PriceComponentId, PriceId};
     use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
-    use meteroid_store::domain::prices::Pricing;
-    use meteroid_store::domain::usage_levels::ChosenLevel;
+    use meteroid_domain::prices::Pricing;
+    use meteroid_domain::usage_levels::ChosenLevel;
 
     use crate::data::ids::{METRIC_BANDWIDTH, PRODUCT_CAPACITY_ID};
     use crate::data::plans::{PlanSeed, SeedComp, SeedPrice};
@@ -1916,8 +1916,8 @@ async fn test_purchase_starts_on_the_level_picked(#[future] test_env: TestEnv) {
 async fn test_a_purchase_link_signup_gets_its_plans_default_trial_offer(
     #[future] test_env: TestEnv,
 ) {
-    use meteroid_store::domain::offers::{OfferNew, OfferTrial, StartOfferChange};
-    use meteroid_store::domain::trials::{TrialEligibility, TrialEndAction, TrialWithoutCard};
+    use meteroid_domain::offers::{OfferNew, OfferTrial, StartOfferChange};
+    use meteroid_domain::trials::{TrialEligibility, TrialEndAction, TrialWithoutCard};
     let env = test_env.await;
     env.seed_payments().await;
     let offer = env

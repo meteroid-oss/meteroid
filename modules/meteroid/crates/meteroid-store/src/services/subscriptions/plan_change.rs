@@ -1,29 +1,3 @@
-use crate::StoreResult;
-use crate::domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
-use crate::domain::enums::SubscriptionFeeBillingPeriod;
-use crate::domain::plan_options::PlanOption;
-use crate::domain::price_cells::{resolve_option, sold_options};
-use crate::domain::price_components::resolve_legacy_subscription_fee;
-use crate::domain::prices::{
-    LegacyPricingData, Price, Pricing, extract_legacy_pricing, fee_type_billing_period,
-    resolve_subscription_fee,
-};
-use crate::domain::scheduled_events::{
-    ComponentMapping, ScheduledEvent, ScheduledEventData, ScheduledEventNew,
-};
-use crate::domain::subscription_changes::{
-    AddedComponent, ChangeDirection, ImmediatePlanChangeResult, MatchedComponent, PlanChangeMode,
-    PlanChangeOutcome, PlanChangePreview, PlanChangePreviewExtended, PlanChangePreviewFull,
-    PreviewPart, ProrationSummary, RemovedComponent,
-};
-use crate::domain::subscription_changes::{PlanTarget, TargetPrice};
-use crate::domain::subscription_components::{
-    ComponentParameterization, ComponentParameters, SubscriptionComponent,
-    SubscriptionComponentNew, SubscriptionComponentNewInternal, SubscriptionFee,
-};
-use crate::domain::subscription_phases::RewriteEntry;
-use crate::domain::{SubscriptionAddOn, SubscriptionStatusEnum};
-use crate::errors::StoreError;
 use crate::repositories::SubscriptionInterface;
 use crate::repositories::entity_activity::EntityActivityInterface;
 use crate::repositories::price_components::PriceComponentInterface;
@@ -35,7 +9,6 @@ use crate::services::subscriptions::proration::{
 };
 use crate::services::subscriptions::timeline_rewrite;
 use crate::store::PgConn;
-use crate::utils::periods::calculate_advance_period_range;
 use chrono::{Datelike, NaiveDate, NaiveTime};
 use common_domain::ids::{
     AddOnId, BaseId, CreditNoteId, PlanVersionId, PriceComponentId, ProductId, SubscriptionId,
@@ -56,6 +29,33 @@ use diesel_models::subscription_components::{
 use diesel_models::subscription_facts::SubscriptionEndingRow;
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
+use meteroid_domain::enums::SubscriptionFeeBillingPeriod;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::plan_options::PlanOption;
+use meteroid_domain::price_cells::{resolve_option, sold_options};
+use meteroid_domain::price_components::resolve_legacy_subscription_fee;
+use meteroid_domain::prices::{
+    LegacyPricingData, Price, Pricing, extract_legacy_pricing, fee_type_billing_period,
+    resolve_subscription_fee,
+};
+use meteroid_domain::scheduled_events::{
+    ComponentMapping, ScheduledEvent, ScheduledEventData, ScheduledEventNew,
+};
+use meteroid_domain::subscription_changes::{
+    AddedComponent, ChangeDirection, ImmediatePlanChangeResult, MatchedComponent, PlanChangeMode,
+    PlanChangeOutcome, PlanChangePreview, PlanChangePreviewExtended, PlanChangePreviewFull,
+    PreviewPart, ProrationSummary, RemovedComponent,
+};
+use meteroid_domain::subscription_changes::{PlanTarget, TargetPrice};
+use meteroid_domain::subscription_components::{
+    ComponentParameterization, ComponentParameters, SubscriptionComponent,
+    SubscriptionComponentNew, SubscriptionComponentNewInternal, SubscriptionFee,
+};
+use meteroid_domain::subscription_phases::RewriteEntry;
+use meteroid_domain::utils::periods::calculate_advance_period_range;
+use meteroid_domain::{SubscriptionAddOn, SubscriptionStatusEnum};
 use scoped_futures::ScopedFutureExt;
 use std::collections::{BTreeMap, HashMap};
 
@@ -65,7 +65,7 @@ enum TargetPricing {
         product_id: ProductId,
         prices: Vec<Price>,
         /// How the charge bills its product.
-        fee_structure: crate::domain::prices::FeeStructure,
+        fee_structure: meteroid_domain::prices::FeeStructure,
     },
     Legacy(LegacyPricingData),
 }
@@ -102,16 +102,16 @@ impl TargetComponent {
         };
         current.iter().find(|c| {
             c.product_id == Some(*product_id)
-                && crate::domain::prices::FeeStructure::of_fee(&c.fee).same_shape(fee_structure)
+                && meteroid_domain::prices::FeeStructure::of_fee(&c.fee).same_shape(fee_structure)
         })
     }
 }
 
 struct ValidatedPlanChangeContext {
-    subscription_details: crate::domain::SubscriptionDetails,
+    subscription_details: meteroid_domain::SubscriptionDetails,
     target_components: Vec<TargetComponent>,
-    units: crate::domain::credit_units::CreditUnitsById,
-    target_minimum: Option<crate::domain::plan_minimums::PlanMinimum>,
+    units: meteroid_domain::credit_units::CreditUnitsById,
+    target_minimum: Option<meteroid_domain::plan_minimums::PlanMinimum>,
     compatible_add_on_ids: Vec<AddOnId>,
     /// The option of the target version moved to.
     target_option: Option<PlanOption>,
@@ -345,8 +345,8 @@ async fn load_plan_change_context(
 /// fee.
 pub(crate) fn fixed_fee_cadence(
     components: &[SubscriptionComponent],
-    period: crate::domain::enums::BillingPeriodEnum,
-) -> crate::domain::enums::BillingPeriodEnum {
+    period: meteroid_domain::enums::BillingPeriodEnum,
+) -> meteroid_domain::enums::BillingPeriodEnum {
     components
         .iter()
         .filter(|component| {
@@ -367,7 +367,7 @@ pub(crate) fn fixed_fee_cadence(
 pub(crate) async fn unnamed_target_option(
     conn: &mut PgConn,
     store: &crate::Store,
-    details: &crate::domain::SubscriptionDetails,
+    details: &meteroid_domain::SubscriptionDetails,
     version: PlanVersionId,
 ) -> StoreResult<Option<PlanOption>> {
     let sub = &details.subscription;
@@ -393,7 +393,7 @@ async fn target_option(
     target: &PlanTarget,
     current: Option<&PlanOption>,
     currency: &str,
-    period: crate::domain::enums::BillingPeriodEnum,
+    period: meteroid_domain::enums::BillingPeriodEnum,
 ) -> StoreResult<Option<PlanOption>> {
     let options = plan_options_of(conn, tenant_id, &[target.version])
         .await?
@@ -419,10 +419,11 @@ async fn target_option(
     // No option of the same alias: the one billing a fixed fee on the cadence the subscription's
     // fixed fees bill on, as a change kept it before options; else the first sold.
     let on_period = sold.iter().find(|option| {
-        let cell = crate::domain::price_cells::OptionPricing::new(option.id, currency);
+        let cell = meteroid_domain::price_cells::OptionPricing::new(option.id, currency);
         components.iter().any(|component| {
             cell.prices(component).iter().any(|price| {
-                !crate::domain::price_cells::cadence_free(&price.pricing) && price.cadence == period
+                !meteroid_domain::price_cells::cadence_free(&price.pricing)
+                    && price.cadence == period
             })
         })
     });
@@ -545,7 +546,7 @@ impl Services {
         .await?;
         let replaced = lifted.replace_switch_on(
             effective_date,
-            crate::domain::subscription_phases::PhasePlan {
+            meteroid_domain::subscription_phases::PhasePlan {
                 plan_version_id: new_plan_version_id,
                 option: ctx.target_option.as_ref().map(|o| o.alias.clone()),
                 component_params: component_params.to_vec(),
@@ -813,7 +814,7 @@ impl Services {
             )
             .await?;
 
-            let precision = crate::constants::Currencies::resolve_currency_precision(
+            let precision = meteroid_domain::constants::Currencies::resolve_currency_precision(
                 &ctx.subscription_details.subscription.currency,
             )
             .unwrap_or(2);
@@ -950,15 +951,16 @@ impl Services {
     pub(in crate::services) async fn mrr_after_change(
         &self,
         conn: &mut PgConn,
-        before: &crate::domain::SubscriptionDetails,
-        after: &crate::domain::SubscriptionDetails,
+        before: &meteroid_domain::SubscriptionDetails,
+        after: &meteroid_domain::SubscriptionDetails,
         on: NaiveDate,
         seats_after: HashMap<common_domain::ids::ManagedQuantityId, i64>,
     ) -> StoreResult<i64> {
         use crate::services::subscriptions::utils::{subscription_mrr, with_add_on_lines};
         let sub = &before.subscription;
         let precision =
-            crate::constants::Currencies::resolve_currency_precision(&sub.currency).unwrap_or(2);
+            meteroid_domain::constants::Currencies::resolve_currency_precision(&sub.currency)
+                .unwrap_or(2);
         // Seat add-ons at their quantity's live count, after the change at the counts it sets.
         let before_add_ons =
             add_ons_at_live_seats(conn, sub.tenant_id, sub.id, &before.add_ons).await?;
@@ -1375,7 +1377,7 @@ impl Services {
         new_plan_version_id: PlanVersionId,
         change_date: NaiveDate,
         issue: crate::services::evaluate::change::AdjustmentIssue,
-    ) -> StoreResult<(Option<crate::domain::Invoice>, Vec<CreditNoteId>)> {
+    ) -> StoreResult<(Option<meteroid_domain::Invoice>, Vec<CreditNoteId>)> {
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
         Box::pin(async move {
             let subscription = &prepared.subscription_details.subscription;
@@ -1417,9 +1419,9 @@ impl Services {
     pub(crate) async fn plan_change_bills(
         &self,
         conn: &mut PgConn,
-        subscription: &crate::domain::Subscription,
+        subscription: &meteroid_domain::Subscription,
         on: NaiveDate,
-    ) -> StoreResult<Vec<crate::domain::LineItem>> {
+    ) -> StoreResult<Vec<meteroid_domain::LineItem>> {
         let change = Change::of_rows(on, GiveBack::Unused, "plan change");
         Ok(change_documents(
             conn,
@@ -1577,7 +1579,7 @@ impl Services {
             })
             .collect();
 
-        let precision = crate::constants::Currencies::resolve_currency_precision(
+        let precision = meteroid_domain::constants::Currencies::resolve_currency_precision(
             &ctx.subscription_details.subscription.currency,
         )
         .unwrap_or(2);
@@ -1963,7 +1965,7 @@ impl Services {
                 // Reset billing_start_date and anchor to the change_date so the
                 // invoice computation aligns with the new period.
                 let new_anchor = change_date.day();
-                let billing_period: crate::domain::enums::BillingPeriodEnum = renews_on.into();
+                let billing_period: meteroid_domain::enums::BillingPeriodEnum = renews_on.into();
                 let period_range =
                     calculate_advance_period_range(change_date, new_anchor, true, &billing_period);
 
@@ -2049,7 +2051,7 @@ impl Services {
 
 /// Intermediate struct holding validated and computed data from the prepare phase.
 pub struct PreparedPlanChange {
-    pub subscription_details: crate::domain::SubscriptionDetails,
+    pub subscription_details: meteroid_domain::SubscriptionDetails,
     component_mappings: Vec<ComponentMapping>,
     new_component_ids: HashMap<PriceComponentId, SubscriptionPriceComponentId>,
     /// Target components carried over unchanged, with the lineage root they continue.
@@ -2062,7 +2064,7 @@ pub struct PreparedPlanChange {
     change_date: NaiveDate,
     direction: ChangeDirection,
     precision: u8,
-    target_minimum: Option<crate::domain::plan_minimums::PlanMinimum>,
+    target_minimum: Option<meteroid_domain::plan_minimums::PlanMinimum>,
     /// In a trial that bills nothing, as activation decides it (`trial_is_free_tx`).
     free_trial: bool,
     compatible_add_on_ids: Vec<AddOnId>,
@@ -2107,7 +2109,7 @@ impl PreparedPlanChange {
     /// A change paid on an adjustment invoice an earlier release issued: that invoice netted the
     /// old plan's credits as negative lines and billed no pack, so nothing more is settled; the
     /// change inserts the components it billed.
-    pub(crate) fn adopt_legacy_adjustment(&mut self, invoice: &crate::domain::Invoice) {
+    pub(crate) fn adopt_legacy_adjustment(&mut self, invoice: &meteroid_domain::Invoice) {
         self.settle_outgoing = false;
         for line in &invoice.line_items {
             if let (Some(target), Some(id)) = (line.price_component_id, line.sub_component_id)
@@ -2129,7 +2131,7 @@ impl PreparedPlanChange {
         &self,
         charged: i64,
         credited: i64,
-        incoming: Vec<crate::domain::subscription_changes::PackChange>,
+        incoming: Vec<meteroid_domain::subscription_changes::PackChange>,
         outgoing: &crate::services::subscriptions::plan_change_credit::OutgoingEstimate,
     ) -> ProrationSummary {
         // The credits as the notes would issue them: the fees' unused time and the packs', net.
@@ -2140,9 +2142,9 @@ impl PreparedPlanChange {
         pack_changes.extend(outgoing.packs.iter().flat_map(|pack| pack.changes()));
         ProrationSummary {
             document: if self.free_trial {
-                crate::domain::subscription_changes::ChangeDocument::OpeningInvoice
+                meteroid_domain::subscription_changes::ChangeDocument::OpeningInvoice
             } else {
-                crate::domain::subscription_changes::ChangeDocument::Adjustment
+                meteroid_domain::subscription_changes::ChangeDocument::Adjustment
             },
             credits_total_cents,
             charges_total_cents: charged,
@@ -2167,9 +2169,9 @@ impl PreparedPlanChange {
     pub fn hypothetical_details(
         &self,
         target_version_id: PlanVersionId,
-        base: &crate::domain::SubscriptionDetails,
+        base: &meteroid_domain::SubscriptionDetails,
         added_from: NaiveDate,
-    ) -> crate::domain::SubscriptionDetails {
+    ) -> meteroid_domain::SubscriptionDetails {
         let mut details = base.clone();
         let subscription_id = details.subscription.id;
         let current = &self.subscription_details.price_components;
@@ -2263,7 +2265,7 @@ impl PreparedPlanChange {
             .collect();
         if !details.minimum.as_ref().is_some_and(|m| m.is_override) {
             details.minimum = self.target_minimum.as_ref().map(|m| {
-                crate::domain::subscription_minimums::SubscriptionMinimum {
+                meteroid_domain::subscription_minimums::SubscriptionMinimum {
                     subscription_id,
                     amount_subunit: m.amount_subunit,
                     scope: m.scope.clone(),
@@ -2391,7 +2393,7 @@ pub(crate) async fn refuse_while_a_paid_change_is_pending(
         .await
         .map_err(Into::<Report<StoreError>>::into)?
     {
-        return Err(crate::errors::StateRefusal::SubscriptionChangePending.report(
+        return Err(meteroid_domain::errors::StateRefusal::SubscriptionChangePending.report(
             StoreError::FailedPrecondition(format!(
                 "A plan change for this subscription is awaiting its payment (checkout session {pending}). Wait for the payment to complete or fail, or cancel that checkout session, before changing the subscription again."
             )),
@@ -2542,7 +2544,7 @@ async fn load_target_components_with_prices(
                     )))
                 })?;
                 let fee_structure =
-                    crate::domain::price_components::structure_of_json(row.fee_structure)?
+                    meteroid_domain::price_components::structure_of_json(row.fee_structure)?
                         .ok_or_else(|| {
                             Report::new(StoreError::InvalidArgument(format!(
                                 "Charge {} has no fee structure",
@@ -2620,13 +2622,13 @@ impl Ported {
 /// 4. Multiple prices with no selection → error
 fn resolve_target_fee(
     target: &TargetComponent,
-    units: &crate::domain::credit_units::CreditUnitsById,
+    units: &meteroid_domain::credit_units::CreditUnitsById,
     explicit_params: Option<&ComponentParameters>,
     ported: Option<Ported>,
 ) -> Result<
     (
         SubscriptionFeeBillingPeriod,
-        crate::domain::SubscriptionFee,
+        meteroid_domain::SubscriptionFee,
         Option<common_domain::ids::PriceId>,
     ),
     Report<StoreError>,
@@ -2754,7 +2756,7 @@ fn at_target_price(
     let Some(asked) = prices.iter().find(|price| price.component_id == target.id) else {
         return Ok((fee, false));
     };
-    let priced = crate::domain::subscription_phases::repriced(&fee, asked.price).ok_or_else(|| {
+    let priced = meteroid_domain::subscription_phases::repriced(&fee, asked.price).ok_or_else(|| {
         Report::new(StoreError::InvalidArgument(format!(
             "{} is not priced by one amount (a rate, a seat, a capacity): its price cannot be set",
             target.name
@@ -2766,7 +2768,7 @@ fn at_target_price(
 fn build_component_mappings(
     current_components: &[SubscriptionComponent],
     target_components: &[TargetComponent],
-    units: &crate::domain::credit_units::CreditUnitsById,
+    units: &meteroid_domain::credit_units::CreditUnitsById,
     component_params: &[ComponentParameterization],
     prices: &[TargetPrice],
 ) -> StoreResult<Vec<ComponentMapping>> {
@@ -2866,7 +2868,7 @@ fn same_fee(current: &SubscriptionFee, new: &SubscriptionFee) -> bool {
 fn build_plan_change_preview(
     current_components: &[SubscriptionComponent],
     target_components: &[TargetComponent],
-    units: &crate::domain::credit_units::CreditUnitsById,
+    units: &meteroid_domain::credit_units::CreditUnitsById,
     component_params: &[ComponentParameterization],
     prices: &[TargetPrice],
     effective_date: chrono::NaiveDate,
@@ -2956,7 +2958,7 @@ fn build_plan_change_preview(
 
 /// The managed quantities the subscription's seat fees count, plan charges and add-ons.
 pub(crate) fn held_seat_quantities(
-    details: &crate::domain::SubscriptionDetails,
+    details: &meteroid_domain::SubscriptionDetails,
 ) -> std::collections::HashSet<common_domain::ids::ManagedQuantityId> {
     details
         .price_components
@@ -2977,8 +2979,9 @@ pub(crate) fn plan_change_seat_seed(
     matched: bool,
     held: &std::collections::HashSet<common_domain::ids::ManagedQuantityId>,
     on: NaiveDate,
-) -> Option<crate::domain::slot_transactions::SlotTransactionNewInternal> {
-    let mut seed = crate::domain::slot_transactions::SlotTransactionNewInternal::from_fee(fee, on)?;
+) -> Option<meteroid_domain::slot_transactions::SlotTransactionNewInternal> {
+    let mut seed =
+        meteroid_domain::slot_transactions::SlotTransactionNewInternal::from_fee(fee, on)?;
     let carried = match fee.seat_quantity() {
         Some(quantity) => held.contains(&quantity),
         None => matched,
@@ -2996,7 +2999,7 @@ pub(crate) fn plan_change_seat_seed(
 /// Whether `version` is one of the subscription's own plan: a change of its option or cadence.
 async fn on_its_own_plan(
     conn: &mut PgConn,
-    details: &crate::domain::SubscriptionDetails,
+    details: &meteroid_domain::SubscriptionDetails,
     version: PlanVersionId,
 ) -> StoreResult<bool> {
     Ok(
@@ -3125,7 +3128,7 @@ pub(crate) async fn calculate_components_mrr_with_slots(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
-    components: &[crate::domain::subscription_components::SubscriptionComponent],
+    components: &[meteroid_domain::subscription_components::SubscriptionComponent],
     precision: u8,
 ) -> StoreResult<Vec<crate::services::subscriptions::utils::MrrLine>> {
     calculate_components_mrr_with_counts(
@@ -3145,7 +3148,7 @@ pub(crate) async fn calculate_components_mrr_with_counts(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
-    components: &[crate::domain::subscription_components::SubscriptionComponent],
+    components: &[meteroid_domain::subscription_components::SubscriptionComponent],
     precision: u8,
     counts: HashMap<common_domain::ids::ManagedQuantityId, i64>,
 ) -> StoreResult<Vec<crate::services::subscriptions::utils::MrrLine>> {
@@ -3379,13 +3382,13 @@ pub(crate) async fn refresh_subscription_minimum_on_plan_change(
 
 /// The packs `lines` bill, as a change's summary shows them bought.
 fn pack_charges(
-    lines: &[crate::domain::LineItem],
+    lines: &[meteroid_domain::LineItem],
     precision: u8,
-) -> Vec<crate::domain::subscription_changes::PackChange> {
-    use crate::domain::subscription_changes::{PackChange, PackChangeKind};
+) -> Vec<meteroid_domain::subscription_changes::PackChange> {
+    use meteroid_domain::subscription_changes::{PackChange, PackChangeKind};
     lines
         .iter()
-        .filter(|line| line.kind == crate::domain::LineItemKind::Credit)
+        .filter(|line| line.kind == meteroid_domain::LineItemKind::Credit)
         .map(|line| PackChange {
             name: line.name.clone(),
             kind: PackChangeKind::Charge,
@@ -3404,8 +3407,8 @@ fn pack_charges(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::enums::BillingPeriodEnum;
     use common_domain::ids::{BaseId, PriceId, TenantId};
+    use meteroid_domain::enums::BillingPeriodEnum;
 
     fn rate_price(cadence: BillingPeriodEnum) -> Price {
         Price {
@@ -3444,7 +3447,7 @@ mod tests {
         SubscriptionFee::Slot {
             unit: "Seats".to_owned(),
             quantity_id: quantity,
-            model: crate::domain::price_components::RatingModel::PerUnit {
+            model: meteroid_domain::price_components::RatingModel::PerUnit {
                 rate: rust_decimal::Decimal::TEN,
             },
             min_slots: Some(1),
@@ -3555,7 +3558,7 @@ pub(crate) async fn listed_fees_tx(
     conn: &mut PgConn,
     store: &crate::Store,
     tenant_id: TenantId,
-    details: &crate::domain::SubscriptionDetails,
+    details: &meteroid_domain::SubscriptionDetails,
     components: &[SubscriptionComponent],
     version: PlanVersionId,
 ) -> StoreResult<(Vec<ListedFee>, Vec<AddOnId>)> {

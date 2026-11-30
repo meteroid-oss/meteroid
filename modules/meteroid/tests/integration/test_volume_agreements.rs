@@ -15,12 +15,12 @@ use diesel_models::volume_agreements::{
     VolumeAgreementBasisRow, VolumeAgreementInvoiceBasisRow, VolumeAgreementMemberRow,
     VolumeAgreementMetricRow, VolumeAgreementRow,
 };
+use meteroid_domain::enums::InvoiceStatusEnum;
+use meteroid_domain::price_components::{TierRow, UsagePricingModel};
+use meteroid_domain::{InvoiceType, UsagePeriod};
 use meteroid_store::clients::usage::{
     GroupedUsageData, MockUsageClient, MockUsageDataParams, MutableMockUsageClient, UsageData,
 };
-use meteroid_store::domain::enums::InvoiceStatusEnum;
-use meteroid_store::domain::price_components::{TierRow, UsagePricingModel};
-use meteroid_store::domain::{InvoiceType, UsagePeriod};
 use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 use rust_decimal::Decimal;
@@ -85,7 +85,7 @@ fn after_the_close() -> chrono::DateTime<Utc> {
 async fn february_invoice(
     env: &TestEnv,
     subscription_id: SubscriptionId,
-) -> meteroid_store::domain::Invoice {
+) -> meteroid_domain::Invoice {
     env.get_invoices(subscription_id)
         .await
         .into_iter()
@@ -96,7 +96,7 @@ async fn february_invoice(
 async fn finalize_february(
     env: &TestEnv,
     subscription_id: SubscriptionId,
-) -> meteroid_store::StoreResult<()> {
+) -> meteroid_domain::StoreResult<()> {
     let draft = february_invoice(env, subscription_id).await;
     env.services()
         .finalize_invoice(Actor::System, draft.id, TENANT_ID)
@@ -459,7 +459,7 @@ async fn members_consolidated_with_their_siblings_close_the_window() {
 async fn a_sibling_waits_for_its_members_window_and_merges_with_it() {
     use diesel::{ExpressionMethods, QueryDsl};
     use diesel_models::schema::customer::dsl as c;
-    use meteroid_store::domain::InvoicingEntityNew;
+    use meteroid_domain::InvoicingEntityNew;
     use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterface;
 
     let env = env_with_january_usage(dec!(400000)).await;
@@ -564,7 +564,7 @@ async fn join_from_january(
     conn: &mut diesel_models::PgConn,
     agreement: &VolumeAgreementRow,
     subscription_id: SubscriptionId,
-) -> meteroid_store::StoreResult<()> {
+) -> meteroid_domain::StoreResult<()> {
     meteroid_store::services::volume_agreements::check_member(
         conn,
         TENANT_ID,

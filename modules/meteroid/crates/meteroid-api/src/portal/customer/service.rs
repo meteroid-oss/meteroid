@@ -8,12 +8,12 @@ use common_domain::ids::LicenseId;
 use common_grpc::middleware::server::auth::RequestExt;
 use common_utils::integers::ToNonNegativeU64;
 use meteroid_app::conversions::{AsProtoOpt, ProtoConv};
+use meteroid_domain::PaginationRequest;
+use meteroid_domain::enums::SubscriptionStatusEnum;
+use meteroid_domain::portal_credit::{PortalLimitOrigin, PortalPlanInputs};
 use meteroid_grpc::meteroid::portal::customer::v1::portal_customer_service_server::PortalCustomerService;
 use meteroid_grpc::meteroid::portal::customer::v1::*;
 use meteroid_grpc_mapping::utils::PaginationExt;
-use meteroid_store::domain::PaginationRequest;
-use meteroid_store::domain::enums::SubscriptionStatusEnum;
-use meteroid_store::domain::portal_credit::{PortalLimitOrigin, PortalPlanInputs};
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::CreditUnitsInterface;
 use meteroid_store::repositories::ResourcesInterface;
@@ -421,7 +421,7 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
             .await
             .map_err(Into::<PortalCustomerApiError>::into)?;
         let group =
-            |usage: meteroid_store::domain::portal_credit::PortalLimitGroupUsage| LimitGroupUsage {
+            |usage: meteroid_domain::portal_credit::PortalLimitGroupUsage| LimitGroupUsage {
                 group: usage.group.into_iter().collect(),
                 used: usage.used.normalize().to_string(),
             };

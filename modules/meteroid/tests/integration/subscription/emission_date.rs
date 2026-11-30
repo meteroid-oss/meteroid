@@ -10,7 +10,7 @@ use rstest::rstest;
 
 use crate::data::ids::*;
 use crate::harness::{InvoicesAssertExt, TestEnv, subscription, test_env};
-use meteroid_store::domain::UpdateInvoiceParams;
+use meteroid_domain::UpdateInvoiceParams;
 
 /// Catch-up billing of a past period finalizes with today's date and J+net_terms due date.
 #[rstest]

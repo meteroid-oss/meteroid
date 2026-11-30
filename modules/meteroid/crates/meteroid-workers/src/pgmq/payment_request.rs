@@ -2,10 +2,11 @@ use crate::pgmq::PgmqResult;
 use crate::pgmq::outbox::decode_each;
 use crate::pgmq::processor::{HandleResult, PgmqHandler};
 use common_domain::pgmq::{MessageId, ReadCt};
-use meteroid_store::domain::pgmq::{PaymentRequestEvent, PgmqMessage};
-use meteroid_store::errors::StoreError;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::pgmq::{PaymentRequestEvent, PgmqMessage};
+use meteroid_store::Services;
 use meteroid_store::services::is_payment_method_unusable;
-use meteroid_store::{Services, StoreResult};
 use std::sync::Arc;
 
 /// Reads before a payment request dead-letters; the last failed read ends automatic collection.

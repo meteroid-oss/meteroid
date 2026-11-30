@@ -1,21 +1,21 @@
 //! A one-off invoice written by hand (the dashboard's, API v2's): its lines priced as typed, the
 //! discount spread over them, taxed by their rates, its totals; a draft, issued with the
 //! finalization every draft goes through.
-use crate::StoreResult;
-use crate::domain::invoice_lines::SubLineItem;
-use crate::domain::{
-    Address, ChargeType, InlineCustomer, InvoiceAnnex, InvoiceNew, InvoicingEntity, LineItem,
-};
-use crate::errors::StoreError;
 use crate::repositories::customers::CustomersInterfaceAuto;
 use crate::repositories::invoices::apply_tax_rates_to_priced_lines;
 use crate::repositories::invoicing_entities::InvoicingEntityInterfaceAuto;
 use crate::services::Services;
-use crate::utils::local_id::{IdType, LocalId};
 use chrono::{NaiveDate, NaiveTime};
 use common_domain::ids::{CustomerId, TenantId};
 use common_utils::decimals::ToSubunit;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::invoice_lines::SubLineItem;
+use meteroid_domain::utils::local_id::{IdType, LocalId};
+use meteroid_domain::{
+    Address, ChargeType, InlineCustomer, InvoiceAnnex, InvoiceNew, InvoicingEntity, LineItem,
+};
 use rust_decimal::Decimal;
 
 /// A line typed on a one-off invoice: `quantity × unit_price`, or the sum of its sub-lines.
@@ -126,7 +126,7 @@ impl Services {
                 metric_id: None,
                 description: line.description,
                 group_by_dimensions: None,
-                kind: crate::domain::LineItemKind::Regular,
+                kind: meteroid_domain::LineItemKind::Regular,
                 credit_grant_amount: None,
                 credit_grant_expiry: None,
                 credit_grant_included: false,
@@ -195,13 +195,13 @@ impl Services {
         };
 
         let invoice_new = InvoiceNew {
-            status: crate::domain::InvoiceStatusEnum::Draft,
+            status: meteroid_domain::InvoiceStatusEnum::Draft,
             tenant_id,
             customer_id: invoice.customer_id,
             subscription_id: None,
             plan_name: None,
             plan_version_id: None,
-            invoice_type: crate::domain::InvoiceType::OneOff,
+            invoice_type: meteroid_domain::InvoiceType::OneOff,
             // Manual one-off: not a subscription period, so no cycle to pin.
             cycle_index: None,
             currency: invoice.currency,
@@ -228,7 +228,7 @@ impl Services {
             customer_details,
             seller_details: invoicing_entity.clone().into(),
             auto_advance: false,
-            payment_status: crate::domain::InvoicePaymentStatus::Unpaid,
+            payment_status: meteroid_domain::InvoicePaymentStatus::Unpaid,
             tax_breakdown,
             manual: true,
             invoicing_entity_id: invoicing_entity.id,

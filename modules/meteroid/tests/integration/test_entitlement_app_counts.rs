@@ -6,16 +6,17 @@ use chrono::{DateTime, Duration, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, CustomerId, FeatureId, ResourceTypeId};
 use diesel_async::RunQueryDsl;
-use meteroid_store::domain::entitlement_fold::GrantValue;
-use meteroid_store::domain::entitlements::{FeatureKind, FeatureNew, LimitCountedBy};
-use meteroid_store::errors::{EntitlementRefusal, StoreError};
+use meteroid_domain::StoreResult;
+use meteroid_domain::entitlement_fold::GrantValue;
+use meteroid_domain::entitlements::{FeatureKind, FeatureNew, LimitCountedBy};
+use meteroid_domain::errors::{EntitlementRefusal, StoreError};
+use meteroid_store::Store;
 use meteroid_store::repositories::EntitlementsInterface;
 use meteroid_store::repositories::ResourcesInterface;
 use meteroid_store::repositories::resources::ResourceTypeNew;
 use meteroid_store::services::entitlements::app_counts::{
     AppCountOp, AppCountResult, AppCountWrite,
 };
-use meteroid_store::{Store, StoreResult};
 use rust_decimal::Decimal;
 use std::collections::BTreeMap;
 

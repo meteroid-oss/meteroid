@@ -15,13 +15,13 @@ use common_domain::actor::Actor;
 use common_domain::ids::{CouponId, OfferGrantId, OfferId, PlanId, SubscriptionId, TenantId};
 use scoped_futures::ScopedFutureExt;
 
-use crate::StoreResult;
-use crate::domain::offers::{
+use crate::services::{Services, ServicesEdge};
+use codes::{CheckedCode, CodeAsk, Redeemed};
+use meteroid_domain::StoreResult;
+use meteroid_domain::offers::{
     Offer, OfferKeys, OfferNew, OfferPatch, OfferSource, OfferUse, PlanStartOffer,
     StartOfferChange, SubscriptionGrant,
 };
-use crate::services::{Services, ServicesEdge};
-use codes::{CheckedCode, CodeAsk, Redeemed};
 
 pub(crate) use apply::end_with_subscription_tx;
 pub(in crate::services) use apply::materialize_started_tx;
@@ -31,8 +31,10 @@ fn db<T>(result: diesel_models::DbResult<T>) -> StoreResult<T> {
     result.map_err(Into::into)
 }
 
-fn invalid(message: impl Into<String>) -> error_stack::Report<crate::errors::StoreError> {
-    error_stack::Report::new(crate::errors::StoreError::InvalidArgument(message.into()))
+fn invalid(message: impl Into<String>) -> error_stack::Report<meteroid_domain::errors::StoreError> {
+    error_stack::Report::new(meteroid_domain::errors::StoreError::InvalidArgument(
+        message.into(),
+    ))
 }
 
 impl ServicesEdge {
@@ -303,14 +305,14 @@ impl ServicesEdge {
         &self,
         tenant_id: TenantId,
         subscriptions: &[SubscriptionId],
-    ) -> StoreResult<HashMap<SubscriptionId, Vec<crate::domain::offers::OfferApplication>>> {
+    ) -> StoreResult<HashMap<SubscriptionId, Vec<meteroid_domain::offers::OfferApplication>>> {
         if subscriptions.is_empty() {
             return Ok(HashMap::new());
         }
         let mut conn = self.store.get_conn().await?;
         let mut applications: HashMap<
             SubscriptionId,
-            Vec<crate::domain::offers::OfferApplication>,
+            Vec<meteroid_domain::offers::OfferApplication>,
         > = HashMap::new();
         for row in db(
             diesel_models::offers::OfferApplicationRow::list_by_subscriptions(
@@ -323,7 +325,7 @@ impl ServicesEdge {
             if row.coupon_id.is_none() {
                 continue;
             }
-            let application = crate::domain::offers::OfferApplication::try_from(row)?;
+            let application = meteroid_domain::offers::OfferApplication::try_from(row)?;
             applications
                 .entry(application.subscription_id)
                 .or_default()

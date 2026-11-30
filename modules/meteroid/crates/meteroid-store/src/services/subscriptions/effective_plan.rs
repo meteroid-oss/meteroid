@@ -1,11 +1,11 @@
-use crate::StoreResult;
-use crate::domain::SubscriptionStatusEnum;
-use crate::domain::subscription_trial::{EffectivePlanInfo, EffectivePlanSource};
 use crate::services::Services;
 use crate::store::PgConn;
 use common_domain::ids::TenantId;
 use diesel_models::plans::PlanRow;
 use diesel_models::subscriptions::SubscriptionRow;
+use meteroid_domain::StoreResult;
+use meteroid_domain::SubscriptionStatusEnum;
+use meteroid_domain::subscription_trial::{EffectivePlanInfo, EffectivePlanSource};
 
 impl Services {
     /// Resolves the effective plan for a subscription based on its trial status.

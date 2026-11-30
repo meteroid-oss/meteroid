@@ -6,8 +6,8 @@ use crate::AppState;
 use axum::extract::{Query, State};
 use axum::response::{IntoResponse, Redirect, Response};
 use common_domain::ids::{BaseId, CustomerConnectionId};
+use meteroid_domain::connectors::Connector;
 use meteroid_store::adapters::payment::events::{NormalizedEventKind, NormalizedWebhookEvent};
-use meteroid_store::domain::connectors::Connector;
 use meteroid_store::services::HostedReturnOutcome;
 use serde::Deserialize;
 

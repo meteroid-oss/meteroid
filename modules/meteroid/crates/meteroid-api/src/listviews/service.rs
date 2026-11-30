@@ -3,13 +3,13 @@ use crate::listviews::error::ListViewsApiError;
 use crate::listviews::mapping::list_views as mapping;
 use common_domain::ids::EntityListViewId;
 use common_grpc::middleware::server::auth::RequestExt;
+use meteroid_domain::entity_list_views::{EntityListViewNew, EntityListViewPatch};
 use meteroid_grpc::meteroid::api::listviews::v1::list_views_service_server::ListViewsService;
 use meteroid_grpc::meteroid::api::listviews::v1::{
     CreateViewRequest, CreateViewResponse, DeleteViewRequest, DeleteViewResponse,
     DuplicateViewRequest, DuplicateViewResponse, ListViewsRequest, ListViewsResponse,
     SetDefaultViewRequest, SetDefaultViewResponse, UpdateViewRequest, UpdateViewResponse,
 };
-use meteroid_store::domain::entity_list_views::{EntityListViewNew, EntityListViewPatch};
 use meteroid_store::repositories::entity_list_views::EntityListViewsInterface;
 use tonic::{Request, Response, Status};
 

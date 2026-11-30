@@ -8,3 +8,7 @@ license.workspace = true
 [dependencies]
 meteroid-kit.workspace = true
 workspace-hack = { version = "0.1", path = "../../../crates/workspace-hack" }
+
+[features]
+# The gRPC and REST surface of the modules: the API, OpenAPI and standalone builds.
+api = ["meteroid-kit/api"]

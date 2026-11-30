@@ -15,13 +15,13 @@ use diesel::prelude::*;
 use diesel_async::RunQueryDsl;
 use diesel_models::enums::{BillingPeriodEnum as DieselBillingPeriodEnum, SubscriptionStatusEnum};
 use diesel_models::subscription_facts::{SubscriptionPlanWindowRow, SubscriptionTrialRow};
-use meteroid_store::domain::enums::{BillingPeriodEnum, FeeTypeEnum};
-use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-use meteroid_store::domain::prices::{FeeStructure, Pricing};
-use meteroid_store::domain::subscription_amendment::{
+use meteroid_domain::enums::{BillingPeriodEnum, FeeTypeEnum};
+use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+use meteroid_domain::prices::{FeeStructure, Pricing};
+use meteroid_domain::subscription_amendment::{
     AddExtraComponent, AddOnChanges, ComponentChanges, SubscriptionAmendment,
 };
-use meteroid_store::domain::subscription_changes::PlanChangeMode;
+use meteroid_domain::subscription_changes::PlanChangeMode;
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 use rstest::rstest;
@@ -675,7 +675,7 @@ async fn each_charge_on_a_written_document_is_billed_once(
                     sub_id,
                     COMP_STARTER_SEATS_ID,
                     2,
-                    meteroid_store::domain::SlotUpgradeBillingMode::Optimistic,
+                    meteroid_domain::SlotUpgradeBillingMode::Optimistic,
                     Actor::System,
                 )
                 .await
@@ -774,7 +774,7 @@ async fn a_change_after_a_seat_purchase_gives_back_the_purchased_seats(
             sub_id,
             COMP_STARTER_SEATS_ID,
             2,
-            meteroid_store::domain::SlotUpgradeBillingMode::Optimistic,
+            meteroid_domain::SlotUpgradeBillingMode::Optimistic,
             Actor::System,
         )
         .await
@@ -871,7 +871,7 @@ async fn a_seat_purchase_the_previous_release_invoiced_is_given_back_as_the_seat
             sub_id,
             COMP_STARTER_SEATS_ID,
             seats,
-            meteroid_store::domain::SlotUpgradeBillingMode::Optimistic,
+            meteroid_domain::SlotUpgradeBillingMode::Optimistic,
             Actor::System,
         )
     };

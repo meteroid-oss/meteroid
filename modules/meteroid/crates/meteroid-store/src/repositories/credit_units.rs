@@ -1,12 +1,6 @@
 //! CRUD for the tenant's credit unit catalog. Code and precision are immutable once
 //! created (`CreditUnitPatch` carries neither); only name,
 //! plural name, symbol and `archived_at` can change.
-use crate::StoreResult;
-use crate::domain::credit_units::{
-    CreditUnit, CreditUnitNew, CreditUnitPatch, CreditUnitPrice, CreditUnitsById,
-    credit_unit_price_in,
-};
-use crate::errors::StoreError;
 use crate::store::{PgConn, Store};
 use common_domain::ids::{BaseId, CreditUnitId, CreditUnitPriceId, ProductId, TenantId};
 use diesel_models::credit_units::{
@@ -15,6 +9,12 @@ use diesel_models::credit_units::{
 use diesel_models::errors::DatabaseError;
 use diesel_models::products::ProductRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit_units::{
+    CreditUnit, CreditUnitNew, CreditUnitPatch, CreditUnitPrice, CreditUnitsById,
+    credit_unit_price_in,
+};
+use meteroid_domain::errors::StoreError;
 use rust_decimal::Decimal;
 use scoped_futures::ScopedFutureExt;
 
@@ -521,15 +521,15 @@ pub(crate) async fn load_credit_units(
 pub(crate) async fn load_add_on_credit_units(
     conn: &mut PgConn,
     tenant_id: TenantId,
-    prices_by_id: &std::collections::HashMap<common_domain::ids::PriceId, crate::domain::Price>,
-    requests: &[crate::domain::subscription_add_ons::CreateSubscriptionAddOn],
+    prices_by_id: &std::collections::HashMap<common_domain::ids::PriceId, meteroid_domain::Price>,
+    requests: &[meteroid_domain::subscription_add_ons::CreateSubscriptionAddOn],
 ) -> StoreResult<CreditUnitsById> {
     load_credit_units(
         conn,
         tenant_id,
         prices_by_id
             .values()
-            .flat_map(crate::domain::Price::credit_unit_ids)
+            .flat_map(meteroid_domain::Price::credit_unit_ids)
             .chain(
                 requests
                     .iter()

@@ -12,27 +12,13 @@ use super::unit_wallets::{
 };
 use super::wallet_payment::preparation_rejected;
 use super::{invalid, precondition};
-use crate::StoreResult;
 use crate::adapters::payment::error::CustomerFacingMessage;
-use crate::domain::credit::{
-    AutomaticTopUp, AutomaticTopUpConfig, AutomaticTopUpMethod, MAX_SELF_SERVICE_CHARGE_MINOR,
-    SelfServiceTopUpState, TopUpWallet, TopUpWalletQuote,
-};
-use crate::domain::entity_activity::Actor;
-use crate::domain::enums::DeclineKind;
-use crate::domain::outbox_event::{OutboxEvent, PaymentTransactionEvent};
-use crate::domain::payment_transactions::{PaymentIntent, PaymentNextAction, PaymentTransaction};
-use crate::domain::{
-    CreditPurchaseLineName, Customer, Invoice, PaymentStatusEnum as DomainPaymentStatus,
-};
-use crate::errors::StoreError;
 use crate::hooks::CreditControlHooks;
-use crate::repositories::credit::customer_credit::{lock_customer_tx, normalized_currency, source};
+use crate::repositories::credit::customer_credit::{lock_customer_tx, normalized_currency};
 use crate::repositories::outbox::publish_outbox_events_tx;
 use crate::repositories::payment_transactions::PaymentTransactionInterface;
 use crate::services::{Services, ServicesEdge};
 use crate::store::PgConn;
-use crate::utils::money::format_money;
 use chrono::{DateTime, Duration, Utc};
 use common_domain::ids::{
     BaseId, CreditOperationId, CustomerId, CustomerPaymentMethodId, InvoiceId,
@@ -53,6 +39,21 @@ use diesel_models::payments::{
 use diesel_models::query::credit_inputs;
 use diesel_models::query::customer_credit_operation::state;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit::source;
+use meteroid_domain::credit::{
+    AutomaticTopUp, AutomaticTopUpConfig, AutomaticTopUpMethod, MAX_SELF_SERVICE_CHARGE_MINOR,
+    SelfServiceTopUpState, TopUpWallet, TopUpWalletQuote,
+};
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::enums::DeclineKind;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::{OutboxEvent, PaymentTransactionEvent};
+use meteroid_domain::payment_transactions::{PaymentIntent, PaymentNextAction, PaymentTransaction};
+use meteroid_domain::utils::money::format_money;
+use meteroid_domain::{
+    CreditPurchaseLineName, Customer, Invoice, PaymentStatusEnum as DomainPaymentStatus,
+};
 use scoped_futures::ScopedFutureExt;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -216,7 +217,7 @@ impl ServicesEdge {
 
     pub async fn top_up_checkout_receipt(
         &self,
-        session: &crate::domain::CheckoutSession,
+        session: &meteroid_domain::CheckoutSession,
     ) -> StoreResult<Option<TopUpWalletReceipt>> {
         let purchase = session.top_up()?;
         self.store
@@ -333,10 +334,10 @@ impl ServicesEdge {
 
 /// Why a top-up payment that reports no error did not settle, in words a customer can read.
 fn unsettled_reason(
-    status: &crate::domain::enums::PaymentStatusEnum,
+    status: &meteroid_domain::enums::PaymentStatusEnum,
     awaits_authentication: bool,
 ) -> String {
-    use crate::domain::enums::PaymentStatusEnum as Status;
+    use meteroid_domain::enums::PaymentStatusEnum as Status;
     match status {
         Status::Pending if awaits_authentication => {
             "the payment needs the customer to authenticate it with their bank"
@@ -510,7 +511,7 @@ impl Services {
             PurchaseCharge::Declined(reason) => {
                 Err(precondition(format!("the top-up payment failed: {reason}"))
                     .attach_opaque(CustomerFacingMessage(customer_safe_decline_reason(&reason)))
-                    .attach_opaque(crate::errors::PaymentDeclined))
+                    .attach_opaque(meteroid_domain::errors::PaymentDeclined))
             }
             PurchaseCharge::InFlight(armed) => self.in_flight_receipt(armed).await,
         }
@@ -671,7 +672,7 @@ impl Services {
                 }
             }
         };
-        let session: crate::domain::CheckoutSession =
+        let session: meteroid_domain::CheckoutSession =
             diesel_models::checkout_sessions::CheckoutSessionRow::get_by_id_for_update(
                 conn,
                 command.tenant_id,
@@ -703,9 +704,8 @@ impl Services {
             let message = format!(
                 "at most {MAX_TOP_UPS_PER_ROLLING_DAY} top-ups are allowed per {ROLLING_LIMIT_HOURS} hours"
             );
-            return Err(
-                precondition(message.clone()).attach_opaque(crate::errors::RateLimited(message))
-            );
+            return Err(precondition(message.clone())
+                .attach_opaque(meteroid_domain::errors::RateLimited(message)));
         }
         let account = CustomerCreditAccountRow::lock_by_id(conn, &lock, command.wallet_id)
             .await?
@@ -807,7 +807,7 @@ impl Services {
             && payment.next_action.is_some()
             && let Some(id) = payment.checkout_session_id
         {
-            let session: crate::domain::CheckoutSession =
+            let session: meteroid_domain::CheckoutSession =
                 diesel_models::checkout_sessions::CheckoutSessionRow::get_by_id(
                     conn,
                     operation.tenant_id,
@@ -1301,7 +1301,7 @@ impl Services {
     ) -> StoreResult<bool> {
         if !matches!(
             event.payment_type,
-            crate::domain::PaymentTypeEnum::TopUp | crate::domain::PaymentTypeEnum::AutoTopup
+            meteroid_domain::PaymentTypeEnum::TopUp | meteroid_domain::PaymentTypeEnum::AutoTopup
         ) {
             return Ok(false);
         }
@@ -1565,7 +1565,7 @@ impl Services {
     ) -> StoreResult<Option<ReissuedPurchase>> {
         if !matches!(
             event.payment_type,
-            crate::domain::PaymentTypeEnum::TopUp | crate::domain::PaymentTypeEnum::AutoTopup
+            meteroid_domain::PaymentTypeEnum::TopUp | meteroid_domain::PaymentTypeEnum::AutoTopup
         ) {
             return Ok(None);
         }
@@ -1734,11 +1734,12 @@ impl Services {
             ),
             (None, _) => {
                 let currency = normalized_currency(&account.currency);
-                let precision = crate::constants::Currencies::resolve_currency_precision(&currency)
-                    .ok_or_else(|| {
+                let precision =
+                    meteroid_domain::constants::Currencies::resolve_currency_precision(&currency)
+                        .ok_or_else(|| {
                         precondition(format!("unsupported top-up currency {currency}"))
                     })?;
-                let line = crate::domain::LineItem {
+                let line = meteroid_domain::LineItem {
                     name: origin.document_name().to_owned(),
                     description: Some(format!("Prepaid credit added to the {currency} wallet")),
                     ..credit_purchase_line(credit_minor, precision, invoice_date, None)

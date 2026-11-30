@@ -17,8 +17,8 @@ use axum::response::Response;
 use common_domain::ids::{BaseId, ProductFamilyId, ProductId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::StatusCode;
+use meteroid_domain::{Product as DomainProduct, ProductNew};
 use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_store::domain::{Product as DomainProduct, ProductNew};
 use meteroid_store::repositories::products::{ProductInterface, ProductUpdate};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -366,7 +366,7 @@ pub async fn update_product(
         None => None,
     };
     let rows_written = feature_defaults.is_some();
-    meteroid_store::domain::validate_product_appearance(
+    meteroid_domain::validate_product_appearance(
         body.icon.as_ref().and_then(|icon| icon.as_deref()),
         body.color.as_ref().and_then(|color| color.as_deref()),
     )

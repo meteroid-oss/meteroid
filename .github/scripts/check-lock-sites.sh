@@ -24,7 +24,7 @@ SOURCES=(modules/meteroid/crates modules/meteroid/src)
 LISTS=("$ALLOWLIST")
 # EE modules hold queries too, listed in their own allowlist; the OSS export has neither.
 if [[ -d ee/modules ]]; then
-  SOURCES+=(ee/modules)
+  SOURCES+=(ee/modules ee/crates)
   LISTS+=(ee/lock-sites.allowlist)
 fi
 CLASSES=" customer derive dependent tenant claim standalone advisory "

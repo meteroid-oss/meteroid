@@ -6,10 +6,10 @@
 use chrono::{Datelike, Months, Utc};
 use common_domain::ids::{BaseId, CustomerId, TenantId};
 use meteroid::migrations;
-use meteroid_store::domain::entitlement_checks::{ResolvedCustomer, ResolvedLevel};
-use meteroid_store::domain::entitlement_fold::{GrantValue, LimitValue};
-use meteroid_store::domain::entitlement_levels::LevelValue;
-use meteroid_store::domain::entitlement_policy::{AtLimit, FeaturePolicy, Resets};
+use meteroid_domain::entitlement_checks::{ResolvedCustomer, ResolvedLevel};
+use meteroid_domain::entitlement_fold::{GrantValue, LimitValue};
+use meteroid_domain::entitlement_levels::LevelValue;
+use meteroid_domain::entitlement_policy::{AtLimit, FeaturePolicy, Resets};
 use meteroid_store::store::{PgConfig, diesel_make_pg_pool};
 use meteroid_store::usage_controls_support::entitlements::resolve_customer;
 use meteroid_testkit::release::{AtV233, at_v2_3_3, server};

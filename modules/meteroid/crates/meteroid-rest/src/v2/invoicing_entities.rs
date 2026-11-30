@@ -13,7 +13,7 @@ use axum::extract::State;
 use common_domain::country::CountryCode;
 use common_domain::ids::{BaseId, InvoicingEntityId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
-use meteroid_store::domain::InvoicingEntity as DomainEntity;
+use meteroid_domain::InvoicingEntity as DomainEntity;
 use meteroid_store::repositories::invoicing_entities::{
     InvoicingEntityInterface, InvoicingEntityInterfaceAuto,
 };

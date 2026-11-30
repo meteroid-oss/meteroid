@@ -3,10 +3,10 @@ use std::str::FromStr;
 use bytes::Bytes;
 use common_domain::ids::{BatchJobChunkId, BatchJobId};
 use common_grpc::middleware::server::auth::RequestExt;
+use meteroid_domain::batch_jobs::BatchJobNew;
 use meteroid_grpc::meteroid::api::batchjobs::v1 as proto;
 use meteroid_grpc::meteroid::api::batchjobs::v1::batch_jobs_service_server::BatchJobsService;
 use meteroid_grpc::meteroid::api::batchjobs::v1::*;
-use meteroid_store::domain::batch_jobs::BatchJobNew;
 use meteroid_store::repositories::batch_jobs::BatchJobsInterface;
 use meteroid_store::repositories::users::UserInterface;
 use sha2::{Digest, Sha256};
@@ -28,10 +28,10 @@ impl BatchJobsService for BatchJobsServiceComponents {
         let actor = request.actor()?;
         let req = request.into_inner();
 
-        let job_type: meteroid_store::domain::enums::BatchJobTypeEnum =
+        let job_type: meteroid_domain::enums::BatchJobTypeEnum =
             BatchJobTypeWrapper(req.job_type()).into();
         // Started from the customer journey only, which checks who it starts and who may.
-        if job_type == meteroid_store::domain::enums::BatchJobTypeEnum::SignupPlanBackfill {
+        if job_type == meteroid_domain::enums::BatchJobTypeEnum::SignupPlanBackfill {
             return Err(BatchJobApiError::InvalidArgument(
                 "Start customers on the sign-up plan from the customer journey".to_owned(),
             )
@@ -214,7 +214,7 @@ impl BatchJobsService for BatchJobsServiceComponents {
         let per_page = req.limit.clamp(1, 100) as u32;
         let page = (req.offset.max(0) as u32) / per_page;
 
-        let pagination = meteroid_store::domain::PaginationRequest {
+        let pagination = meteroid_domain::PaginationRequest {
             page,
             per_page: Some(per_page),
         };

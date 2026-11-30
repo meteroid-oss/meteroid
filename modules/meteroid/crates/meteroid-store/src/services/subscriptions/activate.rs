@@ -1,19 +1,19 @@
-use crate::StoreResult;
-use crate::domain::Subscription;
-use crate::domain::enums::{BillingPeriodEnum, SubscriptionActivationCondition};
-use crate::domain::outbox_event::SubscriptionUpdateType;
-use crate::errors::StoreError;
 use crate::repositories::SubscriptionInterface;
 use crate::services::Services;
 use crate::services::subscriptions::start::{StartTransition, mark_subscription_started_tx};
 use crate::store::PgConn;
-use crate::utils::periods::calculate_advance_period_range;
 use chrono::{Days, Duration, NaiveDate};
 use common_domain::ids::{SubscriptionId, TenantId};
 use diesel_models::enums::SubscriptionStatusEnum;
 use diesel_models::query::credit_inputs;
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::Subscription;
+use meteroid_domain::enums::{BillingPeriodEnum, SubscriptionActivationCondition};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::SubscriptionUpdateType;
+use meteroid_domain::utils::periods::calculate_advance_period_range;
 use scoped_futures::ScopedFutureExt;
 
 /// Parameters for activating a subscription after payment confirmation.
@@ -134,7 +134,7 @@ impl Services {
                         services
                             .bill_subscription_tx(
                                 conn,
-                                &crate::domain::entity_activity::Actor::System,
+                                &meteroid_domain::entity_activity::Actor::System,
                                 tenant_id,
                                 subscription_id,
                                 crate::services::InvoiceBillingMode::Immediate,

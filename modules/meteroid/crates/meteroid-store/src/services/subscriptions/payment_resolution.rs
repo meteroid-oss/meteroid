@@ -1,17 +1,18 @@
 //! Resolves which payment methods are available for a subscription at runtime.
 //! Connections are created on-demand at checkout time, not at subscription creation.
 
-use crate::StoreResult;
+use crate::adapters::payment::account::ConnectorCapabilities;
 use crate::adapters::payment::error::ConnectorError;
-use crate::domain::connectors::Connector;
-use crate::domain::enums::PaymentMethodTypeEnum;
-use crate::domain::subscriptions::PaymentMethodsConfig;
-use crate::domain::{Customer, CustomerPaymentMethod, InvoicingEntityProviderSensitive};
-use crate::errors::StoreError;
 use crate::services::Services;
 use common_domain::ids::{BankAccountId, BaseId, CustomerConnectionId, TenantId};
 use diesel_models::customer_connection::CustomerConnectionRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::connectors::Connector;
+use meteroid_domain::enums::PaymentMethodTypeEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::subscriptions::PaymentMethodsConfig;
+use meteroid_domain::{Customer, CustomerPaymentMethod, InvoicingEntityProviderSensitive};
 
 #[derive(Debug, Clone, Default)]
 pub struct ResolvedPaymentMethods {
@@ -105,7 +106,7 @@ impl Services {
         tenant_id: TenantId,
         customer: &Customer,
         invoicing_entity_providers: &InvoicingEntityProviderSensitive,
-        online_config: Option<&crate::domain::subscriptions::OnlineMethodsConfig>,
+        online_config: Option<&meteroid_domain::subscriptions::OnlineMethodsConfig>,
     ) -> StoreResult<ResolvedPaymentMethods> {
         let card_enabled = online_config
             .and_then(|c| c.card.as_ref())

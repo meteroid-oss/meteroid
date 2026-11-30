@@ -17,8 +17,8 @@ use meteroid_app::features::{NoWhitelabel, WhitelabelResolver};
 use meteroid_app::services::credit_note_rendering::CreditNotePdfRenderingService;
 use meteroid_app::services::invoice_rendering::PdfRenderingService;
 use meteroid_app::services::storage::ObjectStoreService;
+use meteroid_domain::pgmq::PgmqQueue;
 use meteroid_mailer::service::MailerService;
-use meteroid_store::domain::pgmq::PgmqQueue;
 use meteroid_store::hooks::{QuoteDocuments, no_quote_documents};
 use meteroid_store::{Services, Store};
 use pennylane_client::client::PennylaneClient;
@@ -261,7 +261,7 @@ pub async fn handle_send_email_messages(
     object_store: Arc<dyn ObjectStoreService>,
     public_url: String,
     rest_api_url: String,
-    msgs: &[meteroid_store::domain::pgmq::PgmqMessage],
+    msgs: &[meteroid_domain::pgmq::PgmqMessage],
 ) -> PgmqResult<usize> {
     let sender = EmailSender::new(
         mailer,

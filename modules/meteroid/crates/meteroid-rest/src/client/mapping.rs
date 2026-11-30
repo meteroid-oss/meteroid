@@ -1,6 +1,6 @@
 use crate::client::model::{ClientCustomer, ClientPlanRef, ClientSubscription};
 use crate::v2::subscriptions::model::Subscription;
-use meteroid_store::domain;
+use meteroid_domain as domain;
 
 pub fn customer_to_client(customer: domain::Customer) -> ClientCustomer {
     ClientCustomer {

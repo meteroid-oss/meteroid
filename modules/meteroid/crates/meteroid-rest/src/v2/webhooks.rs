@@ -29,15 +29,15 @@ use meteroid_app::errors::RestApiError;
 use meteroid_app::services::webhooks_out::{
     check_endpoint_input, check_headers, check_rate_limit, tenant_max_in_flight,
 };
-use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_store::domain::enums::{
+use meteroid_domain::enums::{
     WebhookDeliveryStatus as DomainDeliveryStatus,
     WebhookEndpointDisabledReason as DomainDisabledReason,
 };
-use meteroid_store::domain::webhooks_out::{
+use meteroid_domain::webhooks_out::{
     WebhookDelivery as DomainDelivery, WebhookEndpoint as DomainEndpoint, WebhookEndpointNew,
     WebhookEndpointPatch, WebhookHeaderInput as DomainHeaderInput,
 };
+use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::repositories::WebhookOutInterface;
 use secrecy::ExposeSecret;
 use serde::{Deserialize, Serialize};
@@ -917,7 +917,7 @@ async fn find_delivery(
     state: &AppState,
     tenant_id: TenantId,
     id: &str,
-) -> Result<meteroid_store::domain::webhooks_out::WebhookDeliveryDetails, Problem> {
+) -> Result<meteroid_domain::webhooks_out::WebhookDeliveryDetails, Problem> {
     let id: WebhookDeliveryId = ids::plain_id(id, "webhook delivery")?;
     state
         .store
@@ -1009,8 +1009,8 @@ pub async fn send_test_webhook_event(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<(StatusCode, Json<WebhookDelivery>), Problem> {
+    use meteroid_domain::webhooks_out::{WebhookOutMessageNew, WebhookOutMessageVersion};
     use meteroid_rest_common::api_versions::{receives_v2_payloads, resolved, webhook_envelope};
-    use meteroid_store::domain::webhooks_out::{WebhookOutMessageNew, WebhookOutMessageVersion};
 
     let found = find_endpoint(&state, auth.tenant_id, &id).await?;
     if found.disabled {

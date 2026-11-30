@@ -8,15 +8,15 @@ use crate::helpers;
 use crate::meteroid_it;
 use crate::meteroid_it::container::SeedLevel;
 use common_domain::ids::{PriceComponentId, SubscriptionId};
-use meteroid_store::clients::usage::MockUsageClient;
-use meteroid_store::domain::enums::BillingPeriodEnum;
-use meteroid_store::domain::price_components::{PriceEntry, PriceInput, RatingModel, TierRow};
-use meteroid_store::domain::prices::Pricing;
-use meteroid_store::domain::slot_transactions::UpdateSlotsResult;
-use meteroid_store::domain::{
+use meteroid_domain::enums::BillingPeriodEnum;
+use meteroid_domain::price_components::{PriceEntry, PriceInput, RatingModel, TierRow};
+use meteroid_domain::prices::Pricing;
+use meteroid_domain::slot_transactions::UpdateSlotsResult;
+use meteroid_domain::{
     ComponentOverride, ComponentParameterization, ComponentParameters, CreateSubscription,
     CreateSubscriptionComponents, SlotUpgradeBillingMode, SubscriptionNew,
 };
+use meteroid_store::clients::usage::MockUsageClient;
 use meteroid_store::repositories::InvoiceInterface;
 use meteroid_store::repositories::subscriptions::slots::SubscriptionSlotsInterfaceAuto;
 use meteroid_store::store::PgConn;
@@ -119,7 +119,7 @@ async fn test_a_seat_purchase_draft_is_waived_unless_its_seats_await_payment() {
                 .await
                 .unwrap()
                 .status,
-            meteroid_store::domain::enums::InvoiceStatusEnum::Draft
+            meteroid_domain::enums::InvoiceStatusEnum::Draft
         );
         store
             .delete_invoice(common_domain::actor::Actor::System, draft, TENANT_ID)
@@ -128,7 +128,7 @@ async fn test_a_seat_purchase_draft_is_waived_unless_its_seats_await_payment() {
         let left = store.get_invoice_by_id(TENANT_ID, draft).await;
         assert_eq!(
             left.ok().map(|invoice| invoice.status),
-            waived.then_some(meteroid_store::domain::enums::InvoiceStatusEnum::Closed),
+            waived.then_some(meteroid_domain::enums::InvoiceStatusEnum::Closed),
             "{mode:?}"
         );
     }
@@ -179,12 +179,12 @@ async fn test_slot_transactions_comprehensive_next() {
 #[tokio::test]
 async fn a_feature_limit_counts_per_seat_held() {
     use common_domain::ids::AliasOr;
-    use meteroid_store::domain::entitlement_checks::{CheckRequest, SnapshotRead};
-    use meteroid_store::domain::entitlement_fold::{GrantValue, LimitValue, Tier};
-    use meteroid_store::domain::entitlements::{
+    use meteroid_domain::entitlement_checks::{CheckRequest, SnapshotRead};
+    use meteroid_domain::entitlement_fold::{GrantValue, LimitValue, Tier};
+    use meteroid_domain::entitlements::{
         EffectiveEntitlementValue, FeatureKind, FeatureNew, LimitCountedBy,
     };
-    use meteroid_store::domain::resources::ResourceInput;
+    use meteroid_domain::resources::ResourceInput;
     use meteroid_store::repositories::ManagedQuantitiesInterface;
     use meteroid_store::repositories::entitlements::EntitlementsInterface;
 
@@ -326,10 +326,10 @@ async fn a_feature_limit_counts_per_seat_held() {
 #[tokio::test]
 async fn a_limit_counted_by_the_app_counts_per_seat_and_a_switch_does_not() {
     use common_domain::ids::AliasOr;
-    use meteroid_store::domain::entitlement_checks::CheckRequest;
-    use meteroid_store::domain::entitlement_fold::{GrantValue, LimitValue};
-    use meteroid_store::domain::entitlements::{FeatureKind, FeatureNew, LimitCountedBy};
-    use meteroid_store::errors::StoreError;
+    use meteroid_domain::entitlement_checks::CheckRequest;
+    use meteroid_domain::entitlement_fold::{GrantValue, LimitValue};
+    use meteroid_domain::entitlements::{FeatureKind, FeatureNew, LimitCountedBy};
+    use meteroid_domain::errors::StoreError;
     use meteroid_store::repositories::ManagedQuantitiesInterface;
     use meteroid_store::repositories::entitlements::EntitlementsInterface;
 
@@ -439,7 +439,7 @@ async fn a_limit_counted_by_the_app_counts_per_seat_and_a_switch_does_not() {
 /// Rules: R-108
 #[tokio::test]
 async fn seat_policies_date_a_change_and_a_target_count_is_reached() {
-    use meteroid_store::domain::managed_quantities::{
+    use meteroid_domain::managed_quantities::{
         ManagedQuantityPatch, QuantityDecrease, QuantityIncrease, SeatChange,
     };
     use meteroid_store::repositories::ManagedQuantitiesInterface;
@@ -752,7 +752,7 @@ async fn the_creation_preview_bills_custom_priced_seats_for_their_count() {
     assert!(
         matches!(
             &seats[0].fee,
-            meteroid_store::domain::SubscriptionFee::Slot {
+            meteroid_domain::SubscriptionFee::Slot {
                 model: RatingModel::PerUnit { rate: r },
                 initial_slots: 4,
                 ..
@@ -1612,8 +1612,8 @@ async fn get_invoices_for_subscription(
     store: &Store,
     subscription_id: SubscriptionId,
     _unit: &str,
-) -> Vec<meteroid_store::domain::Invoice> {
-    use meteroid_store::domain::PaginationRequest;
+) -> Vec<meteroid_domain::Invoice> {
+    use meteroid_domain::PaginationRequest;
 
     let all_invoices = store
         .list_invoices(
@@ -1711,7 +1711,7 @@ fn seats_at_custom_price(
             start_date,
             end_date: None,
             billing_start_date: None,
-            activation_condition: meteroid_store::domain::SubscriptionActivationCondition::OnStart,
+            activation_condition: meteroid_domain::SubscriptionActivationCondition::OnStart,
             offer: Default::default(),
             trial: Default::default(),
             billing_day_anchor: None,

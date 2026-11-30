@@ -2,7 +2,7 @@ pub mod bank_accounts {
     use crate::bankaccounts::error::BankAccountsApiError;
     use meteroid_grpc::meteroid::api::bankaccounts::v1 as server;
 
-    use meteroid_store::domain::bank_accounts as domain;
+    use meteroid_domain::bank_accounts as domain;
 
     use common_domain::country::CountryCode;
     use common_domain::ids::{BankAccountId, BaseId, TenantId};
@@ -10,7 +10,7 @@ pub mod bank_accounts {
     mod format {
         use meteroid_grpc::meteroid::api::bankaccounts::v1 as server;
 
-        use meteroid_store::domain::enums::BankAccountFormat;
+        use meteroid_domain::enums::BankAccountFormat;
 
         // Keep only alphanumeric characters
         fn normalize(input: &str) -> String {

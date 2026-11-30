@@ -8,8 +8,8 @@ use axum::response::IntoResponse;
 use common_domain::ids::BillableMetricId;
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::StatusCode;
-use meteroid_store::domain;
-use meteroid_store::domain::MetricUnitLabel;
+use meteroid_domain as domain;
+use meteroid_domain::MetricUnitLabel;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 
 use crate::metrics::mapping;

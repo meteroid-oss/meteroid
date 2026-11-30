@@ -1,17 +1,3 @@
-use crate::StoreResult;
-use crate::domain::coupons::{Coupon, CouponShape};
-use crate::domain::entitlements::EntitlementSpec;
-use crate::domain::entity_activity::Actor;
-use crate::domain::enums::QuoteStatusEnum;
-use crate::domain::offers::{Offer, OfferGrant, OfferRequest};
-use crate::domain::quote_document::{GrantNames, QuoteDocumentOffer};
-use crate::domain::quotes::{
-    DetailedQuote, FrozenOffer, FrozenQuoteOffer, QuoteCoupon, QuoteOfferAsk, QuoteOfferView,
-};
-use crate::domain::subscription_add_ons::SubscriptionAddOnNewInternal;
-use crate::domain::subscription_components::SubscriptionComponentNewInternal;
-use crate::domain::{CreateSubscriptionFromQuote, CreatedSubscription, SubscriptionNew};
-use crate::errors::StoreError;
 use crate::services::ServicesEdge;
 use crate::services::offers::catalog;
 use crate::services::offers::codes::CheckedCode;
@@ -22,6 +8,20 @@ use diesel_models::coupons::CouponRow;
 use diesel_models::quote_coupons::QuoteCouponRow;
 use diesel_models::quote_offers::QuoteOfferRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::coupons::{Coupon, CouponShape};
+use meteroid_domain::entitlements::EntitlementSpec;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::enums::QuoteStatusEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::offers::{Offer, OfferGrant, OfferRequest};
+use meteroid_domain::quote_document::{GrantNames, QuoteDocumentOffer};
+use meteroid_domain::quotes::{
+    DetailedQuote, FrozenOffer, FrozenQuoteOffer, QuoteCoupon, QuoteOfferAsk, QuoteOfferView,
+};
+use meteroid_domain::subscription_add_ons::SubscriptionAddOnNewInternal;
+use meteroid_domain::subscription_components::SubscriptionComponentNewInternal;
+use meteroid_domain::{CreateSubscriptionFromQuote, CreatedSubscription, SubscriptionNew};
 use scoped_futures::ScopedFutureExt;
 use std::collections::HashMap;
 
@@ -137,8 +137,8 @@ impl ServicesEdge {
                                 conn,
                                 tenant_id,
                                 actor,
-                                vec![crate::domain::outbox_event::OutboxEvent::quote_conversion_failed(
-                                    crate::domain::outbox_event::QuoteStatusEvent::new(
+                                vec![meteroid_domain::outbox_event::OutboxEvent::quote_conversion_failed(
+                                    meteroid_domain::outbox_event::QuoteStatusEvent::new(
                                         quote_id,
                                         tenant_id,
                                         customer_id,
@@ -162,7 +162,7 @@ impl ServicesEdge {
         tenant_id: TenantId,
         quote_properties: &serde_json::Value,
     ) -> StoreResult<serde_json::Value> {
-        use crate::domain::custom_property_definitions::{
+        use meteroid_domain::custom_property_definitions::{
             CustomPropertyMode, validate_and_normalize,
         };
         let Some(values) = quote_properties
@@ -179,7 +179,7 @@ impl ServicesEdge {
             .load_active(
                 &mut conn,
                 tenant_id,
-                crate::domain::enums::CustomPropertyEntityType::Subscription,
+                meteroid_domain::enums::CustomPropertyEntityType::Subscription,
             )
             .await?;
         let shared: serde_json::Map<_, _> = values
@@ -294,7 +294,7 @@ pub(super) fn build_subscription_from_quote(
         option: quote
             .plan_option
             .clone()
-            .map(crate::domain::plan_options::PlanOptionRef::Alias),
+            .map(meteroid_domain::plan_options::PlanOptionRef::Alias),
         components,
         add_ons,
         coupon_ids,
@@ -570,7 +570,7 @@ pub(crate) async fn give_frozen_coupon_offers_tx(
 pub(crate) async fn quote_offer_view_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
-    quote: &crate::domain::Quote,
+    quote: &meteroid_domain::Quote,
 ) -> StoreResult<Option<QuoteOfferView>> {
     let Some(row) = db(QuoteOfferRow::find(conn, tenant_id, quote.id).await)? else {
         return Ok(None);
@@ -682,7 +682,7 @@ async fn grant_names_tx(
     tenant_id: TenantId,
     grants: &[OfferGrant],
 ) -> StoreResult<GrantNames> {
-    use crate::domain::offers::GrantDefinition;
+    use meteroid_domain::offers::GrantDefinition;
     let feature_ids: Vec<FeatureId> = grants
         .iter()
         .filter_map(|grant| match &grant.definition {

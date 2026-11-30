@@ -7,10 +7,10 @@ use std::sync::Arc;
 use common_domain::ids::{OfferId, OrganizationId, TenantId};
 use error_stack::Report;
 use meteroid_app::features::{Entitlements, gates};
+use meteroid_domain::errors::{OfferRefusal, StoreError};
+use meteroid_domain::offers::OfferKeys;
 use meteroid_grpc::meteroid::api::offers::v1::offers_service_server::OffersServiceServer;
 use meteroid_store::Services;
-use meteroid_store::domain::offers::OfferKeys;
-use meteroid_store::errors::{OfferRefusal, StoreError};
 use tonic::Status;
 
 pub(crate) mod mapping;

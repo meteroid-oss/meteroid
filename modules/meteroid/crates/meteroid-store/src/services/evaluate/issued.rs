@@ -11,15 +11,15 @@ use diesel_models::enums::InvoiceStatusEnum;
 use diesel_models::invoices::InvoiceRow;
 use error_stack::Report;
 
-use crate::StoreResult;
-use crate::domain::enums::InvoiceType;
-use crate::domain::{Invoice, LineItem, LineItemKind};
-use crate::errors::StoreError;
 use crate::services::credit::scope::{LineOwners, line_subscription};
 use crate::services::invoice_lines::charges::{Lineages, evaluated_charge_key};
 use crate::services::invoice_lines::minimum::is_up_front;
 use crate::services::subscriptions::amendment::load_credit_matching_context;
 use crate::store::PgConn;
+use meteroid_domain::StoreResult;
+use meteroid_domain::enums::InvoiceType;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{Invoice, LineItem, LineItemKind};
 
 /// An issued line and the invoice it is on: two invoices may bill one charge's id (a correction
 /// reissuing a credited invoice).
@@ -173,7 +173,7 @@ pub async fn load_billed(
             .unwrap_or(false);
         let mut invoice: Invoice = row.try_into()?;
         if parent_voided {
-            invoice.status = crate::domain::InvoiceStatusEnum::Void;
+            invoice.status = meteroid_domain::InvoiceStatusEnum::Void;
         }
         if invoice.subscription_id.is_none() {
             let owners = LineOwners::load_tx(conn, tenant_id, &invoice.line_items).await?;
@@ -216,7 +216,7 @@ pub async fn load_billed(
                 line: issued_line,
                 draft: match parent {
                     Some(parent) => draft_parents.contains(&parent),
-                    None => invoice.status == crate::domain::InvoiceStatusEnum::Draft,
+                    None => invoice.status == meteroid_domain::InvoiceStatusEnum::Draft,
                 },
             };
             if on.line.key.fee == Fee::Unattached {
@@ -291,7 +291,7 @@ pub(crate) fn issued_line_of(
         already_credited: money(already_credited),
         corrected: money(corrected),
         settled: None,
-        voided: invoice.status == crate::domain::InvoiceStatusEnum::Void,
+        voided: invoice.status == meteroid_domain::InvoiceStatusEnum::Void,
         key,
     }
 }

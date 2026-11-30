@@ -6,10 +6,10 @@ use crate::payment_webhooks::event_handler::handle_normalized_event;
 use common_domain::ids::BaseId;
 use error_stack::{Report, ResultExt, bail};
 use http::HeaderMap;
+use meteroid_domain::connectors::Connector;
+use meteroid_domain::enums::{PaymentProvider, PaymentStatusEnum};
+use meteroid_domain::payment_transactions::PaymentTransaction;
 use meteroid_store::adapters::payment::initialize_payment_connector;
-use meteroid_store::domain::connectors::Connector;
-use meteroid_store::domain::enums::{PaymentProvider, PaymentStatusEnum};
-use meteroid_store::domain::payment_transactions::PaymentTransaction;
 use meteroid_store::{Services, Store};
 use uuid::Uuid;
 

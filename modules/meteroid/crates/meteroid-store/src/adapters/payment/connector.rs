@@ -8,14 +8,14 @@ use super::model::{
     RefundRequest, RefundSnapshot, RegisteredWebhook, RemoteTransactionStatus,
     RequiresActionInstruction, WebhookDeliveryUnit,
 };
-use crate::domain::connectors::Connector;
-use crate::domain::enums::PaymentProvider;
-use crate::domain::payment_transactions::PaymentTransaction;
-use crate::domain::{Customer, CustomerConnection, PaymentMethodTypeEnum};
 use async_trait::async_trait;
 use common_domain::ids::{ConnectorId, CustomerPaymentMethodId, InvoiceId, TenantId};
 use error_stack::Report;
 use http::HeaderMap;
+use meteroid_domain::connectors::Connector;
+use meteroid_domain::enums::PaymentProvider;
+use meteroid_domain::payment_transactions::PaymentTransaction;
+use meteroid_domain::{Customer, CustomerConnection, PaymentMethodTypeEnum};
 use secrecy::SecretString;
 use std::num::NonZeroU32;
 use std::time::Duration;

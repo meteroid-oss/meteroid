@@ -1,99 +1,16 @@
 use super::{invalid, precondition};
-use crate::StoreResult;
-use crate::domain::checkout_sessions::{CheckoutCompletionResult, CheckoutSession, CheckoutType};
-use crate::domain::credit::{TopUpWallet, TopUpWalletQuote};
 use crate::services::{Services, ServicesEdge};
 use chrono::{Duration, Utc};
 use common_domain::ids::{
-    BaseId, CheckoutSessionId, CreditUnitPriceId, CustomerId, CustomerPaymentMethodId, TenantId,
-    WalletId,
+    BaseId, CheckoutSessionId, CustomerId, CustomerPaymentMethodId, TenantId, WalletId,
 };
 use diesel_models::checkout_sessions::{CheckoutSessionRow, CheckoutSessionRowNew};
-use serde::{Deserialize, Serialize};
+use meteroid_domain::StoreResult;
+use meteroid_domain::checkout_sessions::{
+    CheckoutCompletionResult, CheckoutSession, CheckoutUnitSale, TopUpCheckout,
+};
+use meteroid_domain::credit::{TopUpWallet, TopUpWalletQuote};
 use uuid::Uuid;
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TopUpCheckout {
-    pub wallet_id: WalletId,
-    pub amount_minor: i64,
-    pub currency: String,
-    pub idempotency_key: String,
-    /// Absolute expiry of the purchased credit, chosen before the hosted page is opened.
-    #[serde(default)]
-    pub expires_at: Option<chrono::DateTime<Utc>>,
-    /// A credit unit wallet: the price the page shows, pinned so paying charges exactly it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unit_sale: Option<CheckoutUnitSale>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CheckoutUnitSale {
-    pub price_id: CreditUnitPriceId,
-    /// Major units of `currency` per credit, as a decimal.
-    pub unit_price: String,
-    /// Sold at a price given for this purchase rather than the customer's or the list price.
-    pub negotiated: bool,
-    pub net_minor: i64,
-    pub tax_minor: i64,
-    pub charge_minor: i64,
-}
-
-impl TopUpCheckout {
-    /// What the hosted page charges: the credit itself, or the price of a unit wallet's credits.
-    pub fn charge_minor(&self) -> i64 {
-        self.unit_sale
-            .as_ref()
-            .map_or(self.amount_minor, |sale| sale.charge_minor)
-    }
-
-    /// The charge before tax.
-    pub fn net_minor(&self) -> i64 {
-        self.unit_sale
-            .as_ref()
-            .map_or(self.amount_minor, |sale| sale.net_minor)
-    }
-
-    pub fn tax_minor(&self) -> i64 {
-        self.unit_sale.as_ref().map_or(0, |sale| sale.tax_minor)
-    }
-
-    /// The price the page showed, which paying it must match.
-    pub fn quote(&self) -> TopUpWalletQuote {
-        TopUpWalletQuote {
-            charge_minor: self.charge_minor(),
-            currency: self.currency.clone(),
-            net_minor: self.net_minor(),
-            tax_minor: self.tax_minor(),
-        }
-    }
-
-    fn negotiated_unit_price(&self) -> StoreResult<Option<rust_decimal::Decimal>> {
-        self.unit_sale
-            .as_ref()
-            .filter(|sale| sale.negotiated)
-            .map(|sale| {
-                sale.unit_price
-                    .parse()
-                    .map_err(|_| precondition("the top-up checkout price is malformed"))
-            })
-            .transpose()
-    }
-
-    /// Whether a request under the same key asks for this very top-up.
-    fn same_request(
-        &self,
-        wallet_id: WalletId,
-        amount_minor: i64,
-        expires_at: Option<chrono::DateTime<Utc>>,
-        unit_price: Option<rust_decimal::Decimal>,
-    ) -> StoreResult<bool> {
-        Ok(self.wallet_id == wallet_id
-            && self.amount_minor == amount_minor
-            && self.expires_at == expires_at
-            && self.negotiated_unit_price()?.map(|price| price.normalize())
-                == unit_price.map(|price| price.normalize()))
-    }
-}
 
 const MAX_RETURN_URL_BYTES: usize = 2048;
 
@@ -149,21 +66,10 @@ pub(crate) fn session_id(tenant: TenantId, customer: CustomerId, key: &str) -> C
     .into()
 }
 
-impl CheckoutSession {
-    pub fn top_up(&self) -> StoreResult<TopUpCheckout> {
-        if self.checkout_type != CheckoutType::TopUp {
-            return Err(invalid("expected a top-up checkout"));
-        }
-        serde_json::from_value(self.metadata.clone().unwrap_or_default()).map_err(|error| {
-            crate::errors::StoreError::SerdeError("top-up checkout".into(), error).into()
-        })
-    }
-}
-
 impl ServicesEdge {
     pub async fn create_top_up_checkout_once(
         &self,
-        identity: &crate::domain::credit::ApiIdempotency,
+        identity: &meteroid_domain::credit::ApiIdempotency,
         tenant_id: TenantId,
         customer_id: CustomerId,
         wallet_id: WalletId,
@@ -299,7 +205,7 @@ impl ServicesEdge {
                 Some(purchase.quote()),
             )
             .await?;
-        if receipt.transaction.status == crate::domain::PaymentStatusEnum::Settled {
+        if receipt.transaction.status == meteroid_domain::PaymentStatusEnum::Settled {
             Ok(CheckoutCompletionResult::TopUpCompleted {
                 transaction: receipt.transaction,
             })
@@ -355,7 +261,7 @@ impl Services {
             let session: CheckoutSession = existing.into();
             let purchase = session.top_up()?;
             if !purchase.same_request(wallet_id, amount_minor, credit_expires_at, unit_price)? {
-                return Err(crate::errors::StoreError::Conflict(
+                return Err(meteroid_domain::errors::StoreError::Conflict(
                     "this key already identifies a different top-up".into(),
                 )
                 .into());
@@ -387,7 +293,9 @@ impl Services {
                 charge_minor: priced.charge_minor,
             }),
         })
-        .map_err(|error| crate::errors::StoreError::SerdeError("top-up checkout".into(), error))?;
+        .map_err(|error| {
+            meteroid_domain::errors::StoreError::SerdeError("top-up checkout".into(), error)
+        })?;
         let mut conn = self.store.get_conn().await?;
         let row = CheckoutSessionRowNew {
             id,
@@ -426,7 +334,7 @@ impl Services {
         .insert_or_get(&mut conn)
         .await?;
         if row.metadata != Some(metadata) {
-            return Err(crate::errors::StoreError::Conflict(
+            return Err(meteroid_domain::errors::StoreError::Conflict(
                 "this key already identifies a different top-up".into(),
             )
             .into());

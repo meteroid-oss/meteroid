@@ -7,14 +7,14 @@ use error_stack::Report;
 use scoped_futures::ScopedFutureExt;
 use uuid::Uuid;
 
-use crate::StoreResult;
-use crate::domain::price_components::{
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::price_components::{
     DimensionRate, DimensionRates, MatrixDimension, UsagePricingModel,
 };
-use crate::domain::prices::{
+use meteroid_domain::prices::{
     AffectedPlan, MatrixDimensionKey, MatrixPriceUpdate, MatrixUpdatePreview, Price, Pricing,
 };
-use crate::errors::StoreError;
 
 use super::Services;
 

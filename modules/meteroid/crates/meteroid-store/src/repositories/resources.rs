@@ -1,10 +1,4 @@
 //! Resource types and stored resources (ADR 0011 §3.4): one level below the customer.
-use crate::StoreResult;
-use crate::domain::resources::{
-    ResolvedResource, Resource, ResourceInput, ResourceType, resolve_input,
-};
-use crate::domain::{PaginatedVec, PaginationRequest};
-use crate::errors::StoreError;
 use crate::services::entitlements::limits::rules::{MAX_GROUP_VALUE_BYTES, validate_group_value};
 use crate::store::{PgConn, Store};
 use common_domain::ids::{
@@ -23,6 +17,12 @@ use diesel_models::resources::{
 };
 use diesel_models::tenants::TenantRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::resources::{
+    ResolvedResource, Resource, ResourceInput, ResourceType, resolve_input,
+};
+use meteroid_domain::{PaginatedVec, PaginationRequest};
 use scoped_futures::ScopedFutureExt;
 use std::collections::{BTreeMap, HashMap};
 
@@ -913,43 +913,5 @@ impl ResourcesInterface for Store {
     ) -> StoreResult<Option<ResolvedResource>> {
         let mut conn = self.get_conn().await?;
         load_for_check(&mut conn, tenant_id, customer_id, input).await
-    }
-}
-
-impl TryFrom<(ResourceTypeRow, Vec<String>)> for ResourceType {
-    type Error = Report<StoreError>;
-
-    fn try_from((row, keys): (ResourceTypeRow, Vec<String>)) -> Result<Self, Self::Error> {
-        Ok(ResourceType {
-            id: row.id,
-            tenant_id: row.tenant_id,
-            code: row.code,
-            name: row.name,
-            plural_name: row.plural_name,
-            keys,
-            attributes: serde_json::from_value(row.attributes).map_err(|e| {
-                Report::new(StoreError::SerdeError("resource type attributes".into(), e))
-            })?,
-            archived_at: row.archived_at,
-            created_at: row.created_at,
-        })
-    }
-}
-
-impl TryFrom<ResourceRow> for Resource {
-    type Error = Report<StoreError>;
-
-    fn try_from(row: ResourceRow) -> Result<Self, Self::Error> {
-        Ok(Resource {
-            id: row.id,
-            customer_id: row.customer_id,
-            resource_type_id: row.resource_type_id,
-            key_value: row.key_value,
-            name: row.name,
-            attributes: serde_json::from_value(row.attributes).map_err(|e| {
-                Report::new(StoreError::SerdeError("resource attributes".into(), e))
-            })?,
-            archived_at: row.archived_at,
-        })
     }
 }

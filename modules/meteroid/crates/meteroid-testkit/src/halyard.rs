@@ -16,8 +16,16 @@ use diesel_models::customer_credit::{
     CustomerCreditAccountRow, CustomerCreditEntryRow, CustomerCreditGrantRow,
 };
 use error_stack::bail;
+use meteroid_domain::StoreResult;
+use meteroid_domain::enums::CustomerType;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::subscriptions::PaymentMethodsConfig;
+use meteroid_domain::{
+    Address, BillableMetric, CreateSubscription, CustomerNew, CustomerTaxRate, CustomerTaxStatus,
+    Invoice, InvoicingEntityPatch, PaginationRequest, SegmentationMatrix,
+    SubscriptionActivationCondition, SubscriptionNew, UsagePeriod,
+};
 use meteroid_seeder::presets;
-use meteroid_store::StoreResult;
 use meteroid_store::clients::pending_usage::{
     CustomerUsage, PendingUsageRequest, PendingUsageSource,
 };
@@ -25,14 +33,6 @@ use meteroid_store::clients::usage::{
     EventSearchOptions, EventSearchResult, GroupedUsageData, IngestEventsRequest,
     IngestEventsResult, UsageClient, UsageData, WindowedUsageData,
 };
-use meteroid_store::domain::enums::CustomerType;
-use meteroid_store::domain::subscriptions::PaymentMethodsConfig;
-use meteroid_store::domain::{
-    Address, BillableMetric, CreateSubscription, CustomerNew, CustomerTaxRate, CustomerTaxStatus,
-    Invoice, InvoicingEntityPatch, PaginationRequest, SegmentationMatrix,
-    SubscriptionActivationCondition, SubscriptionNew, UsagePeriod,
-};
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::InvoiceInterface;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::customers::CustomersInterface;
@@ -533,7 +533,7 @@ impl Halyard {
                 billing_start_date: None,
                 activation_condition: SubscriptionActivationCondition::OnStart,
                 offer: Default::default(),
-                trial: meteroid_store::domain::trials::TrialRequest::None,
+                trial: meteroid_domain::trials::TrialRequest::None,
                 billing_day_anchor: None,
                 payment_methods_config: None::<PaymentMethodsConfig>,
                 auto_advance_invoices: true,

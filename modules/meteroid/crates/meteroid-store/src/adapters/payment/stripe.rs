@@ -24,18 +24,18 @@ use super::model::{
     RegisteredWebhook, RemoteRefundStatus, RemoteTransactionStatus, RequiresActionInstruction,
     SetupPurpose,
 };
-use crate::domain::ObservedRefundStatus;
-use crate::domain::connectors::{
-    MethodState, PaymentConnectorPublicData, PaymentMethodAvailability, ProviderAccount,
-    StripePublicData, StripeSensitiveData,
-};
-use crate::domain::enums::{PaymentProvider, ReversalKind};
-use crate::domain::{Address, Customer, CustomerConnection, PaymentMethodTypeEnum};
 use async_trait::async_trait;
 use chrono::DateTime;
 use common_domain::ids::BaseId;
 use error_stack::Report;
 use http::HeaderMap;
+use meteroid_domain::ObservedRefundStatus;
+use meteroid_domain::connectors::{
+    MethodState, PaymentConnectorPublicData, PaymentMethodAvailability, ProviderAccount,
+    StripePublicData, StripeSensitiveData,
+};
+use meteroid_domain::enums::{PaymentProvider, ReversalKind};
+use meteroid_domain::{Address, Customer, CustomerConnection, PaymentMethodTypeEnum};
 use secrecy::{ExposeSecret, SecretString};
 use std::collections::HashMap;
 use std::num::NonZeroU32;
@@ -1624,7 +1624,7 @@ mod tests {
     #[test]
     fn bank_returns_reported_as_disputes_are_failed_collections() {
         use super::dispute_failure;
-        use crate::domain::enums::ReversalKind;
+        use meteroid_domain::enums::ReversalKind;
         assert_eq!(
             dispute_failure("insufficient_funds"),
             Some(ReversalKind::InsufficientFunds)
@@ -1697,8 +1697,8 @@ mod tests {
 
     use super::*;
     use crate::adapters::payment::events::NormalizedEventKind;
-    use crate::domain::connectors::Connector;
-    use crate::domain::connectors::{
+    use meteroid_domain::connectors::Connector;
+    use meteroid_domain::connectors::{
         ConnectorConfig, CredentialState, PaymentConnectorConfig, PaymentProviderConfig,
     };
 
@@ -1712,7 +1712,7 @@ mod tests {
 
     fn test_connector() -> Connector {
         Connector {
-            status: crate::domain::enums::ConnectorStatusEnum::Active,
+            status: meteroid_domain::enums::ConnectorStatusEnum::Active,
             credentials: CredentialState::Unverified,
             webhook_route: None,
             id: ConnectorId::new(),

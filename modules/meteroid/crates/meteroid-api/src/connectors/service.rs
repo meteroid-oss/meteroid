@@ -2,6 +2,9 @@ use crate::connectors::error::ConnectorApiError;
 use crate::connectors::{ConnectorsServiceComponents, mapping};
 use common_domain::ids::{ConnectorId, InvoicingEntityId};
 use common_grpc::middleware::server::auth::RequestExt;
+use meteroid_domain::connectors::{Connector, HubspotPublicData, PennylanePublicData};
+use meteroid_domain::enums::ConnectorProviderEnum;
+use meteroid_domain::oauth::{ConnectHubspotData, ConnectPennylaneData, OauthVerifierData};
 use meteroid_grpc::meteroid::api::connectors::v1::connectors_service_server::ConnectorsService;
 use meteroid_grpc::meteroid::api::connectors::v1::{
     ConnectHubspotRequest, ConnectHubspotResponse, ConnectPaymentProviderRequest,
@@ -16,9 +19,6 @@ use meteroid_grpc::meteroid::api::connectors::v1::{
     UpdatePennylaneConnectorResponse,
 };
 use meteroid_oauth::model::OauthProvider;
-use meteroid_store::domain::connectors::{Connector, HubspotPublicData, PennylanePublicData};
-use meteroid_store::domain::enums::ConnectorProviderEnum;
-use meteroid_store::domain::oauth::{ConnectHubspotData, ConnectPennylaneData, OauthVerifierData};
 use meteroid_store::repositories::connector_sync_issues::ConnectorSyncIssuesInterface;
 use meteroid_store::repositories::connectors::ConnectorsInterface;
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterfaceAuto;

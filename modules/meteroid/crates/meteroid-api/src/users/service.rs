@@ -1,5 +1,8 @@
 use common_grpc::middleware::server::auth::RequestExt;
 use common_grpc::middleware::server::idempotency::idempotency_cache;
+use meteroid_domain::users::{
+    LoginUserRequest, LoginUserResponse, RegisterUserRequest, UpdateUser,
+};
 use meteroid_grpc::meteroid::api::users::v1::{
     AcceptInviteRequest, AcceptInviteResponse, CompleteRegistrationRequest,
     CompleteRegistrationResponse, ConfirmMfaEnrollmentRequest, ConfirmMfaEnrollmentResponse,
@@ -18,9 +21,6 @@ use meteroid_grpc::meteroid::api::users::v1::{
 };
 use meteroid_middleware::server::auth::strategies::jwt_strategy::invalidate_member_access_cache;
 use meteroid_middleware::server::auth::strategies::jwt_strategy::invalidate_user_active_cache;
-use meteroid_store::domain::users::{
-    LoginUserRequest, LoginUserResponse, RegisterUserRequest, UpdateUser,
-};
 use meteroid_store::repositories::organizations::OrganizationsInterface;
 use meteroid_store::repositories::users::UserInterface;
 use secrecy::{ExposeSecret, SecretString};

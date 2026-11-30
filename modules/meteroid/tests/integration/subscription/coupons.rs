@@ -17,12 +17,12 @@ use common_domain::ids::{
     BaseId, PlanId, PlanVersionId, PriceComponentId, PriceId, SubscriptionId,
 };
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
+use meteroid_domain::UsagePeriod;
+use meteroid_domain::enums::InvoiceType;
+use meteroid_domain::price_components::UsagePricingModel;
 use meteroid_store::clients::usage::{
     GroupedUsageData, MockUsageDataParams, MutableMockUsageClient, UsageData,
 };
-use meteroid_store::domain::UsagePeriod;
-use meteroid_store::domain::enums::InvoiceType;
-use meteroid_store::domain::price_components::UsagePricingModel;
 use meteroid_store::services::CheckoutPaymentOutcome;
 use rstest::rstest;
 use rust_decimal::Decimal;
@@ -34,7 +34,7 @@ use crate::harness::{
     test_env_with_seed_and_usage,
 };
 use crate::meteroid_it::container::SeedLevel;
-use meteroid_store::domain::coupons::{CouponDiscount, CouponNew, CouponOptions};
+use meteroid_domain::coupons::{CouponDiscount, CouponNew, CouponOptions};
 use meteroid_store::repositories::coupons::CouponInterface;
 use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 
@@ -762,9 +762,9 @@ async fn test_plan_restricted_coupon_rejected(#[future] test_env: TestEnv) {
         .services()
         .insert_subscription(
             common_domain::actor::Actor::System,
-            meteroid_store::domain::CreateSubscription {
+            meteroid_domain::CreateSubscription {
                 option: None,
-                subscription: meteroid_store::domain::SubscriptionNew {
+                subscription: meteroid_domain::SubscriptionNew {
                     customer_id: CUST_UBER_ID,
                     plan_version_id: PLAN_VERSION_PAID_FREE_TRIAL_ID, // Not in allowed list
                     net_terms: None,
@@ -773,10 +773,9 @@ async fn test_plan_restricted_coupon_rejected(#[future] test_env: TestEnv) {
                     start_date: NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
                     end_date: None,
                     billing_start_date: None,
-                    activation_condition:
-                        meteroid_store::domain::SubscriptionActivationCondition::OnStart,
+                    activation_condition: meteroid_domain::SubscriptionActivationCondition::OnStart,
                     offer: Default::default(),
-                    trial: meteroid_store::domain::trials::TrialRequest::None,
+                    trial: meteroid_domain::trials::TrialRequest::None,
                     billing_day_anchor: None,
                     payment_methods_config: None,
                     auto_advance_invoices: true,
@@ -791,8 +790,8 @@ async fn test_plan_restricted_coupon_rejected(#[future] test_env: TestEnv) {
                 },
                 price_components: None,
                 add_ons: None,
-                coupons: Some(meteroid_store::domain::CreateSubscriptionCoupons {
-                    coupons: vec![meteroid_store::domain::CreateSubscriptionCoupon { coupon_id }],
+                coupons: Some(meteroid_domain::CreateSubscriptionCoupons {
+                    coupons: vec![meteroid_domain::CreateSubscriptionCoupon { coupon_id }],
                 }),
                 entitlements: vec![],
                 minimum_override: None,
@@ -982,9 +981,9 @@ async fn test_expired_coupon_rejected(#[future] test_env: TestEnv) {
         .services()
         .insert_subscription(
             common_domain::actor::Actor::System,
-            meteroid_store::domain::CreateSubscription {
+            meteroid_domain::CreateSubscription {
                 option: None,
-                subscription: meteroid_store::domain::SubscriptionNew {
+                subscription: meteroid_domain::SubscriptionNew {
                     customer_id: CUST_UBER_ID,
                     plan_version_id: PLAN_VERSION_PAID_FREE_TRIAL_ID,
                     net_terms: None,
@@ -993,10 +992,9 @@ async fn test_expired_coupon_rejected(#[future] test_env: TestEnv) {
                     start_date: NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
                     end_date: None,
                     billing_start_date: None,
-                    activation_condition:
-                        meteroid_store::domain::SubscriptionActivationCondition::OnStart,
+                    activation_condition: meteroid_domain::SubscriptionActivationCondition::OnStart,
                     offer: Default::default(),
-                    trial: meteroid_store::domain::trials::TrialRequest::None,
+                    trial: meteroid_domain::trials::TrialRequest::None,
                     billing_day_anchor: None,
                     payment_methods_config: None,
                     auto_advance_invoices: true,
@@ -1011,8 +1009,8 @@ async fn test_expired_coupon_rejected(#[future] test_env: TestEnv) {
                 },
                 price_components: None,
                 add_ons: None,
-                coupons: Some(meteroid_store::domain::CreateSubscriptionCoupons {
-                    coupons: vec![meteroid_store::domain::CreateSubscriptionCoupon { coupon_id }],
+                coupons: Some(meteroid_domain::CreateSubscriptionCoupons {
+                    coupons: vec![meteroid_domain::CreateSubscriptionCoupon { coupon_id }],
                 }),
                 entitlements: vec![],
                 minimum_override: None,
@@ -1052,9 +1050,9 @@ async fn test_disabled_coupon_rejected(#[future] test_env: TestEnv) {
         .services()
         .insert_subscription(
             common_domain::actor::Actor::System,
-            meteroid_store::domain::CreateSubscription {
+            meteroid_domain::CreateSubscription {
                 option: None,
-                subscription: meteroid_store::domain::SubscriptionNew {
+                subscription: meteroid_domain::SubscriptionNew {
                     customer_id: CUST_UBER_ID,
                     plan_version_id: PLAN_VERSION_PAID_FREE_TRIAL_ID,
                     net_terms: None,
@@ -1063,10 +1061,9 @@ async fn test_disabled_coupon_rejected(#[future] test_env: TestEnv) {
                     start_date: NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
                     end_date: None,
                     billing_start_date: None,
-                    activation_condition:
-                        meteroid_store::domain::SubscriptionActivationCondition::OnStart,
+                    activation_condition: meteroid_domain::SubscriptionActivationCondition::OnStart,
                     offer: Default::default(),
-                    trial: meteroid_store::domain::trials::TrialRequest::None,
+                    trial: meteroid_domain::trials::TrialRequest::None,
                     billing_day_anchor: None,
                     payment_methods_config: None,
                     auto_advance_invoices: true,
@@ -1081,8 +1078,8 @@ async fn test_disabled_coupon_rejected(#[future] test_env: TestEnv) {
                 },
                 price_components: None,
                 add_ons: None,
-                coupons: Some(meteroid_store::domain::CreateSubscriptionCoupons {
-                    coupons: vec![meteroid_store::domain::CreateSubscriptionCoupon { coupon_id }],
+                coupons: Some(meteroid_domain::CreateSubscriptionCoupons {
+                    coupons: vec![meteroid_domain::CreateSubscriptionCoupon { coupon_id }],
                 }),
                 entitlements: vec![],
                 minimum_override: None,
@@ -1117,9 +1114,9 @@ async fn test_archived_coupon_rejected(#[future] test_env: TestEnv) {
         .services()
         .insert_subscription(
             common_domain::actor::Actor::System,
-            meteroid_store::domain::CreateSubscription {
+            meteroid_domain::CreateSubscription {
                 option: None,
-                subscription: meteroid_store::domain::SubscriptionNew {
+                subscription: meteroid_domain::SubscriptionNew {
                     customer_id: CUST_UBER_ID,
                     plan_version_id: PLAN_VERSION_PAID_FREE_TRIAL_ID,
                     net_terms: None,
@@ -1128,10 +1125,9 @@ async fn test_archived_coupon_rejected(#[future] test_env: TestEnv) {
                     start_date: NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
                     end_date: None,
                     billing_start_date: None,
-                    activation_condition:
-                        meteroid_store::domain::SubscriptionActivationCondition::OnStart,
+                    activation_condition: meteroid_domain::SubscriptionActivationCondition::OnStart,
                     offer: Default::default(),
-                    trial: meteroid_store::domain::trials::TrialRequest::None,
+                    trial: meteroid_domain::trials::TrialRequest::None,
                     billing_day_anchor: None,
                     payment_methods_config: None,
                     auto_advance_invoices: true,
@@ -1146,8 +1142,8 @@ async fn test_archived_coupon_rejected(#[future] test_env: TestEnv) {
                 },
                 price_components: None,
                 add_ons: None,
-                coupons: Some(meteroid_store::domain::CreateSubscriptionCoupons {
-                    coupons: vec![meteroid_store::domain::CreateSubscriptionCoupon { coupon_id }],
+                coupons: Some(meteroid_domain::CreateSubscriptionCoupons {
+                    coupons: vec![meteroid_domain::CreateSubscriptionCoupon { coupon_id }],
                 }),
                 entitlements: vec![],
                 minimum_override: None,
@@ -1195,9 +1191,9 @@ async fn test_non_reusable_coupon_same_customer_rejected(#[future] test_env: Tes
         .services()
         .insert_subscription(
             common_domain::actor::Actor::System,
-            meteroid_store::domain::CreateSubscription {
+            meteroid_domain::CreateSubscription {
                 option: None,
-                subscription: meteroid_store::domain::SubscriptionNew {
+                subscription: meteroid_domain::SubscriptionNew {
                     customer_id: CUST_UBER_ID,                   // Same customer
                     plan_version_id: PLAN_VERSION_PAID_TRIAL_ID, // Different plan
                     net_terms: None,
@@ -1206,10 +1202,9 @@ async fn test_non_reusable_coupon_same_customer_rejected(#[future] test_env: Tes
                     start_date: NaiveDate::from_ymd_opt(2024, 2, 1).unwrap(),
                     end_date: None,
                     billing_start_date: None,
-                    activation_condition:
-                        meteroid_store::domain::SubscriptionActivationCondition::OnStart,
+                    activation_condition: meteroid_domain::SubscriptionActivationCondition::OnStart,
                     offer: Default::default(),
-                    trial: meteroid_store::domain::trials::TrialRequest::None,
+                    trial: meteroid_domain::trials::TrialRequest::None,
                     billing_day_anchor: None,
                     payment_methods_config: None,
                     auto_advance_invoices: true,
@@ -1224,8 +1219,8 @@ async fn test_non_reusable_coupon_same_customer_rejected(#[future] test_env: Tes
                 },
                 price_components: None,
                 add_ons: None,
-                coupons: Some(meteroid_store::domain::CreateSubscriptionCoupons {
-                    coupons: vec![meteroid_store::domain::CreateSubscriptionCoupon { coupon_id }],
+                coupons: Some(meteroid_domain::CreateSubscriptionCoupons {
+                    coupons: vec![meteroid_domain::CreateSubscriptionCoupon { coupon_id }],
                 }),
                 entitlements: vec![],
                 minimum_override: None,
@@ -1373,9 +1368,9 @@ async fn test_redemption_limit_reached(#[future] test_env: TestEnv) {
         .services()
         .insert_subscription(
             common_domain::actor::Actor::System,
-            meteroid_store::domain::CreateSubscription {
+            meteroid_domain::CreateSubscription {
                 option: None,
-                subscription: meteroid_store::domain::SubscriptionNew {
+                subscription: meteroid_domain::SubscriptionNew {
                     customer_id: CUST_COMODO_ID,
                     plan_version_id: PLAN_VERSION_PAID_FREE_TRIAL_ID,
                     net_terms: None,
@@ -1384,10 +1379,9 @@ async fn test_redemption_limit_reached(#[future] test_env: TestEnv) {
                     start_date: NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
                     end_date: None,
                     billing_start_date: None,
-                    activation_condition:
-                        meteroid_store::domain::SubscriptionActivationCondition::OnStart,
+                    activation_condition: meteroid_domain::SubscriptionActivationCondition::OnStart,
                     offer: Default::default(),
-                    trial: meteroid_store::domain::trials::TrialRequest::None,
+                    trial: meteroid_domain::trials::TrialRequest::None,
                     billing_day_anchor: None,
                     payment_methods_config: None,
                     auto_advance_invoices: true,
@@ -1402,8 +1396,8 @@ async fn test_redemption_limit_reached(#[future] test_env: TestEnv) {
                 },
                 price_components: None,
                 add_ons: None,
-                coupons: Some(meteroid_store::domain::CreateSubscriptionCoupons {
-                    coupons: vec![meteroid_store::domain::CreateSubscriptionCoupon { coupon_id }],
+                coupons: Some(meteroid_domain::CreateSubscriptionCoupons {
+                    coupons: vec![meteroid_domain::CreateSubscriptionCoupon { coupon_id }],
                 }),
                 entitlements: vec![],
                 minimum_override: None,
@@ -1445,9 +1439,9 @@ async fn test_currency_mismatch_rejected(#[future] test_env: TestEnv) {
         .services()
         .insert_subscription(
             common_domain::actor::Actor::System,
-            meteroid_store::domain::CreateSubscription {
+            meteroid_domain::CreateSubscription {
                 option: None,
-                subscription: meteroid_store::domain::SubscriptionNew {
+                subscription: meteroid_domain::SubscriptionNew {
                     customer_id: CUST_UBER_ID,
                     plan_version_id: PLAN_VERSION_PAID_FREE_TRIAL_ID,
                     net_terms: None,
@@ -1456,10 +1450,9 @@ async fn test_currency_mismatch_rejected(#[future] test_env: TestEnv) {
                     start_date: NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
                     end_date: None,
                     billing_start_date: None,
-                    activation_condition:
-                        meteroid_store::domain::SubscriptionActivationCondition::OnStart,
+                    activation_condition: meteroid_domain::SubscriptionActivationCondition::OnStart,
                     offer: Default::default(),
-                    trial: meteroid_store::domain::trials::TrialRequest::None,
+                    trial: meteroid_domain::trials::TrialRequest::None,
                     billing_day_anchor: None,
                     payment_methods_config: None,
                     auto_advance_invoices: true,
@@ -1474,8 +1467,8 @@ async fn test_currency_mismatch_rejected(#[future] test_env: TestEnv) {
                 },
                 price_components: None,
                 add_ons: None,
-                coupons: Some(meteroid_store::domain::CreateSubscriptionCoupons {
-                    coupons: vec![meteroid_store::domain::CreateSubscriptionCoupon { coupon_id }],
+                coupons: Some(meteroid_domain::CreateSubscriptionCoupons {
+                    coupons: vec![meteroid_domain::CreateSubscriptionCoupon { coupon_id }],
                 }),
                 entitlements: vec![],
                 minimum_override: None,
@@ -1651,9 +1644,9 @@ async fn test_multiple_coupons_one_fails_plan_restriction(#[future] test_env: Te
         .services()
         .insert_subscription(
             common_domain::actor::Actor::System,
-            meteroid_store::domain::CreateSubscription {
+            meteroid_domain::CreateSubscription {
                 option: None,
-                subscription: meteroid_store::domain::SubscriptionNew {
+                subscription: meteroid_domain::SubscriptionNew {
                     customer_id: CUST_UBER_ID,
                     plan_version_id: PLAN_VERSION_PAID_FREE_TRIAL_ID, // Not PLAN_PAID_TRIAL_ID!
                     net_terms: None,
@@ -1662,10 +1655,9 @@ async fn test_multiple_coupons_one_fails_plan_restriction(#[future] test_env: Te
                     start_date: NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
                     end_date: None,
                     billing_start_date: None,
-                    activation_condition:
-                        meteroid_store::domain::SubscriptionActivationCondition::OnStart,
+                    activation_condition: meteroid_domain::SubscriptionActivationCondition::OnStart,
                     offer: Default::default(),
-                    trial: meteroid_store::domain::trials::TrialRequest::None,
+                    trial: meteroid_domain::trials::TrialRequest::None,
                     billing_day_anchor: None,
                     payment_methods_config: None,
                     auto_advance_invoices: true,
@@ -1680,12 +1672,12 @@ async fn test_multiple_coupons_one_fails_plan_restriction(#[future] test_env: Te
                 },
                 price_components: None,
                 add_ons: None,
-                coupons: Some(meteroid_store::domain::CreateSubscriptionCoupons {
+                coupons: Some(meteroid_domain::CreateSubscriptionCoupons {
                     coupons: vec![
-                        meteroid_store::domain::CreateSubscriptionCoupon {
+                        meteroid_domain::CreateSubscriptionCoupon {
                             coupon_id: working_coupon,
                         },
-                        meteroid_store::domain::CreateSubscriptionCoupon {
+                        meteroid_domain::CreateSubscriptionCoupon {
                             coupon_id: failing_coupon,
                         },
                     ],
@@ -2184,7 +2176,7 @@ async fn test_fixed_coupon_exceeds_subtotal_capped(#[future] test_env: TestEnv) 
 
 /// What a finalized invoice's header says it discounted, from its lines: subtotal, discount,
 /// total, and the subtotal less the lines' taxable amounts.
-fn discounted(invoice: &meteroid_store::domain::Invoice) -> (i64, i64, i64, i64) {
+fn discounted(invoice: &meteroid_domain::Invoice) -> (i64, i64, i64, i64) {
     let taxable: i64 = invoice.line_items.iter().map(|l| l.taxable_amount).sum();
     (
         invoice.subtotal,
@@ -2213,7 +2205,7 @@ async fn fee_and_usage_env_of(
 ) {
     use common_domain::ids::{BaseId, PlanVersionId, PriceComponentId, PriceId};
     use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
-    use meteroid_store::domain::UsagePricingModel;
+    use meteroid_domain::UsagePricingModel;
 
     let usage = meteroid_store::clients::usage::MutableMockUsageClient::new();
     let env = crate::harness::test_env_with_seed_and_usage(
@@ -2270,7 +2262,7 @@ fn january_usage(usage: &meteroid_store::clients::usage::MutableMockUsageClient)
                 value: Decimal::from(400),
                 dimensions: std::collections::HashMap::new(),
             }],
-            period: meteroid_store::domain::UsagePeriod { start, end },
+            period: meteroid_domain::UsagePeriod { start, end },
         },
     );
 }
@@ -2278,7 +2270,7 @@ fn january_usage(usage: &meteroid_store::clients::usage::MutableMockUsageClient)
 async fn february_of(
     env: &TestEnv,
     sub_id: common_domain::ids::SubscriptionId,
-) -> meteroid_store::domain::Invoice {
+) -> meteroid_domain::Invoice {
     env.get_invoices(sub_id)
         .await
         .into_iter()
@@ -2325,7 +2317,7 @@ async fn a_draft_finalized_with_more_usage_discounts_its_header_as_its_lines() {
     let february = february_of(&env, sub_id).await;
     assert_eq!(
         february.status,
-        meteroid_store::domain::enums::InvoiceStatusEnum::Finalized
+        meteroid_domain::enums::InvoiceStatusEnum::Finalized
     );
     assert_eq!(discounted(&february), (9_000, 1_800, 7_200, 1_800));
 }
@@ -2366,7 +2358,7 @@ async fn a_draft_finalized_after_a_void_frees_its_coupon_discounts_its_header() 
     let february = february_of(&env, sub_id).await;
     assert_eq!(
         february.status,
-        meteroid_store::domain::enums::InvoiceStatusEnum::Finalized
+        meteroid_domain::enums::InvoiceStatusEnum::Finalized
     );
     assert_eq!(discounted(&february), (9_000, 900, 8_100, 900));
 }
@@ -2394,7 +2386,7 @@ async fn the_draft_finalized_first_under_a_one_invoice_coupon_leaves_it_to_the_o
     let january = env.get_invoices(sub_id).await[0].clone();
     assert_eq!(
         january.status,
-        meteroid_store::domain::enums::InvoiceStatusEnum::Draft
+        meteroid_domain::enums::InvoiceStatusEnum::Draft
     );
     let february = february_of(&env, sub_id).await;
     env.manual_finalize_invoice(february.id)
@@ -2450,7 +2442,7 @@ async fn starter_with_restricted_coupons(env: &TestEnv) -> SubscriptionId {
 }
 
 /// The recurring invoice of February 2024.
-async fn february(env: &TestEnv, sub_id: SubscriptionId) -> Vec<meteroid_store::domain::Invoice> {
+async fn february(env: &TestEnv, sub_id: SubscriptionId) -> Vec<meteroid_domain::Invoice> {
     env.get_invoices(sub_id)
         .await
         .into_iter()
@@ -2602,12 +2594,12 @@ async fn a_plan_restricted_coupon_keeps_discounting_the_old_plans_arrears() {
 async fn test_plan_or_add_on_coupon_narrows_to_its_add_on_on_plan_change(
     #[future] test_env: TestEnv,
 ) {
-    use meteroid_store::domain::CreateSubscriptionAddOns;
-    use meteroid_store::domain::enums::{BillingPeriodEnum, BillingType, FeeTypeEnum};
-    use meteroid_store::domain::plan_version_add_ons::PlanVersionAddOnNew;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-    use meteroid_store::domain::prices::{FeeStructure, Pricing};
-    use meteroid_store::domain::subscription_add_ons::{
+    use meteroid_domain::CreateSubscriptionAddOns;
+    use meteroid_domain::enums::{BillingPeriodEnum, BillingType, FeeTypeEnum};
+    use meteroid_domain::plan_version_add_ons::PlanVersionAddOnNew;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+    use meteroid_domain::prices::{FeeStructure, Pricing};
+    use meteroid_domain::subscription_add_ons::{
         CreateSubscriptionAddOn, SubscriptionAddOnCustomization,
     };
     use meteroid_store::repositories::add_ons::AddOnInterface;

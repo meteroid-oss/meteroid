@@ -12,11 +12,11 @@ use axum::Json;
 use axum::extract::State;
 use common_domain::ids::{BaseId, CustomPropertyDefinitionId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
-use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_store::domain::custom_property_definitions as domain;
-use meteroid_store::domain::enums::{
+use meteroid_domain::custom_property_definitions as domain;
+use meteroid_domain::enums::{
     CustomPropertyEntityType as DomainEntity, CustomPropertyType as DomainType,
 };
+use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::repositories::CustomPropertyDefinitionsInterface;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};

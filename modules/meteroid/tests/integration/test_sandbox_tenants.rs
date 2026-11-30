@@ -8,10 +8,10 @@ use common_domain::ids::TenantId;
 use meteroid::module::{ApiContext, Modules};
 use meteroid_app::features::OssEntitlements;
 use meteroid_app::services::egress::Egress;
+use meteroid_domain::PaginationRequest;
+use meteroid_domain::sandbox_seeds::SandboxSeedStatus;
 use meteroid_grpc::meteroid::api;
 use meteroid_grpc::meteroid::api::tenants::v1::{SandboxPreset, TenantEnvironmentEnum};
-use meteroid_store::domain::PaginationRequest;
-use meteroid_store::domain::sandbox_seeds::SandboxSeedStatus;
 use meteroid_store::hooks::no_analytics_hook;
 use meteroid_store::repositories::CustomersInterface;
 use meteroid_store::repositories::sandbox::SandboxInterface;
@@ -133,13 +133,13 @@ async fn core_seeds_sandbox_tenants_but_none_at_signup() {
 /// students; Pro and Business price LLM tokens by a rate card; products carry features.
 #[tokio::test]
 async fn the_currencies_and_coupons_preset_prices_three_currencies_and_applies_coupons() {
-    use meteroid_store::domain::coupons::{CouponDiscount, CouponFilter};
-    use meteroid_store::domain::eligibility::PropertyMatch;
-    use meteroid_store::domain::enums::CustomPropertyEntityType;
-    use meteroid_store::domain::plans::PlanVersionFilter;
-    use meteroid_store::domain::pricing_pages::PricingPageRequest;
-    use meteroid_store::domain::rate_cards::rates_at;
-    use meteroid_store::domain::{PlanFilters, Pricing, UsagePricingModel};
+    use meteroid_domain::coupons::{CouponDiscount, CouponFilter};
+    use meteroid_domain::eligibility::PropertyMatch;
+    use meteroid_domain::enums::CustomPropertyEntityType;
+    use meteroid_domain::plans::PlanVersionFilter;
+    use meteroid_domain::pricing_pages::PricingPageRequest;
+    use meteroid_domain::rate_cards::rates_at;
+    use meteroid_domain::{PlanFilters, Pricing, UsagePricingModel};
     use meteroid_store::repositories::coupons::CouponInterface;
     use meteroid_store::repositories::product_families::ProductFamilyInterface;
     use meteroid_store::repositories::subscriptions::SubscriptionInterface;
@@ -373,7 +373,7 @@ async fn the_currencies_and_coupons_preset_prices_three_currencies_and_applies_c
             None,
             None,
             None,
-            meteroid_store::domain::entitlements::FeatureListOrder::default(),
+            meteroid_domain::entitlements::FeatureListOrder::default(),
         )
         .await
         .unwrap()

@@ -1,7 +1,8 @@
 use chrono::NaiveDate;
 use diesel_models::query::production_revenue::daily_production_revenue;
 
-use crate::{Store, StoreResult};
+use crate::Store;
+use meteroid_domain::StoreResult;
 
 /// Revenue of production tenants finalized on one UTC day, in one currency.
 pub struct DailyRevenue {
@@ -33,7 +34,7 @@ impl ProductionRevenueInterface for Store {
         let mut conn = self.get_conn().await?;
         let rows = daily_production_revenue(&mut conn, from, to)
             .await
-            .map_err(Into::<error_stack::Report<crate::errors::StoreError>>::into)?;
+            .map_err(Into::<error_stack::Report<meteroid_domain::errors::StoreError>>::into)?;
         Ok(rows
             .into_iter()
             .map(|r| DailyRevenue {

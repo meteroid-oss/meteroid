@@ -3,9 +3,9 @@
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, PlanId, PlanVersionId, PriceComponentId, PriceId};
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
-use meteroid_store::domain::credit::CreditGrantSource;
-use meteroid_store::domain::prices::{FeeStructure, Pricing};
-use meteroid_store::domain::product_family_journeys::ProductFamilyJourney;
+use meteroid_domain::credit::CreditGrantSource;
+use meteroid_domain::prices::{FeeStructure, Pricing};
+use meteroid_domain::product_family_journeys::ProductFamilyJourney;
 use meteroid_store::repositories::ProductFamilyJourneysInterface;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use rstest::rstest;

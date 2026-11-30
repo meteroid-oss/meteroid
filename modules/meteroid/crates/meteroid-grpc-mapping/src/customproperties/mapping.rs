@@ -1,9 +1,9 @@
 pub mod definitions {
     use crate::customproperties::error::CustomPropertiesApiError;
     use common_domain::ids::{CustomPropertyDefinitionId, TenantId};
+    use meteroid_domain::custom_property_definitions as domain;
+    use meteroid_domain::enums as store_enums;
     use meteroid_grpc::meteroid::api::customproperties::v1 as server;
-    use meteroid_store::domain::custom_property_definitions as domain;
-    use meteroid_store::domain::enums as store_enums;
 
     type Result<T> = std::result::Result<T, CustomPropertiesApiError>;
 

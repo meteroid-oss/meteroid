@@ -15,21 +15,21 @@ use common_domain::ids::{
 };
 use diesel_async::RunQueryDsl;
 use diesel_models::plans::PlanRow;
-use meteroid_store::Store;
-use meteroid_store::StoreResult;
-use meteroid_store::domain::entitlement_checks::{
+use meteroid_domain::StoreResult;
+use meteroid_domain::entitlement_checks::{
     CheckHint, CheckReason, CheckRequest, CheckResponse, LevelValue, ReasonType, SnapshotRead,
 };
-use meteroid_store::domain::entitlement_fold::{
+use meteroid_domain::entitlement_fold::{
     Condition, Effect, EvalLevel, GrantValue, LimitValue, RowLevel,
 };
-use meteroid_store::domain::entitlement_policy::{AtLimit, FeaturePolicy};
-use meteroid_store::domain::entitlements::{
+use meteroid_domain::entitlement_policy::{AtLimit, FeaturePolicy};
+use meteroid_domain::entitlements::{
     Entitlement, EntitlementNew, EntitlementSpec, EntitlementUpdate, Feature, FeatureKind,
     FeatureNew, LimitCountedBy,
 };
-use meteroid_store::domain::resources::{ResourceInput, ResourceType};
-use meteroid_store::errors::StoreError;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::resources::{ResourceInput, ResourceType};
+use meteroid_store::Store;
 use meteroid_store::repositories::resources::{ResourceRefusal, ResourceTypeNew, ResourceUpsert};
 use meteroid_store::repositories::{EntitlementsInterface, ResourcesInterface};
 use rust_decimal::Decimal;
@@ -245,7 +245,7 @@ async fn effects_are_allowed_per_tier_and_policy_overrides_only_on_set() {
 
     let deny_new = FeaturePolicy {
         at_limit: AtLimit::DenyNew,
-        resets: meteroid_store::domain::entitlement_policy::Resets::Never,
+        resets: meteroid_domain::entitlement_policy::Resets::Never,
         ..FeaturePolicy::default()
     };
     let overriding_raise = EntitlementSpec {
@@ -712,8 +712,8 @@ async fn without_a_subscription_a_billing_cycle_limit_resets_each_calendar_month
     let window = level.window.as_ref().expect("an events limit has a window");
     assert_eq!(
         window.reset_period,
-        meteroid_store::domain::entitlements::ResetPeriod::Calendar {
-            unit: meteroid_store::domain::entitlements::PeriodUnit::Month,
+        meteroid_domain::entitlements::ResetPeriod::Calendar {
+            unit: meteroid_domain::entitlements::PeriodUnit::Month,
             interval: 1,
         }
     );
@@ -724,8 +724,8 @@ async fn without_a_subscription_a_billing_cycle_limit_resets_each_calendar_month
 /// not at the instant of the read (which would count nothing, forever).
 #[tokio::test]
 async fn without_an_activation_a_window_starts_at_the_row() {
-    use meteroid_store::domain::entitlement_policy::{Period, Resets};
-    use meteroid_store::domain::entitlements::PeriodUnit;
+    use meteroid_domain::entitlement_policy::{Period, Resets};
+    use meteroid_domain::entitlements::PeriodUnit;
     let env = Env::new().await;
     let customer = EntitlementEntityId::Customer(CUST_COMODO_ID);
     for (code, resets, period) in [
@@ -790,7 +790,7 @@ async fn without_an_activation_a_window_starts_at_the_row() {
 /// started, at the lineage's creation: the limit keeps counting what it had counted, no more.
 #[tokio::test]
 async fn an_edit_keeps_the_window_start() {
-    use meteroid_store::domain::entitlement_policy::Resets;
+    use meteroid_domain::entitlement_policy::Resets;
     let env = Env::new().await;
     let feature = env
         .store()
@@ -884,7 +884,7 @@ async fn an_edit_keeps_the_window_start() {
 /// subscription's start date, or at the deciding row's `valid_from`, not when the import ran.
 #[tokio::test]
 async fn without_an_activation_a_window_starts_at_the_business_dates() {
-    use meteroid_store::domain::entitlement_policy::Resets;
+    use meteroid_domain::entitlement_policy::Resets;
     let env = Env::new().await;
     let lifetime = |code: &str| FeatureNew {
         tenant_id: TENANT_ID,
@@ -1155,7 +1155,7 @@ async fn test_a_full_entitlement_refuses_and_negative_requests_are_invalid() {
                 level_type_id: None,
                 policy: Some(FeaturePolicy {
                     at_limit: AtLimit::DenyNew,
-                    resets: meteroid_store::domain::entitlement_policy::Resets::Never,
+                    resets: meteroid_domain::entitlement_policy::Resets::Never,
                     ..FeaturePolicy::default()
                 }),
                 default: Some(limit(2)),
@@ -1248,7 +1248,7 @@ async fn a_mismatched_legacy_row_grants_nothing() {
 async fn a_feature_with_rows_or_counts_keeps_its_level() {
     let env = Env::new().await;
     let site = env.site_type().await;
-    let update = || meteroid_store::domain::entitlements::FeatureUpdate {
+    let update = || meteroid_domain::entitlements::FeatureUpdate {
         level_type_id: Some(None),
         ..Default::default()
     };
@@ -1715,7 +1715,7 @@ async fn components_are_read_on_the_resolutions_day() {
 /// An ordered select whose rows need the order (a Raise to here) keeps it until they're revoked.
 #[tokio::test]
 async fn a_select_keeps_its_order_while_a_row_needs_it() {
-    use meteroid_store::domain::entitlements::{FeatureUpdate, ValueType};
+    use meteroid_domain::entitlements::{FeatureUpdate, ValueType};
     let env = Env::new().await;
     let tier = env
         .feature(

@@ -6,11 +6,9 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use common_domain::ids::{BaseId, OrganizationId, TenantId, UserId};
 use meteroid_app::conversions::ProtoConv;
 use meteroid_app::services::support::SUPPORT_ACTOR_NAME;
+use meteroid_domain::entity_activity::{ActorType, EntityActivity, EntityType, actor_id_as_proto};
 use meteroid_grpc::meteroid::api::activity::v1::{ActivityEntry, ActorType as ProtoActorType};
 use meteroid_store::Store;
-use meteroid_store::domain::entity_activity::{
-    ActorType, EntityActivity, EntityType, actor_id_as_proto,
-};
 use meteroid_store::repositories::entity_activity::{
     ACTIVITY_DEFAULT_LIMIT, ACTIVITY_MAX_LIMIT, ActivityCursor, EntityActivityInterface,
     EntityActivityInterfaceResolveEntities,

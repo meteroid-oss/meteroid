@@ -128,7 +128,7 @@ async fn test_live_gateway_is_confined_to_production_tenants() {
     use diesel_models::enums::{
         ConnectorProviderEnum, ConnectorStatusEnum, ConnectorTypeEnum, ConnectorWebhookRouteEnum,
     };
-    use meteroid_store::domain::connectors::ProviderAccount;
+    use meteroid_domain::connectors::ProviderAccount;
     use meteroid_store::repositories::connectors::refuse_live_gateway_outside_production;
 
     helpers::init::logging();
@@ -159,7 +159,7 @@ async fn test_live_gateway_is_confined_to_production_tenants() {
         .expect_err("a development tenant takes test credentials only");
     assert!(matches!(
         refused.current_context(),
-        meteroid_store::errors::StoreError::FailedPrecondition(_)
+        meteroid_domain::errors::StoreError::FailedPrecondition(_)
     ));
     refuse_live_gateway_outside_production(&setup.store, development, &account(false))
         .await

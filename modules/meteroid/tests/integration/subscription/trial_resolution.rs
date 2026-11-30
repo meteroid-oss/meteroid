@@ -4,11 +4,11 @@
 
 use common_domain::actor::Actor;
 use common_domain::ids::{OfferId, PlanId};
-use meteroid_store::StoreResult;
-use meteroid_store::domain::offers::{
+use meteroid_domain::StoreResult;
+use meteroid_domain::offers::{
     Keep, OfferNew, OfferRequest, OfferTrial, PlanStartOffer, StartOfferChange,
 };
-use meteroid_store::domain::trials::{
+use meteroid_domain::trials::{
     TrialEligibility, TrialEndAction, TrialLength, TrialRequest, TrialTerms, TrialWithoutCard,
 };
 use meteroid_store::repositories::PlansInterface;
@@ -139,7 +139,7 @@ async fn a_trial_of_its_own_ends_on_its_date(#[future] test_env: TestEnv) {
 #[rstest]
 #[tokio::test]
 async fn a_trial_of_its_own_ends_as_the_chosen_offers_unless_it_says(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::trials::TrialEnd;
+    use meteroid_domain::trials::TrialEnd;
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
     set_trial(
@@ -222,7 +222,7 @@ async fn a_trial_of_its_own_ends_as_the_chosen_offers_unless_it_says(#[future] t
 #[rstest]
 #[tokio::test]
 async fn a_trial_of_its_own_with_no_offer_converts_unless_it_says(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::trials::TrialEnd;
+    use meteroid_domain::trials::TrialEnd;
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
     set_trial(
@@ -472,7 +472,7 @@ async fn a_trial_given_once_per_plan_counts_what_the_customer_had(#[future] test
 #[rstest]
 #[tokio::test]
 async fn a_coupon_counts_its_months_from_the_resolved_trial(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::coupons::{CouponDiscount, CouponNew};
+    use meteroid_domain::coupons::{CouponDiscount, CouponNew};
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
     let coupon = env

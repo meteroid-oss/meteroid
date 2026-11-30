@@ -1,0 +1,61 @@
+[package]
+name = "meteroid-domain"
+version = "0.1.0"
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+billing-core.workspace = true
+common-clock = { workspace = true }
+common-domain = { workspace = true }
+common-utils = { workspace = true }
+diesel.workspace = true
+diesel-models.workspace = true
+golden.workspace = true
+meteroid-mailer = { workspace = true }
+meteroid-money = { workspace = true }
+meteroid-oauth = { workspace = true }
+meteroid-tax = { workspace = true }
+
+base64 = { workspace = true }
+cached = { workspace = true, features = ["async", "tokio"] }
+chacha20poly1305 = { workspace = true }
+chrono = { workspace = true, features = ["clock", "serde"] }
+chrono-tz = { workspace = true }
+error-stack.workspace = true
+hex = { workspace = true }
+hmac = { workspace = true }
+jsonwebtoken = { workspace = true }
+log.workspace = true
+nanoid.workspace = true
+o2o.workspace = true
+paste.workspace = true
+rand.workspace = true
+rust_decimal.workspace = true
+rust_decimal_macros.workspace = true
+secrecy = { workspace = true, features = ["serde"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+serde_with = { workspace = true }
+sha2 = { workspace = true }
+signature = { workspace = true }
+strum = { workspace = true, features = ["derive", "std"] }
+thiserror.workspace = true
+tokio = { workspace = true, default-features = false, features = ["macros", "rt-multi-thread", "sync", "time"] }
+tracing.workspace = true
+url = { workspace = true }
+uuid = { workspace = true, features = ["serde", "v5"] }
+validator = { workspace = true }
+workspace-hack = { version = "0.1", path = "../../../../crates/workspace-hack" }
+
+[dev-dependencies]
+rstest = { workspace = true }
+
+[package.metadata.cargo-machete]
+# paste is used by the golden! macro's expansion, which machete cannot see
+ignored = ["paste"]
+
+[package.metadata.cargo-shear]
+ignored = ["paste"]

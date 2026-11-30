@@ -8,8 +8,9 @@ use common_domain::actor::Actor;
 use common_domain::country::CountryCode;
 use common_domain::ids::{CreditGrantId, CustomerId};
 use diesel_models::enums::CustomerTaxStatusEnum;
-use meteroid_store::domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum, InvoiceType};
-use meteroid_store::domain::{
+use meteroid_domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum, InvoiceType};
+use meteroid_domain::invoice_lines::ComputedInvoiceContent;
+use meteroid_domain::{
     CreateSubscription, InvoiceNew, InvoicingEntityPatch, SubscriptionActivationCondition,
     SubscriptionNew,
 };
@@ -20,7 +21,6 @@ use meteroid_store::repositories::invoicing_entities::{
     InvoicingEntityInterface, InvoicingEntityInterfaceAuto,
 };
 use meteroid_store::repositories::{InvoiceInterface, SubscriptionInterface};
-use meteroid_store::services::invoice_lines::invoice_lines::ComputedInvoiceContent;
 use rust_decimal_macros::dec;
 use std::str::FromStr;
 
@@ -41,7 +41,7 @@ async fn setup() -> TestResult<MeteroidSetup> {
             Actor::System,
             InvoicingEntityPatch {
                 id: INVOICING_ENTITY_ID,
-                tax_resolver: Some(meteroid_store::domain::enums::TaxResolverEnum::MeteroidEuVat),
+                tax_resolver: Some(meteroid_domain::enums::TaxResolverEnum::MeteroidEuVat),
                 ..Default::default()
             },
             TENANT_ID,
@@ -58,7 +58,7 @@ async fn customer(
     tax_status: CustomerTaxStatusEnum,
 ) -> TestResult<CustomerId> {
     use diesel_models::customers::CustomerRowNew;
-    use meteroid_store::domain::Address;
+    use meteroid_domain::Address;
     let id = CustomerId::from_proto(uuid::Uuid::new_v4().to_string()).map_err(test_error)?;
     let address = Address {
         line1: Some("1 Rue de la Paix".to_string()),
@@ -324,7 +324,7 @@ async fn exempt_and_reverse_charge_customers_owe_no_tax_on_what_promotion_leaves
 /// 20% at nothing, the German business's reverse charge with its exemption.
 #[tokio::test]
 async fn a_period_paid_whole_by_promotion_keeps_its_tax_position() -> TestResult {
-    use meteroid_store::domain::TaxExemptionType;
+    use meteroid_domain::TaxExemptionType;
     let setup = setup().await?;
     for (country, vat_number, exemption) in [
         ("FR", "FR12345678901", None),
@@ -354,8 +354,8 @@ async fn scoped_paid_credit_pays_its_own_lines_tax() -> TestResult {
     use crate::data::ids::{CUST_UBER_ID, METRIC_DATABASE_SIZE};
     use crate::test_credit_promotional::{taxed, taxed_draft};
     use crate::test_customer_credit::finalize;
-    use meteroid_store::domain::LineItem;
-    use meteroid_store::domain::credit::{CreditApplication, GrantClassification, GrantScope};
+    use meteroid_domain::LineItem;
+    use meteroid_domain::credit::{CreditApplication, GrantClassification, GrantScope};
     use meteroid_store::repositories::credit::customer_credit_wallets::FundCustomerCreditWallet;
     crate::helpers::init::logging();
     let database =

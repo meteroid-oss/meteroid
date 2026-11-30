@@ -9,10 +9,8 @@ use common_domain::ids::{BaseId, SubscriptionId, UsageSettlementId, WalletId};
 use diesel::sql_types::{Text, Uuid as SqlUuid};
 use diesel_async::RunQueryDsl;
 use diesel_models::customer_credit::{CreditUsageSettlementRow, CreditUsageSettlementRowNew};
-use meteroid_store::domain::enums::InvoiceStatusEnum;
-use meteroid_store::domain::{
-    CreateSubscription, SubscriptionActivationCondition, SubscriptionNew,
-};
+use meteroid_domain::enums::InvoiceStatusEnum;
+use meteroid_domain::{CreateSubscription, SubscriptionActivationCondition, SubscriptionNew};
 use meteroid_store::repositories::InvoiceInterface;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;

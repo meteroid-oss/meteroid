@@ -1,19 +1,3 @@
-use crate::StoreResult;
-use crate::domain::custom_property_definitions::CustomPropertyMode;
-use crate::domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
-use crate::domain::enums::CustomPropertyEntityType;
-use crate::domain::filters::Filter;
-use crate::domain::outbox_event::{OutboxEvent, replaced_custom_properties};
-use crate::domain::pgmq::{
-    HubspotSyncCustomerDomain, HubspotSyncRequestEvent, PennylaneSyncCustomer,
-    PennylaneSyncRequestEvent, PgmqMessageNew, PgmqQueue, VatValidationRequestEvent,
-};
-use crate::domain::{
-    ConnectorProviderEnum, Customer, CustomerBatchResult, CustomerBrief, CustomerNew,
-    CustomerNewWrapper, CustomerPatch, CustomerUpdate, CustomerWithMetrics, PaginatedVec,
-    PaginationRequest, VatNumberValidationStatus,
-};
-use crate::errors::StoreError;
 use crate::hooks::CreditControlHooks;
 use crate::repositories::connectors::ConnectorsInterface;
 use crate::repositories::filter_resolution::{ListEntity, resolve_list_filters};
@@ -36,6 +20,22 @@ use diesel_models::query::customers::connected_account_platform_org;
 use diesel_models::subscriptions::SubscriptionRow;
 use diesel_models::tenants::TenantRow;
 use error_stack::{Report, bail};
+use meteroid_domain::StoreResult;
+use meteroid_domain::custom_property_definitions::CustomPropertyMode;
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
+use meteroid_domain::enums::CustomPropertyEntityType;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::filters::Filter;
+use meteroid_domain::outbox_event::{OutboxEvent, replaced_custom_properties};
+use meteroid_domain::pgmq::{
+    HubspotSyncCustomerDomain, HubspotSyncRequestEvent, PennylaneSyncCustomer,
+    PennylaneSyncRequestEvent, PgmqMessageNew, PgmqQueue, VatValidationRequestEvent,
+};
+use meteroid_domain::{
+    ConnectorProviderEnum, Customer, CustomerBatchResult, CustomerBrief, CustomerNew,
+    CustomerNewWrapper, CustomerPatch, CustomerUpdate, CustomerWithMetrics, PaginatedVec,
+    PaginationRequest, VatNumberValidationStatus,
+};
 use meteroid_store_macros::with_conn_delegate;
 use scoped_futures::ScopedFutureExt;
 
@@ -756,7 +756,7 @@ impl CustomersInterface for Store {
             if let Ok(current) = CustomerRow::find_by_id(&mut conn, &customer.id, &tenant_id).await
             {
                 let current: Customer = current.try_into()?;
-                crate::domain::customers::validate_patch_b2c(
+                meteroid_domain::customers::validate_patch_b2c(
                     &customer,
                     current.customer_type,
                     &current.name,
@@ -767,7 +767,7 @@ impl CustomersInterface for Store {
                         .as_ref()
                         .and_then(|a| a.country.as_ref()),
                 )?;
-                crate::domain::customers::derive_patch_name(
+                meteroid_domain::customers::derive_patch_name(
                     &mut customer,
                     current.customer_type,
                     current.first_name.as_deref(),
@@ -786,7 +786,7 @@ impl CustomersInterface for Store {
         let mut patch_model: CustomerRowPatch = customer.try_into()?;
         patch_model.vat_number_format_valid = is_valid_vat_number_format;
         if let Some(new_vat) = vat_number_touched {
-            let status = crate::domain::customers::initial_vies_status(
+            let status = meteroid_domain::customers::initial_vies_status(
                 new_vat.as_deref(),
                 is_valid_vat_number_format.unwrap_or(false),
             );
@@ -898,7 +898,7 @@ impl CustomersInterface for Store {
                             }
                             credit_inputs::bump_customer(conn, &lock).await?;
                             let updated: Customer = updated.try_into()?;
-                            let mut event: crate::domain::outbox_event::CustomerEvent =
+                            let mut event: meteroid_domain::outbox_event::CustomerEvent =
                                 updated.clone().into();
                             event.previous_custom_properties =
                                 previous_props.as_ref().and_then(|before| {
@@ -1044,7 +1044,7 @@ impl CustomersInterface for Store {
         let (vat_number_validation_status, vat_number_checked_at, vat_number_vies_check) =
             if by_id_or_alias.vat_number != customer.vat_number {
                 (
-                    crate::domain::customers::initial_vies_status(
+                    meteroid_domain::customers::initial_vies_status(
                         customer.vat_number.as_deref(),
                         vat_number_format_valid,
                     ),
@@ -1073,7 +1073,7 @@ impl CustomersInterface for Store {
 
         let update_model = CustomerRowUpdate {
             id: by_id_or_alias.id,
-            name: crate::domain::customers::resolve_name(
+            name: meteroid_domain::customers::resolve_name(
                 customer.customer_type,
                 customer.name,
                 customer.first_name.as_deref(),
@@ -1106,10 +1106,12 @@ impl CustomersInterface for Store {
             vat_number_checked_at,
             vat_number_vies_check,
             custom_properties,
-            preferred_locales: crate::domain::customers::locales_to_row(customer.preferred_locales),
+            preferred_locales: meteroid_domain::customers::locales_to_row(
+                customer.preferred_locales,
+            ),
             customer_type: customer.customer_type.into(),
-            first_name: crate::utils::text::blank_to_none(customer.first_name),
-            last_name: crate::utils::text::blank_to_none(customer.last_name),
+            first_name: meteroid_domain::utils::text::blank_to_none(customer.first_name),
+            last_name: meteroid_domain::utils::text::blank_to_none(customer.last_name),
         };
 
         let previous_currency = by_id_or_alias.currency.clone();
@@ -1143,7 +1145,7 @@ impl CustomersInterface for Store {
 
                     let updated: Customer = updated.try_into()?;
 
-                    let mut event: crate::domain::outbox_event::CustomerEvent =
+                    let mut event: meteroid_domain::outbox_event::CustomerEvent =
                         updated.clone().into();
                     event.previous_custom_properties =
                         replaced_custom_properties(&previous_props, &event.custom_properties);
@@ -1172,8 +1174,8 @@ impl CustomersInterface for Store {
         tenant_id: TenantId,
         id_or_alias: AliasOr<CustomerId>,
     ) -> StoreResult<()> {
-        use crate::domain::entity_activity::{Activity, ActivityType, AuditInput, EntityType};
         use diesel_models::enums::SubscriptionStatusEnum as DieselSubscriptionStatusEnum;
+        use meteroid_domain::entity_activity::{Activity, ActivityType, AuditInput, EntityType};
 
         let mut conn = self.get_conn().await?;
 
@@ -1210,7 +1212,7 @@ impl CustomersInterface for Store {
         .map_err(Into::<Report<StoreError>>::into)?;
 
         if blocking_subscriptions.total_results > 0 {
-            return Err(crate::errors::StateRefusal::CustomerHasLiveSubscriptions.report(
+            return Err(meteroid_domain::errors::StateRefusal::CustomerHasLiveSubscriptions.report(
                 StoreError::InvalidArgument(
                     "Cannot archive customer with active subscriptions. Cancel all active subscriptions before archiving.".to_string(),
                 ),
@@ -1249,7 +1251,7 @@ impl CustomersInterface for Store {
         tenant_id: TenantId,
         id_or_alias: AliasOr<CustomerId>,
     ) -> StoreResult<()> {
-        use crate::domain::entity_activity::{Activity, ActivityType, AuditInput, EntityType};
+        use meteroid_domain::entity_activity::{Activity, ActivityType, AuditInput, EntityType};
 
         let mut conn = self.get_conn().await?;
         let customer = CustomerRow::find_by_id_or_alias_including_archived(
@@ -1832,10 +1834,10 @@ mod tests {
     }
 
     use super::*;
-    use crate::domain::custom_property_definitions::CustomPropertyDefinition;
-    use crate::domain::enums::CustomPropertyType;
-    use crate::domain::filters::{FieldRef, FilterOperator};
     use diesel_models::extend::filtering::{CmpOp, CpKind, ListFilter};
+    use meteroid_domain::custom_property_definitions::CustomPropertyDefinition;
+    use meteroid_domain::enums::CustomPropertyType;
+    use meteroid_domain::filters::{FieldRef, FilterOperator};
 
     fn resolve_customer_filters(
         defs: &[CustomPropertyDefinition],
@@ -1912,7 +1914,7 @@ mod tests {
             name: key.to_string(),
             description: None,
             property_type,
-            config: crate::domain::custom_property_definitions::PropertyConfig::default(),
+            config: meteroid_domain::custom_property_definitions::PropertyConfig::default(),
             required: false,
             default_value: None,
             display_order: 0,

@@ -11,13 +11,13 @@ use rstest::rstest;
 
 use crate::data::ids::*;
 use crate::harness::{SubscriptionAssertExt, TestEnv, subscription, test_env};
-use meteroid_store::domain::enums::{InvoiceStatusEnum, InvoiceType};
+use meteroid_domain::enums::{InvoiceStatusEnum, InvoiceType};
 
 /// Helper: the consolidated parent invoices for a customer (recurring, no subscription_id).
 async fn consolidated_parents(
     env: &TestEnv,
     customer_id: common_domain::ids::CustomerId,
-) -> Vec<meteroid_store::domain::Invoice> {
+) -> Vec<meteroid_domain::Invoice> {
     env.get_customer_invoices(customer_id)
         .await
         .into_iter()
@@ -600,7 +600,7 @@ async fn test_zero_grace_still_consolidates(#[future] test_env: TestEnv) {
 async fn test_consolidated_invoice_includes_per_subscription_minimum(#[future] test_env: TestEnv) {
     use diesel_async::RunQueryDsl;
     use diesel_models::plan_version_adjustments::PlanVersionAdjustmentRowNew;
-    use meteroid_store::domain::LineItemKind;
+    use meteroid_domain::LineItemKind;
 
     let env = test_env.await;
     env.set_consolidate_recurring_invoices(true).await;
@@ -796,13 +796,13 @@ async fn merged_drafts_carry_their_shares_of_the_credit_the_consolidated_invoice
 /// from its end (R-011). That renewal is voided, then the 35.00 rate raised to 65.00 on Apr 16:
 /// what May 1 bills of those arrears, and what the raise bills.
 async fn yearly_arrears_billed_after_a_voided_consolidated_renewal(env: &TestEnv) -> (i64, i64) {
-    use meteroid_store::domain::enums::{BillingPeriodEnum, BillingType, FeeTypeEnum};
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-    use meteroid_store::domain::prices::{FeeStructure, Pricing};
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::enums::{BillingPeriodEnum, BillingType, FeeTypeEnum};
+    use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+    use meteroid_domain::prices::{FeeStructure, Pricing};
+    use meteroid_domain::subscription_amendment::{
         AddExtraComponent, AddOnChanges, ComponentChanges, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
     use rust_decimal::Decimal;
 
     env.set_consolidate_recurring_invoices(true).await;
@@ -884,7 +884,7 @@ async fn yearly_arrears_billed_after_a_voided_consolidated_renewal(env: &TestEnv
         .expect("remove the yearly support fee");
     env.process_cycles().await;
 
-    let support_lines = |invoices: &[meteroid_store::domain::Invoice], on: NaiveDate| -> i64 {
+    let support_lines = |invoices: &[meteroid_domain::Invoice], on: NaiveDate| -> i64 {
         invoices
             .iter()
             .filter(|i| i.billing_period_start == on && i.status != InvoiceStatusEnum::Void)
@@ -921,20 +921,18 @@ async fn yearly_arrears_billed_after_a_voided_consolidated_renewal(env: &TestEnv
             subs[0],
             TENANT_ID,
             amend(ComponentChanges {
-                edited: vec![
-                    meteroid_store::domain::subscription_amendment::EditComponent {
-                        subscription_component_id: rate,
-                        name: None,
-                        price_entry: PriceEntry::New(PriceInput {
-                            cadence: BillingPeriodEnum::Monthly,
-                            currency: "EUR".to_string(),
-                            pricing: Pricing::Rate {
-                                rate: Decimal::new(6_500, 2),
-                            },
-                            credit_unit: None,
-                        }),
-                    },
-                ],
+                edited: vec![meteroid_domain::subscription_amendment::EditComponent {
+                    subscription_component_id: rate,
+                    name: None,
+                    price_entry: PriceEntry::New(PriceInput {
+                        cadence: BillingPeriodEnum::Monthly,
+                        currency: "EUR".to_string(),
+                        pricing: Pricing::Rate {
+                            rate: Decimal::new(6_500, 2),
+                        },
+                        credit_unit: None,
+                    }),
+                }],
                 added: vec![],
                 removed: vec![],
             }),
@@ -949,7 +947,7 @@ async fn yearly_arrears_billed_after_a_voided_consolidated_renewal(env: &TestEnv
         .iter()
         .filter(|i| {
             i.subscription_id == Some(subs[0])
-                && i.invoice_type == meteroid_store::domain::enums::InvoiceType::Adjustment
+                && i.invoice_type == meteroid_domain::enums::InvoiceType::Adjustment
         })
         .flat_map(|i| &i.line_items)
         .filter(|l| l.name.starts_with("Subscription Rate"))

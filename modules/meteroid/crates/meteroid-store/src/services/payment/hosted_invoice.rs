@@ -7,10 +7,6 @@
 //! uncancelable one is ADOPTED through completion instead of replaced, so at
 //! most ONE capturable intent exists per invoice at any time.
 
-use crate::StoreResult;
-use crate::domain::SetupIntent;
-use crate::domain::payment_transactions::PaymentNextAction;
-use crate::errors::StoreError;
 use crate::services::Services;
 use crate::services::payment::hosted_setup::HostedSetupOutcome;
 use crate::services::payment::method::CancelPendingIntentOutcome;
@@ -21,6 +17,10 @@ use diesel_models::enums::PaymentStatusEnum;
 use diesel_models::invoices::InvoiceRow;
 use diesel_models::payments::{PaymentTransactionRow, PaymentTransactionRowNew};
 use error_stack::Report;
+use meteroid_domain::SetupIntent;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::payment_transactions::PaymentNextAction;
 use scoped_futures::ScopedFutureExt;
 
 /// One initiation pass: either the hosted intent to redirect to, or an
@@ -46,7 +46,7 @@ impl Services {
         connection_id: CustomerConnectionId,
         invoice_id: InvoiceId,
         // The rail the customer chose, when the connection serves several (Mollie card + SEPA).
-        preferred_type: Option<crate::domain::ConnectionTypeEnum>,
+        preferred_type: Option<meteroid_domain::ConnectionTypeEnum>,
         return_url: Option<String>,
     ) -> StoreResult<SetupIntent> {
         // At most twice: once more after an adoption resolves the prior
@@ -98,7 +98,7 @@ impl Services {
                                 "Connection does not belong to the invoice's customer".to_string(),
                             )));
                         }
-                        let provider: crate::domain::enums::ConnectorProviderEnum =
+                        let provider: meteroid_domain::enums::ConnectorProviderEnum =
                             connection.connector.provider.clone().into();
                         let connector_id = connection.connector.id;
 

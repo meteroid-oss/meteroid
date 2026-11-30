@@ -1,10 +1,10 @@
-use crate::StoreResult;
-use crate::domain::Price;
-use crate::errors::StoreError;
 use crate::store::Store;
 use common_domain::ids::{PriceId, ProductId, TenantId};
 use diesel_models::prices::PriceRow;
 use error_stack::Report;
+use meteroid_domain::Price;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
 
 #[async_trait::async_trait]
 pub trait PriceInterface {

@@ -4293,14 +4293,14 @@ mod owner_validation {
         AddOnId, BaseId, CustomerId, EntitlementEntityId, PlanId, PlanVersionId, QuoteId, TenantId,
     };
     use error_stack::Report;
-    use meteroid_store::Store;
-    use meteroid_store::domain::entitlement_fold::GrantValue;
-    use meteroid_store::domain::entitlements::{
+    use meteroid_domain::entitlement_fold::GrantValue;
+    use meteroid_domain::entitlements::{
         EntitlementNew, EntitlementSpec, Feature, FeatureKind, FeatureNew,
     };
-    use meteroid_store::domain::enums::TenantEnvironmentEnum;
-    use meteroid_store::domain::tenants::TenantNew;
-    use meteroid_store::errors::StoreError;
+    use meteroid_domain::enums::TenantEnvironmentEnum;
+    use meteroid_domain::errors::StoreError;
+    use meteroid_domain::tenants::TenantNew;
+    use meteroid_store::Store;
     use meteroid_store::repositories::{EntitlementsInterface, TenantInterface};
     use rstest::rstest;
 

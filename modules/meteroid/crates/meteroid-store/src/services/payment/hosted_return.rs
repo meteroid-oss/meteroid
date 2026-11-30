@@ -2,16 +2,16 @@
 //! [`HostedSetupCompletion`] and maps both result types to one outcome enum shared with the
 //! frontend.
 
-use crate::StoreResult;
 use crate::adapters::payment::{HostedSetupCompletion, payment_capabilities};
-use crate::domain::connectors::Connector;
-use crate::errors::StoreError;
 use crate::services::Services;
 use crate::services::payment::hosted_setup::{COMPLETE_ATTEMPTS, HostedSetupOutcome};
 use crate::services::payment::webhook_backed_setup::WebhookBackedSetupOutcome;
 use common_domain::ids::CustomerConnectionId;
 use diesel_models::customer_connection::CustomerConnectionDetailsRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::connectors::Connector;
+use meteroid_domain::errors::StoreError;
 
 /// Customer-facing outcome of a hosted return, ordered as the frontend handles them.
 #[derive(Debug)]

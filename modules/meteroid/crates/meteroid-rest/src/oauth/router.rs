@@ -4,12 +4,12 @@ use axum::http::HeaderMap;
 use axum::response::Redirect;
 use error_stack::Report;
 use meteroid_app::errors::RestApiError;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::oauth::{OauthVerifierData, SignInData};
+use meteroid_domain::org_security_audit_log::SecurityRequestContext;
+use meteroid_domain::users::LoginUserResponse;
 use meteroid_oauth::model::OauthProvider;
 use meteroid_rest_common::empty_string_as_none;
-use meteroid_store::domain::oauth::{OauthVerifierData, SignInData};
-use meteroid_store::domain::org_security_audit_log::SecurityRequestContext;
-use meteroid_store::domain::users::LoginUserResponse;
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::TenantInterface;
 use meteroid_store::repositories::connectors::ConnectorsInterface;
 use meteroid_store::repositories::oauth::OauthInterface;
@@ -98,7 +98,7 @@ async fn oauth_connect_callback(
             // didn't carry this — fall back to System.
             use common_domain::actor::Actor;
             use common_domain::ids::{BaseId, UserId};
-            use meteroid_store::domain::entity_activity::{
+            use meteroid_domain::entity_activity::{
                 Activity, ActivityType, AuditInput, EntityType,
             };
             use meteroid_store::repositories::entity_activity::EntityActivityInterface;

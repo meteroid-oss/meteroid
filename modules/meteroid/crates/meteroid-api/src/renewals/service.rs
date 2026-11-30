@@ -2,13 +2,13 @@ use common_domain::ids::SubscriptionId;
 use common_grpc::middleware::server::auth::RequestExt;
 use error_stack::Report;
 use meteroid_app::errors;
+use meteroid_domain::errors::StoreError;
 use meteroid_grpc::meteroid::api::renewals::v1::{
     GetRenewalSettingsRequest, GetRenewalSettingsResponse, GetSubscriptionRenewalRequest,
     GetSubscriptionRenewalResponse, UpdateRenewalSettingsRequest, UpdateRenewalSettingsResponse,
     renewals_service_server::RenewalsService,
 };
 use meteroid_grpc_mapping::renewals::{notice_to_proto, renewal_to_proto, settings_to_proto};
-use meteroid_store::errors::StoreError;
 use meteroid_store::services::renewals;
 use tonic::{Request, Response, Status};
 

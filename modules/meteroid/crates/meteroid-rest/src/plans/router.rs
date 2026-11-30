@@ -15,12 +15,12 @@ use http::StatusCode;
 use meteroid_app::errors::RestApiError;
 use meteroid_app::features::ensure_credit_pricing_allowed;
 use meteroid_app::features::minimum_commitments_open;
-use meteroid_rest_common::error::RestErrorResponse;
-use meteroid_rest_common::model::{PaginationExt, validate_order_by};
-use meteroid_store::domain::trials::{TRIAL_IS_FREE, TrialTerms};
-use meteroid_store::domain::{
+use meteroid_domain::trials::{TRIAL_IS_FREE, TrialTerms};
+use meteroid_domain::{
     FullPlanNew, PlanFilters, PlanNew, PlanPatch, PlanVersionFilter, PlanVersionNewInternal,
 };
+use meteroid_rest_common::error::RestErrorResponse;
+use meteroid_rest_common::model::{PaginationExt, validate_order_by};
 use meteroid_store::repositories::PlansInterface;
 use meteroid_store::repositories::credit_units::CreditUnitsInterface;
 use meteroid_store::repositories::plans::PlansInterfaceAuto;
@@ -214,9 +214,9 @@ pub async fn create_plan(
             product_family_id: payload.product_family_id,
             plan_type: payload.plan_type.into(),
             status: if is_draft {
-                meteroid_store::domain::enums::PlanStatusEnum::Draft
+                meteroid_domain::enums::PlanStatusEnum::Draft
             } else {
-                meteroid_store::domain::enums::PlanStatusEnum::Active
+                meteroid_domain::enums::PlanStatusEnum::Active
             },
         },
         version: PlanVersionNewInternal {
@@ -399,7 +399,7 @@ pub async fn replace_plan(
         .add_ons
         .iter()
         .map(
-            |a| meteroid_store::domain::plan_version_add_ons::PlanVersionAddOnNew {
+            |a| meteroid_domain::plan_version_add_ons::PlanVersionAddOnNew {
                 plan_version_id: Default::default(), // will be set by store
                 add_on_id: a.add_on_id,
                 price_id: a.price_id,
@@ -413,7 +413,7 @@ pub async fn replace_plan(
     let minimum = match payload.minimum_commitment {
         None => None,
         Some(mc) => {
-            use meteroid_store::domain::plan_minimums::{
+            use meteroid_domain::plan_minimums::{
                 ReplacePlanMinimumInput, ReplacePlanMinimumScope,
             };
             let amount_subunit = parse_amount_to_subunit(&mc.amount, &payload.currency)?;
@@ -528,7 +528,7 @@ async fn ensure_credit_units_kept(
             let pays_for_some = component.prices.iter().any(|price| {
                 matches!(
                     &price.pricing,
-                    meteroid_store::domain::Pricing::Credit { pays_for, .. } if !pays_for.is_empty()
+                    meteroid_domain::Pricing::Credit { pays_for, .. } if !pays_for.is_empty()
                 )
             });
             if let (Some(product_id), true) = (component.product_id, pays_for_some) {
@@ -537,8 +537,8 @@ async fn ensure_credit_units_kept(
             let own_rates = component.prices.iter().any(|price| {
                 matches!(
                     &price.pricing,
-                    meteroid_store::domain::prices::Pricing::Usage(
-                        meteroid_store::domain::UsagePricingModel::RateCard { overrides, .. }
+                    meteroid_domain::prices::Pricing::Usage(
+                        meteroid_domain::UsagePricingModel::RateCard { overrides, .. }
                     ) if !overrides.is_empty()
                 )
             });
@@ -602,11 +602,11 @@ async fn ensure_minimum_kept(
     app_state: &AppState,
     tenant_id: TenantId,
     plan_id: PlanId,
-    minimum: &meteroid_store::domain::plan_minimums::ReplacePlanMinimumInput,
-    components: &[meteroid_store::domain::price_components::PriceComponentNewInternal],
+    minimum: &meteroid_domain::plan_minimums::ReplacePlanMinimumInput,
+    components: &[meteroid_domain::price_components::PriceComponentNewInternal],
 ) -> Result<(), RestApiError> {
-    use meteroid_store::domain::plan_minimums::{MinimumScope, ReplacePlanMinimumScope};
-    use meteroid_store::domain::price_components::ProductRef;
+    use meteroid_domain::plan_minimums::{MinimumScope, ReplacePlanMinimumScope};
+    use meteroid_domain::price_components::ProductRef;
 
     let scope = match &minimum.scope {
         ReplacePlanMinimumScope::AllComponents => Some(MinimumScope::AllComponents),
@@ -728,7 +728,7 @@ pub async fn patch_plan(
         Err(err) => {
             if matches!(
                 err.current_context(),
-                meteroid_store::errors::StoreError::ValueNotFound(_)
+                meteroid_domain::errors::StoreError::ValueNotFound(_)
             ) {
                 app_state
                     .store
@@ -967,7 +967,7 @@ pub async fn set_plan_minimum(
     ApiPath(plan_version_id): ApiPath<PlanVersionId>,
     ApiJson(body): ApiJson<MinimumCommitment>,
 ) -> Result<impl IntoResponse, RestApiError> {
-    use meteroid_store::domain::plan_minimums::MinimumScope;
+    use meteroid_domain::plan_minimums::MinimumScope;
     use std::str::FromStr;
 
     // Resolve the plan version's currency so we can convert the major-unit amount string
@@ -1092,7 +1092,7 @@ async fn attach_add_ons(
     plan_version_id: PlanVersionId,
     tenant_id: TenantId,
 ) -> Result<(), RestApiError> {
-    use meteroid_store::domain::plan_version_add_ons::PlanVersionAddOnNew;
+    use meteroid_domain::plan_version_add_ons::PlanVersionAddOnNew;
     use meteroid_store::repositories::plan_version_add_ons::PlanVersionAddOnInterface;
 
     for addon in add_ons {
@@ -1130,7 +1130,7 @@ fn trial_terms(trial: crate::plans::model::TrialConfig) -> Result<TrialTerms, Re
 /// trial is refused.
 fn replaced_trial(
     trial: Option<crate::plans::model::TrialConfig>,
-    stored: Option<&meteroid_store::domain::trials::PlanTrial>,
+    stored: Option<&meteroid_domain::trials::PlanTrial>,
 ) -> Result<Option<Option<TrialTerms>>, RestApiError> {
     match trial {
         Some(trial) if !trial.is_free => match stored {
@@ -1152,7 +1152,7 @@ fn replaced_trial(
 /// currency supports (defense in depth — the frontend also validates).
 pub fn parse_amount_to_subunit(amount: &str, currency: &str) -> Result<i64, RestApiError> {
     use common_utils::decimals::ToSubunit;
-    use meteroid_store::constants::Currencies;
+    use meteroid_domain::constants::Currencies;
     use std::str::FromStr;
 
     let precision = Currencies::resolve_currency_precision(currency)
@@ -1191,11 +1191,11 @@ async fn plan_entitlement_specs(
     app_state: &AppState,
     tenant_id: TenantId,
     specs: Vec<crate::entitlements::model::EntitlementSpecRequest>,
-) -> Result<Vec<meteroid_store::domain::entitlements::EntitlementSpec>, RestApiError> {
+) -> Result<Vec<meteroid_domain::entitlements::EntitlementSpec>, RestApiError> {
     crate::entitlements::router::specs_to_domain(
         app_state,
         tenant_id,
-        meteroid_store::domain::entitlement_fold::Tier::PlanVersion,
+        meteroid_domain::entitlement_fold::Tier::PlanVersion,
         specs,
     )
     .await
@@ -1205,7 +1205,7 @@ async fn plan_entitlement_specs(
 async fn rest_plan(
     app_state: &AppState,
     tenant_id: common_domain::ids::TenantId,
-    fp: meteroid_store::domain::FullPlan,
+    fp: meteroid_domain::FullPlan,
 ) -> Result<Plan, RestApiError> {
     use meteroid_store::repositories::PlansInterface;
     let trial = app_state

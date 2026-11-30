@@ -11,15 +11,8 @@
 //! dispute and reopening it for a failed collection — see `reverse_transaction_tx`, whose
 //! manual-payment entry point is `reverse_manual_payment` below.
 
-use crate::StoreResult;
 use crate::adapters::payment::error::ConnectorError;
 use crate::adapters::payment::model::{IdempotencyKey, RefundOutcome, RefundReason, RefundRequest};
-use crate::domain::credit::ApiIdempotency;
-use crate::domain::entity_activity::Actor;
-use crate::domain::enums::{CreditNoteStatus, CreditType, ReversalKind};
-use crate::domain::outbox_event::OutboxEvent;
-use crate::domain::payment_transactions::PaymentTransaction;
-use crate::errors::StoreError;
 use crate::repositories::api_idempotency::{ClaimOutcome, claim_tx};
 use crate::repositories::payment_transactions::{
     PaymentTransactionInterface, RefundSettlement, RefundSettlementStatus, ReversalAmount,
@@ -35,6 +28,13 @@ use diesel_models::enums::{PaymentStatusEnum, PaymentTypeEnum, RefundModeEnum};
 use diesel_models::invoices::InvoiceRow;
 use diesel_models::payments::{PaymentTransactionRow, PaymentTransactionRowNew};
 use error_stack::{Report, ResultExt};
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit::ApiIdempotency;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::enums::{CreditNoteStatus, CreditType, ReversalKind};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::payment_transactions::PaymentTransaction;
 use scoped_futures::ScopedFutureExt;
 
 /// Refund a settled online payment through its provider.
@@ -146,7 +146,7 @@ impl Services {
                             tenant_id,
                             invoice_id,
                             None,
-                            crate::domain::wallet_events::CreditUnrecoveredCause::PaymentRefunded,
+                            meteroid_domain::wallet_events::CreditUnrecoveredCause::PaymentRefunded,
                             None,
                         )
                         .await?;
@@ -280,10 +280,10 @@ impl Services {
                         .await?;
                     let detached = matches!(
                         parent.payment_type,
-                        crate::domain::enums::PaymentTypeEnum::TopUp
-                            | crate::domain::enums::PaymentTypeEnum::AutoTopup
+                        meteroid_domain::enums::PaymentTypeEnum::TopUp
+                            | meteroid_domain::enums::PaymentTypeEnum::AutoTopup
                     ) && parent.invoice_id.is_none()
-                        && parent.status == crate::domain::enums::PaymentStatusEnum::Settled;
+                        && parent.status == meteroid_domain::enums::PaymentStatusEnum::Settled;
                     if !detached {
                         return Ok(None);
                     }
@@ -498,7 +498,7 @@ impl Services {
                             tenant_id,
                             invoice_id,
                             None,
-                            crate::domain::wallet_events::CreditUnrecoveredCause::PaymentRefunded,
+                            meteroid_domain::wallet_events::CreditUnrecoveredCause::PaymentRefunded,
                             None,
                         )
                         .await?;
@@ -541,7 +541,7 @@ impl Services {
                         .store
                         .get_payment_tx_by_id_for_update(conn, command.transaction_id, tenant_id)
                         .await?;
-                    use crate::domain::enums::PaymentTypeEnum;
+                    use meteroid_domain::enums::PaymentTypeEnum;
                     let top_up = matches!(
                         transaction.payment_type,
                         PaymentTypeEnum::TopUp | PaymentTypeEnum::AutoTopup
@@ -606,7 +606,7 @@ impl Services {
                     if transaction.invoice_id != Some(invoice_id) {
                         return Err(payment_not_on_invoice(command.transaction_id, invoice_id));
                     }
-                    use crate::domain::enums::{PaymentStatusEnum, PaymentTypeEnum};
+                    use meteroid_domain::enums::{PaymentStatusEnum, PaymentTypeEnum};
                     // A hosted capture can lack a saved payment method.
                     if transaction.payment_type != PaymentTypeEnum::Payment
                         || transaction.status != PaymentStatusEnum::Settled
@@ -747,7 +747,7 @@ async fn validate_refund_draw(
     amount: i64,
     credit_note_id: Option<CreditNoteId>,
 ) -> StoreResult<()> {
-    use crate::domain::enums::PaymentStatusEnum as S;
+    use meteroid_domain::enums::PaymentStatusEnum as S;
 
     if !parent.payment_type.is_collection() {
         return Err(Report::new(StoreError::InvalidArgument(

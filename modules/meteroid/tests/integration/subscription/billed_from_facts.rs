@@ -4,7 +4,7 @@
 use chrono::NaiveDate;
 use common_domain::ids::SubscriptionId;
 use diesel_models::subscriptions::SubscriptionRow;
-use meteroid_store::domain::Invoice;
+use meteroid_domain::Invoice;
 use rust_decimal::Decimal;
 
 use crate::data::ids::*;
@@ -93,7 +93,7 @@ async fn seats_bought_while_a_removal_waits_add_to_its_count(
     #[future] test_env: crate::harness::TestEnv,
 ) {
     use chrono::NaiveTime;
-    use meteroid_store::domain::SlotUpgradeBillingMode;
+    use meteroid_domain::SlotUpgradeBillingMode;
     let env = test_env.await;
     let sub_id = subscription()
         .plan_version(PLAN_VERSION_STARTER_ID)
@@ -144,7 +144,7 @@ async fn removals_waiting_for_the_same_end_take_their_seats_once(
     #[future] test_env: crate::harness::TestEnv,
 ) {
     use chrono::NaiveTime;
-    use meteroid_store::domain::SlotUpgradeBillingMode;
+    use meteroid_domain::SlotUpgradeBillingMode;
     use meteroid_store::repositories::subscriptions::slots::SubscriptionSlotsInterfaceAuto;
     let env = test_env.await;
     let sub_id = subscription()
@@ -258,7 +258,7 @@ async fn leave_invoices(
             None => {
                 assert_eq!(
                     invoice.status,
-                    meteroid_store::domain::enums::InvoiceStatusEnum::Draft,
+                    meteroid_domain::enums::InvoiceStatusEnum::Draft,
                     "only a draft is deleted"
                 );
                 InvoiceRow::delete(&mut conn, invoice.id, TENANT_ID)
@@ -451,7 +451,7 @@ async fn a_deleted_draft_is_closed_and_its_period_never_billed(
 ) {
     use chrono::TimeZone;
     use common_domain::actor::Actor;
-    use meteroid_store::domain::enums::InvoiceStatusEnum;
+    use meteroid_domain::enums::InvoiceStatusEnum;
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
     use meteroid_store::repositories::{CreditNoteInterface, InvoiceInterface};
 
@@ -534,7 +534,7 @@ async fn a_subscription_left_with_empty_drafts_is_billed_from_its_first_draft() 
     use chrono::TimeZone;
     use common_domain::ids::{BaseId, PlanId, PlanVersionId, PriceComponentId, PriceId};
     use diesel_models::enums::BillingPeriodEnum;
-    use meteroid_store::domain::price_components::UsagePricingModel;
+    use meteroid_domain::price_components::UsagePricingModel;
 
     let usage_client =
         super::usage::build_usage_client(Decimal::from(100), &[(day(3, 1), day(4, 1))]);

@@ -11,18 +11,18 @@ use common_domain::ids::{
     InvoiceId, PaymentTransactionId, TenantId,
 };
 use error_stack::{Report, ResultExt};
+use meteroid_domain::CustomerPaymentMethodNew;
+use meteroid_domain::ObservedRefundStatus;
+use meteroid_domain::connectors::Connector;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::enums::{PaymentStatusEnum, PaymentTypeEnum, ReversalKind};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::payment_transactions::PaymentTransaction;
 use meteroid_store::adapters::payment::bridge::payment_intent_from_event;
 use meteroid_store::adapters::payment::error::HostedSetupFailed;
 use meteroid_store::adapters::payment::events::{NormalizedEventKind, NormalizedWebhookEvent};
 use meteroid_store::adapters::payment::model::SetupPurpose;
 use meteroid_store::adapters::payment::{PaymentConnector, RemoteRefundStatus};
-use meteroid_store::domain::CustomerPaymentMethodNew;
-use meteroid_store::domain::ObservedRefundStatus;
-use meteroid_store::domain::connectors::Connector;
-use meteroid_store::domain::entity_activity::Actor;
-use meteroid_store::domain::enums::{PaymentStatusEnum, PaymentTypeEnum, ReversalKind};
-use meteroid_store::domain::payment_transactions::PaymentTransaction;
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::InvoiceInterface;
 use meteroid_store::repositories::customer_payment_methods::CustomerPaymentMethodsInterface;
 use meteroid_store::repositories::payment_transactions::{
@@ -454,7 +454,7 @@ async fn attach_payment_method_from_snapshot(
     if let Some(adoption) = adoption {
         services
             .adopt_default_payment_method(
-                meteroid_store::domain::entity_activity::Actor::Customer { id: customer_id },
+                meteroid_domain::entity_activity::Actor::Customer { id: customer_id },
                 connector.tenant_id,
                 customer_id,
                 payment_method.id,
@@ -673,7 +673,7 @@ async fn handle_payment_state_change(
 
     // Prefer the provider event's own timestamp for settlement time; the webhook
     // is often processed well after the bank actually settled.
-    if intent.status == meteroid_store::domain::enums::PaymentStatusEnum::Settled {
+    if intent.status == meteroid_domain::enums::PaymentStatusEnum::Settled {
         intent.processed_at = Some(event.occurred_at.naive_utc());
     }
 
@@ -702,7 +702,7 @@ async fn handle_payment_requires_action(
     connector: &Connector,
     store: &Store,
 ) -> Result<(), Report<errors::AdapterWebhookError>> {
-    use meteroid_store::domain::payment_transactions::{PaymentIntent, PaymentNextAction};
+    use meteroid_domain::payment_transactions::{PaymentIntent, PaymentNextAction};
 
     let meteroid_tx_str = e.meteroid_transaction_id.as_ref().ok_or_else(|| {
         Report::new(errors::AdapterWebhookError::MissingMetadata(
@@ -736,7 +736,7 @@ async fn handle_payment_requires_action(
         amount_received: None,
         currency: String::new(),
         next_action: Some(next_action),
-        status: meteroid_store::domain::enums::PaymentStatusEnum::Pending,
+        status: meteroid_domain::enums::PaymentStatusEnum::Pending,
         last_payment_error: None,
         decline_kind: None,
         processed_at: None,
@@ -800,9 +800,9 @@ async fn handle_payment_method_detached(
 async fn run_consolidate(
     store: &Store,
     transaction_id: PaymentTransactionId,
-    intent: meteroid_store::domain::payment_transactions::PaymentIntent,
+    intent: meteroid_domain::payment_transactions::PaymentIntent,
 ) -> Result<(), Report<errors::AdapterWebhookError>> {
-    use meteroid_store::domain::enums::PaymentStatusEnum;
+    use meteroid_domain::enums::PaymentStatusEnum;
 
     let mut result = consolidate_once(store, transaction_id, intent.clone()).await;
 
@@ -862,7 +862,7 @@ async fn run_consolidate(
 async fn consolidate_once(
     store: &Store,
     transaction_id: PaymentTransactionId,
-    intent: meteroid_store::domain::payment_transactions::PaymentIntent,
+    intent: meteroid_domain::payment_transactions::PaymentIntent,
 ) -> Result<(), Report<StoreError>> {
     let store_clone = store.clone();
     store
@@ -885,7 +885,7 @@ async fn consolidate_once(
                 store
                     .consolidate_intent_and_transaction_tx(
                         conn,
-                        &meteroid_store::domain::entity_activity::Actor::System,
+                        &meteroid_domain::entity_activity::Actor::System,
                         existing,
                         intent,
                     )

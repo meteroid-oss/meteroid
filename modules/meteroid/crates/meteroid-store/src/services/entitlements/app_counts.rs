@@ -1,8 +1,5 @@
 //! Limits counted by the app (ADR 0011 §3.8): the count is Postgres state, written under its row
 //! lock, with an op log that answers retries and late sets.
-use crate::StoreResult;
-use crate::domain::resources::{CUSTOMER_PATH, ResourceInput};
-use crate::errors::{EntitlementRefusal, StoreError};
 use crate::repositories::resources::load_for_check;
 use crate::store::{PgConn, Store};
 use chrono::{DateTime, Duration, Utc};
@@ -15,6 +12,9 @@ use diesel_models::enums::{AppCountOpEnum, FeatureKindEnum, FeatureLimitCountedB
 use diesel_models::errors::DatabaseErrorContainer;
 use diesel_models::tenants::TenantRow;
 use error_stack::{Report, bail};
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::{EntitlementRefusal, StoreError};
+use meteroid_domain::resources::{CUSTOMER_PATH, ResourceInput};
 use rust_decimal::Decimal;
 use scoped_futures::ScopedFutureExt;
 use sha2::{Digest, Sha256};

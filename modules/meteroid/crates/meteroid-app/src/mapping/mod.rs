@@ -1,5 +1,5 @@
 pub mod aggregation_type;
-use meteroid_store::errors::StoreError;
+use meteroid_domain::errors::StoreError;
 use tonic::Status;
 
 pub mod common;

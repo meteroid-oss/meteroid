@@ -8,14 +8,14 @@ use crate::meteroid_it::container::SeedLevel;
 use chrono::NaiveDate;
 use diesel_async::RunQueryDsl;
 use diesel_models::plan_version_adjustments::PlanVersionAdjustmentRowNew;
-use meteroid_store::clients::usage::MockUsageClient;
-use meteroid_store::domain::coupons::{CouponDiscount, CouponNew};
-use meteroid_store::domain::enums::InvoiceType;
-use meteroid_store::domain::trials::{TrialLength, TrialRequest};
-use meteroid_store::domain::{
+use meteroid_domain::coupons::{CouponDiscount, CouponNew};
+use meteroid_domain::enums::InvoiceType;
+use meteroid_domain::trials::{TrialLength, TrialRequest};
+use meteroid_domain::{
     CreateSubscription, CreateSubscriptionCoupon, CreateSubscriptionCoupons,
     SubscriptionActivationCondition, SubscriptionNew,
 };
+use meteroid_store::clients::usage::MockUsageClient;
 use meteroid_store::repositories::coupons::CouponInterface;
 use meteroid_store::repositories::{PlansInterface, SubscriptionInterface};
 use meteroid_testkit::mailer::MockMailerService;
@@ -26,11 +26,11 @@ use std::sync::Arc;
 // Extra imports used by the tax / proration / trial regression tests below.
 use common_domain::country::CountryCode;
 use common_domain::ids::{BaseId, CustomerId, PlanVersionId, PriceComponentId, SubscriptionId};
-use meteroid_store::domain::enums::TaxResolverEnum;
-use meteroid_store::domain::plan_minimums::MinimumScope;
-use meteroid_store::domain::{Address, InvoicingEntityPatch, LineItemKind, SubscriptionDetails};
+use meteroid_domain::enums::TaxResolverEnum;
+use meteroid_domain::invoice_lines::ComputedInvoiceContent;
+use meteroid_domain::plan_minimums::MinimumScope;
+use meteroid_domain::{Address, InvoicingEntityPatch, LineItemKind, SubscriptionDetails};
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterface;
-use meteroid_store::services::invoice_lines::invoice_lines::ComputedInvoiceContent;
 use serde_json::json;
 use std::str::FromStr;
 
@@ -120,12 +120,12 @@ async fn test_minimum_shortfall_full_period() {
     let regular: Vec<_> = result
         .invoice_lines
         .iter()
-        .filter(|l| l.kind == meteroid_store::domain::LineItemKind::Regular)
+        .filter(|l| l.kind == meteroid_domain::LineItemKind::Regular)
         .collect();
     let shortfall: Vec<_> = result
         .invoice_lines
         .iter()
-        .filter(|l| l.kind == meteroid_store::domain::LineItemKind::MinimumShortfall)
+        .filter(|l| l.kind == meteroid_domain::LineItemKind::MinimumShortfall)
         .collect();
 
     assert_eq!(regular.len(), 1, "one recurring line");
@@ -216,7 +216,7 @@ async fn test_minimum_not_applied_when_usage_meets_floor() {
     let shortfall: Vec<_> = result
         .invoice_lines
         .iter()
-        .filter(|l| l.kind == meteroid_store::domain::LineItemKind::MinimumShortfall)
+        .filter(|l| l.kind == meteroid_domain::LineItemKind::MinimumShortfall)
         .collect();
     assert!(shortfall.is_empty());
     assert_eq!(result.subtotal, 3_500);
@@ -524,7 +524,7 @@ async fn test_plan_change_preserves_override(#[future] test_env: TestEnv) {
             TENANT_ID,
             sub_id,
             20_000,
-            meteroid_store::domain::plan_minimums::MinimumScope::AllComponents,
+            meteroid_domain::plan_minimums::MinimumScope::AllComponents,
         )
         .await
         .unwrap();
@@ -611,7 +611,7 @@ async fn test_copy_plan_version_to_draft_carries_minimum() {
     assert_eq!(draft_min.amount_subunit, 4_200);
     assert!(matches!(
         draft_min.scope,
-        meteroid_store::domain::plan_minimums::MinimumScope::AllComponents
+        meteroid_domain::plan_minimums::MinimumScope::AllComponents
     ));
 }
 
@@ -715,12 +715,12 @@ async fn test_minimum_floor_measured_on_spend_net_of_coupons() {
     let regular: Vec<_> = result
         .invoice_lines
         .iter()
-        .filter(|l| l.kind == meteroid_store::domain::LineItemKind::Regular)
+        .filter(|l| l.kind == meteroid_domain::LineItemKind::Regular)
         .collect();
     let shortfall: Vec<_> = result
         .invoice_lines
         .iter()
-        .filter(|l| l.kind == meteroid_store::domain::LineItemKind::MinimumShortfall)
+        .filter(|l| l.kind == meteroid_domain::LineItemKind::MinimumShortfall)
         .collect();
 
     assert_eq!(regular.len(), 1, "one recurring line");
@@ -790,7 +790,7 @@ async fn test_refresh_recomputes_floor_on_zero_usage_invoice() {
         !invoice
             .line_items
             .iter()
-            .any(|l| l.kind == meteroid_store::domain::LineItemKind::MinimumShortfall),
+            .any(|l| l.kind == meteroid_domain::LineItemKind::MinimumShortfall),
         "no shortfall before a minimum is set"
     );
     assert!(
@@ -804,7 +804,7 @@ async fn test_refresh_recomputes_floor_on_zero_usage_invoice() {
             TENANT_ID,
             sub_id,
             5_000,
-            meteroid_store::domain::plan_minimums::MinimumScope::AllComponents,
+            meteroid_domain::plan_minimums::MinimumScope::AllComponents,
         )
         .await
         .unwrap();
@@ -819,7 +819,7 @@ async fn test_refresh_recomputes_floor_on_zero_usage_invoice() {
         .invoice
         .line_items
         .iter()
-        .filter(|l| l.kind == meteroid_store::domain::LineItemKind::MinimumShortfall)
+        .filter(|l| l.kind == meteroid_domain::LineItemKind::MinimumShortfall)
         .collect();
     assert_eq!(
         shortfall.len(),
@@ -1210,7 +1210,7 @@ async fn test_usage_only_minimum_books_mrr_without_an_invoice() {
     use diesel::{ExpressionMethods, QueryDsl};
     use diesel_models::enums::{BillingPeriodEnum, MrrMovementType};
     use diesel_models::schema::bi_mrr_movement_log::dsl as m;
-    use meteroid_store::domain::price_components::UsagePricingModel;
+    use meteroid_domain::price_components::UsagePricingModel;
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 
     let env =
@@ -1409,8 +1409,8 @@ async fn test_minimum_counts_nothing_a_full_coupon_took_off() {
 async fn test_multiple_usage_components_below_minimum_keeps_consumption_lines() {
     use crate::data::ids::{METRIC_BANDWIDTH, METRIC_DATABASE_SIZE, PLAN_VERSION_USAGE_BETA_ID};
     use chrono::NaiveTime;
+    use meteroid_domain::UsagePeriod;
     use meteroid_store::clients::usage::{GroupedUsageData, MockUsageDataParams, UsageData};
-    use meteroid_store::domain::UsagePeriod;
     use std::collections::HashMap;
 
     let start_date = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
@@ -1546,8 +1546,8 @@ async fn test_pure_usage_plan_real_pipeline_below_minimum_keeps_consumption_line
     };
     use chrono::NaiveTime;
     use diesel::ExpressionMethods;
+    use meteroid_domain::UsagePeriod;
     use meteroid_store::clients::usage::{GroupedUsageData, MockUsageDataParams, UsageData};
-    use meteroid_store::domain::UsagePeriod;
     use std::collections::HashMap;
 
     let start_date = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
@@ -1647,8 +1647,8 @@ async fn test_pure_usage_plan_real_pipeline_below_minimum_keeps_consumption_line
 async fn test_pure_usage_components_below_minimum_keeps_consumption_lines() {
     use crate::data::ids::{METRIC_BANDWIDTH, METRIC_DATABASE_SIZE, PLAN_VERSION_USAGE_BETA_ID};
     use chrono::NaiveTime;
+    use meteroid_domain::UsagePeriod;
     use meteroid_store::clients::usage::{GroupedUsageData, MockUsageDataParams, UsageData};
-    use meteroid_store::domain::UsagePeriod;
     use std::collections::HashMap;
 
     let period0_start = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
@@ -1858,7 +1858,7 @@ async fn test_coupon_and_credit_on_minimum_shortfall_with_zero_usage(
 ) {
     use crate::data::ids::PLAN_VERSION_USAGE_BETA_ID;
     use crate::helpers::credit::{Grant, fund, fund_promotional_grant};
-    use meteroid_store::domain::credit::CreditApplication;
+    use meteroid_domain::credit::CreditApplication;
 
     let period0_start = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
     let period0_end = NaiveDate::from_ymd_opt(2024, 2, 1).unwrap();
@@ -1959,8 +1959,8 @@ async fn test_coupon_and_credit_on_minimum_shortfall_with_zero_usage(
 async fn test_immediate_cancellation_bills_only_partial_current_period() {
     use crate::data::ids::{METRIC_BANDWIDTH, PLAN_VERSION_USAGE_ID};
     use chrono::NaiveTime;
+    use meteroid_domain::UsagePeriod;
     use meteroid_store::clients::usage::{GroupedUsageData, MockUsageDataParams, UsageData};
-    use meteroid_store::domain::UsagePeriod;
     use meteroid_store::repositories::credit_notes::CreditNoteInterface;
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
     use std::collections::HashMap;
@@ -2402,7 +2402,7 @@ async fn checkout_invoice(
 
 /// Product id of the usage (metric-backed) component in the usage plan.
 fn usage_product_id(
-    sub_details: &meteroid_store::domain::SubscriptionDetails,
+    sub_details: &meteroid_domain::SubscriptionDetails,
 ) -> common_domain::ids::ProductId {
     sub_details
         .price_components
@@ -2449,14 +2449,14 @@ async fn test_minimum_on_arrears_skipped_on_advance_checkout_invoice() {
 /// invoice) against a $90 floor. February's advance fees, on the upcoming invoice, never count.
 #[tokio::test]
 async fn test_minimum_progress_counts_the_period_spend_of_every_invoice() {
-    use meteroid_store::domain::BillingPeriodEnum;
-    use meteroid_store::domain::enums::FeeTypeEnum;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-    use meteroid_store::domain::prices::{FeeStructure, Pricing};
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::BillingPeriodEnum;
+    use meteroid_domain::enums::FeeTypeEnum;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+    use meteroid_domain::prices::{FeeStructure, Pricing};
+    use meteroid_domain::subscription_amendment::{
         AddExtraComponent, AddOnChanges, ComponentChanges, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
 
     let env =
         test_env_with_seed_and_usage(SeedLevel::PLANS, Arc::new(MockUsageClient::noop())).await;
@@ -2670,14 +2670,14 @@ async fn test_product_scoped_minimum_line_names_the_product() {
 /// Adding $100 a month at February's end moves the MRR to $165: the preview books what apply does.
 #[tokio::test]
 async fn test_amendment_preview_and_apply_agree_under_a_minimum() {
-    use meteroid_store::domain::BillingPeriodEnum;
-    use meteroid_store::domain::enums::FeeTypeEnum;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-    use meteroid_store::domain::prices::{FeeStructure, Pricing};
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::BillingPeriodEnum;
+    use meteroid_domain::enums::FeeTypeEnum;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+    use meteroid_domain::prices::{FeeStructure, Pricing};
+    use meteroid_domain::subscription_amendment::{
         AddExtraComponent, AddOnChanges, ComponentChanges, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
 
     let env =
         test_env_with_seed_and_usage(SeedLevel::PLANS, Arc::new(MockUsageClient::noop())).await;

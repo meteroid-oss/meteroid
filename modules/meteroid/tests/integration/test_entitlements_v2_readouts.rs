@@ -12,12 +12,12 @@ use common_domain::ids::{
     AliasOr, BaseId, EntitlementEntityId, PlanId, PlanVersionId, ResourceId, SubscriptionId,
 };
 use diesel_async::RunQueryDsl;
-use meteroid_store::domain::entitlement_fold::{GrantValue, LimitValue};
-use meteroid_store::domain::entitlements::{
+use meteroid_domain::entitlement_fold::{GrantValue, LimitValue};
+use meteroid_domain::entitlements::{
     EffectiveEntitlement, EffectiveEntitlementValue, EntitlementNew, EntitlementSpec, Feature,
     FeatureKind, FeatureNew, LimitCountedBy, SubscriptionGrant,
 };
-use meteroid_store::domain::resources::ResourceType;
+use meteroid_domain::resources::ResourceType;
 use meteroid_store::repositories::resources::{ResourceTypeNew, ResourceUpsert};
 use meteroid_store::repositories::{EntitlementsInterface, ResourcesInterface};
 use rust_decimal::Decimal;

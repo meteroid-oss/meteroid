@@ -3,7 +3,7 @@
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use common_domain::ids::{BaseId, SubscriptionId};
 use diesel_async::{RunQueryDsl, SimpleAsyncConnection};
-use meteroid_store::domain::connectors::MockChargeBehavior;
+use meteroid_domain::connectors::MockChargeBehavior;
 use rstest::rstest;
 
 use crate::data::ids::*;

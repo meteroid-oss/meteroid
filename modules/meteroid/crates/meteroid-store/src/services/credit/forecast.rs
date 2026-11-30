@@ -1,29 +1,17 @@
 //! A customer's pending documents estimated in billing order against one in-memory copy of its
 //! grants, so no preview spends credit a document billed earlier will draw: every draft first
 //! (they finalize first), then each live subscription's next invoice by date, then subscription.
-use crate::StoreResult;
-use crate::domain::credit::{
-    CreditApplication, CreditGrantSource, GrantClassification, GrantScope,
-};
-use crate::domain::credit_groups::{ACCOUNT_BALANCE, FREE_CREDIT, PURCHASED_CREDIT};
-use crate::domain::credit_outlook::{
-    BilledFirst, CreditDeduction, CreditGroup, CreditGroupKind, UpcomingChange,
-    UpcomingInvoiceForecast,
-};
-use crate::domain::{Invoice, LineItem, SubscriptionDetails};
-use crate::errors::StoreError;
 use crate::repositories::SubscriptionInterface;
 use crate::repositories::credit::allocation::{
     Allocation, CreditDemand, CreditRequest, GrantCandidate, GrantPool, allocate,
 };
 use crate::repositories::credit::customer_credit::{
-    BONUS_CREDIT, assign_settled, estimate_candidates_tx, grant_scope, list_drawable_tx,
-    normalized_currency, settlement_holdings_tx, source,
+    assign_settled, estimate_candidates_tx, grant_scope, list_drawable_tx, normalized_currency,
+    settlement_holdings_tx,
 };
 use crate::services::credit::scope::{LineOwners, line_subscription};
 use crate::services::credit::{invalid, precondition};
 use crate::services::invoice_lines::credit_units::CreditUnitCover;
-use crate::services::invoice_lines::invoice_lines::ComputedInvoiceContent;
 use crate::services::invoices::upcoming::NextInvoiceBasis;
 use crate::services::{Services, ServicesEdge};
 use crate::store::PgConn;
@@ -36,6 +24,19 @@ use diesel_models::invoices::InvoiceRow;
 use diesel_models::query::credit_forecast::{list_once_credit_owners, list_scheduled_stops};
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit::{BONUS_CREDIT, source};
+use meteroid_domain::credit::{
+    CreditApplication, CreditGrantSource, GrantClassification, GrantScope,
+};
+use meteroid_domain::credit_groups::{ACCOUNT_BALANCE, FREE_CREDIT, PURCHASED_CREDIT};
+use meteroid_domain::credit_outlook::{
+    BilledFirst, CreditDeduction, CreditGroup, CreditGroupKind, UpcomingChange,
+    UpcomingInvoiceForecast,
+};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::invoice_lines::ComputedInvoiceContent;
+use meteroid_domain::{Invoice, LineItem, SubscriptionDetails};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard};
 
@@ -1040,7 +1041,7 @@ pub fn row_group(
             && grant.reason == BONUS_CREDIT),
         &scope,
         scope.subscription_id.and_then(plan_name).as_deref(),
-        crate::domain::credit_units::DenominationCode::parse(&normalized_currency(denomination))
+        meteroid_domain::credit_units::DenominationCode::parse(&normalized_currency(denomination))
             .is_ok_and(|code| code.is_unit()),
     ))
 }
@@ -1120,7 +1121,7 @@ impl ServicesEdge {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::credit::CreditApplication;
+    use meteroid_domain::credit::CreditApplication;
 
     fn scope(subscription: bool, application: CreditApplication) -> GrantScope {
         GrantScope {

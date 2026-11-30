@@ -1,9 +1,3 @@
-use crate::StoreResult;
-use crate::domain::{
-    BillableMetric, SaleWarnings, SubscriptionDetails, UnattributedUsage, UsagePeriod,
-    billing_overlaps, unattributed_spans, unclaimed_scope,
-};
-use crate::errors::StoreError;
 use crate::repositories::subscriptions::usage_attribution::{
     attributed_resources, attributed_subscriptions, sale_warnings,
 };
@@ -13,6 +7,12 @@ use common_domain::ids::{BillableMetricId, CustomerId, SubscriptionId, TenantId}
 use diesel_models::billable_metrics::BillableMetricRow;
 use error_stack::{Report, bail};
 use itertools::Itertools;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{
+    BillableMetric, SaleWarnings, SubscriptionDetails, UnattributedUsage, UsagePeriod,
+    billing_overlaps, unattributed_spans, unclaimed_scope,
+};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 

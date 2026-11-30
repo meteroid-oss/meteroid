@@ -6,9 +6,9 @@ use crate::customers::model::{
 };
 use common_domain::ids::{AliasOr, ConnectedAccountId, CustomerId};
 use meteroid_app::errors::RestApiError;
-use meteroid_store::domain;
-use meteroid_store::domain::enums::CustomerType as DomainCustomerType;
-use meteroid_store::domain::{CustomerNew, CustomerTaxStatus};
+use meteroid_domain as domain;
+use meteroid_domain::enums::CustomerType as DomainCustomerType;
+use meteroid_domain::{CustomerNew, CustomerTaxStatus};
 use std::str::FromStr;
 
 /// REST keeps the backward-compatible `is_tax_exempt` bool; true maps to the

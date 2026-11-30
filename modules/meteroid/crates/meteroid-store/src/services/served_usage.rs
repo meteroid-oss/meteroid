@@ -4,9 +4,6 @@
 //! The last pass, or the one after a read failed, fails the reads it is not served, so the work
 //! handles them where it handles a failing metering read.
 
-use crate::StoreResult;
-use crate::domain::{BillableMetric, UsagePeriod, UsageScope};
-use crate::errors::StoreError;
 use crate::services::Services;
 use crate::services::clients::usage::{
     EventSearchOptions, EventSearchResult, IngestEventsRequest, IngestEventsResult, UsageClient,
@@ -16,6 +13,9 @@ use crate::store::PgConn;
 use chrono::NaiveDateTime;
 use common_domain::ids::{BillableMetricId, CustomerId, TenantId};
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{BillableMetric, UsagePeriod, UsageScope};
 use rust_decimal::Decimal;
 use scoped_futures::{ScopedBoxFuture, ScopedFutureExt};
 use std::collections::HashMap;

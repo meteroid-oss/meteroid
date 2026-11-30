@@ -9,9 +9,9 @@ use std::str::FromStr;
 use crate::AppState;
 use crate::subscriptions::mapping as sub_mapping;
 use meteroid_app::errors::RestApiError;
+use meteroid_domain::checkout_sessions::{CheckoutType, CreateCheckoutSession};
 use meteroid_rest_common::QueryParams;
 use meteroid_rest_common::error::RestErrorResponse;
-use meteroid_store::domain::checkout_sessions::{CheckoutType, CreateCheckoutSession};
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 use meteroid_store::repositories::{CustomersInterface, PlanOptionInterface};
@@ -114,7 +114,7 @@ pub async fn create_checkout_session(
         billing_day_anchor: request.billing_day_anchor.map(|a| a as i16),
         net_terms: request.net_terms,
         offer: Default::default(),
-        trial: meteroid_store::domain::trials::TrialRequest::from_days(
+        trial: meteroid_domain::trials::TrialRequest::from_days(
             request
                 .trial_duration_days
                 .map(|days| u32::try_from(days).unwrap_or(0)),

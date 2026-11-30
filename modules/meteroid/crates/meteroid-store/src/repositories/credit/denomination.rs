@@ -1,11 +1,11 @@
 //! Resolves the `currency` key of a wallet, budget or ledger amount: an ISO currency, otherwise a
 //! credit unit of the tenant. Archived units still resolve, their wallets and prices keep them.
-use crate::StoreResult;
-use crate::domain::credit_units::{CreditUnit, Denomination, DenominationCode};
 use crate::services::credit::invalid;
 use crate::store::PgConn;
 use common_domain::ids::TenantId;
 use diesel_models::credit_units::CreditUnitRow;
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit_units::{CreditUnit, Denomination, DenominationCode};
 
 pub async fn resolve_denomination(
     conn: &mut PgConn,
@@ -14,8 +14,9 @@ pub async fn resolve_denomination(
 ) -> StoreResult<Denomination> {
     match DenominationCode::parse(code)? {
         DenominationCode::Currency(code) => {
-            let precision = crate::constants::Currencies::resolve_currency_precision(&code)
-                .ok_or_else(|| invalid(format!("unsupported currency {code}")))?;
+            let precision =
+                meteroid_domain::constants::Currencies::resolve_currency_precision(&code)
+                    .ok_or_else(|| invalid(format!("unsupported currency {code}")))?;
             Ok(Denomination::Currency { code, precision })
         }
         DenominationCode::Unit(code) => {

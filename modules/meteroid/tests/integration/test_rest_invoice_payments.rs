@@ -10,9 +10,9 @@ use common_domain::ids::{BaseId, InvoiceId, PaymentTransactionId};
 use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
 use diesel_models::enums::{PaymentStatusEnum, PaymentTypeEnum};
 use diesel_models::payments::{PaymentTransactionRow, PaymentTransactionRowNew};
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::pgmq::PgmqQueue;
 use meteroid_grpc::meteroid::api::apitokens::v1::CreateApiTokenRequest;
-use meteroid_store::domain::outbox_event::OutboxEvent;
-use meteroid_store::domain::pgmq::PgmqQueue;
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::credit_notes::{
     CreateCreditNoteParams, CreditLineItem, CreditType,

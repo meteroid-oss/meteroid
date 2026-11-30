@@ -1,15 +1,16 @@
-use crate::StoreResult;
-use crate::domain::{Invoice, InvoiceLinesPatch, SubscriptionDetails};
-use crate::errors::{StoreError, StoreErrorReport};
 use crate::repositories::SubscriptionInterface;
 use crate::services::Services;
 use crate::services::credit::forecast::CreditBooks;
 use crate::services::invoice_lines::credit_units::{CoverTarget, CreditUnitCover};
-use crate::services::invoice_lines::invoice_lines::{BilledSpan, ComputedInvoiceContent};
+use crate::services::invoice_lines::invoice_lines::BilledSpan;
 use common_domain::ids::{InvoiceId, TenantId};
 use diesel_models::PgConn;
 use diesel_models::invoices::{InvoiceRow, InvoiceRowLinesPatch};
 use error_stack::{Report, ResultExt, bail};
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::{StoreError, StoreErrorReport};
+use meteroid_domain::invoice_lines::ComputedInvoiceContent;
+use meteroid_domain::{Invoice, InvoiceLinesPatch, SubscriptionDetails};
 use scoped_futures::ScopedFutureExt;
 
 impl Services {
@@ -60,10 +61,7 @@ impl Services {
         tenant_id: TenantId,
         subscription_details_cache: &Option<SubscriptionDetails>,
         refresh_invoice_lines: bool,
-    ) -> StoreResult<(
-        Invoice,
-        Vec<crate::services::volume_agreements::PricedBasis>,
-    )> {
+    ) -> StoreResult<(Invoice, Vec<meteroid_domain::invoice_lines::PricedBasis>)> {
         let invoice_details = self
             .store
             .transaction_with(conn, |conn| {
@@ -170,14 +168,16 @@ impl Services {
         cover: CreditUnitCover,
     ) -> StoreResult<(
         InvoiceLinesPatch,
-        Vec<crate::services::volume_agreements::PricedBasis>,
+        Vec<meteroid_domain::invoice_lines::PricedBasis>,
     )> {
         if !invoice.can_edit() {
-            return Err(crate::errors::StateRefusal::InvoiceNotDraft.report(
-                StoreError::InvalidArgument(
-                    "Cannot refresh invoice that is not in draft or pending status".into(),
+            return Err(
+                meteroid_domain::errors::StateRefusal::InvoiceNotDraft.report(
+                    StoreError::InvalidArgument(
+                        "Cannot refresh invoice that is not in draft or pending status".into(),
+                    ),
                 ),
-            ));
+            );
         }
 
         // A draft's estimate draws what the drafts finalizing before it leave.
@@ -313,7 +313,7 @@ impl Services {
                 .any(|line| line.credit_unit.is_some())
         {
             // A consolidated invoice draws its units over all its drafts at once, priced again.
-            if invoice.invoice_type != crate::domain::InvoiceType::Recurring {
+            if invoice.invoice_type != meteroid_domain::InvoiceType::Recurring {
                 bail!(StoreError::InvalidArgument(
                     "usage priced in a credit unit is billed on a subscription's invoice".into(),
                 ));
@@ -373,13 +373,13 @@ impl Services {
             }
         };
         let currency_precision =
-            crate::constants::Currencies::resolve_currency_precision(&invoice.currency)
+            meteroid_domain::constants::Currencies::resolve_currency_precision(&invoice.currency)
                 .ok_or_else(|| {
-                    Report::new(StoreError::ValueNotFound(format!(
-                        "Currency {} not found",
-                        invoice.currency
-                    )))
-                })?;
+                Report::new(StoreError::ValueNotFound(format!(
+                    "Currency {} not found",
+                    invoice.currency
+                )))
+            })?;
         let mut lines = invoice.line_items.clone();
         let (invoice_date, span) = crate::services::invoice_lines::invoice_lines::billed_at(
             conn,
@@ -411,14 +411,14 @@ pub(in crate::services) async fn minimum_of_its_period(
     conn: &mut PgConn,
     invoice: &Invoice,
     details: &SubscriptionDetails,
-) -> crate::StoreResult<Option<SubscriptionDetails>> {
+) -> meteroid_domain::StoreResult<Option<SubscriptionDetails>> {
     let Some(plan_version_id) = invoice
         .plan_version_id
         .filter(|plan| *plan != details.subscription.plan_version_id)
     else {
         return Ok(None);
     };
-    if invoice.invoice_type != crate::domain::InvoiceType::Recurring
+    if invoice.invoice_type != meteroid_domain::InvoiceType::Recurring
         || details
             .minimum
             .as_ref()
@@ -428,7 +428,7 @@ pub(in crate::services) async fn minimum_of_its_period(
     }
     let minimum = crate::repositories::plans::load_plan_minimum(conn, plan_version_id)
         .await?
-        .map(|minimum| crate::domain::SubscriptionMinimum {
+        .map(|minimum| meteroid_domain::SubscriptionMinimum {
             subscription_id: details.subscription.id,
             amount_subunit: minimum.amount_subunit,
             scope: minimum.scope,

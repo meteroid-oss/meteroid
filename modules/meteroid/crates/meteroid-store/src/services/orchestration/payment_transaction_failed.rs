@@ -1,11 +1,3 @@
-use crate::StoreResult;
-use crate::domain::ResolvedPaymentMethod;
-use crate::domain::customer_emails::{EmailContext, EmailKind};
-use crate::domain::dunning_policy::{DunningPolicy, ExhaustedAction};
-use crate::domain::entity_activity::Actor;
-use crate::domain::enums::DeclineKind;
-use crate::domain::outbox_event::PaymentTransactionEvent;
-use crate::errors::StoreError;
 use crate::repositories::customer_emails::CustomerEmailsInterface;
 use crate::repositories::invoice_account::{self, is_issued};
 use crate::repositories::payment_transactions::PaymentTransactionInterface;
@@ -23,6 +15,14 @@ use diesel_models::enums::InvoiceStatusEnum;
 use diesel_models::invoices::InvoiceRow;
 use diesel_models::payments::PaymentTransactionRow;
 use error_stack::Report;
+use meteroid_domain::ResolvedPaymentMethod;
+use meteroid_domain::StoreResult;
+use meteroid_domain::customer_emails::{EmailContext, EmailKind};
+use meteroid_domain::dunning_policy::{DunningPolicy, ExhaustedAction};
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::enums::DeclineKind;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::PaymentTransactionEvent;
 use scoped_futures::ScopedFutureExt;
 
 /// How long a cancellation held for an attempt in flight waits before the controller looks again.
@@ -119,7 +119,7 @@ impl Services {
         // Cancelled is aborted (often on purpose, from the provider dashboard), not declined:
         // retrying it would fight that intent. No dunning; the invoice stays payable. An
         // unconfirmed charge may have gone through, so it is neither retried nor reported failed.
-        if event.status == crate::domain::PaymentStatusEnum::Cancelled
+        if event.status == meteroid_domain::PaymentStatusEnum::Cancelled
             || event.decline_kind == Some(DeclineKind::Unconfirmed)
         {
             self.release_processing_invoice(event.tenant_id, invoice_id)
@@ -750,12 +750,12 @@ async fn rearm_retries_where(
 pub(in crate::services) async fn retries_exhausted_tx(
     conn: &mut PgConn,
     lock: &diesel_models::lock::CustomerLock,
-    details: &crate::domain::SubscriptionDetails,
+    details: &meteroid_domain::SubscriptionDetails,
     invoice_id: InvoiceId,
 ) -> StoreResult<bool> {
     if details.subscription.status.is_terminal()
         || details.pending_events.iter().any(|e| {
-            e.event_type == crate::domain::enums::ScheduledEventTypeEnum::CancelSubscription
+            e.event_type == meteroid_domain::enums::ScheduledEventTypeEnum::CancelSubscription
         })
     {
         return Ok(false);

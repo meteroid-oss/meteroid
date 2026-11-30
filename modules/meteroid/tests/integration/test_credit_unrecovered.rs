@@ -12,13 +12,13 @@ use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
 use diesel::sql_types::{BigInt, Uuid as SqlUuid};
 use diesel_async::{RunQueryDsl, SimpleAsyncConnection};
 use meteroid::workers::pgmq::processors::run_once_invoice_orchestration;
-use meteroid_store::domain::enums::{InvoicePaymentStatus, ReversalKind};
-use meteroid_store::domain::outbox_event::OutboxEvent;
-use meteroid_store::domain::pgmq::PgmqQueue;
-use meteroid_store::domain::wallet_events::{
+use meteroid_domain::enums::{InvoicePaymentStatus, ReversalKind};
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::pgmq::PgmqQueue;
+use meteroid_domain::wallet_events::{
     CreditUnrecoveredCause, WalletCreditRecoveredEvent, WalletCreditUnrecoveredEvent,
 };
-use meteroid_store::domain::{Invoice, LineItem, LineItemKind, PaymentStatusEnum};
+use meteroid_domain::{Invoice, LineItem, LineItemKind, PaymentStatusEnum};
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit_notes::{
     CreateCreditNoteParams, CreditLineItem, CreditType,
@@ -791,7 +791,7 @@ async fn credit_support(
     invoice: InvoiceId,
     support_line: String,
     credit_type: CreditType,
-) -> TestResult<meteroid_store::domain::CreditNote> {
+) -> TestResult<meteroid_domain::CreditNote> {
     setup
         .store
         .create_and_finalize_credit_note(

@@ -11,10 +11,10 @@ use common_domain::ids::{InvoiceId, PaymentTransactionId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use meteroid_app::errors::RestApiError;
 use meteroid_app::rest::writes::{fingerprint, idempotency_key, store_error};
+use meteroid_domain::credit::ApiIdempotency;
 use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_rest_common::error::RestErrorResponse;
 use meteroid_rest_common::extract::{ApiJson, ApiPath};
-use meteroid_store::domain::credit::ApiIdempotency;
 use meteroid_store::services::{
     ManualInvoicePayment, ManualInvoicePaymentKind, ReverseManualPaymentCommand,
 };

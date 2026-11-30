@@ -4,7 +4,7 @@ use crate::meteroid_it::container::SeedLevel;
 use bytes::Bytes;
 use image::{DynamicImage, ImageFormat};
 use meteroid::services::storage::{self, ObjectKind};
-use meteroid_store::domain::enums::StoredObjectKindEnum;
+use meteroid_domain::enums::StoredObjectKindEnum;
 
 /// Full write→read cycle for a business object: `put` stores the bytes and records the registry
 /// row; the public `/files/v1/logo/{id}` endpoint reads them back, and its `read_of_kind` guard

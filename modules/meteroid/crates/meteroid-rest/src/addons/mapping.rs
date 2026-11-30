@@ -1,4 +1,4 @@
-use meteroid_store::domain;
+use meteroid_domain as domain;
 
 use super::model;
 use crate::entitlements::mapping::entitlement_to_rest;

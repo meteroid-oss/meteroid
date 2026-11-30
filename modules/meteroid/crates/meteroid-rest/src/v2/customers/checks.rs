@@ -21,17 +21,15 @@ use common_domain::ids::{
     ApiTokenId, CustomerId, EntitlementId, FeatureId, SubscriptionId, TenantId,
 };
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
-use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_store::domain::entitlement_checks::{
+use meteroid_domain::entitlement_checks::{
     AppCountExplain as DomainAppCount, CheckHint as DomainHint, CheckLevel as DomainLevel,
     CheckLevelExplain, CheckReason as DomainReason, CheckRequest, CheckResponse,
     DecidingCandidate as DomainCandidate, ReasonType, UsageSource as DomainSource,
 };
-use meteroid_store::domain::entitlement_fold::{
-    Contribution as DomainContribution, Discarded, Tier,
-};
-use meteroid_store::domain::entitlements::Feature;
-use meteroid_store::domain::resources::ResourceInput;
+use meteroid_domain::entitlement_fold::{Contribution as DomainContribution, Discarded, Tier};
+use meteroid_domain::entitlements::Feature;
+use meteroid_domain::resources::ResourceInput;
+use meteroid_rest_common::datetime::ApiDateTime;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

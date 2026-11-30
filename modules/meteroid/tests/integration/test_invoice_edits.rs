@@ -5,7 +5,7 @@ use crate::test_credit_note::{insert_plain_draft, setup_unpaid_invoice};
 use chrono::TimeZone;
 use common_domain::actor::Actor;
 use diesel_models::invoices::{InvoiceRow, InvoiceRowLinesPatch};
-use meteroid_store::domain::{Invoice, InvoiceLinesPatch, UpdateInvoiceParams};
+use meteroid_domain::{Invoice, InvoiceLinesPatch, UpdateInvoiceParams};
 use meteroid_store::repositories::InvoiceInterface;
 use rust_decimal::Decimal;
 

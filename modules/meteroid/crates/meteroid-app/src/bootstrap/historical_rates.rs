@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail};
-use meteroid_store::domain::historical_rates::HistoricalRatesFromUsdNew;
+use meteroid_domain::historical_rates::HistoricalRatesFromUsdNew;
 use parquet::file::reader::{FileReader, SerializedFileReader};
 use parquet::record::RowAccessor;
 use std::collections::BTreeMap;

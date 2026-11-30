@@ -1198,8 +1198,8 @@ async fn test_rest_entitlement_update_delete_and_feature_lifecycle() {
 /// row's policy override is validated and kept by a value update (ADR 0011 §3.1).
 #[tokio::test]
 async fn test_rest_entitlement_value_validation_and_update_carry_over() {
-    use meteroid_store::domain::entitlement_fold::{GrantValue, LimitValue};
-    use meteroid_store::domain::entitlement_policy::AtLimit;
+    use meteroid_domain::entitlement_fold::{GrantValue, LimitValue};
+    use meteroid_domain::entitlement_policy::AtLimit;
     use meteroid_store::repositories::entitlements::EntitlementsInterface;
 
     let f = start_rest_fixture("rest-entitlement-validation").await;
@@ -1337,7 +1337,7 @@ async fn test_rest_entitlement_value_validation_and_update_carry_over() {
     let refusal: Value = refused.json().await.unwrap();
     assert_eq!(
         refusal["message"],
-        meteroid_store::domain::trials::TRIAL_IS_FREE,
+        meteroid_domain::trials::TRIAL_IS_FREE,
         "{refusal}"
     );
     trialed["trial"]["is_free"] = json!(true);
@@ -1439,8 +1439,8 @@ async fn test_rest_entitlement_value_validation_and_update_carry_over() {
                 .policy_override
                 .unwrap()
                 .reset_period(true),
-            meteroid_store::domain::entitlements::ResetPeriod::Calendar {
-                unit: meteroid_store::domain::entitlements::PeriodUnit::Hour,
+            meteroid_domain::entitlements::ResetPeriod::Calendar {
+                unit: meteroid_domain::entitlements::PeriodUnit::Hour,
                 interval: 1
             }
         );

@@ -10,21 +10,21 @@ use common_domain::ids::{
 };
 use diesel_models::applied_coupons::{AppliedCouponDetailedRow, AppliedCouponRow};
 use diesel_models::offers::{OfferApplicationItemRow, OfferApplicationRow};
-use meteroid_store::StoreResult;
-use meteroid_store::domain::checkout_sessions::{
+use meteroid_domain::StoreResult;
+use meteroid_domain::checkout_sessions::{
     CheckoutCompletionResult, CheckoutType, CreateCheckoutSession,
 };
-use meteroid_store::domain::connectors::MockChargeBehavior;
-use meteroid_store::domain::coupons::{CouponDiscount, CouponNew, CouponOptions, CouponTerms};
-use meteroid_store::domain::credit::CreditGrantSource;
-use meteroid_store::domain::eligibility::CustomerFacts;
-use meteroid_store::domain::offers::{
+use meteroid_domain::connectors::MockChargeBehavior;
+use meteroid_domain::coupons::{CouponDiscount, CouponNew, CouponOptions, CouponTerms};
+use meteroid_domain::credit::CreditGrantSource;
+use meteroid_domain::eligibility::CustomerFacts;
+use meteroid_domain::errors::{NotRedeemable, OfferRefusal, StoreError};
+use meteroid_domain::offers::{
     GrantAnchor, GrantCredit, GrantDefinition, GrantDiscount, GrantDuration, GrantWindow, Offer,
     OfferGrantNew, OfferNew, OfferTrial, StartOfferChange,
 };
-use meteroid_store::domain::trials::{TrialEligibility, TrialEndAction, TrialWithoutCard};
-use meteroid_store::domain::{CreatedSubscription, PaymentStatusEnum};
-use meteroid_store::errors::{NotRedeemable, OfferRefusal, StoreError};
+use meteroid_domain::trials::{TrialEligibility, TrialEndAction, TrialWithoutCard};
+use meteroid_domain::{CreatedSubscription, PaymentStatusEnum};
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 use meteroid_store::repositories::coupons::{CouponInterface, CouponInterfaceAuto};
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
@@ -291,7 +291,7 @@ fn session(customer: CustomerId) -> CreateCheckoutSession {
         billing_day_anchor: Some(1),
         net_terms: None,
         offer: Default::default(),
-        trial: meteroid_store::domain::trials::TrialRequest::None,
+        trial: meteroid_domain::trials::TrialRequest::None,
         end_date: None,
         auto_advance_invoices: true,
         charge_automatically: true,
@@ -842,7 +842,7 @@ async fn a_code_giving_the_offer_the_subscription_has_is_already_applied(
         &env,
         starter(CUST_SPOTIFY_ID)
             .no_trial()
-            .offer(meteroid_store::domain::offers::OfferRequest::None)
+            .offer(meteroid_domain::offers::OfferRequest::None)
             .coupons(vec![first, second]),
     )
     .await;

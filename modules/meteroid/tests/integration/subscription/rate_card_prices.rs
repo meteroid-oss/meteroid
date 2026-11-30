@@ -8,16 +8,16 @@ use chrono::NaiveDate;
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, PlanId, PlanVersionId, PriceComponentId, PriceId, RateCardId};
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
-use meteroid_store::clients::usage::{
-    GroupedUsageData, MockUsageDataParams, MutableMockUsageClient, UsageData,
-};
-use meteroid_store::domain::price_components::UsagePricingModel;
-use meteroid_store::domain::products::ProductNew;
-use meteroid_store::domain::rate_cards::{
+use meteroid_domain::price_components::UsagePricingModel;
+use meteroid_domain::products::ProductNew;
+use meteroid_domain::rate_cards::{
     RateCardDenomination, RateCardNew, RateCardPurpose, RateCardRateInput, RateCardRatesSet,
     RateCardUnmatched,
 };
-use meteroid_store::domain::{Invoice, UsagePeriod};
+use meteroid_domain::{Invoice, UsagePeriod};
+use meteroid_store::clients::usage::{
+    GroupedUsageData, MockUsageDataParams, MutableMockUsageClient, UsageData,
+};
 use meteroid_store::repositories::RateCardsInterface;
 use meteroid_store::repositories::products::ProductInterface;
 use rust_decimal::Decimal;
@@ -154,7 +154,7 @@ async fn card_plan_with(
     env: &TestEnv,
     card: RateCardId,
     currency: &'static str,
-    overrides: Vec<meteroid_store::domain::price_components::DimensionRate>,
+    overrides: Vec<meteroid_domain::price_components::DimensionRate>,
 ) -> PlanVersionId {
     let product = env
         .store()
@@ -282,7 +282,7 @@ async fn an_overridden_key_bills_at_the_prices_rate_through_a_card_change() {
         &env,
         card,
         "EUR",
-        vec![meteroid_store::domain::price_components::DimensionRate {
+        vec![meteroid_domain::price_components::DimensionRate {
             key: vec!["b".into()],
             rate: dec!(0.12),
             label: None,
@@ -551,9 +551,9 @@ async fn a_key_without_a_rate_in_the_prices_currency_is_unmatched() {
 /// Rules: R-139, R-132
 #[tokio::test]
 async fn a_rate_card_price_is_refused_on_a_charge_of_another_metric() {
-    use meteroid_store::domain::enums::{BillingPeriodEnum, FeeTypeEnum};
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-    use meteroid_store::domain::prices::{FeeStructure, Pricing, UsageModel};
+    use meteroid_domain::enums::{BillingPeriodEnum, FeeTypeEnum};
+    use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+    use meteroid_domain::prices::{FeeStructure, Pricing, UsageModel};
     use meteroid_store::repositories::price_components::PriceComponentInterface;
 
     let env =

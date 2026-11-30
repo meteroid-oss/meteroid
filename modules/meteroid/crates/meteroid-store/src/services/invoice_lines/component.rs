@@ -1,17 +1,17 @@
 use billing_core::pricing;
 use rust_decimal::Decimal;
 
-use crate::domain::credit_units::FeeCreditUnit;
-use crate::domain::enums::UnitConversionRoundingEnum;
-use crate::domain::invoice_lines::{UsageBreakdown, UsageBreakdownItem};
-use crate::domain::{BillableMetric, LineItem, UsagePricingModel};
+use meteroid_domain::credit_units::FeeCreditUnit;
+use meteroid_domain::enums::UnitConversionRoundingEnum;
+use meteroid_domain::invoice_lines::{UsageBreakdown, UsageBreakdownItem};
+use meteroid_domain::{BillableMetric, LineItem, UsagePricingModel};
 
 use super::fees::pricing_error;
-use crate::StoreResult;
 use crate::services::clients::usage::{GroupedUsageData, UsageData};
 use common_domain::ids::{BillableMetricId, SubscriptionAddOnId, SubscriptionPriceComponentId};
 use common_utils::decimals::{MAX_QUANTITY_SCALE, round_quantity};
 use error_stack::ResultExt;
+use meteroid_domain::StoreResult;
 use std::collections::{BTreeMap, HashMap};
 
 /// Key to match existing line items during invoice refresh
@@ -343,11 +343,11 @@ pub(crate) fn pack_credit_minor(
 
 /// The rollover an included pack line freezes: the cap is per pack, like the credit it grants.
 pub(crate) fn pack_rollover(
-    rollover: &crate::domain::price_components::CreditRollover,
+    rollover: &meteroid_domain::price_components::CreditRollover,
     units: Decimal,
     precision: u8,
-) -> StoreResult<crate::domain::credit::GrantRollover> {
-    Ok(crate::domain::credit::GrantRollover {
+) -> StoreResult<meteroid_domain::credit::GrantRollover> {
+    Ok(meteroid_domain::credit::GrantRollover {
         max_minor: rollover
             .max_amount
             .map(|max| pack_credit_minor(max, units, precision))
@@ -359,7 +359,7 @@ pub(crate) fn pack_rollover(
 #[cfg(test)]
 mod pack_credit_tests {
     use super::{pack_credit_minor, pack_rollover};
-    use crate::domain::price_components::{CreditExpiry, CreditRollover};
+    use meteroid_domain::price_components::{CreditExpiry, CreditRollover};
     use rust_decimal_macros::dec;
 
     #[test]
@@ -390,10 +390,10 @@ mod pack_credit_tests {
 #[cfg(test)]
 mod credit_unit_pin_tests {
     use super::*;
-    use crate::domain::LineItemKind;
-    use crate::domain::invoice_lines::LineCreditUnit;
     use chrono::NaiveDate;
     use common_domain::ids::{BaseId, CreditUnitId};
+    use meteroid_domain::LineItemKind;
+    use meteroid_domain::invoice_lines::LineCreditUnit;
     use rust_decimal_macros::dec;
 
     fn usage_line(
@@ -509,12 +509,12 @@ mod credit_unit_pin_tests {
 #[cfg(test)]
 mod unit_conversion_tests {
     use super::*;
-    use crate::domain::enums::BillingMetricAggregateEnum;
-    use crate::domain::{Period, UsagePeriod};
     use crate::services::credit::billing_windows::{PlannedWindow, price_window_groups};
     use crate::services::invoice_lines::invoice_lines::MeteredFee;
     use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
     use common_domain::ids::{BaseId, ProductFamilyId, SubscriptionId, TenantId};
+    use meteroid_domain::enums::BillingMetricAggregateEnum;
+    use meteroid_domain::{Period, UsagePeriod};
     use rust_decimal_macros::dec;
 
     /// A usage line as the breakdown tests read it.
@@ -819,16 +819,16 @@ mod unit_conversion_tests {
     #[test]
     fn a_breakdown_by_dimension_weighs_each_value_by_its_rates() {
         let metric = breakdown_metric();
-        let rate = |model: &str, rate: Decimal| crate::domain::price_components::DimensionRate {
+        let rate = |model: &str, rate: Decimal| meteroid_domain::price_components::DimensionRate {
             key: vec![model.to_owned()],
             rate,
             label: None,
         };
-        let rates = crate::domain::price_components::DimensionRates {
+        let rates = meteroid_domain::price_components::DimensionRates {
             dimensions: vec!["model".to_owned()],
             rates: vec![rate("large", dec!(10)), rate("small", dec!(1))],
             unit_size: Decimal::ONE,
-            on_unmatched: crate::domain::rate_cards::RateCardUnmatched::Ignore,
+            on_unmatched: meteroid_domain::rate_cards::RateCardUnmatched::Ignore,
         };
         let model = UsagePricingModel::DimensionRates(rates.clone());
         let mut lines = usage_lines(

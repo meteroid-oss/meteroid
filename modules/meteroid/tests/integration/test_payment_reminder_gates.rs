@@ -1,11 +1,11 @@
 //! Payment reminders in the open-source edition: one switch for the default reminders.
 use meteroid::module::Modules;
+use meteroid_domain::customer_emails::EmailKind as DomainEmailKind;
 use meteroid_grpc::meteroid::api::customeremails::v1::{
     EmailKind, EmailSettingsData, GetPaymentRemindersEnabledRequest, SetEmailKindEnabledRequest,
     SetPaymentRemindersEnabledRequest, UpdateEmailSettingsRequest,
 };
 use meteroid_grpc::meteroid::api::paymentreminders::v1::ListPaymentReminderSequencesRequest;
-use meteroid_store::domain::customer_emails::EmailKind as DomainEmailKind;
 use meteroid_store::repositories::{CustomerEmailsInterface, PaymentRemindersInterface};
 use tonic::Code;
 

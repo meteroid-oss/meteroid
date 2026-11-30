@@ -7,14 +7,14 @@ use diesel_models::PgConn;
 use diesel_models::offers::OfferApplicationRow;
 use error_stack::Report;
 
-use crate::StoreResult;
-use crate::domain::offers::{
+use crate::services::Services;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::offers::{
     GrantAnchor, GrantDefinition, GrantDuration, GrantWindow, OfferGrantNew, OfferNew,
 };
-use crate::domain::subscription_phases::{PhasePromotion, SubscriptionPhase};
-use crate::domain::trials::TrialEligibility;
-use crate::errors::StoreError;
-use crate::services::Services;
+use meteroid_domain::subscription_phases::{PhasePromotion, SubscriptionPhase};
+use meteroid_domain::trials::TrialEligibility;
 
 fn invalid(message: impl Into<String>) -> Report<StoreError> {
     Report::new(StoreError::InvalidArgument(message.into()))

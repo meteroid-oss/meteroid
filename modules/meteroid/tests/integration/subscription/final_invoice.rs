@@ -12,9 +12,9 @@ use uuid::uuid;
 use common_domain::actor::Actor;
 use common_domain::ids::*;
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
+use meteroid_domain::enums::{CreditNoteStatus, InvoiceStatusEnum, InvoiceType};
+use meteroid_domain::{Invoice, UsagePeriod};
 use meteroid_store::clients::usage::{GroupedUsageData, MutableMockUsageClient, UsageData};
-use meteroid_store::domain::enums::{CreditNoteStatus, InvoiceStatusEnum, InvoiceType};
-use meteroid_store::domain::{Invoice, UsagePeriod};
 use meteroid_store::repositories::credit_notes::CreditNoteInterface;
 use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 

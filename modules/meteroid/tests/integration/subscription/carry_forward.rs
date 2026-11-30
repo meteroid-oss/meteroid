@@ -2,12 +2,12 @@
 //! customer's next invoice, which collects it once the sum reaches the minimum.
 use chrono::NaiveDate;
 use common_domain::actor::Actor;
-use meteroid_store::domain::enums::CreditType;
-use meteroid_store::domain::enums::{BillingPeriodEnum, FeeTypeEnum};
-use meteroid_store::domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum};
-use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-use meteroid_store::domain::prices::{FeeStructure, Pricing};
-use meteroid_store::domain::{CarrySummary, Invoice, InvoicingEntityPatch};
+use meteroid_domain::enums::CreditType;
+use meteroid_domain::enums::{BillingPeriodEnum, FeeTypeEnum};
+use meteroid_domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum};
+use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+use meteroid_domain::prices::{FeeStructure, Pricing};
+use meteroid_domain::{CarrySummary, Invoice, InvoicingEntityPatch};
 use meteroid_store::repositories::InvoiceInterface;
 use meteroid_store::repositories::credit_notes::{
     CreateCreditNoteParams, CreditLineItem, CreditNoteInterface,
@@ -513,7 +513,7 @@ async fn a_debt_no_invoice_will_take_reopens_where_it_was_carried(#[future] test
 #[rstest]
 #[tokio::test]
 async fn a_last_amount_below_the_provider_minimum_is_not_chased(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::payment_reminders::NotEligibleReason;
+    use meteroid_domain::payment_reminders::NotEligibleReason;
     use meteroid_store::repositories::PaymentRemindersInterface;
 
     let env = test_env.await;

@@ -34,21 +34,21 @@ use meteroid::workers::pgmq::processors::{
     handle_send_email_messages, run_once_credit_note_pdf_render, run_once_invoice_orchestration,
     run_once_send_email,
 };
+use meteroid_domain::connectors::{
+    Connector, ConnectorConfig, CredentialState, MockChargeBehavior, MockPublicData,
+    MockSensitiveData, PaymentConnectorConfig, PaymentProviderConfig,
+};
+use meteroid_domain::customer_emails::{EmailContext, EmailKind};
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::enums::{InvoicePaymentStatus, OrganizationUserRole};
+use meteroid_domain::pgmq::{EmailSendAttempts, PgmqQueue, SendEmailRequest};
+use meteroid_domain::tenants::TenantUpdate;
+use meteroid_domain::{CustomerPatch, InvoicingEntityNew, InvoicingEntityPatch};
 use meteroid_grpc::meteroid::api::customeremails::v1 as api;
 use meteroid_grpc::meteroid::api::customeremails::v1::customer_emails_service_client::CustomerEmailsServiceClient;
 use meteroid_grpc::meteroid::api::invoicingentities::v1::GetInvoicingEntityRequest;
 use meteroid_mailer::model::Email;
 use meteroid_store::adapters::payment::initialize_payment_connector;
-use meteroid_store::domain::connectors::{
-    Connector, ConnectorConfig, CredentialState, MockChargeBehavior, MockPublicData,
-    MockSensitiveData, PaymentConnectorConfig, PaymentProviderConfig,
-};
-use meteroid_store::domain::customer_emails::{EmailContext, EmailKind};
-use meteroid_store::domain::entity_activity::Actor;
-use meteroid_store::domain::enums::{InvoicePaymentStatus, OrganizationUserRole};
-use meteroid_store::domain::pgmq::{EmailSendAttempts, PgmqQueue, SendEmailRequest};
-use meteroid_store::domain::tenants::TenantUpdate;
-use meteroid_store::domain::{CustomerPatch, InvoicingEntityNew, InvoicingEntityPatch};
 use meteroid_store::repositories::credit_notes::{CreateCreditNoteParams, CreditType};
 use meteroid_store::repositories::invoicing_entities::{
     InvoicingEntityInterface, InvoicingEntityInterfaceAuto,
@@ -363,7 +363,7 @@ fn kind_enabled(settings: &api::EmailSettings, kind: api::EmailKind) -> bool {
 
 fn mock_connector() -> Connector {
     Connector {
-        status: meteroid_store::domain::enums::ConnectorStatusEnum::Active,
+        status: meteroid_domain::enums::ConnectorStatusEnum::Active,
         credentials: CredentialState::Unverified,
         webhook_route: None,
         id: MOCK_CONNECTOR_ID,
@@ -718,10 +718,10 @@ async fn lazy_settings_upsert_keeps_reminders_disabled(#[future] test_env: TestE
     let other = env
         .store()
         .insert_tenant(
-            meteroid_store::domain::tenants::TenantNew {
+            meteroid_domain::tenants::TenantNew {
                 name: "Other".to_string(),
-                environment: meteroid_store::domain::enums::TenantEnvironmentEnum::Development,
-                email_delivery_mode: Some(meteroid_store::domain::enums::EmailDeliveryMode::Off),
+                environment: meteroid_domain::enums::TenantEnvironmentEnum::Development,
+                email_delivery_mode: Some(meteroid_domain::enums::EmailDeliveryMode::Off),
                 invoicing_entity: None,
             },
             ORGANIZATION_ID,
@@ -778,7 +778,7 @@ async fn invoice_ready_uses_entity_sender_bcc_locale_and_footer(#[future] test_e
             Actor::System,
             TENANT_ID,
             INVOICING_ENTITY_ID,
-            meteroid_store::domain::customer_emails::EmailSettingsPatch {
+            meteroid_domain::customer_emails::EmailSettingsPatch {
                 sender_name: Some(Some("Acme Facturation".into())),
                 reply_to: Some(Some("ar@acme.example".into())),
                 bcc: Some(vec!["audit@acme.example".into()]),
@@ -1054,7 +1054,7 @@ async fn per_kind_toggle_skips_with_activity_but_tenant_switch_wins(#[future] te
                 slug: None,
                 environment: None,
                 reporting_currency: None,
-                email_delivery_mode: Some(meteroid_store::domain::enums::EmailDeliveryMode::Off),
+                email_delivery_mode: Some(meteroid_domain::enums::EmailDeliveryMode::Off),
                 email_test_recipients: None,
                 legacy_disable_emails: None,
                 alert_evaluation_interval_secs: None,
@@ -1159,7 +1159,7 @@ async fn set_test_mode(env: &TestEnv, allowlist: &[&str]) {
         .update_tenant(
             Actor::System,
             TenantUpdate {
-                email_delivery_mode: Some(meteroid_store::domain::enums::EmailDeliveryMode::Test),
+                email_delivery_mode: Some(meteroid_domain::enums::EmailDeliveryMode::Test),
                 email_test_recipients: Some(allowlist.iter().map(|s| s.to_string()).collect()),
                 ..Default::default()
             },
@@ -1180,7 +1180,7 @@ async fn test_mode_delivers_only_to_the_team_and_the_allowlist(#[future] test_en
             Actor::System,
             TENANT_ID,
             INVOICING_ENTITY_ID,
-            meteroid_store::domain::customer_emails::EmailSettingsPatch {
+            meteroid_domain::customer_emails::EmailSettingsPatch {
                 bcc: Some(vec!["audit@acme.example".into(), "books@qa.example".into()]),
                 ..Default::default()
             },
@@ -1222,7 +1222,7 @@ async fn test_mode_delivers_only_to_the_team_and_the_allowlist(#[future] test_en
 #[rstest]
 #[tokio::test]
 async fn only_production_can_go_live_but_live_workspaces_keep_it(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::enums::{EmailDeliveryMode, TenantEnvironmentEnum};
+    use meteroid_domain::enums::{EmailDeliveryMode, TenantEnvironmentEnum};
     let env = test_env.await;
     let update = |mode: Option<EmailDeliveryMode>, environment: Option<TenantEnvironmentEnum>| {
         env.store().update_tenant(
@@ -1293,7 +1293,7 @@ async fn only_production_can_go_live_but_live_workspaces_keep_it(#[future] test_
     let prod = env
         .store()
         .insert_tenant(
-            meteroid_store::domain::tenants::TenantNew {
+            meteroid_domain::tenants::TenantNew {
                 name: "Prod".to_string(),
                 environment: TenantEnvironmentEnum::Production,
                 email_delivery_mode: None,
@@ -1805,7 +1805,7 @@ async fn preview_invoice_email_needs_invoices_read(#[future] test_env: TestEnv) 
             reader,
             OrganizationUserRole::Member,
             Some(role_id),
-            meteroid_store::domain::org_security_audit_log::SecurityRequestContext::default(),
+            meteroid_domain::org_security_audit_log::SecurityRequestContext::default(),
         )
         .await
         .expect("assign role");
@@ -1927,7 +1927,7 @@ async fn resend_rerenders_live_and_links_resent_from(#[future] test_env: TestEnv
             Actor::System,
             TENANT_ID,
             INVOICING_ENTITY_ID,
-            meteroid_store::domain::customer_emails::EmailSettingsPatch {
+            meteroid_domain::customer_emails::EmailSettingsPatch {
                 sender_name: Some(Some("Acme Billing".into())),
                 ..Default::default()
             },
@@ -3256,10 +3256,10 @@ async fn set_customer_tier(env: &TestEnv, customer: CustomerId, tier: &str) {
 #[rstest]
 #[tokio::test]
 async fn quote_rule_uses_customer_level_facts_only(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::custom_property_definitions::{
+    use meteroid_domain::custom_property_definitions::{
         CustomPropertyDefinitionNew, PropertyConfig,
     };
-    use meteroid_store::domain::enums::{CustomPropertyEntityType, CustomPropertyType};
+    use meteroid_domain::enums::{CustomPropertyEntityType, CustomPropertyType};
     use meteroid_testkit::custom_properties::create_custom_property_definition;
 
     let env = test_env.await;
@@ -3355,10 +3355,10 @@ async fn audience_rules_refuse_foreign_entities_and_payment_reminders(#[future] 
     let other = env
         .store()
         .insert_tenant(
-            meteroid_store::domain::tenants::TenantNew {
+            meteroid_domain::tenants::TenantNew {
                 name: "Other".to_string(),
-                environment: meteroid_store::domain::enums::TenantEnvironmentEnum::Development,
-                email_delivery_mode: Some(meteroid_store::domain::enums::EmailDeliveryMode::Off),
+                environment: meteroid_domain::enums::TenantEnvironmentEnum::Development,
+                email_delivery_mode: Some(meteroid_domain::enums::EmailDeliveryMode::Off),
                 invoicing_entity: None,
             },
             ORGANIZATION_ID,
@@ -3511,7 +3511,7 @@ async fn a_signup_start_at_customer_creation_needs_subscriptions_manage(
             manager,
             OrganizationUserRole::Member,
             Some(role_id),
-            meteroid_store::domain::org_security_audit_log::SecurityRequestContext::default(),
+            meteroid_domain::org_security_audit_log::SecurityRequestContext::default(),
         )
         .await
         .expect("assign role");

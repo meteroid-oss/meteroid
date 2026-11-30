@@ -16,11 +16,11 @@ use common_domain::ids::{BaseId, CreditUnitId, ProductId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::StatusCode;
 use meteroid_app::features::ensure_credit_pricing_allowed;
-use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_store::domain::credit_units::{
+use meteroid_domain::credit_units::{
     CREDIT_UNIT_MAX_PRECISION, CreditUnit as DomainUnit, CreditUnitCode, CreditUnitNew,
     CreditUnitPatch, CreditUnitPrice, credit_unit_price_in,
 };
+use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::repositories::CreditUnitsInterface;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};

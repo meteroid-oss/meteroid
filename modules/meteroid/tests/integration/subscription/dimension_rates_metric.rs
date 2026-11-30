@@ -4,16 +4,16 @@
 //! refused the same way.
 use common_domain::actor::Actor;
 use common_domain::ids::BillableMetricId;
-use meteroid_store::StoreResult;
-use meteroid_store::domain::BillableMetricNew;
-use meteroid_store::domain::enums::{BillingMetricAggregateEnum, BillingPeriodEnum, FeeTypeEnum};
-use meteroid_store::domain::price_components::{
+use meteroid_domain::BillableMetricNew;
+use meteroid_domain::StoreResult;
+use meteroid_domain::enums::{BillingMetricAggregateEnum, BillingPeriodEnum, FeeTypeEnum};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::price_components::{
     DimensionRate, DimensionRates, PriceEntry, PriceInput, ProductRef, UsagePricingModel,
 };
-use meteroid_store::domain::prices::{FeeStructure, Pricing, UsageModel};
-use meteroid_store::domain::rate_cards::RateCardUnmatched;
-use meteroid_store::domain::{CreateSubscriptionComponents, add_ons::AddOn};
-use meteroid_store::errors::StoreError;
+use meteroid_domain::prices::{FeeStructure, Pricing, UsageModel};
+use meteroid_domain::rate_cards::RateCardUnmatched;
+use meteroid_domain::{CreateSubscriptionComponents, add_ons::AddOn};
 use meteroid_store::repositories::add_ons::AddOnInterface;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 use rust_decimal::Decimal;

@@ -14,9 +14,9 @@ ROOT="${1:-.}"
 SOURCES=("$ROOT/modules/meteroid/crates" "$ROOT/modules/meteroid/src")
 # EE modules (the usage controls' engine) write through the same functions; the OSS export has none.
 if [[ -d "$ROOT/ee/modules" ]]; then
-  SOURCES+=("$ROOT/ee/modules")
+  SOURCES+=("$ROOT/ee/modules" "$ROOT/ee/crates")
 fi
-OWNER="modules/meteroid/crates/diesel-models/src/query/credit_inputs.rs"
+OWNER="modules/meteroid/crates/diesel-models-credit/src/query/credit_inputs.rs"
 SCHEMA="modules/meteroid/crates/diesel-schema/src/schema.rs"
 FINISHER="modules/meteroid/crates/meteroid-store/src/store.rs"
 TABLES='credit_(customer_inputs|tenant_inputs|input_change(_retention)?)'

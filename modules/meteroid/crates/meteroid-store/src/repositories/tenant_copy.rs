@@ -4,16 +4,16 @@ use diesel_models::query::tenant_copy::{CopiedTable, OF_TENANT, copy_tenant_rows
 use error_stack::Report;
 use scoped_futures::ScopedFutureExt;
 
-use crate::domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
-use crate::domain::enums::TenantEnvironmentEnum;
-use crate::domain::purchase_links::generate_purchase_link_token;
-use crate::domain::{Tenant, TenantNew};
-use crate::errors::StoreError;
 use crate::hooks::ModuleTenantCopy;
 use crate::repositories::{OrganizationsInterface, TenantInterface};
 use crate::store::{PgConn, Store};
-use crate::{StoreResult, domain};
 use common_domain::ids::{BaseId, OrganizationId, TenantId};
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
+use meteroid_domain::enums::TenantEnvironmentEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::purchase_links::generate_purchase_link_token;
+use meteroid_domain::{self as domain, StoreResult};
+use meteroid_domain::{Tenant, TenantNew};
 
 /// What a new tenant takes from an existing one. Customers, subscriptions, invoices,
 /// payments and connector credentials are never copied.

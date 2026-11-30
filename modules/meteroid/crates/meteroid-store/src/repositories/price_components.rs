@@ -1,12 +1,3 @@
-use crate::StoreResult;
-use crate::domain::Price;
-use crate::domain::price_cells::option_cell;
-use crate::domain::price_components::{
-    PriceComponent, PriceComponentNew, PriceComponentNewInternal, PriceEntry, ProductRef,
-    UsagePricingModel,
-};
-use crate::domain::prices::{FeeStructure, LegacyPricingData, Pricing, extract_legacy_pricing};
-use crate::errors::StoreError;
 use crate::repositories::plan_options::version_options;
 use crate::store::{PgConn, Store};
 use common_domain::ids::{
@@ -22,11 +13,20 @@ use diesel_models::price_components::{PriceComponentRow, PriceComponentRowNew};
 use diesel_models::prices::{PriceRow, PriceRowNew};
 use diesel_models::products::{ProductRow, ProductRowNew};
 use error_stack::Report;
+use meteroid_domain::Price;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::price_cells::option_cell;
+use meteroid_domain::price_components::{
+    PriceComponent, PriceComponentNew, PriceComponentNewInternal, PriceEntry, ProductRef,
+    UsagePricingModel,
+};
+use meteroid_domain::prices::{FeeStructure, LegacyPricingData, Pricing, extract_legacy_pricing};
 use meteroid_store_macros::with_conn_delegate;
 use scoped_futures::ScopedFutureExt;
 use std::collections::HashMap;
 
-pub use crate::domain::price_components::PriceInput;
+pub use meteroid_domain::price_components::PriceInput;
 
 /// Refuses a credit unit the tenant does not have, or archived: no new price may use it.
 pub(crate) async fn ensure_credit_units_usable(
@@ -185,8 +185,8 @@ pub(crate) async fn ensure_prices_fit_charge<'a>(
     structure: &FeeStructure,
     pricings: impl IntoIterator<Item = &'a Pricing>,
 ) -> StoreResult<()> {
-    use crate::domain::price_components::UsagePricingModel;
     use diesel_models::rate_cards::RateCardRow;
+    use meteroid_domain::price_components::UsagePricingModel;
 
     let pricings: Vec<&Pricing> = pricings.into_iter().collect();
     ensure_dimension_rates_add_up(conn, tenant_id, structure, pricings.iter().copied()).await?;
@@ -197,7 +197,7 @@ pub(crate) async fn ensure_prices_fit_charge<'a>(
     )
     .await?;
     for pricing in pricings {
-        crate::domain::prices::validate_pricing_fits(structure, pricing)?;
+        meteroid_domain::prices::validate_pricing_fits(structure, pricing)?;
         if let Pricing::Usage(UsagePricingModel::RateCard {
             rate_card_id,
             overrides,
@@ -213,7 +213,7 @@ pub(crate) async fn ensure_prices_fit_charge<'a>(
                 })?;
             if card.purpose == diesel_models::enums::RateCardPurposeEnum::Cost {
                 return Err(Report::new(
-                    crate::domain::rate_cards::cost_card_never_prices(&card.code),
+                    meteroid_domain::rate_cards::cost_card_never_prices(&card.code),
                 ));
             }
             if structure.metric_id() != Some(card.metric_id) {
@@ -223,7 +223,7 @@ pub(crate) async fn ensure_prices_fit_charge<'a>(
                 ))));
             }
             let dimensions: Vec<String> = card.dimensions.iter().flatten().cloned().collect();
-            crate::domain::price_components::validate_overrides(&dimensions, overrides)
+            meteroid_domain::price_components::validate_overrides(&dimensions, overrides)
                 .map_err(Report::new)?;
         }
     }
@@ -343,8 +343,8 @@ pub async fn resolve_component_internal(
                         input.currency, expected_currency
                     ))));
                 }
-                crate::domain::prices::validate_pricing(&input.pricing, &input.currency)?;
-                crate::domain::prices::validate_price_credit_unit(
+                meteroid_domain::prices::validate_pricing(&input.pricing, &input.currency)?;
+                meteroid_domain::prices::validate_price_credit_unit(
                     &input.pricing,
                     input.credit_unit.as_ref(),
                 )?;
@@ -459,7 +459,7 @@ pub async fn linked_charge_structure(
         })
     })
     .collect::<StoreResult<Vec<_>>>()?;
-    Ok(crate::domain::products::single_structure(&structures).cloned())
+    Ok(meteroid_domain::products::single_structure(&structures).cloned())
 }
 
 /// Locks a plan version for a change of its components, refused unless it is a draft: a published
@@ -824,7 +824,7 @@ async fn write_component_cell(
         )));
     };
     let currency = first.currency.trim().to_ascii_uppercase();
-    if crate::constants::Currencies::resolve_currency(&currency).is_none() {
+    if meteroid_domain::constants::Currencies::resolve_currency(&currency).is_none() {
         return Err(Report::new(StoreError::InvalidArgument(format!(
             "unknown currency '{currency}'"
         ))));
@@ -832,8 +832,8 @@ async fn write_component_cell(
     check_cell_prices(&prices, &currency)?;
     let mut pricing_jsons = Vec::with_capacity(prices.len());
     for price in &prices {
-        crate::domain::prices::validate_pricing(&price.pricing, &price.currency)?;
-        crate::domain::prices::validate_price_credit_unit(
+        meteroid_domain::prices::validate_pricing(&price.pricing, &price.currency)?;
+        meteroid_domain::prices::validate_price_credit_unit(
             &price.pricing,
             price.credit_unit.as_ref(),
         )?;
@@ -1027,8 +1027,8 @@ impl PriceComponentInterface for Store {
         let price_rows_new: Vec<PriceRowNew> = prices
             .iter()
             .map(|pi| {
-                crate::domain::prices::validate_pricing(&pi.pricing, &pi.currency)?;
-                crate::domain::prices::validate_price_credit_unit(
+                meteroid_domain::prices::validate_pricing(&pi.pricing, &pi.currency)?;
+                meteroid_domain::prices::validate_price_credit_unit(
                     &pi.pricing,
                     pi.credit_unit.as_ref(),
                 )?;
@@ -1088,7 +1088,9 @@ impl PriceComponentInterface for Store {
                 let pv = lock_draft_version_tx(conn, component_row_new.plan_version_id, tenant_id)
                     .await?;
                 for pi in &prices {
-                    if crate::constants::Currencies::resolve_currency(&pi.currency).is_none() {
+                    if meteroid_domain::constants::Currencies::resolve_currency(&pi.currency)
+                        .is_none()
+                    {
                         return Err(Report::new(StoreError::InvalidArgument(format!(
                             "unknown currency '{}' (plan version in {})",
                             pi.currency, pv.currency
@@ -1217,8 +1219,8 @@ impl PriceComponentInterface for Store {
         let price_rows_new: Vec<PriceRowNew> = prices
             .iter()
             .map(|pi| {
-                crate::domain::prices::validate_pricing(&pi.pricing, &pi.currency)?;
-                crate::domain::prices::validate_price_credit_unit(
+                meteroid_domain::prices::validate_pricing(&pi.pricing, &pi.currency)?;
+                meteroid_domain::prices::validate_price_credit_unit(
                     &pi.pricing,
                     pi.credit_unit.as_ref(),
                 )?;
@@ -1273,7 +1275,9 @@ impl PriceComponentInterface for Store {
                 }
                 let pv = lock_draft_version_tx(conn, plan_version_id, tenant_id).await?;
                 for pi in &prices {
-                    if crate::constants::Currencies::resolve_currency(&pi.currency).is_none() {
+                    if meteroid_domain::constants::Currencies::resolve_currency(&pi.currency)
+                        .is_none()
+                    {
                         return Err(Report::new(StoreError::InvalidArgument(format!(
                             "unknown currency '{}' (plan version in {})",
                             pi.currency, pv.currency
@@ -1296,9 +1300,9 @@ impl PriceComponentInterface for Store {
                                 .chain(kept.iter().map(|price| &price.pricing)),
                         )
                         .await?;
-                        crate::domain::price_components::structure_json(Some(&structure))?
+                        meteroid_domain::price_components::structure_json(Some(&structure))?
                     }
-                    _ => crate::domain::price_components::structure_json(None)?,
+                    _ => meteroid_domain::price_components::structure_json(None)?,
                 };
 
                 if pc_row.fee_structure.is_none() {
@@ -1402,7 +1406,7 @@ impl PriceComponentInterface for Store {
                         PriceEntry::Existing(_) => None,
                     })
                     .unwrap_or_else(|| plan_version.currency.clone());
-                if crate::constants::Currencies::resolve_currency(&currency).is_none() {
+                if meteroid_domain::constants::Currencies::resolve_currency(&currency).is_none() {
                     return Err(Report::new(StoreError::InvalidArgument(format!(
                         "unknown currency '{currency}'"
                     ))));
@@ -1427,7 +1431,7 @@ impl PriceComponentInterface for Store {
                     plan_version_id,
                     product_id: Some(charge.product_id),
                     billable_metric_id: None,
-                    fee_structure: crate::domain::price_components::structure_json(
+                    fee_structure: meteroid_domain::price_components::structure_json(
                         charge.fee_structure.as_ref(),
                     )?,
                 };

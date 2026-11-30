@@ -5,12 +5,12 @@ use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, CustomerId, InvoiceId, SubscriptionId};
 use diesel_async::SimpleAsyncConnection;
+use meteroid_domain::enums::InvoiceStatusEnum;
+use meteroid_domain::{BillableMetric, Invoice, UsagePeriod};
 use meteroid_store::clients::usage::{
     EventSearchOptions, EventSearchResult, GroupedUsageData, IngestEventsRequest,
     IngestEventsResult, MutableMockUsageClient, UsageClient, UsageData, WindowedUsageData,
 };
-use meteroid_store::domain::enums::InvoiceStatusEnum;
-use meteroid_store::domain::{BillableMetric, Invoice, UsagePeriod};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -68,7 +68,7 @@ impl UsageClient for HeldUsage {
         customer_id: &CustomerId,
         metric: &BillableMetric,
         period: UsagePeriod,
-    ) -> meteroid_store::StoreResult<UsageData> {
+    ) -> meteroid_domain::StoreResult<UsageData> {
         let read = self
             .inner
             .fetch_usage(tenant_id, customer_id, metric, period)
@@ -87,7 +87,7 @@ impl UsageClient for HeldUsage {
         metric: &BillableMetric,
         group_by: &str,
         period: UsagePeriod,
-    ) -> meteroid_store::StoreResult<UsageData> {
+    ) -> meteroid_domain::StoreResult<UsageData> {
         self.inner
             .fetch_usage_grouped_by(tenant_id, customer_id, metric, group_by, period)
             .await
@@ -99,7 +99,7 @@ impl UsageClient for HeldUsage {
         customer_id: &CustomerId,
         metric: &BillableMetric,
         period: UsagePeriod,
-    ) -> meteroid_store::StoreResult<Decimal> {
+    ) -> meteroid_domain::StoreResult<Decimal> {
         self.inner
             .fetch_total_usage(tenant_id, customer_id, metric, period)
             .await
@@ -111,7 +111,7 @@ impl UsageClient for HeldUsage {
         customer_id: &CustomerId,
         metric: &BillableMetric,
         period: UsagePeriod,
-    ) -> meteroid_store::StoreResult<WindowedUsageData> {
+    ) -> meteroid_domain::StoreResult<WindowedUsageData> {
         self.inner
             .fetch_windowed_usage(tenant_id, customer_id, metric, period)
             .await
@@ -123,7 +123,7 @@ impl UsageClient for HeldUsage {
         customer_id: Option<&CustomerId>,
         metric: &BillableMetric,
         period: UsagePeriod,
-    ) -> meteroid_store::StoreResult<UsageData> {
+    ) -> meteroid_domain::StoreResult<UsageData> {
         self.inner
             .fetch_usage_summary(tenant_id, customer_id, metric, period)
             .await
@@ -133,7 +133,7 @@ impl UsageClient for HeldUsage {
         &self,
         tenant_id: &common_domain::ids::TenantId,
         options: EventSearchOptions,
-    ) -> meteroid_store::StoreResult<EventSearchResult> {
+    ) -> meteroid_domain::StoreResult<EventSearchResult> {
         self.inner.search_events(tenant_id, options).await
     }
 
@@ -141,7 +141,7 @@ impl UsageClient for HeldUsage {
         &self,
         tenant_id: &common_domain::ids::TenantId,
         request: IngestEventsRequest,
-    ) -> meteroid_store::StoreResult<IngestEventsResult> {
+    ) -> meteroid_domain::StoreResult<IngestEventsResult> {
         self.inner.ingest_events(tenant_id, request).await
     }
 }
@@ -359,7 +359,7 @@ async fn the_missed_ending_sweep_reads_metering_without_holding_the_customer() {
     };
     use crate::data::ids::CUST_UBER_ID;
     use diesel_async::RunQueryDsl;
-    use meteroid_store::domain::price_components::CreditExpiry;
+    use meteroid_domain::price_components::CreditExpiry;
 
     let usage = held_usage();
     usage.set(1_000);
@@ -460,8 +460,8 @@ where
 async fn plan_change_previews_read_metering_outside_transactions() {
     use super::credit_plan_change::{SCALE, STUDIO, halyard, invoice, pay, scale_usage, start};
     use crate::data::ids::CUST_UBER_ID;
-    use meteroid_store::domain::price_components::CreditExpiry;
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::price_components::CreditExpiry;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
 
     let usage = held_usage();
     usage.set(1_000);
@@ -522,8 +522,8 @@ async fn plan_change_previews_read_metering_outside_transactions() {
 async fn a_plan_change_checkout_reads_metering_before_locking_the_customer() {
     use super::credit_plan_change::{SCALE, STUDIO, halyard, invoice, pay, scale_usage, start};
     use crate::data::ids::{CUST_UBER_ID, CUST_UBER_PAYMENT_METHOD_ID};
-    use meteroid_store::domain::checkout_sessions::CheckoutCompletionResult;
-    use meteroid_store::domain::price_components::CreditExpiry;
+    use meteroid_domain::checkout_sessions::CheckoutCompletionResult;
+    use meteroid_domain::price_components::CreditExpiry;
 
     let usage = held_usage();
     usage.set(1_000);
@@ -575,9 +575,9 @@ async fn a_plan_change_checkout_reads_metering_before_locking_the_customer() {
 /// Scale with a quarterly 900.00 pack of 900.00 of credit, held with metering at 1,000 units.
 async fn scale_with_a_quarterly_pack(with_usage: bool) -> (TestEnv, Arc<HeldUsage>) {
     use super::credit_plan_change::{SCALE, halyard, new_pack_product, scale_usage};
-    use meteroid_store::domain::enums::BillingPeriodEnum;
-    use meteroid_store::domain::price_components::{CreditExpiry, PriceEntry, PriceInput};
-    use meteroid_store::domain::prices::Pricing;
+    use meteroid_domain::enums::BillingPeriodEnum;
+    use meteroid_domain::price_components::{CreditExpiry, PriceEntry, PriceInput};
+    use meteroid_domain::prices::Pricing;
     use meteroid_store::repositories::price_components::PriceComponentInterface;
     use rust_decimal_macros::dec;
 

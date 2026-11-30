@@ -348,9 +348,9 @@ async fn a_rate_cards_changes_are_logged_with_who_made_them() {
 #[tokio::test]
 async fn a_rate_card_rates_a_metric_declaring_its_dimension_values() {
     use common_domain::actor::Actor;
-    use meteroid_store::domain::BillableMetricNew;
-    use meteroid_store::domain::billable_metrics::{Dimension, SegmentationMatrix};
-    use meteroid_store::domain::enums::BillingMetricAggregateEnum;
+    use meteroid_domain::BillableMetricNew;
+    use meteroid_domain::billable_metrics::{Dimension, SegmentationMatrix};
+    use meteroid_domain::enums::BillingMetricAggregateEnum;
     use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 
     helpers::init::logging();
@@ -420,7 +420,7 @@ async fn a_rate_card_rates_a_metric_declaring_its_dimension_values() {
 #[tokio::test]
 async fn a_cost_card_is_absent_from_cores_rate_card_apis() {
     use common_domain::actor::Actor;
-    use meteroid_store::domain::rate_cards::{
+    use meteroid_domain::rate_cards::{
         RateCardDenomination, RateCardNew, RateCardPurpose, RateCardUnmatched,
     };
     use meteroid_store::repositories::RateCardsInterface;

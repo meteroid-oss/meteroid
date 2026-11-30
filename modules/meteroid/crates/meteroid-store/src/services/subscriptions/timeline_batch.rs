@@ -5,12 +5,12 @@ use common_domain::ids::{SubscriptionId, TenantId};
 use diesel_models::subscriptions::SubscriptionRow;
 use scoped_futures::ScopedFutureExt;
 
-use crate::StoreResult;
-use crate::domain::subscription_phases::TimelineOp;
-use crate::errors::StoreError;
 use crate::services::Services;
 use crate::services::subscriptions::{phases, terms, timeline_items};
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::subscription_phases::TimelineOp;
 
 impl Services {
     /// The invoices the subscription would bill with `ops` applied, read in a transaction rolled
@@ -22,7 +22,7 @@ impl Services {
         subscription_id: SubscriptionId,
         ops: Vec<TimelineOp>,
         months: u32,
-    ) -> StoreResult<crate::services::timeline::Projection> {
+    ) -> StoreResult<meteroid_domain::timeline::Projection> {
         let mut projection = None;
         let rolled_back = self
             .store

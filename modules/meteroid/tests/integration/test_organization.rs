@@ -392,8 +392,8 @@ async fn test_delete_production_tenant_blocked() {
 async fn test_restoring_the_last_tenant_brings_back_its_status_and_organization() {
     use crate::data::ids;
     use diesel_models::organizations::OrganizationRow;
-    use meteroid_store::domain::enums::TenantStatusEnum;
-    use meteroid_store::domain::org_security_audit_log::SecurityRequestContext;
+    use meteroid_domain::enums::TenantStatusEnum;
+    use meteroid_domain::org_security_audit_log::SecurityRequestContext;
     use meteroid_store::repositories::tenants::TenantInterface;
 
     helpers::init::logging();
@@ -447,9 +447,9 @@ mod signup_production_tenant {
     use meteroid_app::features::{
         Entitlements, FeatureGate, OssEntitlements, ResolvedEntitlements, quotas,
     };
-    use meteroid_store::StoreResult;
-    use meteroid_store::domain::TenantEnvironmentEnum;
-    use meteroid_store::errors::StoreError;
+    use meteroid_domain::StoreResult;
+    use meteroid_domain::TenantEnvironmentEnum;
+    use meteroid_domain::errors::StoreError;
     use meteroid_store::hooks::OrganizationHooks;
     use meteroid_store::repositories::tenants::TenantInterface;
 

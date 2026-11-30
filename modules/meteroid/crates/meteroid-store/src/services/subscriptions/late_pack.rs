@@ -1,10 +1,6 @@
 //! What a period pack funded after its period was invoiced would have paid of that period on time:
 //! at its expiry, the period's usage as invoiced, drawn from it first (with any other credit
 //! lapsing then) as the expiry settlement draws: promotional before tax, paid after it.
-use crate::StoreResult;
-use crate::domain::credit::LedgerEntryKind;
-use crate::domain::credit_units::DenominationCode;
-use crate::domain::{LineItem, LineItemKind};
 use crate::repositories::credit::allocation::{GrantCandidate, GrantPool};
 use crate::repositories::credit::customer_credit::{UsageOwed, candidate, normalized_currency};
 use crate::repositories::credit_notes::Returned;
@@ -15,6 +11,10 @@ use crate::store::PgConn;
 use chrono::NaiveDate;
 use common_domain::ids::{CreditGrantId, SubscriptionId, TenantId};
 use diesel_models::customer_credit::{CustomerCreditEntryRow, CustomerCreditGrantRow};
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit::LedgerEntryKind;
+use meteroid_domain::credit_units::DenominationCode;
+use meteroid_domain::{LineItem, LineItemKind};
 use std::collections::HashMap;
 
 /// A period pack paid after its period was invoiced: its paid grant and its bonus, if any.

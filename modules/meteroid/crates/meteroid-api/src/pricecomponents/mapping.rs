@@ -5,10 +5,10 @@ pub mod components {
         fee_structure_from_proto, fee_structure_to_proto,
     };
     use common_domain::ids::ProductId;
+    use meteroid_domain::price_components as domain;
+    use meteroid_domain::prices::FeeStructure;
     use meteroid_grpc::meteroid::api::components::v1 as api;
     use meteroid_grpc::meteroid::api::prices::v1 as proto;
-    use meteroid_store::domain::price_components as domain;
-    use meteroid_store::domain::prices::FeeStructure;
     use tonic::Status;
 
     pub fn domain_to_api(comp: domain::PriceComponent) -> api::PriceComponent {

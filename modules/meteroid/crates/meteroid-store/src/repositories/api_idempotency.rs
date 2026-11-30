@@ -1,11 +1,11 @@
-use crate::StoreResult;
-use crate::domain::credit::ApiIdempotency;
-use crate::errors::StoreError;
 use crate::store::PgConn;
 use common_domain::ids::TenantId;
 use diesel_models::api_idempotency::ApiIdempotencyKeyRowNew;
 use diesel_models::query::api_idempotency::ApiIdempotencyClaim;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit::ApiIdempotency;
+use meteroid_domain::errors::StoreError;
 use std::future::Future;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -47,7 +47,7 @@ pub(crate) fn key_reused() -> Report<StoreError> {
     Report::new(StoreError::Conflict(
         "this Idempotency-Key was already used with a different request".to_owned(),
     ))
-    .attach_opaque(crate::errors::IdempotencyKeyReused)
+    .attach_opaque(meteroid_domain::errors::IdempotencyKeyReused)
 }
 
 /// The v2 middleware's operation: every v2 write of a tenant shares its key space.
@@ -90,7 +90,7 @@ fn another_run_committed() -> Report<StoreError> {
     Report::new(StoreError::Conflict(
         "another request with this Idempotency-Key already made its write".to_owned(),
     ))
-    .attach_opaque(crate::errors::IdempotencyRunCommitted)
+    .attach_opaque(meteroid_domain::errors::IdempotencyRunCommitted)
 }
 
 impl WriteMark {

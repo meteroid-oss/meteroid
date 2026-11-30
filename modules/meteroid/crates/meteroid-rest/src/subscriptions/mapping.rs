@@ -11,9 +11,9 @@ use common_domain::ids::{
     AliasOr, CouponId, CustomerId, PlanOptionId, PlanVersionId, ResourceId, SubscriptionId,
 };
 use meteroid_app::errors::RestApiError;
-use meteroid_store::domain;
-use meteroid_store::domain::enums::ScheduledEventTypeEnum;
-use meteroid_store::domain::{CreateSubscription, SubscriptionNew, SubscriptionPatch};
+use meteroid_domain as domain;
+use meteroid_domain::enums::ScheduledEventTypeEnum;
+use meteroid_domain::{CreateSubscription, SubscriptionNew, SubscriptionPatch};
 
 pub fn domain_to_rest(s: domain::Subscription) -> Result<Subscription, RestApiError> {
     Ok(Subscription {
@@ -239,7 +239,7 @@ pub fn rest_to_domain_create_request(
             // v1's days: the plan's trial when absent, none at 0, else its days with the plan's
             // trial's freeness and features.
             offer: Default::default(),
-            trial: meteroid_store::domain::trials::TrialRequest::from_days(sub.trial_days, None),
+            trial: meteroid_domain::trials::TrialRequest::from_days(sub.trial_days, None),
             start_date: sub.start_date,
             end_date: sub.end_date,
             billing_day_anchor: sub.billing_day_anchor,

@@ -8,7 +8,7 @@ use axum::response::IntoResponse;
 use common_domain::ids::ProductId;
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::StatusCode;
-use meteroid_store::domain::ProductNew;
+use meteroid_domain::ProductNew;
 use meteroid_store::repositories::products::{ProductInterface, ProductUpdate};
 
 use crate::products::mapping;
@@ -143,7 +143,7 @@ async fn charge_structures(
     app_state: &AppState,
     tenant_id: common_domain::ids::TenantId,
     product_id: ProductId,
-) -> Result<Vec<meteroid_store::domain::prices::FeeStructure>, RestApiError> {
+) -> Result<Vec<meteroid_domain::prices::FeeStructure>, RestApiError> {
     Ok(app_state
         .store
         .product_list_facts(tenant_id, &[product_id])
@@ -244,7 +244,7 @@ pub async fn update_product(
         let sells_credit = charge_structures(&app_state, authorized_state.tenant_id, product_id)
             .await?
             .iter()
-            .any(meteroid_store::domain::prices::FeeStructure::is_credit);
+            .any(meteroid_domain::prices::FeeStructure::is_credit);
         ensure_credit_pricing_allowed(
             app_state.feature_resolver.as_ref(),
             authorized_state.organization_id,

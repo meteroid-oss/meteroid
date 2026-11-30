@@ -17,17 +17,17 @@ use common_domain::ids::{
 use error_stack::Report;
 use rust_decimal::Decimal;
 
-use crate::StoreResult;
-use crate::constants::Currency;
-use crate::domain::enums::{BillingType, SubscriptionFeeBillingPeriod};
-use crate::domain::price_components::{RatingModel, fixed_quantity_line};
-use crate::domain::{
-    BillableMetric, LineItem, SubscriptionFee, SubscriptionFeeInterface, UsagePricingModel,
-};
-use crate::errors::StoreError;
 use crate::services::invoice_lines::component::{is_usage_based_line, pinned_unit_price};
 use crate::services::invoice_lines::fees::pricing_error;
 use crate::services::subscriptions::proration::is_period_tied;
+use meteroid_domain::StoreResult;
+use meteroid_domain::constants::Currency;
+use meteroid_domain::enums::{BillingType, SubscriptionFeeBillingPeriod};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::price_components::{RatingModel, fixed_quantity_line};
+use meteroid_domain::{
+    BillableMetric, LineItem, SubscriptionFee, SubscriptionFeeInterface, UsagePricingModel,
+};
 
 /// A metric's unit conversion, applied to each group's window total before pricing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -199,7 +199,7 @@ pub fn fee_of<T: SubscriptionFeeInterface>(
                 multiplier,
                 overrides,
             } => resolved.rate_cards.get(rate_card_id).map(|card| {
-                crate::domain::price_components::card_rates_with_overrides(
+                meteroid_domain::price_components::card_rates_with_overrides(
                     card,
                     *multiplier,
                     overrides,
@@ -563,11 +563,6 @@ impl Pricer<StoreFee> for StorePricer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::UsagePeriod;
-    use crate::domain::credit_units::FeeCreditUnit;
-    use crate::domain::enums::BillingMetricAggregateEnum;
-    use crate::domain::price_components::{CreditExpiry, DimensionRate, DimensionRates};
-    use crate::domain::{LineItemKind, TierRow, UsagePricingModel};
     use crate::services::clients::usage::{GroupedUsageData, UsageData};
     use crate::services::invoice_lines::component::{
         capacity_overage_lines, convert_usage_units, usage_lines as store_usage_lines,
@@ -577,6 +572,11 @@ mod tests {
     use billing_core::reconcile::Term;
     use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
     use common_domain::ids::{BaseId, CreditUnitId, ProductFamilyId, TenantId};
+    use meteroid_domain::UsagePeriod;
+    use meteroid_domain::credit_units::FeeCreditUnit;
+    use meteroid_domain::enums::BillingMetricAggregateEnum;
+    use meteroid_domain::price_components::{CreditExpiry, DimensionRate, DimensionRates};
+    use meteroid_domain::{LineItemKind, TierRow, UsagePricingModel};
     use rust_decimal_macros::dec;
     use uuid::Uuid;
 
@@ -813,7 +813,7 @@ mod tests {
         let fee = store_fee(SubscriptionFee::Slot {
             unit: "seat".to_owned(),
             quantity_id: None,
-            model: crate::domain::price_components::RatingModel::PerUnit { rate: dec!(25) },
+            model: meteroid_domain::price_components::RatingModel::PerUnit { rate: dec!(25) },
             min_slots: Some(5),
             max_slots: Some(20),
             initial_slots: 1,
@@ -840,7 +840,7 @@ mod tests {
         let fee = store_fee(SubscriptionFee::Slot {
             unit: "seat".to_owned(),
             quantity_id: None,
-            model: crate::domain::price_components::RatingModel::PerUnit { rate: dec!(25) },
+            model: meteroid_domain::price_components::RatingModel::PerUnit { rate: dec!(25) },
             min_slots: None,
             max_slots: None,
             initial_slots: 4,
@@ -1243,7 +1243,7 @@ mod tests {
                 })
                 .collect(),
             unit_size: Decimal::ONE,
-            on_unmatched: crate::domain::rate_cards::RateCardUnmatched::Ignore,
+            on_unmatched: meteroid_domain::rate_cards::RateCardUnmatched::Ignore,
         }
     }
 
@@ -1283,12 +1283,12 @@ mod tests {
             unit_conversion_factor: None,
             unit_conversion_rounding: None,
             rated_dimensions: vec!["region".to_owned()],
-            ..tokens(crate::domain::enums::UnitConversionRoundingEnum::None)
+            ..tokens(meteroid_domain::enums::UnitConversionRoundingEnum::None)
         };
         // The plan's price rated eu at 2: the subscription's override rates it at 5, and `*`
         // at 1.
         let overridden = region_rates(&[("eu", dec!(5)), ("*", dec!(1))]);
-        let component = crate::domain::SubscriptionComponent {
+        let component = meteroid_domain::SubscriptionComponent {
             id: SubscriptionPriceComponentId::new(),
             price_component_id: None,
             product_id: None,
@@ -1348,7 +1348,7 @@ mod tests {
         assert_eq!(rates[0].amount, 5);
     }
 
-    fn tokens(rounding: crate::domain::enums::UnitConversionRoundingEnum) -> BillableMetric {
+    fn tokens(rounding: meteroid_domain::enums::UnitConversionRoundingEnum) -> BillableMetric {
         BillableMetric {
             id: BillableMetricId::new(),
             name: "Tokens".to_owned(),
@@ -1381,7 +1381,7 @@ mod tests {
     /// The numbers of `invoice_and_live_projection_price_rounded_usage_alike`.
     #[test]
     fn usage_is_converted_to_the_metrics_unit_before_pricing() {
-        use crate::domain::enums::UnitConversionRoundingEnum as Rounding;
+        use meteroid_domain::enums::UnitConversionRoundingEnum as Rounding;
         let model = UsagePricingModel::PerUnit { rate: dec!(12) };
         let usage: &[(&[(&str, &str)], Decimal)] = &[
             (&[("model", "standard")], dec!(9_004_601)),
@@ -1393,7 +1393,7 @@ mod tests {
             (Rounding::Nearest, 10_800),
         ] {
             let metric = tokens(rounding);
-            let component = crate::domain::SubscriptionComponent {
+            let component = meteroid_domain::SubscriptionComponent {
                 id: SubscriptionPriceComponentId::new(),
                 price_component_id: None,
                 product_id: None,
@@ -1455,7 +1455,7 @@ mod tests {
 
     #[test]
     fn fee_of_refuses_what_cannot_be_priced() {
-        let add_on = |fee: SubscriptionFee| crate::domain::SubscriptionAddOn {
+        let add_on = |fee: SubscriptionFee| meteroid_domain::SubscriptionAddOn {
             id: SubscriptionAddOnId::new(),
             subscription_id: common_domain::ids::SubscriptionId::new(),
             add_on_id: common_domain::ids::AddOnId::new(),
@@ -1570,7 +1570,7 @@ mod tests {
     #[test]
     fn pins_are_read_from_the_drafts_lines_of_the_fee() {
         let metric = BillableMetricId::new();
-        let component = crate::domain::SubscriptionComponent {
+        let component = meteroid_domain::SubscriptionComponent {
             id: SubscriptionPriceComponentId::new(),
             price_component_id: None,
             product_id: None,
@@ -1628,7 +1628,7 @@ mod tests {
             quantity: 1,
             credit_amount: dec!(500),
             expiry: None,
-            credit_unit: Some(crate::domain::credit_units::CreditUnitRef {
+            credit_unit: Some(meteroid_domain::credit_units::CreditUnitRef {
                 unit_id: unit,
                 code: "CREDITS".to_owned(),
                 precision: 0,
@@ -1692,7 +1692,7 @@ mod tests {
         let fee = store_fee(SubscriptionFee::Slot {
             unit: "seat".to_owned(),
             quantity_id: None,
-            model: crate::domain::price_components::RatingModel::PerUnit { rate: Decimal::MAX },
+            model: meteroid_domain::price_components::RatingModel::PerUnit { rate: Decimal::MAX },
             min_slots: None,
             max_slots: None,
             initial_slots: 0,

@@ -1,19 +1,5 @@
 use std::collections::HashMap;
 
-use crate::StoreResult;
-use crate::domain::entitlements::EntitlementSpec;
-use crate::domain::entity_activity::Actor;
-use crate::domain::enums::FeeTypeEnum;
-use crate::domain::outbox_event::{OutboxEvent, ProductEvent};
-use crate::domain::plan_options::PlanOption;
-use crate::domain::price_cells;
-use crate::domain::price_components::PriceComponent;
-use crate::domain::prices::FeeStructure;
-use crate::domain::{
-    PaginatedVec, PaginationRequest, Price, Product, ProductListFacts, ProductNew,
-    ProductPlanUsage, ProductUsage, ProductWithLatestPrice, validate_product_appearance,
-};
-use crate::errors::StoreError;
 use crate::repositories::add_ons::enrich_add_ons;
 use crate::repositories::entitlements::set_product_feature_defaults_tx;
 use crate::repositories::price_components::attach_prices;
@@ -30,6 +16,20 @@ use diesel_models::product_families::ProductFamilyRow;
 use diesel_models::products::{ProductRow, ProductRowNew, ProductRowPatch};
 use diesel_models::tax_categories::TaxCategoryRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::entitlements::EntitlementSpec;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::enums::FeeTypeEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::{OutboxEvent, ProductEvent};
+use meteroid_domain::plan_options::PlanOption;
+use meteroid_domain::price_cells;
+use meteroid_domain::price_components::PriceComponent;
+use meteroid_domain::prices::FeeStructure;
+use meteroid_domain::{
+    PaginatedVec, PaginationRequest, Price, Product, ProductListFacts, ProductNew,
+    ProductPlanUsage, ProductUsage, ProductWithLatestPrice, validate_product_appearance,
+};
 use scoped_futures::ScopedFutureExt;
 
 /// A product may only reference a category the tenant can see (built-in, or its own).
@@ -120,7 +120,7 @@ async fn v1_fee_type(
         .await?
         .remove(&product.id)
         .unwrap_or_default();
-    Ok(crate::domain::products::single_structure(&structures)
+    Ok(meteroid_domain::products::single_structure(&structures)
         .or(product.legacy_fee_structure.as_ref())
         .map(FeeStructure::fee_type))
 }
@@ -133,7 +133,7 @@ async fn insert_product(
     legacy_fee_structure: Option<FeeStructure>,
 ) -> StoreResult<Product> {
     if let Some(code) = code.as_deref() {
-        crate::domain::catalog_codes::validate_code(code, ProductId::PREFIX)
+        meteroid_domain::catalog_codes::validate_code(code, ProductId::PREFIX)
             .map_err(Report::new)?;
     }
     let mut conn = store.get_conn().await?;

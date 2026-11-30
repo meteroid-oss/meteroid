@@ -40,9 +40,9 @@ pub enum ConfigValue {
     Json(JsonConfigValue),
 }
 
-impl From<meteroid_store::domain::entitlements::ConfigValue> for ConfigValue {
-    fn from(v: meteroid_store::domain::entitlements::ConfigValue) -> Self {
-        use meteroid_store::domain::entitlements::ConfigValue as D;
+impl From<meteroid_domain::entitlements::ConfigValue> for ConfigValue {
+    fn from(v: meteroid_domain::entitlements::ConfigValue) -> Self {
+        use meteroid_domain::entitlements::ConfigValue as D;
         match v {
             D::Number(d) => ConfigValue::Number(NumberConfigValue { value: d }),
             D::Boolean(b) => ConfigValue::Boolean(BooleanConfigValue { value: b }),

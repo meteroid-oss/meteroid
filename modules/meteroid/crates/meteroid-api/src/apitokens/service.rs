@@ -2,13 +2,13 @@ use tonic::{Request, Response, Status};
 
 use common_domain::ids::ApiTokenId;
 use common_grpc::middleware::server::auth::RequestExt;
+use meteroid_domain as domain;
 use meteroid_grpc::meteroid::api::apitokens::v1::{
     CreateApiTokenRequest, CreateApiTokenResponse, CreatePublishableKeyRequest,
     CreatePublishableKeyResponse, ListApiTokensRequest, ListApiTokensResponse,
     RevokeApiTokenRequest, RevokeApiTokenResponse, RollApiTokenRequest, RollApiTokenResponse,
     api_tokens_service_server::ApiTokensService,
 };
-use meteroid_store::domain;
 use meteroid_store::repositories::api_tokens::ApiTokensInterface;
 
 use crate::apitokens::error::ApiTokenApiError;

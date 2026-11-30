@@ -6,8 +6,8 @@
 use std::collections::HashMap;
 
 use chrono::{Duration, NaiveDate, NaiveDateTime, NaiveTime};
-use meteroid_store::domain::BillingPeriodEnum;
-use meteroid_store::domain::price_components::{CreditExpiry, CreditRollover};
+use meteroid_domain::BillingPeriodEnum;
+use meteroid_domain::price_components::{CreditExpiry, CreditRollover};
 use rust_decimal::{Decimal, RoundingStrategy};
 use rust_decimal_macros::dec;
 
@@ -1275,12 +1275,12 @@ fn expiring_credit_pays_the_usage_it_covered_before_lapsing() {
 #[test]
 fn every_component_maps_to_an_engine_valid_price() {
     use common_domain::ids::{BaseId, BillableMetricId, CreditUnitId, ProductFamilyId, TenantId};
-    use meteroid_store::domain::price_components::PriceEntry;
-    use meteroid_store::domain::prices::{Pricing, validate_price_credit_unit, validate_pricing};
+    use meteroid_domain::price_components::PriceEntry;
+    use meteroid_domain::prices::{Pricing, validate_price_credit_unit, validate_pricing};
 
     let scenario = ai_credits_scenario();
     let spec = &scenario.metrics[0];
-    let metric = meteroid_store::domain::BillableMetric {
+    let metric = meteroid_domain::BillableMetric {
         attributed_to_type_id: None,
         attribution_property: None,
         id: BillableMetricId::new(),

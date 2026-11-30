@@ -1,7 +1,7 @@
 use common_domain::ids::{OrganizationId, TenantId};
+use meteroid_domain::billable_metrics::normalize_usage_breakdown_key;
+use meteroid_domain::enums::TenantEnvironmentEnum;
 use meteroid_store::Store;
-use meteroid_store::domain::billable_metrics::normalize_usage_breakdown_key;
-use meteroid_store::domain::enums::TenantEnvironmentEnum;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use std::sync::Arc;
@@ -433,7 +433,7 @@ pub async fn portal_gate_open(
     store: &Store,
     tenant_id: TenantId,
     code: FeatureCode,
-) -> meteroid_store::StoreResult<bool> {
+) -> meteroid_domain::StoreResult<bool> {
     gate_open_for_tenant(resolver, store, tenant_id, code).await
 }
 
@@ -557,7 +557,7 @@ pub async fn gate_open_for_tenant(
     store: &Store,
     tenant_id: TenantId,
     code: FeatureCode,
-) -> meteroid_store::StoreResult<bool> {
+) -> meteroid_domain::StoreResult<bool> {
     use meteroid_store::repositories::tenants::TenantInterface;
 
     let tenant = store.find_tenant_by_id(tenant_id).await?;
@@ -757,7 +757,7 @@ pub async fn ensure_change_allowed(
 pub async fn ensure_schedule_allowed(
     resolver: &dyn Entitlements,
     org_id: OrganizationId,
-    schedule: Option<&meteroid_store::domain::quotes::QuoteSchedule>,
+    schedule: Option<&meteroid_domain::quotes::QuoteSchedule>,
 ) -> Result<(), tonic::Status> {
     let Some(schedule) = schedule else {
         return Ok(());

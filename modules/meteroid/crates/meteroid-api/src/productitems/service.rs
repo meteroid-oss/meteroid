@@ -1,6 +1,8 @@
 use common_domain::ids::{BillableMetricId, ProductFamilyId, ProductId, TaxCategoryId};
 use common_grpc::middleware::server::auth::RequestExt;
 use meteroid_app::features::ensure_credit_pricing_allowed;
+use meteroid_domain as domain;
+use meteroid_domain::prices::FeeStructure;
 use meteroid_grpc::meteroid::api::prices::v1 as prices_proto;
 use meteroid_grpc::meteroid::api::products::v1::{
     ArchiveProductRequest, ArchiveProductResponse, CreateProductRequest, CreateProductResponse,
@@ -10,8 +12,6 @@ use meteroid_grpc::meteroid::api::products::v1::{
     UnarchiveProductRequest, UnarchiveProductResponse, UpdateProductRequest, UpdateProductResponse,
     products_service_server::ProductsService,
 };
-use meteroid_store::domain;
-use meteroid_store::domain::prices::FeeStructure;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 use meteroid_store::repositories::prices::PriceInterface;
 use meteroid_store::repositories::products::{ProductInterface, ProductUpdate};

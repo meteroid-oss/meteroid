@@ -15,14 +15,14 @@ use diesel_models::subscriptions::{SubscriptionRow, SubscriptionRowNew};
 use error_stack::Report;
 use scoped_futures::ScopedFutureExt;
 
-use crate::StoreResult;
-use crate::domain::enums::BillingPeriodEnum;
-use crate::errors::StoreError;
 use crate::repositories::subscriptions::usage_attribution::{self, FeeRowId};
 use crate::services::Services;
 use crate::store::PgConn;
 use diesel_models::subscription_add_ons::SubscriptionAddOnRow;
 use diesel_models::subscription_components::SubscriptionComponentRow;
+use meteroid_domain::StoreResult;
+use meteroid_domain::enums::BillingPeriodEnum;
+use meteroid_domain::errors::StoreError;
 
 pub mod pending;
 
@@ -78,7 +78,7 @@ pub(crate) async fn record_inserted_tx(
     actor: &Actor,
     inserted: &[(
         &SubscriptionRowNew,
-        Option<&crate::domain::trials::ResolvedTrial>,
+        Option<&meteroid_domain::trials::ResolvedTrial>,
     )],
 ) -> StoreResult<()> {
     let now = common_clock::now().naive_utc();
@@ -231,7 +231,7 @@ pub(crate) async fn trial_cancels_on_tx(
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
 ) -> StoreResult<Option<NaiveDate>> {
-    use crate::domain::trials::TrialEnd;
+    use meteroid_domain::trials::TrialEnd;
     let Some(until) = db(SubscriptionTrialRow::find(conn, subscription_id).await)?
         .filter(|trial| {
             trial.outcome.is_none() && TrialEnd::parse(&trial.end_action) == TrialEnd::Cancel
@@ -480,7 +480,7 @@ pub(crate) async fn settle_start_tx(
 pub(crate) async fn record_trial_outcome_tx(
     conn: &mut PgConn,
     subscription_id: SubscriptionId,
-    outcome: Option<(crate::domain::trials::TrialOutcome, NaiveDateTime)>,
+    outcome: Option<(meteroid_domain::trials::TrialOutcome, NaiveDateTime)>,
 ) -> StoreResult<()> {
     db(SubscriptionTrialRow::record_outcome(
         conn,
@@ -572,8 +572,8 @@ pub(crate) async fn cadence_of_change(
     as_created: bool,
     closed: &[common_domain::ids::SubscriptionAddOnId],
 ) -> StoreResult<DbBillingPeriod> {
-    use crate::domain::enums::SubscriptionFeeBillingPeriod;
     use diesel_models::subscription_add_ons::SubscriptionAddOnRow;
+    use meteroid_domain::enums::SubscriptionFeeBillingPeriod;
     if !as_created {
         return Ok(cadence);
     }

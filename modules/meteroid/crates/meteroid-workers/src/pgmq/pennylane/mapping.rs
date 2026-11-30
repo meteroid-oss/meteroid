@@ -2,7 +2,7 @@
 //! a message the merchant can act on.
 
 use chrono::NaiveDate;
-use meteroid_store::domain::{
+use meteroid_domain::{
     Address, CreditNote, Customer, CustomerType, Invoice, LineItem, TaxBreakdownItem,
     TaxExemptionType, TaxKind,
 };

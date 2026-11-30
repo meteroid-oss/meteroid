@@ -45,6 +45,7 @@ url.workspace = true
 jsonwebtoken = { workspace = true }
 image = { workspace = true }
 meteroid-store.workspace = true
+meteroid-domain.workspace = true
 meteroid-invoicing.workspace = true
 lazy-regex.workspace = true
 moka = { workspace = true, features = ["future"] }

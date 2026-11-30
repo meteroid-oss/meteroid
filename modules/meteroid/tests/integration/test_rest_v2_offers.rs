@@ -7,11 +7,11 @@ use crate::test_rest_v2::{Answer, Fixture, fixture};
 use crate::test_rest_v2_subscriptions::seed;
 use common_domain::actor::Actor;
 use common_domain::ids::{CouponId, OfferId};
-use meteroid_store::domain::coupons::{CouponNew, CouponOptions, CouponTerms};
-use meteroid_store::domain::offers::{
+use meteroid_domain::coupons::{CouponNew, CouponOptions, CouponTerms};
+use meteroid_domain::offers::{
     GrantAnchor, GrantCredit, GrantDefinition, GrantDuration, GrantWindow, OfferGrantNew, OfferNew,
 };
-use meteroid_store::domain::trials::TrialEligibility;
+use meteroid_domain::trials::TrialEligibility;
 use meteroid_store::repositories::coupons::{CouponInterface, CouponInterfaceAuto};
 use reqwest::StatusCode;
 use rust_decimal_macros::dec;
@@ -546,7 +546,7 @@ async fn v1_coupon_list_and_get_omit_coupons_giving_an_offer() {
 #[tokio::test]
 async fn every_rest_redemption_path_writes_an_application_naming_the_code() {
     use common_domain::ids::{BaseId, SubscriptionId};
-    use meteroid_store::domain::offers::OfferSource;
+    use meteroid_domain::offers::OfferSource;
     use std::str::FromStr;
     let f = fixture().await;
     seed(&f).await;

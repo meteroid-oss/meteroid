@@ -7,7 +7,7 @@ use common_domain::ids::{
 };
 use diesel_async::{RunQueryDsl, SimpleAsyncConnection};
 use diesel_models::enums::BillingPeriodEnum;
-use meteroid_store::domain::BillingType;
+use meteroid_domain::BillingType;
 use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 use rstest::rstest;
 use rust_decimal_macros::dec;

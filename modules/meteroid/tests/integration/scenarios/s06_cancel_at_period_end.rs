@@ -4,10 +4,10 @@
 use common_domain::actor::Actor;
 use common_domain::ids::CreditGrantId;
 use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
-use meteroid_store::domain::LineItemKind;
-use meteroid_store::domain::outbox_event::OutboxEvent;
-use meteroid_store::domain::pgmq::PgmqQueue;
-use meteroid_store::domain::wallet_events::{CreditGrantExpiredEvent, GrantLapseReason};
+use meteroid_domain::LineItemKind;
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::pgmq::PgmqQueue;
+use meteroid_domain::wallet_events::{CreditGrantExpiredEvent, GrantLapseReason};
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::pgmq::PgmqInterface;

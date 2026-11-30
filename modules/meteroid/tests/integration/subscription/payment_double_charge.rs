@@ -15,11 +15,11 @@ use common_domain::ids::CheckoutSessionId;
 use crate::data::ids::*;
 use crate::harness::{InvoicesAssertExt, TestEnv, subscription, test_env};
 
-use meteroid_store::domain::CreateCheckoutSession;
-use meteroid_store::domain::PaymentStatusEnum;
-use meteroid_store::domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
-use meteroid_store::domain::connectors::MockChargeBehavior;
-use meteroid_store::domain::outbox_event::PaymentTransactionEvent;
+use meteroid_domain::CreateCheckoutSession;
+use meteroid_domain::PaymentStatusEnum;
+use meteroid_domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
+use meteroid_domain::connectors::MockChargeBehavior;
+use meteroid_domain::outbox_event::PaymentTransactionEvent;
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 use meteroid_store::repositories::payment_transactions::PaymentTransactionInterface;
 
@@ -634,7 +634,7 @@ async fn test_cancelled_checkout_charge_is_recorded(#[future] test_env: TestEnv)
         .expect_err("a cancelled charge does not complete the checkout");
     assert!(matches!(
         err.current_context(),
-        meteroid_store::errors::StoreError::PaymentError(_)
+        meteroid_domain::errors::StoreError::PaymentError(_)
     ));
 
     let txs = session_transactions(&env, session.id).await;
@@ -652,7 +652,7 @@ async fn test_cancelled_checkout_charge_is_recorded(#[future] test_env: TestEnv)
 async fn test_checkout_charge_without_an_answer_is_resent_not_charged_again(
     #[future] test_env: TestEnv,
 ) {
-    use meteroid_store::domain::checkout_sessions::CheckoutSessionStatus;
+    use meteroid_domain::checkout_sessions::CheckoutSessionStatus;
 
     let env = test_env.await;
     env.seed_payments().await;
@@ -738,7 +738,7 @@ async fn test_checkout_charge_without_an_answer_is_resent_not_charged_again(
 #[rstest]
 #[tokio::test]
 async fn test_declined_checkout_charge_is_recorded_on_its_attempt(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::checkout_sessions::CheckoutSessionStatus;
+    use meteroid_domain::checkout_sessions::CheckoutSessionStatus;
 
     let env = test_env.await;
     env.seed_payments().await;
@@ -764,7 +764,7 @@ async fn test_declined_checkout_charge_is_recorded_on_its_attempt(#[future] test
     let err = complete().await.expect_err("a declined charge errors");
     assert!(matches!(
         err.current_context(),
-        meteroid_store::errors::StoreError::PaymentError(_)
+        meteroid_domain::errors::StoreError::PaymentError(_)
     ));
     let rows = session_transactions(&env, session.id).await;
     assert_eq!(rows.len(), 1);
@@ -966,7 +966,7 @@ async fn test_capture_for_a_completed_checkout_is_kept_as_credit(#[future] test_
 #[rstest]
 #[tokio::test]
 async fn test_refused_checkout_charge_is_undone(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::checkout_sessions::CheckoutSessionStatus;
+    use meteroid_domain::checkout_sessions::CheckoutSessionStatus;
 
     let env = test_env.await;
     env.seed_payments().await;
@@ -992,7 +992,7 @@ async fn test_refused_checkout_charge_is_undone(#[future] test_env: TestEnv) {
         .expect_err("a refused charge errors");
     assert!(matches!(
         err.current_context(),
-        meteroid_store::errors::StoreError::PaymentProviderError
+        meteroid_domain::errors::StoreError::PaymentProviderError
     ));
 
     assert!(session_transactions(&env, session.id).await.is_empty());
@@ -1006,18 +1006,14 @@ async fn test_refused_checkout_charge_is_undone(#[future] test_env: TestEnv) {
 
 /// A Notion subscription with 5 seats at 10.00, from Jan 1, 2024.
 async fn seats_subscription(env: &TestEnv) -> common_domain::ids::SubscriptionId {
-    seats_billed(
-        env,
-        meteroid_store::domain::enums::BillingPeriodEnum::Monthly,
-    )
-    .await
+    seats_billed(env, meteroid_domain::enums::BillingPeriodEnum::Monthly).await
 }
 
 /// [`seats_subscription`], at most `max` seats.
 async fn seats_up_to(env: &TestEnv, max: u32) -> common_domain::ids::SubscriptionId {
     seats_with(
         env,
-        meteroid_store::domain::enums::BillingPeriodEnum::Monthly,
+        meteroid_domain::enums::BillingPeriodEnum::Monthly,
         Some(max),
     )
     .await
@@ -1026,19 +1022,19 @@ async fn seats_up_to(env: &TestEnv, max: u32) -> common_domain::ids::Subscriptio
 /// [`seats_subscription`], its seats billed every `cadence`.
 async fn seats_billed(
     env: &TestEnv,
-    cadence: meteroid_store::domain::enums::BillingPeriodEnum,
+    cadence: meteroid_domain::enums::BillingPeriodEnum,
 ) -> common_domain::ids::SubscriptionId {
     seats_with(env, cadence, None).await
 }
 
 async fn seats_with(
     env: &TestEnv,
-    cadence: meteroid_store::domain::enums::BillingPeriodEnum,
+    cadence: meteroid_domain::enums::BillingPeriodEnum,
     max_slots: Option<u32>,
 ) -> common_domain::ids::SubscriptionId {
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput};
-    use meteroid_store::domain::prices::Pricing;
-    use meteroid_store::domain::{
+    use meteroid_domain::price_components::{PriceEntry, PriceInput};
+    use meteroid_domain::prices::Pricing;
+    use meteroid_domain::{
         ComponentOverride, ComponentParameterization, ComponentParameters,
         CreateSubscriptionComponents,
     };
@@ -1065,7 +1061,7 @@ async fn seats_with(
                 cadence,
                 currency: "EUR".to_string(),
                 pricing: Pricing::Slot {
-                    model: meteroid_store::domain::price_components::RatingModel::PerUnit {
+                    model: meteroid_domain::price_components::RatingModel::PerUnit {
                         rate: rust_decimal::Decimal::new(1000, 2),
                     },
                     min_slots: None,
@@ -1095,7 +1091,7 @@ async fn active_seats(env: &TestEnv, sub: common_domain::ids::SubscriptionId) ->
 async fn seat_purchase(
     env: &TestEnv,
     sub: common_domain::ids::SubscriptionId,
-) -> meteroid_store::StoreResult<(meteroid_store::domain::PaymentTransaction, i32)> {
+) -> meteroid_domain::StoreResult<(meteroid_domain::PaymentTransaction, i32)> {
     env.services()
         .complete_slot_upgrade_checkout(
             TENANT_ID,
@@ -1158,7 +1154,7 @@ async fn test_declined_seat_purchase_leaves_nothing_billed(#[future] test_env: T
     let err = seat_purchase(&env, sub).await.expect_err("declined");
     assert!(matches!(
         err.current_context(),
-        meteroid_store::errors::StoreError::PaymentError(_)
+        meteroid_domain::errors::StoreError::PaymentError(_)
     ));
     {
         use diesel::prelude::*;
@@ -1207,11 +1203,7 @@ async fn test_declined_seat_purchase_leaves_nothing_billed(#[future] test_env: T
 async fn test_seats_billed_quarterly_are_prorated_over_their_quarter(#[future] test_env: TestEnv) {
     let env = test_env.await;
     env.seed_payments().await;
-    let sub = seats_billed(
-        &env,
-        meteroid_store::domain::enums::BillingPeriodEnum::Quarterly,
-    )
-    .await;
+    let sub = seats_billed(&env, meteroid_domain::enums::BillingPeriodEnum::Quarterly).await;
 
     let (transaction, seats) = seat_purchase(&env, sub).await.expect("captured");
     assert_eq!(seats, 7);

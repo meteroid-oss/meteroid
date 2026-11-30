@@ -1,10 +1,11 @@
-use crate::StoreResult;
-use crate::domain::entity_activity::{Activity, Actor, AuditInput, EntityActivity, build_row_new};
-use crate::domain::outbox_event::OutboxEvent;
-use crate::errors::StoreError;
 use crate::store::{PgConn, Store, StoreInternal};
+use meteroid_domain::StoreResult;
+use meteroid_domain::entity_activity::{
+    Activity, Actor, AuditInput, EntityActivity, build_row_new,
+};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::OutboxEvent;
 
-use crate::domain::customer_emails::EmailContext;
 use common_domain::actor::ActorType;
 use common_domain::ids::{
     ApiTokenId, BaseId, CustomerId, EntityActivityId, InvoicingEntityId, OAuthAppId,
@@ -18,6 +19,7 @@ use diesel_models::query::entity_activity::{oauth_app_names, workflow_names};
 use diesel_models::sent_email::{SentEmailRow, SentEmailRowNew};
 use diesel_models::users::UserRow;
 use itertools::Itertools;
+use meteroid_domain::customer_emails::EmailContext;
 use scoped_futures::ScopedFutureExt;
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
@@ -47,7 +49,7 @@ pub struct SentEmailAttachment {
 #[derive(Debug, Clone)]
 pub struct SentEmailNew {
     pub tenant_id: TenantId,
-    pub entity_type: crate::domain::entity_activity::EntityType,
+    pub entity_type: meteroid_domain::entity_activity::EntityType,
     pub entity_id: Uuid,
     pub agg_customer_id: Option<CustomerId>,
     pub agg_subscription_id: Option<SubscriptionId>,
@@ -349,7 +351,7 @@ impl EntityActivityInterfaceEmail for Store {
                     tenant_id,
                     entity_type: sent.entity_type.to_string(),
                     entity_id: sent.entity_id,
-                    activity_type: crate::domain::entity_activity::ActivityType::EmailSent
+                    activity_type: meteroid_domain::entity_activity::ActivityType::EmailSent
                         .to_string(),
                     actor_type: actor.actor_type().into(),
                     actor_uuid: actor.as_uuid(),
@@ -444,10 +446,10 @@ impl EntityActivityInterfaceResolveEntities for Store {
     async fn resolve_entity_names(
         &self,
         tenant_id: TenantId,
-        refs: &[(crate::domain::entity_activity::EntityType, Uuid)],
-    ) -> StoreResult<HashMap<(crate::domain::entity_activity::EntityType, Uuid), String>> {
-        use crate::domain::entity_activity::EntityType;
+        refs: &[(meteroid_domain::entity_activity::EntityType, Uuid)],
+    ) -> StoreResult<HashMap<(meteroid_domain::entity_activity::EntityType, Uuid), String>> {
         use diesel_models::query::entity_display as ed;
+        use meteroid_domain::entity_activity::EntityType;
 
         let mut by_type: HashMap<EntityType, Vec<Uuid>> = HashMap::new();
         for (t, id) in refs {
@@ -494,8 +496,8 @@ pub trait EntityActivityInterfaceResolveEntities {
     async fn resolve_entity_names(
         &self,
         tenant_id: TenantId,
-        refs: &[(crate::domain::entity_activity::EntityType, Uuid)],
-    ) -> StoreResult<HashMap<(crate::domain::entity_activity::EntityType, Uuid), String>>;
+        refs: &[(meteroid_domain::entity_activity::EntityType, Uuid)],
+    ) -> StoreResult<HashMap<(meteroid_domain::entity_activity::EntityType, Uuid), String>>;
 }
 
 pub fn user_display(u: &UserRow) -> String {

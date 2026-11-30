@@ -1,9 +1,10 @@
-use crate::StoreResult;
-use crate::domain::{BillableMetric, MetricDefinition, UsagePeriod};
-use crate::errors::StoreError;
 use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::ids::{BaseId, BillableMetricId, CustomerId, TenantId};
 use error_stack::bail;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::usage_costs::{MetricEvent, MetricEventCursor};
+use meteroid_domain::{BillableMetric, MetricDefinition, UsagePeriod};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 
@@ -182,20 +183,6 @@ pub struct UsageSeriesPoint {
     pub window_start: NaiveDateTime,
     pub value: Decimal,
     pub dimensions: HashMap<String, String>,
-}
-
-/// A position in a customer's event stream: events order by (timestamp, id).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MetricEventCursor {
-    pub timestamp_nanos: i64,
-    pub id: String,
-}
-
-#[derive(Debug, Clone)]
-pub struct MetricEvent {
-    pub id: String,
-    pub timestamp: NaiveDateTime,
-    pub properties: HashMap<String, String>,
 }
 
 /// A customer that received events, with the newest activity time seen and the oldest event time

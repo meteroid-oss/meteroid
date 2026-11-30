@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 meteroid-app.workspace = true
-meteroid = { path = "../.." }
+meteroid = { path = "../..", features = ["workers"] }
 anyhow.workspace = true
 async-trait.workspace = true
 backon = { workspace = true }
@@ -39,6 +39,7 @@ meteroid-middleware = { workspace = true, features = ["server"] }
 meteroid-oauth = { workspace = true }
 meteroid-seeder = { workspace = true }
 meteroid-store = { workspace = true, features = ["test-faults"] }
+meteroid-domain.workspace = true
 metering = { workspace = true, features = ["clickhouse", "kafka"] }
 metering-grpc = { workspace = true }
 metering-server = { workspace = true }

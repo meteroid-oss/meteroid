@@ -22,13 +22,13 @@ use meteroid_grpc_mapping::shared;
 
 use common_grpc::middleware::server::auth::RequestExt;
 
-use meteroid_grpc::meteroid::api::stats::v1::mrr_chart_series;
-use meteroid_grpc::meteroid::api::stats::v1::revenue_chart_series;
-use meteroid_grpc::meteroid::api::stats::v1::trial_conversion_series;
-use meteroid_store::domain::stats::{
+use meteroid_domain::stats::{
     build_mrr_chart_by_plan, build_revenue_chart, build_total_mrr_chart, revenue_trend,
     sum_mrr_breakdown,
 };
+use meteroid_grpc::meteroid::api::stats::v1::mrr_chart_series;
+use meteroid_grpc::meteroid::api::stats::v1::revenue_chart_series;
+use meteroid_grpc::meteroid::api::stats::v1::trial_conversion_series;
 
 /// Trailing window (days) the dashboard net-revenue trend compares.
 const REVENUE_TREND_DAYS: u32 = 7;
@@ -54,7 +54,7 @@ impl StatsService for StatsServiceComponents {
 
         let today = common_clock::now().naive_utc().date();
         // The trend needs YTD plus two trailing comparison windows in one series.
-        let trend_from = meteroid_store::utils::datetime::start_of_year(today)
+        let trend_from = meteroid_domain::utils::datetime::start_of_year(today)
             .min(today - chrono::Days::new(2 * REVENUE_TREND_DAYS as u64));
 
         // Revenue trend & total MRR come from the edition's revenue stats; the operational
@@ -160,7 +160,7 @@ impl StatsService for StatsServiceComponents {
                     .get_plan_overview(*plan_id, tenant_id)
                     .await
                     .map_err(|e| Status::internal(format!("Failed to resolve plan: {e}")))?;
-                plans.push(meteroid_store::domain::stats::PlanBrief {
+                plans.push(meteroid_domain::stats::PlanBrief {
                     id: *plan_id,
                     name: overview.name,
                 });

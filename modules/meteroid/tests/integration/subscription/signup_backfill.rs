@@ -11,14 +11,14 @@ use diesel_async::RunQueryDsl;
 use diesel_models::enums::{BillingPeriodEnum as DieselBillingPeriodEnum, SubscriptionStatusEnum};
 use meteroid::workers::batch_jobs::engine::BatchJobProcessor;
 use meteroid::workers::batch_jobs::processors::SignupPlanBackfillProcessor;
-use meteroid_store::domain::batch_jobs::{BatchJob, BatchJobChunk, BatchJobNew};
-use meteroid_store::domain::eligibility::Eligibility;
-use meteroid_store::domain::enums::{BatchJobChunkStatusEnum, BatchJobTypeEnum, CustomerType};
-use meteroid_store::domain::outbox_event::{OutboxEvent, SubscriptionOrigin};
-use meteroid_store::domain::pgmq::PgmqQueue;
-use meteroid_store::domain::prices::{FeeStructure, Pricing};
-use meteroid_store::domain::product_family_journeys::ProductFamilyJourney;
-use meteroid_store::domain::{CustomerNew, CustomerTaxStatus};
+use meteroid_domain::batch_jobs::{BatchJob, BatchJobChunk, BatchJobNew};
+use meteroid_domain::eligibility::Eligibility;
+use meteroid_domain::enums::{BatchJobChunkStatusEnum, BatchJobTypeEnum, CustomerType};
+use meteroid_domain::outbox_event::{OutboxEvent, SubscriptionOrigin};
+use meteroid_domain::pgmq::PgmqQueue;
+use meteroid_domain::prices::{FeeStructure, Pricing};
+use meteroid_domain::product_family_journeys::ProductFamilyJourney;
+use meteroid_domain::{CustomerNew, CustomerTaxStatus};
 use meteroid_store::repositories::batch_jobs::BatchJobsInterface;
 use meteroid_store::repositories::pgmq::PgmqInterface;
 use meteroid_store::repositories::{
@@ -191,7 +191,7 @@ async fn backfill(
     env: &TestEnv,
     version: PlanVersionId,
     customer: CustomerId,
-) -> meteroid_store::StoreResult<BackfillOutcome> {
+) -> meteroid_domain::StoreResult<BackfillOutcome> {
     env.services()
         .backfill_signup_plan(
             Actor::System,
@@ -553,7 +553,7 @@ async fn a_backfill_starts_no_trial() {
 /// backfill gives no offer, so nothing is funded nor marked as given.
 #[tokio::test]
 async fn a_backfill_gives_no_start_offer() {
-    use meteroid_store::domain::offers::{
+    use meteroid_domain::offers::{
         GrantAnchor, GrantCredit, GrantDefinition, GrantDuration, GrantWindow, Keep, OfferGrantNew,
         StartOfferChange,
     };
@@ -636,8 +636,8 @@ async fn concurrent_backfills_start_a_customer_once() {
 /// it checks the permission, the entitlement and who is started.
 #[tokio::test]
 async fn the_batch_job_endpoint_refuses_a_backfill() {
+    use meteroid_domain::PaginationRequest;
     use meteroid_grpc::meteroid::api::batchjobs::v1::{BatchJobType, CreateBatchJobRequest};
-    use meteroid_store::domain::PaginationRequest;
 
     let env = test_env().await;
     signup_plan(&env, Decimal::ZERO, None).await;
@@ -690,8 +690,8 @@ async fn the_batch_job_endpoint_refuses_a_backfill() {
 /// existing customer.
 #[tokio::test]
 async fn a_plan_reading_usage_or_with_a_minimum_starts_no_existing_customer() {
-    use meteroid_store::domain::UsagePricingModel;
-    use meteroid_store::domain::plan_minimums::MinimumScope;
+    use meteroid_domain::UsagePricingModel;
+    use meteroid_domain::plan_minimums::MinimumScope;
     use meteroid_store::repositories::PlansInterface;
 
     async fn refused(env: &TestEnv) {

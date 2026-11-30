@@ -32,10 +32,10 @@ use common_domain::ids::{BaseId, CheckoutSessionId, PlanId, PlanVersionId, Resou
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::StatusCode;
 use meteroid_app::errors::RestApiError;
-use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_store::domain::checkout_sessions::{
+use meteroid_domain::checkout_sessions::{
     CheckoutSession as DomainSession, CheckoutSessionStatus, CheckoutType, CreateCheckoutSession,
 };
+use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 use meteroid_store::repositories::coupons::CouponInterface;
 use meteroid_store::repositories::plans::PlansInterfaceAuto;
@@ -448,7 +448,7 @@ impl<'a, R: Reader> Names<'a, R> {
 
     /// The trial the session was sent, read back as written: its plans by code.
     async fn trial(&mut self, session: &DomainSession) -> Result<Option<Value>, Problem> {
-        use meteroid_store::domain::trials::{
+        use meteroid_domain::trials::{
             TrialEndAction, TrialLength, TrialRequest, TrialWithoutCard,
         };
         Ok(Some(match session.trial_request() {
@@ -811,7 +811,7 @@ pub async fn create_checkout_session(
             payment_methods_config: None,
             components: purchase.components,
             add_ons: (!purchase.add_ons.is_empty()).then_some(
-                meteroid_store::domain::subscription_add_ons::CreateSubscriptionAddOns {
+                meteroid_domain::subscription_add_ons::CreateSubscriptionAddOns {
                     add_ons: purchase.add_ons,
                 },
             ),
@@ -994,7 +994,7 @@ pub async fn cancel_checkout_session(
         Err(error)
             if matches!(
                 error.current_context(),
-                meteroid_store::errors::StoreError::InvalidArgument(_)
+                meteroid_domain::errors::StoreError::InvalidArgument(_)
             ) =>
         {
             return Err(refused());

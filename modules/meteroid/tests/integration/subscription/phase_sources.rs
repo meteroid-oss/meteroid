@@ -3,10 +3,10 @@
 //! own price. Starter is 29.00 + Seats 10.00 a month in advance, renewing on the 1st.
 
 use common_domain::actor::Actor;
-use meteroid_store::domain::charge_sources::ChargeSourceKind;
-use meteroid_store::domain::subscription_components::SubscriptionFee;
-use meteroid_store::domain::subscription_phases::{PhaseMinimum, PhaseTerms};
-use meteroid_store::errors::StoreError;
+use meteroid_domain::charge_sources::ChargeSourceKind;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::subscription_components::SubscriptionFee;
+use meteroid_domain::subscription_phases::{PhaseMinimum, PhaseTerms};
 use rstest::rstest;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;

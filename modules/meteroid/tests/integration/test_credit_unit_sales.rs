@@ -20,16 +20,16 @@ use diesel_models::customer_credit::{CreditPurchaseRow, CustomerCreditOperationR
 
 use diesel_models::products::ProductRowNew;
 use meteroid::workers::pgmq::processors::run_once_invoice_orchestration;
-use meteroid_store::domain::InvoicingEntityPatch;
-use meteroid_store::domain::connectors::MockChargeBehavior;
-use meteroid_store::domain::credit::{
+use meteroid_domain::InvoicingEntityPatch;
+use meteroid_domain::connectors::MockChargeBehavior;
+use meteroid_domain::credit::{
     AutoTopUpChange, ConfigureCreditWallet, CreditGrant, TopUpWallet, UnitPriceChange,
 };
-use meteroid_store::domain::credit_units::{CreditUnitNew, CreditUnitPatch};
-use meteroid_store::domain::enums::{InvoicePaymentStatus, TaxResolverEnum};
-use meteroid_store::domain::payment_transactions::PaymentIntent;
-use meteroid_store::domain::{Address, CustomerTaxRate, PaymentStatusEnum};
-use meteroid_store::errors::StoreError;
+use meteroid_domain::credit_units::{CreditUnitNew, CreditUnitPatch};
+use meteroid_domain::enums::{InvoicePaymentStatus, TaxResolverEnum};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::payment_transactions::PaymentIntent;
+use meteroid_domain::{Address, CustomerTaxRate, PaymentStatusEnum};
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit_notes::{
     CreateCreditNoteParams, CreditLineItem, CreditType,

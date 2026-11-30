@@ -4,7 +4,7 @@
 //! a request extension and keeps anonymous (login) and authenticated
 //! handlers symmetrical.
 
-use meteroid_store::domain::org_security_audit_log::SecurityRequestContext;
+use meteroid_domain::org_security_audit_log::SecurityRequestContext;
 use tonic::Request;
 
 pub const XFF_HEADER: &str = "x-forwarded-for";

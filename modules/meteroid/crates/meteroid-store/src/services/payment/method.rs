@@ -1,12 +1,9 @@
-use crate::StoreResult;
+use crate::adapters::payment::account::ConnectorCapabilities;
 use crate::adapters::payment::initialize_payment_connector;
 use crate::adapters::payment::model::{
     CreateCustomerRequest, IdempotencyKey, MandateSetupInstruction, MandateSetupRequest,
     SetupPurpose,
 };
-use crate::domain::connectors::Connector;
-use crate::domain::{CustomerConnection, PaymentMethodTypeEnum, SetupIntent};
-use crate::errors::StoreError;
 use crate::repositories::customers::CustomersInterfaceAuto;
 use crate::services::Services;
 use crate::services::payment::sepa::SEPA_COUNTRIES;
@@ -16,6 +13,10 @@ use common_domain::ids::{BaseId, CustomerConnectionId, InvoiceId, TenantId};
 use diesel_models::customer_connection::CustomerConnectionDetailsRow;
 use diesel_models::invoicing_entities::{InvoicingEntityProvidersRow, InvoicingEntityRow};
 use error_stack::{Report, ResultExt};
+use meteroid_domain::StoreResult;
+use meteroid_domain::connectors::Connector;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{CustomerConnection, PaymentMethodTypeEnum, SetupIntent};
 use secrecy::SecretString;
 use std::time::Duration;
 
@@ -119,7 +120,7 @@ impl Services {
             (invoicing_entity, providers, existing_connections)
         };
 
-        let providers_sensitive = crate::domain::InvoicingEntityProviderSensitive::from_row(
+        let providers_sensitive = meteroid_domain::InvoicingEntityProviderSensitive::from_row(
             providers,
             &self.store.settings.crypt_key,
         )?;
@@ -191,7 +192,7 @@ impl Services {
     /// provider call is keyed per customer and provider, and the insert keeps the first row.
     pub(in crate::services) async fn create_customer_connection(
         &self,
-        customer: &crate::domain::Customer,
+        customer: &meteroid_domain::Customer,
         provider: &Connector,
         supported_payment_types: Option<Vec<Option<diesel_models::enums::PaymentMethodTypeEnum>>>,
     ) -> StoreResult<CustomerConnectionId> {
@@ -237,7 +238,7 @@ impl Services {
         conn: &mut PgConn,
         tenant_id: &TenantId,
         customer_connection_id: &CustomerConnectionId,
-        connection_type: crate::domain::ConnectionTypeEnum,
+        connection_type: meteroid_domain::ConnectionTypeEnum,
         return_url: Option<String>,
     ) -> StoreResult<SetupIntent> {
         self.create_setup_intent_internal(
@@ -267,7 +268,7 @@ impl Services {
         customer_connection_id: &CustomerConnectionId,
         checkout: crate::adapters::payment::model::HostedCheckoutContext,
         // Optional: legacy direct-debit-only callers omit it.
-        rail: Option<crate::domain::ConnectionTypeEnum>,
+        rail: Option<meteroid_domain::ConnectionTypeEnum>,
         return_url: Option<String>,
     ) -> StoreResult<SetupIntent> {
         self.create_setup_intent_internal(
@@ -275,7 +276,7 @@ impl Services {
             tenant_id,
             customer_connection_id,
             None,
-            Some(rail.unwrap_or(crate::domain::ConnectionTypeEnum::DirectDebit)),
+            Some(rail.unwrap_or(meteroid_domain::ConnectionTypeEnum::DirectDebit)),
             None,
             Some(checkout),
             None,
@@ -339,7 +340,7 @@ impl Services {
         tenant_id: &TenantId,
         customer_connection_id: &CustomerConnectionId,
         invoice_id: Option<InvoiceId>,
-        preferred_type: Option<crate::domain::ConnectionTypeEnum>,
+        preferred_type: Option<meteroid_domain::ConnectionTypeEnum>,
         return_url: Option<String>,
         descriptor_only: bool,
         for_payment: bool,
@@ -354,7 +355,7 @@ impl Services {
             .await
             .map_err(|err| StoreError::DatabaseError(err.error))?;
             drop(conn);
-            let provider: crate::domain::enums::ConnectorProviderEnum =
+            let provider: meteroid_domain::enums::ConnectorProviderEnum =
                 connection.connector.provider.into();
             if setup_intent_is_descriptor_only(&provider, invoice_id.is_some(), descriptor_only) {
                 return Ok(SetupIntent {
@@ -389,9 +390,9 @@ impl Services {
         conn: &mut PgConn,
         tenant_id: &TenantId,
         customer_connection_id: &CustomerConnectionId,
-        requested_connection_type: Option<crate::domain::ConnectionTypeEnum>,
+        requested_connection_type: Option<meteroid_domain::ConnectionTypeEnum>,
         // Soft: checkout from the direct-debit tab of a card-only provider still sets up a card.
-        preferred_connection_type: Option<crate::domain::ConnectionTypeEnum>,
+        preferred_connection_type: Option<meteroid_domain::ConnectionTypeEnum>,
         // When set, this setup is paying a specific invoice; for hosted-redirect
         // providers it's stored in the Billing Request metadata so the
         // `billing_requests.fulfilled` webhook can charge it once the mandate exists.
@@ -682,14 +683,16 @@ impl Services {
 /// For providers collecting the invoice on their hosted page (Mollie, Stancer), setup creates a
 /// real payment, so a render-time intent (`descriptor_only`) must have no side effects.
 fn setup_intent_is_descriptor_only(
-    provider: &crate::domain::enums::ConnectorProviderEnum,
+    provider: &meteroid_domain::enums::ConnectorProviderEnum,
     for_invoice: bool,
     descriptor_only: bool,
 ) -> bool {
     (for_invoice || descriptor_only) && supports_hosted_invoice_payment(provider)
 }
 
-fn supports_hosted_invoice_payment(provider: &crate::domain::enums::ConnectorProviderEnum) -> bool {
+fn supports_hosted_invoice_payment(
+    provider: &meteroid_domain::enums::ConnectorProviderEnum,
+) -> bool {
     crate::adapters::payment::payment_capabilities(provider)
         .is_some_and(|caps| caps.supports_hosted_invoice_payment())
 }
@@ -697,9 +700,9 @@ fn supports_hosted_invoice_payment(provider: &crate::domain::enums::ConnectorPro
 /// Each rail is its own hosted flow (Mollie card vs SEPA); Stripe's Payment Element shows all
 /// methods of one intent, so it stays whole.
 fn apply_rail_preference(
-    provider: &crate::domain::enums::ConnectorProviderEnum,
+    provider: &meteroid_domain::enums::ConnectorProviderEnum,
     payment_methods: &mut Vec<PaymentMethodTypeEnum>,
-    preferred: Option<crate::domain::ConnectionTypeEnum>,
+    preferred: Option<meteroid_domain::ConnectionTypeEnum>,
 ) {
     use crate::adapters::payment::MandateSetupMode;
     let hosted_redirect = crate::adapters::payment::payment_capabilities(provider)
@@ -712,10 +715,10 @@ fn apply_rail_preference(
     }
 }
 
-fn rail_matches(rail: crate::domain::ConnectionTypeEnum, method: &PaymentMethodTypeEnum) -> bool {
+fn rail_matches(rail: meteroid_domain::ConnectionTypeEnum, method: &PaymentMethodTypeEnum) -> bool {
     match rail {
-        crate::domain::ConnectionTypeEnum::Card => matches!(method, PaymentMethodTypeEnum::Card),
-        crate::domain::ConnectionTypeEnum::DirectDebit => matches!(
+        meteroid_domain::ConnectionTypeEnum::Card => matches!(method, PaymentMethodTypeEnum::Card),
+        meteroid_domain::ConnectionTypeEnum::DirectDebit => matches!(
             method,
             PaymentMethodTypeEnum::DirectDebitSepa
                 | PaymentMethodTypeEnum::DirectDebitAch
@@ -820,10 +823,10 @@ mod tests {
 
     mod rails {
         use super::super::{apply_rail_preference, get_direct_debit_types_for_country};
-        use crate::domain::enums::ConnectorProviderEnum;
-        use crate::domain::{ConnectionTypeEnum, PaymentMethodTypeEnum};
         use common_domain::country::CountryCode;
         use diesel_models::enums::PaymentMethodTypeEnum as DbMethod;
+        use meteroid_domain::enums::ConnectorProviderEnum;
+        use meteroid_domain::{ConnectionTypeEnum, PaymentMethodTypeEnum};
 
         fn dd_types(code: &str) -> Vec<Option<DbMethod>> {
             let country = CountryCode {
@@ -886,7 +889,7 @@ mod tests {
 
     mod in_flow {
         use super::super::supports_hosted_invoice_payment;
-        use crate::domain::enums::ConnectorProviderEnum;
+        use meteroid_domain::enums::ConnectorProviderEnum;
 
         #[test]
         fn only_capturing_providers_skip_the_on_render_intent() {
@@ -913,7 +916,7 @@ mod tests {
 #[cfg(test)]
 mod setup_descriptor_tests {
     use super::setup_intent_is_descriptor_only;
-    use crate::domain::enums::ConnectorProviderEnum;
+    use meteroid_domain::enums::ConnectorProviderEnum;
 
     /// Stripe and GoCardless still create an intent: Stripe needs the client secret.
     #[test]

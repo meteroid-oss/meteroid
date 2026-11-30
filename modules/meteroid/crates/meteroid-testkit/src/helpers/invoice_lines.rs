@@ -1,4 +1,4 @@
-use meteroid_store::domain::{LineItem, LineItemKind};
+use meteroid_domain::{LineItem, LineItemKind};
 use rust_decimal::Decimal;
 use uuid::Uuid;
 

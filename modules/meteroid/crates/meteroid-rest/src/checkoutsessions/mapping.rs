@@ -2,9 +2,7 @@ use super::model::{
     CheckoutSession as RestCheckoutSession, CheckoutSessionStatus as RestStatus,
     CheckoutType as RestCheckoutType,
 };
-use meteroid_store::domain::checkout_sessions::{
-    CheckoutSession, CheckoutSessionStatus, CheckoutType,
-};
+use meteroid_domain::checkout_sessions::{CheckoutSession, CheckoutSessionStatus, CheckoutType};
 
 pub fn domain_to_rest(
     session: CheckoutSession,

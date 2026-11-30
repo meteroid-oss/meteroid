@@ -9,16 +9,16 @@ use common_domain::ids::{BaseId, CustomerId, QuoteId, TenantId};
 use error_stack::Report;
 use rstest::rstest;
 
-use meteroid_store::domain::accounting::{ProductAccounting, TaxRate, TaxRateNew};
-use meteroid_store::domain::coupons::CouponStatusPatch;
-use meteroid_store::domain::entitlements::{FeatureKind, FeatureNew, FeatureUpdate};
-use meteroid_store::domain::enums::{CustomerType, QuoteStatusEnum, TenantEnvironmentEnum};
-use meteroid_store::domain::quotes::QuoteNew;
-use meteroid_store::domain::tenants::TenantNew;
-use meteroid_store::domain::{
+use meteroid_domain::accounting::{ProductAccounting, TaxRate, TaxRateNew};
+use meteroid_domain::coupons::CouponStatusPatch;
+use meteroid_domain::entitlements::{FeatureKind, FeatureNew, FeatureUpdate};
+use meteroid_domain::enums::{CustomerType, QuoteStatusEnum, TenantEnvironmentEnum};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::quotes::QuoteNew;
+use meteroid_domain::tenants::TenantNew;
+use meteroid_domain::{
     CustomerNew, CustomerTaxStatus, InvoicingEntityProvidersPatch, SubscriptionActivationCondition,
 };
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::accounting::AccountingInterface;
 use meteroid_store::repositories::coupons::{CouponInterface, CouponInterfaceAuto};
 use meteroid_store::repositories::entitlements::EntitlementsInterface;

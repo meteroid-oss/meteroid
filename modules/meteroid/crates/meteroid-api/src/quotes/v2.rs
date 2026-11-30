@@ -5,12 +5,10 @@
 
 use common_domain::ids::{AddOnId, PriceComponentId};
 use meteroid_app::features::{Entitlements, QUOTES_FULL_NOT_IN_PLAN, gates};
+use meteroid_domain::constants::Currencies;
+use meteroid_domain::quote_document::{discount_fee, takes_discount};
+use meteroid_domain::quotes::{DetailedQuote, QuoteAddOnNew, QuoteNew, QuotePriceComponentNew};
 use meteroid_grpc::meteroid::api::quotes::v1::{QuoteLineDetail, quote_line_detail::Target};
-use meteroid_store::constants::Currencies;
-use meteroid_store::domain::quote_document::{discount_fee, takes_discount};
-use meteroid_store::domain::quotes::{
-    DetailedQuote, QuoteAddOnNew, QuoteNew, QuotePriceComponentNew,
-};
 use meteroid_store::services::PendingMaterialization;
 use meteroid_store::services::quote_lines::changes_quotes_full;
 use rust_decimal::Decimal;
@@ -31,7 +29,7 @@ pub(crate) fn parse_discount(value: &str) -> Result<Decimal, Status> {
     Ok(discount)
 }
 
-fn refuse_undiscountable(fee: &meteroid_store::domain::SubscriptionFee) -> Result<(), Status> {
+fn refuse_undiscountable(fee: &meteroid_domain::SubscriptionFee) -> Result<(), Status> {
     if takes_discount(fee) {
         return Ok(());
     }
@@ -182,9 +180,9 @@ mod tests {
     /// never stored as a discount the subscription would not bill.
     #[test]
     fn a_line_discount_on_a_price_from_events_is_refused() {
-        use meteroid_store::domain::SubscriptionFee;
-        use meteroid_store::domain::enums::SubscriptionFeeBillingPeriod;
-        use meteroid_store::domain::price_components::UsagePricingModel;
+        use meteroid_domain::SubscriptionFee;
+        use meteroid_domain::enums::SubscriptionFeeBillingPeriod;
+        use meteroid_domain::price_components::UsagePricingModel;
         let line = |model| QuotePriceComponentNew {
             name: "Processing".to_owned(),
             quote_id: common_domain::ids::QuoteId::default(),

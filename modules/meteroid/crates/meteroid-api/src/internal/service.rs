@@ -3,6 +3,8 @@ use crate::internal::InternalServiceComponents;
 use crate::internal::error::InternalApiError;
 use common_domain::ids::{ApiTokenId, TenantId};
 use error_stack::Report;
+use meteroid_domain::api_key_permissions::{ApiResource, key_allows};
+use meteroid_domain::errors::StoreError;
 use meteroid_grpc::meteroid::api::billablemetrics::v1::BillableMetric;
 use meteroid_grpc::meteroid::internal::v1::internal_service_server::InternalService;
 use meteroid_grpc::meteroid::internal::v1::{
@@ -10,8 +12,6 @@ use meteroid_grpc::meteroid::internal::v1::{
     ReportApiKeyUsageResponse, ResolveApiKeyRequest, ResolveApiKeyResponse,
     ResolveCustomerAliasesRequest, ResolveCustomerAliasesResponse, ResolvedId,
 };
-use meteroid_store::domain::api_key_permissions::{ApiResource, key_allows};
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::api_tokens::ApiTokensInterface;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 use meteroid_store::repositories::customers::CustomersInterface;

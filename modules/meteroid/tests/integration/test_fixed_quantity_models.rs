@@ -7,9 +7,9 @@ use common_domain::ids::{
     BaseId, PlanId, PlanVersionId, PriceComponentId, PriceId, SubscriptionId,
 };
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
-use meteroid_store::domain::price_components::{RatingModel, TierRow};
-use meteroid_store::domain::prices::Pricing;
-use meteroid_store::domain::{BillingType, Invoice};
+use meteroid_domain::price_components::{RatingModel, TierRow};
+use meteroid_domain::prices::Pricing;
+use meteroid_domain::{BillingType, Invoice};
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 
@@ -223,8 +223,8 @@ async fn a_modelled_recurring_quantity_is_prorated_on_its_total() {
 #[tokio::test]
 async fn a_seat_line_credited_by_quantity_gives_back_what_its_model_priced() {
     use common_domain::actor::Actor;
-    use meteroid_store::domain::enums::{CreditType, InvoiceStatusEnum};
-    use meteroid_store::domain::{
+    use meteroid_domain::enums::{CreditType, InvoiceStatusEnum};
+    use meteroid_domain::{
         ComponentParameterization, ComponentParameters, CreateSubscriptionComponents,
     };
     use meteroid_store::repositories::CreditNoteInterface;

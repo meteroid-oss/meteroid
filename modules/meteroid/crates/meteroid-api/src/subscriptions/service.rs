@@ -40,13 +40,13 @@ use crate::subscriptions::error::SubscriptionApiError;
 use crate::subscriptions::{SubscriptionServiceComponents, mapping};
 use common_domain::rbac::Permission;
 use meteroid_app::conversions::{AsProtoOpt, FromProtoOpt, ProtoConv};
+use meteroid_domain::credit_outlook::UpcomingChange;
+use meteroid_domain::subscription_changes::PlanTarget;
 use meteroid_grpc::meteroid::api::subscriptions::v1::{
     OverdueInvoice, PendingInvoiceCredit, UnfilteredOverlap,
 };
 use meteroid_grpc_mapping::utils::PaginationExt;
 use meteroid_grpc_mapping::utils::caller_permissions;
-use meteroid_store::domain::credit_outlook::UpcomingChange;
-use meteroid_store::domain::subscription_changes::PlanTarget;
 use meteroid_store::repositories::SubscriptionInterface;
 use meteroid_store::repositories::plans::PlansInterfaceAuto;
 use meteroid_store::repositories::subscriptions::{
@@ -54,7 +54,7 @@ use meteroid_store::repositories::subscriptions::{
 };
 
 fn added_component_to_grpc(
-    a: meteroid_store::domain::subscription_changes::AddedComponent,
+    a: meteroid_domain::subscription_changes::AddedComponent,
 ) -> meteroid_grpc::meteroid::api::subscriptions::v1::PlanChangeAddedComponent {
     meteroid_grpc::meteroid::api::subscriptions::v1::PlanChangeAddedComponent {
         name: a.name,
@@ -68,7 +68,7 @@ fn added_component_to_grpc(
 }
 
 fn removed_component_to_grpc(
-    r: meteroid_store::domain::subscription_changes::RemovedComponent,
+    r: meteroid_domain::subscription_changes::RemovedComponent,
 ) -> meteroid_grpc::meteroid::api::subscriptions::v1::PlanChangeRemovedComponent {
     meteroid_grpc::meteroid::api::subscriptions::v1::PlanChangeRemovedComponent {
         name: r.name,
@@ -88,8 +88,8 @@ fn removed_component_to_grpc(
 fn seat_charge_from_proto(
     price_component_id: String,
     add_on_id: Option<String>,
-) -> Result<meteroid_store::domain::slot_transactions::SeatCharge, Status> {
-    use meteroid_store::domain::slot_transactions::SeatCharge;
+) -> Result<meteroid_domain::slot_transactions::SeatCharge, Status> {
+    use meteroid_domain::slot_transactions::SeatCharge;
     match add_on_id.filter(|id| !id.is_empty()) {
         Some(id) => Ok(SeatCharge::AddOn(common_domain::ids::AddOnId::from_proto(
             id,
@@ -129,7 +129,7 @@ impl SubscriptionServiceComponents {
     async fn ensure_minimum_overrides_allowed(
         &self,
         organization_id: OrganizationId,
-        creates: &[meteroid_store::domain::CreateSubscription],
+        creates: &[meteroid_domain::CreateSubscription],
     ) -> Result<(), Status> {
         if creates.iter().any(|c| c.minimum_override.is_some())
             && !minimum_commitments_open(self.feature_resolver.as_ref(), organization_id).await
@@ -156,7 +156,7 @@ impl SubscriptionServiceComponents {
     async fn ensure_offers_allowed(
         &self,
         organization_id: OrganizationId,
-        creates: &[meteroid_store::domain::CreateSubscription],
+        creates: &[meteroid_domain::CreateSubscription],
     ) -> Result<(), Status> {
         crate::offers::ensure_offers_allowed(
             self.feature_resolver.as_ref(),
@@ -164,7 +164,7 @@ impl SubscriptionServiceComponents {
             creates.iter().any(|c| {
                 matches!(
                     c.subscription.offer,
-                    meteroid_store::domain::offers::OfferRequest::Offer(_)
+                    meteroid_domain::offers::OfferRequest::Offer(_)
                 )
             }),
         )
@@ -175,7 +175,7 @@ impl SubscriptionServiceComponents {
     async fn ensure_phases_allowed(
         &self,
         organization_id: OrganizationId,
-        creates: &[meteroid_store::domain::CreateSubscription],
+        creates: &[meteroid_domain::CreateSubscription],
     ) -> Result<(), Status> {
         meteroid_app::features::ensure_change_allowed(
             self.feature_resolver.as_ref(),
@@ -192,7 +192,7 @@ impl SubscriptionServiceComponents {
     async fn ensure_amendment_allowed(
         &self,
         organization_id: OrganizationId,
-        amendment: &meteroid_store::domain::subscription_amendment::SubscriptionAmendment,
+        amendment: &meteroid_domain::subscription_amendment::SubscriptionAmendment,
     ) -> Result<(), Status> {
         ensure_credit_pricing_allowed(
             self.feature_resolver.as_ref(),
@@ -399,9 +399,7 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             .iter()
             .flat_map(|grant| &grant.targets)
             .filter_map(|target| match target {
-                meteroid_store::domain::offers::GrantTarget::AppliedCoupon(id) => {
-                    Some(id.as_proto())
-                }
+                meteroid_domain::offers::GrantTarget::AppliedCoupon(id) => Some(id.as_proto()),
                 _ => None,
             })
             .collect();
@@ -459,8 +457,8 @@ impl SubscriptionsService for SubscriptionServiceComponents {
         let tenant_id = request.tenant()?;
         let inner = request.into_inner();
 
+        use meteroid_domain::trials::TrialListFilter;
         use meteroid_grpc::meteroid::api::subscriptions::v1::trial_list_filter::Kind;
-        use meteroid_store::domain::trials::TrialListFilter;
         let customer_id = CustomerId::from_proto_opt(inner.customer_id.as_ref())?;
         let plan_id = PlanId::from_proto_opt(inner.plan_id)?;
 
@@ -538,9 +536,9 @@ impl SubscriptionsService for SubscriptionServiceComponents {
         let charge =
             seat_charge_from_proto(inner.price_component_id.clone(), inner.add_on_id.clone())?;
 
+        use meteroid_domain::SlotUpgradeBillingMode;
+        use meteroid_domain::managed_quantities::SeatChange;
         use meteroid_grpc::meteroid::api::subscriptions::v1::SlotUpgradeBillingMode as ProtoMode;
-        use meteroid_store::domain::SlotUpgradeBillingMode;
-        use meteroid_store::domain::managed_quantities::SeatChange;
 
         // default to Optimistic
         let billing_mode = match inner.billing_mode() {
@@ -712,8 +710,8 @@ impl SubscriptionsService for SubscriptionServiceComponents {
         let subscription_id = SubscriptionId::from_proto(inner.subscription_id)?;
 
         let status = if let Some(status_int) = inner.status {
+            use meteroid_domain::SlotTransactionStatusEnum;
             use meteroid_grpc::meteroid::api::subscriptions::v1::SlotTransactionStatus;
-            use meteroid_store::domain::SlotTransactionStatusEnum;
 
             let proto_status = SlotTransactionStatus::try_from(status_int)
                 .map_err(|_| SubscriptionApiError::InvalidArgument("Invalid status".to_string()))?;
@@ -743,7 +741,7 @@ impl SubscriptionsService for SubscriptionServiceComponents {
         let proto_transactions = transactions
             .into_iter()
             .map(|row| {
-                let domain: meteroid_store::domain::slot_transactions::SlotTransaction = row.into();
+                let domain: meteroid_domain::slot_transactions::SlotTransaction = row.into();
                 mapping::slot_transactions::domain_to_proto(domain)
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -865,7 +863,7 @@ impl SubscriptionsService for SubscriptionServiceComponents {
         let mode = mapping::plan_change::map_apply_mode(inner.apply_mode);
 
         match mode {
-            meteroid_store::domain::subscription_changes::PlanChangeMode::Immediate => {
+            meteroid_domain::subscription_changes::PlanChangeMode::Immediate => {
                 let result = self
                     .services
                     .apply_plan_change_immediate(
@@ -884,7 +882,7 @@ impl SubscriptionsService for SubscriptionServiceComponents {
                     invoice_id: result.adjustment_invoice_id.map(|id| id.to_string()),
                 }))
             }
-            meteroid_store::domain::subscription_changes::PlanChangeMode::EndOfPeriod => {
+            meteroid_domain::subscription_changes::PlanChangeMode::EndOfPeriod => {
                 let event = self
                     .services
                     .schedule_plan_change(
@@ -944,7 +942,7 @@ impl SubscriptionsService for SubscriptionServiceComponents {
                 tenant_id,
                 target,
                 component_params,
-                mode == meteroid_store::domain::subscription_changes::PlanChangeMode::Immediate,
+                mode == meteroid_domain::subscription_changes::PlanChangeMode::Immediate,
             )
             .await
             .map_err(Into::<SubscriptionApiError>::into)?
@@ -1142,14 +1140,13 @@ impl SubscriptionsService for SubscriptionServiceComponents {
                 result.change_direction,
             ),
             adjustment_invoice: result.adjustment_invoice.map(|c| {
-                let period =
-                    result
-                        .adjustment_period
-                        .clone()
-                        .unwrap_or(meteroid_store::domain::Period {
-                            start: preview.effective_date,
-                            end: preview.effective_date,
-                        });
+                let period = result
+                    .adjustment_period
+                    .clone()
+                    .unwrap_or(meteroid_domain::Period {
+                        start: preview.effective_date,
+                        end: preview.effective_date,
+                    });
                 mapping::upcoming::computed_content_to_dated_proto(
                     c,
                     &details,
@@ -1161,7 +1158,7 @@ impl SubscriptionsService for SubscriptionServiceComponents {
                 .credit_note
                 .map(|c| mapping::upcoming::computed_content_to_upcoming_proto(c, &details)),
             next_invoice: result.next_invoice.map(|c| {
-                let after = meteroid_store::domain::SubscriptionDetails {
+                let after = meteroid_domain::SubscriptionDetails {
                     subscription: result.subscription_after.clone(),
                     ..details.clone()
                 };
@@ -1226,7 +1223,7 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             .await?;
 
         match amendment.apply_mode {
-            meteroid_store::domain::subscription_changes::PlanChangeMode::Immediate => {
+            meteroid_domain::subscription_changes::PlanChangeMode::Immediate => {
                 let result = self
                     .services
                     .apply_amendment_immediate(actor, subscription_id, tenant_id, amendment)
@@ -1239,7 +1236,7 @@ impl SubscriptionsService for SubscriptionServiceComponents {
                     invoice_id: result.adjustment_invoice_id.map(|id| id.to_string()),
                 }))
             }
-            meteroid_store::domain::subscription_changes::PlanChangeMode::EndOfPeriod => {
+            meteroid_domain::subscription_changes::PlanChangeMode::EndOfPeriod => {
                 let event = self
                     .services
                     .schedule_amendment(actor, subscription_id, tenant_id, amendment)
@@ -1387,7 +1384,7 @@ impl SubscriptionsService for SubscriptionServiceComponents {
         let inner = request.into_inner();
         let customer_id = CustomerId::from_proto(&inner.customer_id)?;
         let (default_from, default_to) =
-            meteroid_store::domain::unattributed_default_range(common_clock::now().date_naive());
+            meteroid_domain::unattributed_default_range(common_clock::now().date_naive());
         let from = chrono::NaiveDate::from_proto_opt(inner.from)?.unwrap_or(default_from);
         let to = chrono::NaiveDate::from_proto_opt(inner.to)?.unwrap_or(default_to);
 

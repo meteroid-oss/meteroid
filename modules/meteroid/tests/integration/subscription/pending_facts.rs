@@ -30,19 +30,19 @@ use super::amendment::create_rate_addon;
 use crate::data::ids::*;
 use crate::data::plans::{PlanSeed, SeedComp};
 use crate::harness::{TestEnv, subscription, test_env};
-use meteroid_store::domain::SubscriptionStatusEnum;
-use meteroid_store::domain::enums::{BillingPeriodEnum, FeeTypeEnum};
-use meteroid_store::domain::plan_version_add_ons::PlanVersionAddOnNew;
-use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-use meteroid_store::domain::prices::{FeeStructure, Pricing};
-use meteroid_store::domain::scheduled_events::ScheduledEvent;
-use meteroid_store::domain::subscription_add_ons::{
+use meteroid_domain::SubscriptionStatusEnum;
+use meteroid_domain::enums::{BillingPeriodEnum, FeeTypeEnum};
+use meteroid_domain::plan_version_add_ons::PlanVersionAddOnNew;
+use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+use meteroid_domain::prices::{FeeStructure, Pricing};
+use meteroid_domain::scheduled_events::ScheduledEvent;
+use meteroid_domain::subscription_add_ons::{
     CreateSubscriptionAddOn, SubscriptionAddOnCustomization,
 };
-use meteroid_store::domain::subscription_amendment::{
+use meteroid_domain::subscription_amendment::{
     AddExtraComponent, AddOnChanges, ComponentChanges, EditComponent, SubscriptionAmendment,
 };
-use meteroid_store::domain::subscription_changes::PlanChangeMode;
+use meteroid_domain::subscription_changes::PlanChangeMode;
 use meteroid_store::repositories::plan_version_add_ons::PlanVersionAddOnInterface;
 use meteroid_store::services::facts::pending::{PendingFacts, Unresolvable};
 

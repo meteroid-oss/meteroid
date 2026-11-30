@@ -7,15 +7,6 @@ pub(crate) mod snapshot;
 pub mod subscription;
 pub(crate) mod tiers;
 
-use crate::StoreResult;
-use crate::domain::BillableMetric;
-use crate::domain::entitlement_checks::{LevelUsage, LevelValue, ResolvedFeature, ResolvedLevel};
-use crate::domain::entitlement_fold::{Contribution, EvalLevel, GrantValue, LimitValue};
-use crate::domain::entitlements::{
-    EffectiveEntitlement, EffectiveEntitlementValue, EntitlementUsage, Feature, FeatureKind,
-    FeatureRef, LimitCountedBy, OverageBehavior, ResetPeriod, ResolvedEntitlement,
-    ResolvedEntitlementValue, ResolvedOrigin, SubscriptionGrant,
-};
 use crate::hooks::ExpectedMonitor;
 use crate::repositories::entitlements::with_origin_names;
 use crate::repositories::subscriptions::SubscriptionInterface;
@@ -33,6 +24,15 @@ use common_domain::ids::{
     TenantId,
 };
 use futures::stream::{self, StreamExt, TryStreamExt};
+use meteroid_domain::BillableMetric;
+use meteroid_domain::StoreResult;
+use meteroid_domain::entitlement_checks::{LevelUsage, LevelValue, ResolvedFeature, ResolvedLevel};
+use meteroid_domain::entitlement_fold::{Contribution, EvalLevel, GrantValue, LimitValue};
+use meteroid_domain::entitlements::{
+    EffectiveEntitlement, EffectiveEntitlementValue, EntitlementUsage, Feature, FeatureKind,
+    FeatureRef, LimitCountedBy, OverageBehavior, ResetPeriod, ResolvedEntitlement,
+    ResolvedEntitlementValue, ResolvedOrigin, SubscriptionGrant,
+};
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -828,7 +828,7 @@ mod tests {
     fn a_sliding_window_has_no_reset_moment() {
         let end = Some(common_clock::now().naive_utc());
         let sliding = ResetPeriod::SlidingWindow {
-            unit: crate::domain::entitlements::PeriodUnit::Hour,
+            unit: meteroid_domain::entitlements::PeriodUnit::Hour,
             interval: 5,
         };
         assert_eq!(resets_at(&sliding, end), None);

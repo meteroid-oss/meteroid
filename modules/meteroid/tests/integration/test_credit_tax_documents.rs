@@ -10,8 +10,9 @@ use common_domain::country::CountryCode;
 use common_domain::ids::{CreditGrantId, CustomerId, InvoiceId};
 use diesel_models::enums::CustomerTaxStatusEnum;
 use meteroid::services::invoice_rendering::InvoicePreviewRenderingService;
-use meteroid_store::domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum, InvoiceType};
-use meteroid_store::domain::{
+use meteroid_domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum, InvoiceType};
+use meteroid_domain::invoice_lines::ComputedInvoiceContent;
+use meteroid_domain::{
     CreateSubscription, EInvoicingFormat, Invoice, InvoiceNew, InvoicingEntityPatch,
     SubscriptionActivationCondition, SubscriptionNew,
 };
@@ -22,7 +23,6 @@ use meteroid_store::repositories::invoicing_entities::{
 };
 use meteroid_store::repositories::{InvoiceInterface, SubscriptionInterface};
 use meteroid_store::services::SellCustomerCredit;
-use meteroid_store::services::invoice_lines::invoice_lines::ComputedInvoiceContent;
 use rust_decimal_macros::dec;
 use std::str::FromStr;
 use std::sync::Arc;
@@ -49,7 +49,7 @@ async fn tax_and_einvoice(setup: &MeteroidSetup) -> TestResult {
             Actor::System,
             InvoicingEntityPatch {
                 id: INVOICING_ENTITY_ID,
-                tax_resolver: Some(meteroid_store::domain::enums::TaxResolverEnum::MeteroidEuVat),
+                tax_resolver: Some(meteroid_domain::enums::TaxResolverEnum::MeteroidEuVat),
                 einvoicing_format: Some(Some(EInvoicingFormat::FacturX)),
                 vat_number: Some("FR12889123456".to_owned()),
                 legal_number: Some(Some("88912345600015".to_owned())),
@@ -65,7 +65,7 @@ async fn tax_and_einvoice(setup: &MeteroidSetup) -> TestResult {
 /// A VAT-registered business of `country`, or a customer no tax engine can reach.
 async fn customer(setup: &MeteroidSetup, country: Option<&str>) -> TestResult<CustomerId> {
     use diesel_models::customers::CustomerRowNew;
-    use meteroid_store::domain::Address;
+    use meteroid_domain::Address;
     let id = CustomerId::from_proto(uuid::Uuid::new_v4().to_string()).map_err(test_error)?;
     let billing_address = country
         .map(|country| {
@@ -433,7 +433,7 @@ async fn a_line_paid_whole_by_promotion_at_finalization_keeps_its_vat_row() -> T
 /// A one-off invoice of a 10.00 subscription fee and a 5.00 wallet top-up for `customer_id`,
 /// computed as issued and finalized.
 async fn fee_and_top_up(setup: &MeteroidSetup, customer_id: CustomerId) -> TestResult<Invoice> {
-    use meteroid_store::domain::LineItemKind;
+    use meteroid_domain::LineItemKind;
     let fee = crate::test_customer_credit::line("Subscription fee", 1_000, false);
     let mut top_up = crate::test_customer_credit::line("Wallet top-up", 500, false);
     top_up.kind = LineItemKind::Credit;
@@ -451,7 +451,7 @@ async fn fee_and_top_up(setup: &MeteroidSetup, customer_id: CustomerId) -> TestR
 async fn oneoff_content(
     setup: &MeteroidSetup,
     customer_id: CustomerId,
-    lines: Vec<meteroid_store::domain::LineItem>,
+    lines: Vec<meteroid_domain::LineItem>,
 ) -> TestResult<ComputedInvoiceContent> {
     let customer = setup
         .store
@@ -481,7 +481,7 @@ async fn oneoff_content(
 /// out. The e-invoice still states one AE group of 15.00.
 #[tokio::test]
 async fn a_top_up_sold_with_a_reverse_charged_fee_keeps_a_row_of_its_own() -> TestResult {
-    use meteroid_store::domain::TaxExemptionType;
+    use meteroid_domain::TaxExemptionType;
     let setup = setup().await;
     tax_and_einvoice(&setup).await?;
     let customer_id = customer(&setup, Some("DE")).await?;
@@ -554,7 +554,7 @@ async fn a_domestic_top_up_has_a_zero_rated_row_of_its_own() -> TestResult {
 #[tokio::test]
 async fn an_exemption_never_lands_on_a_rated_row_paid_whole_by_promotion() -> TestResult {
     use crate::data::ids::PRODUCT_PLATFORM_FEE_ID;
-    use meteroid_store::domain::TaxExemptionType;
+    use meteroid_domain::TaxExemptionType;
     use meteroid_store::repositories::products::{ProductInterface, ProductUpdate};
     use meteroid_store::repositories::tax_categories::TaxCategoryInterface;
     let setup = setup().await;
@@ -593,7 +593,7 @@ async fn an_exemption_never_lands_on_a_rated_row_paid_whole_by_promotion() -> Te
     )
     .await;
     let standard = crate::test_customer_credit::line("Standard", 1_000, false);
-    let exempt = meteroid_store::domain::LineItem {
+    let exempt = meteroid_domain::LineItem {
         product_id: Some(PRODUCT_PLATFORM_FEE_ID),
         ..crate::test_customer_credit::line("Exempt", 500, false)
     };

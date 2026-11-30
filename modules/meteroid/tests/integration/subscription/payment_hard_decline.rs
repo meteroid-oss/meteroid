@@ -9,10 +9,10 @@ use crate::harness::{InvoicesAssertExt, TestEnv, test_env};
 
 use chrono::Utc;
 use common_domain::ids::{InvoiceId, SubscriptionId};
-use meteroid_store::domain::connectors::MockChargeBehavior;
-use meteroid_store::domain::entity_activity::Actor;
-use meteroid_store::domain::enums::{DeclineKind, InvoicePaymentStatus};
-use meteroid_store::domain::{CustomerPatch, PaymentStatusEnum};
+use meteroid_domain::connectors::MockChargeBehavior;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::enums::{DeclineKind, InvoicePaymentStatus};
+use meteroid_domain::{CustomerPatch, PaymentStatusEnum};
 use meteroid_store::repositories::CustomersInterface;
 use meteroid_store::repositories::customer_payment_methods::CustomerPaymentMethodsInterface;
 use meteroid_store::repositories::payment_transactions::PaymentTransactionInterface;

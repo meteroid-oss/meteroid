@@ -55,7 +55,7 @@ impl TaxesService for TaxesServiceComponents {
         let id = CustomTaxId::from_proto(custom_tax.id)?;
         let invoicing_entity_id = InvoicingEntityId::from_proto(custom_tax.invoicing_entity_id)?;
 
-        let custom_tax_domain = meteroid_store::domain::accounting::TaxRate {
+        let custom_tax_domain = meteroid_domain::accounting::TaxRate {
             id,
             invoicing_entity_id,
             name: custom_tax.name,
@@ -171,14 +171,12 @@ impl TaxesService for TaxesServiceComponents {
             .map_err(|e| Status::internal(e.to_string()))?;
 
         let product_accounting = product_accountings.into_iter().next().map(|pa| {
-            mapping::product_accounting_to_server(
-                meteroid_store::domain::accounting::ProductAccounting {
-                    product_id: pa.product_id,
-                    invoicing_entity_id: pa.invoicing_entity_id,
-                    product_code: pa.product_code,
-                    ledger_account_code: pa.ledger_account_code,
-                },
-            )
+            mapping::product_accounting_to_server(meteroid_domain::accounting::ProductAccounting {
+                product_id: pa.product_id,
+                invoicing_entity_id: pa.invoicing_entity_id,
+                product_code: pa.product_code,
+                ledger_account_code: pa.ledger_account_code,
+            })
         });
 
         Ok(Response::new(GetProductAccountingResponse {

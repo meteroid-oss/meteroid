@@ -2,8 +2,8 @@ pub mod credit_units {
     use crate::creditunits::error::CreditUnitsApiError;
     use common_domain::ids::{CreditUnitId, TenantId};
     use meteroid_app::conversions::ProtoConv;
+    use meteroid_domain::credit_units as domain;
     use meteroid_grpc::meteroid::api::creditunits::v1 as server;
-    use meteroid_store::domain::credit_units as domain;
 
     type Result<T> = std::result::Result<T, CreditUnitsApiError>;
 

@@ -2,12 +2,12 @@
 use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::ids::{SubscriptionId, TenantId};
 
-use crate::StoreResult;
 use crate::repositories::subscriptions::SubscriptionInterfaceAuto;
 use crate::services::invoice_lines::minimum::{load_period_true_up, project_minimum_shortfall};
 use crate::services::invoices::upcoming::upcoming_invoice_details;
 use crate::services::{Services, ServicesEdge};
-use crate::utils::datetime::elapsed_fraction;
+use meteroid_domain::StoreResult;
+use meteroid_domain::utils::datetime::elapsed_fraction;
 
 #[derive(Debug, Clone)]
 pub struct MinimumProgress {

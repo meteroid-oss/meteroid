@@ -1,16 +1,9 @@
 //! What a replay of a sandbox's past billing does at past moments, and only in a sandbox: a
 //! production tenant's history is never rewritten after the fact.
-use crate::domain::coupons::{Coupon, CouponNew};
-use crate::domain::entity_activity::Actor;
-use crate::domain::payment_transactions::PaymentTransaction;
-use crate::domain::{
-    CouponCreditRedemption, CreateSubscription, CreatedSubscription, DetailedInvoice,
-};
-use crate::errors::StoreError;
+use crate::Store;
 use crate::repositories::coupons::CouponInterface;
 use crate::services::credit::wallet_purchase::ReplayedTopUp;
 use crate::services::{InvoiceDelivery, ServicesEdge};
-use crate::{Store, StoreResult};
 use chrono::{DateTime, Utc};
 use common_domain::ids::{
     CustomerId, CustomerPaymentMethodId, InvoiceId, SubscriptionId, TenantId, WalletId,
@@ -18,6 +11,14 @@ use common_domain::ids::{
 use diesel_models::enums::TenantEnvironmentEnum;
 use diesel_models::tenants::TenantRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::coupons::{Coupon, CouponNew};
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::payment_transactions::PaymentTransaction;
+use meteroid_domain::{
+    CouponCreditRedemption, CreateSubscription, CreatedSubscription, DetailedInvoice,
+};
 
 #[async_trait::async_trait]
 pub trait SandboxReplayInterface {

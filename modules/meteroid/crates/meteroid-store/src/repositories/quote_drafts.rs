@@ -1,10 +1,11 @@
-use crate::domain::quote_drafts::{QuoteDraft, QuoteDraftSave, QuoteDraftSaveOutcome};
-use crate::errors::StoreError;
-use crate::{Store, StoreResult};
+use crate::Store;
 use common_domain::ids::{BaseId, QuoteDraftId, QuoteId, TenantId, UserId};
 use diesel_models::quote_drafts::{QuoteDraftRow, QuoteDraftRowNew};
 use diesel_models::quotes::QuoteRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::quote_drafts::{QuoteDraft, QuoteDraftSave, QuoteDraftSaveOutcome};
 use scoped_futures::ScopedFutureExt;
 
 /// Larger payloads are refused: an editor state is a few kilobytes.

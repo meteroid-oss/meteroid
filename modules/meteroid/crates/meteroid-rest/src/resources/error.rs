@@ -4,8 +4,8 @@ use error_stack::Report;
 use http::StatusCode;
 use meteroid_app::errors::RestApiError;
 use meteroid_app::rest::writes::store_error;
+use meteroid_domain::errors::StoreError;
 use meteroid_rest_common::error::{ErrorCode, RestErrorResponse};
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::resources::ResourceRefusal;
 
 /// A refusal answered with its own `code` (`RESOURCE_KEY_CLASH`, …), or any other REST error.

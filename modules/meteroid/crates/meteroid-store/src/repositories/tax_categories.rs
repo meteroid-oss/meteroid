@@ -1,10 +1,10 @@
-use crate::StoreResult;
-use crate::domain::tax_categories::TaxCategory;
-use crate::errors::StoreError;
 use crate::store::Store;
 use common_domain::ids::{BaseId, TaxCategoryId, TenantId};
 use diesel_models::tax_categories::{TaxCategoryRow, TaxCategoryRowNew};
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::tax_categories::TaxCategory;
 use scoped_futures::ScopedFutureExt;
 
 #[async_trait::async_trait]

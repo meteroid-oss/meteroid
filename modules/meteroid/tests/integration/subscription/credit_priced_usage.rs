@@ -22,27 +22,25 @@ use diesel_models::enums::SubscriptionStatusEnum;
 use meteroid::services::credit_note_rendering::{
     CreditNoteGenerateResult, CreditNotePdfRenderingService,
 };
-use meteroid_store::clients::usage::{
-    GroupedUsageData, MockUsageDataParams, MutableMockUsageClient, UsageData,
-};
-use meteroid_store::domain::credit_units::PriceCreditUnit;
-use meteroid_store::domain::einvoicing::EInvoicingStatus;
-use meteroid_store::domain::enums::{FeeTypeEnum, InvoiceStatusEnum, InvoiceType, TaxResolverEnum};
-use meteroid_store::domain::invoice_lines::LineCreditUnit;
-use meteroid_store::domain::price_components::{
-    PriceEntry, PriceInput, ProductRef, UsagePricingModel,
-};
-use meteroid_store::domain::prices::{FeeStructure, Pricing, UsageModel};
-use meteroid_store::domain::subscription_add_ons::{
+use meteroid_domain::credit_units::PriceCreditUnit;
+use meteroid_domain::einvoicing::EInvoicingStatus;
+use meteroid_domain::enums::{FeeTypeEnum, InvoiceStatusEnum, InvoiceType, TaxResolverEnum};
+use meteroid_domain::invoice_lines::LineCreditUnit;
+use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef, UsagePricingModel};
+use meteroid_domain::prices::{FeeStructure, Pricing, UsageModel};
+use meteroid_domain::subscription_add_ons::{
     CreateSubscriptionAddOn, SubscriptionAddOnCustomization,
 };
-use meteroid_store::domain::subscription_amendment::{
+use meteroid_domain::subscription_amendment::{
     AddOnChanges, ComponentChanges, SubscriptionAmendment,
 };
-use meteroid_store::domain::subscription_changes::PlanChangeMode;
-use meteroid_store::domain::{
+use meteroid_domain::subscription_changes::PlanChangeMode;
+use meteroid_domain::{
     Address, BillingPeriodEnum, EInvoicingFormat, Invoice, InvoicingEntityPatch, LineItem,
     UsagePeriod,
+};
+use meteroid_store::clients::usage::{
+    GroupedUsageData, MockUsageDataParams, MutableMockUsageClient, UsageData,
 };
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::add_ons::AddOnInterface;

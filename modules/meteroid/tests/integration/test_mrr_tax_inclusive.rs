@@ -15,9 +15,9 @@ use common_domain::ids::{BaseId, CustomerId, PlanVersionId, SubscriptionId};
 use diesel_async::RunQueryDsl;
 use diesel_models::enums::{CustomerTaxStatusEnum, MrrMovementType, SubscriptionEventType};
 use diesel_models::subscription_events::SubscriptionEventRow;
+use meteroid_domain::enums::TaxResolverEnum;
+use meteroid_domain::{Address, InvoicingEntityPatch};
 use meteroid_store::clients::usage::MockUsageClient;
-use meteroid_store::domain::enums::TaxResolverEnum;
-use meteroid_store::domain::{Address, InvoicingEntityPatch};
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterface;
 use rust_decimal_macros::dec;
 use serde_json::json;
@@ -63,8 +63,8 @@ async fn test_minimum_commitment_mrr_matches_the_taxed_invoice(
     use common_domain::ids::{PlanId, PriceComponentId, PriceId};
     use diesel_models::enums::BillingPeriodEnum;
     use diesel_models::plan_version_adjustments::PlanVersionAdjustmentRowNew;
-    use meteroid_store::domain::LineItemKind;
-    use meteroid_store::domain::price_components::UsagePricingModel;
+    use meteroid_domain::LineItemKind;
+    use meteroid_domain::price_components::UsagePricingModel;
     use meteroid_store::repositories::products::{ProductInterface, ProductUpdate};
     use meteroid_store::repositories::tax_categories::TaxCategoryInterface;
 
@@ -336,8 +336,8 @@ async fn test_a_customer_bearing_no_tax_keeps_the_quoted_mrr() {
 /// stays gross.
 #[tokio::test]
 async fn test_manual_resolver_nets_mrr_by_the_line_level_tax() {
-    use meteroid_store::domain::PaginationRequest;
-    use meteroid_store::domain::accounting::{TaxRateNew, TaxRateRule};
+    use meteroid_domain::PaginationRequest;
+    use meteroid_domain::accounting::{TaxRateNew, TaxRateRule};
     use meteroid_store::repositories::accounting::AccountingInterface;
     use meteroid_store::repositories::products::{ProductInterface, ProductUpdate};
     use meteroid_store::repositories::tax_categories::TaxCategoryInterface;
@@ -454,8 +454,8 @@ async fn test_manual_resolver_nets_mrr_by_the_line_level_tax() {
 #[tokio::test]
 async fn test_mixed_periods_and_rates_blend_over_the_monthly_shares() {
     use crate::data::ids::{PRODUCT_PLATFORM_FEE_ID, PRODUCT_SEATS_ID};
-    use meteroid_store::domain::PaginationRequest;
-    use meteroid_store::domain::accounting::{TaxRateNew, TaxRateRule};
+    use meteroid_domain::PaginationRequest;
+    use meteroid_domain::accounting::{TaxRateNew, TaxRateRule};
     use meteroid_store::repositories::accounting::AccountingInterface;
     use meteroid_store::repositories::products::{ProductInterface, ProductUpdate};
     use meteroid_store::repositories::tax_categories::TaxCategoryInterface;
@@ -869,15 +869,15 @@ async fn add_support_component(
 }
 
 /// Adds a 50.00 monthly Support component, immediately.
-fn support_amendment() -> meteroid_store::domain::subscription_amendment::SubscriptionAmendment {
-    use meteroid_store::domain::BillingPeriodEnum;
-    use meteroid_store::domain::enums::FeeTypeEnum;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-    use meteroid_store::domain::prices::{FeeStructure, Pricing};
-    use meteroid_store::domain::subscription_amendment::{
+fn support_amendment() -> meteroid_domain::subscription_amendment::SubscriptionAmendment {
+    use meteroid_domain::BillingPeriodEnum;
+    use meteroid_domain::enums::FeeTypeEnum;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+    use meteroid_domain::prices::{FeeStructure, Pricing};
+    use meteroid_domain::subscription_amendment::{
         AddExtraComponent, AddOnChanges, ComponentChanges, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
     use rust_decimal::Decimal;
 
     SubscriptionAmendment {
@@ -934,7 +934,7 @@ async fn add_one_seat(
     price_component_id: common_domain::ids::PriceComponentId,
     upgrade_date: NaiveDate,
 ) {
-    use meteroid_store::domain::SlotUpgradeBillingMode;
+    use meteroid_domain::SlotUpgradeBillingMode;
 
     env.services()
         .update_subscription_slots_for_test(
@@ -1249,14 +1249,14 @@ async fn test_a_credit_pack_added_and_removed_never_changes_what_the_fees_net_to
 }
 
 async fn add_credit_pack(env: &TestEnv, subscription_id: SubscriptionId, change_date: NaiveDate) {
-    use meteroid_store::domain::BillingPeriodEnum;
-    use meteroid_store::domain::enums::FeeTypeEnum;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-    use meteroid_store::domain::prices::{FeeStructure, Pricing};
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::BillingPeriodEnum;
+    use meteroid_domain::enums::FeeTypeEnum;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+    use meteroid_domain::prices::{FeeStructure, Pricing};
+    use meteroid_domain::subscription_amendment::{
         AddExtraComponent, AddOnChanges, ComponentChanges, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
     use rust_decimal::Decimal;
 
     env.services()
@@ -1308,10 +1308,10 @@ async fn remove_components(
     removed: Vec<common_domain::ids::SubscriptionPriceComponentId>,
     change_date: NaiveDate,
 ) {
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::subscription_amendment::{
         AddOnChanges, ComponentChanges, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
 
     env.services()
         .apply_amendment_immediate_at(
@@ -1430,11 +1430,11 @@ async fn test_a_taxed_fee_added_where_none_was_taxed_resolves_the_rate() {
 /// creation as when MRR is restated: a fee added then removed leaves MRR and the rate as created.
 #[tokio::test]
 async fn test_a_unit_pack_keeps_its_unit_s_rate_when_mrr_is_restated() {
-    use meteroid_store::domain::BillingPeriodEnum;
-    use meteroid_store::domain::credit_units::CreditUnitNew;
-    use meteroid_store::domain::enums::FeeTypeEnum;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-    use meteroid_store::domain::prices::{FeeStructure, Pricing};
+    use meteroid_domain::BillingPeriodEnum;
+    use meteroid_domain::credit_units::CreditUnitNew;
+    use meteroid_domain::enums::FeeTypeEnum;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+    use meteroid_domain::prices::{FeeStructure, Pricing};
     use meteroid_store::repositories::CreditUnitsInterface;
     use meteroid_store::repositories::price_components::PriceComponentInterface;
     use rust_decimal::Decimal;
@@ -1550,8 +1550,8 @@ async fn seed_inclusive_plan(env: &TestEnv, name: &str, with_fee: bool) -> PlanV
     use diesel_models::plans::{PlanRowNew, PlanRowPatch};
     use diesel_models::price_components::PriceComponentRowNew;
     use diesel_models::products::ProductRowNew;
-    use meteroid_store::domain::prices::FeeStructure;
-    use meteroid_store::domain::{BillingPeriodEnum, FeeType, TermRate};
+    use meteroid_domain::prices::FeeStructure;
+    use meteroid_domain::{BillingPeriodEnum, FeeType, TermRate};
     use rust_decimal::Decimal;
 
     let plan_id = PlanId::new();
@@ -1665,7 +1665,7 @@ async fn seed_inclusive_plan(env: &TestEnv, name: &str, with_fee: bool) -> PlanV
 #[tokio::test]
 async fn an_upgrade_credits_the_unused_plan_with_the_tax_it_bore_in_both_modes() {
     use crate::data::ids::{PLAN_VERSION_PRO_ID, PLAN_VERSION_STARTER_ID};
-    use meteroid_store::domain::enums::InvoiceType;
+    use meteroid_domain::enums::InvoiceType;
     use meteroid_store::repositories::CreditNoteInterface;
 
     let env =
@@ -1809,9 +1809,7 @@ async fn a_tax_inclusive_fee_removed_mid_period_gives_back_its_quoted_unused_tim
         .get_invoices(subscription_id)
         .await
         .into_iter()
-        .find(|invoice| {
-            invoice.invoice_type == meteroid_store::domain::enums::InvoiceType::Adjustment
-        })
+        .find(|invoice| invoice.invoice_type == meteroid_domain::enums::InvoiceType::Adjustment)
         .expect("the support's adjustment invoice");
     assert_eq!(adjustment.total, 3_548);
     let notes = env

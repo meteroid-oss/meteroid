@@ -30,21 +30,21 @@ use common_domain::ids::{
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::HeaderMap;
 use meteroid_app::features::ensure_credit_pricing_allowed;
-use meteroid_store::domain::enums::ScheduledEventTypeEnum;
-use meteroid_store::domain::managed_quantities::{ManagedQuantity, SeatChange};
-use meteroid_store::domain::plan_options::PlanOptionRef;
-use meteroid_store::domain::price_components::{PriceEntry, ProductRef};
-use meteroid_store::domain::slot_transactions::SeatCharge;
-use meteroid_store::domain::subscription_add_ons::{
+use meteroid_domain::enums::ScheduledEventTypeEnum;
+use meteroid_domain::managed_quantities::{ManagedQuantity, SeatChange};
+use meteroid_domain::plan_options::PlanOptionRef;
+use meteroid_domain::price_components::{PriceEntry, ProductRef};
+use meteroid_domain::slot_transactions::SeatCharge;
+use meteroid_domain::subscription_add_ons::{
     CreateSubscriptionAddOn, SubscriptionAddOnCustomization,
 };
-use meteroid_store::domain::subscription_amendment::{
+use meteroid_domain::subscription_amendment::{
     AddExtraComponent, AddOnChanges as DomainAddOnChanges, ComponentChanges, ComponentLevels,
     EditComponent, EditSubscriptionAddOn, LevelChangeOutcome, SubscriptionAmendment,
 };
-use meteroid_store::domain::subscription_changes::{PlanChangeMode, PlanChangePreview, PlanTarget};
-use meteroid_store::domain::usage_levels::{LevelPick, plan_change_levels};
-use meteroid_store::domain::{
+use meteroid_domain::subscription_changes::{PlanChangeMode, PlanChangePreview, PlanTarget};
+use meteroid_domain::usage_levels::{LevelPick, plan_change_levels};
+use meteroid_domain::{
     ComponentParameterization, ComponentParameters, FullPlan, SlotUpgradeBillingMode,
     SubscriptionComponent, SubscriptionDetails, SubscriptionFee,
 };
@@ -175,9 +175,9 @@ pub(super) fn today() -> NaiveDate {
 /// What a store preview left out, unpriced: the preview says so (`incomplete`), its documents
 /// never reading as the change billing nothing.
 pub(super) fn left_out(
-    parts: &[meteroid_store::domain::subscription_changes::PreviewPart],
+    parts: &[meteroid_domain::subscription_changes::PreviewPart],
 ) -> Vec<PreviewPart> {
-    use meteroid_store::domain::subscription_changes::PreviewPart as Part;
+    use meteroid_domain::subscription_changes::PreviewPart as Part;
     let mut missing: Vec<PreviewPart> = parts
         .iter()
         .map(|part| match part {
@@ -347,7 +347,7 @@ async fn plan_change_ask(
         let price: Decimal = raw.trim().parse().map_err(|_| {
             Problem::field(&path, "invalid", format!("'{raw}' is not a decimal price"))
         })?;
-        prices.push(meteroid_store::domain::subscription_changes::TargetPrice {
+        prices.push(meteroid_domain::subscription_changes::TargetPrice {
             component_id: component.id,
             price,
         });
@@ -373,7 +373,7 @@ async fn plan_change_ask(
     let option_alias = read_in.map(|option| option.alias.clone());
     let level_products = cells
         .iter()
-        .filter(|component| !meteroid_store::domain::usage_levels::levels(component).is_empty())
+        .filter(|component| !meteroid_domain::usage_levels::levels(component).is_empty())
         .filter_map(|component| component.product_id)
         .collect();
     Ok(PlanChangeAsk {
@@ -397,7 +397,7 @@ async fn plan_change_timing(
 ) -> Result<
     (
         Timing,
-        meteroid_store::domain::subscription_changes::PlanChangePreviewExtended,
+        meteroid_domain::subscription_changes::PlanChangePreviewExtended,
     ),
     Problem,
 > {
@@ -1152,7 +1152,7 @@ async fn held_add_on<'a>(
     details: &'a SubscriptionDetails,
     raw: &str,
     path: &str,
-) -> Result<&'a meteroid_store::domain::SubscriptionAddOn, Problem> {
+) -> Result<&'a meteroid_domain::SubscriptionAddOn, Problem> {
     let add_on_id = ids::add_on_id(state, tenant_id, raw)
         .await
         .map_err(not_found_at(path.to_owned(), "add-on", raw))?;
@@ -1742,7 +1742,7 @@ pub async fn activate_subscription(
     let (id, details) = target(&state, tenant_id, &id_or_external_id).await?;
     let subscription = &details.subscription;
     if subscription.activation_condition
-        != meteroid_store::domain::enums::SubscriptionActivationCondition::Manual
+        != meteroid_domain::enums::SubscriptionActivationCondition::Manual
     {
         return Err(conflict(
             "Only a subscription created with `activation: manual` is activated through the API",

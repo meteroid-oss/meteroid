@@ -13,10 +13,10 @@ pub mod role {
 pub mod organization {
     use super::super::super::tenants::mapping::tenants as tenants_mapping;
     use meteroid_app::conversions::ProtoConv;
+    use meteroid_domain as domain;
+    use meteroid_domain::Tenant;
     use meteroid_grpc::meteroid::api::organizations::v1 as server;
     use meteroid_grpc::meteroid::api::tenants::v1::Tenant as GrpcTenant;
-    use meteroid_store::domain;
-    use meteroid_store::domain::Tenant;
 
     pub fn domain_to_proto(domain: domain::Organization) -> server::Organization {
         server::Organization {

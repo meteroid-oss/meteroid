@@ -2028,7 +2028,7 @@ async fn test_rest_v2_subscription_patch_is_one_write() {
         .find_subscription_id_by_external_id(crate::data::ids::TENANT_ID, "one-write-1")
         .await
         .expect("the subscription");
-    let memo = meteroid_store::domain::SubscriptionPatch {
+    let memo = meteroid_domain::SubscriptionPatch {
         id,
         charge_automatically: None,
         auto_advance_invoices: None,
@@ -2046,7 +2046,7 @@ async fn test_rest_v2_subscription_patch_is_one_write() {
             common_domain::actor::Actor::System,
             crate::data::ids::TENANT_ID,
             id,
-            meteroid_store::domain::SubscriptionUpdate {
+            meteroid_domain::SubscriptionUpdate {
                 end_date: None,
                 patch: Some(memo),
                 external_id: Some(Some("one-write-2".to_owned())),
@@ -2060,7 +2060,7 @@ async fn test_rest_v2_subscription_patch_is_one_write() {
     assert!(
         matches!(
             error.current_context(),
-            meteroid_store::errors::StoreError::DuplicateValue { .. }
+            meteroid_domain::errors::StoreError::DuplicateValue { .. }
         ),
         "{error:?}"
     );

@@ -8,22 +8,22 @@ use diesel_models::query::account_signals::{
 use diesel_models::query::alert_settings::builtin_alert_settings;
 use error_stack::Report;
 
-use crate::StoreResult;
-use crate::domain::customer_signals::LIMIT_BURNDOWN_CODE;
-use crate::domain::customer_summary::{
-    CustomerReceivables, CustomerSummary, CustomerTerm, FeatureUsage, LimitBurndownSettings,
-    MoneyTotal, RenewalMode, SubscriptionUsage, SummaryParts, UsageCycle, currency_totals,
-    days_left, ends_on, project_linear, usage_pct,
-};
-use crate::domain::entitlement_checks::LevelUsage;
-use crate::domain::entitlements::{OverageBehavior, ResetPeriod};
-use crate::errors::StoreError;
 use crate::repositories::customers::CustomersInterfaceAuto;
 use crate::repositories::subscriptions::SubscriptionInterface;
 use crate::services::entitlements::{SubscriptionCycle, USAGE_FETCH_CONCURRENCY};
 use crate::services::fx::{customer_billing_mrr, reporting_fx};
 use crate::services::{Services, ServicesEdge};
-use crate::utils::datetime::{elapsed_between, elapsed_fraction};
+use meteroid_domain::StoreResult;
+use meteroid_domain::customer_signals::LIMIT_BURNDOWN_CODE;
+use meteroid_domain::customer_summary::{
+    CustomerReceivables, CustomerSummary, CustomerTerm, FeatureUsage, LimitBurndownSettings,
+    MoneyTotal, RenewalMode, SubscriptionUsage, SummaryParts, UsageCycle, currency_totals,
+    days_left, ends_on, project_linear, usage_pct,
+};
+use meteroid_domain::entitlement_checks::LevelUsage;
+use meteroid_domain::entitlements::{OverageBehavior, ResetPeriod};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::utils::datetime::{elapsed_between, elapsed_fraction};
 
 impl ServicesEdge {
     /// A missing customer is `ValueNotFound`; a part the caller may not see is left out.

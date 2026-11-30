@@ -1,13 +1,6 @@
 //! The trial emails (R-158): queued where the trial starts, is noticed and ends; what follows the
 //! trial, the payment method and the amount are read when the email is built.
 use super::{Build, SkipReason};
-use crate::StoreResult;
-use crate::domain::SubscriptionDetails;
-use crate::domain::customer_emails::{EmailContext, EmailKind, TrialEndedOutcome};
-use crate::domain::customer_payment_methods::ResolvedPaymentMethod;
-use crate::domain::enums::BillingPeriodEnum;
-use crate::domain::trials::{TrialEnd, TrialOutcome};
-use crate::errors::StoreError;
 use crate::repositories::customer_payment_methods::CustomerPaymentMethodsInterface;
 use crate::repositories::subscriptions::SubscriptionInterfaceAuto;
 use crate::services::Services;
@@ -20,9 +13,13 @@ use diesel_models::subscription_facts::SubscriptionTrialRow;
 use diesel_models::subscriptions::SubscriptionRow;
 use diesel_models::trial_offers::TrialOfferRow;
 use error_stack::Report;
-use meteroid_mailer::render::{
-    BillingInterval, Body, Cta, TrialCharge, TrialFollowUp, TrialWithoutCard,
-};
+use meteroid_domain::StoreResult;
+use meteroid_domain::SubscriptionDetails;
+use meteroid_domain::customer_emails::{EmailContext, EmailKind, TrialEndedOutcome};
+use meteroid_domain::customer_payment_methods::ResolvedPaymentMethod;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::trials::{TrialEnd, TrialOutcome};
+use meteroid_mailer::render::{Body, Cta, TrialCharge, TrialFollowUp, TrialWithoutCard};
 
 fn db<T>(result: diesel_models::DbResult<T>) -> StoreResult<T> {
     result.map_err(Into::<Report<StoreError>>::into)
@@ -154,17 +151,6 @@ enum TrialPayment {
     Invoiced,
     Card { method: Option<String> },
     Missing,
-}
-
-impl From<BillingPeriodEnum> for BillingInterval {
-    fn from(period: BillingPeriodEnum) -> Self {
-        match period {
-            BillingPeriodEnum::Monthly => Self::Month,
-            BillingPeriodEnum::Quarterly => Self::Quarter,
-            BillingPeriodEnum::Semiannual => Self::HalfYear,
-            BillingPeriodEnum::Annual => Self::Year,
-        }
-    }
 }
 
 fn subscription_of(context: &EmailContext) -> StoreResult<SubscriptionId> {
@@ -431,7 +417,7 @@ impl Services {
                 ttl,
                 Some(vec![common_domain::auth::PortalScope::Manage]),
                 false,
-                crate::jwt_claims::ClientClaims::default(),
+                meteroid_domain::jwt_claims::ClientClaims::default(),
             )
             .await?;
         Ok(format!(
@@ -470,7 +456,7 @@ impl Services {
                     let method = self.store.get_payment_method_by_id(&tenant_id, &id).await?;
                     TrialPayment::Card {
                         method: method.card_last4.is_some().then(|| {
-                            crate::services::payment_reminders::card_expiry::card_label(
+                            meteroid_domain::customer_payment_methods::card_label(
                                 method.card_brand.as_deref(),
                                 method.card_last4.as_deref(),
                             )
@@ -528,20 +514,22 @@ impl Services {
         trial: Option<&SubscriptionTrialRow>,
     ) -> StoreResult<Option<TrialWithoutCard>> {
         let recorded = trial.and_then(|trial| {
-            crate::domain::trials::TrialWithoutCard::parse(
+            meteroid_domain::trials::TrialWithoutCard::parse(
                 &trial.without_card,
                 trial.without_card_plan_version_id,
             )
         });
         Ok(Some(match recorded.unwrap_or_default() {
-            crate::domain::trials::TrialWithoutCard::AwaitPayment => TrialWithoutCard::AwaitPayment,
-            crate::domain::trials::TrialWithoutCard::Cancel => TrialWithoutCard::Cancel,
-            crate::domain::trials::TrialWithoutCard::Switch { plan_version_id } => {
+            meteroid_domain::trials::TrialWithoutCard::AwaitPayment => {
+                TrialWithoutCard::AwaitPayment
+            }
+            meteroid_domain::trials::TrialWithoutCard::Cancel => TrialWithoutCard::Cancel,
+            meteroid_domain::trials::TrialWithoutCard::Switch { plan_version_id } => {
                 TrialWithoutCard::Switch {
                     plan_name: self.plan_name_of(tenant_id, Some(plan_version_id)).await?,
                 }
             }
-            crate::domain::trials::TrialWithoutCard::Convert => return Ok(None),
+            meteroid_domain::trials::TrialWithoutCard::Convert => return Ok(None),
         }))
     }
 

@@ -2,7 +2,7 @@
 use chrono::{DateTime, Duration, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::CustomerId;
-use meteroid_store::domain::Invoice;
+use meteroid_domain::Invoice;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit_notes::{
     CreateCreditNoteParams, CreditLineItem, CreditType,

@@ -1,10 +1,3 @@
-use crate::StoreResult;
-use crate::domain::enums::TenantEnvironmentEnum;
-use crate::domain::organizations::{InviteDetails, OrganizationInvite};
-use crate::domain::{
-    InstanceFlags, Organization, OrganizationNew, OrganizationWithTenants, TenantNew,
-};
-use crate::errors::StoreError;
 use crate::hooks::MemberHooks;
 use crate::repositories::org_security_audit_log::SecurityAuditInterface;
 use crate::store::{PgConn, Store};
@@ -20,6 +13,13 @@ use diesel_models::roles::RoleRow;
 use diesel_models::tenants::TenantRow;
 use diesel_models::users::UserRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::enums::TenantEnvironmentEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::organizations::{InviteDetails, OrganizationInvite};
+use meteroid_domain::{
+    InstanceFlags, Organization, OrganizationNew, OrganizationWithTenants, TenantNew,
+};
 use meteroid_oauth::model::OauthProvider;
 use scoped_futures::ScopedFutureExt;
 use tracing::info;
@@ -44,7 +44,7 @@ pub trait OrganizationsInterface {
         invited_email: String,
         role: OrganizationUserRole,
         custom_role_id: Option<RoleId>,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<OrganizationInvite>;
 
     async fn resend_invite(
@@ -52,7 +52,7 @@ pub trait OrganizationsInterface {
         invite_id: OrganizationInviteId,
         actor_id: UserId,
         org_id: OrganizationId,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<()>;
 
     async fn revoke_invite(
@@ -60,7 +60,7 @@ pub trait OrganizationsInterface {
         invite_id: OrganizationInviteId,
         org_id: OrganizationId,
         actor_id: UserId,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<()>;
 
     async fn list_pending_invites(
@@ -77,14 +77,14 @@ pub trait OrganizationsInterface {
         &self,
         user_id: UserId,
         invite_id: OrganizationInviteId,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<Organization>;
 
     async fn leave_organization(
         &self,
         actor: UserId,
         org_id: OrganizationId,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<()>;
 
     async fn remove_member(
@@ -92,7 +92,7 @@ pub trait OrganizationsInterface {
         actor: UserId,
         target_user_id: UserId,
         org_id: OrganizationId,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<()>;
 
     async fn list_organizations_for_user(&self, user_id: UserId) -> StoreResult<Vec<Organization>>;
@@ -123,7 +123,7 @@ pub trait OrganizationsInterface {
         &self,
         actor: UserId,
         organization_id: OrganizationId,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<()>;
 
     /// Hard-delete archived organizations that no longer have any tenant — the
@@ -137,7 +137,7 @@ pub trait OrganizationsInterface {
         actor: UserId,
         organization_id: OrganizationId,
         required: bool,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<Organization>;
 }
 
@@ -345,7 +345,7 @@ impl OrganizationsInterface for Store {
         invited_email: String,
         role: OrganizationUserRole,
         custom_role_id: Option<RoleId>,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<OrganizationInvite> {
         let mut conn = self.get_conn().await?;
 
@@ -448,10 +448,11 @@ impl OrganizationsInterface for Store {
         }
 
         self.record_security_event_best_effort(
-            crate::domain::org_security_audit_log::RecordSecurityEvent {
+            meteroid_domain::org_security_audit_log::RecordSecurityEvent {
                 organization_id: org_id,
-                event_type: crate::domain::org_security_audit_log::SecurityEventType::MemberInvited,
-                actor: crate::domain::org_security_audit_log::Actor::User { id: actor_id },
+                event_type:
+                    meteroid_domain::org_security_audit_log::SecurityEventType::MemberInvited,
+                actor: meteroid_domain::org_security_audit_log::Actor::User { id: actor_id },
                 actor_email: Some(actor_user.email.clone()),
                 target_user_id: None,
                 target_email: Some(row.invited_email.clone()),
@@ -472,7 +473,7 @@ impl OrganizationsInterface for Store {
         invite_id: OrganizationInviteId,
         actor_id: UserId,
         org_id: OrganizationId,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<()> {
         let mut conn = self.get_conn().await?;
 
@@ -527,11 +528,11 @@ impl OrganizationsInterface for Store {
         }
 
         self.record_security_event_best_effort(
-            crate::domain::org_security_audit_log::RecordSecurityEvent {
+            meteroid_domain::org_security_audit_log::RecordSecurityEvent {
                 organization_id: org_id,
                 event_type:
-                    crate::domain::org_security_audit_log::SecurityEventType::MemberInviteResent,
-                actor: crate::domain::org_security_audit_log::Actor::User { id: actor_id },
+                    meteroid_domain::org_security_audit_log::SecurityEventType::MemberInviteResent,
+                actor: meteroid_domain::org_security_audit_log::Actor::User { id: actor_id },
                 actor_email: Some(actor_user.email),
                 target_user_id: None,
                 target_email: Some(invited_email),
@@ -549,7 +550,7 @@ impl OrganizationsInterface for Store {
         invite_id: OrganizationInviteId,
         org_id: OrganizationId,
         actor_id: UserId,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<()> {
         let mut conn = self.get_conn().await?;
 
@@ -579,11 +580,11 @@ impl OrganizationsInterface for Store {
             .map_err(Into::<Report<StoreError>>::into)?;
 
         self.record_security_event_best_effort(
-            crate::domain::org_security_audit_log::RecordSecurityEvent {
+            meteroid_domain::org_security_audit_log::RecordSecurityEvent {
                 organization_id: org_id,
                 event_type:
-                    crate::domain::org_security_audit_log::SecurityEventType::MemberInviteRevoked,
-                actor: crate::domain::org_security_audit_log::Actor::User { id: actor_id },
+                    meteroid_domain::org_security_audit_log::SecurityEventType::MemberInviteRevoked,
+                actor: meteroid_domain::org_security_audit_log::Actor::User { id: actor_id },
                 actor_email: Some(actor_user.email),
                 target_user_id: None,
                 target_email: Some(invite.invited_email),
@@ -659,7 +660,7 @@ impl OrganizationsInterface for Store {
         &self,
         user_id: UserId,
         invite_id: OrganizationInviteId,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<Organization> {
         let mut conn = self.get_conn().await?;
 
@@ -738,11 +739,11 @@ impl OrganizationsInterface for Store {
 
         let organization_id = organization.id;
         self.record_security_event_best_effort(
-            crate::domain::org_security_audit_log::RecordSecurityEvent {
+            meteroid_domain::org_security_audit_log::RecordSecurityEvent {
                 organization_id,
                 event_type:
-                    crate::domain::org_security_audit_log::SecurityEventType::MemberInviteAccepted,
-                actor: crate::domain::org_security_audit_log::Actor::User { id: user_id },
+                    meteroid_domain::org_security_audit_log::SecurityEventType::MemberInviteAccepted,
+                actor: meteroid_domain::org_security_audit_log::Actor::User { id: user_id },
                 actor_email: Some(user_email.clone()),
                 target_user_id: Some(user_id),
                 target_email: Some(user_email),
@@ -759,7 +760,7 @@ impl OrganizationsInterface for Store {
         &self,
         actor: UserId,
         org_id: OrganizationId,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<()> {
         let mut conn = self.get_conn().await?;
         let members = &*self.hooks.members;
@@ -802,10 +803,10 @@ impl OrganizationsInterface for Store {
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
         self.record_security_event_best_effort(
-            crate::domain::org_security_audit_log::RecordSecurityEvent {
+            meteroid_domain::org_security_audit_log::RecordSecurityEvent {
                 organization_id: org_id,
-                event_type: crate::domain::org_security_audit_log::SecurityEventType::MemberLeft,
-                actor: crate::domain::org_security_audit_log::Actor::User { id: actor },
+                event_type: meteroid_domain::org_security_audit_log::SecurityEventType::MemberLeft,
+                actor: meteroid_domain::org_security_audit_log::Actor::User { id: actor },
                 actor_email: Some(actor_user.email.clone()),
                 target_user_id: Some(actor),
                 target_email: Some(actor_user.email),
@@ -823,7 +824,7 @@ impl OrganizationsInterface for Store {
         actor: UserId,
         target_user_id: UserId,
         org_id: OrganizationId,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<()> {
         let mut conn = self.get_conn().await?;
 
@@ -859,10 +860,11 @@ impl OrganizationsInterface for Store {
         .await?;
 
         self.record_security_event_best_effort(
-            crate::domain::org_security_audit_log::RecordSecurityEvent {
+            meteroid_domain::org_security_audit_log::RecordSecurityEvent {
                 organization_id: org_id,
-                event_type: crate::domain::org_security_audit_log::SecurityEventType::MemberRemoved,
-                actor: crate::domain::org_security_audit_log::Actor::User { id: actor },
+                event_type:
+                    meteroid_domain::org_security_audit_log::SecurityEventType::MemberRemoved,
+                actor: meteroid_domain::org_security_audit_log::Actor::User { id: actor },
                 actor_email: Some(actor_user.email),
                 target_user_id: Some(target_user_id),
                 target_email: Some(target_user.email),
@@ -1033,7 +1035,7 @@ impl OrganizationsInterface for Store {
         &self,
         actor: UserId,
         organization_id: OrganizationId,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<()> {
         // Admin authorization is enforced at the gRPC layer (require_admin).
 
@@ -1059,11 +1061,11 @@ impl OrganizationsInterface for Store {
             .ok()
             .map(|u| u.email);
         self.record_security_event_best_effort(
-            crate::domain::org_security_audit_log::RecordSecurityEvent {
+            meteroid_domain::org_security_audit_log::RecordSecurityEvent {
                 organization_id,
                 event_type:
-                    crate::domain::org_security_audit_log::SecurityEventType::OrganizationDeletionScheduled,
-                actor: crate::domain::org_security_audit_log::Actor::User { id: actor },
+                    meteroid_domain::org_security_audit_log::SecurityEventType::OrganizationDeletionScheduled,
+                actor: meteroid_domain::org_security_audit_log::Actor::User { id: actor },
                 actor_email,
                 target_user_id: None,
                 target_email: None,
@@ -1095,7 +1097,7 @@ impl OrganizationsInterface for Store {
         actor: UserId,
         organization_id: OrganizationId,
         required: bool,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<Organization> {
         let mut conn = self.get_conn().await?;
 
@@ -1129,16 +1131,16 @@ impl OrganizationsInterface for Store {
             .map_err(Into::<Report<StoreError>>::into)?;
 
         let event_type = if required {
-            crate::domain::org_security_audit_log::SecurityEventType::OrganizationMfaRequiredEnabled
+            meteroid_domain::org_security_audit_log::SecurityEventType::OrganizationMfaRequiredEnabled
         } else {
-            crate::domain::org_security_audit_log::SecurityEventType::OrganizationMfaRequiredDisabled
+            meteroid_domain::org_security_audit_log::SecurityEventType::OrganizationMfaRequiredDisabled
         };
 
         self.record_security_event_best_effort(
-            crate::domain::org_security_audit_log::RecordSecurityEvent {
+            meteroid_domain::org_security_audit_log::RecordSecurityEvent {
                 organization_id,
                 event_type,
-                actor: crate::domain::org_security_audit_log::Actor::User { id: actor },
+                actor: meteroid_domain::org_security_audit_log::Actor::User { id: actor },
                 actor_email: Some(actor_user.email),
                 target_user_id: None,
                 target_email: None,

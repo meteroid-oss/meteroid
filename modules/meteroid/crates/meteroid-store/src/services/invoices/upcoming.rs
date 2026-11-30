@@ -1,15 +1,9 @@
-use crate::StoreResult;
-use crate::domain::credit_outlook::UpcomingChange;
-use crate::domain::enums::{InvoiceType, SubscriptionStatusEnum};
-use crate::domain::scheduled_events::{ScheduledEvent, ScheduledEventData};
-use crate::domain::{Period, SubscriptionDetails};
-use crate::errors::StoreError;
 use crate::repositories::billable_metrics::BillableMetricInterface;
 use crate::services::Services;
 use crate::services::clients::usage::{UsageClient, WindowedUsageData};
 use crate::services::credit::forecast::CreditBooks;
 use crate::services::invoice_lines::credit_units::CreditUnitCover;
-use crate::services::invoice_lines::invoice_lines::{BilledSpan, ComputedInvoiceContent};
+use crate::services::invoice_lines::invoice_lines::BilledSpan;
 use crate::services::subscriptions::terminate::ends_with_final_invoice;
 use crate::store::PgConn;
 use chrono::NaiveDate;
@@ -17,6 +11,13 @@ use common_domain::ids::BillableMetricId;
 use diesel_models::subscription_changes::SubscriptionChangeRow;
 use diesel_models::subscription_facts::SubscriptionEndingRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit_outlook::UpcomingChange;
+use meteroid_domain::enums::{InvoiceType, SubscriptionStatusEnum};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::invoice_lines::ComputedInvoiceContent;
+use meteroid_domain::scheduled_events::{ScheduledEvent, ScheduledEventData};
+use meteroid_domain::{Period, SubscriptionDetails};
 use std::sync::Arc;
 
 /// The subscription as its upcoming invoice bills it: dated `current_period_end`, with the next
@@ -297,7 +298,7 @@ impl Services {
             &details,
             None,
             None,
-            crate::domain::enums::InvoiceType::Recurring,
+            meteroid_domain::enums::InvoiceType::Recurring,
             CreditUnitCover::Estimate { invoice_id: None },
             None,
         )
@@ -337,10 +338,10 @@ impl Services {
         details: &SubscriptionDetails,
         add_on: common_domain::ids::AddOnId,
     ) -> StoreResult<ComputedInvoiceContent> {
-        use crate::domain::subscription_add_ons::{
+        use crate::services::facts::pending::{MinimumChange, PendingFacts};
+        use meteroid_domain::subscription_add_ons::{
             CreateSubscriptionAddOn, SubscriptionAddOnCustomization,
         };
-        use crate::services::facts::pending::{MinimumChange, PendingFacts};
         let sub = &details.subscription;
         let on = sub.current_period_start;
         let mut change = PendingFacts {

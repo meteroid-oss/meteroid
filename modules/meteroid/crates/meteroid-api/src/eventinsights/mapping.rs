@@ -1,7 +1,7 @@
 use common_domain::identifiers::validate_code;
+use meteroid_domain::MetricDefinition;
+use meteroid_domain::enums::BillingMetricAggregateEnum;
 use meteroid_grpc::meteroid::api::eventinsights::v1 as grpc;
-use meteroid_store::domain::MetricDefinition;
-use meteroid_store::domain::enums::BillingMetricAggregateEnum;
 use tonic::Status;
 
 use crate::billablemetrics::mapping::{aggregation_type, metric};

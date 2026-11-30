@@ -4,12 +4,12 @@
 
 use chrono::NaiveDate;
 
-use crate::StoreResult;
-use crate::domain::enums::{BillingPeriodEnum, SubscriptionFeeBillingPeriod};
-use crate::domain::{Period, SubscriptionDetails};
 use crate::services::invoice_lines::cadence::{CadenceSubject, cadence_runs_of};
 use crate::store::PgConn;
-use crate::utils::periods::{calculate_elapsed_cycles, find_period_containing_date};
+use meteroid_domain::StoreResult;
+use meteroid_domain::enums::{BillingPeriodEnum, SubscriptionFeeBillingPeriod};
+use meteroid_domain::utils::periods::{calculate_elapsed_cycles, find_period_containing_date};
+use meteroid_domain::{Period, SubscriptionDetails};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Cadence {
@@ -49,7 +49,7 @@ pub(crate) async fn cadence_after_change(
     cadences: &[SubscriptionFeeBillingPeriod],
     on: NaiveDate,
 ) -> StoreResult<Option<Cadence>> {
-    use crate::domain::SubscriptionStatusEnum;
+    use meteroid_domain::SubscriptionStatusEnum;
     let sub = &details.subscription;
     // A change dated on or after the trial's end finds the subscription active.
     let trial_over_by = sub.status == SubscriptionStatusEnum::TrialActive
@@ -92,7 +92,7 @@ pub(crate) async fn switched_onto_own_grid(
         subject.subscription_id,
     )
     .await
-    .map_err(Into::<error_stack::Report<crate::errors::StoreError>>::into)?
+    .map_err(Into::<error_stack::Report<meteroid_domain::errors::StoreError>>::into)?
     .filter(|trial| trial.free)
     .map(|trial| trial.until_date);
     let billing_from = match (subject.billing_start, trial_end) {

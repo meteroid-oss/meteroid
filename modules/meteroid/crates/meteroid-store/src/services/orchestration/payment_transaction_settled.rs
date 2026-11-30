@@ -1,10 +1,3 @@
-use crate::StoreResult;
-use crate::domain::entity_activity::{Actor, AuditInput};
-use crate::domain::outbox_event::{
-    CheckoutPaymentKeptAsCreditEvent, OutboxEvent, PaymentTransactionEvent,
-};
-use crate::domain::{Invoice, SubscriptionStatusEnum};
-use crate::errors::StoreError;
 use crate::repositories::SubscriptionInterface;
 use crate::repositories::customer_payment_methods::CustomerPaymentMethodsInterface;
 use crate::services::Services;
@@ -15,7 +8,6 @@ use crate::services::payment_reminders::sweep::ReopenedReminders;
 use crate::services::subscriptions::PaymentActivationParams;
 use crate::services::subscriptions::start::{StartTransition, mark_subscription_started_at_tx};
 use crate::services::subscriptions::utils::is_paid_trial;
-use crate::utils::periods::calculate_advance_period_range;
 use chrono::{Datelike, Utc};
 use common_domain::ids::BaseId;
 use diesel_models::checkout_sessions::CheckoutSessionRow;
@@ -24,6 +16,14 @@ use diesel_models::invoices::InvoiceRow;
 use diesel_models::payments::PaymentTransactionRow;
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::entity_activity::{Actor, AuditInput};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::{
+    CheckoutPaymentKeptAsCreditEvent, OutboxEvent, PaymentTransactionEvent,
+};
+use meteroid_domain::utils::periods::calculate_advance_period_range;
+use meteroid_domain::{Invoice, SubscriptionStatusEnum};
 use scoped_futures::ScopedFutureExt;
 
 /// Which lifecycle moment is materializing a checkout into a subscription+invoice.
@@ -45,7 +45,7 @@ impl Services {
     ) -> StoreResult<()> {
         let is_top_up = matches!(
             event.payment_type,
-            crate::domain::PaymentTypeEnum::TopUp | crate::domain::PaymentTypeEnum::AutoTopup
+            meteroid_domain::PaymentTypeEnum::TopUp | meteroid_domain::PaymentTypeEnum::AutoTopup
         );
         // The event can predate a failed attempt discarding the document: the payment row is current.
         let current_invoice = if is_top_up {
@@ -273,7 +273,7 @@ impl Services {
                     payment: event.payment_transaction_id,
                     at: collected_at(event),
                 }),
-                crate::domain::wallet_events::CreditUnrecoveredCause::PaymentReversed,
+                meteroid_domain::wallet_events::CreditUnrecoveredCause::PaymentReversed,
                 Some(&collected),
             )
             .await?;
@@ -290,7 +290,7 @@ impl Services {
 
             // A payment landing on a voided invoice (a challenge completed after the void) is kept
             // as overpayment above; it pays, activates and changes nothing (R-128).
-            if settled.invoice.status == crate::domain::enums::InvoiceStatusEnum::Void {
+            if settled.invoice.status == meteroid_domain::enums::InvoiceStatusEnum::Void {
                 log::warn!(
                     "Payment {} settled on voided invoice {invoice_id}: kept as customer credit",
                     event.payment_transaction_id
@@ -391,12 +391,12 @@ impl Services {
                                 line_items: vec![],
                                 reason: Some("Plan change could not apply".to_owned()),
                                 memo: None,
-                                credit_type: crate::domain::enums::CreditType::CreditToBalance,
+                                credit_type: meteroid_domain::enums::CreditType::CreditToBalance,
                                 custom_properties: None,
                             },
                             false,
                             false,
-                            crate::domain::enums::CreditNoteOrigin::UnappliedChange,
+                            meteroid_domain::enums::CreditNoteOrigin::UnappliedChange,
                         )
                         .await?;
                         crate::repositories::credit_notes::finalize_credit_note_tx(
@@ -564,7 +564,7 @@ impl Services {
                         event.tenant_id,
                         invoice_id,
                         None,
-                        crate::domain::wallet_events::CreditUnrecoveredCause::PaymentReversed,
+                        meteroid_domain::wallet_events::CreditUnrecoveredCause::PaymentReversed,
                         None,
                     )
                     .await?;
@@ -638,10 +638,10 @@ impl Services {
         checkout_session_id: common_domain::ids::CheckoutSessionId,
         phase: CheckoutPaymentPhase,
     ) -> StoreResult<()> {
-        use crate::domain::checkout_sessions::{CheckoutSessionStatus, CheckoutType};
         use crate::services::InvoiceBillingMode;
         use crate::services::checkout_completion::DirectChargeResult;
         use diesel_models::customers::CustomerRow;
+        use meteroid_domain::checkout_sessions::{CheckoutSessionStatus, CheckoutType};
 
         let event = &event;
         let mut conn = self.store.get_conn().await?;
@@ -662,7 +662,7 @@ impl Services {
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?;
                     diesel_models::query::credit_inputs::bump_customer(conn, &lock).await?;
-                    let session: crate::domain::checkout_sessions::CheckoutSession =
+                    let session: meteroid_domain::checkout_sessions::CheckoutSession =
                         session_row.into();
 
                     // Rebuild on the day the charge was PRICED — the checkout tx was
@@ -755,7 +755,7 @@ impl Services {
                     }
 
                     let charge_result = DirectChargeResult {
-                        payment_intent: crate::domain::payment_transactions::PaymentIntent {
+                        payment_intent: meteroid_domain::payment_transactions::PaymentIntent {
                             external_id: event.provider_transaction_id.clone().unwrap_or_default(),
                             transaction_id: event.payment_transaction_id,
                             tenant_id: event.tenant_id,
@@ -763,7 +763,7 @@ impl Services {
                             amount_received: Some(event.amount),
                             currency: event.currency.clone(),
                             next_action: None,
-                            status: crate::domain::PaymentStatusEnum::Settled,
+                            status: meteroid_domain::PaymentStatusEnum::Settled,
                             last_payment_error: None,
                             decline_kind: None,
                             processed_at: event.processed_at,
@@ -803,7 +803,7 @@ impl Services {
                             if diesel_models::customer_credit::CustomerCreditGrantRow::find_by_source(
                                 conn,
                                 event.tenant_id,
-                                crate::repositories::credit::customer_credit::source::OVERPAYMENT,
+                                meteroid_domain::credit::source::OVERPAYMENT,
                                 event.payment_transaction_id.as_uuid(),
                             )
                             .await?
@@ -851,7 +851,7 @@ impl Services {
                                     // line computation, which then bills nothing and the whole
                                     // materialization fails. `activate_subscription_after_payment`
                                     // below clears the flag and sets the real period.
-                                    let payment_result = crate::services::PaymentSetupResult { checkout: true };
+                                    let payment_result = meteroid_domain::subscriptions::PaymentSetupResult { checkout: true };
 
                                     let processed = services.process_subscription(
                                         &detailed_sub,
@@ -1011,7 +1011,7 @@ impl Services {
                                 )
                                 .await?;
 
-                            let customer: crate::domain::Customer = CustomerRow::find_by_id(
+                            let customer: meteroid_domain::Customer = CustomerRow::find_by_id(
                                 conn,
                                 &subscription.subscription.customer_id,
                                 &event.tenant_id,
@@ -1026,7 +1026,7 @@ impl Services {
                             let should_activate = subscription.subscription.activated_at.is_none()
                                 && !subscription.subscription.status.is_terminal()
                                 && subscription.subscription.activation_condition
-                                    == crate::domain::enums::SubscriptionActivationCondition::OnCheckout;
+                                    == meteroid_domain::enums::SubscriptionActivationCondition::OnCheckout;
 
                             if should_activate {
                                 apply_priced_coupons_tx(
@@ -1463,11 +1463,11 @@ impl Services {
                         currency: patched.currency,
                         payment_method_id: Some(payment_method_id),
                         status: if settled {
-                            crate::domain::PaymentStatusEnum::Settled
+                            meteroid_domain::PaymentStatusEnum::Settled
                         } else {
-                            crate::domain::PaymentStatusEnum::Pending
+                            meteroid_domain::PaymentStatusEnum::Pending
                         },
-                        payment_type: crate::domain::PaymentTypeEnum::Payment,
+                        payment_type: meteroid_domain::PaymentTypeEnum::Payment,
                         error_type: None,
                         receipt_pdf_id: None,
                         pending_plan_version_id: patched.pending_plan_version_id,
@@ -1550,7 +1550,7 @@ impl Services {
                         payment: transaction_id,
                         at: processed_at.map_or_else(common_clock::now, |at| at.and_utc()),
                     }),
-                    crate::domain::wallet_events::CreditUnrecoveredCause::PaymentReversed,
+                    meteroid_domain::wallet_events::CreditUnrecoveredCause::PaymentReversed,
                     None,
                 )
                 .await?;

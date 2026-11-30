@@ -11,11 +11,11 @@ use crate::v2::refs::{CouponRef, CreditUnitRef, ProductRef};
 use axum::response::{IntoResponse, Response};
 use common_domain::ids::{BaseId, ProductId, StoredDocumentId, TenantId};
 use http::StatusCode;
-use meteroid_store::domain::einvoicing::EInvoicingStatus as DomainEInvoicingStatus;
-use meteroid_store::domain::invoice_lines::{
+use meteroid_domain::einvoicing::EInvoicingStatus as DomainEInvoicingStatus;
+use meteroid_domain::invoice_lines::{
     ChargeType, LineItem, LineItemKind, SubLineAttributes, SubLineItem,
 };
-use meteroid_store::domain::{
+use meteroid_domain::{
     Address as DomainAddress, CouponLineItem, InlineCustomer, TaxBreakdownItem, TaxExemptionType,
 };
 use meteroid_store::repositories::products::ProductInterface;
@@ -435,14 +435,11 @@ pub fn coupons(coupons: &[CouponLineItem]) -> Vec<DocumentCoupon> {
     coupons
         .iter()
         .map(|coupon| DocumentCoupon {
-            coupon: (!meteroid_store::domain::coupons::is_grant_code(
-                coupon.coupon_id,
-                &coupon.code,
-            ))
-            .then(|| CouponRef {
-                id: coupon.coupon_id,
-                code: coupon.code.clone(),
-            }),
+            coupon: (!meteroid_domain::coupons::is_grant_code(coupon.coupon_id, &coupon.code))
+                .then(|| CouponRef {
+                    id: coupon.coupon_id,
+                    code: coupon.code.clone(),
+                }),
             name: coupon.name.clone(),
             amount: coupon.value,
         })

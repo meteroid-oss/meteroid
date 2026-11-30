@@ -6,26 +6,24 @@ use common_grpc::middleware::server::auth::RequestExt;
 use error_stack::Report;
 use meteroid_app::conversions::ProtoConv;
 use meteroid_app::features::ensure_portal_self_service;
+use meteroid_domain::enums::{
+    BillingPeriodEnum, ScheduledEventTypeEnum, SubscriptionFeeBillingPeriod,
+};
+use meteroid_domain::plan_options::{PlanOption, PlanOptionRef};
+use meteroid_domain::plans::FullPlan;
+use meteroid_domain::price_cells::{OptionPricing, cadence_free, resolve_option, sold_options};
+use meteroid_domain::prices::Pricing;
+use meteroid_domain::subscription_changes::{
+    ChangeDirection as DomainChangeDirection, PlanChangeMode, PlanTarget,
+};
+use meteroid_domain::subscription_components::{
+    ComponentParameterization, SubscriptionComponent, SubscriptionFee,
+};
+use meteroid_domain::usage_levels::{LevelPick, plan_change_levels};
 use meteroid_grpc::meteroid::api::prices::v1 as prices_proto;
 use meteroid_grpc::meteroid::api::subscriptions::v1 as sub_proto;
 use meteroid_grpc::meteroid::portal::subscription::v1::portal_subscription_service_server::PortalSubscriptionService;
 use meteroid_grpc::meteroid::portal::subscription::v1::*;
-use meteroid_store::domain::enums::{
-    BillingPeriodEnum, ScheduledEventTypeEnum, SubscriptionFeeBillingPeriod,
-};
-use meteroid_store::domain::plan_options::{PlanOption, PlanOptionRef};
-use meteroid_store::domain::plans::FullPlan;
-use meteroid_store::domain::price_cells::{
-    OptionPricing, cadence_free, resolve_option, sold_options,
-};
-use meteroid_store::domain::prices::Pricing;
-use meteroid_store::domain::subscription_changes::{
-    ChangeDirection as DomainChangeDirection, PlanChangeMode, PlanTarget,
-};
-use meteroid_store::domain::subscription_components::{
-    ComponentParameterization, SubscriptionComponent, SubscriptionFee,
-};
-use meteroid_store::domain::usage_levels::{LevelPick, plan_change_levels};
 use meteroid_store::repositories::CreditUnitsInterface;
 use meteroid_store::repositories::PlansInterface;
 use meteroid_store::repositories::ProductFamilyJourneysInterface;
@@ -73,7 +71,7 @@ fn map_sub_billing_period(period: &SubscriptionFeeBillingPeriod) -> i32 {
 }
 
 fn map_fee(fee: &SubscriptionFee, period: &SubscriptionFeeBillingPeriod) -> ComponentFee {
-    use meteroid_store::domain::price_components::fixed_quantity_amount;
+    use meteroid_domain::price_components::fixed_quantity_amount;
     let (fee_type, amount, unit) = match fee {
         SubscriptionFee::Rate { rate } => (prices_proto::FeeType::Rate, rate.to_string(), None),
         SubscriptionFee::OneTime {
@@ -141,7 +139,7 @@ fn map_fee(fee: &SubscriptionFee, period: &SubscriptionFeeBillingPeriod) -> Comp
 
 fn label_fee_unit(
     fee: &mut ComponentFee,
-    units: &meteroid_store::domain::credit_units::CreditUnitsById,
+    units: &meteroid_domain::credit_units::CreditUnitsById,
 ) -> Result<(), Status> {
     if let Some(unit) = &fee.credit_unit {
         let id = CreditUnitId::from_proto(&unit.credit_unit_id)?;
@@ -192,9 +190,7 @@ fn fee_credit_unit_to_grpc(
 
 /// An upgrade applies at once, unless a minimum commitment holds it to the period's end; any other
 /// change is scheduled there.
-fn applies_now(
-    preview: &meteroid_store::domain::subscription_changes::PlanChangePreviewExtended,
-) -> bool {
+fn applies_now(preview: &meteroid_domain::subscription_changes::PlanChangePreviewExtended) -> bool {
     preview.change_direction == DomainChangeDirection::Upgrade && preview.immediate_allowed
 }
 
@@ -207,7 +203,7 @@ fn map_change_direction(dir: DomainChangeDirection) -> i32 {
 }
 
 fn map_proration_summary(
-    summary: &meteroid_store::domain::subscription_changes::ProrationSummary,
+    summary: &meteroid_domain::subscription_changes::ProrationSummary,
 ) -> ProrationSummary {
     ProrationSummary {
         credits_total_cents: summary.credits_total_cents,
@@ -229,7 +225,7 @@ fn map_proration_summary(
 /// come from the taxed adjustment invoice the apply path would issue (`None` for
 /// scheduled decreases — no charge now).
 fn map_amendment_quantity_preview(
-    ext: &meteroid_store::domain::subscription_amendment::AmendmentPreviewExtended,
+    ext: &meteroid_domain::subscription_amendment::AmendmentPreviewExtended,
     immediate: bool,
     effective_date: chrono::NaiveDate,
     currency: String,
@@ -252,7 +248,7 @@ fn map_amendment_quantity_preview(
 /// come from the same taxed invoice the apply path bills; decreases are scheduled
 /// to period end with no charge now.
 fn map_slot_quantity_preview(
-    preview: &meteroid_store::domain::slot_transactions::SlotUpdatePreview,
+    preview: &meteroid_domain::slot_transactions::SlotUpdatePreview,
     currency: String,
 ) -> QuantityChangePreview {
     let immediate = preview.delta > 0;
@@ -323,8 +319,8 @@ fn pricing_priority(pricing: &Pricing) -> Option<u8> {
 /// A capacity price's credit unit (overage denomination), resolved against `units` — the
 /// catalog fetched for the plan's own prices. `None` for a money-priced capacity fee.
 fn price_credit_unit_to_grpc(
-    price: &meteroid_store::domain::prices::Price,
-    units: &meteroid_store::domain::credit_units::CreditUnitsById,
+    price: &meteroid_domain::prices::Price,
+    units: &meteroid_domain::credit_units::CreditUnitsById,
 ) -> Option<sub_proto::subscription_fee::FeeCreditUnit> {
     let credit_unit = price.credit_unit.as_ref()?;
     let unit = units.get(&credit_unit.unit_id)?;
@@ -341,17 +337,17 @@ fn price_credit_unit_to_grpc(
 /// The seat charge a portal request names: the subscription's add-on `add_on_id` when set, else
 /// its plan charge `component_id`; refused unless it charges per seat of a quantity.
 fn seat_fee_of<'a>(
-    details: &'a meteroid_store::domain::SubscriptionDetails,
+    details: &'a meteroid_domain::SubscriptionDetails,
     component_id: &str,
     add_on_id: Option<String>,
 ) -> Result<
     (
-        meteroid_store::domain::slot_transactions::SeatCharge,
+        meteroid_domain::slot_transactions::SeatCharge,
         &'a SubscriptionFee,
     ),
     Status,
 > {
-    use meteroid_store::domain::slot_transactions::SeatCharge;
+    use meteroid_domain::slot_transactions::SeatCharge;
     let (charge, fee) = match add_on_id.filter(|id| !id.is_empty()) {
         Some(id) => {
             let add_on_id = AddOnId::from_proto(&id)?;
@@ -412,7 +408,7 @@ type HeadlineCandidate = (
 fn pick_plan_headline_fee(
     plan: &FullPlan,
     currency: &str,
-    units: &meteroid_store::domain::credit_units::CreditUnitsById,
+    units: &meteroid_domain::credit_units::CreditUnitsById,
 ) -> Option<ComponentFee> {
     let mut candidates: Vec<HeadlineCandidate> = Vec::new();
 
@@ -427,9 +423,8 @@ fn pick_plan_headline_fee(
                     Pricing::Slot { model, .. } => {
                         // The charge's seat label, else its product's name
                         let unit_name = match component.structure() {
-                            Some(meteroid_store::domain::prices::FeeStructure::Slot {
-                                unit_name,
-                                ..
+                            Some(meteroid_domain::prices::FeeStructure::Slot {
+                                unit_name, ..
                             }) => Some(unit_name.clone()),
                             _ => component
                                 .product_id
@@ -471,9 +466,8 @@ fn pick_plan_headline_fee(
                         }
                         Pricing::Slot { model, .. } => {
                             let unit_name = match &legacy.fee_structure {
-                                meteroid_store::domain::prices::FeeStructure::Slot {
-                                    unit_name,
-                                    ..
+                                meteroid_domain::prices::FeeStructure::Slot {
+                                    unit_name, ..
                                 } => Some(unit_name.clone()),
                                 _ => None,
                             };
@@ -728,7 +722,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             .get_full_plan(
                 details.subscription.plan_id,
                 tenant_id,
-                meteroid_store::domain::PlanVersionFilter::Active,
+                meteroid_domain::PlanVersionFilter::Active,
             )
             .await
             .map_err(Into::<PortalSubscriptionApiError>::into)?;
@@ -772,7 +766,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
                 .get_full_plan(
                     sp.plan_id,
                     tenant_id,
-                    meteroid_store::domain::PlanVersionFilter::Active,
+                    meteroid_domain::PlanVersionFilter::Active,
                 )
                 .await
                 .map_err(Into::<PortalSubscriptionApiError>::into)?;
@@ -1274,7 +1268,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
                 tenant_id,
                 prices_map
                     .values()
-                    .flat_map(meteroid_store::domain::Price::credit_unit_ids)
+                    .flat_map(meteroid_domain::Price::credit_unit_ids)
                     .collect(),
             )
             .await
@@ -1417,7 +1411,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
                 Some(details.subscription.period),
             )
             .map_err(|e| match e {
-                meteroid_store::errors::StoreError::InvalidArgument(message) => {
+                meteroid_domain::errors::StoreError::InvalidArgument(message) => {
                     PortalSubscriptionApiError::InvalidArgument(message)
                 }
                 other => PortalSubscriptionApiError::InvalidArgument(other.to_string()),
@@ -1448,10 +1442,10 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
         // required. Anything with an advance/one-time charge goes through checkout.
         let resolved = self.resolve_addon_fee(tenant_id, &addon).await?;
         if !resolved.fee.has_upfront_charge() {
-            use meteroid_store::domain::subscription_add_ons::{
+            use meteroid_domain::subscription_add_ons::{
                 CreateSubscriptionAddOn, SubscriptionAddOnCustomization,
             };
-            use meteroid_store::domain::subscription_amendment::{
+            use meteroid_domain::subscription_amendment::{
                 AddOnChanges, ComponentChanges, SubscriptionAmendment,
             };
 
@@ -1766,7 +1760,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
         &self,
         request: Request<UpdateAddOnQuantityRequest>,
     ) -> Result<Response<UpdateAddOnQuantityResponse>, Status> {
-        use meteroid_store::domain::subscription_amendment::{
+        use meteroid_domain::subscription_amendment::{
             AddOnChanges, ComponentChanges, EditSubscriptionAddOn, SubscriptionAmendment,
         };
 
@@ -1916,7 +1910,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
         &self,
         request: Request<UpdateSeatsRequest>,
     ) -> Result<Response<UpdateSeatsResponse>, Status> {
-        use meteroid_store::domain::slot_transactions::SlotUpgradeBillingMode;
+        use meteroid_domain::slot_transactions::SlotUpgradeBillingMode;
         use meteroid_store::repositories::subscriptions::slots::SubscriptionSlotsInterfaceAuto;
 
         let tenant_id = request.tenant()?;
@@ -2054,7 +2048,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
         &self,
         request: Request<PreviewAddOnQuantityRequest>,
     ) -> Result<Response<PreviewAddOnQuantityResponse>, Status> {
-        use meteroid_store::domain::subscription_amendment::{
+        use meteroid_domain::subscription_amendment::{
             AddOnChanges, ComponentChanges, EditSubscriptionAddOn, SubscriptionAmendment,
         };
 
@@ -2279,7 +2273,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
         &self,
         request: Request<ChangeLevelRequest>,
     ) -> Result<Response<ChangeLevelResponse>, Status> {
-        use meteroid_store::domain::subscription_amendment::LevelChangeOutcome;
+        use meteroid_domain::subscription_amendment::LevelChangeOutcome;
 
         let tenant_id = request.tenant()?;
         let customer_id = request.portal_resource()?.customer()?;
@@ -2333,14 +2327,14 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
 
 /// A customer's change billed outside a checkout, on a subscription whose invoices the team
 /// finalizes: its invoice is a draft until then (R-166).
-fn invoice_pending(details: &meteroid_store::domain::SubscriptionDetails, invoiced: bool) -> bool {
+fn invoice_pending(details: &meteroid_domain::SubscriptionDetails, invoiced: bool) -> bool {
     invoiced && !details.subscription.auto_advance_invoices
 }
 
 /// A usage-levels charge's fee at `level`: its current fee, repriced.
 fn level_fee(
     current: &SubscriptionFee,
-    level: &meteroid_store::domain::subscription_amendment::CapacityLevel,
+    level: &meteroid_domain::subscription_amendment::CapacityLevel,
 ) -> SubscriptionFee {
     match current {
         SubscriptionFee::Capacity {
@@ -2377,7 +2371,7 @@ fn level_choices(
 /// have that charge.
 fn held_level(
     current: &[SubscriptionComponent],
-    component: &meteroid_store::domain::price_components::PriceComponent,
+    component: &meteroid_domain::price_components::PriceComponent,
 ) -> Option<u64> {
     let product = component.product_id?;
     current
@@ -2402,7 +2396,7 @@ impl PortalSubscriptionServiceComponents {
     async fn level_target(
         &self,
         tenant_id: common_domain::ids::TenantId,
-        details: &meteroid_store::domain::SubscriptionDetails,
+        details: &meteroid_domain::SubscriptionDetails,
         component_id: &str,
         price_id: &str,
     ) -> Result<LevelTarget, Status> {
@@ -2470,9 +2464,9 @@ impl PortalSubscriptionServiceComponents {
     async fn plan_change_levels_proto(
         &self,
         tenant_id: common_domain::ids::TenantId,
-        details: &meteroid_store::domain::SubscriptionDetails,
+        details: &meteroid_domain::SubscriptionDetails,
         picks: &[LevelPick<'_>],
-        preview: &meteroid_store::domain::subscription_changes::PlanChangePreview,
+        preview: &meteroid_domain::subscription_changes::PlanChangePreview,
     ) -> Result<Vec<PlanChangeLevels>, Status> {
         use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 
@@ -2557,11 +2551,8 @@ impl PortalSubscriptionServiceComponents {
     }
 
     /// Whether the subscription has online payment configured.
-    fn has_online_payment_config(
-        &self,
-        details: &meteroid_store::domain::SubscriptionDetails,
-    ) -> bool {
-        use meteroid_store::domain::subscriptions::PaymentMethodsConfig;
+    fn has_online_payment_config(&self, details: &meteroid_domain::SubscriptionDetails) -> bool {
+        use meteroid_domain::subscriptions::PaymentMethodsConfig;
 
         let config = details
             .subscription
@@ -2580,7 +2571,7 @@ impl PortalSubscriptionServiceComponents {
     async fn can_self_serve(
         &self,
         tenant_id: common_domain::ids::TenantId,
-        details: &meteroid_store::domain::SubscriptionDetails,
+        details: &meteroid_domain::SubscriptionDetails,
     ) -> Result<bool, Status> {
         if ensure_portal_self_service(self.feature_resolver.as_ref(), &self.store, tenant_id)
             .await
@@ -2597,14 +2588,14 @@ impl PortalSubscriptionServiceComponents {
     async fn self_service_target(
         &self,
         tenant_id: common_domain::ids::TenantId,
-        details: &meteroid_store::domain::SubscriptionDetails,
+        details: &meteroid_domain::SubscriptionDetails,
         new_plan_version_id: PlanVersionId,
         asked_option: Option<String>,
     ) -> Result<
         (
             PlanTarget,
             CustomerOffer,
-            Vec<meteroid_store::domain::price_components::PriceComponent>,
+            Vec<meteroid_domain::price_components::PriceComponent>,
         ),
         Status,
     > {
@@ -2648,7 +2639,7 @@ impl PortalSubscriptionServiceComponents {
                 .get_plan(
                     target.plan_id,
                     tenant_id,
-                    meteroid_store::domain::PlanVersionFilter::Active,
+                    meteroid_domain::PlanVersionFilter::Active,
                 )
                 .await
                 .map_err(Into::<PortalSubscriptionApiError>::into)?;
@@ -2725,7 +2716,7 @@ impl PortalSubscriptionServiceComponents {
     async fn customer_offer(
         &self,
         tenant_id: common_domain::ids::TenantId,
-        details: &meteroid_store::domain::SubscriptionDetails,
+        details: &meteroid_domain::SubscriptionDetails,
         product_family_id: common_domain::ids::ProductFamilyId,
     ) -> Result<CustomerOffer, Status> {
         let journey = self
@@ -2746,7 +2737,7 @@ impl PortalSubscriptionServiceComponents {
     async fn available_plan(
         &self,
         tenant_id: common_domain::ids::TenantId,
-        details: &meteroid_store::domain::SubscriptionDetails,
+        details: &meteroid_domain::SubscriptionDetails,
         offer: &CustomerOffer,
         catalog: FullPlan,
         plan_version_id: PlanVersionId,
@@ -2839,9 +2830,9 @@ impl PortalSubscriptionServiceComponents {
     async fn self_service_plan(
         &self,
         tenant_id: common_domain::ids::TenantId,
-        details: &meteroid_store::domain::SubscriptionDetails,
-    ) -> Result<Result<meteroid_store::domain::Plan, SelfServiceRefusal>, Status> {
-        use meteroid_store::domain::SubscriptionStatusEnum;
+        details: &meteroid_domain::SubscriptionDetails,
+    ) -> Result<Result<meteroid_domain::Plan, SelfServiceRefusal>, Status> {
+        use meteroid_domain::SubscriptionStatusEnum;
 
         let status_ok = matches!(
             details.subscription.status,
@@ -2883,7 +2874,7 @@ impl PortalSubscriptionServiceComponents {
             .get_plan(
                 details.subscription.plan_id,
                 tenant_id,
-                meteroid_store::domain::PlanVersionFilter::Active,
+                meteroid_domain::PlanVersionFilter::Active,
             )
             .await
             .map_err(Into::<PortalSubscriptionApiError>::into)?;
@@ -2903,13 +2894,13 @@ impl PortalSubscriptionServiceComponents {
         tenant_id: common_domain::ids::TenantId,
         delegated: bool,
         subscription_id: SubscriptionId,
-        details: &meteroid_store::domain::SubscriptionDetails,
-        addon: &meteroid_store::domain::add_ons::AddOn,
+        details: &meteroid_domain::SubscriptionDetails,
+        addon: &meteroid_domain::add_ons::AddOn,
     ) -> Result<Response<PurchaseAddOnResponse>, tonic::Status> {
-        use meteroid_store::domain::checkout_sessions::{
+        use meteroid_domain::checkout_sessions::{
             CheckoutType as DomainCheckoutType, CreateCheckoutSession,
         };
-        use meteroid_store::domain::subscription_add_ons::{
+        use meteroid_domain::subscription_add_ons::{
             CreateSubscriptionAddOn, CreateSubscriptionAddOns, SubscriptionAddOnCustomization,
         };
         use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
@@ -3033,7 +3024,7 @@ impl PortalSubscriptionServiceComponents {
         &self,
         tenant_id: common_domain::ids::TenantId,
         plan: &FullPlan,
-    ) -> Result<meteroid_store::domain::credit_units::CreditUnitsById, Status> {
+    ) -> Result<meteroid_domain::credit_units::CreditUnitsById, Status> {
         let ids: Vec<_> = plan
             .price_components
             .iter()
@@ -3051,8 +3042,8 @@ impl PortalSubscriptionServiceComponents {
     async fn resolve_addon_fee(
         &self,
         tenant_id: common_domain::ids::TenantId,
-        addon: &meteroid_store::domain::add_ons::AddOn,
-    ) -> Result<meteroid_store::domain::price_components::ResolvedFee, tonic::Status> {
+        addon: &meteroid_domain::add_ons::AddOn,
+    ) -> Result<meteroid_domain::price_components::ResolvedFee, tonic::Status> {
         let mut prices_map = HashMap::new();
 
         if let Some(price) = &addon.price {
@@ -3066,7 +3057,7 @@ impl PortalSubscriptionServiceComponents {
                 addon
                     .price
                     .iter()
-                    .flat_map(meteroid_store::domain::Price::credit_unit_ids)
+                    .flat_map(meteroid_domain::Price::credit_unit_ids)
                     .collect(),
             )
             .await
@@ -3085,7 +3076,7 @@ impl PortalSubscriptionServiceComponents {
         subscription_id: SubscriptionId,
         target: PlanTarget,
         component_params: Vec<ComponentParameterization>,
-        details: &meteroid_store::domain::SubscriptionDetails,
+        details: &meteroid_domain::SubscriptionDetails,
         direction: DomainChangeDirection,
     ) -> Result<Response<ConfirmPlanChangeResponse>, tonic::Status> {
         let session = self
@@ -3124,7 +3115,7 @@ impl PortalSubscriptionServiceComponents {
 
 /// What a customer may move to: their family's journey and their currency's prices.
 struct CustomerOffer {
-    journey: meteroid_store::domain::product_family_journeys::ProductFamilyJourney,
+    journey: meteroid_domain::product_family_journeys::ProductFamilyJourney,
     /// The subscription's currency: a plan change keeps it.
     currency: String,
     /// Whether the change resolved moves to another option of the same plan.
@@ -3132,7 +3123,7 @@ struct CustomerOffer {
 }
 
 /// The alias of the option the subscription bought; none for one made before options.
-fn current_alias(details: &meteroid_store::domain::SubscriptionDetails) -> Option<&str> {
+fn current_alias(details: &meteroid_domain::SubscriptionDetails) -> Option<&str> {
     details
         .plan_option
         .as_ref()
@@ -3151,7 +3142,7 @@ fn offered_options<'a>(
     current: Option<&str>,
     own: bool,
     options: &'a [PlanOption],
-    components: &[meteroid_store::domain::price_components::PriceComponent],
+    components: &[meteroid_domain::price_components::PriceComponent],
 ) -> Vec<&'a PlanOption> {
     let mut sold = sold_options(options, components, &offer.currency);
     sold.retain(|o| !o.hidden || (own && current == Some(o.alias.as_str())));
@@ -3171,7 +3162,7 @@ fn kept_option<'a>(offered: &[&'a PlanOption], current: Option<&str>) -> Option<
 /// The period a plan's price reads on: the shortest its fixed recurring fees bill on, else the
 /// subscription's.
 fn headline_cadence(
-    components: &[meteroid_store::domain::price_components::PriceComponent],
+    components: &[meteroid_domain::price_components::PriceComponent],
     fallback: BillingPeriodEnum,
 ) -> BillingPeriodEnum {
     components
@@ -3185,18 +3176,18 @@ fn headline_cadence(
 
 /// Whether the customer may get a plan of `rule` by themselves.
 fn admits(
-    rule: Option<&meteroid_store::domain::eligibility::Eligibility>,
-    details: &meteroid_store::domain::SubscriptionDetails,
+    rule: Option<&meteroid_domain::eligibility::Eligibility>,
+    details: &meteroid_domain::SubscriptionDetails,
 ) -> Result<(), String> {
     let Some(rule) = rule else {
         return Ok(());
     };
-    let facts = meteroid_store::domain::eligibility::CustomerFacts::of(&details.customer);
-    meteroid_store::domain::eligibility::check(rule, &facts).map_err(|e| e.message())
+    let facts = meteroid_domain::eligibility::CustomerFacts::of(&details.customer);
+    meteroid_domain::eligibility::check(rule, &facts).map_err(|e| e.message())
 }
 
 fn portal_trial_to_proto(
-    trial: meteroid_store::domain::trials::CustomerTrial,
+    trial: meteroid_domain::trials::CustomerTrial,
 ) -> meteroid_grpc::meteroid::portal::subscription::v1::PortalTrial {
     use meteroid_grpc::meteroid::portal::subscription::v1::{
         PortalAfterTrial, PortalAfterTrialAmount, PortalTrial, PortalTrialInvoice,
@@ -3232,7 +3223,7 @@ fn portal_trial_to_proto(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use meteroid_store::domain::subscription_changes::{
+    use meteroid_domain::subscription_changes::{
         PlanChangePreview as DomainPreview, PlanChangePreviewExtended,
     };
 

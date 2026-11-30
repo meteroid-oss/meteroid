@@ -1,11 +1,3 @@
-use crate::StoreResult;
-use crate::domain::entity_activity::Actor;
-use crate::domain::outbox_event::{InvoiceEvent, OutboxEvent};
-use crate::domain::{
-    CouponLineItem, Invoice, InvoiceLinesPatch, InvoiceNew, InvoicePaymentStatus,
-    InvoiceStatusEnum, InvoiceType, LineItem, TaxBreakdownItem,
-};
-use crate::errors::StoreError;
 use crate::repositories::SubscriptionInterface;
 use crate::repositories::customer_payment_methods::CustomerPaymentMethodsInterface;
 use crate::repositories::invoices::insert_invoice_tx;
@@ -13,7 +5,7 @@ use crate::services::Services;
 use crate::services::credit::promotional::TaxedDocument;
 use crate::services::credit::value_application::{EstimateContext, billed_periods};
 use crate::services::invoice_lines::credit_units::CreditUnitCover;
-use crate::services::invoice_lines::invoice_lines::{ComputedInvoiceContent, PricedInvoice};
+use crate::services::invoice_lines::invoice_lines::PricedInvoice;
 use crate::store::PgConn;
 use chrono::NaiveTime;
 use common_domain::ids::{
@@ -24,6 +16,15 @@ use diesel_models::invoices::InvoiceRowLinesPatch;
 use diesel_models::invoicing_entities::InvoicingEntityRow;
 use diesel_models::slot_transactions::SlotTransactionRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::invoice_lines::ComputedInvoiceContent;
+use meteroid_domain::outbox_event::{InvoiceEvent, OutboxEvent};
+use meteroid_domain::{
+    CouponLineItem, Invoice, InvoiceLinesPatch, InvoiceNew, InvoicePaymentStatus,
+    InvoiceStatusEnum, InvoiceType, LineItem, TaxBreakdownItem,
+};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
@@ -554,7 +555,7 @@ impl Services {
         merged: &Merged,
         applied_credits: i64,
     ) -> StoreResult<()> {
-        use crate::domain::LineItem;
+        use meteroid_domain::LineItem;
         let merged_line = |line: &LineItem| {
             merged
                 .line_items
@@ -807,8 +808,8 @@ fn consolidation_lock_key(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::invoices::TaxExemptionType;
     use chrono::NaiveDate;
+    use meteroid_domain::invoices::TaxExemptionType;
     use rust_decimal::Decimal;
 
     fn tax(name: &str, rate: i64, taxable: i64, amount: i64) -> TaxBreakdownItem {

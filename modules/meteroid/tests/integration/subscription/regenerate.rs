@@ -3,7 +3,7 @@
 use chrono::NaiveDate;
 
 use common_domain::actor::Actor;
-use meteroid_store::domain::enums::InvoiceStatusEnum;
+use meteroid_domain::enums::InvoiceStatusEnum;
 use meteroid_store::repositories::credit_notes::CreditNoteInterface;
 use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 
@@ -237,7 +237,7 @@ async fn a_voided_invoice_leaves_its_coupon_to_the_next_cycle() {
 
     env.process_cycles().await;
     env.run_outbox_and_orchestration().await;
-    let totals = |invoices: Vec<meteroid_store::domain::Invoice>| {
+    let totals = |invoices: Vec<meteroid_domain::Invoice>| {
         invoices
             .into_iter()
             .filter(|i| i.id != voided)
@@ -254,13 +254,13 @@ async fn a_voided_invoice_leaves_its_coupon_to_the_next_cycle() {
 /// own adjustment invoice): regenerating would bill the new state for the whole period.
 #[tokio::test]
 async fn regeneration_is_refused_after_a_change_within_the_period() {
-    use meteroid_store::domain::subscription_add_ons::{
+    use meteroid_domain::subscription_add_ons::{
         CreateSubscriptionAddOn, SubscriptionAddOnCustomization,
     };
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::subscription_amendment::{
         AddOnChanges, ComponentChanges, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
 
     let env = test_env_with_seed(SeedLevel::PLANS).await;
     let id = starter_with_voided_first_period(&env).await;
@@ -383,13 +383,13 @@ async fn a_churn_booked_by_an_earlier_invoice_of_the_end_day_is_not_booked_again
 
     let january = env.get_invoices(id).await[0].clone();
     env.store()
-        .insert_invoice(meteroid_store::domain::InvoiceNew {
+        .insert_invoice(meteroid_domain::InvoiceNew {
             status: InvoiceStatusEnum::Draft,
             tenant_id: january.tenant_id,
             customer_id: january.customer_id,
             subscription_id: Some(id),
             plan_version_id: january.plan_version_id,
-            invoice_type: meteroid_store::domain::InvoiceType::Recurring,
+            invoice_type: meteroid_domain::InvoiceType::Recurring,
             cycle_index: Some(1),
             currency: january.currency.clone(),
             line_items: vec![],
@@ -416,7 +416,7 @@ async fn a_churn_booked_by_an_earlier_invoice_of_the_end_day_is_not_booked_again
             customer_details: january.customer_details.clone(),
             seller_details: january.seller_details.clone(),
             auto_advance: false,
-            payment_status: meteroid_store::domain::InvoicePaymentStatus::Unpaid,
+            payment_status: meteroid_domain::InvoicePaymentStatus::Unpaid,
             tax_breakdown: vec![],
             manual: false,
             invoicing_entity_id: january.invoicing_entity_id,
@@ -455,7 +455,7 @@ async fn a_regenerated_invoice_bills_its_charges_under_the_same_line_ids() {
     let env = test_env_with_seed(SeedLevel::PLANS).await;
     let id = starter_with_voided_first_period(&env).await;
     let voided = env.get_invoices(id).await[0].clone();
-    let ids = |invoice: &meteroid_store::domain::Invoice| {
+    let ids = |invoice: &meteroid_domain::Invoice| {
         invoice
             .line_items
             .iter()
@@ -481,13 +481,13 @@ async fn a_regenerated_invoice_bills_its_charges_under_the_same_line_ids() {
 /// Rules: R-096
 #[tokio::test]
 async fn a_void_forgives_the_arrears_it_billed() {
-    use meteroid_store::domain::enums::{BillingPeriodEnum, BillingType, FeeTypeEnum};
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-    use meteroid_store::domain::prices::{FeeStructure, Pricing};
-    use meteroid_store::domain::subscription_amendment::{
+    use meteroid_domain::enums::{BillingPeriodEnum, BillingType, FeeTypeEnum};
+    use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+    use meteroid_domain::prices::{FeeStructure, Pricing};
+    use meteroid_domain::subscription_amendment::{
         AddExtraComponent, AddOnChanges, ComponentChanges, SubscriptionAmendment,
     };
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
     use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 
     let env = test_env_with_seed(SeedLevel::PLANS).await;
@@ -578,7 +578,7 @@ async fn a_void_forgives_the_arrears_it_billed() {
             id,
             COMP_STARTER_SEATS_ID,
             2,
-            meteroid_store::domain::SlotUpgradeBillingMode::Optimistic,
+            meteroid_domain::SlotUpgradeBillingMode::Optimistic,
             Some(day(2, 16).and_time(chrono::NaiveTime::MIN)),
         )
         .await
@@ -714,7 +714,7 @@ async fn a_void_forgives_only_its_own_document_when_its_period_is_cancelled() {
             id,
             COMP_STARTER_SEATS_ID,
             5,
-            meteroid_store::domain::SlotUpgradeBillingMode::Optimistic,
+            meteroid_domain::SlotUpgradeBillingMode::Optimistic,
             Some(day(1, 11).and_time(chrono::NaiveTime::MIN)),
         )
         .await

@@ -1,14 +1,6 @@
 //! `InvoiceReminderState`: the per-invoice read model behind `GetInvoiceReminders`, and the
 //! resolution preview behind `PreviewInvoiceReminderResolution`.
 
-use crate::StoreResult;
-use crate::domain::customer_emails::EmailKind;
-use crate::domain::payment_reminders::{
-    InvoicePaymentReminder, InvoiceReminderState, InvoiceReminderStepStatus,
-    InvoiceReminderStepView, NotEligibleReason, PaymentReminderSequence, ReminderState, SendWindow,
-    SequenceRef,
-};
-use crate::errors::StoreError;
 use crate::services::invoices::carry_forward::below_provider_minimum_tx;
 use crate::services::payment_reminders::audience::{compile, evaluate_audience};
 use crate::services::payment_reminders::schedule::{anchor_date, fire_time, schedulable};
@@ -25,6 +17,14 @@ use diesel_models::payment_reminders::{
 use diesel_models::query::payment_reminders::list_sent_reminders;
 use diesel_models::tenants::TenantRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::customer_emails::EmailKind;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::payment_reminders::{
+    InvoicePaymentReminder, InvoiceReminderState, InvoiceReminderStepStatus,
+    InvoiceReminderStepView, NotEligibleReason, PaymentReminderSequence, ReminderState, SendWindow,
+    SequenceRef,
+};
 use std::collections::HashMap;
 
 /// Everything `not_eligible_reason` looks at, in the order it looks.

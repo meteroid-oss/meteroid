@@ -1,32 +1,33 @@
+use crate::Store;
 use crate::adapters::payment::events::NormalizedEventSubscription;
 use crate::adapters::payment::model::connector_webhook_url;
 use crate::adapters::payment::{
     ConnectorError, PaymentConnector, ValidatedCredentials, credentials_rejected,
     initialize_payment_connector, provider_capabilities, requires_webhook_secret,
 };
-use crate::domain::connectors::{
-    Connector, ConnectorAccessToken, ConnectorConfig, ConnectorMeta, ConnectorNew,
-    HubspotPublicData, HubspotSensitiveData, PaymentConnectorConfig, PaymentCredentialsUpdate,
-    PaymentProviderConfig, PennylanePublicData, PennylaneSensitiveData, ProviderAccount,
-    ProviderData, ProviderSensitiveData, is_blank,
-};
-use crate::domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
-use crate::domain::enums::{
-    ConnectorProviderEnum, ConnectorStatusEnum, ConnectorTypeEnum, ConnectorWebhookRouteEnum,
-    PaymentProvider, TenantEnvironmentEnum,
-};
-use crate::domain::oauth::{OauthConnected, OauthConnection, OauthVerifierData};
-use crate::domain::pgmq::{HubspotSyncRequestEvent, PgmqMessageNew, PgmqQueue};
-use crate::errors::StoreError;
 use crate::repositories::TenantInterface;
 use crate::repositories::oauth::OauthInterface;
-use crate::{Store, StoreResult};
 use common_domain::ids::{BaseId, ConnectorId, InvoicingEntityId, TenantId};
 use diesel_models::connector_sync_issues::ConnectorSyncIssueRow;
 use diesel_models::connectors::{ConnectorRow, ConnectorRowNew, ConnectorRowPatch};
 use diesel_models::invoicing_entities::InvoicingEntityRow;
 use diesel_models::query::pgmq;
 use error_stack::{Report, bail};
+use meteroid_domain::StoreResult;
+use meteroid_domain::connectors::{
+    Connector, ConnectorAccessToken, ConnectorConfig, ConnectorMeta, ConnectorNew,
+    HubspotPublicData, HubspotSensitiveData, PaymentConnectorConfig, PaymentCredentialsUpdate,
+    PaymentProviderConfig, PennylanePublicData, PennylaneSensitiveData, ProviderAccount,
+    ProviderData, ProviderSensitiveData, is_blank,
+};
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
+use meteroid_domain::enums::{
+    ConnectorProviderEnum, ConnectorStatusEnum, ConnectorTypeEnum, ConnectorWebhookRouteEnum,
+    PaymentProvider, TenantEnvironmentEnum,
+};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::oauth::{OauthConnected, OauthConnection, OauthVerifierData};
+use meteroid_domain::pgmq::{HubspotSyncRequestEvent, PgmqMessageNew, PgmqQueue};
 use meteroid_oauth::model::OauthProvider;
 use scoped_futures::ScopedFutureExt;
 use secrecy::{ExposeSecret, SecretString};

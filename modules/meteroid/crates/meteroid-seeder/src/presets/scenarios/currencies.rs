@@ -21,10 +21,10 @@ use super::domain::{
 use BillingPeriodEnum::{Annual, Monthly};
 use HighlightSpec::{Feature, Text};
 use chrono::{Days, Months, NaiveDate};
-use meteroid_store::domain::eligibility::{Eligibility, PropertyMatch};
-use meteroid_store::domain::enums::TaxResolverEnum;
-use meteroid_store::domain::rate_cards::RateCardPurpose;
-use meteroid_store::domain::{
+use meteroid_domain::eligibility::{Eligibility, PropertyMatch};
+use meteroid_domain::enums::TaxResolverEnum;
+use meteroid_domain::rate_cards::RateCardPurpose;
+use meteroid_domain::{
     BillingMetricAggregateEnum, BillingPeriodEnum, DowngradePolicy, PlanTypeEnum, TermRate,
     TierRow, UpgradePolicy, UsagePricingModel,
 };
@@ -622,7 +622,7 @@ pub fn currencies_scenario(now: NaiveDate) -> Scenario {
 mod tests {
     use super::*;
     use crate::presets::scenarios::domain::PlanEntitlementSpec;
-    use meteroid_store::domain::eligibility::{CustomerFacts, check};
+    use meteroid_domain::eligibility::{CustomerFacts, check};
 
     fn scenario() -> Scenario {
         currencies_scenario(NaiveDate::from_ymd_opt(2026, 11, 23).unwrap())

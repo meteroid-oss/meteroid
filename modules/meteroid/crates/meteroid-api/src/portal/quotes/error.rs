@@ -1,7 +1,7 @@
 use common_grpc_error_as_tonic_macros_impl::ErrorAsTonic;
 use error_stack::Report;
 use meteroid_app::errors::ObjectStoreError;
-use meteroid_store::errors::StoreError;
+use meteroid_domain::errors::StoreError;
 use std::error::Error;
 use thiserror::Error;
 

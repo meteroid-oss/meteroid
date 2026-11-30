@@ -173,7 +173,7 @@ pub mod platform_admin {
 
 pub mod usage {
     use meteroid_app::conversions::ProtoConv;
-    use meteroid_store::domain::{Period, Subscription};
+    use meteroid_domain::{Period, Subscription};
 
     pub fn resolve_usage_period(
         start_date: Option<&String>,

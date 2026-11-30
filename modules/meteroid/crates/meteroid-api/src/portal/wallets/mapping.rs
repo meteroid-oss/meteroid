@@ -3,20 +3,16 @@ use crate::wallets::mapping::{product_name, timestamp};
 use chrono::NaiveTime;
 use common_domain::ids::{CreditGrantId, InvoiceId, ProductId};
 use meteroid_app::conversions::ProtoConv;
-use meteroid_grpc::meteroid::portal::wallets::v1 as server;
-use meteroid_store::domain::credit::{
+use meteroid_domain::credit::{
     AutomaticTopUp, CreditApplication, CreditGrant, CreditGrantSource, CreditGrantState,
     CreditLedgerEntry, CreditWallet, GrantClassification, LedgerEntryKind, WalletHealth,
     WalletStatus,
 };
-use meteroid_store::domain::credit_groups::{
-    self as groups, CreditGrantKind, CreditGroup, GrantPlans,
-};
-use meteroid_store::domain::credit_ledger_labels::LedgerMovement;
-use meteroid_store::domain::credit_outlook::{CreditOutlook, OutlookVerdict};
-use meteroid_store::domain::portal_credit::{
-    PortalCreditGrant, PortalCreditSource, PortalWalletOverview,
-};
+use meteroid_domain::credit_groups::{self as groups, CreditGrantKind, CreditGroup, GrantPlans};
+use meteroid_domain::credit_ledger_labels::LedgerMovement;
+use meteroid_domain::credit_outlook::{CreditOutlook, OutlookVerdict};
+use meteroid_domain::portal_credit::{PortalCreditGrant, PortalCreditSource, PortalWalletOverview};
+use meteroid_grpc::meteroid::portal::wallets::v1 as server;
 use std::collections::{HashMap, HashSet};
 use tonic::Status;
 
@@ -232,7 +228,7 @@ pub fn ledger_entry(
             LedgerEntryKind::Reversal => server::LedgerEntryType::Removed,
             LedgerEntryKind::Reinstatement => server::LedgerEntryType::Returned,
             LedgerEntryKind::Expiry
-                if meteroid_store::domain::credit::is_removal_reason(&entry.reason) =>
+                if meteroid_domain::credit::is_removal_reason(&entry.reason) =>
             {
                 server::LedgerEntryType::Removed
             }
@@ -443,7 +439,7 @@ mod tests {
             effective_at: common_clock::now(),
             recorded_at: common_clock::now(),
             cost: None,
-            application: meteroid_store::domain::credit::CreditApplication::Invoice,
+            application: meteroid_domain::credit::CreditApplication::Invoice,
             subscription_id: None,
         }
     }
@@ -481,7 +477,7 @@ mod tests {
         );
         let disputed = entry(
             LedgerEntryKind::Reversal,
-            meteroid_store::domain::credit_ledger_labels::PAYMENT_DISPUTE_LOST,
+            meteroid_domain::credit_ledger_labels::PAYMENT_DISPUTE_LOST,
         );
         assert_eq!(
             description(

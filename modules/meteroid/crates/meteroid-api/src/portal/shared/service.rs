@@ -11,11 +11,11 @@ use common_domain::ids::{
 };
 use common_grpc::middleware::server::auth::{AuthorizedAsPortalUser, RequestExt};
 use error_stack::ResultExt;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{CustomerPatch, CustomerPaymentMethodNew};
 use meteroid_grpc::meteroid::portal::shared::v1::portal_shared_service_server::PortalSharedService;
 use meteroid_grpc::meteroid::portal::shared::v1::*;
 use meteroid_store::adapters::payment::initialize_payment_connector;
-use meteroid_store::domain::{CustomerPatch, CustomerPaymentMethodNew};
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::InvoiceInterface;
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 use meteroid_store::repositories::connectors::ConnectorsInterface;
@@ -188,10 +188,10 @@ impl PortalSharedService for PortalSharedServiceComponents {
         // Only matters when the connection serves both rails (Mollie card + SEPA).
         let preferred_type = match inner.connection_type() {
             meteroid_grpc::meteroid::portal::shared::v1::ConnectionTypeEnum::Card => {
-                meteroid_store::domain::ConnectionTypeEnum::Card
+                meteroid_domain::ConnectionTypeEnum::Card
             }
             meteroid_grpc::meteroid::portal::shared::v1::ConnectionTypeEnum::DirectDebit => {
-                meteroid_store::domain::ConnectionTypeEnum::DirectDebit
+                meteroid_domain::ConnectionTypeEnum::DirectDebit
             }
         };
         let customer_connection_id = CustomerConnectionId::from_proto_opt(inner.connection_id)?

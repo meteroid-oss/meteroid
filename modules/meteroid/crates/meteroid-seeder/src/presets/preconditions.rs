@@ -5,11 +5,11 @@ use std::collections::{HashMap, HashSet};
 
 use chrono::NaiveDateTime;
 use common_domain::ids::{BaseId, CustomerId};
-use meteroid_store::StoreResult;
-use meteroid_store::domain::credit_units::CreditUnitCode;
-use meteroid_store::domain::eligibility::{CustomerFacts, check};
-use meteroid_store::domain::rate_cards::RateCardPurpose;
-use meteroid_store::errors::StoreError;
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit_units::CreditUnitCode;
+use meteroid_domain::eligibility::{CustomerFacts, check};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::rate_cards::RateCardPurpose;
 
 use crate::presets::scenarios::domain::{Customer, FeeType, HighlightSpec, Scenario, UnitPricing};
 use crate::presets::scenarios::timeline::{Action, Clock, resolve_events};
@@ -213,7 +213,7 @@ pub fn check_scenario(scenario: &Scenario, now: NaiveDateTime) -> StoreResult<()
                 // Options are named after their cadence; a plan of none has its default only.
                 if let Some(alias) = sub.option {
                     let sold = if plan.cadence_options.is_empty() {
-                        alias == meteroid_store::domain::plan_options::DEFAULT_OPTION_ALIAS
+                        alias == meteroid_domain::plan_options::DEFAULT_OPTION_ALIAS
                     } else {
                         plan.cadence_options
                             .iter()

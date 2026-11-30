@@ -45,10 +45,10 @@ use common_domain::ids::{
 };
 use http::StatusCode;
 use meteroid_app::rest::denomination::{Denomination, Denominations};
+use meteroid_domain::outbox_event::{OutboxEvent, PaymentTransactionEvent};
+use meteroid_domain::workflow_events::WorkflowRunTransition;
+use meteroid_domain::{renewals, retention_events, usage_alert_events};
 use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_store::domain::outbox_event::{OutboxEvent, PaymentTransactionEvent};
-use meteroid_store::domain::workflow_events::WorkflowRunTransition;
-use meteroid_store::domain::{renewals, retention_events, usage_alert_events};
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::PlansInterface;
@@ -854,7 +854,7 @@ async fn converting_trial_billing_start(
     tenant_id: TenantId,
     id: SubscriptionId,
 ) -> Result<Option<NaiveDate>, Problem> {
-    use meteroid_store::domain::trials::TrialEnd;
+    use meteroid_domain::trials::TrialEnd;
     Ok(reader
         .services()
         .subscription_trial(tenant_id, id)
@@ -1181,7 +1181,7 @@ pub async fn quote_event(
     let reason = observed.reason.or_else(|| {
         let detailed = detailed.as_ref()?;
         match detailed.quote.status {
-            meteroid_store::domain::enums::QuoteStatusEnum::Declined => {
+            meteroid_domain::enums::QuoteStatusEnum::Declined => {
                 detailed.quote.decline_reason.clone()
             }
             _ => detailed
@@ -2373,7 +2373,7 @@ mod tests {
             subscription: json!({"id": "sub_1"}),
             end_date: day,
             ended_at: ApiDateTime::default(),
-            status: meteroid_store::domain::trials::TrialOutcome::AwaitingDecision.into(),
+            status: meteroid_domain::trials::TrialOutcome::AwaitingDecision.into(),
         })
         .unwrap();
         assert_eq!(trial_ended["status"], "awaiting_decision");

@@ -5,7 +5,7 @@
 //! next invoice whether the sweep or that invoice runs first.
 use chrono::{DateTime, Utc};
 use common_domain::ids::{BaseId, CustomerId, SubscriptionId};
-use meteroid_store::domain::credit::GrantClassification;
+use meteroid_domain::credit::GrantClassification;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit::customer_credit::DEFAULT_PRIORITY;
 use meteroid_store::repositories::credit::customer_credit_wallets::FundCustomerCreditWallet;

@@ -12,13 +12,13 @@ use diesel_models::subscription_components::SubscriptionComponentRow;
 use diesel_models::subscription_facts::SubscriptionPlanWindowRow;
 use diesel_models::subscriptions::SubscriptionRow;
 
-use crate::StoreResult;
-use crate::domain::charge_sources::{ChargeRevision, ChargeSource, ChargeSourceKind};
-use crate::domain::subscription_phases::SubscriptionPhase;
 use crate::services::Services;
 use crate::services::subscriptions::phases::{
     TIMELINE_SOURCES, is_phase_add_on_row, is_phase_row, list_phases_tx,
 };
+use meteroid_domain::StoreResult;
+use meteroid_domain::charge_sources::{ChargeRevision, ChargeSource, ChargeSourceKind};
+use meteroid_domain::subscription_phases::SubscriptionPhase;
 
 fn db<T>(result: diesel_models::DbResult<T>) -> StoreResult<T> {
     result.map_err(Into::into)

@@ -1,18 +1,18 @@
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, EntitlementEntityId, ResourceTypeId};
-use meteroid_store::domain::entitlement_checks::{
+use meteroid_domain::entitlement_checks::{
     AppCountExplain as DomainAppCountExplain, CheckLevel, CheckLevelExplain, CheckResponse,
     DecidingCandidate as DomainCandidate, LevelValue, Snapshot, SnapshotFeature,
     SnapshotLevel as DomainSnapshotLevel, UsageSource as DomainUsageSource,
 };
-use meteroid_store::domain::entitlement_fold::{
+use meteroid_domain::entitlement_fold::{
     Condition, Contribution, EvalLevel, GrantValue, LimitValue, RowLevel,
 };
-use meteroid_store::domain::entitlement_levels::CheckReason;
-use meteroid_store::domain::entitlement_policy::{
+use meteroid_domain::entitlement_levels::CheckReason;
+use meteroid_domain::entitlement_policy::{
     FeaturePolicy as DomainPolicy, LegacyLimitTerms, Resets,
 };
-use meteroid_store::domain::entitlements::{self as domain};
+use meteroid_domain::entitlements::{self as domain};
 use meteroid_store::services::entitlements::app_counts::AppCountResult;
 use meteroid_store::services::entitlements::hard_limit_reached;
 use rust_decimal::Decimal;
@@ -897,7 +897,7 @@ fn grace_of(overage: &domain::OverageBehavior) -> Option<u32> {
 mod tests {
     use super::*;
     use crate::entitlements::model::EntitlementCheckReason as R;
-    use meteroid_store::domain::entitlement_levels::CheckReason as C;
+    use meteroid_domain::entitlement_levels::CheckReason as C;
 
     #[test]
     fn a_denial_keeps_its_released_v1_name() {

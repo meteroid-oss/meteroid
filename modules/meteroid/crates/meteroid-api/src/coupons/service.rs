@@ -9,6 +9,9 @@ use common_domain::ids::{
 };
 use common_grpc::middleware::server::auth::RequestExt;
 use meteroid_app::conversions::FromProtoOpt;
+use meteroid_domain as domain;
+use meteroid_domain::coupons::{Coupon, CouponShape, CouponTerms};
+use meteroid_domain::errors::OfferRefusal;
 use meteroid_grpc::meteroid::api::coupons::v1 as server;
 use meteroid_grpc::meteroid::api::coupons::v1::coupons_service_server::CouponsService;
 use meteroid_grpc::meteroid::api::coupons::v1::{
@@ -20,9 +23,6 @@ use meteroid_grpc::meteroid::api::coupons::v1::{
     edit_coupon_request,
 };
 use meteroid_grpc_mapping::utils::PaginationExt;
-use meteroid_store::domain;
-use meteroid_store::domain::coupons::{Coupon, CouponShape, CouponTerms};
-use meteroid_store::errors::OfferRefusal;
 use meteroid_store::repositories::coupons::CouponInterface;
 use meteroid_store::repositories::plans::PlansInterface;
 use meteroid_store::services::{CodeAsk, CodeContext, CodeUse};

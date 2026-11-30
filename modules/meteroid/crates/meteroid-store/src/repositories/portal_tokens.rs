@@ -1,15 +1,6 @@
-use crate::domain::customer_emails::{EmailContext, EmailKind};
-use crate::domain::pgmq::{PgmqMessageNew, PgmqQueue, SendEmailRequest};
-use crate::domain::portal_tokens::{
-    IssuedPortalToken, PortalToken, PortalTokenStatus, ResourceKey, canonical_scopes,
-    client_claims_column, derive_portal_token, hash_portal_token, invoice_link_expiry,
-    is_portal_token, min_link_validity, quote_link_expiry, scope_names,
-};
-use crate::errors::StoreError;
-use crate::jwt_claims::{ClientClaims, PortalScope, ResourceAccess};
+use crate::Store;
 use crate::repositories::pgmq::PgmqInterface;
 use crate::store::PgConn;
-use crate::{Store, StoreResult};
 use cached::proc_macro::cached;
 use chrono::{DateTime, Duration, Utc};
 use common_domain::ids::{
@@ -22,6 +13,16 @@ use diesel_models::invoices::InvoiceRow;
 use diesel_models::portal_tokens::{PortalTokenRow, PortalTokenRowNew};
 use diesel_models::quotes::QuoteRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::customer_emails::{EmailContext, EmailKind};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::jwt_claims::{ClientClaims, PortalScope, ResourceAccess};
+use meteroid_domain::pgmq::{PgmqMessageNew, PgmqQueue, SendEmailRequest};
+use meteroid_domain::portal_tokens::{
+    IssuedPortalToken, PortalToken, PortalTokenStatus, ResourceKey, canonical_scopes,
+    client_claims_column, derive_portal_token, hash_portal_token, invoice_link_expiry,
+    is_portal_token, min_link_validity, quote_link_expiry, scope_names,
+};
 use scoped_futures::ScopedFutureExt;
 
 /// Throttles the recovery email a single expired link can trigger.

@@ -18,25 +18,26 @@ use chrono::{Datelike, Duration, Months, NaiveDate, NaiveDateTime, NaiveTime, Ut
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, BillableMetricId, CustomerId, SubscriptionId, TenantId};
 use error_stack::bail;
-use meteroid_grpc::meteroid::api;
-use meteroid_store::StoreResult;
-use meteroid_store::clients::usage::{
-    EventSearchOptions, EventSearchResult, GroupedUsageData, IngestEventsRequest,
-    IngestEventsResult, MetricEvent, MetricEventCursor, TenantUsageGrain, UsageClient, UsageData,
-    UsageSeriesPoint, WindowedUsageData,
-};
-use meteroid_store::domain::credit_units::{CreditUnitNew, PriceCreditUnit};
-use meteroid_store::domain::enums::TaxResolverEnum;
-use meteroid_store::domain::enums::{BillingMetricAggregateEnum, InvoiceType};
-use meteroid_store::domain::price_components::{
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit_units::{CreditUnitNew, PriceCreditUnit};
+use meteroid_domain::enums::TaxResolverEnum;
+use meteroid_domain::enums::{BillingMetricAggregateEnum, InvoiceType};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::price_components::{
     DimensionRate, DimensionRates, PriceEntry, TierRow, UsagePricingModel,
 };
-use meteroid_store::domain::subscription_components::ExtraComponent;
-use meteroid_store::domain::{
+use meteroid_domain::subscription_components::ExtraComponent;
+use meteroid_domain::usage_costs::{MetricEvent, MetricEventCursor};
+use meteroid_domain::{
     BillableMetric, BillableMetricNew, BillableMetricUpdate, Dimension, InvoicingEntityPatch,
     LineItem, SegmentationMatrix, UsagePeriod,
 };
-use meteroid_store::errors::StoreError;
+use meteroid_grpc::meteroid::api;
+use meteroid_store::clients::usage::{
+    EventSearchOptions, EventSearchResult, GroupedUsageData, IngestEventsRequest,
+    IngestEventsResult, TenantUsageGrain, UsageClient, UsageData, UsageSeriesPoint,
+    WindowedUsageData,
+};
 use meteroid_store::repositories::SubscriptionInterface;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 use meteroid_store::repositories::credit_units::CreditUnitsInterface;
@@ -192,7 +193,7 @@ impl UsageClient for EventStream {
         _tenant_id: &TenantId,
         customer_id: &CustomerId,
         metric: &BillableMetric,
-        period: meteroid_store::domain::UsagePeriod,
+        period: meteroid_domain::UsagePeriod,
     ) -> StoreResult<UsageData> {
         if period.start >= period.end {
             bail!(StoreError::InvalidArgument("invalid period".to_owned()));
@@ -364,7 +365,7 @@ fn matrix() -> UsagePricingModel {
         dimensions: vec!["region".to_owned()],
         rates: vec![rate("eu", dec!(0.02)), rate("us", dec!(0.03))],
         unit_size: Decimal::ONE,
-        on_unmatched: meteroid_store::domain::rate_cards::RateCardUnmatched::Ignore,
+        on_unmatched: meteroid_domain::rate_cards::RateCardUnmatched::Ignore,
     })
 }
 
@@ -649,7 +650,7 @@ impl Api {
     async fn upcoming_usage_lines(
         &self,
         subscription_id: SubscriptionId,
-    ) -> Vec<meteroid_store::domain::LineItem> {
+    ) -> Vec<meteroid_domain::LineItem> {
         let mut conn = self.setup.store.get_conn().await.unwrap();
         let details = self
             .setup
@@ -1829,7 +1830,7 @@ async fn test_a_free_trial_adds_nothing_as_its_invoice_bills_no_usage() {
         .unwrap();
     assert_eq!(
         details.subscription.status,
-        meteroid_store::domain::enums::SubscriptionStatusEnum::TrialActive
+        meteroid_domain::enums::SubscriptionStatusEnum::TrialActive
     );
 
     let body = api.running_total(subscription, "").await;

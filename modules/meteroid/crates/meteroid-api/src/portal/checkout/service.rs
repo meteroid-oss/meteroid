@@ -11,6 +11,16 @@ use common_utils::integers::ToNonNegativeU64;
 use error_stack::ResultExt;
 use meteroid_app::conversions::ProtoConv;
 use meteroid_app::services::storage;
+use meteroid_domain::SubscriptionDetails;
+use meteroid_domain::SubscriptionFeeInterface;
+use meteroid_domain::checkout_sessions::{
+    CheckoutCompletionResult, CheckoutSession as DomainCheckoutSession,
+    CheckoutType as DomainCheckoutType,
+};
+use meteroid_domain::constants::Currencies;
+use meteroid_domain::coupons::{CouponDiscount, is_grant_code};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::subscription_coupons::AppliedCouponDetailed;
 use meteroid_grpc::meteroid::portal::checkout::v1::portal_checkout_service_server::PortalCheckoutService;
 use meteroid_grpc::meteroid::portal::checkout::v1::{
     AddOnPurchaseCheckoutContext, AfterTrial, AfterTrialAmount, AppliedCoupon, Checkout,
@@ -20,16 +30,6 @@ use meteroid_grpc::meteroid::portal::checkout::v1::{
     InitiateHostedCheckoutRequest, InitiateHostedCheckoutResponse, PlanChangeCheckoutContext,
     PromotionalCreditCoupon, SlotUpgradeCheckout, TaxBreakdownItem, TopUpCredits,
 };
-use meteroid_store::constants::Currencies;
-use meteroid_store::domain::SubscriptionDetails;
-use meteroid_store::domain::SubscriptionFeeInterface;
-use meteroid_store::domain::checkout_sessions::{
-    CheckoutCompletionResult, CheckoutSession as DomainCheckoutSession,
-    CheckoutType as DomainCheckoutType,
-};
-use meteroid_store::domain::coupons::{CouponDiscount, is_grant_code};
-use meteroid_store::domain::subscription_coupons::AppliedCouponDetailed;
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::OrganizationsInterface;
 use meteroid_store::repositories::add_ons::AddOnInterfaceAuto;
 use meteroid_store::repositories::bank_accounts::BankAccountsInterface;
@@ -445,10 +445,10 @@ impl PortalCheckoutService for PortalCheckoutServiceComponents {
             })
             .map(|ct| match ct {
                 meteroid_grpc::meteroid::portal::shared::v1::ConnectionTypeEnum::Card => {
-                    meteroid_store::domain::ConnectionTypeEnum::Card
+                    meteroid_domain::ConnectionTypeEnum::Card
                 }
                 meteroid_grpc::meteroid::portal::shared::v1::ConnectionTypeEnum::DirectDebit => {
-                    meteroid_store::domain::ConnectionTypeEnum::DirectDebit
+                    meteroid_domain::ConnectionTypeEnum::DirectDebit
                 }
             });
 
@@ -538,7 +538,7 @@ impl PortalCheckoutService for PortalCheckoutServiceComponents {
             })?;
 
         let unit_name = match slot_component.fee_ref() {
-            meteroid_store::domain::SubscriptionFee::Slot { unit, .. } => unit.clone(),
+            meteroid_domain::SubscriptionFee::Slot { unit, .. } => unit.clone(),
             _ => {
                 return Err(tonic::Status::invalid_argument(
                     "Price component is not a slot component",
@@ -553,7 +553,7 @@ impl PortalCheckoutService for PortalCheckoutServiceComponents {
                 subscription_id,
                 price_component_id,
                 inner.delta,
-                meteroid_store::domain::SlotUpgradeBillingMode::OnCheckout,
+                meteroid_domain::SlotUpgradeBillingMode::OnCheckout,
                 common_domain::actor::Actor::Customer { id: customer_id },
             )
             .await
@@ -869,7 +869,7 @@ impl PortalCheckoutServiceComponents {
                 let change_date = session.change_date.ok_or_else(|| {
                     Status::internal("PlanChange checkout session missing change_date")
                 })?;
-                let target = meteroid_store::domain::subscription_changes::PlanTarget {
+                let target = meteroid_domain::subscription_changes::PlanTarget {
                     version: new_plan_version_id,
                     ..session
                         .plan_target()
@@ -885,9 +885,7 @@ impl PortalCheckoutServiceComponents {
                         tenant,
                         target.clone(),
                         component_params.clone(),
-                        Some(
-                            meteroid_store::domain::subscription_changes::PlanChangeMode::Immediate,
-                        ),
+                        Some(meteroid_domain::subscription_changes::PlanChangeMode::Immediate),
                     )
                     .await
                     .map_err(Into::<PortalCheckoutApiError>::into)?;
@@ -1135,7 +1133,7 @@ impl PortalCheckoutServiceComponents {
         &self,
         tenant: TenantId,
         subscription_details: SubscriptionDetails,
-        invoice_content: meteroid_store::services::invoice_lines::invoice_lines::ComputedInvoiceContent,
+        invoice_content: meteroid_domain::invoice_lines::ComputedInvoiceContent,
     ) -> Result<Checkout, Status> {
         let customer = &subscription_details.customer;
 
@@ -1226,7 +1224,7 @@ impl PortalCheckoutServiceComponents {
         let trial_card_optional = subscription_details
             .trial_config
             .as_ref()
-            .is_some_and(meteroid_store::domain::subscriptions::TrialConfig::starts_without_card);
+            .is_some_and(meteroid_domain::subscriptions::TrialConfig::starts_without_card);
 
         let customer_proto = ServerCustomerWrapper::try_from(subscription_details.customer)
             .map(|v| v.0)
@@ -1421,7 +1419,7 @@ impl PortalCheckoutServiceComponents {
 /// and `initiate_hosted_checkout`.
 struct CheckoutInvoiceComputation {
     subscription_details: SubscriptionDetails,
-    invoice_content: meteroid_store::services::invoice_lines::invoice_lines::ComputedInvoiceContent,
+    invoice_content: meteroid_domain::invoice_lines::ComputedInvoiceContent,
     checkout_type: CheckoutType,
     plan_change_context: Option<PlanChangeCheckoutContext>,
     addon_purchase_context: Option<AddOnPurchaseCheckoutContext>,

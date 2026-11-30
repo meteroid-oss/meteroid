@@ -15,21 +15,21 @@ use common_domain::ids::{
     BaseId, EntitlementEntityId, EntitlementId, FeatureId, ResourceId, ResourceTypeId,
     SubscriptionId, TenantId,
 };
-use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_store::domain::entitlement_checks::LevelWindow;
-use meteroid_store::domain::entitlement_fold::{
+use meteroid_domain::entitlement_checks::LevelWindow;
+use meteroid_domain::entitlement_fold::{
     Condition, Contribution, Effect, EvalLevel, GrantValue, LimitValue as DomainLimit,
     RowLevel as DomainRowLevel, Tier,
 };
-use meteroid_store::domain::entitlement_policy::{
+use meteroid_domain::entitlement_policy::{
     AtLimit as DomainAtLimit, FeaturePolicy, Period, Resets,
 };
-use meteroid_store::domain::entitlements::{
+use meteroid_domain::entitlements::{
     Entitlement as DomainEntitlement, EntitlementSpec, Feature, FeatureKind as DomainKind,
     PeriodUnit, ValueType,
 };
-use meteroid_store::domain::enums::FeatureStatusEnum;
-use meteroid_store::domain::resources::{ResourceType, split_path};
+use meteroid_domain::enums::FeatureStatusEnum;
+use meteroid_domain::resources::{ResourceType, split_path};
+use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::repositories::ResourcesInterface;
 use meteroid_store::repositories::entitlements::EntitlementsInterface;
 use rust_decimal::Decimal;

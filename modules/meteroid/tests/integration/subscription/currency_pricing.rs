@@ -7,22 +7,20 @@ use common_domain::ids::{
     AddOnId, BaseId, CustomerId, PlanId, PlanVersionId, PriceComponentId, PriceId, SubscriptionId,
 };
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
-use meteroid_store::domain::enums::{BillingPeriodEnum, FeeTypeEnum, SubscriptionFeeBillingPeriod};
-use meteroid_store::domain::plan_options::{PlanOption, PlanOptionRef};
-use meteroid_store::domain::price_cells::{priced_options, sold_options};
-use meteroid_store::domain::price_components::{
-    PriceComponentNew, PriceEntry, PriceInput, ProductRef,
-};
-use meteroid_store::domain::prices::{FeeStructure, Pricing};
-use meteroid_store::domain::subscription_add_ons::{
+use meteroid_domain::enums::{BillingPeriodEnum, FeeTypeEnum, SubscriptionFeeBillingPeriod};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::plan_options::{PlanOption, PlanOptionRef};
+use meteroid_domain::price_cells::{priced_options, sold_options};
+use meteroid_domain::price_components::{PriceComponentNew, PriceEntry, PriceInput, ProductRef};
+use meteroid_domain::prices::{FeeStructure, Pricing};
+use meteroid_domain::subscription_add_ons::{
     CreateSubscriptionAddOn, SubscriptionAddOnCustomization,
 };
-use meteroid_store::domain::subscription_changes::PlanTarget;
-use meteroid_store::domain::{
+use meteroid_domain::subscription_changes::PlanTarget;
+use meteroid_domain::{
     ComponentParameterization, ComponentParameters, CreateSubscriptionAddOns,
     CreateSubscriptionComponents, SubscriptionFee, UsagePricingModel,
 };
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::PlanOptionInterface;
 use meteroid_store::repositories::add_ons::AddOnInterface;
 use meteroid_store::repositories::price_components::{
@@ -233,7 +231,7 @@ async fn subscribe(
     option: Option<PlanOptionRef>,
     components: Option<CreateSubscriptionComponents>,
     add_ons: Option<CreateSubscriptionAddOns>,
-) -> meteroid_store::StoreResult<SubscriptionId> {
+) -> meteroid_domain::StoreResult<SubscriptionId> {
     let mut request = subscription()
         .customer(customer)
         .plan_version(version)
@@ -295,7 +293,7 @@ async fn change(
     env: &TestEnv,
     sub: SubscriptionId,
     target: impl Into<PlanTarget>,
-) -> meteroid_store::StoreResult<()> {
+) -> meteroid_domain::StoreResult<()> {
     env.services()
         .apply_plan_change_immediate_at(Actor::System, sub, TENANT_ID, target, vec![], day(15))
         .await
@@ -547,7 +545,7 @@ async fn a_plan_change_keeps_the_currency_and_the_option() {
 /// `component` made a pre-currency charge: one monthly `rate` in its version's currency.
 async fn to_legacy(env: &TestEnv, component: PriceComponentId, rate: Decimal) {
     use diesel_async::RunQueryDsl;
-    use meteroid_store::domain::{FeeType, TermRate};
+    use meteroid_domain::{FeeType, TermRate};
     let fee = serde_json::to_string(&FeeType::Rate {
         rates: vec![TermRate {
             term: Monthly,
@@ -817,7 +815,7 @@ async fn prices_of(
     env: &TestEnv,
     version: PlanVersionId,
     component: PriceComponentId,
-) -> Vec<meteroid_store::domain::Price> {
+) -> Vec<meteroid_domain::Price> {
     env.store()
         .list_price_components(version, TENANT_ID)
         .await
@@ -828,7 +826,7 @@ async fn prices_of(
         .prices
 }
 
-fn rate_of(price: &meteroid_store::domain::Price) -> Option<Decimal> {
+fn rate_of(price: &meteroid_domain::Price) -> Option<Decimal> {
     match price.pricing {
         Pricing::Rate { rate } => Some(rate),
         _ => None,
@@ -875,7 +873,7 @@ async fn a_cell_is_set_by_option_and_currency() {
         .find(|c| c.id == fee)
         .expect("the component");
     let in_cell = |option: &PlanOption, currency: &str| {
-        meteroid_store::domain::price_cells::option_cell(&component, option.id, currency)
+        meteroid_domain::price_cells::option_cell(&component, option.id, currency)
             .into_iter()
             .filter_map(rate_of)
             .collect::<Vec<_>>()
@@ -1030,7 +1028,7 @@ async fn editing_one_capacity_level_keeps_the_others() {
         .await
         .expect("a capacity charge")
         .id;
-    let levels = |prices: Vec<meteroid_store::domain::Price>| {
+    let levels = |prices: Vec<meteroid_domain::Price>| {
         let mut levels: Vec<(u64, Decimal)> = prices
             .iter()
             .filter_map(|p| match p.pricing {
@@ -1100,7 +1098,7 @@ async fn setting_a_capacity_cell_writes_every_level() {
         .await
         .expect("a capacity charge")
         .id;
-    let levels = |prices: Vec<meteroid_store::domain::Price>| {
+    let levels = |prices: Vec<meteroid_domain::Price>| {
         let mut levels: Vec<(u64, Decimal, Decimal)> = prices
             .iter()
             .filter_map(|p| match p.pricing {
@@ -1256,9 +1254,9 @@ fn template_phase(
     component: PriceComponentId,
     price: Decimal,
     list_rate: Option<Decimal>,
-) -> meteroid_store::domain::trial_offers::PlanPhaseTemplate {
-    use meteroid_store::domain::subscription_phases::{PhaseComponent, PhaseTerms};
-    meteroid_store::domain::trial_offers::PlanPhaseTemplate {
+) -> meteroid_domain::trial_offers::PlanPhaseTemplate {
+    use meteroid_domain::subscription_phases::{PhaseComponent, PhaseTerms};
+    meteroid_domain::trial_offers::PlanPhaseTemplate {
         offset_months,
         label: None,
         terms: PhaseTerms {
@@ -1385,7 +1383,7 @@ async fn to_v1(
     env: &TestEnv,
     version: PlanVersionId,
     component: PriceComponentId,
-    fee: meteroid_store::domain::FeeType,
+    fee: meteroid_domain::FeeType,
 ) {
     use diesel_async::RunQueryDsl;
     let fee = serde_json::to_string(&fee).expect("a legacy fee");
@@ -1435,11 +1433,11 @@ async fn price_id_of(env: &TestEnv, sub: SubscriptionId) -> Option<PriceId> {
         .price_id
 }
 
-fn v1_rate(rates: &[(BillingPeriodEnum, Decimal)]) -> meteroid_store::domain::FeeType {
-    meteroid_store::domain::FeeType::Rate {
+fn v1_rate(rates: &[(BillingPeriodEnum, Decimal)]) -> meteroid_domain::FeeType {
+    meteroid_domain::FeeType::Rate {
         rates: rates
             .iter()
-            .map(|(term, price)| meteroid_store::domain::TermRate {
+            .map(|(term, price)| meteroid_domain::TermRate {
                 term: *term,
                 price: *price,
             })
@@ -1675,7 +1673,7 @@ async fn billed(
 /// What a subscription on a v1 charge billed, a subscription on its upgraded version bills.
 async fn bills_the_same_once_upgraded(
     env: &TestEnv,
-    fee: meteroid_store::domain::FeeType,
+    fee: meteroid_domain::FeeType,
     parameters: Option<ComponentParameters>,
 ) {
     let (version, component) = plan(env, vec![rate("EUR", Monthly, dec!(1))]).await;
@@ -1717,11 +1715,11 @@ async fn bills_the_same_once_upgraded(
 
 #[tokio::test]
 async fn every_v1_fee_bills_the_same_once_upgraded() {
-    use meteroid_store::domain::enums::BillingType;
-    use meteroid_store::domain::price_components::{
+    use meteroid_domain::enums::BillingType;
+    use meteroid_domain::price_components::{
         CreditExpiry, DowngradePolicy, TierRow, UpgradePolicy,
     };
-    use meteroid_store::domain::{FeeType, TermRate};
+    use meteroid_domain::{FeeType, TermRate};
     let env = test_env().await;
     let tier = |first_unit, rate| TierRow {
         first_unit,
@@ -1807,8 +1805,8 @@ async fn every_v1_fee_bills_the_same_once_upgraded() {
 /// version a subscription buys the level it asks.
 #[tokio::test]
 async fn a_v1_capacity_row_offers_no_level_and_the_upgraded_version_sells_each() {
-    use meteroid_store::domain::FeeType;
-    use meteroid_store::domain::price_components::CapacityThreshold;
+    use meteroid_domain::FeeType;
+    use meteroid_domain::price_components::CapacityThreshold;
     let env = test_env().await;
     let level = |included_amount, price| CapacityThreshold {
         included_amount,

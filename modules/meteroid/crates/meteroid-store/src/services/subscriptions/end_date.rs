@@ -1,12 +1,6 @@
 //! A live subscription's end date moved, set or cleared (R-140): the day it stops renewing and
 //! completes, recorded as its fixed term's fact. Only what is not billed yet can move: a date
 //! cutting a period already billed is a cancellation on that date, which gives that period back.
-use crate::StoreResult;
-use crate::domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
-use crate::domain::enums::ScheduledEventTypeEnum;
-use crate::domain::outbox_event::SubscriptionUpdateType;
-use crate::domain::{Subscription, SubscriptionDetails, SubscriptionStatusEnum};
-use crate::errors::StoreError;
 use crate::repositories::SubscriptionInterface;
 use crate::repositories::entity_activity::EntityActivityInterface;
 use crate::services::Services;
@@ -20,6 +14,12 @@ use common_domain::ids::{BaseId, SubscriptionId, TenantId};
 use diesel_models::query::credit_inputs;
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
+use meteroid_domain::enums::ScheduledEventTypeEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::SubscriptionUpdateType;
+use meteroid_domain::{Subscription, SubscriptionDetails, SubscriptionStatusEnum};
 use scoped_futures::ScopedFutureExt;
 
 fn refused(message: impl Into<String>) -> Report<StoreError> {
@@ -68,7 +68,7 @@ pub(in crate::services) async fn check_end_date(
             | SubscriptionStatusEnum::Completed
     ) {
         return Err(conflict("The subscription has ended: its end date stays")
-            .attach_opaque(crate::errors::StateRefusal::SubscriptionEnded));
+            .attach_opaque(meteroid_domain::errors::StateRefusal::SubscriptionEnded));
     }
     if let Some(current) = sub.end_date
         && current <= today
@@ -95,7 +95,7 @@ pub(in crate::services) async fn check_end_date(
     {
         return Err(
             conflict("A cancellation is scheduled: revoke it before moving the end date")
-                .attach_opaque(crate::errors::StateRefusal::SubscriptionChangePending),
+                .attach_opaque(meteroid_domain::errors::StateRefusal::SubscriptionChangePending),
         );
     }
     // A change dated on or after the end would apply to no day (R-092).
@@ -110,7 +110,7 @@ pub(in crate::services) async fn check_end_date(
             "A change is scheduled on {}, on or after the end date asked: withdraw it first",
             change.scheduled_date
         ))
-        .attach_opaque(crate::errors::StateRefusal::SubscriptionChangePending));
+        .attach_opaque(meteroid_domain::errors::StateRefusal::SubscriptionChangePending));
     }
     // Only what is not billed yet moves: every charge due by now bills the same days either way.
     let before = due_charges(conn, details, now, sub.end_date).await?;

@@ -21,20 +21,20 @@ use crate::harness::{
 use crate::meteroid_it::container::SeedLevel;
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
 use diesel_models::enums::SubscriptionStatusEnum;
+use meteroid_domain::enums::{FeeTypeEnum, InvoiceStatusEnum, InvoiceType};
+use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
+use meteroid_domain::prices::{FeeStructure, Pricing, UsageModel};
+use meteroid_domain::subscription_add_ons::{
+    CreateSubscriptionAddOn, SubscriptionAddOnCustomization,
+};
+use meteroid_domain::subscription_amendment::{
+    AddOnChanges, ComponentChanges, SubscriptionAmendment,
+};
+use meteroid_domain::subscription_changes::PlanChangeMode;
+use meteroid_domain::{BillingPeriodEnum, Invoice, UsagePeriod, UsagePricingModel};
 use meteroid_store::clients::usage::{
     GroupedUsageData, MockUsageClient, MockUsageDataParams, MutableMockUsageClient, UsageData,
 };
-use meteroid_store::domain::enums::{FeeTypeEnum, InvoiceStatusEnum, InvoiceType};
-use meteroid_store::domain::price_components::{PriceEntry, PriceInput, ProductRef};
-use meteroid_store::domain::prices::{FeeStructure, Pricing, UsageModel};
-use meteroid_store::domain::subscription_add_ons::{
-    CreateSubscriptionAddOn, SubscriptionAddOnCustomization,
-};
-use meteroid_store::domain::subscription_amendment::{
-    AddOnChanges, ComponentChanges, SubscriptionAmendment,
-};
-use meteroid_store::domain::subscription_changes::PlanChangeMode;
-use meteroid_store::domain::{BillingPeriodEnum, Invoice, UsagePeriod, UsagePricingModel};
 use meteroid_store::repositories::add_ons::AddOnInterface;
 use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 
@@ -1779,7 +1779,7 @@ async fn test_manual_finalize_of_hand_edited_draft_keeps_the_edit() {
         .update_draft_invoice(
             draft_id,
             TENANT_ID,
-            meteroid_store::domain::UpdateInvoiceParams {
+            meteroid_domain::UpdateInvoiceParams {
                 memo: None,
                 reference: None,
                 purchase_order: None,
@@ -1862,7 +1862,7 @@ async fn test_scheduled_settle_of_hand_edited_draft_keeps_the_edit() {
         .update_draft_invoice(
             draft_id,
             TENANT_ID,
-            meteroid_store::domain::UpdateInvoiceParams {
+            meteroid_domain::UpdateInvoiceParams {
                 memo: None,
                 reference: None,
                 purchase_order: None,

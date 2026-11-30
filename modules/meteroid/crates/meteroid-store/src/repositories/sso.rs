@@ -1,10 +1,3 @@
-use crate::StoreResult;
-use crate::crypt::decrypt;
-use crate::domain::oauth::{OauthVerifier, OauthVerifierData, SsoSignInData};
-use crate::domain::org_security_audit_log::{SecurityEventType, SecurityRequestContext};
-use crate::domain::sso::SsoConnection;
-use crate::domain::users::LoginUserResponse;
-use crate::errors::StoreError;
 use crate::repositories::OrganizationsInterface;
 use crate::repositories::oauth::get_verifier;
 use crate::repositories::org_security_audit_log::record_auth_event_for_user_orgs;
@@ -19,6 +12,13 @@ use diesel_models::query::organizations::verified_domain_owner;
 use diesel_models::sso::OrganizationSsoConnectionRow;
 use diesel_models::users::{UserRow, UserRowNew};
 use error_stack::{Report, ResultExt, bail};
+use meteroid_domain::StoreResult;
+use meteroid_domain::crypt::decrypt;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::oauth::{OauthVerifier, OauthVerifierData, SsoSignInData};
+use meteroid_domain::org_security_audit_log::{SecurityEventType, SecurityRequestContext};
+use meteroid_domain::sso::SsoConnection;
+use meteroid_domain::users::LoginUserResponse;
 use meteroid_oauth::model::OidcSsoConfig;
 use meteroid_oauth::service::build_oidc_sso_service;
 use secrecy::{ExposeSecret, SecretString};
@@ -223,7 +223,7 @@ impl SsoInterface for Store {
                 // New account joining via an invite link — create + consume the
                 // invite so the member lands with the invited role.
                 drop(conn);
-                let req = crate::domain::users::RegisterUserRequestInternal {
+                let req = meteroid_domain::users::RegisterUserRequestInternal {
                     email: email.clone(),
                     password: None,
                     invite_key: invite_key.map(SecretString::from),

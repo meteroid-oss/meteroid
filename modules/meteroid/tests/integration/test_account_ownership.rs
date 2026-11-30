@@ -5,11 +5,11 @@ use common_grpc::meteroid::common::v1::{Filter, FilterOperator};
 use diesel_models::enums::OrganizationUserRole;
 use diesel_models::organization_members::OrganizationMemberRow;
 use diesel_models::users::UserRowNew;
+use meteroid_domain::org_security_audit_log::SecurityRequestContext;
 use meteroid_grpc::meteroid::api::customers::v1::{
     AssignCustomerOwnerRequest, CustomerBrief, GetCustomerByIdRequest, ListCustomerRequest,
 };
 use meteroid_grpc::meteroid::api::users::v1::RemoveMemberRequest;
-use meteroid_store::domain::org_security_audit_log::SecurityRequestContext;
 use meteroid_store::repositories::OrganizationsInterface;
 use rstest::rstest;
 use tonic::Code;

@@ -9,11 +9,11 @@ use common_grpc::middleware::server::auth::{
 };
 use http::HeaderMap;
 use jsonwebtoken::DecodingKey;
+use meteroid_domain::TenantEnvironmentEnum;
+use meteroid_domain::enums::OrganizationUserRole;
+use meteroid_domain::roles::MemberAccess;
+use meteroid_domain::users::UserSessionState;
 use meteroid_store::Store;
-use meteroid_store::domain::TenantEnvironmentEnum;
-use meteroid_store::domain::enums::OrganizationUserRole;
-use meteroid_store::domain::roles::MemberAccess;
-use meteroid_store::domain::users::UserSessionState;
 use meteroid_store::repositories::{
     OrganizationsInterface, RolesInterface, TenantInterface, UserDeletionInterface,
 };
@@ -43,7 +43,7 @@ pub fn validate_jwt(
     let mut validation = jsonwebtoken::Validation::default();
     validation.set_audience(&[Audience::WebApi.as_str()]);
 
-    let decoded = meteroid_store::jwt::decode::<JwtClaims>(token, &decoding_key, &validation)
+    let decoded = meteroid_domain::jwt::decode::<JwtClaims>(token, &decoding_key, &validation)
         .map_err(|_| Status::unauthenticated("Invalid JWT"))?;
 
     let user_id = UserId::from_const(

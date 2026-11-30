@@ -12,14 +12,14 @@ use common_domain::actor::Actor;
 use common_domain::ids::{
     BaseId, BillableMetricId, CustomerId, InvoiceId, SubscriptionId, TenantId,
 };
-use meteroid_store::StoreResult;
-use meteroid_store::domain::enums::{
+use meteroid_domain::StoreResult;
+use meteroid_domain::enums::{
     BillingMetricAggregateEnum, CreditNoteStatus, InvoicePaymentStatus, InvoiceStatusEnum,
     TenantStatusEnum,
 };
-use meteroid_store::domain::rate_cards::{RateCardPurpose, rates_at};
-use meteroid_store::domain::sandbox_seeds::SandboxSeedStatus;
-use meteroid_store::domain::{BillableMetricMeta, PaginationRequest, Tenant};
+use meteroid_domain::rate_cards::{RateCardPurpose, rates_at};
+use meteroid_domain::sandbox_seeds::SandboxSeedStatus;
+use meteroid_domain::{BillableMetricMeta, PaginationRequest, Tenant};
 use meteroid_store::hooks::AnalyticsHook;
 use meteroid_store::repositories::add_ons::AddOnInterface;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
@@ -729,12 +729,12 @@ async fn apply_demo_expansion(
     services: &Arc<Services>,
     tenant_id: TenantId,
 ) -> StoreResult<()> {
-    use meteroid_store::domain::enums::SubscriptionStatusEnum;
-    use meteroid_store::domain::subscription_add_ons::{
+    use meteroid_domain::enums::SubscriptionStatusEnum;
+    use meteroid_domain::subscription_add_ons::{
         CreateSubscriptionAddOn, SubscriptionAddOnCustomization,
     };
-    use meteroid_store::domain::subscription_amendment::{AddOnChanges, SubscriptionAmendment};
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_amendment::{AddOnChanges, SubscriptionAmendment};
+    use meteroid_domain::subscription_changes::PlanChangeMode;
 
     let add_ons = store
         .list_add_ons(

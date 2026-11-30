@@ -1,6 +1,6 @@
 use common_domain::ids::TenantId;
-use meteroid_store::StoreResult;
-use meteroid_store::errors::StoreError;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -27,7 +27,7 @@ pub fn generate_entity_share_key(
         tenant_id,
     };
 
-    meteroid_store::jwt::encode(
+    meteroid_domain::jwt::encode(
         &jsonwebtoken::Header::default(),
         &claims,
         &jsonwebtoken::EncodingKey::from_secret(jwt_secret.expose_secret().as_bytes()),

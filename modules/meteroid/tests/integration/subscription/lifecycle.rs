@@ -12,10 +12,10 @@ use std::sync::Arc;
 
 use chrono::{NaiveDate, NaiveTime};
 use common_domain::ids::{BaseId, PlanId, PlanVersionId, PriceComponentId, PriceId};
+use meteroid_domain::{BillingType, Invoice, UsagePeriod};
 use meteroid_store::clients::usage::{
     GroupedUsageData, MockUsageClient, MockUsageDataParams, MutableMockUsageClient, UsageData,
 };
-use meteroid_store::domain::{BillingType, Invoice, UsagePeriod};
 use meteroid_store::services::CheckoutPaymentOutcome;
 use rstest::rstest;
 use rust_decimal::Decimal;

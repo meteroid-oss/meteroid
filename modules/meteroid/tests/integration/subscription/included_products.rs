@@ -2,9 +2,9 @@
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, PlanId, PlanVersionId, PriceComponentId, PriceId};
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
-use meteroid_store::domain::entitlement_fold::GrantValue;
-use meteroid_store::domain::entitlements::{FeatureKind, FeatureNew};
-use meteroid_store::domain::products::ProductNew;
+use meteroid_domain::entitlement_fold::GrantValue;
+use meteroid_domain::entitlements::{FeatureKind, FeatureNew};
+use meteroid_domain::products::ProductNew;
 use meteroid_store::repositories::entitlements::EntitlementsInterface;
 use meteroid_store::repositories::products::ProductInterface;
 use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
@@ -108,7 +108,7 @@ async fn an_included_product_brings_its_features_and_no_fee() {
 /// A subscription created without an included product never gets its features.
 #[tokio::test]
 async fn an_included_product_removed_at_creation_brings_no_features() {
-    use meteroid_store::domain::CreateSubscriptionComponents;
+    use meteroid_domain::CreateSubscriptionComponents;
 
     let env = test_env().await;
     let bundle = env

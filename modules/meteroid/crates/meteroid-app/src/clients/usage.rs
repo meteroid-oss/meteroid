@@ -24,22 +24,22 @@ use metering_grpc::meteroid::metering::v1::{
     },
     usage_attribution,
 };
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::usage_costs::{MetricEvent, MetricEventCursor};
+use meteroid_domain::{self as domain, StoreResult};
+use meteroid_domain::{BillableMetric, UsagePeriod, UsageScope};
 use meteroid_store::clients::pending_usage::{
     CustomerUsage, OriginFilter, PendingUsageRequest, PendingUsageSource,
 };
 use meteroid_store::clients::usage::{
     ActivityPosition, CustomerActivity, CustomerFirstIngestedEvent, DiscoveredProperty,
     EventChange, EventChangeRequest, EventCodeCount, EventPropertiesProfile, EventSearchOptions,
-    EventSearchResult, GroupedUsageData, LiveEvent, MetricEvent, MetricEventCursor,
-    MetricUsageBreakdown, MetricUsagePoint, MetricUsageQuery, PropertyNumericStats,
-    PropertyProfile, PropertyValueCount, TenantEventScan, TenantFirstIngestedEvent,
-    TenantUsageGrain, TenantUsagePoint, UsageClient, UsageData, UsageSeriesPoint,
-    WindowedUsageData, WindowedUsagePoint,
+    EventSearchResult, GroupedUsageData, LiveEvent, MetricUsageBreakdown, MetricUsagePoint,
+    MetricUsageQuery, PropertyNumericStats, PropertyProfile, PropertyValueCount, TenantEventScan,
+    TenantFirstIngestedEvent, TenantUsageGrain, TenantUsagePoint, UsageClient, UsageData,
+    UsageSeriesPoint, WindowedUsageData, WindowedUsagePoint,
 };
-use meteroid_store::domain::{BillableMetric, UsagePeriod, UsageScope};
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::tenants::KeepLastEventsLookup;
-use meteroid_store::{StoreResult, domain};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use std::collections::HashMap;
@@ -184,7 +184,7 @@ fn build_attribution(scope: &UsageScope) -> Option<UsageAttribution> {
 }
 
 /// The first property read, then those read when the event lacks it.
-fn split_properties(resource: &meteroid_store::domain::ResourceMatch) -> (String, Vec<String>) {
+fn split_properties(resource: &meteroid_domain::ResourceMatch) -> (String, Vec<String>) {
     let mut properties = resource.properties.iter().cloned();
     (properties.next().unwrap_or_default(), properties.collect())
 }
@@ -1841,7 +1841,7 @@ mod build_property_filters_tests {
 mod attribution_tests {
     use super::*;
     use chrono::NaiveDate;
-    use meteroid_store::domain::{ResourceMatch, ScopeSegment, UsageClaim};
+    use meteroid_domain::{ResourceMatch, ScopeSegment, UsageClaim};
 
     fn at(day: u32) -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 9, day)
@@ -1955,9 +1955,9 @@ mod metric_usage_tests {
     use chrono::NaiveDate;
     use common_grpc::meteroid::common::v1::Decimal as ProtoDecimal;
     use metering_grpc::meteroid::metering::v1::query_meter_response::Usage;
-    use meteroid_store::domain::MetricDefinition;
-    use meteroid_store::domain::billable_metrics::{Dimension, SegmentationMatrix};
-    use meteroid_store::domain::enums::BillingMetricAggregateEnum;
+    use meteroid_domain::MetricDefinition;
+    use meteroid_domain::billable_metrics::{Dimension, SegmentationMatrix};
+    use meteroid_domain::enums::BillingMetricAggregateEnum;
 
     fn at(day: u32) -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 9, day)
@@ -2184,7 +2184,7 @@ mod pending_usage_tests {
     use super::*;
     use chrono::NaiveDate;
     use common_domain::ids::{BaseId, BillableMetricId, ProductFamilyId};
-    use meteroid_store::domain::enums::BillingMetricAggregateEnum;
+    use meteroid_domain::enums::BillingMetricAggregateEnum;
 
     fn llm_tokens(rated_dimensions: &[&str]) -> BillableMetric {
         BillableMetric {

@@ -1,5 +1,6 @@
 use common_domain::ids::{PlanId, PurchaseLinkId};
 use common_grpc::middleware::server::auth::RequestExt;
+use meteroid_domain::purchase_links::{PurchaseLinkNew, PurchaseLinkUpdate};
 use meteroid_grpc::meteroid::api::purchaselinks::v1::purchase_links_service_server::PurchaseLinksService;
 use meteroid_grpc::meteroid::api::purchaselinks::v1::{
     ArchivePurchaseLinkRequest, ArchivePurchaseLinkResponse, CreatePurchaseLinkRequest,
@@ -7,7 +8,6 @@ use meteroid_grpc::meteroid::api::purchaselinks::v1::{
     RegeneratePurchaseLinkUrlRequest, RegeneratePurchaseLinkUrlResponse, UpdatePurchaseLinkRequest,
     UpdatePurchaseLinkResponse,
 };
-use meteroid_store::domain::purchase_links::{PurchaseLinkNew, PurchaseLinkUpdate};
 use meteroid_store::repositories::purchase_links::PurchaseLinksInterface;
 use tonic::{Request, Response, Status};
 

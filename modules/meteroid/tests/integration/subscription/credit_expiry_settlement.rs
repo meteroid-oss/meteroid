@@ -9,15 +9,15 @@ use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, CreditGrantId, InvoiceId, SubscriptionId};
 use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
 use diesel_models::customer_credit::CreditUsageSettlementRow;
+use meteroid_domain::UsagePeriod;
+use meteroid_domain::credit::CreditGrantSource;
+use meteroid_domain::credit::{CreditLedgerEntry, LedgerEntryKind};
+use meteroid_domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum};
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::pgmq::PgmqQueue;
 use meteroid_store::clients::usage::{
     GroupedUsageData, MockUsageDataParams, MutableMockUsageClient, UsageData,
 };
-use meteroid_store::domain::UsagePeriod;
-use meteroid_store::domain::credit::CreditGrantSource;
-use meteroid_store::domain::credit::{CreditLedgerEntry, LedgerEntryKind};
-use meteroid_store::domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum};
-use meteroid_store::domain::outbox_event::OutboxEvent;
-use meteroid_store::domain::pgmq::PgmqQueue;
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit_notes::{
@@ -251,7 +251,7 @@ impl Scenario {
         self.env.advance(chrono::Duration::days(days));
     }
 
-    async fn finalize(&self) -> meteroid_store::domain::Invoice {
+    async fn finalize(&self) -> meteroid_domain::Invoice {
         self.env.process_due_events().await;
         let invoices = self.env.get_invoices(self.subscription_id).await;
         assert_eq!(invoices.len(), 1);
@@ -297,7 +297,7 @@ async fn a_trial_credit_expiring_mid_period_pays_the_usage_before_it_lapses() {
 #[tokio::test]
 async fn a_promotional_grant_pays_only_its_pre_expiry_usage_and_the_paid_grant_covers_the_rest() {
     use diesel_async::SimpleAsyncConnection;
-    use meteroid_store::domain::credit::GrantClassification;
+    use meteroid_domain::credit::GrantClassification;
     use meteroid_store::repositories::credit::customer_credit_wallets::FundCustomerCreditWallet;
     use meteroid_store::repositories::customers::CustomersInterfaceAuto;
 
@@ -705,9 +705,9 @@ async fn a_note_inside_the_grace_leaves_its_value_for_the_late_usage() {
 #[tokio::test]
 async fn a_promo_lapsing_during_a_free_trial_settles_no_trial_usage() {
     use diesel_async::SimpleAsyncConnection;
-    use meteroid_store::domain::enums::FeeTypeEnum;
-    use meteroid_store::domain::price_components::{ProductRef, UsagePricingModel};
-    use meteroid_store::domain::prices::{FeeStructure, Pricing, UsageModel};
+    use meteroid_domain::enums::FeeTypeEnum;
+    use meteroid_domain::price_components::{ProductRef, UsagePricingModel};
+    use meteroid_domain::prices::{FeeStructure, Pricing, UsageModel};
     use rust_decimal_macros::dec;
 
     let usage = MutableMockUsageClient::new();
@@ -1022,7 +1022,7 @@ impl Scenario {
 
     /// Cancelled on the voided invoice's date, January is billed again only when the operator
     /// regenerates the voided invoice: a new one is created and finalized.
-    async fn bill_voided_period_again(&self, voided: InvoiceId) -> meteroid_store::domain::Invoice {
+    async fn bill_voided_period_again(&self, voided: InvoiceId) -> meteroid_domain::Invoice {
         self.cancel_on_the_voided_period().await;
         assert_eq!(self.env.get_invoices(self.subscription_id).await.len(), 1);
         self.env
@@ -1463,7 +1463,7 @@ async fn two_expiries_in_one_period_pay_the_usage_once() {
 
 /// An invoice paid partly with expired-credit settlement and partly with live credit, and a live
 /// grant that covers the rest.
-async fn settled_and_live(s: &Scenario) -> (meteroid_store::domain::Invoice, CreditGrantId) {
+async fn settled_and_live(s: &Scenario) -> (meteroid_domain::Invoice, CreditGrantId) {
     assert_eq!(s.sweep().await, 1);
     let live = fund_grant(
         s.env.store(),
@@ -1647,7 +1647,7 @@ async fn an_invoice_whose_note_re_drew_settled_credit_still_voids() {
     )
     .await;
     expire_grant(env.store(), g1).await;
-    use meteroid_store::domain::credit::GrantClassification;
+    use meteroid_domain::credit::GrantClassification;
     use meteroid_store::repositories::credit::customer_credit_wallets::FundCustomerCreditWallet;
     // Live since before G1 expired, so the settlement draws on it too.
     let wallet = wallets(env.store(), TENANT_ID, CUST_UBER_ID)
@@ -1895,7 +1895,7 @@ impl Consolidated {
     }
 
     /// Fires the grace-period finalization, which consolidates both drafts into one parent.
-    async fn finalize(&self) -> meteroid_store::domain::Invoice {
+    async fn finalize(&self) -> meteroid_domain::Invoice {
         self.env.process_due_events().await;
         let parents = self
             .env
@@ -1904,7 +1904,7 @@ impl Consolidated {
             .into_iter()
             .filter(|invoice| {
                 invoice.subscription_id.is_none()
-                    && invoice.invoice_type == meteroid_store::domain::enums::InvoiceType::Recurring
+                    && invoice.invoice_type == meteroid_domain::enums::InvoiceType::Recurring
             })
             .collect::<Vec<_>>();
         assert_eq!(parents.len(), 1, "both drafts are consolidated");
@@ -1919,7 +1919,7 @@ impl Consolidated {
         self.sweep().await;
     }
 
-    async fn assert_settled_by(&self, parent: &meteroid_store::domain::Invoice) {
+    async fn assert_settled_by(&self, parent: &meteroid_domain::Invoice) {
         let settlements = self.settlements().await;
         assert_eq!(settlements.len(), 2, "one settlement per subscription");
         assert!(
@@ -2081,8 +2081,8 @@ async fn voiding_a_consolidated_invoice_gives_back_the_settled_credit_of_every_m
 
 /// `scenario(units)` whose expiring grant rolls over: up to `max_minor`, for one month.
 async fn rollover_scenario(units: i64, max_minor: Option<i64>) -> Scenario {
-    use meteroid_store::domain::credit::GrantRollover;
-    use meteroid_store::domain::price_components::CreditExpiry;
+    use meteroid_domain::credit::GrantRollover;
+    use meteroid_domain::price_components::CreditExpiry;
     let s = scenario(units).await;
     let rollover = GrantRollover {
         max_minor,
@@ -2101,7 +2101,7 @@ async fn rollover_scenario(units: i64, max_minor: Option<i64>) -> Scenario {
 }
 
 impl Scenario {
-    async fn rolled_grants(&self) -> Vec<meteroid_store::domain::credit::CreditGrant> {
+    async fn rolled_grants(&self) -> Vec<meteroid_domain::credit::CreditGrant> {
         wallets(self.env.store(), TENANT_ID, CUST_UBER_ID)
             .await
             .into_iter()
@@ -2129,7 +2129,7 @@ impl Scenario {
 
 #[tokio::test]
 async fn a_capped_rollover_pays_the_usage_before_the_expiry_then_carries_the_cap() {
-    use meteroid_store::domain::credit::GrantClassification;
+    use meteroid_domain::credit::GrantClassification;
     let s = rollover_scenario(100, Some(2_000)).await;
     let expired = s.grant_row(s.grant).await;
 
@@ -2217,8 +2217,8 @@ fn set_usage_until(usage: &MutableMockUsageClient, until: NaiveDate, units: i64)
 /// over at most 2.50 for a month) Jan 20, 3.00 of usage before Jan 10 and 3.00 between. Returns
 /// the scenario (its grant G2) and G1.
 async fn two_expiries_then_invoice(swept_first: bool) -> (Scenario, CreditGrantId) {
-    use meteroid_store::domain::credit::GrantRollover;
-    use meteroid_store::domain::price_components::CreditExpiry;
+    use meteroid_domain::credit::GrantRollover;
+    use meteroid_domain::price_components::CreditExpiry;
     let usage = MutableMockUsageClient::new();
     let env = test_env_with_seed_and_usage(SeedLevel::PLANS, Arc::new(usage.clone())).await;
     seed_usage_only_plan(&env).await;
@@ -2565,7 +2565,7 @@ async fn an_expiring_promotional_grant_settles_first_and_the_invoice_keeps_it_be
 async fn an_expiring_restricted_grant_settles_only_its_products() {
     use crate::helpers::credit::fund_product_grant;
     use diesel_async::SimpleAsyncConnection;
-    use meteroid_store::domain::credit::GrantClassification;
+    use meteroid_domain::credit::GrantClassification;
     let (env, usage, subscription_id) = usage_period(150).await;
     let restricted = |amount: i64, product| {
         fund_product_grant(
@@ -2818,7 +2818,7 @@ async fn french_company(env: &TestEnv) -> common_domain::ids::CustomerId {
         currency: "EUR".to_string(),
         invoicing_entity_id: INVOICING_ENTITY_ID,
         billing_address: Some(
-            serde_json::to_value(meteroid_store::domain::Address {
+            serde_json::to_value(meteroid_domain::Address {
                 line1: Some("1 Rue de la Paix".to_string()),
                 line2: None,
                 city: Some("Paris".to_string()),
@@ -2870,9 +2870,9 @@ async fn taxed_usage_period(
     env.store()
         .patch_invoicing_entity(
             Actor::System,
-            meteroid_store::domain::InvoicingEntityPatch {
+            meteroid_domain::InvoicingEntityPatch {
                 id: INVOICING_ENTITY_ID,
-                tax_resolver: Some(meteroid_store::domain::enums::TaxResolverEnum::MeteroidEuVat),
+                tax_resolver: Some(meteroid_domain::enums::TaxResolverEnum::MeteroidEuVat),
                 ..Default::default()
             },
             TENANT_ID,
@@ -3065,7 +3065,7 @@ async fn a_settlement_rounds_tax_per_rate_like_the_invoice_taking_it_over() {
     use common_domain::ids::{PlanVersionId, PriceComponentId, PriceId};
     use diesel_async::SimpleAsyncConnection;
     use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
-    use meteroid_store::domain::UsagePricingModel;
+    use meteroid_domain::UsagePricingModel;
     use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterface;
 
     let usage = MutableMockUsageClient::new();
@@ -3107,9 +3107,9 @@ async fn a_settlement_rounds_tax_per_rate_like_the_invoice_taking_it_over() {
     env.store()
         .patch_invoicing_entity(
             Actor::System,
-            meteroid_store::domain::InvoicingEntityPatch {
+            meteroid_domain::InvoicingEntityPatch {
                 id: INVOICING_ENTITY_ID,
-                tax_resolver: Some(meteroid_store::domain::enums::TaxResolverEnum::MeteroidEuVat),
+                tax_resolver: Some(meteroid_domain::enums::TaxResolverEnum::MeteroidEuVat),
                 ..Default::default()
             },
             TENANT_ID,
@@ -3295,8 +3295,8 @@ async fn the_excess_of_a_settlement_returned_to_a_spendable_grant_pays_the_invoi
     use common_domain::ids::{PlanId, PlanVersionId, PriceComponentId, PriceId};
     use diesel_async::SimpleAsyncConnection;
     use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
-    use meteroid_store::domain::UsagePricingModel;
-    use meteroid_store::domain::credit::GrantClassification;
+    use meteroid_domain::UsagePricingModel;
+    use meteroid_domain::credit::GrantClassification;
     use meteroid_store::repositories::credit::customer_credit_wallets::FundCustomerCreditWallet;
     use meteroid_store::repositories::customers::CustomersInterfaceAuto;
 

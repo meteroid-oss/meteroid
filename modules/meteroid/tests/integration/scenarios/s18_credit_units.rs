@@ -5,7 +5,7 @@ use common_domain::actor::Actor;
 use common_domain::ids::{CreditUnitId, CustomerId, InvoiceId, SubscriptionId, WalletId};
 use diesel::{ExpressionMethods, QueryDsl};
 use diesel_async::RunQueryDsl;
-use meteroid_store::errors::StoreError;
+use meteroid_domain::errors::StoreError;
 use meteroid_store::repositories::CreditUnitsInterface;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::services::{InvoiceDelivery, SellCustomerCredit};
@@ -296,14 +296,10 @@ async fn s18_a_purchase_s_tax_rounds_half_up() {
 /// that half of its fee comes back to the balance; its other 1,000 credits lapse.
 #[tokio::test]
 async fn s18_a_unit_pack_paid_after_its_period_credits_back_what_it_would_have_paid() {
-    use meteroid_store::domain::enums::{BillingPeriodEnum, FeeTypeEnum};
-    use meteroid_store::domain::price_components::{
-        CreditExpiry, PriceEntry, PriceInput, ProductRef,
-    };
-    use meteroid_store::domain::prices::{FeeStructure, Pricing};
-    use meteroid_store::domain::subscription_components::{
-        CreateSubscriptionComponents, ExtraComponent,
-    };
+    use meteroid_domain::enums::{BillingPeriodEnum, FeeTypeEnum};
+    use meteroid_domain::price_components::{CreditExpiry, PriceEntry, PriceInput, ProductRef};
+    use meteroid_domain::prices::{FeeStructure, Pricing};
+    use meteroid_domain::subscription_components::{CreateSubscriptionComponents, ExtraComponent};
     use meteroid_store::repositories::CreditNoteInterface;
     use meteroid_store::repositories::credit_notes::CreditType;
 

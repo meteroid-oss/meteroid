@@ -1,4 +1,4 @@
-use meteroid_store::domain;
+use meteroid_domain as domain;
 use rust_decimal::Decimal;
 use std::str::FromStr;
 

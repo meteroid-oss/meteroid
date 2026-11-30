@@ -8,6 +8,7 @@ use crate::helpers;
 use crate::meteroid_it;
 use crate::meteroid_it::container::SeedLevel;
 use common_domain::ids::{BaseId, PriceComponentId, SubscriptionId};
+use meteroid_domain::portal_tokens::is_portal_token;
 use meteroid_grpc::meteroid::api;
 use meteroid_grpc::meteroid::portal::checkout::v1::GetSlotUpgradeCheckoutRequest;
 use meteroid_grpc::meteroid::portal::checkout::v1::portal_checkout_service_client::PortalCheckoutServiceClient;
@@ -15,7 +16,6 @@ use meteroid_grpc::meteroid::portal::customer::v1::GetCustomerPortalOverviewRequ
 use meteroid_grpc::meteroid::portal::customer::v1::portal_customer_service_client::PortalCustomerServiceClient;
 use meteroid_grpc::meteroid::portal::shared::v1::UpdateCustomerRequest;
 use meteroid_grpc::meteroid::portal::shared::v1::portal_shared_service_client::PortalSharedServiceClient;
-use meteroid_store::domain::portal_tokens::is_portal_token;
 
 fn with_portal_token<T>(message: T, token: &str) -> tonic::Request<T> {
     let mut request = tonic::Request::new(message);

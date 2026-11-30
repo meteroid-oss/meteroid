@@ -1,14 +1,7 @@
 //! One render entry for every customer email: the worker, `PreviewEmail`, `SendTestEmail` and
 //! `ResendEmail` all build an [`EmailRenderInput`] here and hand it to `meteroid_mailer::render`.
 
-use crate::domain::credit_units::Denomination;
-use crate::domain::customer_emails::{AudienceSubject, EmailContext, EmailKind, EmailSettings};
-use crate::domain::entity_activity::EntityType;
-use crate::domain::enums::TenantEnvironmentEnum;
-use crate::domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum};
-use crate::domain::payment_reminders::{EmailCopy, EmailCopyByLocale};
-use crate::domain::{CreditNote, Customer, Invoice, InvoicingEntity};
-use crate::errors::StoreError;
+use crate::Store;
 use crate::repositories::InvoiceInterface;
 use crate::repositories::credit_notes::CreditNoteInterface;
 use crate::repositories::customer_emails::CustomerEmailsInterface;
@@ -19,7 +12,6 @@ use crate::repositories::payment_transactions::PaymentTransactionInterface;
 use crate::services::customer_locale::{customer_default_locale, customer_locale_for};
 use crate::services::payment_reminders::sweep::reminder_send_guard;
 use crate::services::{Services, ServicesEdge};
-use crate::{Store, StoreResult};
 use chrono::{Datelike, NaiveDate, NaiveDateTime};
 use common_domain::ids::{
     BaseId, BudgetId, CustomerId, InvoiceId, PaymentReminderSequenceId, StoredDocumentId,
@@ -28,6 +20,15 @@ use common_domain::ids::{
 use common_domain::l10n::long_date;
 use diesel_models::payment_reminders::{InvoicePaymentReminderRow, PaymentReminderStepRow};
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit_units::Denomination;
+use meteroid_domain::customer_emails::{AudienceSubject, EmailContext, EmailKind, EmailSettings};
+use meteroid_domain::entity_activity::EntityType;
+use meteroid_domain::enums::TenantEnvironmentEnum;
+use meteroid_domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::payment_reminders::{EmailCopy, EmailCopyByLocale};
+use meteroid_domain::{CreditNote, Customer, Invoice, InvoicingEntity};
 use meteroid_mailer::copy::{self, Vars};
 use meteroid_mailer::l10n::email_l10n;
 use meteroid_mailer::render::{
@@ -767,7 +768,7 @@ impl Services {
                     Err(outcome) => return Ok(outcome),
                 };
                 let links = self.store.list_carry_links(tenant_id, invoice.id).await?;
-                let carried = crate::domain::CarrySummary::of(invoice, &links).carried_forward;
+                let carried = meteroid_domain::CarrySummary::of(invoice, &links).carried_forward;
                 (
                     lang,
                     Subject::Fixed,
@@ -1113,7 +1114,7 @@ impl Services {
                 ttl,
                 Some(vec![common_domain::auth::PortalScope::PaymentMethods]),
                 false,
-                crate::jwt_claims::ClientClaims::default(),
+                meteroid_domain::jwt_claims::ClientClaims::default(),
             )
             .await?;
         Ok(format!("{base}/portal/customer?token={}", issued.token))
@@ -1855,7 +1856,7 @@ impl Services {
                 card_update_link_ttl(common_clock::now().date_naive(), needed_until),
                 Some(vec![common_domain::auth::PortalScope::PaymentMethods]),
                 false,
-                crate::jwt_claims::ClientClaims::default(),
+                meteroid_domain::jwt_claims::ClientClaims::default(),
             )
             .await?;
         Ok(format!(
@@ -1948,7 +1949,7 @@ pub struct PaymentMethodRequest {
     pub moves_on: Option<NaiveDate>,
     /// The previous provider keeps its customers' cards, so none can be carried over.
     pub merchant_of_record: bool,
-    pub previous_method: crate::domain::customer_emails::PreviousPaymentMethod,
+    pub previous_method: meteroid_domain::customer_emails::PreviousPaymentMethod,
     /// One-click opt-out of these reminders.
     pub stop_url: Option<String>,
     /// Sends with the same key go out once: a retry after a failure doesn't email twice.

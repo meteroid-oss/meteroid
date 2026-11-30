@@ -6,14 +6,14 @@ use common_domain::ids::{
     AddOnId, ManagedQuantityId, PlanVersionId, PriceComponentId, ProductId,
     SubscriptionPriceComponentId,
 };
-use meteroid_grpc::meteroid::api::subscriptionphases::v1 as proto;
-use meteroid_store::domain::enums::BillingPeriodEnum;
-use meteroid_store::domain::scheduled_events::PhaseSeats;
-use meteroid_store::domain::subscription_phases::{
+use meteroid_domain::enums::BillingPeriodEnum;
+use meteroid_domain::scheduled_events::PhaseSeats;
+use meteroid_domain::subscription_phases::{
     PhaseAddOn, PhaseComponent, PhaseMinimum, PhasePlan, PhaseProduct, PhasePromotion, PhaseTerms,
 };
-use meteroid_store::domain::trial_offers::PlanPhaseTemplate;
-use meteroid_store::domain::{ComponentParameterization, ComponentParameters};
+use meteroid_domain::trial_offers::PlanPhaseTemplate;
+use meteroid_domain::{ComponentParameterization, ComponentParameters};
+use meteroid_grpc::meteroid::api::subscriptionphases::v1 as proto;
 use rust_decimal::Decimal;
 use tonic::Status;
 
@@ -343,7 +343,7 @@ pub fn template_from_proto(
 }
 
 pub fn quote_term_to_proto(
-    term: meteroid_store::domain::subscription_phases::QuoteTerm,
+    term: meteroid_domain::subscription_phases::QuoteTerm,
 ) -> proto::QuoteTerm {
     proto::QuoteTerm {
         term_months: term.term_months,
@@ -357,7 +357,7 @@ pub fn quote_term_to_proto(
 
 pub fn quote_term_from_proto(
     term: proto::QuoteTerm,
-) -> Result<meteroid_store::domain::subscription_phases::QuoteTerm, Status> {
+) -> Result<meteroid_domain::subscription_phases::QuoteTerm, Status> {
     let uplift_percent = term
         .uplift_percent
         .filter(|p| !p.is_empty())
@@ -366,7 +366,7 @@ pub fn quote_term_from_proto(
                 .map_err(|_| Status::invalid_argument(format!("Invalid uplift percent {p}")))
         })
         .transpose()?;
-    Ok(meteroid_store::domain::subscription_phases::QuoteTerm {
+    Ok(meteroid_domain::subscription_phases::QuoteTerm {
         term_months: term.term_months,
         auto_renew: term.auto_renew,
         renewal_months: term.renewal_months,
@@ -381,25 +381,25 @@ pub fn quote_term_from_proto(
 }
 
 pub fn cancellation_to_proto(
-    cancellation: meteroid_store::domain::subscription_phases::Cancellation,
+    cancellation: meteroid_domain::subscription_phases::Cancellation,
 ) -> proto::Cancellation {
     use proto::cancellation::{AtTermEnd, Policy, WithFee, with_fee::Fee};
     let policy = match cancellation {
-        meteroid_store::domain::subscription_phases::Cancellation::Anytime => {
+        meteroid_domain::subscription_phases::Cancellation::Anytime => {
             Policy::Anytime(proto::cancellation::Anytime {})
         }
-        meteroid_store::domain::subscription_phases::Cancellation::AtTermEnd => {
+        meteroid_domain::subscription_phases::Cancellation::AtTermEnd => {
             Policy::AtTermEnd(AtTermEnd {})
         }
-        meteroid_store::domain::subscription_phases::Cancellation::WithFee { fee } => {
+        meteroid_domain::subscription_phases::Cancellation::WithFee { fee } => {
             Policy::WithFee(WithFee {
                 fee: Some(match fee {
-                    meteroid_store::domain::subscription_phases::TerminationFee::Fixed {
+                    meteroid_domain::subscription_phases::TerminationFee::Fixed {
                         amount_subunit,
                     } => Fee::FixedSubunit(amount_subunit),
-                    meteroid_store::domain::subscription_phases::TerminationFee::Remaining {
-                        percent,
-                    } => Fee::RemainingPercent(percent.normalize().to_string()),
+                    meteroid_domain::subscription_phases::TerminationFee::Remaining { percent } => {
+                        Fee::RemainingPercent(percent.normalize().to_string())
+                    }
                 }),
             })
         }
@@ -411,25 +411,23 @@ pub fn cancellation_to_proto(
 
 pub fn cancellation_from_proto(
     cancellation: proto::Cancellation,
-) -> Result<meteroid_store::domain::subscription_phases::Cancellation, Status> {
+) -> Result<meteroid_domain::subscription_phases::Cancellation, Status> {
     use proto::cancellation::{Policy, with_fee::Fee};
     Ok(match cancellation.policy {
         None | Some(Policy::Anytime(_)) => {
-            meteroid_store::domain::subscription_phases::Cancellation::Anytime
+            meteroid_domain::subscription_phases::Cancellation::Anytime
         }
-        Some(Policy::AtTermEnd(_)) => {
-            meteroid_store::domain::subscription_phases::Cancellation::AtTermEnd
-        }
+        Some(Policy::AtTermEnd(_)) => meteroid_domain::subscription_phases::Cancellation::AtTermEnd,
         Some(Policy::WithFee(with_fee)) => {
-            meteroid_store::domain::subscription_phases::Cancellation::WithFee {
+            meteroid_domain::subscription_phases::Cancellation::WithFee {
                 fee: match with_fee.fee {
                     Some(Fee::FixedSubunit(amount_subunit)) => {
-                        meteroid_store::domain::subscription_phases::TerminationFee::Fixed {
+                        meteroid_domain::subscription_phases::TerminationFee::Fixed {
                             amount_subunit,
                         }
                     }
                     Some(Fee::RemainingPercent(percent)) => {
-                        meteroid_store::domain::subscription_phases::TerminationFee::Remaining {
+                        meteroid_domain::subscription_phases::TerminationFee::Remaining {
                             percent: Decimal::from_str(&percent).map_err(|_| {
                                 Status::invalid_argument(format!("invalid percent {percent}"))
                             })?,

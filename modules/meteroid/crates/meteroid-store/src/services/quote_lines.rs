@@ -12,22 +12,6 @@ use error_stack::Report;
 use rust_decimal::Decimal;
 use serde_json::json;
 
-use crate::StoreResult;
-use crate::domain::add_ons::AddOn;
-use crate::domain::credit_units::CreditUnitsById;
-use crate::domain::enums::{BillingPeriodEnum, QuoteSignatureLevelEnum};
-use crate::domain::plan_options::PlanOptionRef;
-use crate::domain::price_cells::{OptionPricing, resolve_option, sold_options};
-use crate::domain::price_components::{ComponentParameters, PriceEntry, ProductRef};
-use crate::domain::prices::resolve_fee_from_entry;
-use crate::domain::quotes::{
-    DetailedQuote, QuoteAddOnNew, QuoteAttachment, QuoteNew, QuotePriceComponentNew,
-};
-use crate::domain::subscription_add_ons::SubscriptionAddOnCustomization;
-use crate::domain::{
-    CreateSubscriptionAddOns, CreateSubscriptionComponents, Price, PriceComponent,
-};
-use crate::errors::StoreError;
 use crate::repositories::CreditUnitsInterface;
 use crate::repositories::PlanOptionInterface;
 use crate::repositories::add_ons::AddOnInterfaceAuto;
@@ -37,6 +21,22 @@ use crate::repositories::prices::PriceInterface;
 use crate::repositories::quote_approvals::QuoteApprovalsInterface;
 use crate::repositories::quote_signing::QuoteSigningInterface;
 use crate::services::{PendingMaterialization, ServicesEdge};
+use meteroid_domain::StoreResult;
+use meteroid_domain::add_ons::AddOn;
+use meteroid_domain::credit_units::CreditUnitsById;
+use meteroid_domain::enums::{BillingPeriodEnum, QuoteSignatureLevelEnum};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::plan_options::PlanOptionRef;
+use meteroid_domain::price_cells::{OptionPricing, resolve_option, sold_options};
+use meteroid_domain::price_components::{ComponentParameters, PriceEntry, ProductRef};
+use meteroid_domain::prices::resolve_fee_from_entry;
+use meteroid_domain::quotes::{
+    DetailedQuote, QuoteAddOnNew, QuoteAttachment, QuoteNew, QuotePriceComponentNew,
+};
+use meteroid_domain::subscription_add_ons::SubscriptionAddOnCustomization;
+use meteroid_domain::{
+    CreateSubscriptionAddOns, CreateSubscriptionComponents, Price, PriceComponent,
+};
 
 /// What a quote asks to sell, as a subscription's creation names it.
 #[derive(Debug, Clone)]
@@ -258,7 +258,7 @@ impl ServicesEdge {
                 } else {
                     components.iter().any(|c| c.fee.sells_credit())
                 } || add_ons.iter().any(|a| a.fee.sells_credit());
-                let net_terms = crate::domain::subscriptions::default_net_terms(
+                let net_terms = meteroid_domain::subscriptions::default_net_terms(
                     sells_credit,
                     u32::try_from(version.net_terms).unwrap_or(0),
                 );
@@ -322,7 +322,7 @@ impl ServicesEdge {
     ) -> StoreResult<Option<String>> {
         use crate::repositories::QuotesInterface;
         let quote = self.store.get_quote_by_id(tenant_id, quote_id).await?;
-        if quote.status != crate::domain::enums::QuoteStatusEnum::Draft {
+        if quote.status != meteroid_domain::enums::QuoteStatusEnum::Draft {
             return Ok(None);
         }
         self.store
@@ -621,7 +621,7 @@ fn line_key(price_component_id: Option<PriceComponentId>, name: &str) -> String 
 fn line_editing(
     components: impl Iterator<Item = (String, Option<String>, i32, Option<Decimal>)>,
     add_ons: impl Iterator<Item = (String, Option<String>, i32, Option<Decimal>)>,
-    display_options: &crate::domain::quotes::QuoteDisplayOptions,
+    display_options: &meteroid_domain::quotes::QuoteDisplayOptions,
 ) -> serde_json::Value {
     let lines: Vec<serde_json::Value> = components
         .chain(add_ons)

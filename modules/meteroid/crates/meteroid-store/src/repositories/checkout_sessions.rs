@@ -1,19 +1,10 @@
-use crate::domain::checkout_sessions::{CheckoutSessionStatus, CheckoutType};
-use crate::domain::eligibility::{self, CustomerFacts, Eligibility};
-use crate::domain::plan_options::{PlanOption, PlanOptionRef};
-use crate::domain::price_cells::{resolve_option, sold_options};
-use crate::domain::usage_levels::settle_levels;
-use crate::domain::{
-    CheckoutSession, CreateCheckoutSession, CreateSubscriptionComponents, Customer, PriceComponent,
-};
-use crate::errors::StoreError;
+use crate::Store;
 use crate::repositories::price_components::PriceComponentInterface;
 use crate::services::offers::codes;
 use crate::services::subscriptions::currency::{
     SubscriptionCurrency, asked_cadences, plan_options_of, pricing,
 };
 use crate::store::PgConn;
-use crate::{Store, StoreResult};
 use chrono::Duration;
 use common_domain::ids::{
     AddOnId, CheckoutSessionId, CustomerId, PlanId, PlanVersionId, SubscriptionId, TenantId,
@@ -25,6 +16,16 @@ use diesel_models::plan_versions::PlanVersionRow;
 use diesel_models::plans::PlanRow;
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::checkout_sessions::{CheckoutSessionStatus, CheckoutType};
+use meteroid_domain::eligibility::{self, CustomerFacts, Eligibility};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::plan_options::{PlanOption, PlanOptionRef};
+use meteroid_domain::price_cells::{resolve_option, sold_options};
+use meteroid_domain::usage_levels::settle_levels;
+use meteroid_domain::{
+    CheckoutSession, CreateCheckoutSession, CreateSubscriptionComponents, Customer, PriceComponent,
+};
 
 impl Store {
     /// The metrics the subscription a self-serve checkout creates prices: the plan's charges it
@@ -35,10 +36,10 @@ impl Store {
         params: &CreateCheckoutSession,
         plan_components: &[PriceComponent],
     ) -> StoreResult<Vec<common_domain::ids::BillableMetricId>> {
-        use crate::domain::price_components::PriceEntry;
-        use crate::domain::prices::FeeStructure;
         use crate::repositories::add_ons::AddOnInterface;
         use common_domain::ids::BaseId;
+        use meteroid_domain::price_components::PriceEntry;
+        use meteroid_domain::prices::FeeStructure;
         let asked = params.components.as_ref();
         let removed = asked.map_or(&[][..], |c| c.remove_components.as_slice());
         let mut metric_ids = plan_components
@@ -150,8 +151,8 @@ impl CheckoutSessionsInterface for Store {
         &self,
         params: CreateCheckoutSession,
     ) -> StoreResult<CheckoutSession> {
-        if let crate::domain::trials::TrialRequest::Custom { free, .. } = &params.trial {
-            crate::domain::trials::refuse_billed(*free)?;
+        if let meteroid_domain::trials::TrialRequest::Custom { free, .. } = &params.trial {
+            meteroid_domain::trials::refuse_billed(*free)?;
         }
         let mut conn = self.get_conn().await?;
 
@@ -249,7 +250,7 @@ impl CheckoutSessionsInterface for Store {
             )
             .await?
         } else {
-            crate::domain::SaleWarnings::default()
+            meteroid_domain::SaleWarnings::default()
         };
         let row_new: CheckoutSessionRowNew = params.try_into_row()?;
 

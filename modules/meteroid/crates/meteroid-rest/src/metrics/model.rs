@@ -16,7 +16,7 @@ fn validate_metric_code(code: &str) -> Result<(), validator::ValidationError> {
 
 #[derive(o2o, Serialize, Deserialize, Debug, Clone, utoipa::ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-#[map_owned(meteroid_store::domain::enums::BillingMetricAggregateEnum)]
+#[map_owned(meteroid_domain::enums::BillingMetricAggregateEnum)]
 pub enum BillingMetricAggregateEnum {
     Count,
     Latest,
@@ -29,7 +29,7 @@ pub enum BillingMetricAggregateEnum {
 
 #[derive(o2o, Serialize, Deserialize, Debug, Clone, utoipa::ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-#[map_owned(meteroid_store::domain::enums::UnitConversionRoundingEnum)]
+#[map_owned(meteroid_domain::enums::UnitConversionRoundingEnum)]
 pub enum UnitConversionRoundingEnum {
     /// Up to the next whole unit.
     Up,
@@ -46,7 +46,7 @@ pub enum UnitConversionRoundingEnum {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, o2o, utoipa::ToSchema)]
-#[map_owned(meteroid_store::domain::billable_metrics::Dimension)]
+#[map_owned(meteroid_domain::billable_metrics::Dimension)]
 pub struct MetricDimension {
     pub key: String,
     pub values: Vec<String>,
@@ -73,22 +73,20 @@ pub enum MetricSegmentationMatrix {
     Linked(LinkedSegmentationMatrix),
 }
 
-impl From<meteroid_store::domain::billable_metrics::SegmentationMatrix>
-    for MetricSegmentationMatrix
-{
-    fn from(val: meteroid_store::domain::billable_metrics::SegmentationMatrix) -> Self {
+impl From<meteroid_domain::billable_metrics::SegmentationMatrix> for MetricSegmentationMatrix {
+    fn from(val: meteroid_domain::billable_metrics::SegmentationMatrix) -> Self {
         match val {
-            meteroid_store::domain::billable_metrics::SegmentationMatrix::Single(d) => {
+            meteroid_domain::billable_metrics::SegmentationMatrix::Single(d) => {
                 Self::Single(d.into())
             }
-            meteroid_store::domain::billable_metrics::SegmentationMatrix::Double {
+            meteroid_domain::billable_metrics::SegmentationMatrix::Double {
                 dimension1,
                 dimension2,
             } => Self::Double(DoubleSegmentationMatrix {
                 dimension1: dimension1.into(),
                 dimension2: dimension2.into(),
             }),
-            meteroid_store::domain::billable_metrics::SegmentationMatrix::Linked {
+            meteroid_domain::billable_metrics::SegmentationMatrix::Linked {
                 dimension1_key,
                 dimension2_key,
                 values,
@@ -101,9 +99,7 @@ impl From<meteroid_store::domain::billable_metrics::SegmentationMatrix>
     }
 }
 
-impl From<MetricSegmentationMatrix>
-    for meteroid_store::domain::billable_metrics::SegmentationMatrix
-{
+impl From<MetricSegmentationMatrix> for meteroid_domain::billable_metrics::SegmentationMatrix {
     fn from(val: MetricSegmentationMatrix) -> Self {
         match val {
             MetricSegmentationMatrix::Single(d) => Self::Single(d.into()),
@@ -125,7 +121,7 @@ impl From<MetricSegmentationMatrix>
 /// missing the property is excluded.
 #[derive(o2o, Serialize, Deserialize, Debug, Clone, utoipa::ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-#[map_owned(meteroid_store::domain::billable_metrics::MetricFilterOp)]
+#[map_owned(meteroid_domain::billable_metrics::MetricFilterOp)]
 pub enum MetricFilterOperator {
     Equal,
     NotEqual,
@@ -137,7 +133,7 @@ pub enum MetricFilterOperator {
 /// aggregation. Distinct from a segmentation dimension (which splits pricing). Multiple
 /// filters are ANDed.
 #[derive(o2o, Serialize, Deserialize, Debug, Clone, utoipa::ToSchema)]
-#[map_owned(meteroid_store::domain::billable_metrics::MetricFilter)]
+#[map_owned(meteroid_domain::billable_metrics::MetricFilter)]
 pub struct MetricFilter {
     pub property: String,
     #[map(~.into())]

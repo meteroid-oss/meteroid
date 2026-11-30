@@ -1,37 +1,15 @@
 #![allow(clippy::too_many_arguments)]
-use crate::StoreResult;
-use crate::domain::checkout_sessions::{
-    CheckoutCompletionResult, CheckoutSessionStatus, CheckoutType,
-};
-use crate::domain::entity_activity::Actor;
-use crate::domain::enums::{BillingPeriodEnum, PaymentStatusEnum};
-use crate::domain::outbox_event::{
-    InvoiceEvent, InvoicePdfGeneratedEvent, OutboxEvent, PaymentTransactionEvent,
-    QuoteConvertedEvent,
-};
-use crate::domain::payment_transactions::{PaymentNextAction, PaymentTransaction};
-use crate::domain::subscription_changes::PlanTarget;
-use crate::domain::subscriptions::PaymentMethodsConfig;
-use crate::domain::usage_attribution::MetricCodes;
-use crate::domain::{
-    CheckoutSession, CreateSubscription, CreateSubscriptionFromQuote, CreatedSubscription,
-    Customer, DetailedInvoice, Invoice, InvoicingEntityProviderSensitive, SetupIntent,
-    Subscription, SubscriptionDetails, UpdateInvoiceParams,
-};
-use crate::errors::{StoreError, StoreErrorReport};
 use crate::repositories::subscriptions::CancellationEffectiveAt;
 use crate::repositories::{InvoiceInterface, SubscriptionInterface};
 use crate::services::checkout_completion::{
     CheckoutCharge, CheckoutChargeSent, InvoiceCheckoutCharge, PaymentCoupons, charge_needed,
 };
 use crate::services::clients::usage::WindowedUsageData;
-use crate::services::invoice_lines::invoice_lines::ComputedInvoiceContent;
 use crate::services::payment::process_payment::{InvoiceChargeResult, payment_in_flight};
 use crate::services::subscriptions::payment_resolution::ResolvedPaymentMethods;
 use crate::services::subscriptions::start::{StartTransition, mark_subscription_started_tx};
 use crate::services::{InvoiceBillingMode, ServicesEdge};
 use crate::store::PgConn;
-use crate::utils::periods::calculate_advance_period_range;
 use chrono::Datelike;
 use chrono::NaiveDate;
 use common_domain::ids::{
@@ -45,6 +23,28 @@ use diesel_models::invoicing_entities::InvoicingEntityRow;
 use diesel_models::quotes::QuoteRow;
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::{Report, ResultExt};
+use meteroid_domain::StoreResult;
+use meteroid_domain::checkout_sessions::{
+    CheckoutCompletionResult, CheckoutSessionStatus, CheckoutType,
+};
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::enums::{BillingPeriodEnum, PaymentStatusEnum};
+use meteroid_domain::errors::{StoreError, StoreErrorReport};
+use meteroid_domain::invoice_lines::ComputedInvoiceContent;
+use meteroid_domain::outbox_event::{
+    InvoiceEvent, InvoicePdfGeneratedEvent, OutboxEvent, PaymentTransactionEvent,
+    QuoteConvertedEvent,
+};
+use meteroid_domain::payment_transactions::{PaymentNextAction, PaymentTransaction};
+use meteroid_domain::subscription_changes::PlanTarget;
+use meteroid_domain::subscriptions::PaymentMethodsConfig;
+use meteroid_domain::usage_attribution::MetricCodes;
+use meteroid_domain::utils::periods::calculate_advance_period_range;
+use meteroid_domain::{
+    CheckoutSession, CreateSubscription, CreateSubscriptionFromQuote, CreatedSubscription,
+    Customer, DetailedInvoice, Invoice, InvoicingEntityProviderSensitive, SetupIntent,
+    Subscription, SubscriptionDetails, UpdateInvoiceParams,
+};
 use scoped_futures::ScopedFutureExt;
 
 /// The customer's invoicing entity may require complete billing information before any
@@ -105,7 +105,7 @@ impl ServicesEdge {
                 subscription_details,
                 None,
                 None,
-                crate::domain::enums::InvoiceType::Recurring,
+                meteroid_domain::enums::InvoiceType::Recurring,
                 crate::services::invoice_lines::credit_units::CreditUnitCover::Estimate {
                     invoice_id: None,
                 },
@@ -148,12 +148,12 @@ impl ServicesEdge {
         card_brand: Option<String>,
         card_last4: Option<String>,
     ) -> StoreResult<common_domain::ids::CustomerPaymentMethodId> {
-        use crate::domain::customer_payment_methods::CustomerPaymentMethodNew;
-        use crate::domain::customers::CustomerConnection;
-        use crate::domain::enums::PaymentMethodTypeEnum;
         use crate::repositories::customer_connection::CustomerConnectionInterface;
         use crate::repositories::customer_payment_methods::CustomerPaymentMethodsInterface;
         use common_domain::ids::{BaseId, CustomerConnectionId, CustomerPaymentMethodId};
+        use meteroid_domain::customer_payment_methods::CustomerPaymentMethodNew;
+        use meteroid_domain::customers::CustomerConnection;
+        use meteroid_domain::enums::PaymentMethodTypeEnum;
 
         let connection = self
             .store
@@ -220,7 +220,7 @@ impl ServicesEdge {
         &self,
         subscription_details: &SubscriptionDetails,
         metric_id: common_domain::ids::BillableMetricId,
-        period: crate::domain::Period,
+        period: meteroid_domain::Period,
     ) -> StoreResult<WindowedUsageData> {
         self.services
             .get_subscription_component_usage(subscription_details, metric_id, period)
@@ -232,7 +232,7 @@ impl ServicesEdge {
         tenant_id: &TenantId,
         customer_connection_id: &CustomerConnectionId,
         invoice_id: Option<InvoiceId>,
-        preferred_type: Option<crate::domain::ConnectionTypeEnum>,
+        preferred_type: Option<meteroid_domain::ConnectionTypeEnum>,
         return_url: Option<String>,
         descriptor_only: bool,
         for_payment: bool,
@@ -254,7 +254,7 @@ impl ServicesEdge {
         &self,
         tenant_id: &TenantId,
         customer_connection_id: &CustomerConnectionId,
-        connection_type: crate::domain::ConnectionTypeEnum,
+        connection_type: meteroid_domain::ConnectionTypeEnum,
         return_url: Option<String>,
     ) -> StoreResult<SetupIntent> {
         self.services
@@ -276,7 +276,7 @@ impl ServicesEdge {
         tenant_id: TenantId,
         connection_id: CustomerConnectionId,
         invoice_id: InvoiceId,
-        preferred_type: Option<crate::domain::ConnectionTypeEnum>,
+        preferred_type: Option<meteroid_domain::ConnectionTypeEnum>,
         return_url: Option<String>,
     ) -> StoreResult<SetupIntent> {
         self.services
@@ -296,7 +296,7 @@ impl ServicesEdge {
         &self,
         tenant_id: TenantId,
         invoice_id: InvoiceId,
-    ) -> StoreResult<crate::domain::payment_transactions::PaymentNextAction> {
+    ) -> StoreResult<meteroid_domain::payment_transactions::PaymentNextAction> {
         self.services
             .resume_invoice_payment_authentication(tenant_id, invoice_id)
             .await
@@ -308,8 +308,8 @@ impl ServicesEdge {
         &self,
         tenant_id: TenantId,
         customer_id: common_domain::ids::CustomerId,
-        connector: &crate::domain::connectors::Connector,
-        payment_method: crate::domain::CustomerPaymentMethod,
+        connector: &meteroid_domain::connectors::Connector,
+        payment_method: meteroid_domain::CustomerPaymentMethod,
         invoice_id_str: &str,
         captured_payment_id: Option<String>,
         intent_transaction_id: Option<String>,
@@ -621,7 +621,7 @@ impl ServicesEdge {
                                 .processed_at
                                 .map_or_else(common_clock::now, |at| at.and_utc()),
                         }),
-                        crate::domain::wallet_events::CreditUnrecoveredCause::PaymentReversed,
+                        meteroid_domain::wallet_events::CreditUnrecoveredCause::PaymentReversed,
                         None,
                     )
                     .await?;
@@ -669,9 +669,9 @@ impl ServicesEdge {
     pub async fn compute_oneoff_invoice_for_test(
         &self,
         invoice_date: NaiveDate,
-        lines: Vec<crate::domain::LineItem>,
-        invoicing_entity: &crate::domain::InvoicingEntity,
-        customer: &crate::domain::Customer,
+        lines: Vec<meteroid_domain::LineItem>,
+        invoicing_entity: &meteroid_domain::InvoicingEntity,
+        customer: &meteroid_domain::Customer,
         currency: String,
     ) -> StoreResult<ComputedInvoiceContent> {
         let mut conn = self.store.get_conn().await?;
@@ -710,7 +710,7 @@ impl ServicesEdge {
         // A consolidated child must not be refreshed standalone (the parent is the canonical doc).
         let invoice = self.store.get_invoice_by_id(tenant_id, invoice_id).await?;
         if invoice.is_consolidated_child() {
-            return Err(crate::errors::StoreError::InvalidArgument(
+            return Err(meteroid_domain::errors::StoreError::InvalidArgument(
                 "Cannot refresh an invoice merged into a consolidated parent".to_string(),
             )
             .into());
@@ -727,7 +727,7 @@ impl ServicesEdge {
             .map_err(Into::<Report<StoreError>>::into)?;
         let account = crate::repositories::invoice_account::load_tx(&mut conn, &row).await?;
         if crate::repositories::invoice_account::owned_by_payment(&account.state()) {
-            return Err(crate::errors::StoreError::InvalidArgument(
+            return Err(meteroid_domain::errors::StoreError::InvalidArgument(
                 "Cannot refresh an invoice with a payment in progress".to_string(),
             )
             .into());
@@ -1449,7 +1449,7 @@ impl ServicesEdge {
         &self,
         conn: &mut PgConn,
         params: &CreateSubscriptionFromQuote,
-        phases: Vec<crate::domain::trial_offers::PlanPhaseTemplate>,
+        phases: Vec<meteroid_domain::trial_offers::PlanPhaseTemplate>,
         tenant_id: TenantId,
     ) -> StoreResult<crate::services::subscriptions::insert::process::ProcessedSubscription> {
         let quote_id = params.quote_id;
@@ -1706,7 +1706,7 @@ impl ServicesEdge {
         tenant_id: TenantId,
         reason: Option<String>,
         effective_at: CancellationEffectiveAt,
-    ) -> StoreResult<crate::domain::subscription_changes::CancellationOutcome> {
+    ) -> StoreResult<meteroid_domain::subscription_changes::CancellationOutcome> {
         self.services
             .cancel_subscription_outcome_at(
                 actor,
@@ -1743,10 +1743,10 @@ impl ServicesEdge {
         actor: Actor,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
-        update: crate::domain::SubscriptionUpdate,
+        update: meteroid_domain::SubscriptionUpdate,
     ) -> StoreResult<()> {
-        use crate::domain::SubscriptionUpdatePart;
         use diesel_models::query::catalog_codes;
+        use meteroid_domain::SubscriptionUpdatePart;
         self.store
             .transaction(|conn| {
                 let actor = &actor;
@@ -1867,7 +1867,7 @@ impl ServicesEdge {
         &self,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
-    ) -> StoreResult<Vec<crate::domain::subscription_phases::SubscriptionPhase>> {
+    ) -> StoreResult<Vec<meteroid_domain::subscription_phases::SubscriptionPhase>> {
         self.services
             .list_subscription_phases(tenant_id, subscription_id)
             .await
@@ -1878,8 +1878,8 @@ impl ServicesEdge {
         actor: Actor,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
-        phases: Vec<crate::domain::subscription_phases::SubscriptionPhaseInput>,
-    ) -> StoreResult<Vec<crate::domain::subscription_phases::SubscriptionPhase>> {
+        phases: Vec<meteroid_domain::subscription_phases::SubscriptionPhaseInput>,
+    ) -> StoreResult<Vec<meteroid_domain::subscription_phases::SubscriptionPhase>> {
         self.services
             .set_subscription_phases(actor, tenant_id, subscription_id, phases)
             .await
@@ -1892,9 +1892,9 @@ impl ServicesEdge {
         actor: Actor,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
-        ops: Vec<crate::domain::subscription_phases::TimelineOp>,
+        ops: Vec<meteroid_domain::subscription_phases::TimelineOp>,
         months: u32,
-    ) -> StoreResult<crate::services::timeline::Projection> {
+    ) -> StoreResult<meteroid_domain::timeline::Projection> {
         self.services
             .preview_timeline(actor, tenant_id, subscription_id, ops, months)
             .await
@@ -1906,7 +1906,7 @@ impl ServicesEdge {
         actor: Actor,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
-        ops: Vec<crate::domain::subscription_phases::TimelineOp>,
+        ops: Vec<meteroid_domain::subscription_phases::TimelineOp>,
     ) -> StoreResult<()> {
         self.services
             .apply_timeline(actor, tenant_id, subscription_id, ops)
@@ -1917,7 +1917,7 @@ impl ServicesEdge {
         &self,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
-    ) -> StoreResult<Vec<crate::domain::subscription_phases::TimelineItem>> {
+    ) -> StoreResult<Vec<meteroid_domain::subscription_phases::TimelineItem>> {
         self.services
             .list_timeline_items(tenant_id, subscription_id)
             .await
@@ -1928,8 +1928,8 @@ impl ServicesEdge {
         actor: Actor,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
-        input: crate::domain::subscription_phases::TimelineItemInput,
-    ) -> StoreResult<crate::domain::subscription_phases::TimelineItem> {
+        input: meteroid_domain::subscription_phases::TimelineItemInput,
+    ) -> StoreResult<meteroid_domain::subscription_phases::TimelineItem> {
         self.services
             .add_timeline_item(actor, tenant_id, subscription_id, input)
             .await
@@ -1940,7 +1940,7 @@ impl ServicesEdge {
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
         months: u32,
-    ) -> StoreResult<crate::services::timeline::Projection> {
+    ) -> StoreResult<meteroid_domain::timeline::Projection> {
         self.services
             .project_subscription(tenant_id, subscription_id, months)
             .await
@@ -1966,7 +1966,7 @@ impl ServicesEdge {
         &self,
         tenant_id: TenantId,
         quote_id: common_domain::ids::QuoteId,
-    ) -> StoreResult<Option<crate::domain::subscription_phases::QuoteTerm>> {
+    ) -> StoreResult<Option<meteroid_domain::subscription_phases::QuoteTerm>> {
         self.services.get_quote_term(tenant_id, quote_id).await
     }
 
@@ -1974,8 +1974,8 @@ impl ServicesEdge {
         &self,
         tenant_id: TenantId,
         quote_id: common_domain::ids::QuoteId,
-        term: Option<crate::domain::subscription_phases::QuoteTerm>,
-    ) -> StoreResult<Option<crate::domain::subscription_phases::QuoteTerm>> {
+        term: Option<meteroid_domain::subscription_phases::QuoteTerm>,
+    ) -> StoreResult<Option<meteroid_domain::subscription_phases::QuoteTerm>> {
         self.services
             .set_quote_term(tenant_id, quote_id, term)
             .await
@@ -1985,7 +1985,7 @@ impl ServicesEdge {
         &self,
         tenant_id: TenantId,
         quote_id: common_domain::ids::QuoteId,
-    ) -> StoreResult<Vec<crate::domain::subscription_phases::QuoteMilestone>> {
+    ) -> StoreResult<Vec<meteroid_domain::subscription_phases::QuoteMilestone>> {
         self.services
             .get_quote_milestones(tenant_id, quote_id)
             .await
@@ -1997,8 +1997,8 @@ impl ServicesEdge {
         &self,
         tenant_id: TenantId,
         quote_id: common_domain::ids::QuoteId,
-        milestones: Vec<crate::domain::subscription_phases::QuoteMilestone>,
-    ) -> StoreResult<Vec<crate::domain::subscription_phases::QuoteMilestone>> {
+        milestones: Vec<meteroid_domain::subscription_phases::QuoteMilestone>,
+    ) -> StoreResult<Vec<meteroid_domain::subscription_phases::QuoteMilestone>> {
         let milestones = self
             .services
             .set_quote_milestones(tenant_id, quote_id, milestones)
@@ -2012,7 +2012,7 @@ impl ServicesEdge {
         &self,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
-    ) -> StoreResult<Vec<crate::domain::subscription_phases::SubscriptionMilestone>> {
+    ) -> StoreResult<Vec<meteroid_domain::subscription_phases::SubscriptionMilestone>> {
         self.services
             .list_subscription_milestones(tenant_id, subscription_id)
             .await
@@ -2024,7 +2024,7 @@ impl ServicesEdge {
         tenant_id: TenantId,
         milestone_id: uuid::Uuid,
         date: chrono::NaiveDate,
-    ) -> StoreResult<crate::domain::subscription_phases::SubscriptionMilestone> {
+    ) -> StoreResult<meteroid_domain::subscription_phases::SubscriptionMilestone> {
         self.services
             .date_subscription_milestone(actor, tenant_id, milestone_id, date)
             .await
@@ -2036,7 +2036,7 @@ impl ServicesEdge {
         tenant_id: TenantId,
         milestone_id: uuid::Uuid,
         reason: String,
-    ) -> StoreResult<crate::domain::subscription_phases::SubscriptionMilestone> {
+    ) -> StoreResult<meteroid_domain::subscription_phases::SubscriptionMilestone> {
         self.services
             .waive_subscription_milestone(actor, tenant_id, milestone_id, reason)
             .await
@@ -2060,7 +2060,7 @@ impl ServicesEdge {
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
         effective_at: crate::repositories::subscriptions::CancellationEffectiveAt,
-    ) -> StoreResult<Option<crate::domain::subscription_phases::EarlyTerminationPreview>> {
+    ) -> StoreResult<Option<meteroid_domain::subscription_phases::EarlyTerminationPreview>> {
         self.services
             .preview_early_termination(tenant_id, subscription_id, effective_at)
             .await
@@ -2074,8 +2074,8 @@ impl ServicesEdge {
         tenant_id: TenantId,
         reason: Option<String>,
         effective_at: crate::repositories::subscriptions::CancellationEffectiveAt,
-        over: crate::domain::subscription_phases::LockInOverride,
-    ) -> StoreResult<crate::domain::subscription_changes::CancellationOutcome> {
+        over: meteroid_domain::subscription_phases::LockInOverride,
+    ) -> StoreResult<meteroid_domain::subscription_changes::CancellationOutcome> {
         self.services
             .cancel_subscription_overriding_lock_in(
                 actor,
@@ -2092,8 +2092,8 @@ impl ServicesEdge {
         &self,
         tenant_id: TenantId,
         quote_id: common_domain::ids::QuoteId,
-        phases: Vec<crate::domain::trial_offers::PlanPhaseTemplate>,
-    ) -> StoreResult<Vec<crate::domain::trial_offers::PlanPhaseTemplate>> {
+        phases: Vec<meteroid_domain::trial_offers::PlanPhaseTemplate>,
+    ) -> StoreResult<Vec<meteroid_domain::trial_offers::PlanPhaseTemplate>> {
         let phases = self
             .services
             .set_quote_phases(tenant_id, quote_id, phases)
@@ -2107,7 +2107,7 @@ impl ServicesEdge {
         &self,
         tenant_id: TenantId,
         quote_id: common_domain::ids::QuoteId,
-    ) -> StoreResult<Vec<crate::domain::trial_offers::PlanPhaseTemplate>> {
+    ) -> StoreResult<Vec<meteroid_domain::trial_offers::PlanPhaseTemplate>> {
         self.services.list_quote_phases(tenant_id, quote_id).await
     }
 
@@ -2115,8 +2115,8 @@ impl ServicesEdge {
         &self,
         tenant_id: TenantId,
         plan_version_id: PlanVersionId,
-        phases: Vec<crate::domain::trial_offers::PlanPhaseTemplate>,
-    ) -> StoreResult<Vec<crate::domain::trial_offers::PlanPhaseTemplate>> {
+        phases: Vec<meteroid_domain::trial_offers::PlanPhaseTemplate>,
+    ) -> StoreResult<Vec<meteroid_domain::trial_offers::PlanPhaseTemplate>> {
         self.services
             .set_plan_version_phases(tenant_id, plan_version_id, phases)
             .await
@@ -2126,7 +2126,7 @@ impl ServicesEdge {
         &self,
         tenant_id: TenantId,
         plan_version_id: PlanVersionId,
-    ) -> StoreResult<Vec<crate::domain::trial_offers::PlanPhaseTemplate>> {
+    ) -> StoreResult<Vec<meteroid_domain::trial_offers::PlanPhaseTemplate>> {
         self.services
             .list_plan_version_phases(tenant_id, plan_version_id)
             .await
@@ -2136,7 +2136,7 @@ impl ServicesEdge {
         &self,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
-    ) -> StoreResult<Option<crate::domain::subscription_phases::SubscriptionTerm>> {
+    ) -> StoreResult<Option<meteroid_domain::subscription_phases::SubscriptionTerm>> {
         self.services
             .get_subscription_term(tenant_id, subscription_id)
             .await
@@ -2147,8 +2147,8 @@ impl ServicesEdge {
         actor: Actor,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
-        input: crate::domain::subscription_phases::SubscriptionTermInput,
-    ) -> StoreResult<crate::domain::subscription_phases::SubscriptionTerm> {
+        input: meteroid_domain::subscription_phases::SubscriptionTermInput,
+    ) -> StoreResult<meteroid_domain::subscription_phases::SubscriptionTerm> {
         self.services
             .set_subscription_term(actor, tenant_id, subscription_id, input, None)
             .await
@@ -2160,9 +2160,9 @@ impl ServicesEdge {
         actor: Actor,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
-        input: crate::domain::subscription_phases::SubscriptionTermInput,
-        waiver: crate::domain::renewals::NoticeWaiver,
-    ) -> StoreResult<crate::domain::subscription_phases::SubscriptionTerm> {
+        input: meteroid_domain::subscription_phases::SubscriptionTermInput,
+        waiver: meteroid_domain::renewals::NoticeWaiver,
+    ) -> StoreResult<meteroid_domain::subscription_phases::SubscriptionTerm> {
         self.services
             .set_subscription_term(actor, tenant_id, subscription_id, input, Some(waiver))
             .await
@@ -2172,7 +2172,7 @@ impl ServicesEdge {
         &self,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
-    ) -> StoreResult<Vec<crate::domain::subscription_phases::DatedDiscount>> {
+    ) -> StoreResult<Vec<meteroid_domain::subscription_phases::DatedDiscount>> {
         self.services
             .list_dated_discounts(tenant_id, subscription_id)
             .await
@@ -2183,8 +2183,8 @@ impl ServicesEdge {
         actor: Actor,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
-        input: crate::domain::subscription_phases::DatedDiscountInput,
-    ) -> StoreResult<crate::domain::subscription_phases::DatedDiscount> {
+        input: meteroid_domain::subscription_phases::DatedDiscountInput,
+    ) -> StoreResult<meteroid_domain::subscription_phases::DatedDiscount> {
         self.services
             .add_dated_discount(actor, tenant_id, subscription_id, input)
             .await
@@ -2207,7 +2207,7 @@ impl ServicesEdge {
         &self,
         tenant_id: TenantId,
         invoice_id: InvoiceId,
-    ) -> StoreResult<crate::domain::invoice_collection::InvoiceCollection> {
+    ) -> StoreResult<meteroid_domain::invoice_collection::InvoiceCollection> {
         self.services
             .invoice_collection(tenant_id, invoice_id)
             .await
@@ -2225,8 +2225,8 @@ impl ServicesEdge {
         subscription_id: SubscriptionId,
         tenant_id: TenantId,
         new_plan_version_id: impl Into<PlanTarget>,
-        component_params: Vec<crate::domain::subscription_components::ComponentParameterization>,
-    ) -> StoreResult<crate::domain::scheduled_events::ScheduledEvent> {
+        component_params: Vec<meteroid_domain::subscription_components::ComponentParameterization>,
+    ) -> StoreResult<meteroid_domain::scheduled_events::ScheduledEvent> {
         self.services
             .schedule_plan_change(
                 typed_actor,
@@ -2243,9 +2243,9 @@ impl ServicesEdge {
         subscription_id: SubscriptionId,
         tenant_id: TenantId,
         new_plan_version_id: impl Into<PlanTarget>,
-        component_params: Vec<crate::domain::subscription_components::ComponentParameterization>,
-        mode: Option<crate::domain::subscription_changes::PlanChangeMode>,
-    ) -> StoreResult<crate::domain::subscription_changes::PlanChangePreviewExtended> {
+        component_params: Vec<meteroid_domain::subscription_components::ComponentParameterization>,
+        mode: Option<meteroid_domain::subscription_changes::PlanChangeMode>,
+    ) -> StoreResult<meteroid_domain::subscription_changes::PlanChangePreviewExtended> {
         self.services
             .preview_plan_change(
                 subscription_id,
@@ -2264,9 +2264,9 @@ impl ServicesEdge {
         subscription_id: SubscriptionId,
         tenant_id: TenantId,
         target: impl Into<PlanTarget>,
-        component_params: Vec<crate::domain::subscription_components::ComponentParameterization>,
-        mode: Option<crate::domain::subscription_changes::PlanChangeMode>,
-    ) -> StoreResult<crate::domain::subscription_changes::PlanChangePreviewFull> {
+        component_params: Vec<meteroid_domain::subscription_components::ComponentParameterization>,
+        mode: Option<meteroid_domain::subscription_changes::PlanChangeMode>,
+    ) -> StoreResult<meteroid_domain::subscription_changes::PlanChangePreviewFull> {
         self.services
             .preview_plan_change_in_full(subscription_id, tenant_id, target, component_params, mode)
             .await
@@ -2280,7 +2280,7 @@ impl ServicesEdge {
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
         version: common_domain::ids::PlanVersionId,
-    ) -> StoreResult<Option<crate::domain::plan_options::PlanOption>> {
+    ) -> StoreResult<Option<meteroid_domain::plan_options::PlanOption>> {
         let mut conn = self.store.get_conn().await?;
         let details = self
             .store
@@ -2301,7 +2301,7 @@ impl ServicesEdge {
         subscription_id: SubscriptionId,
         tenant_id: TenantId,
         effective_at: CancellationEffectiveAt,
-    ) -> StoreResult<crate::domain::subscription_changes::CancellationPreview> {
+    ) -> StoreResult<meteroid_domain::subscription_changes::CancellationPreview> {
         self.services
             .preview_cancellation(subscription_id, tenant_id, effective_at)
             .await
@@ -2336,7 +2336,7 @@ impl ServicesEdge {
         subscription_id: SubscriptionId,
         tenant_id: TenantId,
         target: impl Into<PlanTarget>,
-        component_params: &[crate::domain::subscription_components::ComponentParameterization],
+        component_params: &[meteroid_domain::subscription_components::ComponentParameterization],
         change_date: NaiveDate,
     ) -> StoreResult<ComputedInvoiceContent> {
         let target: PlanTarget = target.into();
@@ -2380,11 +2380,11 @@ impl ServicesEdge {
         &self,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
-        add_ons: &[crate::domain::subscription_add_ons::CreateSubscriptionAddOn],
+        add_ons: &[meteroid_domain::subscription_add_ons::CreateSubscriptionAddOn],
         change_date: NaiveDate,
     ) -> StoreResult<(
         ComputedInvoiceContent,
-        Vec<crate::domain::subscription_add_ons::SubscriptionAddOn>,
+        Vec<meteroid_domain::subscription_add_ons::SubscriptionAddOn>,
     )> {
         let mut conn = self.get_conn().await?;
         self.services
@@ -2410,8 +2410,8 @@ impl ServicesEdge {
         subscription_id: SubscriptionId,
         tenant_id: TenantId,
         new_plan_version_id: impl Into<PlanTarget>,
-        component_params: Vec<crate::domain::subscription_components::ComponentParameterization>,
-    ) -> StoreResult<crate::domain::subscription_changes::ImmediatePlanChangeResult> {
+        component_params: Vec<meteroid_domain::subscription_components::ComponentParameterization>,
+    ) -> StoreResult<meteroid_domain::subscription_changes::ImmediatePlanChangeResult> {
         self.services
             .apply_plan_change_immediate(
                 typed_actor,
@@ -2429,9 +2429,9 @@ impl ServicesEdge {
         subscription_id: SubscriptionId,
         tenant_id: TenantId,
         new_plan_version_id: impl Into<PlanTarget>,
-        component_params: Vec<crate::domain::subscription_components::ComponentParameterization>,
+        component_params: Vec<meteroid_domain::subscription_components::ComponentParameterization>,
         change_date: NaiveDate,
-    ) -> StoreResult<crate::domain::subscription_changes::ImmediatePlanChangeResult> {
+    ) -> StoreResult<meteroid_domain::subscription_changes::ImmediatePlanChangeResult> {
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
         Box::pin(async move {
             self.services
@@ -2475,8 +2475,8 @@ impl ServicesEdge {
         &self,
         subscription_id: SubscriptionId,
         tenant_id: TenantId,
-        amendment: crate::domain::subscription_amendment::SubscriptionAmendment,
-    ) -> StoreResult<crate::domain::subscription_amendment::AmendmentPreviewExtended> {
+        amendment: meteroid_domain::subscription_amendment::SubscriptionAmendment,
+    ) -> StoreResult<meteroid_domain::subscription_amendment::AmendmentPreviewExtended> {
         self.services
             .preview_amendment(subscription_id, tenant_id, amendment)
             .await
@@ -2488,8 +2488,8 @@ impl ServicesEdge {
         actor: Actor,
         subscription_id: SubscriptionId,
         tenant_id: TenantId,
-        amendment: crate::domain::subscription_amendment::SubscriptionAmendment,
-    ) -> StoreResult<Option<crate::domain::subscription_phases::TimelineEffect>> {
+        amendment: meteroid_domain::subscription_amendment::SubscriptionAmendment,
+    ) -> StoreResult<Option<meteroid_domain::subscription_phases::TimelineEffect>> {
         self.services
             .amendment_timeline_effect(actor, subscription_id, tenant_id, amendment)
             .await
@@ -2502,9 +2502,9 @@ impl ServicesEdge {
         subscription_id: SubscriptionId,
         tenant_id: TenantId,
         target: PlanTarget,
-        component_params: Vec<crate::domain::subscription_components::ComponentParameterization>,
+        component_params: Vec<meteroid_domain::subscription_components::ComponentParameterization>,
         immediate: bool,
-    ) -> StoreResult<Option<crate::domain::subscription_phases::TimelineEffect>> {
+    ) -> StoreResult<Option<meteroid_domain::subscription_phases::TimelineEffect>> {
         self.services
             .plan_change_timeline_effect(
                 actor,
@@ -2524,10 +2524,10 @@ impl ServicesEdge {
         subscription_id: SubscriptionId,
         tenant_id: TenantId,
         target: PlanTarget,
-        component_params: Vec<crate::domain::subscription_components::ComponentParameterization>,
+        component_params: Vec<meteroid_domain::subscription_components::ComponentParameterization>,
     ) -> StoreResult<(
-        crate::domain::scheduled_events::ScheduledEvent,
-        Vec<crate::domain::subscription_phases::RewriteEntry>,
+        meteroid_domain::scheduled_events::ScheduledEvent,
+        Vec<meteroid_domain::subscription_phases::RewriteEntry>,
     )> {
         self.services
             .schedule_plan_change_reporting(
@@ -2545,8 +2545,8 @@ impl ServicesEdge {
         actor: Actor,
         subscription_id: SubscriptionId,
         tenant_id: TenantId,
-        amendment: crate::domain::subscription_amendment::SubscriptionAmendment,
-    ) -> StoreResult<crate::domain::subscription_amendment::ImmediateAmendmentResult> {
+        amendment: meteroid_domain::subscription_amendment::SubscriptionAmendment,
+    ) -> StoreResult<meteroid_domain::subscription_amendment::ImmediateAmendmentResult> {
         self.services
             .apply_amendment_immediate(actor, subscription_id, tenant_id, amendment)
             .await
@@ -2557,9 +2557,9 @@ impl ServicesEdge {
         actor: Actor,
         subscription_id: SubscriptionId,
         tenant_id: TenantId,
-        amendment: crate::domain::subscription_amendment::SubscriptionAmendment,
+        amendment: meteroid_domain::subscription_amendment::SubscriptionAmendment,
         change_date: NaiveDate,
-    ) -> StoreResult<crate::domain::subscription_amendment::ImmediateAmendmentResult> {
+    ) -> StoreResult<meteroid_domain::subscription_amendment::ImmediateAmendmentResult> {
         self.services
             .apply_amendment_immediate_at(actor, subscription_id, tenant_id, amendment, change_date)
             .await
@@ -2570,8 +2570,8 @@ impl ServicesEdge {
         actor: Actor,
         subscription_id: SubscriptionId,
         tenant_id: TenantId,
-        amendment: crate::domain::subscription_amendment::SubscriptionAmendment,
-    ) -> StoreResult<crate::domain::scheduled_events::ScheduledEvent> {
+        amendment: meteroid_domain::subscription_amendment::SubscriptionAmendment,
+    ) -> StoreResult<meteroid_domain::scheduled_events::ScheduledEvent> {
         self.services
             .schedule_amendment(actor, subscription_id, tenant_id, amendment)
             .await
@@ -2592,7 +2592,7 @@ impl ServicesEdge {
         &self,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
-    ) -> StoreResult<Vec<crate::domain::subscription_amendment::ComponentLevels>> {
+    ) -> StoreResult<Vec<meteroid_domain::subscription_amendment::ComponentLevels>> {
         self.services
             .list_capacity_levels(tenant_id, subscription_id)
             .await
@@ -2604,7 +2604,7 @@ impl ServicesEdge {
         subscription_id: SubscriptionId,
         subscription_component_id: common_domain::ids::SubscriptionPriceComponentId,
         price_id: common_domain::ids::PriceId,
-    ) -> StoreResult<crate::domain::subscription_amendment::LevelChangePreview> {
+    ) -> StoreResult<meteroid_domain::subscription_amendment::LevelChangePreview> {
         self.services
             .preview_capacity_level_change(
                 tenant_id,
@@ -2622,7 +2622,7 @@ impl ServicesEdge {
         subscription_id: SubscriptionId,
         subscription_component_id: common_domain::ids::SubscriptionPriceComponentId,
         price_id: common_domain::ids::PriceId,
-    ) -> StoreResult<crate::domain::subscription_amendment::LevelChangeOutcome> {
+    ) -> StoreResult<meteroid_domain::subscription_amendment::LevelChangeOutcome> {
         self.services
             .change_capacity_level(
                 actor,
@@ -2638,9 +2638,9 @@ impl ServicesEdge {
         &self,
         tenant_id: TenantId,
         product_id: common_domain::ids::ProductId,
-        update: crate::domain::prices::MatrixPriceUpdate,
+        update: meteroid_domain::prices::MatrixPriceUpdate,
         actor: uuid::Uuid,
-    ) -> StoreResult<Vec<crate::domain::prices::Price>> {
+    ) -> StoreResult<Vec<meteroid_domain::prices::Price>> {
         self.services
             .update_matrix_prices(tenant_id, product_id, update, actor)
             .await
@@ -2650,8 +2650,8 @@ impl ServicesEdge {
         &self,
         tenant_id: TenantId,
         product_id: common_domain::ids::ProductId,
-        update: &crate::domain::prices::MatrixPriceUpdate,
-    ) -> StoreResult<crate::domain::prices::MatrixUpdatePreview> {
+        update: &meteroid_domain::prices::MatrixPriceUpdate,
+    ) -> StoreResult<meteroid_domain::prices::MatrixUpdatePreview> {
         self.services
             .preview_matrix_update(tenant_id, product_id, update)
             .await
@@ -2742,10 +2742,10 @@ impl ServicesEdge {
         &self,
         tenant_id: TenantId,
         code: &str,
-        subscription: &crate::domain::Subscription,
+        subscription: &meteroid_domain::Subscription,
         add_on_ids: &[common_domain::ids::AddOnId],
         session: Option<CheckoutSessionId>,
-    ) -> StoreResult<Vec<crate::domain::AppliedCouponDetailed>> {
+    ) -> StoreResult<Vec<meteroid_domain::AppliedCouponDetailed>> {
         self.services
             .preview_checkout_coupon(tenant_id, code, subscription, add_on_ids, session)
             .await
@@ -2804,7 +2804,10 @@ impl ServicesEdge {
         &self,
         tenant_id: TenantId,
         invoice: crate::services::ManualInvoice,
-    ) -> StoreResult<(crate::domain::InvoiceNew, crate::domain::InvoicingEntity)> {
+    ) -> StoreResult<(
+        meteroid_domain::InvoiceNew,
+        meteroid_domain::InvoicingEntity,
+    )> {
         self.services.manual_invoice_new(tenant_id, invoice).await
     }
 
@@ -2835,8 +2838,8 @@ impl ServicesEdge {
         tenant_id: TenantId,
         params: crate::repositories::credit_notes::CreateCreditNoteParams,
         reissue_as_draft: bool,
-        kind: crate::domain::enums::OperatorNoteKind,
-    ) -> StoreResult<(crate::domain::CreditNote, Option<Invoice>)> {
+        kind: meteroid_domain::enums::OperatorNoteKind,
+    ) -> StoreResult<(meteroid_domain::CreditNote, Option<Invoice>)> {
         self.services
             .create_and_finalize_credit_note_with_reissue(
                 actor,
@@ -2911,15 +2914,15 @@ impl ServicesEdge {
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
         target: impl Into<PlanTarget>,
-        component_params: Vec<crate::domain::subscription_components::ComponentParameterization>,
+        component_params: Vec<meteroid_domain::subscription_components::ComponentParameterization>,
         customer_id: common_domain::ids::CustomerId,
         payment_methods_config: Option<PaymentMethodsConfig>,
         change_date: NaiveDate,
     ) -> StoreResult<CheckoutSession> {
-        use crate::domain::checkout_sessions::{
+        use crate::repositories::checkout_sessions::CheckoutSessionsInterface;
+        use meteroid_domain::checkout_sessions::{
             CheckoutType as DomainCheckoutType, CreateCheckoutSession,
         };
-        use crate::repositories::checkout_sessions::CheckoutSessionsInterface;
 
         let target = target.into();
         let option = match target.option.as_ref() {
@@ -2952,7 +2955,7 @@ impl ServicesEdge {
             purchase_order: None,
             payment_methods_config,
             components: (!component_params.is_empty()).then(|| {
-                crate::domain::subscription_components::CreateSubscriptionComponents {
+                meteroid_domain::subscription_components::CreateSubscriptionComponents {
                     parameterized_components: component_params,
                     overridden_components: vec![],
                     extra_components: vec![],
@@ -2987,12 +2990,12 @@ impl ServicesEdge {
         amount_minor: i64,
         currency: String,
         coupon_code: Option<String>,
-        rail: Option<crate::domain::ConnectionTypeEnum>,
+        rail: Option<meteroid_domain::ConnectionTypeEnum>,
         return_url: Option<String>,
     ) -> Result<CheckoutCompletionResult, StoreErrorReport> {
-        use crate::domain::payment_transactions::PaymentNextAction;
         use crate::services::payment::hosted_setup::HostedSetupOutcome;
         use crate::services::payment::method::CancelPendingIntentOutcome;
+        use meteroid_domain::payment_transactions::PaymentNextAction;
 
         if amount_minor <= 0 {
             return Err(Report::new(StoreError::InvalidArgument(
@@ -3254,7 +3257,7 @@ impl ServicesEdge {
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?;
 
-                    let mut transaction: crate::domain::PaymentTransaction = inserted.into();
+                    let mut transaction: meteroid_domain::PaymentTransaction = inserted.into();
                     transaction.next_action = Some(next_action.clone());
 
                     Ok(HostedCheckoutInitiation::Result(Box::new(
@@ -3887,7 +3890,7 @@ impl ServicesEdge {
             }
         }
 
-        let event: crate::domain::outbox_event::PaymentTransactionEvent =
+        let event: meteroid_domain::outbox_event::PaymentTransactionEvent =
             transaction.clone().into();
         if let Err(e) = self
             .services
@@ -4124,7 +4127,7 @@ impl ServicesEdge {
                 && !preview_details
                     .trial_config
                     .as_ref()
-                    .is_some_and(crate::domain::subscriptions::TrialConfig::starts_without_card)
+                    .is_some_and(meteroid_domain::subscriptions::TrialConfig::starts_without_card)
             {
                 return Err(Report::new(StoreError::InvalidArgument(
                     "This checkout collects a payment method: its plan has no trial started without a card"
@@ -4398,8 +4401,8 @@ impl ServicesEdge {
     //     tenant_id: TenantId,
     //     add_on_id: common_domain::ids::AddOnId,
     //     require_self_serviceable: bool,
-    // ) -> StoreResult<crate::domain::subscription_add_ons::SubscriptionAddOn> {
-    //     use crate::domain::subscription_add_ons::{
+    // ) -> StoreResult<meteroid_domain::subscription_add_ons::SubscriptionAddOn> {
+    //     use meteroid_domain::subscription_add_ons::{
     //         SubscriptionAddOnCustomization, SubscriptionAddOnNew, SubscriptionAddOnNewInternal,
     //     };
     //     use diesel_models::subscription_add_ons::{SubscriptionAddOnRow, SubscriptionAddOnRowNew};
@@ -4445,7 +4448,7 @@ impl ServicesEdge {
     //                     .await
     //                     .map_err(Into::<Report<StoreError>>::into)?;
     //
-    //                 let plan_version_add_ons: Vec<crate::domain::PlanVersionAddOn> =
+    //                 let plan_version_add_ons: Vec<meteroid_domain::PlanVersionAddOn> =
     //                     pv_addon_rows.into_iter().map(Into::into).collect();
     //
     //                 let pv_addon = plan_version_add_ons
@@ -4499,7 +4502,7 @@ impl ServicesEdge {
     //                 .map_err(Into::<Report<StoreError>>::into)?;
     //                 for row in product_rows {
     //                     let id = row.id;
-    //                     products.insert(id, crate::domain::Product::try_from(row)?);
+    //                     products.insert(id, meteroid_domain::Product::try_from(row)?);
     //                 }
     //
     //                 let price_rows = diesel_models::prices::PriceRow::list_by_ids(
@@ -4511,7 +4514,7 @@ impl ServicesEdge {
     //                 .map_err(Into::<Report<StoreError>>::into)?;
     //                 for row in price_rows {
     //                     let id = row.id;
-    //                     prices.insert(id, crate::domain::Price::try_from(row)?);
+    //                     prices.insert(id, meteroid_domain::Price::try_from(row)?);
     //                 }
     //
     //                 let resolved = addon
@@ -4561,13 +4564,13 @@ impl ServicesEdge {
         customer_id: common_domain::ids::CustomerId,
         payment_methods_config: Option<PaymentMethodsConfig>,
     ) -> StoreResult<CheckoutSession> {
-        use crate::domain::checkout_sessions::{
+        use crate::repositories::checkout_sessions::CheckoutSessionsInterface;
+        use meteroid_domain::checkout_sessions::{
             CheckoutType as DomainCheckoutType, CreateCheckoutSession,
         };
-        use crate::domain::subscription_add_ons::{
+        use meteroid_domain::subscription_add_ons::{
             CreateSubscriptionAddOn, CreateSubscriptionAddOns, SubscriptionAddOnCustomization,
         };
-        use crate::repositories::checkout_sessions::CheckoutSessionsInterface;
 
         let today = common_clock::now().date_naive();
 
@@ -4733,7 +4736,7 @@ impl ServicesEdge {
                 )?;
 
             let payment_settled =
-                charge_result.payment_intent.status == crate::domain::PaymentStatusEnum::Settled;
+                charge_result.payment_intent.status == meteroid_domain::PaymentStatusEnum::Settled;
 
             if payment_settled {
                 let draft = self
@@ -4929,8 +4932,8 @@ impl ServicesEdge {
                 .await
                 .map_err(Into::<Report<StoreError>>::into)?
             {
-                let existing: crate::domain::Invoice = existing.try_into()?;
-                if existing.status == crate::domain::InvoiceStatusEnum::Void {
+                let existing: meteroid_domain::Invoice = existing.try_into()?;
+                if existing.status == meteroid_domain::InvoiceStatusEnum::Void {
                     return Err(Report::new(StoreError::InvalidArgument(
                         crate::services::invoices::bill::VOIDED_PERIOD_CHECKOUT.to_string(),
                     )));
@@ -4954,7 +4957,7 @@ impl ServicesEdge {
             };
 
             let pending_charge = charge_result.as_ref().filter(|charge| {
-                charge.payment_intent.status != crate::domain::PaymentStatusEnum::Settled
+                charge.payment_intent.status != meteroid_domain::PaymentStatusEnum::Settled
             });
 
             if let Some(charge_result) = pending_charge {
@@ -5011,7 +5014,7 @@ impl ServicesEdge {
                 )
                 .await
                 .map_err(Into::<Report<StoreError>>::into)?;
-                let customer: crate::domain::Customer = customer.try_into()?;
+                let customer: meteroid_domain::Customer = customer.try_into()?;
 
                 let draft = self
                     .services
@@ -5129,7 +5132,7 @@ impl ServicesEdge {
             let charge_result = self
                 .services
                 .take_checkout_charge(charge, payment_method_id, amount_due, currency, None)?;
-            if charge_result.payment_intent.status != crate::domain::PaymentStatusEnum::Settled {
+            if charge_result.payment_intent.status != meteroid_domain::PaymentStatusEnum::Settled {
                 // Applied when the payment settles (`on_checkout_payment_settled`); a retried or
                 // reloaded checkout finds this pending payment through its session.
                 let transaction = self

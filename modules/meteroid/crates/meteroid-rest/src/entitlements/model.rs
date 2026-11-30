@@ -18,7 +18,7 @@ fn default_true() -> bool {
 /// Lifecycle status of a feature.
 #[derive(o2o, Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-#[map_owned(meteroid_store::domain::enums::FeatureStatusEnum)]
+#[map_owned(meteroid_domain::enums::FeatureStatusEnum)]
 pub enum FeatureStatus {
     Active,
     /// operator-facing kill switch
@@ -29,7 +29,7 @@ pub enum FeatureStatus {
 
 #[derive(o2o, Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-#[map_owned(meteroid_store::domain::entitlements::PeriodUnit)]
+#[map_owned(meteroid_domain::entitlements::PeriodUnit)]
 pub enum CalendarUnit {
     Hour,
     Day,
@@ -84,62 +84,60 @@ pub enum ResetPeriod {
     Never(NeverResetPeriod),
 }
 
-impl From<meteroid_store::domain::entitlements::ResetPeriod> for ResetPeriod {
-    fn from(v: meteroid_store::domain::entitlements::ResetPeriod) -> Self {
+impl From<meteroid_domain::entitlements::ResetPeriod> for ResetPeriod {
+    fn from(v: meteroid_domain::entitlements::ResetPeriod) -> Self {
         match v {
-            meteroid_store::domain::entitlements::ResetPeriod::BillingCycle => {
+            meteroid_domain::entitlements::ResetPeriod::BillingCycle => {
                 ResetPeriod::BillingCycle(BillingCycleResetPeriod {})
             }
-            meteroid_store::domain::entitlements::ResetPeriod::Calendar { unit, interval } => {
+            meteroid_domain::entitlements::ResetPeriod::Calendar { unit, interval } => {
                 ResetPeriod::Calendar(CalendarResetPeriod {
                     unit: unit.into(),
                     interval,
                 })
             }
-            meteroid_store::domain::entitlements::ResetPeriod::FixedWindow { unit, interval } => {
+            meteroid_domain::entitlements::ResetPeriod::FixedWindow { unit, interval } => {
                 ResetPeriod::FixedWindow(FixedWindowResetPeriod {
                     unit: unit.into(),
                     interval,
                 })
             }
-            meteroid_store::domain::entitlements::ResetPeriod::SlidingWindow { unit, interval } => {
+            meteroid_domain::entitlements::ResetPeriod::SlidingWindow { unit, interval } => {
                 ResetPeriod::SlidingWindow(SlidingWindowResetPeriod {
                     unit: unit.into(),
                     interval,
                 })
             }
-            meteroid_store::domain::entitlements::ResetPeriod::Never => {
+            meteroid_domain::entitlements::ResetPeriod::Never => {
                 ResetPeriod::Never(NeverResetPeriod {})
             }
         }
     }
 }
 
-impl From<ResetPeriod> for meteroid_store::domain::entitlements::ResetPeriod {
+impl From<ResetPeriod> for meteroid_domain::entitlements::ResetPeriod {
     fn from(v: ResetPeriod) -> Self {
         match v {
             ResetPeriod::BillingCycle(_) => {
-                meteroid_store::domain::entitlements::ResetPeriod::BillingCycle
+                meteroid_domain::entitlements::ResetPeriod::BillingCycle
             }
-            ResetPeriod::Calendar(c) => {
-                meteroid_store::domain::entitlements::ResetPeriod::Calendar {
-                    unit: c.unit.into(),
-                    interval: c.interval,
-                }
-            }
+            ResetPeriod::Calendar(c) => meteroid_domain::entitlements::ResetPeriod::Calendar {
+                unit: c.unit.into(),
+                interval: c.interval,
+            },
             ResetPeriod::FixedWindow(f) => {
-                meteroid_store::domain::entitlements::ResetPeriod::FixedWindow {
+                meteroid_domain::entitlements::ResetPeriod::FixedWindow {
                     unit: f.unit.into(),
                     interval: f.interval,
                 }
             }
             ResetPeriod::SlidingWindow(s) => {
-                meteroid_store::domain::entitlements::ResetPeriod::SlidingWindow {
+                meteroid_domain::entitlements::ResetPeriod::SlidingWindow {
                     unit: s.unit.into(),
                     interval: s.interval,
                 }
             }
-            ResetPeriod::Never(_) => meteroid_store::domain::entitlements::ResetPeriod::Never,
+            ResetPeriod::Never(_) => meteroid_domain::entitlements::ResetPeriod::Never,
         }
     }
 }
@@ -464,7 +462,7 @@ pub struct FeatureLimitSpec {
 
 #[derive(o2o, Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-#[map_owned(meteroid_store::domain::entitlement_policy::Resets)]
+#[map_owned(meteroid_domain::entitlement_policy::Resets)]
 pub enum PolicyResets {
     BillingCycle,
     /// On calendar boundaries of `period` (each day at midnight UTC, each month on the 1st, …).
@@ -478,7 +476,7 @@ pub enum PolicyResets {
 
 /// The length of a calendar, fixed or sliding window.
 #[derive(o2o, Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, ToSchema)]
-#[map_owned(meteroid_store::domain::entitlement_policy::Period)]
+#[map_owned(meteroid_domain::entitlement_policy::Period)]
 pub struct PolicyPeriod {
     #[map(~.into())]
     pub unit: CalendarUnit,
@@ -490,7 +488,7 @@ pub struct PolicyPeriod {
 /// only a price on the metric does, from its own included units. `DENY_NEW`: limits your app counts.
 #[derive(o2o, Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-#[map_owned(meteroid_store::domain::entitlement_policy::AtLimit)]
+#[map_owned(meteroid_domain::entitlement_policy::AtLimit)]
 pub enum PolicyAtLimit {
     /// Checks beyond the limit plus `grace_pct` are refused; nothing else stops the usage.
     Deny,
@@ -502,7 +500,7 @@ pub enum PolicyAtLimit {
 
 /// A limit's policy. A limit counted by your app never resets and is `DENY_NEW`.
 #[derive(o2o, Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema)]
-#[map_owned(meteroid_store::domain::entitlement_policy::FeaturePolicy)]
+#[map_owned(meteroid_domain::entitlement_policy::FeaturePolicy)]
 pub struct FeaturePolicy {
     #[map(~.into())]
     pub resets: PolicyResets,
@@ -569,7 +567,7 @@ pub struct FeatureListResponse {
 /// How a row combines with the value below it.
 #[derive(o2o, Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash, ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-#[map_owned(meteroid_store::domain::entitlement_fold::Effect)]
+#[map_owned(meteroid_domain::entitlement_fold::Effect)]
 pub enum EntitlementEffect {
     Set,
     /// Add-ons: adds the value times the add-on's quantity.
@@ -1103,7 +1101,7 @@ pub struct EntitlementCheckPeriod {
 
 #[derive(o2o, Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
-#[from_owned(meteroid_store::domain::entitlement_levels::ReasonType)]
+#[from_owned(meteroid_domain::entitlement_levels::ReasonType)]
 pub enum EntitlementCheckReasonType {
     Denied,
     /// An integration error, such as a missing resource or a metric not found: fix the call or the
@@ -1122,9 +1120,9 @@ pub enum UsageSource {
     Live,
 }
 
-impl From<meteroid_store::domain::entitlement_checks::UsageSource> for UsageSource {
-    fn from(source: meteroid_store::domain::entitlement_checks::UsageSource) -> Self {
-        use meteroid_store::domain::entitlement_checks::UsageSource as Domain;
+impl From<meteroid_domain::entitlement_checks::UsageSource> for UsageSource {
+    fn from(source: meteroid_domain::entitlement_checks::UsageSource) -> Self {
+        use meteroid_domain::entitlement_checks::UsageSource as Domain;
         match source {
             Domain::Read => UsageSource::Read,
             Domain::Monitor => UsageSource::Live,
@@ -1141,7 +1139,7 @@ pub struct EntitlementCheckFeature {
 
 #[derive(o2o, Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-#[from_owned(meteroid_store::domain::entitlement_fold::Tier)]
+#[from_owned(meteroid_domain::entitlement_fold::Tier)]
 pub enum EntitlementTier {
     Default,
     Plan,
@@ -1154,7 +1152,7 @@ pub enum EntitlementTier {
 
 #[derive(o2o, Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-#[from_owned(meteroid_store::domain::entitlement_fold::Discarded)]
+#[from_owned(meteroid_domain::entitlement_fold::Discarded)]
 pub enum DiscardReason {
     ReplacedByHigherTier,
     LostWithinTier,
@@ -1323,7 +1321,7 @@ pub struct EntitlementCheck {
 
 #[derive(o2o, Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
-#[from_owned(meteroid_store::domain::entitlement_checks::FeatureScope)]
+#[from_owned(meteroid_domain::entitlement_checks::FeatureScope)]
 pub enum FeatureScope {
     Customer,
     /// Only resource subscriptions include the feature: it is answered per resource.

@@ -3,8 +3,8 @@
 
 use common_domain::actor::Actor;
 use common_domain::ids::OfferId;
-use meteroid_store::domain::offers::{OfferNew, OfferPatch, OfferTrial, StartOfferChange};
-use meteroid_store::domain::trials::{TrialEligibility, TrialEndAction, TrialWithoutCard};
+use meteroid_domain::offers::{OfferNew, OfferPatch, OfferTrial, StartOfferChange};
+use meteroid_domain::trials::{TrialEligibility, TrialEndAction, TrialWithoutCard};
 use rstest::rstest;
 
 use super::phases::{at, day, documents, seed_annual_platform};
@@ -84,7 +84,7 @@ async fn starter_start_offer(env: &TestEnv, offer: OfferId) {
 async fn redeem(
     env: &TestEnv,
     offer: common_domain::ids::OfferId,
-) -> meteroid_store::StoreResult<meteroid_store::domain::CreatedSubscription> {
+) -> meteroid_domain::StoreResult<meteroid_domain::CreatedSubscription> {
     env.services()
         .insert_subscription(
             Actor::System,
@@ -177,8 +177,8 @@ async fn a_trial_offer_cancelling_ends_with_its_trial(#[future] test_env: TestEn
 async fn a_cancelling_trial_keeps_its_ending_from_a_term_not_from_an_operator(
     #[future] test_env: TestEnv,
 ) {
-    use meteroid_store::domain::subscription_phases::SubscriptionTermInput;
-    use meteroid_store::domain::trials::TrialOutcome;
+    use meteroid_domain::subscription_phases::SubscriptionTermInput;
+    use meteroid_domain::trials::TrialOutcome;
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
     let ends = offer(&env, TrialEndAction::Cancel, TrialEligibility::None).await;
@@ -246,8 +246,8 @@ async fn a_cancelling_trial_keeps_its_ending_from_a_term_not_from_an_operator(
 async fn a_term_after_an_operator_cleared_a_cancelling_trial_keeps_it_going(
     #[future] test_env: TestEnv,
 ) {
-    use meteroid_store::domain::subscription_phases::SubscriptionTermInput;
-    use meteroid_store::domain::trials::TrialOutcome;
+    use meteroid_domain::subscription_phases::SubscriptionTermInput;
+    use meteroid_domain::trials::TrialOutcome;
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
     let ends = offer(&env, TrialEndAction::Cancel, TrialEligibility::None).await;
@@ -421,8 +421,8 @@ async fn a_trial_offer_falling_back_switches_plan_at_its_end(#[future] test_env:
 
 fn starter_platform_at(
     price: rust_decimal::Decimal,
-) -> meteroid_store::domain::subscription_phases::PhaseComponent {
-    meteroid_store::domain::subscription_phases::PhaseComponent {
+) -> meteroid_domain::subscription_phases::PhaseComponent {
+    meteroid_domain::subscription_phases::PhaseComponent {
         plan_component: Some(COMP_STARTER_PLATFORM_FEE_ID),
         price: Some(price),
         ..Default::default()
@@ -435,8 +435,8 @@ fn starter_platform_at(
 #[rstest]
 #[tokio::test]
 async fn a_plan_template_prices_a_subscription_from_its_start(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::subscription_phases::PhaseTerms;
-    use meteroid_store::domain::trial_offers::PlanPhaseTemplate;
+    use meteroid_domain::subscription_phases::PhaseTerms;
+    use meteroid_domain::trial_offers::PlanPhaseTemplate;
     use rust_decimal_macros::dec;
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
@@ -531,8 +531,8 @@ async fn a_plan_template_prices_a_subscription_from_its_start(#[future] test_env
 #[rstest]
 #[tokio::test]
 async fn a_new_draft_keeps_its_versions_template(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::subscription_phases::PhaseTerms;
-    use meteroid_store::domain::trial_offers::PlanPhaseTemplate;
+    use meteroid_domain::subscription_phases::PhaseTerms;
+    use meteroid_domain::trial_offers::PlanPhaseTemplate;
     use meteroid_store::repositories::PlansInterface;
     use meteroid_store::repositories::price_components::PriceComponentInterfaceAuto;
     use rust_decimal_macros::dec;
@@ -596,22 +596,22 @@ async fn a_new_draft_keeps_its_versions_template(#[future] test_env: TestEnv) {
 /// An accepted quote on Starter selling its platform fee alone, with `phases`, converted.
 async fn converted_quote(
     env: &TestEnv,
-    phases: Vec<meteroid_store::domain::trial_offers::PlanPhaseTemplate>,
+    phases: Vec<meteroid_domain::trial_offers::PlanPhaseTemplate>,
 ) -> common_domain::ids::SubscriptionId {
     converted_quote_with(
         env,
         phases,
         Some(0),
-        meteroid_store::domain::enums::SubscriptionFeeBillingPeriod::Monthly,
+        meteroid_domain::enums::SubscriptionFeeBillingPeriod::Monthly,
     )
     .await
 }
 
 async fn converted_quote_with(
     env: &TestEnv,
-    phases: Vec<meteroid_store::domain::trial_offers::PlanPhaseTemplate>,
+    phases: Vec<meteroid_domain::trial_offers::PlanPhaseTemplate>,
     trial_duration_days: Option<i32>,
-    period: meteroid_store::domain::enums::SubscriptionFeeBillingPeriod,
+    period: meteroid_domain::enums::SubscriptionFeeBillingPeriod,
 ) -> common_domain::ids::SubscriptionId {
     use meteroid_store::repositories::quotes::QuotesInterface;
     let quote_id = draft_quote(env, trial_duration_days, period).await;
@@ -651,13 +651,13 @@ async fn converted_quote_with(
 pub(super) async fn draft_quote(
     env: &TestEnv,
     trial_duration_days: Option<i32>,
-    period: meteroid_store::domain::enums::SubscriptionFeeBillingPeriod,
+    period: meteroid_domain::enums::SubscriptionFeeBillingPeriod,
 ) -> common_domain::ids::QuoteId {
     use common_domain::ids::{BaseId, QuoteId};
-    use meteroid_store::domain::SubscriptionActivationCondition;
-    use meteroid_store::domain::enums::QuoteStatusEnum;
-    use meteroid_store::domain::quotes::{QuoteNew, QuotePriceComponentNew};
-    use meteroid_store::domain::subscription_components::SubscriptionFee;
+    use meteroid_domain::SubscriptionActivationCondition;
+    use meteroid_domain::enums::QuoteStatusEnum;
+    use meteroid_domain::quotes::{QuoteNew, QuotePriceComponentNew};
+    use meteroid_domain::subscription_components::SubscriptionFee;
     use meteroid_store::repositories::quotes::QuotesInterface;
     let quote_id = QuoteId::new();
     env.store()
@@ -757,7 +757,7 @@ async fn a_quote_escalator_bills_each_step(#[future] test_env: TestEnv) {
     use rust_decimal_macros::dec;
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
-    let phases = meteroid_store::domain::trial_offers::escalator(
+    let phases = meteroid_domain::trial_offers::escalator(
         &[(COMP_STARTER_PLATFORM_FEE_ID, dec!(29.00))],
         dec!(10),
         2,
@@ -787,7 +787,7 @@ async fn a_quote_with_free_months_bills_from_their_end(#[future] test_env: TestE
     use rust_decimal_macros::dec;
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
-    let phases = meteroid_store::domain::trial_offers::free_months(
+    let phases = meteroid_domain::trial_offers::free_months(
         &[(COMP_STARTER_PLATFORM_FEE_ID, dec!(29.00))],
         2,
     );
@@ -809,7 +809,7 @@ async fn a_quote_with_free_months_bills_from_their_end(#[future] test_env: TestE
 #[rstest]
 #[tokio::test]
 async fn a_quote_phase_inside_a_yearly_period_is_refused(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::enums::SubscriptionFeeBillingPeriod;
+    use meteroid_domain::enums::SubscriptionFeeBillingPeriod;
     use rust_decimal_macros::dec;
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
@@ -819,7 +819,7 @@ async fn a_quote_phase_inside_a_yearly_period_is_refused(#[future] test_env: Tes
         .set_quote_phases(
             TENANT_ID,
             quote_id,
-            meteroid_store::domain::trial_offers::free_months(
+            meteroid_domain::trial_offers::free_months(
                 &[(COMP_STARTER_PLATFORM_FEE_ID, dec!(29.00))],
                 6,
             ),
@@ -834,7 +834,7 @@ async fn a_quote_phase_inside_a_yearly_period_is_refused(#[future] test_env: Tes
         .set_quote_phases(
             TENANT_ID,
             quote_id,
-            meteroid_store::domain::trial_offers::free_months(
+            meteroid_domain::trial_offers::free_months(
                 &[(COMP_STARTER_PLATFORM_FEE_ID, dec!(29.00))],
                 12,
             ),
@@ -850,11 +850,11 @@ async fn a_quote_phase_inside_a_yearly_period_is_refused(#[future] test_env: Tes
 #[rstest]
 #[tokio::test]
 async fn a_quote_ramp_counts_from_the_billing_start_after_its_trial(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::enums::SubscriptionFeeBillingPeriod;
+    use meteroid_domain::enums::SubscriptionFeeBillingPeriod;
     use rust_decimal_macros::dec;
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
-    let phases = meteroid_store::domain::trial_offers::free_months(
+    let phases = meteroid_domain::trial_offers::free_months(
         &[(COMP_STARTER_PLATFORM_FEE_ID, dec!(29.00))],
         2,
     );
@@ -923,12 +923,10 @@ async fn a_plans_trial_offer_gives_every_subscription_its_trial(#[future] test_e
 #[tokio::test]
 async fn a_reverse_trial_gives_the_offers_plan_and_only_it(#[future] test_env: TestEnv) {
     use common_domain::ids::{AliasOr, EntitlementEntityId};
-    use meteroid_store::domain::entitlement_checks::CheckRequest;
-    use meteroid_store::domain::entitlement_fold::GrantValue;
-    use meteroid_store::domain::entitlements::{
-        EntitlementNew, EntitlementSpec, FeatureKind, FeatureNew,
-    };
-    use meteroid_store::domain::subscription_trial::EffectivePlanSource;
+    use meteroid_domain::entitlement_checks::CheckRequest;
+    use meteroid_domain::entitlement_fold::GrantValue;
+    use meteroid_domain::entitlements::{EntitlementNew, EntitlementSpec, FeatureKind, FeatureNew};
+    use meteroid_domain::subscription_trial::EffectivePlanSource;
     use meteroid_store::repositories::entitlements::EntitlementsInterface;
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
@@ -1062,7 +1060,7 @@ async fn an_archived_offer_leaves_its_plans_without_a_trial(#[future] test_env: 
 
 /// The trial a plan's screens and pricing page show, as Starter's overview and card read it.
 async fn shown_trial(env: &TestEnv) -> (Option<(u32, bool)>, Option<u32>) {
-    use meteroid_store::domain::pricing_pages::PricingPageRequest;
+    use meteroid_domain::pricing_pages::PricingPageRequest;
     use meteroid_store::repositories::{PlansInterface, PricingPagesInterface};
     let overview = env
         .store()
@@ -1135,7 +1133,7 @@ async fn a_plans_trial_is_the_trial_its_screens_show(#[future] test_env: TestEnv
 async fn a_trial_is_extended_or_ended_and_an_edited_offer_holds_for_what_comes(
     #[future] test_env: TestEnv,
 ) {
-    use meteroid_store::domain::trials::{SubscriptionTrial, TrialEnd, TrialMove};
+    use meteroid_domain::trials::{SubscriptionTrial, TrialEnd, TrialMove};
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
     let trial = offer(&env, TrialEndAction::Convert, TrialEligibility::None).await;
@@ -1175,7 +1173,7 @@ async fn a_trial_is_extended_or_ended_and_an_edited_offer_holds_for_what_comes(
             trial_plan_id: None,
             offer_id: Some(trial),
             end_action: TrialEnd::Convert,
-            without_card: meteroid_store::domain::trials::TrialWithoutCard::AwaitPayment,
+            without_card: meteroid_domain::trials::TrialWithoutCard::AwaitPayment,
             outcome: None,
             ended_at: None,
         }
@@ -1228,7 +1226,7 @@ async fn a_trial_is_extended_or_ended_and_an_edited_offer_holds_for_what_comes(
 async fn a_cancelling_trial_extended_cancels_later_and_ended_now_ends_today(
     #[future] test_env: TestEnv,
 ) {
-    use meteroid_store::domain::trials::{TrialMove, TrialOutcome};
+    use meteroid_domain::trials::{TrialMove, TrialOutcome};
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
     let ends = offer(&env, TrialEndAction::Cancel, TrialEligibility::None).await;
@@ -1273,7 +1271,7 @@ async fn a_cancelling_trial_extended_cancels_later_and_ended_now_ends_today(
 #[rstest]
 #[tokio::test]
 async fn a_falling_back_trial_ended_now_switches_today(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::trials::{TrialMove, TrialOutcome};
+    use meteroid_domain::trials::{TrialMove, TrialOutcome};
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
     let (annual, _) = seed_annual_platform(&env).await;
@@ -1319,7 +1317,7 @@ async fn billed(env: &TestEnv, sub_id: common_domain::ids::SubscriptionId) -> Ve
 async fn trial_of(
     env: &TestEnv,
     sub_id: common_domain::ids::SubscriptionId,
-) -> meteroid_store::domain::trials::SubscriptionTrial {
+) -> meteroid_domain::trials::SubscriptionTrial {
     env.services()
         .subscription_trial(TENANT_ID, sub_id)
         .await
@@ -1332,7 +1330,7 @@ async fn trial_of(
 async fn without_card_offer(
     env: &TestEnv,
     end_action: TrialEndAction,
-    without_card: meteroid_store::domain::trials::TrialWithoutCard,
+    without_card: meteroid_domain::trials::TrialWithoutCard,
 ) -> common_domain::ids::OfferId {
     trial_offer(
         env,
@@ -1371,8 +1369,8 @@ async fn without_a_card(
 #[tokio::test]
 async fn a_trial_ending_without_a_card_awaits_its_payment(#[future] test_env: TestEnv) {
     use diesel_models::enums::SubscriptionStatusEnum;
-    use meteroid_store::domain::enums::InvoiceStatusEnum;
-    use meteroid_store::domain::trials::{TrialOutcome, TrialWithoutCard};
+    use meteroid_domain::enums::InvoiceStatusEnum;
+    use meteroid_domain::trials::{TrialOutcome, TrialWithoutCard};
     let env = test_env.await;
     env.seed_mock_payment_provider(false).await;
     env.set_now(at(1, 1, 12));
@@ -1442,7 +1440,7 @@ async fn a_trial_ending_without_a_card_awaits_its_payment(#[future] test_env: Te
 #[tokio::test]
 async fn a_trial_ending_without_a_card_cancels_or_switches(#[future] test_env: TestEnv) {
     use diesel_models::enums::SubscriptionStatusEnum;
-    use meteroid_store::domain::trials::{TrialOutcome, TrialWithoutCard};
+    use meteroid_domain::trials::{TrialOutcome, TrialWithoutCard};
     let env = test_env.await;
     env.seed_mock_payment_provider(false).await;
     env.set_now(at(1, 1, 12));
@@ -1494,7 +1492,7 @@ async fn a_trial_end_preview_says_what_the_end_does(#[future] test_env: TestEnv)
     use diesel::sql_types::Uuid;
     use diesel_async::RunQueryDsl;
     use diesel_models::enums::SubscriptionStatusEnum;
-    use meteroid_store::domain::trials::{TrialMove, TrialOutcome, TrialWithoutCard};
+    use meteroid_domain::trials::{TrialMove, TrialOutcome, TrialWithoutCard};
     let env = test_env.await;
     env.seed_mock_payment_provider(false).await;
     env.set_now(at(1, 1, 12));
@@ -1575,7 +1573,7 @@ async fn a_trial_running_at_the_upgrade_converts_as_before(#[future] test_env: T
     use diesel_async::SimpleAsyncConnection;
     use diesel_models::enums::SubscriptionStatusEnum;
     use diesel_models::subscription_facts::SubscriptionTrialRow;
-    use meteroid_store::domain::trials::{TrialMove, TrialOutcome, TrialWithoutCard};
+    use meteroid_domain::trials::{TrialMove, TrialOutcome, TrialWithoutCard};
     let env = test_env.await;
     env.seed_mock_payment_provider(false).await;
     env.set_now(at(1, 1, 12));
@@ -1643,9 +1641,9 @@ async fn a_signup_plan_trial_started_after_the_upgrade_converts_without_a_card(
 ) {
     use diesel_async::SimpleAsyncConnection;
     use diesel_models::enums::SubscriptionStatusEnum;
-    use meteroid_store::domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum};
-    use meteroid_store::domain::product_family_journeys::ProductFamilyJourney;
-    use meteroid_store::domain::trials::{TrialOutcome, TrialWithoutCard};
+    use meteroid_domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum};
+    use meteroid_domain::product_family_journeys::ProductFamilyJourney;
+    use meteroid_domain::trials::{TrialOutcome, TrialWithoutCard};
     use meteroid_store::repositories::ProductFamilyJourneysInterface;
     let env = test_env.await;
     env.seed_mock_payment_provider(false).await;
@@ -1724,7 +1722,7 @@ async fn a_signup_plan_trial_started_after_the_upgrade_converts_without_a_card(
 #[tokio::test]
 async fn a_manual_trial_awaits_a_decision(#[future] test_env: TestEnv) {
     use diesel_models::enums::SubscriptionStatusEnum;
-    use meteroid_store::domain::trials::{TrialMove, TrialOutcome};
+    use meteroid_domain::trials::{TrialMove, TrialOutcome};
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
     let manual = offer(&env, TrialEndAction::Manual, TrialEligibility::None).await;

@@ -3,9 +3,9 @@
 //! billed net of all tax, including the tax paid with credit; deferred = paid credit left at cost.
 use chrono::Duration;
 use common_domain::actor::Actor;
-use meteroid_store::domain::coupons::{CouponDiscount, CouponNew};
-use meteroid_store::domain::credit::GrantClassification;
-use meteroid_store::domain::{CreateSubscriptionCoupon, CreateSubscriptionCoupons};
+use meteroid_domain::coupons::{CouponDiscount, CouponNew};
+use meteroid_domain::credit::GrantClassification;
+use meteroid_domain::{CreateSubscriptionCoupon, CreateSubscriptionCoupons};
 use meteroid_store::services::sandbox_replay::SandboxReplayInterface;
 use rust_decimal_macros::dec;
 

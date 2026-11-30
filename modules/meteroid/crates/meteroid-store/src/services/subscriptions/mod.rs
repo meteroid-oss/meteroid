@@ -33,8 +33,8 @@ pub use activate::PaymentActivationParams;
 /// trial as its fact records it (a plan change ending it earlier moved it).
 pub(crate) async fn billing_from_tx(
     conn: &mut crate::store::PgConn,
-    subscription: &crate::domain::Subscription,
-) -> crate::StoreResult<chrono::NaiveDate> {
+    subscription: &meteroid_domain::Subscription,
+) -> meteroid_domain::StoreResult<chrono::NaiveDate> {
     let billing_start = subscription
         .billing_start_date
         .unwrap_or(subscription.current_period_start);
@@ -50,9 +50,9 @@ pub(crate) async fn billing_from_tx(
 /// next period's start, today when none is in force (R-184).
 pub(crate) async fn coupon_start(
     conn: &mut crate::store::PgConn,
-    details: &crate::domain::SubscriptionDetails,
+    details: &meteroid_domain::SubscriptionDetails,
     at: chrono::DateTime<chrono::Utc>,
-) -> crate::StoreResult<chrono::NaiveDate> {
+) -> meteroid_domain::StoreResult<chrono::NaiveDate> {
     Ok(cancel::period_end_in_force(conn, details, at)
         .await?
         .unwrap_or_else(|| at.date_naive()))
@@ -72,8 +72,8 @@ pub(crate) fn coupon_months_from(
 /// checkout preview prices with.
 pub(crate) async fn coupon_months_from_tx(
     conn: &mut crate::store::PgConn,
-    subscription: &crate::domain::Subscription,
-) -> crate::StoreResult<chrono::NaiveDate> {
+    subscription: &meteroid_domain::Subscription,
+) -> meteroid_domain::StoreResult<chrono::NaiveDate> {
     let billing_from = billing_from_tx(conn, subscription).await?;
     Ok(coupon_months_from(
         billing_from,
@@ -85,7 +85,7 @@ pub(crate) async fn coupon_months_from_tx(
 pub(crate) async fn recorded_trial_free_tx(
     conn: &mut crate::store::PgConn,
     subscription_id: common_domain::ids::SubscriptionId,
-) -> crate::StoreResult<Option<bool>> {
+) -> meteroid_domain::StoreResult<Option<bool>> {
     Ok(
         diesel_models::subscription_facts::SubscriptionTrialRow::find(conn, subscription_id)
             .await?
@@ -97,8 +97,8 @@ pub(crate) async fn recorded_trial_free_tx(
 /// first billed period, so the trial's usage is never billed.
 pub(crate) async fn in_free_trial_period_tx(
     conn: &mut crate::store::PgConn,
-    subscription: &crate::domain::Subscription,
-) -> crate::StoreResult<bool> {
+    subscription: &meteroid_domain::Subscription,
+) -> meteroid_domain::StoreResult<bool> {
     Ok(
         diesel_models::subscription_facts::SubscriptionTrialRow::find(conn, subscription.id)
             .await?
@@ -111,8 +111,8 @@ pub(crate) async fn in_free_trial_period_tx(
 /// Whether the subscription's trial is free, as its trial fact records it (I29).
 pub(crate) async fn trial_is_free_tx(
     conn: &mut crate::store::PgConn,
-    subscription: &crate::domain::Subscription,
-) -> crate::StoreResult<bool> {
+    subscription: &meteroid_domain::Subscription,
+) -> meteroid_domain::StoreResult<bool> {
     Ok(recorded_trial_free_tx(conn, subscription.id)
         .await?
         .unwrap_or(false))

@@ -1,6 +1,7 @@
 use common_domain::ids::{StoredDocumentId, TenantId};
+use meteroid_domain::{InvoicingEntity, StoreResult};
+use meteroid_store::Store;
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterfaceAuto;
-use meteroid_store::{Store, StoreResult, domain::InvoicingEntity};
 
 /// Portal theme defaults configured on an invoicing entity, with the logo
 /// attachment resolved through the same inheritance so callers can build the URL.

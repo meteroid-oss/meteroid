@@ -1,13 +1,14 @@
 //! Pure rules shared by the entitlement check path and the folds that feed it, so both sides
 //! resolve the same window, the same group key and the same crossed thresholds.
-use crate::domain::BillableMetric;
-use crate::domain::entitlements::{PeriodUnit, ResetPeriod};
-use crate::domain::enums::BillingPeriodEnum;
-use crate::domain::usage_alert_events::LIMIT_PCT;
-use crate::domain::usage_limits::UsageMonitorValidationError as Invalid;
 use crate::services::usage_grouping::{self, foldable, metric_dimensions};
-use crate::utils::periods::find_period_containing_date;
 use chrono::{DateTime, Datelike, Days, Duration, Months, NaiveDate, NaiveDateTime, NaiveTime};
+use meteroid_domain::BillableMetric;
+use meteroid_domain::entitlement_levels::saturating_scale;
+use meteroid_domain::entitlements::{PeriodUnit, ResetPeriod};
+use meteroid_domain::enums::BillingPeriodEnum;
+use meteroid_domain::usage_alert_events::LIMIT_PCT;
+use meteroid_domain::usage_limits::UsageMonitorValidationError as Invalid;
+use meteroid_domain::utils::periods::find_period_containing_date;
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 
@@ -260,16 +261,6 @@ pub fn window_key(start: NaiveDateTime, end: Option<NaiveDateTime>) -> String {
     }
 }
 
-fn saturating_scale(value: Decimal, factor: u32) -> Decimal {
-    value
-        .checked_mul(Decimal::from(factor))
-        .unwrap_or(if value.is_sign_negative() {
-            Decimal::MIN
-        } else {
-            Decimal::MAX
-        })
-}
-
 /// The thresholds (percentages of `limit`, ascending) that `used` has reached. A zero limit is
 /// reached from the start, as the limit alone: it has no fraction to warn at.
 pub fn crossed_pcts(used: Decimal, limit: Decimal, thresholds: &[u32]) -> Vec<u32> {
@@ -307,13 +298,6 @@ pub fn held_pcts(used: Decimal, limit: Decimal, thresholds: &[u32]) -> Vec<u32> 
 /// Percentage points of the limit under a level that its usage must fall to re-arm it.
 fn rearm_margin(pct: u32) -> u32 {
     (pct / 2).min(REARM_MARGIN_PCT)
-}
-
-/// Usage from which a hard limit refuses more, the limit plus its grace percentage.
-pub fn hard_ceiling(limit: Decimal, grace_pct: Option<u32>) -> Decimal {
-    saturating_scale(limit, 100u32.saturating_add(grace_pct.unwrap_or(0)))
-        .checked_div(Decimal::ONE_HUNDRED)
-        .unwrap_or(Decimal::MAX)
 }
 
 pub fn hard_limit_reached(used: Decimal, limit: Decimal, grace_pct: Option<u32>) -> bool {
@@ -390,7 +374,8 @@ pub fn group_key(group_by: Option<&str>, value: Option<&str>) -> Result<String, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::usage_limits::UsageMonitorValidationError as Invalid;
+    use meteroid_domain::entitlement_levels::hard_ceiling;
+    use meteroid_domain::usage_limits::UsageMonitorValidationError as Invalid;
     use rust_decimal_macros::dec;
 
     fn at(y: i32, m: u32, d: u32, h: u32, min: u32, s: u32) -> NaiveDateTime {

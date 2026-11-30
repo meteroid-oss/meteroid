@@ -2,8 +2,6 @@
 //! credits; paid credit pays the taxed total (`value_application`). Each line records its share
 //! in the figures it was quoted in, which is what the grants gave and get back. The arithmetic is
 //! `billing_core::credit::settle`'s; this is the store's side of it.
-use crate::StoreResult;
-use crate::domain::{LineItem, TaxBreakdownItem};
 use crate::repositories::credit::allocation::{CreditRequest, GrantPool};
 use crate::repositories::credit::customer_credit;
 use crate::repositories::invoices::{carry_over_tax_findings, compute_tax_breakdown};
@@ -18,17 +16,19 @@ use billing_core::credit::Grants;
 use billing_core::credit::settle as core;
 use billing_core::document::{Document, Header};
 use common_domain::ids::SubscriptionId;
+use meteroid_domain::StoreResult;
+use meteroid_domain::{LineItem, TaxBreakdownItem};
 
-#[cfg(test)]
-use crate::domain::LineItemKind;
 #[cfg(test)]
 use crate::repositories::credit::allocation::Allocation;
 #[cfg(test)]
 use crate::repositories::credit::allocation::CreditDemand;
 #[cfg(test)]
 use crate::repositories::invoices::apply_tax_rates_to_priced_lines;
+#[cfg(test)]
+use meteroid_domain::LineItemKind;
 
-fn overflow() -> error_stack::Report<crate::errors::StoreError> {
+fn overflow() -> error_stack::Report<meteroid_domain::errors::StoreError> {
     invalid("promotional credit exceeds the supported range")
 }
 
@@ -350,9 +350,9 @@ mod tests {
             subscription_id: None,
         }
     }
-    use crate::domain::TaxInclusiveQuote;
     use chrono::NaiveDate;
     use common_domain::ids::{BaseId, BillableMetricId, CreditGrantId};
+    use meteroid_domain::TaxInclusiveQuote;
     use rust_decimal::Decimal;
 
     fn line(amount: i64, usage: bool, kind: LineItemKind) -> LineItem {
@@ -505,7 +505,7 @@ mod tests {
 
     fn rated(mut item: LineItem, rate: Decimal) -> LineItem {
         item.tax_rate = rate;
-        item.tax_details = vec![crate::domain::TaxDetail {
+        item.tax_details = vec![meteroid_domain::TaxDetail {
             tax_rate: rate,
             tax_name: "VAT".to_owned(),
             tax_amount: 0,

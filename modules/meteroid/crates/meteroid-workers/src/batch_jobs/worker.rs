@@ -4,13 +4,11 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use common_domain::ids::BatchJobId;
-use meteroid_store::Store;
-use meteroid_store::domain::batch_jobs::{
+use meteroid_domain::batch_jobs::{
     BatchJob, BatchJobChunk, BatchJobEntityNew, BatchJobItemFailureInput,
 };
-use meteroid_store::domain::enums::{
-    BatchJobChunkStatusEnum, BatchJobStatusEnum, BatchJobTypeEnum,
-};
+use meteroid_domain::enums::{BatchJobChunkStatusEnum, BatchJobStatusEnum, BatchJobTypeEnum};
+use meteroid_store::Store;
 use meteroid_store::repositories::batch_jobs::BatchJobsInterface;
 use tokio::sync::Mutex;
 

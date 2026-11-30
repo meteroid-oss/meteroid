@@ -4,7 +4,7 @@
 use chrono::NaiveDate;
 use common_domain::ids::{BaseId, PlanId, PlanVersionId, PriceComponentId, PriceId};
 use diesel_models::enums::{BillingPeriodEnum, SubscriptionStatusEnum};
-use meteroid_store::domain::enums::InvoiceStatusEnum;
+use meteroid_domain::enums::InvoiceStatusEnum;
 use rust_decimal::Decimal;
 
 use crate::data::ids::*;

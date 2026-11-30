@@ -4,6 +4,9 @@ use tonic::{Request, Response, Status};
 use common_domain::ids::{BaseId, EventId, WebhookDeliveryId, WebhookEndpointId};
 use common_grpc::middleware::server::auth::RequestExt;
 use egress_http::Url;
+use meteroid_domain::webhooks_out::{
+    WebhookEndpointNew, WebhookEndpointPatch, WebhookOutMessageNew, WebhookOutMessageVersion,
+};
 use meteroid_grpc::meteroid::api::webhooks::out::v1::webhooks_service_server::WebhooksService;
 use meteroid_grpc::meteroid::api::webhooks::out::v1::{
     ArchiveWebhookEndpointRequest, ArchiveWebhookEndpointResponse, CreateWebhookEndpointRequest,
@@ -23,9 +26,6 @@ use meteroid_grpc::meteroid::api::webhooks::out::v1::{
 };
 use meteroid_rest_common::api_versions::{self, receives_v2_payloads, webhook_envelope};
 use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_store::domain::webhooks_out::{
-    WebhookEndpointNew, WebhookEndpointPatch, WebhookOutMessageNew, WebhookOutMessageVersion,
-};
 use meteroid_store::repositories::WebhookOutInterface;
 use secrecy::ExposeSecret;
 

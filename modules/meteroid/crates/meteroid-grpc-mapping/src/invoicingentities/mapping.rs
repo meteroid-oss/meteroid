@@ -2,10 +2,10 @@ pub mod invoicing_entities {
     use common_domain::country::CountryCode;
     use common_domain::ids::{InvoicingEntityId, StoredDocumentId, TaxCategoryId};
 
+    use meteroid_domain::invoicing_entities as domain;
+    use meteroid_domain::invoicing_entities::{FooterTranslation, FooterTranslations};
     use meteroid_grpc::meteroid::api::invoicingentities::v1 as server;
     use meteroid_grpc::meteroid::api::invoicingentities::v1::{EInvoicingFormat, TaxResolver};
-    use meteroid_store::domain::invoicing_entities as domain;
-    use meteroid_store::domain::invoicing_entities::{FooterTranslation, FooterTranslations};
     use meteroid_store::services::customer_locale::customer_enabled_locales;
 
     fn non_blank(s: String) -> Option<String> {
@@ -80,7 +80,7 @@ pub mod invoicing_entities {
             vat_number: proto.vat_number,
             country: CountryCode::from_proto_opt(proto.country)?,
             tax_resolver: tax_resolver_server_to_domain(proto.tax_resolver)
-                .unwrap_or(meteroid_store::domain::enums::TaxResolverEnum::None),
+                .unwrap_or(meteroid_domain::enums::TaxResolverEnum::None),
             portal_theme_mode: proto.portal_theme_mode,
             portal_roundness: proto.portal_roundness,
             require_vies_valid_for_reverse_charge: proto.require_vies_valid_for_reverse_charge,
@@ -99,29 +99,27 @@ pub mod invoicing_entities {
     }
 
     fn tax_resolver_domain_to_server(
-        value: meteroid_store::domain::enums::TaxResolverEnum,
+        value: meteroid_domain::enums::TaxResolverEnum,
     ) -> TaxResolver {
         match value {
-            meteroid_store::domain::enums::TaxResolverEnum::Manual => TaxResolver::Manual,
-            meteroid_store::domain::enums::TaxResolverEnum::MeteroidEuVat => {
-                TaxResolver::MeteroidEuVat
-            }
-            meteroid_store::domain::enums::TaxResolverEnum::External => TaxResolver::External,
-            meteroid_store::domain::enums::TaxResolverEnum::None => TaxResolver::None,
+            meteroid_domain::enums::TaxResolverEnum::Manual => TaxResolver::Manual,
+            meteroid_domain::enums::TaxResolverEnum::MeteroidEuVat => TaxResolver::MeteroidEuVat,
+            meteroid_domain::enums::TaxResolverEnum::External => TaxResolver::External,
+            meteroid_domain::enums::TaxResolverEnum::None => TaxResolver::None,
         }
     }
 
     pub fn tax_resolver_server_to_domain(
         tr: Option<i32>,
-    ) -> Option<meteroid_store::domain::enums::TaxResolverEnum> {
+    ) -> Option<meteroid_domain::enums::TaxResolverEnum> {
         tr.and_then(|tr_int| {
             TaxResolver::try_from(tr_int).ok().map(|tr| match tr {
-                TaxResolver::Manual => meteroid_store::domain::enums::TaxResolverEnum::Manual,
+                TaxResolver::Manual => meteroid_domain::enums::TaxResolverEnum::Manual,
                 TaxResolver::MeteroidEuVat => {
-                    meteroid_store::domain::enums::TaxResolverEnum::MeteroidEuVat
+                    meteroid_domain::enums::TaxResolverEnum::MeteroidEuVat
                 }
-                TaxResolver::External => meteroid_store::domain::enums::TaxResolverEnum::External,
-                TaxResolver::None => meteroid_store::domain::enums::TaxResolverEnum::None,
+                TaxResolver::External => meteroid_domain::enums::TaxResolverEnum::External,
+                TaxResolver::None => meteroid_domain::enums::TaxResolverEnum::None,
             })
         })
     }
@@ -215,7 +213,7 @@ pub mod invoicing_entities {
         // the base footer is written in (the seller's home language, which an explicit
         // `invoicing_language` does not change). Borrowed before the struct moves.
         let template_lang_for = |explicit: Option<&str>| {
-            let resolved = meteroid_store::constants::Countries::resolve_document_language(
+            let resolved = meteroid_domain::constants::Countries::resolve_document_language(
                 None,
                 explicit,
                 &domain.country.code,

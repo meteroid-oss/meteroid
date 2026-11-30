@@ -17,9 +17,9 @@ use http::StatusCode;
 use meteroid_app::errors::RestApiError;
 use meteroid_app::features::ensure_credit_pricing_allowed;
 use meteroid_app::rest::writes::store_error;
+use meteroid_domain::credit_units as domain;
 use meteroid_rest_common::error::RestErrorResponse;
 use meteroid_rest_common::extract::{ApiJson, ApiPath, ApiQuery, ApiValid};
-use meteroid_store::domain::credit_units as domain;
 use meteroid_store::repositories::CreditUnitsInterface;
 
 /// The unit with its active selling prices.

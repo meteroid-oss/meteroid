@@ -14,21 +14,21 @@ use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
 use diesel_models::applied_coupons::{AppliedCouponDetailedRow, AppliedCouponRow};
 use diesel_models::enums::SubscriptionStatusEnum;
 use diesel_models::offers::{OfferApplicationItemRow, OfferApplicationRow};
-use meteroid_store::StoreResult;
-use meteroid_store::domain::CreatedSubscription;
-use meteroid_store::domain::coupons::{CouponDiscount, CouponNew};
-use meteroid_store::domain::credit::{CreditGrant, CreditGrantSource, GrantClassification};
-use meteroid_store::domain::entitlement_fold::GrantValue;
-use meteroid_store::domain::entitlements::{Entitlement, FeatureKind, FeatureNew};
-use meteroid_store::domain::offers::{
+use meteroid_domain::CreatedSubscription;
+use meteroid_domain::StoreResult;
+use meteroid_domain::coupons::{CouponDiscount, CouponNew};
+use meteroid_domain::credit::{CreditGrant, CreditGrantSource, GrantClassification};
+use meteroid_domain::entitlement_fold::GrantValue;
+use meteroid_domain::entitlements::{Entitlement, FeatureKind, FeatureNew};
+use meteroid_domain::errors::OfferRefusal;
+use meteroid_domain::offers::{
     GrantAnchor, GrantCredit, GrantDefinition, GrantDiscount, GrantDuration, GrantEntitlement,
     GrantKind, GrantStatus, GrantTarget, GrantWindow, Keep, Offer, OfferGrant, OfferGrantNew,
     OfferNew, OfferRequest, OfferSource, OfferTrial, StartOfferChange, SubscriptionGrant,
 };
-use meteroid_store::domain::outbox_event::{CreditGrantUpdatedEvent, OutboxEvent};
-use meteroid_store::domain::pgmq::PgmqQueue;
-use meteroid_store::domain::trials::{TrialEligibility, TrialTerms};
-use meteroid_store::errors::OfferRefusal;
+use meteroid_domain::outbox_event::{CreditGrantUpdatedEvent, OutboxEvent};
+use meteroid_domain::pgmq::PgmqQueue;
+use meteroid_domain::trials::{TrialEligibility, TrialTerms};
 use meteroid_store::repositories::coupons::CouponInterfaceAuto;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::entitlements::EntitlementsInterface;
@@ -921,8 +921,8 @@ async fn an_imported_subscription_is_given_no_offer(#[future] test_env: TestEnv)
 #[rstest]
 #[tokio::test]
 async fn a_checkout_previews_the_start_offer_as_it_bills_it(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::CreateCheckoutSession;
-    use meteroid_store::domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
+    use meteroid_domain::CreateCheckoutSession;
+    use meteroid_domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
     use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 
     let env = test_env.await;
@@ -940,7 +940,7 @@ async fn a_checkout_previews_the_start_offer_as_it_bills_it(#[future] test_env: 
             billing_day_anchor: Some(1),
             net_terms: None,
             offer: OfferRequest::Plan,
-            trial: meteroid_store::domain::trials::TrialRequest::None,
+            trial: meteroid_domain::trials::TrialRequest::None,
             end_date: None,
             auto_advance_invoices: true,
             charge_automatically: true,
@@ -1027,7 +1027,7 @@ async fn a_checkout_previews_the_start_offer_as_it_bills_it(#[future] test_env: 
 #[rstest]
 #[tokio::test]
 async fn grants_bound_to_the_trial_follow_it_when_it_moves(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::trials::TrialMove;
+    use meteroid_domain::trials::TrialMove;
 
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
@@ -1237,10 +1237,7 @@ async fn a_grant_whose_window_is_over_is_noticed_once(#[future] test_env: TestEn
 }
 
 /// The plan's start offer as the plan names it, with the plans sharing it.
-async fn plan_start_offer(
-    env: &TestEnv,
-    plan: PlanId,
-) -> meteroid_store::domain::offers::PlanStartOffer {
+async fn plan_start_offer(env: &TestEnv, plan: PlanId) -> meteroid_domain::offers::PlanStartOffer {
     env.services()
         .plan_start_offers(TENANT_ID, &[plan])
         .await
@@ -1409,7 +1406,7 @@ async fn a_shared_start_offer_edited_from_one_plan_is_copied_to_it(#[future] tes
 async fn a_credit_grant_in_another_currency_is_left_out_by_default_and_refused_when_named(
     #[future] test_env: TestEnv,
 ) {
-    use meteroid_store::errors::NotApplicable;
+    use meteroid_domain::errors::NotApplicable;
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
     let usd_credit = || OfferGrantNew {
@@ -1481,7 +1478,7 @@ async fn a_credit_grant_in_another_currency_is_left_out_by_default_and_refused_w
 async fn a_discount_coupon_writes_the_rows_it_wrote_before_on_every_path(
     #[future] test_env: TestEnv,
 ) {
-    use meteroid_store::domain::coupons::{CouponCreditScope, CouponOptions};
+    use meteroid_domain::coupons::{CouponCreditScope, CouponOptions};
     use meteroid_store::repositories::coupons::CouponInterface;
 
     let env = test_env.await;

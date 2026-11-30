@@ -6,11 +6,11 @@ use crate::v2::documents::{
 use crate::v2::refs::{CreditNoteRef, CustomerRef, InvoiceRef, SubscriptionRef};
 use chrono::NaiveDate;
 use common_domain::ids::{InvoiceId, PaymentTransactionId};
-use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_store::domain::enums::{
+use meteroid_domain::enums::{
     InvoicePaymentStatus as DomainPaymentStatus, InvoiceStatusEnum, InvoiceType as DomainType,
     PaymentStatusEnum, PaymentTypeEnum, ReversalKind as DomainReversalKind,
 };
+use meteroid_rest_common::datetime::ApiDateTime;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};

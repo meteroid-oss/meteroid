@@ -42,7 +42,7 @@ pub use crate::productfamilies::model::ProductFamily;
 
 #[derive(o2o, Clone, ToSchema, Deserialize_enum_str, Serialize_enum_str, Debug, PartialEq, Eq)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-#[map_owned(meteroid_store::domain::enums::PlanTypeEnum)]
+#[map_owned(meteroid_domain::enums::PlanTypeEnum)]
 #[schema(title = "PlanType")]
 pub enum PlanTypeEnum {
     Standard,
@@ -52,7 +52,7 @@ pub enum PlanTypeEnum {
 
 #[derive(o2o, Clone, ToSchema, Deserialize_enum_str, Serialize_enum_str, Debug, PartialEq, Eq)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-#[map_owned(meteroid_store::domain::enums::PlanStatusEnum)]
+#[map_owned(meteroid_domain::enums::PlanStatusEnum)]
 #[schema(title = "PlanStatus")]
 pub enum PlanStatusEnum {
     Draft,
@@ -461,8 +461,8 @@ fn one() -> Decimal {
 
 impl MatrixPlanPricing {
     /// The rates by dimension a matrix is read as: a key of exact values per row.
-    pub fn to_domain(&self) -> meteroid_store::domain::price_components::DimensionRates {
-        use meteroid_store::domain::price_components::{DimensionRates, MatrixDimension};
+    pub fn to_domain(&self) -> meteroid_domain::price_components::DimensionRates {
+        use meteroid_domain::price_components::{DimensionRates, MatrixDimension};
         DimensionRates::from_matrix_cells(self.rates.iter().map(|row| {
             let dimension1: MatrixDimension = row.dimension1.clone().into();
             let dimension2: Option<MatrixDimension> = row.dimension2.clone().map(Into::into);
@@ -472,9 +472,7 @@ impl MatrixPlanPricing {
 
     /// The matrix `rates` are, when a matrix can hold them: how the API returned them before
     /// rates by dimension.
-    pub fn from_domain(
-        rates: &meteroid_store::domain::price_components::DimensionRates,
-    ) -> Option<Self> {
+    pub fn from_domain(rates: &meteroid_domain::price_components::DimensionRates) -> Option<Self> {
         rates.as_matrix_cells().map(|cells| MatrixPlanPricing {
             rates: cells
                 .into_iter()
@@ -488,10 +486,10 @@ impl MatrixPlanPricing {
     }
 }
 
-impl From<meteroid_store::domain::price_components::DimensionRates> for DimensionRatesPlanPricing {
-    fn from(rates: meteroid_store::domain::price_components::DimensionRates) -> Self {
+impl From<meteroid_domain::price_components::DimensionRates> for DimensionRatesPlanPricing {
+    fn from(rates: meteroid_domain::price_components::DimensionRates) -> Self {
         use crate::ratecards::model::RateCardUnmatched;
-        use meteroid_store::domain::rate_cards::RateCardUnmatched as Domain;
+        use meteroid_domain::rate_cards::RateCardUnmatched as Domain;
         DimensionRatesPlanPricing {
             dimensions: rates.dimensions,
             rates: rates
@@ -512,12 +510,12 @@ impl From<meteroid_store::domain::price_components::DimensionRates> for Dimensio
     }
 }
 
-impl From<DimensionRatesPlanPricing> for meteroid_store::domain::price_components::DimensionRates {
+impl From<DimensionRatesPlanPricing> for meteroid_domain::price_components::DimensionRates {
     fn from(rates: DimensionRatesPlanPricing) -> Self {
         use crate::ratecards::model::RateCardUnmatched;
-        use meteroid_store::domain::price_components::DimensionRate as Domain;
-        use meteroid_store::domain::rate_cards::RateCardUnmatched as DomainUnmatched;
-        meteroid_store::domain::price_components::DimensionRates {
+        use meteroid_domain::price_components::DimensionRate as Domain;
+        use meteroid_domain::rate_cards::RateCardUnmatched as DomainUnmatched;
+        meteroid_domain::price_components::DimensionRates {
             dimensions: rates.dimensions,
             rates: rates
                 .rates
@@ -582,7 +580,7 @@ pub enum UsagePricingModel {
 }
 
 #[derive(o2o, Clone, ToSchema, serde::Serialize, serde::Deserialize, Debug)]
-#[map_owned(meteroid_store::domain::price_components::TierRow)]
+#[map_owned(meteroid_domain::price_components::TierRow)]
 pub struct TierRow {
     pub first_unit: u64,
     #[schema(value_type = String, format = "decimal")]
@@ -602,7 +600,7 @@ pub struct MatrixRow {
 }
 
 #[derive(o2o, Clone, ToSchema, serde::Serialize, serde::Deserialize, Debug)]
-#[map_owned(meteroid_store::domain::price_components::MatrixDimension)]
+#[map_owned(meteroid_domain::price_components::MatrixDimension)]
 pub struct MatrixDimension {
     pub key: String,
     pub value: String,
@@ -614,7 +612,7 @@ pub use meteroid_rest_common::model::BillingPeriodEnum;
     o2o, Copy, Clone, ToSchema, Deserialize_enum_str, Serialize_enum_str, Debug, PartialEq, Eq,
 )]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-#[map_owned(meteroid_store::domain::enums::BillingType)]
+#[map_owned(meteroid_domain::enums::BillingType)]
 pub enum BillingType {
     Advance,
     Arrears,

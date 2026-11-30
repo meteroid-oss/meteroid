@@ -2,8 +2,6 @@
 //! is each resource's own (`create_product_with_code`, `create_add_on_with_code`,
 //! `insert_product_family_with_code`, `PlanDraftsInterface::create_plan_with_draft`,
 //! `ServicesEdge::create_offer_with_code`).
-use crate::StoreResult;
-use crate::errors::StoreError;
 use crate::store::Store;
 use common_domain::ids::{
     AddOnId, BaseId, BillableMetricId, CouponId, CreditNoteId, CreditUnitId, CustomerId, FeatureId,
@@ -11,6 +9,8 @@ use common_domain::ids::{
 };
 use diesel_models::query::catalog_codes;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
 use std::collections::HashMap;
 
 /// The resources a response references, to read their human keys in one round

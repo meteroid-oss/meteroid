@@ -2,8 +2,8 @@ use axum::Json;
 use axum::response::{IntoResponse, Response};
 use error_stack::Report;
 use hyper::StatusCode;
+use meteroid_domain::errors::StoreError;
 use meteroid_rest_common::error::{ErrorCode, RestErrorResponse};
-use meteroid_store::errors::StoreError;
 
 #[derive(Debug, thiserror::Error, PartialEq, Clone)]
 pub enum AdapterWebhookError {
@@ -154,7 +154,7 @@ pub enum RestApiError {
     PayloadTooLarge(String),
     /// An entitlement refusal answered with its own `code`.
     #[error("{1}")]
-    Refused(meteroid_store::errors::EntitlementRefusal, String),
+    Refused(meteroid_domain::errors::EntitlementRefusal, String),
 }
 
 impl IntoResponse for RestApiError {
@@ -208,7 +208,7 @@ impl IntoResponse for RestApiError {
                 (StatusCode::PAYLOAD_TOO_LARGE, ErrorCode::BadRequest)
             }
             RestApiError::Refused(refusal, _) => {
-                use meteroid_store::errors::EntitlementRefusal as R;
+                use meteroid_domain::errors::EntitlementRefusal as R;
                 match refusal {
                     R::ResourceRequired => (StatusCode::BAD_REQUEST, ErrorCode::ResourceRequired),
                     R::NotSubscribed => (StatusCode::BAD_REQUEST, ErrorCode::NotSubscribed),
@@ -254,13 +254,13 @@ impl From<Report<StoreError>> for RestApiError {
             Some(refusal),
             StoreError::Conflict(message) | StoreError::InvalidArgument(message),
         ) = (
-            meteroid_store::errors::EntitlementRefusal::of(&err),
+            meteroid_domain::errors::EntitlementRefusal::of(&err),
             err.current_context(),
         ) {
             return RestApiError::Refused(refusal, message.clone());
         }
         if let (Some(_), StoreError::InvalidArgument(message)) = (
-            meteroid_store::errors::TrialRefusal::of(&err),
+            meteroid_domain::errors::TrialRefusal::of(&err),
             err.current_context(),
         ) {
             return RestApiError::Unprocessable(message.clone());

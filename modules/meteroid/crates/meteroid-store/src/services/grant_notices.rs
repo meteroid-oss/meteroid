@@ -7,9 +7,10 @@ use error_stack::Report;
 use itertools::Itertools;
 use scoped_futures::ScopedFutureExt;
 
-use crate::domain::usage_alert_events::GrantEndReason;
-use crate::errors::StoreError;
-use crate::{Store, StoreResult};
+use crate::Store;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::usage_alert_events::GrantEndReason;
 
 const BATCH: i64 = 200;
 

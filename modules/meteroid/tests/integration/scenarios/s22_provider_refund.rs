@@ -57,7 +57,7 @@ async fn s22_an_overpaid_pack_refunded_at_the_provider_gives_back_the_excess_fir
     let paid = h.invoice(adjustment).await;
     assert_eq!(
         (paid.amount_due, paid.payment_status),
-        (0, meteroid_store::domain::InvoicePaymentStatus::Paid)
+        (0, meteroid_domain::InvoicePaymentStatus::Paid)
     );
     h.check().await;
 

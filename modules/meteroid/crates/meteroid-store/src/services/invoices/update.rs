@@ -1,10 +1,6 @@
-use crate::StoreResult;
-use crate::domain::{DetailedInvoice, InlineCustomer, Invoice, LineItem, UpdateInvoiceParams};
-use crate::errors::StoreError;
 use crate::repositories::InvoiceInterface;
 use crate::repositories::invoices::{apply_tax_rates_to_priced_lines, carry_over_tax_findings};
 use crate::services::Services;
-use crate::utils::local_id::{IdType, LocalId};
 use chrono::{NaiveDateTime, NaiveTime};
 use common_domain::ids::{InvoiceId, TenantId};
 use common_utils::decimals::ToSubunit;
@@ -13,19 +9,14 @@ use diesel_models::customers::CustomerRow;
 use diesel_models::invoices::{InvoiceRow, InvoiceRowPatch};
 use diesel_models::invoicing_entities::InvoicingEntityRow;
 use error_stack::bail;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::invoices::CustomerDetailsUpdate;
+use meteroid_domain::utils::local_id::{IdType, LocalId};
+use meteroid_domain::{DetailedInvoice, InlineCustomer, Invoice, LineItem, UpdateInvoiceParams};
 use rust_decimal::Decimal;
 use scoped_futures::ScopedFutureExt;
 use std::collections::HashMap;
-
-#[allow(clippy::large_enum_variant)]
-pub enum CustomerDetailsUpdate {
-    RefreshFromCustomer,
-    InlineEdit {
-        name: Option<String>,
-        billing_address: Option<crate::domain::Address>,
-        vat_number: Option<String>,
-    },
-}
 
 impl Services {
     pub async fn update_draft_invoice(
@@ -51,9 +42,11 @@ impl Services {
         let invoice = self.store.get_invoice_by_id(tenant_id, id).await?;
 
         if !invoice.can_edit() {
-            return Err(crate::errors::StateRefusal::InvoiceNotDraft.report(
-                StoreError::InvalidArgument("Can only preview edits for draft invoices".into()),
-            ));
+            return Err(
+                meteroid_domain::errors::StateRefusal::InvoiceNotDraft.report(
+                    StoreError::InvalidArgument("Can only preview edits for draft invoices".into()),
+                ),
+            );
         }
         invoice.ensure_not_consolidated_child("edit")?;
 
@@ -92,9 +85,11 @@ impl Services {
         let invoice: Invoice = invoice_lock.invoice.try_into()?;
 
         if !invoice.can_edit() {
-            return Err(crate::errors::StateRefusal::InvoiceNotDraft.report(
-                StoreError::InvalidArgument("Can only edit draft invoices".into()),
-            ));
+            return Err(
+                meteroid_domain::errors::StateRefusal::InvoiceNotDraft.report(
+                    StoreError::InvalidArgument("Can only edit draft invoices".into()),
+                ),
+            );
         }
         invoice.ensure_not_consolidated_child("edit")?;
 
@@ -137,10 +132,10 @@ impl Services {
                 .validate_and_normalize_custom_properties(
                     conn,
                     tenant_id,
-                    crate::domain::enums::CustomPropertyEntityType::Invoice,
+                    meteroid_domain::enums::CustomPropertyEntityType::Invoice,
                     &provided,
                     &existing_custom_properties,
-                    crate::domain::custom_property_definitions::CustomPropertyMode::Merge,
+                    meteroid_domain::custom_property_definitions::CustomPropertyMode::Merge,
                 )
                 .await?;
         }
@@ -228,7 +223,7 @@ impl Services {
         // while this transaction holds the invoice under SELECT ... FOR UPDATE.
         let live_customer: Option<InlineCustomer> =
             if invoice.tracks_live_customer() || params.customer_details.is_some() {
-                let customer: crate::domain::Customer =
+                let customer: meteroid_domain::Customer =
                     CustomerRow::find_by_id(conn, &invoice.customer_id, &tenant_id)
                         .await
                         .map_err(Into::<error_stack::Report<StoreError>>::into)
@@ -293,7 +288,8 @@ impl Services {
             .await
             .map_err(Into::<error_stack::Report<StoreError>>::into)?;
 
-            invoice.seller_details = crate::domain::InvoicingEntity::from(invoicing_entity).into();
+            invoice.seller_details =
+                meteroid_domain::InvoicingEntity::from(invoicing_entity).into();
             invoice.invoicing_entity_id = new_invoicing_entity_id;
         }
 
@@ -366,7 +362,7 @@ impl Services {
                     group_by_dimensions: existing_line.and_then(|l| l.group_by_dimensions.clone()),
                     kind: existing_line
                         .map(|l| l.kind)
-                        .unwrap_or(crate::domain::LineItemKind::Regular),
+                        .unwrap_or(meteroid_domain::LineItemKind::Regular),
                     // The credit a line sells follows an edit of its charge pro rata: a pack edited
                     // from $500 to $1 must not keep funding $500.
                     credit_grant_amount: existing_line
@@ -422,7 +418,7 @@ impl Services {
                     StoreError::InvalidArgument("Decimal to subunit conversion failed".into())
                 })?
         } else if invoice.tax_inclusive {
-            crate::domain::quoted_discount(&invoice.line_items).min(discountable)
+            meteroid_domain::quoted_discount(&invoice.line_items).min(discountable)
         } else {
             invoice.discount.min(discountable)
         };

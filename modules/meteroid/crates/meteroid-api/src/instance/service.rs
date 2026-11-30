@@ -2,6 +2,7 @@ use tonic::{Request, Response, Status};
 
 use common_domain::country::CountryCode;
 use common_domain::ids::OrganizationInviteId;
+use meteroid_domain::constants::{COUNTRIES, Currencies};
 use meteroid_grpc::meteroid::api::instance::v1::get_countries_response::Country as GrpcCountry;
 use meteroid_grpc::meteroid::api::instance::v1::get_currencies_response::Currency as GrpcCurrency;
 use meteroid_grpc::meteroid::api::instance::v1::get_subdivisions_response::Subdivision as GrpcSubdivision;
@@ -11,7 +12,6 @@ use meteroid_grpc::meteroid::api::instance::v1::{
     GetInstanceRequest, GetInstanceResponse, GetInviteDetailsRequest, GetInviteDetailsResponse,
     GetSubdivisionsRequest, GetSubdivisionsResponse,
 };
-use meteroid_store::constants::{COUNTRIES, Currencies};
 use meteroid_store::repositories::OrganizationsInterface;
 
 use crate::instance::InstanceServiceComponents;

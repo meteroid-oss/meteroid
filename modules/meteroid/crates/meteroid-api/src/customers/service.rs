@@ -13,6 +13,11 @@ use common_domain::rbac::{Permission, RolePermissions};
 use common_grpc::middleware::server::auth::RequestExt;
 use error_stack::Report;
 use meteroid_app::features::{gates, tenant_gate_open};
+use meteroid_domain::customer_signals::OpenSignals;
+use meteroid_domain::customer_summary::SummaryParts;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::resources::ResourceInput;
+use meteroid_domain::{CustomerNew, CustomerPatch};
 use meteroid_grpc::meteroid::api::customers::v1::{
     ArchiveCustomerRequest, ArchiveCustomerResponse, AssignCustomerOwnerRequest,
     AssignCustomerOwnerResponse, CreateCustomerRequest, CreateCustomerResponse, CustomerBrief,
@@ -33,11 +38,6 @@ use meteroid_grpc::meteroid::api::customers::v1::{
 };
 use meteroid_grpc_mapping::customers::mapping::hierarchy::hierarchy_to_server;
 use meteroid_grpc_mapping::utils::{PaginationExt, caller_permissions, check_bulk_ids};
-use meteroid_store::domain::customer_signals::OpenSignals;
-use meteroid_store::domain::customer_summary::SummaryParts;
-use meteroid_store::domain::resources::ResourceInput;
-use meteroid_store::domain::{CustomerNew, CustomerPatch};
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::CustomerHierarchyInterface;
 use meteroid_store::repositories::CustomersInterface;
 use meteroid_store::repositories::ResourcesInterface;
@@ -122,7 +122,7 @@ impl CustomersService for CustomerServiceComponents {
             .signup_levels
             .into_iter()
             .map(|level| {
-                Ok(meteroid_store::domain::usage_levels::ChosenLevel {
+                Ok(meteroid_domain::usage_levels::ChosenLevel {
                     product_id: ProductId::from_proto_opt(level.product_id)?,
                     included: level.included,
                 })
@@ -163,8 +163,8 @@ impl CustomersService for CustomerServiceComponents {
                 .custom_taxes
                 .into_iter()
                 .map(
-                    |t| -> Result<meteroid_store::domain::CustomerTaxRate, CustomerApiError> {
-                        Ok(meteroid_store::domain::CustomerTaxRate {
+                    |t| -> Result<meteroid_domain::CustomerTaxRate, CustomerApiError> {
+                        Ok(meteroid_domain::CustomerTaxRate {
                             tax_code: t.tax_code,
                             name: t.name,
                             rate: t.rate.parse().map_err(|_| {
@@ -685,7 +685,7 @@ impl CustomersService for CustomerServiceComponents {
             .customer_portal_token(
                 tenant_id,
                 customer_id,
-                meteroid_store::jwt_claims::default_customer_portal_token_ttl(),
+                meteroid_domain::jwt_claims::default_customer_portal_token_ttl(),
                 None,
                 delegated,
                 client.into(),
@@ -738,7 +738,7 @@ impl CustomersService for CustomerServiceComponents {
             .await
             .map_err(Into::<CustomerApiError>::into)?;
 
-        let connection = meteroid_store::domain::CustomerConnection {
+        let connection = meteroid_domain::CustomerConnection {
             id: CustomerConnectionId::new(),
             customer_id,
             connector_id,

@@ -15,17 +15,17 @@ use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
 use scoped_futures::ScopedFutureExt;
 
-use crate::StoreResult;
-use crate::domain::scheduled_events::{
-    ComponentMapping, ResolvedComponentInsert, ScheduledEventData, ScheduledEventNew,
-};
-use crate::domain::subscription_components::SubscriptionFee;
-use crate::domain::subscription_phases::{
-    PhasePricing, SubscriptionPhase, SubscriptionPhaseInput, chain, repriced,
-};
-use crate::errors::StoreError;
 use crate::services::Services;
 use crate::services::subscriptions::timeline_rewrite;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::scheduled_events::{
+    ComponentMapping, ResolvedComponentInsert, ScheduledEventData, ScheduledEventNew,
+};
+use meteroid_domain::subscription_components::SubscriptionFee;
+use meteroid_domain::subscription_phases::{
+    PhasePricing, SubscriptionPhase, SubscriptionPhaseInput, chain, repriced,
+};
 
 fn db<T>(result: diesel_models::DbResult<T>) -> StoreResult<T> {
     result.map_err(Into::into)
@@ -243,7 +243,7 @@ pub(crate) fn on_fee_period(
     facts: &billing_core::facts::Facts<crate::services::evaluate::pricer::StoreFee>,
     day: NaiveDate,
     name: &str,
-    period: crate::domain::enums::SubscriptionFeeBillingPeriod,
+    period: meteroid_domain::enums::SubscriptionFeeBillingPeriod,
 ) -> StoreResult<()> {
     let Some(months) = period
         .as_billing_period_opt()
@@ -354,7 +354,7 @@ pub(crate) fn validate_price(price: rust_decimal::Decimal) -> StoreResult<()> {
 fn validate_terms(phase: &SubscriptionPhaseInput) -> StoreResult<()> {
     if phase.terms.prorated
         && (phase.terms.plan.is_some()
-            || phase.terms.minimum != crate::domain::subscription_phases::PhaseMinimum::Kept)
+            || phase.terms.minimum != meteroid_domain::subscription_phases::PhaseMinimum::Kept)
     {
         return Err(invalid(
             "a phase inside a period prices fees and seats: plans and minimums change on renewals",
@@ -393,7 +393,7 @@ fn validate_terms(phase: &SubscriptionPhaseInput) -> StoreResult<()> {
     for promotion in &phase.terms.promotions {
         crate::services::phase_offers::validate(promotion)?;
     }
-    if let crate::domain::subscription_phases::PhaseMinimum::Amount { amount_subunit, .. } =
+    if let meteroid_domain::subscription_phases::PhaseMinimum::Amount { amount_subunit, .. } =
         &phase.terms.minimum
         && *amount_subunit <= 0
     {
@@ -570,7 +570,7 @@ pub(crate) async fn make_new_products_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
     plan_version_id: common_domain::ids::PlanVersionId,
-    terms: &mut crate::domain::subscription_phases::PhaseTerms,
+    terms: &mut meteroid_domain::subscription_phases::PhaseTerms,
 ) -> StoreResult<()> {
     let mut family = None;
     for component in &mut terms.components {
@@ -687,7 +687,7 @@ pub(crate) fn lineage_of(row: &SubscriptionComponentRow) -> SubscriptionPriceCom
 
 /// Component rows as they bill on a day, by row.
 pub(crate) struct RowFees(
-    std::collections::HashMap<SubscriptionPriceComponentId, crate::domain::SubscriptionComponent>,
+    std::collections::HashMap<SubscriptionPriceComponentId, meteroid_domain::SubscriptionComponent>,
 );
 
 impl RowFees {
@@ -711,7 +711,7 @@ impl RowFees {
     pub(crate) fn component(
         &self,
         row: &SubscriptionComponentRow,
-    ) -> StoreResult<&crate::domain::SubscriptionComponent> {
+    ) -> StoreResult<&meteroid_domain::SubscriptionComponent> {
         self.0
             .get(&row.id)
             .ok_or_else(|| invalid(format!("{} has no fee to price", row.name)))
@@ -743,7 +743,7 @@ async fn priced_fee(
             ))
         })?,
         PhasePricing::ListRate(rate) => base
-            .share_of(rate, crate::domain::subscription_phases::precision_of(currency))
+            .share_of(rate, meteroid_domain::subscription_phases::precision_of(currency))
             .ok_or_else(|| invalid(format!("{name} is priced by its events: a phase prices it by an amount of its own, not a share")))?,
         PhasePricing::Fee(fee) => {
             if !fee.same_shape(base) {
@@ -756,7 +756,7 @@ async fn priced_fee(
         PhasePricing::Entry(entry) => {
             let (fee, _) = crate::services::subscriptions::insert::context::resolve_fee_read_only(
                 conn,
-                &crate::domain::prices::FeeStructure::of_fee(base),
+                &meteroid_domain::prices::FeeStructure::of_fee(base),
                 entry,
                 tenant_id,
                 product_id,
@@ -849,8 +849,8 @@ async fn added_charge_tx(
     subscription_id: SubscriptionId,
     rows: &[SubscriptionComponentRow],
     start: NaiveDate,
-    component: &crate::domain::subscription_phases::PhaseComponent,
-    product: &crate::domain::subscription_phases::PhaseProduct,
+    component: &meteroid_domain::subscription_phases::PhaseComponent,
+    product: &meteroid_domain::subscription_phases::PhaseProduct,
     pricing: PhasePricing<'_>,
     seats: impl Fn(&SubscriptionFee) -> Option<u32>,
 ) -> StoreResult<ResolvedComponentInsert> {
@@ -905,7 +905,7 @@ async fn added_charge_tx(
 
 /// Whether `terms` remove the charge `row` is a row of.
 fn removes_charge(
-    terms: &crate::domain::subscription_phases::PhaseTerms,
+    terms: &meteroid_domain::subscription_phases::PhaseTerms,
     row: &SubscriptionComponentRow,
 ) -> bool {
     terms.components.iter().any(|component| {
@@ -999,7 +999,7 @@ fn seats_of(input: &SubscriptionPhaseInput, fee: &SubscriptionFee) -> Option<u32
 pub(crate) async fn name_seats_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
-    seats: &mut [crate::domain::scheduled_events::PhaseSeats],
+    seats: &mut [meteroid_domain::scheduled_events::PhaseSeats],
 ) -> StoreResult<()> {
     for floor in seats {
         floor.code = db(diesel_models::managed_quantities::ManagedQuantityRow::find(
@@ -1032,7 +1032,7 @@ fn phase_add_on_row_id(
 #[derive(Default)]
 struct FlooredAddOns {
     close: Vec<common_domain::ids::SubscriptionAddOnId>,
-    insert: Vec<crate::domain::scheduled_events::ResolvedAddOnInsert>,
+    insert: Vec<meteroid_domain::scheduled_events::ResolvedAddOnInsert>,
     /// The quantities a seat add-on in force counts.
     counted: Vec<common_domain::ids::ManagedQuantityId>,
 }
@@ -1052,7 +1052,7 @@ pub(crate) fn is_phase_add_on_row(
 }
 
 fn removes_add_on(
-    terms: &crate::domain::subscription_phases::PhaseTerms,
+    terms: &meteroid_domain::subscription_phases::PhaseTerms,
     add_on_id: common_domain::ids::AddOnId,
 ) -> bool {
     terms
@@ -1076,9 +1076,9 @@ async fn phase_add_ons_tx(
     replay: bool,
     inactive: &mut Vec<String>,
 ) -> StoreResult<FlooredAddOns> {
-    use crate::domain::scheduled_events::ResolvedAddOnInsert;
-    use crate::domain::subscription_add_ons::SubscriptionAddOnCustomization;
     use diesel_models::subscription_add_ons::SubscriptionAddOnRow;
+    use meteroid_domain::scheduled_events::ResolvedAddOnInsert;
+    use meteroid_domain::subscription_add_ons::SubscriptionAddOnCustomization;
     let start = input.start_date;
     let rows = db(SubscriptionAddOnRow::list_fact_rows(conn, subscription_id).await)?;
     let (_, resolved) = crate::repositories::subscriptions::resolve_rows_on(
@@ -1126,7 +1126,7 @@ async fn phase_add_ons_tx(
     let mut targets: Vec<(
         &SubscriptionAddOnRow,
         PhasePricing<'_>,
-        Option<&crate::domain::subscription_phases::PhaseAddOn>,
+        Option<&meteroid_domain::subscription_phases::PhaseAddOn>,
     )> = Vec::new();
     let mut reopened: Vec<(&SubscriptionAddOnRow, PhasePricing<'_>, Option<u32>)> = Vec::new();
     let mut added = Vec::new();
@@ -1239,7 +1239,7 @@ async fn phase_add_ons_tx(
                     .fee
                     .share_of(
                         rate,
-                        crate::domain::subscription_phases::precision_of(&sold.currency),
+                        meteroid_domain::subscription_phases::precision_of(&sold.currency),
                     )
                     .ok_or_else(|| invalid(format!("{} is priced by its events: a phase prices it by an amount of its own, not a share", resolved.name)))?,
                 _ => resolved.fee.clone(),
@@ -1535,7 +1535,7 @@ pub(in crate::services) async fn write_phase_as_tx(
             if replay
                 && named.terms.plan.is_none()
                 && named.terms.minimum
-                    == crate::domain::subscription_phases::PhaseMinimum::Kept =>
+                    == meteroid_domain::subscription_phases::PhaseMinimum::Kept =>
         {
             named.terms.prorated = true;
             prorated_by_replay = true;
@@ -1601,7 +1601,7 @@ pub(in crate::services) async fn write_phase_as_tx(
 
     let event_data = match &input.terms.plan {
         Some(plan) => {
-            if input.terms.minimum != crate::domain::subscription_phases::PhaseMinimum::Kept {
+            if input.terms.minimum != meteroid_domain::subscription_phases::PhaseMinimum::Kept {
                 return Err(invalid(
                     "a phase switching plan takes the new plan's minimum: set another in a later phase",
                 ));
@@ -1651,7 +1651,7 @@ pub(in crate::services) async fn write_phase_as_tx(
                     Some(id) if offered.contains(&id) => {
                         match component.pricing().map_err(Report::new)? {
                             PhasePricing::Amount(price) => {
-                                prices.push(crate::domain::subscription_changes::TargetPrice {
+                                prices.push(meteroid_domain::subscription_changes::TargetPrice {
                                     component_id: id,
                                     price,
                                 });
@@ -1675,12 +1675,12 @@ pub(in crate::services) async fn write_phase_as_tx(
                     &services.store,
                     tenant_id,
                     subscription_id,
-                    crate::domain::subscription_changes::PlanTarget {
+                    meteroid_domain::subscription_changes::PlanTarget {
                         version: plan.plan_version_id,
                         option: plan
                             .option
                             .clone()
-                            .map(crate::domain::plan_options::PlanOptionRef::Alias),
+                            .map(meteroid_domain::plan_options::PlanOptionRef::Alias),
                         prices,
                     },
                     crate::services::subscriptions::plan_change::SwitchFrom {
@@ -2082,10 +2082,10 @@ async fn refuse_lowering_inside_period(
         &[SubscriptionPriceComponentId],
         &[ResolvedComponentInsert],
         &[common_domain::ids::SubscriptionAddOnId],
-        &[crate::domain::scheduled_events::ResolvedAddOnInsert],
+        &[meteroid_domain::scheduled_events::ResolvedAddOnInsert],
     ),
 ) -> StoreResult<()> {
-    use crate::domain::subscription_changes::{AddedComponent, RemovedComponent};
+    use meteroid_domain::subscription_changes::{AddedComponent, RemovedComponent};
     let (component_close, component_insert, addon_close, addon_insert) = written;
     let removed_of = |name: &str, fee: SubscriptionFee, period, key: uuid::Uuid| RemovedComponent {
         name: name.to_string(),
@@ -2203,7 +2203,8 @@ async fn refuse_lowering_inside_period(
             ))));
         }
     }
-    let precision = crate::constants::Currencies::resolve_currency_precision(currency).unwrap_or(2);
+    let precision =
+        meteroid_domain::constants::Currencies::resolve_currency_precision(currency).unwrap_or(2);
     if under_minimum
         && !crate::services::subscriptions::amendment::only_raises(&added, &removed, precision)
     {
@@ -2229,9 +2230,9 @@ pub(crate) async fn refuse_minimum_edit_while_phased_tx(
     )
     .await)?
     {
-        let event = crate::domain::scheduled_events::ScheduledEvent::try_from(change)?;
+        let event = meteroid_domain::scheduled_events::ScheduledEvent::try_from(change)?;
         if let ScheduledEventData::ApplyPhase { minimum, .. } = event.event_data
-            && minimum != crate::domain::subscription_phases::PhaseMinimum::Kept
+            && minimum != meteroid_domain::subscription_phases::PhaseMinimum::Kept
         {
             return Err(invalid(
                 "A phase still to start sets the minimum commitment: edit the subscription's phases",

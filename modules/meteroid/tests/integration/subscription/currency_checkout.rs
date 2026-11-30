@@ -3,11 +3,11 @@
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, PlanId, PlanVersionId, PriceComponentId, PriceId};
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
-use meteroid_store::domain::SubscriptionFee;
-use meteroid_store::domain::checkout_sessions::CheckoutType;
-use meteroid_store::domain::coupons::{CouponDiscount, CouponNew, CouponOptions};
-use meteroid_store::domain::prices::Pricing;
-use meteroid_store::domain::{CheckoutSession, CreateCheckoutSession};
+use meteroid_domain::SubscriptionFee;
+use meteroid_domain::checkout_sessions::CheckoutType;
+use meteroid_domain::coupons::{CouponDiscount, CouponNew, CouponOptions};
+use meteroid_domain::prices::Pricing;
+use meteroid_domain::{CheckoutSession, CreateCheckoutSession};
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 use meteroid_store::repositories::coupons::CouponInterface;
 use rust_decimal::Decimal;
@@ -87,10 +87,7 @@ fn session(version: PlanVersionId, option: Option<&str>) -> CreateCheckoutSessio
     }
 }
 
-async fn preview(
-    env: &TestEnv,
-    session: &CheckoutSession,
-) -> meteroid_store::domain::SubscriptionDetails {
+async fn preview(env: &TestEnv, session: &CheckoutSession) -> meteroid_domain::SubscriptionDetails {
     env.services()
         .build_preview_subscription_details(session, TENANT_ID, None)
         .await

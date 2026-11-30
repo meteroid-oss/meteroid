@@ -1,8 +1,8 @@
-use crate::StoreResult;
-use crate::domain::BillableMetric;
 use crate::services::clients::usage::GroupedUsageData;
 use chrono::NaiveDateTime;
 use common_domain::ids::{CustomerId, TenantId};
+use meteroid_domain::BillableMetric;
+use meteroid_domain::StoreResult;
 
 /// Which events a usage read counts; mirrors the metering-side filter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

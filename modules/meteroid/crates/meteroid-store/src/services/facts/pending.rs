@@ -39,22 +39,22 @@ use scoped_futures::ScopedFutureExt;
 use serde::{Deserialize, Serialize};
 
 use super::db;
-use crate::StoreResult;
-use crate::domain::SubscriptionStatusEnum;
-use crate::domain::enums::BillingPeriodEnum;
-use crate::domain::scheduled_events::{
+use crate::services::ServicesEdge;
+use crate::store::PgConn;
+use meteroid_domain::StoreResult;
+use meteroid_domain::SubscriptionStatusEnum;
+use meteroid_domain::enums::BillingPeriodEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::scheduled_events::{
     ComponentMapping, ResolvedAddOnInsert, ResolvedComponentInsert, ScheduledEvent,
     ScheduledEventData, ScheduledEventNew,
 };
-use crate::domain::slot_transactions::SlotTransactionNewInternal;
-use crate::domain::subscription_add_ons::{SubscriptionAddOnNew, SubscriptionAddOnNewInternal};
-use crate::domain::subscription_components::{
+use meteroid_domain::slot_transactions::SlotTransactionNewInternal;
+use meteroid_domain::subscription_add_ons::{SubscriptionAddOnNew, SubscriptionAddOnNewInternal};
+use meteroid_domain::subscription_components::{
     SubscriptionComponentNew, SubscriptionComponentNewInternal, SubscriptionFee,
 };
-use crate::domain::subscription_phases::PhaseMinimum;
-use crate::errors::StoreError;
-use crate::services::ServicesEdge;
-use crate::store::PgConn;
+use meteroid_domain::subscription_phases::PhaseMinimum;
 
 /// The rows a pending change writes when it applies on `on`, ids aside: rows it closes end on
 /// `on`, rows it opens start on `on`.
@@ -1346,8 +1346,8 @@ pub(crate) async fn amendment_cadence_window_tx(
     on: NaiveDate,
     change: Option<&PendingFacts>,
 ) -> StoreResult<Option<PlanWindowFact>> {
-    use crate::domain::enums::SubscriptionFeeBillingPeriod;
     use crate::services::invoice_lines::cadence::CadenceSubject;
+    use meteroid_domain::enums::SubscriptionFeeBillingPeriod;
 
     use diesel_models::enums::SubscriptionStatusEnum;
     let sub = db(SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await)?
@@ -1826,7 +1826,7 @@ pub async fn write_pending_scheduled_changes(
 }
 
 fn sql_error(error: diesel::result::Error) -> Report<StoreError> {
-    crate::errors::StoreErrorContainer::from(error).into()
+    meteroid_domain::errors::StoreErrorContainer::from(error).into()
 }
 
 /// One pending change written as facts and moved to `subscription_change` with them; rolled back
@@ -1888,7 +1888,7 @@ async fn write_pending_event(conn: &mut PgConn, row: PendingEventRow) -> StoreRe
                 db(diesel_models::query::credit_inputs::bump_customer(conn, &lock).await)
             }
             .await;
-            written.map_err(crate::errors::StoreErrorContainer::from)
+            written.map_err(meteroid_domain::errors::StoreErrorContainer::from)
         })
         .await;
     written.map_err(Into::into)

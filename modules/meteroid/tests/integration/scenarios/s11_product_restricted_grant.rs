@@ -2,13 +2,11 @@
 //! pays only fine-tuning lines, a customer-wide top-up pays the rest, and the invoice shows both.
 use common_domain::actor::Actor;
 use common_domain::ids::ProductId;
-use meteroid_store::domain::credit::{CreditApplication, GrantClassification, GrantScope};
-use meteroid_store::domain::enums::{BillingMetricAggregateEnum, BillingPeriodEnum, FeeTypeEnum};
-use meteroid_store::domain::price_components::{
-    PriceEntry, PriceInput, ProductRef, UsagePricingModel,
-};
-use meteroid_store::domain::prices::{FeeStructure, Pricing, UsageModel};
-use meteroid_store::domain::{BillableMetricNew, UnitConversionRoundingEnum};
+use meteroid_domain::credit::{CreditApplication, GrantClassification, GrantScope};
+use meteroid_domain::enums::{BillingMetricAggregateEnum, BillingPeriodEnum, FeeTypeEnum};
+use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef, UsagePricingModel};
+use meteroid_domain::prices::{FeeStructure, Pricing, UsageModel};
+use meteroid_domain::{BillableMetricNew, UnitConversionRoundingEnum};
 use meteroid_store::repositories::ProductFamilyInterface;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;

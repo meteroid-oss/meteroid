@@ -19,12 +19,12 @@ use common_domain::ids::{
 };
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use meteroid_app::features::gates;
+use meteroid_domain::coupons::CouponDiscount;
+use meteroid_domain::entitlement_fold::{Effect, Tier};
+use meteroid_domain::enums::FeatureStatusEnum;
+use meteroid_domain::offers as domain;
+use meteroid_domain::trials::TrialEligibility;
 use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_store::domain::coupons::CouponDiscount;
-use meteroid_store::domain::entitlement_fold::{Effect, Tier};
-use meteroid_store::domain::enums::FeatureStatusEnum;
-use meteroid_store::domain::offers as domain;
-use meteroid_store::domain::trials::TrialEligibility;
 use meteroid_store::repositories::CatalogCodesInterface;
 use meteroid_store::repositories::add_ons::AddOnInterface;
 use rust_decimal::Decimal;
@@ -441,7 +441,7 @@ pub enum OfferGrantInput {
 
 fn currency_in(raw: &str, pointer: &str) -> Result<String, Problem> {
     let code = raw.trim().to_ascii_uppercase();
-    if meteroid_store::constants::Currencies::resolve_currency(&code).is_some() {
+    if meteroid_domain::constants::Currencies::resolve_currency(&code).is_some() {
         Ok(code)
     } else {
         Err(Problem::field(

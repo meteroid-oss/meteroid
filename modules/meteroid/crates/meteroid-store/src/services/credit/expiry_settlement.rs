@@ -14,10 +14,6 @@ use super::billing_windows::{
     PlannedWindow, customer_windows, price_window_groups, resolve_window_taxes, windows_at,
 };
 use crate::Store;
-use crate::StoreResult;
-use crate::domain::credit::GrantRollover;
-use crate::domain::{LineItem, SubscriptionDetails, UsagePeriod};
-use crate::errors::StoreError;
 use crate::hooks::CreditControlHooks;
 use crate::repositories::credit::allocation::GrantPool;
 use crate::repositories::credit::customer_credit::{
@@ -46,6 +42,10 @@ use diesel_models::customer_credit::{
 use diesel_models::query::credit_usage::{ConsolidatedDrafts, list_draft_recurring_periods};
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::credit::GrantRollover;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{LineItem, SubscriptionDetails, UsagePeriod};
 use scoped_futures::ScopedFutureExt;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -374,7 +374,7 @@ async fn open_periods_of(
                     .await?,
             ),
         };
-        let invoice_type: crate::domain::enums::InvoiceType = draft.invoice_type.clone().into();
+        let invoice_type: meteroid_domain::enums::InvoiceType = draft.invoice_type.clone().into();
         let (anchor, span) = crate::services::invoice_lines::invoice_lines::billed_at(
             conn,
             tenant_id,
@@ -901,7 +901,7 @@ fn add_owed(
     owed: &mut Vec<UsageOwed>,
     window: &PlannedWindow,
     amount: i64,
-    taxes: &[crate::domain::TaxDetail],
+    taxes: &[meteroid_domain::TaxDetail],
 ) -> StoreResult<()> {
     match owed
         .iter_mut()
@@ -1032,7 +1032,7 @@ async fn overage_owed<'w>(
             let Some(overage) = window.overage.as_ref() else {
                 continue;
             };
-            let money = crate::domain::credit_units::beyond_balance_money_minor(
+            let money = meteroid_domain::credit_units::beyond_balance_money_minor(
                 used - share,
                 window.precision,
                 overage.rate,

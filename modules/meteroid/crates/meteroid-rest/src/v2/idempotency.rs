@@ -23,7 +23,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::{HeaderValue, Method, Request, StatusCode, response::Parts};
-use meteroid_store::domain::credit::ApiIdempotency;
+use meteroid_domain::credit::ApiIdempotency;
 use meteroid_store::repositories::{
     ApiIdempotentResponsesInterface, ApiResponseClaim, V2_OPERATION, WriteMark,
 };
@@ -321,14 +321,12 @@ pub async fn idempotency(
             let task = {
                 let (state, auth, identity) = (state.clone(), auth.clone(), identity.clone());
                 let settled = mark.clone();
-                meteroid_store::domain::workflow_origin::spawn_in_origin(mark.clone().scope(
-                    async move {
-                        let response = next
-                            .run(Request::from_parts(parts, Body::from(bytes)))
-                            .await;
-                        settle(&state, &auth, &identity, &settled, response).await
-                    },
-                ))
+                meteroid_domain::workflow_origin::spawn_in_origin(mark.clone().scope(async move {
+                    let response = next
+                        .run(Request::from_parts(parts, Body::from(bytes)))
+                        .await;
+                    settle(&state, &auth, &identity, &settled, response).await
+                }))
             };
             match task.await {
                 Ok(response) => response,

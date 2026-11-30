@@ -14,11 +14,11 @@ use crate::meteroid_it;
 use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, ProductId};
+use meteroid_domain::enums::FeeTypeEnum;
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::prices::FeeStructure;
+use meteroid_domain::products::ProductNew;
 use meteroid_grpc::meteroid::api;
-use meteroid_store::domain::enums::FeeTypeEnum;
-use meteroid_store::domain::outbox_event::OutboxEvent;
-use meteroid_store::domain::prices::FeeStructure;
-use meteroid_store::domain::products::ProductNew;
 use meteroid_store::repositories::products::{ProductInterface, ProductUpdate};
 use reqwest::StatusCode;
 
@@ -468,7 +468,7 @@ async fn v1_product_fee_structure_round_trips() {
 #[tokio::test]
 async fn product_events_carry_the_kept_fee_type() {
     use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
-    use meteroid_store::domain::pgmq::PgmqQueue;
+    use meteroid_domain::pgmq::PgmqQueue;
     use meteroid_store::repositories::pgmq::PgmqInterface;
 
     let env = test_env().await;
@@ -622,10 +622,7 @@ async fn v1_plan_replace_keeps_a_billed_trial_sent_back() {
         )
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refusal}");
-    assert_eq!(
-        refusal["message"],
-        meteroid_store::domain::trials::TRIAL_IS_FREE
-    );
+    assert_eq!(refusal["message"], meteroid_domain::trials::TRIAL_IS_FREE);
     assert_eq!(f.get(&path).await["trial"]["duration_days"], 14);
 
     let mut free = as_read;

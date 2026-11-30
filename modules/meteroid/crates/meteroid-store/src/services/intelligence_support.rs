@@ -7,14 +7,15 @@ use std::sync::Arc;
 use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::ids::{BillableMetricId, PlanVersionId, SubscriptionId, TenantId};
 
-use crate::domain::customer_emails::{EmailContext, EmailKind};
-use crate::domain::{BillableMetric, ComponentParameterization, Invoice, SubscriptionDetails};
+use crate::Store;
 use crate::services::clients::usage::UsageClient;
-use crate::services::invoice_lines::invoice_lines::ComputedInvoiceContent;
 use crate::services::invoice_lines::minimum::PeriodTrueUp;
 use crate::services::{Services, ServicesEdge};
 use crate::store::PgConn;
-use crate::{Store, StoreResult};
+use meteroid_domain::StoreResult;
+use meteroid_domain::customer_emails::{EmailContext, EmailKind};
+use meteroid_domain::invoice_lines::ComputedInvoiceContent;
+use meteroid_domain::{BillableMetric, ComponentParameterization, Invoice, SubscriptionDetails};
 
 pub use super::entitlements::{LimitedUsage, SubscriptionCycle, USAGE_FETCH_CONCURRENCY};
 pub use super::invoices::upcoming::upcoming_invoice_details;
@@ -22,7 +23,7 @@ pub use super::subscriptions::plan_change::PreparedPlanChange;
 pub use super::subscriptions::utils::{
     MrrLine, calculate_mrr, floor_subscription_mrr, monthly_share,
 };
-pub use crate::domain::credit::stop_reason_of;
+pub use meteroid_domain::credit::stop_reason_of;
 
 /// Queues a customer email inside the caller's transaction; `dedupe_key` collapses repeats.
 pub async fn enqueue_customer_email_on_tx(
@@ -111,7 +112,7 @@ impl SignalServices {
         actor: common_domain::actor::Actor,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
-        phases: Vec<crate::domain::subscription_phases::SubscriptionPhaseInput>,
+        phases: Vec<meteroid_domain::subscription_phases::SubscriptionPhaseInput>,
         then: F,
     ) -> StoreResult<()>
     where

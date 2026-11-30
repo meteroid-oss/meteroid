@@ -1,7 +1,5 @@
 //! An issued invoice's account (`billing_core::settlement`), loaded under the invoice lock, and its
 //! state written: the only writer of an issued invoice's `amount_due` and `payment_status` (R-125).
-use crate::StoreResult;
-use crate::errors::StoreError;
 use crate::store::PgConn;
 use billing_core::settlement::{
     Account, Carry, Charge, Collection, MoveStatus, Note, NoteKind, NoteStatus, PaymentStatus,
@@ -20,6 +18,8 @@ use diesel_models::invoices::InvoiceRow;
 use diesel_models::lock::CustomerLock;
 use diesel_models::payments::PaymentTransactionRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
 
 /// What settling an invoice wrote.
 #[derive(Debug)]
@@ -247,10 +247,10 @@ async fn settle_carried_sources_tx(conn: &mut PgConn, invoice: &InvoiceRow) -> S
     for source in sources {
         let settled = settle_tx(conn, invoice.tenant_id, source, invoice.paid_at).await?;
         if settled.paid_now {
-            let paid: crate::domain::Invoice = settled.row.try_into()?;
+            let paid: meteroid_domain::Invoice = settled.row.try_into()?;
             crate::repositories::outbox::publish_outbox_events_tx(
                 conn,
-                vec![crate::domain::outbox_event::OutboxEvent::invoice_paid(
+                vec![meteroid_domain::outbox_event::OutboxEvent::invoice_paid(
                     (&paid).into(),
                 )],
             )

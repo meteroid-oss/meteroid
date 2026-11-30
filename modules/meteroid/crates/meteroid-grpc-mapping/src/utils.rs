@@ -64,7 +64,7 @@ pub trait PaginationExt {
     fn into_response(&self, total_pages: u32, total_items: u64) -> Option<PaginationResponse>;
 
     #[allow(clippy::wrong_self_convention)]
-    fn into_domain(&self) -> meteroid_store::domain::PaginationRequest;
+    fn into_domain(&self) -> meteroid_domain::PaginationRequest;
 }
 
 impl PaginationExt for Option<Pagination> {
@@ -77,8 +77,8 @@ impl PaginationExt for Option<Pagination> {
         })
     }
 
-    fn into_domain(&self) -> meteroid_store::domain::PaginationRequest {
-        meteroid_store::domain::PaginationRequest {
+    fn into_domain(&self) -> meteroid_domain::PaginationRequest {
+        meteroid_domain::PaginationRequest {
             page: self.as_ref().map_or(0, |p| p.page),
             per_page: self.as_ref().and_then(|p| p.per_page),
         }

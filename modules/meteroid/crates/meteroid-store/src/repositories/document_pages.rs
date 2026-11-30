@@ -1,15 +1,15 @@
 //! Invoices and credit notes as API v2 lists them (ADR-0013 §11): by keyset in SQL, the
 //! collections being unbounded.
-use crate::StoreResult;
-use crate::domain::enums::{CreditNoteStatus, InvoicePaymentStatus, InvoiceStatusEnum};
-use crate::domain::{CreditNote, InvoiceWithCustomer};
-use crate::errors::StoreError;
 use crate::store::Store;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use common_domain::ids::{CreditNoteId, CustomerId, InvoiceId, SubscriptionId, TenantId};
 use diesel_models::credit_notes::CreditNoteRow;
 use diesel_models::invoices::InvoiceRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::enums::{CreditNoteStatus, InvoicePaymentStatus, InvoiceStatusEnum};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{CreditNote, InvoiceWithCustomer};
 
 /// What a page of invoices is narrowed to.
 #[derive(Debug, Clone, Default)]

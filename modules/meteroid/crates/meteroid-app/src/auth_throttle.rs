@@ -17,7 +17,7 @@
 //! one) is shared across replicas. Without a backend, or when it fails, the limiter allows the
 //! request — same behavior as the rest of the codebase.
 
-use meteroid_store::domain::org_security_audit_log::SecurityRequestContext;
+use meteroid_domain::org_security_audit_log::SecurityRequestContext;
 use rate_limiter::{RateLimitConfig, RateLimitResult, RateLimiter};
 use sha2::{Digest, Sha256};
 use tonic::Status;

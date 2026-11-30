@@ -24,8 +24,8 @@ use rstest::rstest;
 
 use crate::data::ids::*;
 use crate::harness::{InvoicesAssertExt, SubscriptionAssertExt, TestEnv, subscription, test_env};
-use meteroid_store::domain::CreateCheckoutSession;
-use meteroid_store::domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
+use meteroid_domain::CreateCheckoutSession;
+use meteroid_domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 
 /// Build a second `SubscriptionActivation` checkout session for an already-activated subscription.
@@ -37,7 +37,7 @@ use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 async fn create_activation_session(
     env: &TestEnv,
     subscription_id: common_domain::ids::SubscriptionId,
-) -> meteroid_store::domain::checkout_sessions::CheckoutSession {
+) -> meteroid_domain::checkout_sessions::CheckoutSession {
     let sub = env.get_subscription(subscription_id).await;
 
     env.store()
@@ -50,7 +50,7 @@ async fn create_activation_session(
             billing_day_anchor: Some(sub.billing_day_anchor),
             net_terms: Some(sub.net_terms),
             offer: Default::default(),
-            trial: meteroid_store::domain::trials::TrialRequest::from_days(
+            trial: meteroid_domain::trials::TrialRequest::from_days(
                 env.trial_days(subscription_id)
                     .await
                     .map(|days| u32::try_from(days).unwrap_or(0)),

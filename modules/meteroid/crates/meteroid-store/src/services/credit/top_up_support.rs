@@ -1,10 +1,10 @@
 //! Shared by self-service and automatic top-ups: the anchor operation's metadata, the smallest
 //! charge, and the provider errors as stored and as a customer may read them.
 use super::{invalid, precondition};
-use crate::StoreResult;
 use chrono::{DateTime, Utc};
 use common_domain::ids::CustomerPaymentMethodId;
 use diesel_models::customer_credit::CustomerCreditOperationRow;
+use meteroid_domain::StoreResult;
 use serde_json::Value;
 
 pub(crate) const MAX_ERROR_BYTES: usize = 500;
@@ -14,7 +14,7 @@ const MIN_CHARGE_MINOR_UNITS: i64 = 100;
 
 /// The smallest amount a top-up may charge in `currency`.
 pub fn minimum_charge_minor(currency: &str) -> StoreResult<i64> {
-    let precision = crate::constants::Currencies::resolve_currency_precision(currency)
+    let precision = meteroid_domain::constants::Currencies::resolve_currency_precision(currency)
         .ok_or_else(|| precondition(format!("unsupported top-up currency {currency}")))?;
     Ok(if precision == 0 {
         1

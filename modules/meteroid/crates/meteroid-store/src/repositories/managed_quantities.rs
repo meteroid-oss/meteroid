@@ -1,12 +1,5 @@
 //! The tenant's managed quantities. Created with the seat products and ledgers that use them;
 //! their code is immutable, their name and policies can change.
-use crate::StoreResult;
-use crate::domain::entitlements::{Feature, FeatureKind};
-use crate::domain::enums::FeatureStatusEnum;
-use crate::domain::managed_quantities::{
-    ManagedQuantity, ManagedQuantityNew, ManagedQuantityPatch, validate_quantity_code,
-};
-use crate::errors::StoreError;
 use crate::store::Store;
 use common_domain::ids::{BaseId, FeatureId, ManagedQuantityId, TenantId};
 use diesel_models::customer_credit::CreditRecomputeMarkRow;
@@ -17,6 +10,13 @@ use diesel_models::managed_quantities::{
 };
 use diesel_models::query::managed_quantities::{list_feature_limits, set_feature_limit_quantity};
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::entitlements::{Feature, FeatureKind};
+use meteroid_domain::enums::FeatureStatusEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::managed_quantities::{
+    ManagedQuantity, ManagedQuantityNew, ManagedQuantityPatch, validate_quantity_code,
+};
 use scoped_futures::ScopedFutureExt;
 
 #[async_trait::async_trait]
@@ -288,7 +288,7 @@ pub(crate) async fn quantities_of_units(
     Ok(units
         .iter()
         .filter_map(|unit| {
-            crate::domain::managed_quantities::quantity_of_unit(&quantities, unit)
+            meteroid_domain::managed_quantities::quantity_of_unit(&quantities, unit)
                 .map(|row| ((*unit).to_owned(), row.clone()))
         })
         .collect())
@@ -309,7 +309,7 @@ pub(crate) async fn ensure_quantity_of_unit(
     {
         return Ok(found);
     }
-    let code = crate::domain::managed_quantities::quantity_code(unit);
+    let code = meteroid_domain::managed_quantities::quantity_code(unit);
     validate_quantity_code(&code).map_err(|_| {
         Report::new(StoreError::InvalidArgument(format!(
             "a seat charge names the quantity it counts: {unit:?} names none"

@@ -5,11 +5,11 @@ use crate::subscriptions::model::{Subscription, SubscriptionDetails, UsageFilter
 use chrono::{NaiveDate, NaiveTime};
 use common_domain::ids::{AliasOr, CustomerId, ResourceId, TenantId};
 use meteroid_app::errors::RestApiError;
+use meteroid_domain::CreateSubscription;
+use meteroid_domain::SubscriptionStatusEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::resources::ResourceType;
 use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_store::domain::CreateSubscription;
-use meteroid_store::domain::SubscriptionStatusEnum;
-use meteroid_store::domain::resources::ResourceType;
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::ResourcesInterface;
 use meteroid_store::repositories::resources::ResourceUpsert;
 use meteroid_store::{Services, Store};
@@ -248,7 +248,7 @@ fn conflicting() -> RestApiError {
 pub async fn update_resource(
     store: &Store,
     tenant_id: TenantId,
-    current: &meteroid_store::domain::Subscription,
+    current: &meteroid_domain::Subscription,
     filter: Option<&UsageFilter>,
     asked: Option<Option<ResourceId>>,
 ) -> Result<Option<Option<ResourceId>>, RestApiError> {

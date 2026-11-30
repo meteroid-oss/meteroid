@@ -15,19 +15,19 @@ use error_stack::Report;
 use rust_decimal::Decimal;
 
 use super::{db, invalid};
-use crate::StoreResult;
-use crate::domain::coupons::{
+use meteroid_domain::StoreResult;
+use meteroid_domain::coupons::{
     Coupon, CouponDiscount, fixed_amounts_to_row, validate_fixed_amounts,
 };
-use crate::domain::offers::{
+use meteroid_domain::errors::{StoreError, TrialRefusal};
+use meteroid_domain::offers::{
     GrantDefinition, GrantDuration, Keep, Offer, OfferGrant, OfferGrantNew, OfferNew, OfferPatch,
     OfferTrial, PlanStartOffer, StartOfferChange, grant_of_row, grant_row,
 };
-use crate::domain::trials::{
+use meteroid_domain::trials::{
     MAX_TRIAL_DAYS, TRIAL_IS_FREE, TrialEligibility, TrialEndAction, TrialWithoutCard,
     end_action_of,
 };
-use crate::errors::{StoreError, TrialRefusal};
 
 /// The offers of `rows` with their live grants.
 pub(crate) async fn offers_of_rows(
@@ -304,7 +304,7 @@ async fn grant_coupon_tx(
     let id = CouponId::new();
     let row = CouponRowNew {
         id,
-        code: crate::domain::coupons::grant_code(id),
+        code: meteroid_domain::coupons::grant_code(id),
         description: label.chars().take(200).collect(),
         tenant_id,
         discount: Some((&discount).try_into()?),
@@ -414,7 +414,8 @@ pub(crate) async fn create_as_tx(
 ) -> StoreResult<Offer> {
     checked_name(&offer.name, offer.description.as_deref())?;
     if let Some(code) = code.as_deref() {
-        crate::domain::catalog_codes::validate_code(code, OfferId::PREFIX).map_err(Report::new)?;
+        meteroid_domain::catalog_codes::validate_code(code, OfferId::PREFIX)
+            .map_err(Report::new)?;
     }
     if offer.trial.is_none() && offer.grants.is_empty() {
         return Err(invalid("an offer gives a trial, grants or both"));
@@ -710,8 +711,8 @@ pub(crate) async fn used_by_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
     offers: &[OfferId],
-) -> StoreResult<HashMap<OfferId, crate::domain::offers::OfferUse>> {
-    let mut used: HashMap<OfferId, crate::domain::offers::OfferUse> = HashMap::new();
+) -> StoreResult<HashMap<OfferId, meteroid_domain::offers::OfferUse>> {
+    let mut used: HashMap<OfferId, meteroid_domain::offers::OfferUse> = HashMap::new();
     for (offer, plans) in
         crate::services::trials::catalog::plans_of_tx(conn, tenant_id, offers).await?
     {
@@ -722,7 +723,7 @@ pub(crate) async fn used_by_tx(
             used.entry(offer)
                 .or_default()
                 .coupons
-                .push(crate::domain::offers::OfferCoupon {
+                .push(meteroid_domain::offers::OfferCoupon {
                     id: coupon.id,
                     code: coupon.code.unwrap_or_default(),
                 });

@@ -7,9 +7,9 @@
 
 use super::events::NormalizedEventKind;
 use super::model::{ChargeOutcome, RequiresActionInstruction};
-use crate::domain::PaymentStatusEnum;
-use crate::domain::payment_transactions::{PaymentIntent, PaymentNextAction};
 use common_domain::ids::{PaymentTransactionId, TenantId};
+use meteroid_domain::PaymentStatusEnum;
+use meteroid_domain::payment_transactions::{PaymentIntent, PaymentNextAction};
 use secrecy::{ExposeSecret, SecretString};
 
 /// The provider's external id and the next action the portal completes.

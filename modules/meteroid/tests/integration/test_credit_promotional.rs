@@ -7,8 +7,8 @@ use crate::test_customer_credit::{finalize, line, pay_amount};
 use chrono::{Duration, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::CreditGrantId;
-use meteroid_store::domain::enums::InvoicePaymentStatus;
-use meteroid_store::domain::{Invoice, LineItem, TaxDetail, TaxInclusiveQuote};
+use meteroid_domain::enums::InvoicePaymentStatus;
+use meteroid_domain::{Invoice, LineItem, TaxDetail, TaxInclusiveQuote};
 use meteroid_store::repositories::credit_notes::{
     CreateCreditNoteParams, CreditLineItem, CreditType,
 };
@@ -485,7 +485,7 @@ async fn the_draft_previews_exactly_what_finalization_draws() -> TestResult {
 /// Rules: R-087, R-021, R-076
 #[tokio::test]
 async fn the_draft_editor_estimates_what_finalization_draws() -> TestResult {
-    use meteroid_store::domain::UpdateInvoiceParams;
+    use meteroid_domain::UpdateInvoiceParams;
 
     let setup = setup().await;
     let promo = promotional(&setup, Grant::invoice(3_000)).await;
@@ -812,8 +812,8 @@ async fn an_invoice_cancelled_by_a_note_is_settled_by_credit_notes() -> TestResu
 
     // The webhook says so too: `invoice.paid` of the cancelled invoice is a settlement by notes.
     use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
-    use meteroid_store::domain::outbox_event::OutboxEvent;
-    use meteroid_store::domain::pgmq::PgmqQueue;
+    use meteroid_domain::outbox_event::OutboxEvent;
+    use meteroid_domain::pgmq::PgmqQueue;
     use meteroid_store::repositories::pgmq::PgmqInterface;
     let paid_events: Vec<(common_domain::ids::InvoiceId, bool)> = setup
         .store

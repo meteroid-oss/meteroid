@@ -8,7 +8,7 @@ use meteroid_grpc::meteroid::api;
 use meteroid_grpc::meteroid::api::plans::v1::PlanType;
 
 use crate::data::ids::TENANT_ID;
-use meteroid_store::domain::PaginationRequest;
+use meteroid_domain::PaginationRequest;
 use meteroid_store::repositories::InvoiceInterface;
 
 #[tokio::test]

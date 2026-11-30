@@ -1,7 +1,7 @@
 //! The store's lines netted by `billing_core::assembly::tax_inclusive`.
 
-use crate::domain::{CouponLineItem, LineItem, SubLineAttributes, TaxInclusiveQuote};
 use billing_core::assembly::tax_inclusive as core;
+use meteroid_domain::{CouponLineItem, LineItem, SubLineAttributes, TaxInclusiveQuote};
 
 /// Rewrites a line in net terms once the engine has carved the tax out of it.
 ///
@@ -90,10 +90,10 @@ pub(crate) fn net_coupons(coupons: &mut [CouponLineItem], net: Option<Vec<i64>>)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::coupons::CouponDiscount;
-    use crate::domain::{LineItemKind, SubLineItem};
     use chrono::NaiveDate;
     use common_domain::ids::{AppliedCouponId, BaseId, CouponId};
+    use meteroid_domain::coupons::CouponDiscount;
+    use meteroid_domain::{LineItemKind, SubLineItem};
     use rust_decimal::Decimal;
     use rust_decimal_macros::dec;
 

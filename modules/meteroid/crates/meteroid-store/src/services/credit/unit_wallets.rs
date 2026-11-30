@@ -3,16 +3,6 @@
 //! A sale is taxed when it is made, under the unit's product, like a pack granting the unit. Like
 //! every credit purchase, the price excludes tax: tax-inclusive pricing is a plan version's.
 use super::purchase::credit_purchase_line;
-use crate::StoreResult;
-use crate::constants::Currencies;
-use crate::domain::credit::{TopUpPricing, TopUpWalletQuote};
-use crate::domain::credit_exhausted::{CreditExhaustedRule, UsageAtZero};
-use crate::domain::credit_units::{
-    CreditUnit, CreditUnitRef, credits_to_money_minor, overage_rate,
-};
-use crate::domain::prices::{Pricing, validate_credit_pack, validate_credit_rollover};
-use crate::domain::{CreditPurchaseLineName, Customer, LineItem};
-use crate::errors::StoreError;
 use crate::repositories::invoicing_entities::InvoicingEntityInterface;
 use crate::services::credit::{invalid, precondition};
 use crate::services::{Services, ServicesEdge};
@@ -30,6 +20,16 @@ use diesel_models::enums::CreditExhaustedRuleEnum;
 use diesel_models::plan_versions::PlanVersionRow;
 use diesel_models::products::ProductRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::constants::Currencies;
+use meteroid_domain::credit::{TopUpPricing, TopUpWalletQuote};
+use meteroid_domain::credit_exhausted::{CreditExhaustedRule, UsageAtZero};
+use meteroid_domain::credit_units::{
+    CreditUnit, CreditUnitRef, credits_to_money_minor, overage_rate,
+};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::prices::{Pricing, validate_credit_pack, validate_credit_rollover};
+use meteroid_domain::{CreditPurchaseLineName, Customer, LineItem};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -272,7 +272,7 @@ fn sale_of(
     let list_price = price.unit_price.normalize();
     let (unit_price, source) = match (unit_price, customer_price) {
         (Some(price), _) => (
-            crate::domain::credit_units::validate_credit_unit_price(price)?,
+            meteroid_domain::credit_units::validate_credit_unit_price(price)?,
             UnitPriceSource::Override,
         ),
         (None, Some(price)) => (price.normalize(), UnitPriceSource::Customer),
@@ -666,7 +666,7 @@ pub(crate) async fn ensure_pack_products_known<'a>(
     tenant_id: TenantId,
     pricings: impl IntoIterator<Item = &'a Pricing>,
 ) -> StoreResult<()> {
-    let named = crate::domain::credit::sorted_products(
+    let named = meteroid_domain::credit::sorted_products(
         pricings
             .into_iter()
             .flat_map(|pricing| match pricing {
@@ -760,8 +760,8 @@ fn validate_pack_in_unit(
     unit_price: rust_decimal::Decimal,
     quantity: u32,
     credit_amount: rust_decimal::Decimal,
-    expiry: Option<crate::domain::price_components::CreditExpiry>,
-    rollover: Option<&crate::domain::price_components::CreditRollover>,
+    expiry: Option<meteroid_domain::price_components::CreditExpiry>,
+    rollover: Option<&meteroid_domain::price_components::CreditRollover>,
     currency: &str,
     precision: u8,
 ) -> StoreResult<()> {
@@ -780,7 +780,7 @@ fn validate_pack_in_unit(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::price_components::{CreditExpiry, CreditRollover};
+    use meteroid_domain::price_components::{CreditExpiry, CreditRollover};
     use rust_decimal_macros::dec;
 
     fn sale(unit_precision: u8, unit_price: Decimal, currency: &str) -> UnitSale {

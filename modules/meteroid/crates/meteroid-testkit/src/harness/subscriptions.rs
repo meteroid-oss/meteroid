@@ -4,8 +4,8 @@ use common_domain::ids::{CustomerId, SubscriptionId};
 use diesel_models::customers::CustomerRow;
 use diesel_models::subscription_components::SubscriptionComponentRow;
 use diesel_models::subscriptions::SubscriptionRow;
-use meteroid_store::domain::Customer;
-use meteroid_store::domain::subscriptions::PaymentMethodsConfig;
+use meteroid_domain::Customer;
+use meteroid_domain::subscriptions::PaymentMethodsConfig;
 use meteroid_store::services::payment_resolution::ResolvedPaymentMethods;
 
 use crate::data::ids::TENANT_ID;
@@ -31,8 +31,8 @@ impl TestEnv {
             .await
             .iter()
             .filter(|invoice| {
-                invoice.invoice_type == meteroid_store::domain::enums::InvoiceType::Recurring
-                    && invoice.status != meteroid_store::domain::enums::InvoiceStatusEnum::Void
+                invoice.invoice_type == meteroid_domain::enums::InvoiceType::Recurring
+                    && invoice.status != meteroid_domain::enums::InvoiceStatusEnum::Void
                     && invoice.billing_period_start < current
             })
             .count()

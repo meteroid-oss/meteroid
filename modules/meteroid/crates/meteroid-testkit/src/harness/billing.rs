@@ -7,8 +7,8 @@ use meteroid::services::storage::ObjectKind;
 use meteroid::workers::pgmq::processors::{
     run_once_invoice_orchestration, run_once_payment_request,
 };
-use meteroid_store::domain::PaginationRequest;
-use meteroid_store::domain::enums::InvoiceStatusEnum;
+use meteroid_domain::PaginationRequest;
+use meteroid_domain::enums::InvoiceStatusEnum;
 use meteroid_store::repositories::InvoiceInterface;
 
 use crate::data::ids::TENANT_ID;

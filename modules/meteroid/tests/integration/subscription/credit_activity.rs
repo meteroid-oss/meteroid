@@ -13,15 +13,15 @@ use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
 use crate::test_customer_credit::{draft, finalize, line};
 use chrono::{NaiveDate, NaiveTime, Utc};
 use common_domain::ids::{CreditGrantId, SubscriptionId};
+use meteroid_domain::LineItemKind;
+use meteroid_domain::UsagePeriod;
+use meteroid_domain::credit::{
+    CreditGrantSource, CreditGrantState, GrantClassification, GrantRollover, LedgerEntryKind,
+};
+use meteroid_domain::price_components::CreditExpiry;
 use meteroid_store::clients::usage::{
     GroupedUsageData, MockUsageDataParams, MutableMockUsageClient, UsageData,
 };
-use meteroid_store::domain::LineItemKind;
-use meteroid_store::domain::UsagePeriod;
-use meteroid_store::domain::credit::{
-    CreditGrantSource, CreditGrantState, GrantClassification, GrantRollover, LedgerEntryKind,
-};
-use meteroid_store::domain::price_components::CreditExpiry;
 use meteroid_store::repositories::credit::activity::LabelledLedgerEntry;
 use meteroid_store::repositories::credit::{
     CustomerCreditActivityInterface, CustomerCreditWalletsInterface,
@@ -43,9 +43,9 @@ async fn setup() -> MeteroidSetup {
 }
 
 /// A plan's monthly pack: included credit that rolls over in full at period end.
-fn rolling_pack_line(amount: i64) -> meteroid_store::domain::LineItem {
+fn rolling_pack_line(amount: i64) -> meteroid_domain::LineItem {
     let base = line("Monthly credits", 0, false);
-    meteroid_store::domain::LineItem {
+    meteroid_domain::LineItem {
         kind: LineItemKind::Credit,
         credit_grant_amount: Some(amount),
         credit_grant_included: true,
@@ -627,7 +627,7 @@ async fn scoped_credit_views(env: TestEnv) -> TestResult {
         fund_subscription_grant(store, TENANT_ID, CUST_UBER_ID, b, Grant::invoice(2_000)).await;
     let shared = fund(store, TENANT_ID, CUST_UBER_ID, None, 4_000).await;
 
-    let usage_b = meteroid_store::domain::LineItem {
+    let usage_b = meteroid_domain::LineItem {
         subscription_id: Some(b),
         ..line("Usage B", 2_500, true)
     };

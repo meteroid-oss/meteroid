@@ -5,10 +5,8 @@ use diesel::{ExpressionMethods, SelectableHelper};
 use diesel_async::RunQueryDsl;
 use diesel_models::invoice_annex_templates::InvoiceAnnexTemplateRow;
 use diesel_models::schema::{invoice_annex_template, plan_version_annex_template};
+use meteroid_domain::invoice_annex_templates::{AnnexDefinition, AnnexTemplate, AnnexTemplateNew};
 use meteroid_store::Store;
-use meteroid_store::domain::invoice_annex_templates::{
-    AnnexDefinition, AnnexTemplate, AnnexTemplateNew,
-};
 
 pub async fn create_annex_template(store: &Store, new: AnnexTemplateNew) -> AnnexTemplate {
     let definition = match &new.definition {

@@ -4,21 +4,21 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, CheckoutSessionId, CreditNoteId, InvoiceId, SubscriptionId};
-use meteroid_grpc::meteroid::portal::checkout::v1 as portal;
-use meteroid_store::domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
-use meteroid_store::domain::coupons::{CouponDiscount, CouponNew};
-use meteroid_store::domain::enums::InvoiceType;
-use meteroid_store::domain::subscription_add_ons::{
+use meteroid_domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
+use meteroid_domain::coupons::{CouponDiscount, CouponNew};
+use meteroid_domain::enums::InvoiceType;
+use meteroid_domain::invoice_lines::ComputedInvoiceContent;
+use meteroid_domain::subscription_add_ons::{
     CreateSubscriptionAddOn, SubscriptionAddOnCustomization,
 };
-use meteroid_store::domain::subscription_amendment::{
+use meteroid_domain::subscription_amendment::{
     AddOnChanges, ComponentChanges, SubscriptionAmendment,
 };
-use meteroid_store::domain::subscription_changes::{ChangeDocument, PlanChangeMode};
-use meteroid_store::domain::{CreateCheckoutSession, Invoice, SlotUpgradeBillingMode};
+use meteroid_domain::subscription_changes::{ChangeDocument, PlanChangeMode};
+use meteroid_domain::{CreateCheckoutSession, Invoice, SlotUpgradeBillingMode};
+use meteroid_grpc::meteroid::portal::checkout::v1 as portal;
 use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 use meteroid_store::repositories::credit_notes::CreditNoteInterface;
-use meteroid_store::services::invoice_lines::invoice_lines::ComputedInvoiceContent;
 use rstest::rstest;
 use rust_decimal_macros::dec;
 
@@ -131,7 +131,7 @@ async fn written(env: &TestEnv, sub_id: SubscriptionId) -> Vec<(&'static str, i6
 }
 
 /// Each line's subtotal, smallest first.
-fn amounts(lines: &[meteroid_store::domain::LineItem]) -> Vec<i64> {
+fn amounts(lines: &[meteroid_domain::LineItem]) -> Vec<i64> {
     let mut amounts: Vec<i64> = lines.iter().map(|line| line.amount_subtotal).collect();
     amounts.sort();
     amounts
@@ -510,7 +510,7 @@ async fn a_seat_preview_is_what_the_seat_purchase_invoices(#[future] test_env: T
 #[rstest]
 #[tokio::test]
 async fn a_seat_purchase_is_issued_as_its_preview_quotes_it(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::{InvoiceStatusEnum, LineItem};
+    use meteroid_domain::{InvoiceStatusEnum, LineItem};
     use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 
     let env = test_env.await;
@@ -709,7 +709,7 @@ async fn an_add_on_purchase_quote_is_what_the_purchase_invoices(#[future] test_e
 #[rstest]
 #[tokio::test]
 async fn an_add_on_paid_after_its_checkout_is_billed_once(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::connectors::MockChargeBehavior;
+    use meteroid_domain::connectors::MockChargeBehavior;
 
     let env = test_env.await;
     env.seed_payments().await;
@@ -811,10 +811,10 @@ async fn an_add_on_paid_after_its_checkout_is_billed_once(#[future] test_env: Te
 
 /// (total, applied credits, amount due) as the portal quotes the checkout.
 async fn portal_quote(env: &TestEnv, session: CheckoutSessionId) -> (u64, u64, u64) {
-    let token = meteroid_store::jwt_claims::generate_portal_token(
+    let token = meteroid_domain::jwt_claims::generate_portal_token(
         &env.setup.config.jwt_secret,
         TENANT_ID,
-        meteroid_store::jwt_claims::ResourceAccess::CheckoutSession(session),
+        meteroid_domain::jwt_claims::ResourceAccess::CheckoutSession(session),
         None,
         None,
         false,
@@ -883,7 +883,7 @@ async fn a_new_subscription_checkout_quote_is_what_its_first_invoice_bills(
             billing_day_anchor: Some(15),
             net_terms: None,
             offer: Default::default(),
-            trial: meteroid_store::domain::trials::TrialRequest::None,
+            trial: meteroid_domain::trials::TrialRequest::None,
             end_date: None,
             auto_advance_invoices: true,
             charge_automatically: true,
@@ -970,7 +970,7 @@ async fn a_new_subscription_checkout_quote_is_what_its_first_invoice_bills(
 async fn a_swap_on_a_paid_invoice_charges_what_its_preview_says_is_due(
     #[future] test_env: TestEnv,
 ) {
-    use meteroid_store::domain::enums::InvoicePaymentStatus;
+    use meteroid_domain::enums::InvoicePaymentStatus;
 
     let env = test_env.await;
     env.seed_payments().await;
@@ -1174,10 +1174,10 @@ async fn an_amendment_while_the_period_invoice_is_a_draft_credits_it_once_issued
 ) {
     use crate::data::plans::{PlanSeed, SeedComp};
     use common_domain::ids::{PlanId, PlanVersionId, PriceComponentId, PriceId};
-    use meteroid_store::domain::BillingPeriodEnum;
-    use meteroid_store::domain::price_components::{PriceEntry, PriceInput};
-    use meteroid_store::domain::prices::Pricing;
-    use meteroid_store::domain::subscription_amendment::EditComponent;
+    use meteroid_domain::BillingPeriodEnum;
+    use meteroid_domain::price_components::{PriceEntry, PriceInput};
+    use meteroid_domain::prices::Pricing;
+    use meteroid_domain::subscription_amendment::EditComponent;
 
     let env = test_env.await;
     let version = PlanVersionId::new();
@@ -1211,7 +1211,7 @@ async fn an_amendment_while_the_period_invoice_is_a_draft_credits_it_once_issued
         .expect("January's invoice");
     assert_eq!(
         january.status,
-        meteroid_store::domain::enums::InvoiceStatusEnum::Draft
+        meteroid_domain::enums::InvoiceStatusEnum::Draft
     );
 
     let platform = env.get_subscription_components(sub_id).await[0].id;

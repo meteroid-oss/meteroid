@@ -3,22 +3,6 @@
 //! ids leaves here.
 use std::collections::{HashMap, HashSet};
 
-use crate::StoreResult;
-use crate::domain::Price;
-use crate::domain::entitlements::{ConfigValue, ResolvedEntitlement, ResolvedEntitlementValue};
-use crate::domain::enums::BillingPeriodEnum;
-use crate::domain::plan_options::PlanOption;
-use crate::domain::price_cells::{OptionPricing, sold_options};
-use crate::domain::price_components::{OptionPrice, PriceComponent};
-use crate::domain::price_headline::{Catalog, card_period, in_order, narrowed, priced};
-use crate::domain::prices::{FeeStructure, extract_legacy_pricing};
-use crate::domain::pricing_pages::{
-    CardExtra, CardLevel, CardLevels, CardPrice, Highlight, LadderSeller, MAX_COPY_CHARS,
-    MAX_HIDDEN_CHARGES, MAX_HIGHLIGHTS, MAX_ORDERED_CHARGES, PageOption, PlanPricingCharges,
-    PlanPricingPage, PricingCard, PricingCharge, PricingPage, PricingPageRequest,
-    RenderedHighlight, format_quantity, levels_more, money, monthly_equivalent, saving_percent,
-};
-use crate::errors::StoreError;
 use crate::repositories::entitlements::{EntitlementsInterface, ResolveTarget};
 use crate::repositories::purchase_links::validate_redirect_url;
 use crate::store::{PgConn, Store};
@@ -37,6 +21,22 @@ use diesel_models::product_families::ProductFamilyRow;
 use diesel_models::products::ProductRow;
 use diesel_models::tenants::TenantRow;
 use error_stack::Report;
+use meteroid_domain::Price;
+use meteroid_domain::StoreResult;
+use meteroid_domain::entitlements::{ConfigValue, ResolvedEntitlement, ResolvedEntitlementValue};
+use meteroid_domain::enums::BillingPeriodEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::plan_options::PlanOption;
+use meteroid_domain::price_cells::{OptionPricing, sold_options};
+use meteroid_domain::price_components::{OptionPrice, PriceComponent};
+use meteroid_domain::price_headline::{Catalog, card_period, in_order, narrowed, priced};
+use meteroid_domain::prices::{FeeStructure, extract_legacy_pricing};
+use meteroid_domain::pricing_pages::{
+    CardExtra, CardLevel, CardLevels, CardPrice, Highlight, LadderSeller, MAX_COPY_CHARS,
+    MAX_HIDDEN_CHARGES, MAX_HIGHLIGHTS, MAX_ORDERED_CHARGES, PageOption, PlanPricingCharges,
+    PlanPricingPage, PricingCard, PricingCharge, PricingPage, PricingPageRequest,
+    RenderedHighlight, format_quantity, levels_more, money, monthly_equivalent, saving_percent,
+};
 use rust_decimal::Decimal;
 use scoped_futures::ScopedFutureExt;
 
@@ -78,11 +78,11 @@ pub trait PricingPagesInterface {
     /// `patch` changing nothing is not written.
     async fn update_plan_listing(
         &self,
-        actor: crate::domain::entity_activity::Actor,
-        patch: crate::domain::PlanPatch,
+        actor: meteroid_domain::entity_activity::Actor,
+        patch: meteroid_domain::PlanPatch,
         sold_for: Option<Option<common_domain::ids::ResourceTypeId>>,
         page: Option<PlanPricingPage>,
-        trial: Option<crate::domain::trials::PlanTrialChange>,
+        trial: Option<meteroid_domain::trials::PlanTrialChange>,
     ) -> StoreResult<()>;
 
     /// The product line's active ladder priced in one currency in one option (see
@@ -687,7 +687,7 @@ impl PricingPagesInterface for Store {
         let mut charges: Vec<PricingCharge> = Vec::new();
         for row in rows {
             let Some(structure) =
-                crate::domain::price_components::structure_of_json(row.fee_structure)?
+                meteroid_domain::price_components::structure_of_json(row.fee_structure)?
             else {
                 continue;
             };
@@ -705,14 +705,14 @@ impl PricingPagesInterface for Store {
 
     async fn update_plan_listing(
         &self,
-        actor: crate::domain::entity_activity::Actor,
-        patch: crate::domain::PlanPatch,
+        actor: meteroid_domain::entity_activity::Actor,
+        patch: meteroid_domain::PlanPatch,
         sold_for: Option<Option<common_domain::ids::ResourceTypeId>>,
         page: Option<PlanPricingPage>,
-        trial: Option<crate::domain::trials::PlanTrialChange>,
+        trial: Option<meteroid_domain::trials::PlanTrialChange>,
     ) -> StoreResult<()> {
-        use crate::domain::entity_activity::{Activity, ActivityType, AuditInput, EntityType};
         use common_domain::ids::BaseId;
+        use meteroid_domain::entity_activity::{Activity, ActivityType, AuditInput, EntityType};
 
         let mut changed: Vec<&'static str> = Vec::new();
         if patch.name.is_some() {
@@ -768,7 +768,7 @@ impl PricingPagesInterface for Store {
                 }
                 match trial {
                     None => {}
-                    Some(crate::domain::trials::PlanTrialChange::Terms(terms)) => {
+                    Some(meteroid_domain::trials::PlanTrialChange::Terms(terms)) => {
                         crate::services::trials::catalog::set_plan_trial_tx(
                             &self.internal,
                             conn,
@@ -779,7 +779,7 @@ impl PricingPagesInterface for Store {
                         )
                         .await?;
                     }
-                    Some(crate::domain::trials::PlanTrialChange::StartOffer(change)) => {
+                    Some(meteroid_domain::trials::PlanTrialChange::StartOffer(change)) => {
                         crate::services::offers::catalog::set_plan_start_offer_tx(
                             &self.internal,
                             conn,
@@ -855,7 +855,8 @@ impl PricingPagesInterface for Store {
             .filter(|(_, count)| *count > 0)
             .collect();
         let currency = chosen_currency(&sold, &request, &tenant.reporting_currency);
-        let precision = crate::constants::Currencies::resolve_currency_precision(&currency);
+        let precision =
+            meteroid_domain::constants::Currencies::resolve_currency_precision(&currency);
 
         let plan_options: Vec<Vec<&PlanOption>> =
             plans.iter().map(|plan| plan.sold_in(&currency)).collect();

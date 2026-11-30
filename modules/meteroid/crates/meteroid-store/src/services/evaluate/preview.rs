@@ -24,14 +24,6 @@ use super::change::{Change, GiveBack, change_documents, credit_context_of};
 use super::load::{LoadedFacts, Overlay, facts_of_details, load_facts_on_rows, load_facts_with};
 use super::pricer::StorePricer;
 use super::usage::read_usage;
-use crate::StoreResult;
-use crate::constants::Currencies;
-use crate::domain::enums::InvoiceType;
-use crate::domain::scheduled_events::{ScheduledEvent, ScheduledEventData};
-use crate::domain::slot_transactions::SlotUpdatePreview;
-use crate::domain::subscription_add_ons::CreateSubscriptionAddOn;
-use crate::domain::{LineItem, SubscriptionAddOn, SubscriptionDetails, SubscriptionFee};
-use crate::errors::StoreError;
 use crate::repositories::SubscriptionInterface;
 use crate::repositories::credit_notes::CreditLineItem;
 use crate::repositories::subscriptions::SubscriptionSlotsInterface;
@@ -42,12 +34,21 @@ use crate::services::invoice_lines::charges::{Lineages, disambiguate};
 use crate::services::invoice_lines::credit_units::CreditUnitCover;
 use crate::services::invoice_lines::fees::pricing_error;
 use crate::services::invoice_lines::invoice_lines::{
-    BilledSpan, ComputedInvoiceContent, PricedLines, apply_temporal_date_range_to_names, totals_of,
+    BilledSpan, PricedLines, apply_temporal_date_range_to_names, totals_of,
 };
 use crate::services::invoices::upcoming::upcoming_invoice_details_on;
 use crate::services::subscriptions::amendment::PeriodCreditContext;
 use crate::services::subscriptions::plan_change::PreparedPlanChange;
 use crate::store::PgConn;
+use meteroid_domain::StoreResult;
+use meteroid_domain::constants::Currencies;
+use meteroid_domain::enums::InvoiceType;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::invoice_lines::ComputedInvoiceContent;
+use meteroid_domain::scheduled_events::{ScheduledEvent, ScheduledEventData};
+use meteroid_domain::slot_transactions::SlotUpdatePreview;
+use meteroid_domain::subscription_add_ons::CreateSubscriptionAddOn;
+use meteroid_domain::{LineItem, SubscriptionAddOn, SubscriptionDetails, SubscriptionFee};
 
 /// What a change not yet written issues on its date.
 #[derive(Clone, Debug)]
@@ -483,11 +484,11 @@ impl Services {
         &self,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
-        charge: impl Into<crate::domain::slot_transactions::SeatCharge>,
-        change: crate::domain::managed_quantities::SeatChange,
+        charge: impl Into<meteroid_domain::slot_transactions::SeatCharge>,
+        change: meteroid_domain::managed_quantities::SeatChange,
     ) -> StoreResult<SlotUpdatePreview> {
         let charge = charge.into();
-        if change == crate::domain::managed_quantities::SeatChange::By(0) {
+        if change == meteroid_domain::managed_quantities::SeatChange::By(0) {
             return Err(StoreError::InvalidArgument(
                 "Delta cannot be zero - no slot change requested".to_string(),
             )

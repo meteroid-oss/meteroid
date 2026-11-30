@@ -1,7 +1,7 @@
 use common_domain::ids::{AliasOr, ResourceTypeId};
 use meteroid_app::conversions::ProtoConv;
+use meteroid_domain::resources as domain;
 use meteroid_grpc::meteroid::api::resources::v1 as server;
-use meteroid_store::domain::resources as domain;
 use std::collections::{BTreeMap, HashMap};
 
 pub fn type_to_proto(t: domain::ResourceType) -> server::ResourceType {

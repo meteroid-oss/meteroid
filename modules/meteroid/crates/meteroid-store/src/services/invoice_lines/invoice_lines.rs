@@ -1,18 +1,18 @@
-use crate::StoreResult;
-use crate::domain::enums::InvoiceType;
-use crate::domain::{
-    CouponLineItem, Customer, Invoice, InvoicingEntity, LineItem, SubscriptionDetails,
-    TaxBreakdownItem, TaxResolverEnum, UsagePricingModel,
-};
 use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::ids::{
     InvoiceId, PriceComponentId, SubscriptionId, SubscriptionPriceComponentId, TenantId,
 };
 use diesel_models::invoices::InvoiceRow;
+use meteroid_domain::StoreResult;
+use meteroid_domain::enums::InvoiceType;
+use meteroid_domain::invoice_lines::ComputedInvoiceContent;
+use meteroid_domain::{
+    CouponLineItem, Customer, Invoice, InvoicingEntity, LineItem, SubscriptionDetails,
+    TaxBreakdownItem, TaxResolverEnum, UsagePricingModel,
+};
 use rust_decimal::Decimal;
 use std::collections::{HashMap, HashSet};
 
-use crate::errors::StoreError;
 use crate::services::Services;
 use crate::services::credit::forecast::CreditBooks;
 use crate::services::credit::promotional::{self, TaxedDocument};
@@ -24,6 +24,7 @@ use billing_core::assembly::AssemblyInputs;
 use billing_core::credit::{Cash, TotalBasis};
 use billing_core::{LineAmounts, Totals};
 use error_stack::{Report, ResultExt};
+use meteroid_domain::errors::StoreError;
 use meteroid_tax::{ManualTaxEngine, MeteroidTaxEngine, TaxDetails, TaxEngine};
 
 /// Builds the tax engine for an invoicing entity — the single extension point for
@@ -97,8 +98,8 @@ fn state_untaxed_purchases(lines: &[LineItem], breakdown: &mut Vec<TaxBreakdownI
 }
 
 /// The taxes `details` levies, rates and names only.
-pub(in crate::services) fn rates_of(details: &TaxDetails) -> Vec<crate::domain::TaxDetail> {
-    let detail = |tax_rate: Decimal, tax_name: &str| crate::domain::TaxDetail {
+pub(in crate::services) fn rates_of(details: &TaxDetails) -> Vec<meteroid_domain::TaxDetail> {
+    let detail = |tax_rate: Decimal, tax_name: &str| meteroid_domain::TaxDetail {
         tax_rate,
         tax_name: tax_name.to_owned(),
         tax_amount: 0,
@@ -138,24 +139,6 @@ pub(in crate::services) fn build_tax_engine(
     })
 }
 
-#[derive(Debug, Clone)]
-pub struct ComputedInvoiceContent {
-    pub invoice_lines: Vec<LineItem>,
-    pub subtotal: i64, // before discounts, coupons, credits, taxes
-    pub applied_coupons: Vec<CouponLineItem>,
-    pub discount: i64,
-    pub tax_breakdown: Vec<TaxBreakdownItem>,
-    pub applied_credits: i64,
-    /// Promotional credit taken off the lines before tax, net like `discount`.
-    pub promotional_credits: i64,
-
-    pub total: i64,
-    pub tax_amount: i64,
-    pub amount_due: i64,
-    /// The volume agreement bases its pooled lines were priced at (ADR-0021 §4).
-    pub pool_bases: Vec<crate::services::volume_agreements::PricedBasis>,
-}
-
 /// Assembles priced `lines` in place (`billing_core::assembly::assemble`): what an earlier estimate
 /// took off them put back, the discount spread over their taxable amounts.
 pub(in crate::services) fn assemble_lines(
@@ -188,49 +171,6 @@ pub(crate) fn totals_of(lines: &[LineItem], discount: i64) -> Totals {
     )
 }
 
-impl ComputedInvoiceContent {
-    /// A document's content: its lines, their totals, and what is already settled against them.
-    pub(crate) fn of(
-        invoice_lines: Vec<LineItem>,
-        totals: Totals,
-        applied_coupons: Vec<CouponLineItem>,
-        tax_breakdown: Vec<TaxBreakdownItem>,
-        already_paid: i64,
-        applied_credits: i64,
-    ) -> Self {
-        Self {
-            invoice_lines,
-            subtotal: totals.subtotal,
-            applied_coupons,
-            discount: totals.discount,
-            tax_breakdown,
-            applied_credits,
-            promotional_credits: totals.promotional,
-            total: totals.total,
-            amount_due: totals.amount_due(already_paid, applied_credits),
-            tax_amount: totals.tax,
-            pool_bases: Vec::new(),
-        }
-    }
-
-    /// An invoice that bills nothing.
-    pub fn empty() -> Self {
-        Self {
-            invoice_lines: Vec::new(),
-            subtotal: 0,
-            applied_coupons: Vec::new(),
-            discount: 0,
-            tax_breakdown: Vec::new(),
-            applied_credits: 0,
-            promotional_credits: 0,
-            total: 0,
-            tax_amount: 0,
-            amount_due: 0,
-            pool_bases: Vec::new(),
-        }
-    }
-}
-
 /// A subscription period's invoice once its lines are priced: either its stored content, kept as
 /// is, or fresh lines still to be covered, discounted and taxed.
 // Built once per invoice and consumed right away: boxing the lines would only add an allocation.
@@ -252,7 +192,7 @@ pub(in crate::services) struct PricedLines {
     /// The true-ups of earlier periods an ending gave spend back in, billed on its document.
     pub reopened: Box<[super::minimum::PeriodTrueUp]>,
     pub span: BilledSpan,
-    pub pool_bases: Vec<crate::services::volume_agreements::PricedBasis>,
+    pub pool_bases: Vec<meteroid_domain::invoice_lines::PricedBasis>,
 }
 
 impl PricedLines {
@@ -859,7 +799,7 @@ fn apply_resolved_taxes(
         // we get the matching taxed line
         if let Some(taxed_line) = res.line_items.iter().find(|l| l.line_id == line.local_id) {
             // we update the line with the tax details
-            use crate::domain::TaxDetail;
+            use meteroid_domain::TaxDetail;
 
             match &taxed_line.tax_details {
                 TaxDetails::Tax {
@@ -924,7 +864,7 @@ fn apply_resolved_taxes(
     // so renderers can word the label in the document language. Structural map
     // only — `None` (merchant custom taxes) stays `None` and keeps the name.
     let map_kind = |kind: Option<meteroid_tax::TaxKind>| {
-        use crate::domain::invoices::TaxKind as StoreKind;
+        use meteroid_domain::invoices::TaxKind as StoreKind;
         use meteroid_tax::TaxKind as EngineKind;
         kind.map(|k| match k {
             EngineKind::Vat => StoreKind::Vat,
@@ -989,10 +929,10 @@ fn apply_resolved_taxes(
                             .collect()
                     }
                     TaxDetails::Exempt(reason) => {
-                        use crate::domain::TaxExemptionType;
+                        use meteroid_domain::TaxExemptionType;
                         use meteroid_tax::VatExemptionReason;
 
-                        use crate::domain::SupplyBasis;
+                        use meteroid_domain::SupplyBasis;
                         use meteroid_tax::SupplyBasis as EngineSupplyBasis;
 
                         // The basis travels with the exemption: only an export needs a
@@ -1155,7 +1095,7 @@ impl MeteredFee {
     /// Whether no usage is ever charged by it.
     pub fn is_free(&self) -> bool {
         let zero = |rate: &Decimal| rate.is_zero();
-        let tiers_free = |tiers: &[crate::domain::price_components::TierRow]| {
+        let tiers_free = |tiers: &[meteroid_domain::price_components::TierRow]| {
             tiers.iter().all(|tier| {
                 tier.rate.is_zero() && tier.flat_fee.as_ref().is_none_or(Decimal::is_zero)
             })
@@ -1248,7 +1188,7 @@ mod tests {
             metric_id: None,
             description: None,
             group_by_dimensions: None,
-            kind: crate::domain::LineItemKind::Regular,
+            kind: meteroid_domain::LineItemKind::Regular,
             credit_grant_amount: None,
             credit_grant_expiry: None,
             credit_grant_included: false,
@@ -1287,7 +1227,7 @@ mod tests {
 
     #[test]
     fn a_fee_is_free_only_when_no_usage_is_ever_charged() {
-        use crate::domain::price_components::{DimensionRate, DimensionRates, TierRow};
+        use meteroid_domain::price_components::{DimensionRate, DimensionRates, TierRow};
         use rust_decimal_macros::dec;
 
         let tier = |first_unit, rate, flat_fee| TierRow {

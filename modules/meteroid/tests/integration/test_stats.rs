@@ -19,15 +19,15 @@ use diesel_models::enums::{CreditNoteStatus, MrrMovementType as DbMovementType};
 use diesel_models::enums::{CustomerTaxStatusEnum, CustomerTypeEnum};
 use diesel_models::historical_rates_from_usd::HistoricalRatesFromUsdRowNew;
 use meteroid::workers::pgmq::processors::run_once_invoice_orchestration;
-use meteroid_grpc::meteroid::api;
-use meteroid_grpc::meteroid::api::stats::v1::{BreakdownStat, general_stats_response};
-use meteroid_store::domain::credit::TopUpWallet;
-use meteroid_store::domain::enums::{InvoiceStatusEnum, TaxResolverEnum};
-use meteroid_store::domain::stats::{
+use meteroid_domain::credit::TopUpWallet;
+use meteroid_domain::enums::{InvoiceStatusEnum, TaxResolverEnum};
+use meteroid_domain::stats::{
     MrrMovementType, MrrTimeseriesPointRow, MrrTimeseriesRows, RevenueDailyPointRow,
 };
-use meteroid_store::domain::{Address, InvoicingEntityPatch};
-use meteroid_store::domain::{CreditNote, Invoice};
+use meteroid_domain::{Address, InvoicingEntityPatch};
+use meteroid_domain::{CreditNote, Invoice};
+use meteroid_grpc::meteroid::api;
+use meteroid_grpc::meteroid::api::stats::v1::{BreakdownStat, general_stats_response};
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit_notes::{
@@ -1608,7 +1608,7 @@ struct LogLine {
     currency: String,
 }
 
-fn log_lines(entries: &[meteroid_store::domain::stats::MrrLogEntry]) -> Vec<LogLine> {
+fn log_lines(entries: &[meteroid_domain::stats::MrrLogEntry]) -> Vec<LogLine> {
     entries
         .iter()
         .map(|entry| LogLine {

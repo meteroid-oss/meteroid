@@ -14,17 +14,17 @@ use error_stack::Report;
 use rust_decimal::Decimal;
 use scoped_futures::ScopedFutureExt;
 
-use crate::StoreResult;
-use crate::domain::renewals::NoticeWaiver;
-use crate::domain::scheduled_events::PhaseSeats;
-use crate::domain::subscription_components::SubscriptionFee;
-use crate::domain::subscription_phases::{
+use crate::services::Services;
+use crate::services::subscriptions::phases::{RowFees, lineage_of, list_phases_tx};
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::renewals::NoticeWaiver;
+use meteroid_domain::scheduled_events::PhaseSeats;
+use meteroid_domain::subscription_components::SubscriptionFee;
+use meteroid_domain::subscription_phases::{
     Cancellation, PhaseComponent, PhaseTerms, SubscriptionPhaseInput, SubscriptionTerm,
     SubscriptionTermInput, scaled_price_of, shared_price_of,
 };
-use crate::errors::StoreError;
-use crate::services::Services;
-use crate::services::subscriptions::phases::{RowFees, lineage_of, list_phases_tx};
 
 fn db<T>(result: diesel_models::DbResult<T>) -> StoreResult<T> {
     result.map_err(Into::into)
@@ -312,14 +312,14 @@ async fn audit_term_tx(
     services: &Services,
     conn: &mut PgConn,
     actor: &Actor,
-    details: &crate::domain::SubscriptionDetails,
+    details: &meteroid_domain::SubscriptionDetails,
     before: Option<&SubscriptionTermRow>,
     after: &SubscriptionTermRow,
     waiver: Option<&NoticeWaiver>,
 ) -> StoreResult<()> {
-    use crate::domain::entity_activity::{Activity, ActivityType, AuditInput, EntityType};
     use crate::repositories::entity_activity::EntityActivityInterface;
     use common_domain::ids::BaseId;
+    use meteroid_domain::entity_activity::{Activity, ActivityType, AuditInput, EntityType};
     let field = |name: &str, from: serde_json::Value, to: serde_json::Value| {
         (from != to).then(|| serde_json::json!({ "field": name, "from": from, "to": to }))
     };
@@ -364,7 +364,7 @@ async fn audit_term_tx(
             conn,
             after.tenant_id,
             after.subscription_id,
-            crate::domain::outbox_event::SubscriptionUpdateType::BillingConfigurationUpdated,
+            meteroid_domain::outbox_event::SubscriptionUpdateType::BillingConfigurationUpdated,
         )
         .await
 }
@@ -519,7 +519,7 @@ pub(crate) async fn renewal_terms(
     percent: Decimal,
 ) -> StoreResult<PhaseTerms> {
     let factor = (Decimal::ONE_HUNDRED + percent) / Decimal::ONE_HUNDRED;
-    let precision = crate::domain::subscription_phases::precision_of(
+    let precision = meteroid_domain::subscription_phases::precision_of(
         &db(SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await)?
             .subscription
             .currency,
@@ -677,8 +677,8 @@ pub(in crate::services) async fn write_quote_term_tx(
     services: &Services,
     conn: &mut PgConn,
     actor: &Actor,
-    subscription: &crate::domain::CreatedSubscription,
-    term: &crate::domain::subscription_phases::QuoteTerm,
+    subscription: &meteroid_domain::CreatedSubscription,
+    term: &meteroid_domain::subscription_phases::QuoteTerm,
 ) -> StoreResult<SubscriptionTermRow> {
     let start = subscription
         .billing_start_date

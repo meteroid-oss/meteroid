@@ -12,15 +12,15 @@ use crate::harness::{TestEnv, test_env};
 use crate::test_customer_emails::{clients, enable_emails, invoice_with_pdf, set_recipients};
 use crate::test_quote::create_test_quote;
 use common_domain::ids::{BaseId, InvoiceId, QuoteId, SavedViewId};
+use meteroid_domain::jwt_claims::{ResourceAccess, generate_portal_token};
+use meteroid_domain::portal_tokens::{
+    PORTAL_LINK_EXPIRED, PortalTokenStatus, hash_portal_token, is_portal_token,
+};
 use meteroid_grpc::meteroid::portal::invoice::v1::GetInvoiceForPaymentRequest;
 use meteroid_grpc::meteroid::portal::invoice::v1::portal_invoice_service_client::PortalInvoiceServiceClient;
 use meteroid_grpc::meteroid::portal::quotes::v1::GetQuotePortalRequest;
 use meteroid_grpc::meteroid::portal::quotes::v1::portal_quote_service_client::PortalQuoteServiceClient;
 use meteroid_mailer::model::Email;
-use meteroid_store::domain::portal_tokens::{
-    PORTAL_LINK_EXPIRED, PortalTokenStatus, hash_portal_token, is_portal_token,
-};
-use meteroid_store::jwt_claims::{ResourceAccess, generate_portal_token};
 use meteroid_store::repositories::QuotesInterface;
 use meteroid_store::repositories::portal_tokens::{
     PortalTokensInterface, forget_cached_portal_tokens,
@@ -209,7 +209,7 @@ async fn quote_link_is_recovered_for_its_recipient_only(#[future] test_env: Test
 
     env.store()
         .send_quote(
-            meteroid_store::domain::entity_activity::Actor::System,
+            meteroid_domain::entity_activity::Actor::System,
             quote_id,
             TENANT_ID,
             None,

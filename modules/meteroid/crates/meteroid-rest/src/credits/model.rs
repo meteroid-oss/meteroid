@@ -8,10 +8,10 @@ use common_domain::ids::{
 };
 use meteroid_app::errors::RestApiError;
 use meteroid_app::rest::denomination::Denomination;
+use meteroid_domain::credit as domain;
+use meteroid_domain::credit_groups::{self as groups, GrantPlans};
 use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_rest_common::model::{PaginatedRequest, PaginationResponse};
-use meteroid_store::domain::credit as domain;
-use meteroid_store::domain::credit_groups::{self as groups, GrantPlans};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use validator::Validate;
@@ -80,9 +80,9 @@ pub enum UsageAtZero {
     NeverPause,
 }
 
-impl From<meteroid_store::domain::credit_exhausted::UsageAtZero> for UsageAtZero {
-    fn from(value: meteroid_store::domain::credit_exhausted::UsageAtZero) -> Self {
-        use meteroid_store::domain::credit_exhausted::UsageAtZero as Domain;
+impl From<meteroid_domain::credit_exhausted::UsageAtZero> for UsageAtZero {
+    fn from(value: meteroid_domain::credit_exhausted::UsageAtZero) -> Self {
+        use meteroid_domain::credit_exhausted::UsageAtZero as Domain;
         match value {
             Domain::FollowPlan => Self::FollowPlan,
             Domain::AlwaysPause => Self::AlwaysPause,
@@ -91,7 +91,7 @@ impl From<meteroid_store::domain::credit_exhausted::UsageAtZero> for UsageAtZero
     }
 }
 
-impl From<UsageAtZero> for meteroid_store::domain::credit_exhausted::UsageAtZero {
+impl From<UsageAtZero> for meteroid_domain::credit_exhausted::UsageAtZero {
     fn from(value: UsageAtZero) -> Self {
         match value {
             UsageAtZero::FollowPlan => Self::FollowPlan,

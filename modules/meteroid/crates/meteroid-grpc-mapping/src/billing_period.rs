@@ -1,6 +1,6 @@
 //! Billing periods between the store and the gRPC API.
+use meteroid_domain as domain;
 use meteroid_grpc::meteroid::api::shared::v1 as api_shared;
-use meteroid_store::domain;
 
 pub fn from_proto(period: api_shared::BillingPeriod) -> domain::enums::BillingPeriodEnum {
     match period {

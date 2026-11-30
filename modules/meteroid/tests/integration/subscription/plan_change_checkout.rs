@@ -11,7 +11,7 @@ use rstest::rstest;
 
 use crate::data::ids::*;
 use crate::harness::{InvoicesAssertExt, SubscriptionAssertExt, TestEnv, subscription, test_env};
-use meteroid_store::domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
+use meteroid_domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
 
 // =============================================================================
 // FREE TRIAL → NO-TRIAL PLAN (CHECKOUT WITH PAYMENT)
@@ -1519,7 +1519,7 @@ async fn test_plan_change_checkout_from_free_trial_with_customer_credit(
     #[case] credit_left: i64,
 ) {
     use crate::helpers::credit::{Grant, assert_ledger_balances, fund_grant, grant_remaining};
-    use meteroid_store::domain::InvoicePaymentStatus;
+    use meteroid_domain::InvoicePaymentStatus;
 
     let env = test_env.await;
     env.seed_payments().await;
@@ -1607,7 +1607,7 @@ async fn checked_out(
     sub_id: common_domain::ids::SubscriptionId,
     target: common_domain::ids::PlanVersionId,
     change_date: NaiveDate,
-) -> meteroid_store::services::invoice_lines::invoice_lines::ComputedInvoiceContent {
+) -> meteroid_domain::invoice_lines::ComputedInvoiceContent {
     let preview = env
         .services()
         .compute_plan_change_checkout_invoice(sub_id, TENANT_ID, target, change_date)
@@ -1702,7 +1702,7 @@ async fn test_plan_change_checkout_off_a_coupons_plans_charges_its_adjustment(
     #[future] test_env: TestEnv,
 ) {
     use chrono::TimeZone;
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
     let env = test_env.await;
     env.seed_payments().await;
     env.set_now(chrono::Utc.with_ymd_and_hms(2024, 1, 1, 12, 0, 0).unwrap());

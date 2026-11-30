@@ -7,7 +7,7 @@ use diesel_models::enums::ActorTypeEnum;
 use diesel_models::invoicing_entities::InvoicingEntityRowProvidersPatch;
 use rstest::rstest;
 
-use meteroid_store::domain::{InvoicingEntityPatch, InvoicingEntityProvidersPatch};
+use meteroid_domain::{InvoicingEntityPatch, InvoicingEntityProvidersPatch};
 use meteroid_store::repositories::invoicing_entities::{
     InvoicingEntityInterface, InvoicingEntityInterfaceAuto,
 };
@@ -243,10 +243,10 @@ async fn test_patch_invoicing_entity_customer_locales(#[future] test_env: TestEn
     assert_eq!(cleared.customer_locale, None);
     assert_eq!(cleared.customer_extra_locales, vec!["de-DE", "fr-FR"]);
 
-    let invalid = |err: error_stack::Report<meteroid_store::errors::StoreError>| {
+    let invalid = |err: error_stack::Report<meteroid_domain::errors::StoreError>| {
         matches!(
             err.current_context(),
-            meteroid_store::errors::StoreError::InvalidArgument(_)
+            meteroid_domain::errors::StoreError::InvalidArgument(_)
         )
     };
     let too_many = vec!["de-DE"; common_domain::lang::SUPPORTED.len() + 1];

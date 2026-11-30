@@ -6,7 +6,7 @@ use crate::invoices::model::{
 };
 use common_domain::ids::InvoiceId;
 use meteroid_app::errors::RestApiError;
-use meteroid_store::domain;
+use meteroid_domain as domain;
 
 pub fn domain_to_rest(
     d: domain::Invoice,

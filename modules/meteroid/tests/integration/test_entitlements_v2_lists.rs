@@ -8,14 +8,14 @@ use crate::data::ids::{
 use crate::harness::{TestEnv, test_env};
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, EntitlementEntityId, FeatureId, ProductId};
-use meteroid_store::StoreResult;
-use meteroid_store::domain::FeatureListOrder;
-use meteroid_store::domain::entitlement_fold::{GrantValue, LimitValue};
-use meteroid_store::domain::entitlements::{
+use meteroid_domain::FeatureListOrder;
+use meteroid_domain::StoreResult;
+use meteroid_domain::entitlement_fold::{GrantValue, LimitValue};
+use meteroid_domain::entitlements::{
     Entitlement, EntitlementSpec, Feature, FeatureKind, FeatureNew, FeatureUpdate, LimitCountedBy,
 };
-use meteroid_store::domain::enums::FeatureStatusEnum;
-use meteroid_store::errors::StoreError;
+use meteroid_domain::enums::FeatureStatusEnum;
+use meteroid_domain::errors::StoreError;
 use meteroid_store::repositories::ResourcesInterface;
 use meteroid_store::repositories::entitlements::{EntitlementsInterface, FeaturePageFilter};
 use meteroid_store::repositories::resources::ResourceTypeNew;

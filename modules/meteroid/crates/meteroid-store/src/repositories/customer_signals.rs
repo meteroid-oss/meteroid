@@ -5,9 +5,10 @@ use std::collections::HashMap;
 
 use common_domain::ids::{CustomerId, TenantId};
 
-use crate::domain::customer_signals::OpenSignals;
-use crate::domain::fx::FxTable;
-use crate::{Store, StoreResult};
+use crate::Store;
+use meteroid_domain::StoreResult;
+use meteroid_domain::customer_signals::OpenSignals;
+use meteroid_domain::fx::FxTable;
 
 #[async_trait::async_trait]
 pub trait CustomerSignalsInterface {

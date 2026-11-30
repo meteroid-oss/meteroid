@@ -2,10 +2,10 @@
 //! is billed or granted during the trial, the promo code is minted when the trial starts, the
 //! first period runs from the trial's end, and trial usage is never billed nor settled.
 use common_domain::actor::Actor;
-use meteroid_store::domain::coupons::{CouponDiscount, CouponNew};
-use meteroid_store::domain::offers::{Keep, StartOfferChange};
-use meteroid_store::domain::trials::{TrialRequest, TrialTerms};
-use meteroid_store::domain::{CreateSubscriptionCoupon, CreateSubscriptionCoupons};
+use meteroid_domain::coupons::{CouponDiscount, CouponNew};
+use meteroid_domain::offers::{Keep, StartOfferChange};
+use meteroid_domain::trials::{TrialRequest, TrialTerms};
+use meteroid_domain::{CreateSubscriptionCoupon, CreateSubscriptionCoupons};
 use meteroid_store::repositories::plans::PlansInterfaceAuto;
 use meteroid_store::services::sandbox_replay::SandboxReplayInterface;
 use rust_decimal_macros::dec;

@@ -1,11 +1,3 @@
-use crate::StoreResult;
-use crate::domain::batch_jobs::{
-    BatchJob, BatchJobChunk, BatchJobDetail, BatchJobEntityNew, BatchJobItemFailure,
-    BatchJobItemFailureInput, BatchJobNew,
-};
-use crate::domain::enums::{BatchJobStatusEnum, BatchJobTypeEnum};
-use crate::domain::misc::{PaginatedVec, PaginationRequest};
-use crate::errors::StoreError;
 use crate::store::Store;
 use common_domain::ids::{BaseId, BatchJobChunkId, BatchJobId, TenantId};
 use diesel_models::batch_jobs::{
@@ -14,6 +6,14 @@ use diesel_models::batch_jobs::{
 };
 use diesel_models::enums as diesel_enums;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::batch_jobs::{
+    BatchJob, BatchJobChunk, BatchJobDetail, BatchJobEntityNew, BatchJobItemFailure,
+    BatchJobItemFailureInput, BatchJobNew,
+};
+use meteroid_domain::enums::{BatchJobStatusEnum, BatchJobTypeEnum};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::misc::{PaginatedVec, PaginationRequest};
 use scoped_futures::ScopedFutureExt;
 
 #[async_trait::async_trait]

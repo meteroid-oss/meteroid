@@ -21,19 +21,17 @@ use diesel_models::customer_credit::{
     CustomerCreditAccountRow, CustomerCreditEntryRow, CustomerCreditGrantRow,
 };
 use meteroid::workers::pgmq::processors::run_once_invoice_orchestration;
+use meteroid_domain::credit::PLAN_CHANGE_REMOVAL;
+use meteroid_domain::enums::{BillingPeriodEnum, FeeTypeEnum, TaxResolverEnum};
+use meteroid_domain::price_components::{
+    CreditExpiry, PriceEntry, PriceInput, ProductRef, UsagePricingModel,
+};
+use meteroid_domain::prices::{FeeStructure, Pricing, UsageModel};
+use meteroid_domain::subscription_changes::{ChangeDirection, PackChangeKind, PlanChangeMode};
+use meteroid_domain::{Invoice, InvoicingEntityPatch, LineItemKind, UsagePeriod};
 use meteroid_store::clients::usage::{
     GroupedUsageData, MockUsageDataParams, MutableMockUsageClient, UsageData,
 };
-use meteroid_store::domain::credit::PLAN_CHANGE_REMOVAL;
-use meteroid_store::domain::enums::{BillingPeriodEnum, FeeTypeEnum, TaxResolverEnum};
-use meteroid_store::domain::price_components::{
-    CreditExpiry, PriceEntry, PriceInput, ProductRef, UsagePricingModel,
-};
-use meteroid_store::domain::prices::{FeeStructure, Pricing, UsageModel};
-use meteroid_store::domain::subscription_changes::{
-    ChangeDirection, PackChangeKind, PlanChangeMode,
-};
-use meteroid_store::domain::{Invoice, InvoicingEntityPatch, LineItemKind, UsagePeriod};
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit_notes::CreditType;
@@ -69,9 +67,7 @@ pub(super) async fn large(env: &TestEnv) {
         LARGE,
         ProductRef::Existing(PRODUCT_SEATS_ID),
         Pricing::Slot {
-            model: meteroid_store::domain::price_components::RatingModel::PerUnit {
-                rate: dec!(50),
-            },
+            model: meteroid_domain::price_components::RatingModel::PerUnit { rate: dec!(50) },
             min_slots: None,
             max_slots: None,
         },
@@ -157,7 +153,7 @@ async fn french_customer(env: &TestEnv) -> CustomerId {
         .await
         .expect("EU VAT resolver");
     let customer_id = CustomerId::new();
-    let address = meteroid_store::domain::Address {
+    let address = meteroid_domain::Address {
         line1: Some("12 rue de Rivoli".to_owned()),
         line2: None,
         city: Some("Paris".to_owned()),
@@ -752,7 +748,7 @@ async fn a_late_event_after_an_immediate_plan_change_is_paid_by_the_removed_pack
 /// that paid them, which then pays the adjustment's fees.
 #[tokio::test]
 async fn a_change_on_an_invoice_credit_paid_but_not_marked_paid_credits_the_balance() {
-    use meteroid_store::domain::enums::InvoicePaymentStatus;
+    use meteroid_domain::enums::InvoicePaymentStatus;
 
     let (env, _usage) = usage_env().await;
     halyard(&env, CreditExpiry::BillingPeriod).await;
@@ -1604,7 +1600,7 @@ async fn notes_on(env: &TestEnv, invoice: &Invoice) -> usize {
 async fn checkout(
     env: &TestEnv,
     session_id: common_domain::ids::CheckoutSessionId,
-) -> meteroid_store::domain::checkout_sessions::CheckoutCompletionResult {
+) -> meteroid_domain::checkout_sessions::CheckoutCompletionResult {
     env.services()
         .complete_checkout(
             TENANT_ID,
@@ -1635,8 +1631,8 @@ async fn assert_untouched(env: &TestEnv, sub_id: SubscriptionId, january: &Invoi
 #[rstest]
 #[tokio::test]
 async fn a_portal_upgrade_waits_for_its_payment(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::checkout_sessions::CheckoutCompletionResult;
-    use meteroid_store::domain::connectors::MockChargeBehavior;
+    use meteroid_domain::checkout_sessions::CheckoutCompletionResult;
+    use meteroid_domain::connectors::MockChargeBehavior;
 
     let env = test_env.await;
     env.seed_payments().await;
@@ -1734,8 +1730,8 @@ async fn legacy_pending_adjustment(
 ) -> (Invoice, common_domain::ids::PaymentTransactionId) {
     use diesel_models::enums::{PaymentStatusEnum, PaymentTypeEnum};
     use diesel_models::payments::PaymentTransactionRowNew;
-    use meteroid_store::domain::enums::{InvoiceStatusEnum, InvoiceType};
-    use meteroid_store::domain::{InvoiceNew, InvoicePaymentStatus, LineItem};
+    use meteroid_domain::enums::{InvoiceStatusEnum, InvoiceType};
+    use meteroid_domain::{InvoiceNew, InvoicePaymentStatus, LineItem};
     use meteroid_store::repositories::InvoiceInterface;
     use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterfaceAuto;
 
@@ -2222,7 +2218,7 @@ async fn reread(env: &TestEnv, invoice: &Invoice) -> Invoice {
 
 /// A plan version's minimum commitment over all its components.
 async fn plan_minimum(env: &TestEnv, plan_version_id: PlanVersionId, amount: i64) {
-    use meteroid_store::domain::plan_minimums::{MinimumScope, PlanMinimumNew};
+    use meteroid_domain::plan_minimums::{MinimumScope, PlanMinimumNew};
     let mut conn = env.conn().await;
     PlanMinimumNew {
         plan_version_id,
@@ -2275,7 +2271,7 @@ async fn feb_included_credits(env: &TestEnv, invoice: &Invoice) -> CustomerCredi
 #[rstest]
 #[tokio::test]
 async fn a_change_during_grace_is_settled_once_the_draft_is_issued(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::enums::InvoiceStatusEnum;
+    use meteroid_domain::enums::InvoiceStatusEnum;
 
     let env = test_env.await;
     env.set_consolidate_and_grace(false, 720).await;
@@ -2691,7 +2687,7 @@ async fn refused_now(env: &TestEnv, sub_id: SubscriptionId, to: PlanVersionId) -
 #[rstest]
 #[tokio::test]
 async fn a_minimum_commitment_holds_a_plan_change_to_the_period_end(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::subscription_changes::PlanChangeMode;
+    use meteroid_domain::subscription_changes::PlanChangeMode;
 
     let env = test_env.await;
     halyard(&env, CreditExpiry::BillingPeriod).await;
@@ -2808,7 +2804,7 @@ async fn a_hand_written_note_is_not_a_plan_change_note(#[future] test_env: TestE
 #[rstest]
 #[tokio::test]
 async fn an_operators_correction_is_not_credited_again_by_a_change(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::enums::OperatorNoteKind;
+    use meteroid_domain::enums::OperatorNoteKind;
     use meteroid_store::repositories::credit_notes::{CreateCreditNoteParams, CreditLineItem};
 
     let env = test_env.await;
@@ -2977,10 +2973,10 @@ async fn a_longer_cadence_pack_on_an_older_draft_is_settled_when_issued() {
 #[rstest]
 #[tokio::test]
 async fn a_checkout_settling_after_a_rollover_pays_only_what_it_paid(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::InvoicePaymentStatus;
-    use meteroid_store::domain::checkout_sessions::CheckoutCompletionResult;
-    use meteroid_store::domain::connectors::MockChargeBehavior;
-    use meteroid_store::domain::enums::{InvoiceStatusEnum, InvoiceType};
+    use meteroid_domain::InvoicePaymentStatus;
+    use meteroid_domain::checkout_sessions::CheckoutCompletionResult;
+    use meteroid_domain::connectors::MockChargeBehavior;
+    use meteroid_domain::enums::{InvoiceStatusEnum, InvoiceType};
 
     let env = test_env.await;
     env.seed_payments().await;
@@ -3134,7 +3130,7 @@ async fn a_payment_above_its_repriced_adjustment_keeps_the_excess_until_reversed
 ) {
     use diesel_models::enums::{PaymentStatusEnum, PaymentTypeEnum};
     use diesel_models::payments::PaymentTransactionRowNew;
-    use meteroid_store::domain::InvoicePaymentStatus;
+    use meteroid_domain::InvoicePaymentStatus;
 
     let env = test_env.await;
     env.seed_payments().await;
@@ -3214,7 +3210,7 @@ async fn a_payment_above_its_repriced_adjustment_keeps_the_excess_until_reversed
     let disputed = reread(&env, &adjustment).await;
     assert_eq!(
         (disputed.amount_due, disputed.payment_status),
-        (0, meteroid_store::domain::enums::InvoicePaymentStatus::Paid)
+        (0, meteroid_domain::enums::InvoicePaymentStatus::Paid)
     );
     crate::helpers::credit::assert_ledger_balances(env.store(), TENANT_ID, CUST_UBER_ID).await;
 }
@@ -3225,8 +3221,8 @@ async fn a_payment_above_its_repriced_adjustment_keeps_the_excess_until_reversed
 #[rstest]
 #[tokio::test]
 async fn a_cancelled_plan_change_paid_late_keeps_the_money_as_credit(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::checkout_sessions::CheckoutCompletionResult;
-    use meteroid_store::domain::connectors::MockChargeBehavior;
+    use meteroid_domain::checkout_sessions::CheckoutCompletionResult;
+    use meteroid_domain::connectors::MockChargeBehavior;
     use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 
     let env = test_env.await;
@@ -3297,7 +3293,7 @@ async fn a_cancelled_plan_change_paid_late_keeps_the_money_as_credit(#[future] t
         .into_iter()
         .find(|i| {
             i.billing_period_start == date(2024, 2, 1)
-                && i.invoice_type == meteroid_store::domain::enums::InvoiceType::Recurring
+                && i.invoice_type == meteroid_domain::enums::InvoiceType::Recurring
         })
         .expect("February");
     assert_eq!(collected_credit(&env, pending.id).await.remaining, 0);
@@ -3341,8 +3337,8 @@ async fn kept_plan_change_payment(
     common_domain::ids::PaymentTransactionId,
     String,
 ) {
-    use meteroid_store::domain::checkout_sessions::CheckoutCompletionResult;
-    use meteroid_store::domain::connectors::MockChargeBehavior;
+    use meteroid_domain::checkout_sessions::CheckoutCompletionResult;
+    use meteroid_domain::connectors::MockChargeBehavior;
     use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 
     env.seed_payments().await;
@@ -3483,7 +3479,7 @@ async fn partial_provider_refunds_of_a_kept_payment_take_back_their_share(
 async fn a_kept_payment_spent_then_refunded_reports_the_spent_credit_as_refunded(
     #[future] test_env: TestEnv,
 ) {
-    use meteroid_store::domain::connectors::MockChargeBehavior;
+    use meteroid_domain::connectors::MockChargeBehavior;
 
     let env = test_env.await;
     let (_, payment, external_id) = kept_plan_change_payment(&env).await;
@@ -3638,7 +3634,7 @@ async fn the_sweep_follows_a_refund_of_a_kept_payment_the_previous_release_recor
 #[tokio::test]
 async fn a_plan_change_checkout_left_unauthenticated_expires(#[future] test_env: TestEnv) {
     use diesel_async::RunQueryDsl;
-    use meteroid_store::domain::connectors::MockChargeBehavior;
+    use meteroid_domain::connectors::MockChargeBehavior;
     use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 
     let env = test_env.await;
@@ -3709,8 +3705,8 @@ async fn aged(env: &TestEnv, session: common_domain::ids::CheckoutSessionId) {
 #[rstest]
 #[tokio::test]
 async fn a_plan_change_payment_processing_is_never_abandoned(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::checkout_sessions::CheckoutCompletionResult;
-    use meteroid_store::domain::connectors::MockChargeBehavior;
+    use meteroid_domain::checkout_sessions::CheckoutCompletionResult;
+    use meteroid_domain::connectors::MockChargeBehavior;
     use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 
     let env = test_env.await;
@@ -3935,7 +3931,7 @@ async fn the_sweep_visits_every_switch_page_by_page(#[future] test_env: TestEnv)
 #[tokio::test]
 async fn the_cleanup_keeps_a_checkout_anchoring_a_payment(#[future] test_env: TestEnv) {
     use diesel_async::RunQueryDsl;
-    use meteroid_store::domain::connectors::MockChargeBehavior;
+    use meteroid_domain::connectors::MockChargeBehavior;
     use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 
     let env = test_env.await;
@@ -3991,8 +3987,8 @@ async fn the_cleanup_keeps_a_checkout_anchoring_a_payment(#[future] test_env: Te
 async fn a_legacy_payment_settling_over_a_draft_period_leaves_the_draft_whole(
     #[future] test_env: TestEnv,
 ) {
-    use meteroid_store::domain::InvoicePaymentStatus;
-    use meteroid_store::domain::enums::InvoiceStatusEnum;
+    use meteroid_domain::InvoicePaymentStatus;
+    use meteroid_domain::enums::InvoiceStatusEnum;
 
     let env = test_env.await;
     env.seed_payments().await;
@@ -4231,7 +4227,7 @@ async fn seats_bought_the_day_of_a_change_count_once_the_draft_is_issued(
     #[future] test_env: TestEnv,
     #[case] today: NaiveDate,
 ) {
-    use meteroid_store::domain::SlotUpgradeBillingMode;
+    use meteroid_domain::SlotUpgradeBillingMode;
 
     let env = test_env.await;
     env.set_consolidate_and_grace(false, 720).await;
@@ -4306,9 +4302,9 @@ async fn seats_bought_the_day_of_a_change_count_once_the_draft_is_issued(
     if today == period_start {
         let packs: Vec<(NaiveDate, NaiveDate, i64)> = invoices
             .iter()
-            .filter(|i| i.invoice_type == meteroid_store::domain::enums::InvoiceType::Adjustment)
+            .filter(|i| i.invoice_type == meteroid_domain::enums::InvoiceType::Adjustment)
             .flat_map(|i| &i.line_items)
-            .filter(|l| l.kind == meteroid_store::domain::LineItemKind::Credit)
+            .filter(|l| l.kind == meteroid_domain::LineItemKind::Credit)
             .map(|l| (l.start_date, l.end_date, l.amount_subtotal))
             .collect();
         assert_eq!(packs, vec![(period_start, period_end, 100_000)]);
@@ -4322,8 +4318,8 @@ async fn seats_bought_the_day_of_a_change_count_once_the_draft_is_issued(
 #[rstest]
 #[tokio::test]
 async fn a_payment_found_processing_by_polling_is_not_abandoned(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::checkout_sessions::CheckoutCompletionResult;
-    use meteroid_store::domain::connectors::{MockChargeBehavior, MockReconcileStatus};
+    use meteroid_domain::checkout_sessions::CheckoutCompletionResult;
+    use meteroid_domain::connectors::{MockChargeBehavior, MockReconcileStatus};
     use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 
     let env = test_env.await;
@@ -4595,7 +4591,7 @@ async fn a_plan_change_locks_the_customer_before_the_subscription(#[future] test
 #[tokio::test]
 async fn a_deferred_seat_credit_reads_the_seats_before_the_new_plan_s(#[future] test_env: TestEnv) {
     use diesel_async::RunQueryDsl;
-    use meteroid_store::domain::price_components::{DowngradePolicy, UpgradePolicy};
+    use meteroid_domain::price_components::{DowngradePolicy, UpgradePolicy};
 
     let env = test_env.await;
     env.set_consolidate_and_grace(false, 720).await;
@@ -4623,9 +4619,7 @@ async fn a_deferred_seat_credit_reads_the_seats_before_the_new_plan_s(#[future] 
             },
         },
         Pricing::Slot {
-            model: meteroid_store::domain::price_components::RatingModel::PerUnit {
-                rate: dec!(50),
-            },
+            model: meteroid_domain::price_components::RatingModel::PerUnit { rate: dec!(50) },
             min_slots: Some(3),
             max_slots: None,
         },
@@ -4681,7 +4675,7 @@ async fn a_scheduled_cancellation_racing_a_seat_update_or_a_change_never_deadloc
     #[future] test_env: TestEnv,
 ) {
     use diesel_async::RunQueryDsl;
-    use meteroid_store::domain::SlotUpgradeBillingMode;
+    use meteroid_domain::SlotUpgradeBillingMode;
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 
     let env = test_env.await;
@@ -4949,8 +4943,8 @@ async fn payment_keyed_notices(
     payment: common_domain::ids::PaymentTransactionId,
 ) -> Vec<(String, i64, i64)> {
     use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
-    use meteroid_store::domain::outbox_event::OutboxEvent;
-    use meteroid_store::domain::pgmq::PgmqQueue;
+    use meteroid_domain::outbox_event::OutboxEvent;
+    use meteroid_domain::pgmq::PgmqQueue;
     use meteroid_store::repositories::pgmq::PgmqInterface;
 
     env.store()
@@ -4986,8 +4980,8 @@ async fn payment_keyed_notices(
 /// (cause, taken back, unrecovered, total so far).
 async fn unrecovered_notices(env: &TestEnv, invoice: &Invoice) -> Vec<(String, i64, i64, i64)> {
     use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
-    use meteroid_store::domain::outbox_event::OutboxEvent;
-    use meteroid_store::domain::pgmq::PgmqQueue;
+    use meteroid_domain::outbox_event::OutboxEvent;
+    use meteroid_domain::pgmq::PgmqQueue;
     use meteroid_store::repositories::pgmq::PgmqInterface;
 
     env.store()
@@ -5244,7 +5238,7 @@ async fn refund_without_note(
     env: &TestEnv,
     payment: common_domain::ids::PaymentTransactionId,
     amount: i64,
-) -> meteroid_store::StoreResult<meteroid_store::domain::PaymentTransaction> {
+) -> meteroid_domain::StoreResult<meteroid_domain::PaymentTransaction> {
     env.services()
         .refund_transaction(
             Actor::System,
@@ -5299,7 +5293,7 @@ async fn a_refund_without_a_note_gives_back_only_the_unspent_overpayment(
 #[rstest]
 #[tokio::test]
 async fn a_refund_in_flight_holds_its_overpayment_credit_back(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::connectors::MockRefundBehavior;
+    use meteroid_domain::connectors::MockRefundBehavior;
 
     let env = test_env.await;
     let (period, payment) = overpaid_period(&env).await;
@@ -5336,7 +5330,7 @@ async fn a_refund_in_flight_holds_its_overpayment_credit_back(#[future] test_env
 #[rstest]
 #[tokio::test]
 async fn a_failed_refund_restores_the_overpayment_credit(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::connectors::MockRefundBehavior;
+    use meteroid_domain::connectors::MockRefundBehavior;
 
     let env = test_env.await;
     let (period, payment) = overpaid_period(&env).await;
@@ -5347,7 +5341,7 @@ async fn a_failed_refund_restores_the_overpayment_credit(#[future] test_env: Tes
         .expect_err("the provider refuses the refund");
     assert!(matches!(
         refused.current_context(),
-        meteroid_store::errors::StoreError::PaymentError(_)
+        meteroid_domain::errors::StoreError::PaymentError(_)
     ));
 
     let kept = overpayment_credit(&env, &period).await;

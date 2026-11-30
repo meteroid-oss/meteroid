@@ -29,7 +29,7 @@ impl PlanServiceComponents {
     pub(crate) async fn with_effective_trial(
         &self,
         tenant_id: common_domain::ids::TenantId,
-        plan: meteroid_store::domain::PlanWithVersion,
+        plan: meteroid_domain::PlanWithVersion,
     ) -> Result<meteroid_grpc::meteroid::api::plans::v1::PlanWithVersion, tonic::Status> {
         use meteroid_store::repositories::PlansInterface;
         let trial = self

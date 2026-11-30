@@ -9,23 +9,24 @@ use common_domain::country::CountryCode;
 use common_domain::ids::{
     BankAccountId, BaseId, ConnectorId, CreditUnitId, CustomerId, ProductFamilyId, TenantId,
 };
-use meteroid_store::domain::connectors::{MockPublicData, PaymentCredentialsUpdate};
-use meteroid_store::domain::coupons::{CouponDiscount, CouponNew};
-use meteroid_store::domain::credit_units::{CreditUnit, CreditUnitNew, CreditUnitPatch};
-use meteroid_store::domain::enums::BankAccountFormat;
-use meteroid_store::domain::products::ProductNew;
-use meteroid_store::domain::{
+use meteroid_domain::StoreResult;
+use meteroid_domain::connectors::{MockPublicData, PaymentCredentialsUpdate};
+use meteroid_domain::coupons::{CouponDiscount, CouponNew};
+use meteroid_domain::credit_units::{CreditUnit, CreditUnitNew, CreditUnitPatch};
+use meteroid_domain::enums::BankAccountFormat;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::products::ProductNew;
+use meteroid_domain::{
     BankAccountNew, BillableMetric, InvoicingEntity, InvoicingEntityPatch,
     InvoicingEntityProvidersPatch, Tenant, UsagePricingModel,
 };
-use meteroid_store::errors::StoreError;
 use meteroid_store::repositories::CreditUnitsInterface;
 use meteroid_store::repositories::bank_accounts::BankAccountsInterface;
 use meteroid_store::repositories::connectors::ConnectorsInterface;
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterface;
 use meteroid_store::repositories::products::ProductInterface;
 use meteroid_store::services::sandbox_replay::SandboxReplayInterface;
-use meteroid_store::{Services, Store, StoreResult};
+use meteroid_store::{Services, Store};
 use rust_decimal::Decimal;
 
 use crate::presets::credit_traffic::{MODEL_PROPERTY, MODELS};
@@ -355,7 +356,7 @@ pub(super) async fn ingest_history_usage(
             Some(super::runner::ExpectedUsage {
                 customer_id: h.customer_id,
                 metric: metric.clone(),
-                period: meteroid_store::domain::UsagePeriod {
+                period: meteroid_domain::UsagePeriod {
                     start: from,
                     end: h.clock.as_of,
                 },

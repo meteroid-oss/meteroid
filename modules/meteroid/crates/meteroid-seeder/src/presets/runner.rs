@@ -1,18 +1,19 @@
 use chrono::Days;
-use meteroid_store::domain::enums::{
+use meteroid_domain::enums::{
     PlanStatusEnum, SubscriptionActivationCondition, TenantEnvironmentEnum,
 };
 use meteroid_store::repositories::quote_signing::QuoteSigningInterface;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use meteroid_domain as store_domain;
+use meteroid_store::Services;
 use meteroid_store::repositories::price_components::PriceComponentInterface;
 use meteroid_store::repositories::{
     CustomersInterface, EligibilityInterface, PlanOptionInterface, PlansInterface,
     PricingPagesInterface, ProductFamilyInterface, QuotesInterface, RateCardsInterface,
     TenantInterface,
 };
-use meteroid_store::{Services, domain as store_domain};
 
 use meteroid_store::Store;
 
@@ -35,26 +36,25 @@ use common_domain::ids::{
 };
 use common_utils::decimals::ToSubunit;
 use metering_grpc::meteroid::metering::v1::Event;
-use meteroid_store::StoreResult;
-use meteroid_store::clients::usage::UsageClient;
-use meteroid_store::domain::coupons::{CouponDiscount, CouponNew, CouponOptions};
-use meteroid_store::domain::entitlement_fold::{GrantValue, LimitValue};
-use meteroid_store::domain::entitlements::{
+use meteroid_domain::StoreResult;
+use meteroid_domain::coupons::{CouponDiscount, CouponNew, CouponOptions};
+use meteroid_domain::entitlement_fold::{GrantValue, LimitValue};
+use meteroid_domain::entitlements::{
     EntitlementSpec, FeatureKind as Kind, FeatureNew, LimitCountedBy, ValueType,
 };
-use meteroid_store::domain::plan_minimums::CreateMinimumScope;
-use meteroid_store::domain::plan_options::{PlanOption, PlanOptionRef};
-use meteroid_store::domain::prices::Pricing;
-use meteroid_store::domain::pricing_pages::{Highlight, PlanPricingPage};
-use meteroid_store::domain::rate_cards::{
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::plan_minimums::CreateMinimumScope;
+use meteroid_domain::plan_options::{PlanOption, PlanOptionRef};
+use meteroid_domain::prices::Pricing;
+use meteroid_domain::pricing_pages::{Highlight, PlanPricingPage};
+use meteroid_domain::rate_cards::{
     RateCardDenomination, RateCardNew, RateCardPurpose, RateCardRateInput, RateCardRatesSet,
     RateCardUnmatched,
 };
-use meteroid_store::domain::subscription_coupons::{
-    CreateSubscriptionCoupon, CreateSubscriptionCoupons,
-};
-use meteroid_store::domain::{BillingPeriodEnum, FullPlan, Period, Tenant};
-use meteroid_store::errors::StoreError;
+use meteroid_domain::subscription_coupons::{CreateSubscriptionCoupon, CreateSubscriptionCoupons};
+use meteroid_domain::utils::periods::find_period_containing_date;
+use meteroid_domain::{BillingPeriodEnum, FullPlan, Period, Tenant};
+use meteroid_store::clients::usage::UsageClient;
 use meteroid_store::hooks::{AnalyticsHook, SeededSandbox, no_analytics_hook};
 use meteroid_store::repositories::CreditUnitsInterface;
 use meteroid_store::repositories::add_ons::AddOnInterface;
@@ -67,7 +67,6 @@ use meteroid_store::repositories::invoicing_entities::{
 use meteroid_store::repositories::products::ProductInterface;
 use meteroid_store::repositories::sandbox::SandboxInterface;
 use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
-use meteroid_store::utils::periods::find_period_containing_date;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 pub async fn run_preset(
@@ -761,7 +760,7 @@ async fn seed_sandbox_data(
             last_name: None,
             shipping_address: customer.shipping_address.clone(),
             custom_taxes,
-            tax_status: meteroid_store::domain::CustomerTaxStatus::Taxable,
+            tax_status: meteroid_domain::CustomerTaxStatus::Taxable,
             exemption_reason: None,
             connected_account_id: None,
             custom_properties: customer.custom_properties.clone(),
@@ -889,10 +888,7 @@ async fn seed_sandbox_data(
                 customer_id: *customer_id,
                 activation_condition: SubscriptionActivationCondition::OnStart,
                 offer: Default::default(),
-                trial: meteroid_store::domain::trials::TrialRequest::from_days(
-                    sub.trial_days,
-                    None,
-                ),
+                trial: meteroid_domain::trials::TrialRequest::from_days(sub.trial_days, None),
                 billing_day_anchor: None,
                 plan_version_id: plan.version.id,
                 net_terms: None,
@@ -1275,10 +1271,10 @@ async fn define_customer_properties(
     tenant_id: TenantId,
     properties: &[scenarios::domain::CustomerPropertySpec],
 ) -> StoreResult<()> {
-    use meteroid_store::domain::custom_property_definitions::{
+    use meteroid_domain::custom_property_definitions::{
         CustomPropertyDefinitionNew, PropertyConfig, SelectOption,
     };
-    use meteroid_store::domain::enums::{CustomPropertyEntityType, CustomPropertyType};
+    use meteroid_domain::enums::{CustomPropertyEntityType, CustomPropertyType};
     for (order, property) in properties.iter().enumerate() {
         let options: Vec<SelectOption> = property
             .options
@@ -1368,11 +1364,11 @@ async fn create_offers(
     tenant_id: TenantId,
     offers: &[OfferSpec],
 ) -> StoreResult<()> {
-    use meteroid_store::domain::offers::{
+    use meteroid_domain::offers::{
         GrantAnchor, GrantCredit, GrantDefinition, GrantDiscount, GrantDuration, GrantWindow,
         OfferGrantNew, OfferNew, OfferTrial,
     };
-    use meteroid_store::domain::trials::{TrialEligibility, TrialEndAction, TrialWithoutCard};
+    use meteroid_domain::trials::{TrialEligibility, TrialEndAction, TrialWithoutCard};
     for offer in offers {
         let window = |duration| GrantWindow {
             anchor: GrantAnchor::BillingStart,
@@ -2121,13 +2117,13 @@ pub(super) async fn await_usage_materialized(
 
 /// A plan version published after the scenario's subscriptions.
 struct PlanRevision {
-    credit_exhausted_rule: Option<meteroid_store::domain::credit_exhausted::CreditExhaustedRule>,
+    credit_exhausted_rule: Option<meteroid_domain::credit_exhausted::CreditExhaustedRule>,
     plan_id: common_domain::ids::PlanId,
     name: String,
     first_version_id: PlanVersionId,
     currency: String,
     net_terms: i32,
-    entitlements: Vec<meteroid_store::domain::entitlements::EntitlementSpec>,
+    entitlements: Vec<meteroid_domain::entitlements::EntitlementSpec>,
     components: Vec<store_domain::PriceComponentNewInternal>,
 }
 
@@ -2196,7 +2192,7 @@ async fn seed_quotes(
     customer_map: &HashMap<String, CustomerId>,
     plan_map: &HashMap<String, FullPlan>,
 ) -> StoreResult<()> {
-    use meteroid_store::domain::quotes::{QuoteNew, QuotePriceComponentNew, RecipientDetails};
+    use meteroid_domain::quotes::{QuoteNew, QuotePriceComponentNew, RecipientDetails};
 
     for (i, spec) in quotes.iter().enumerate() {
         let Some(&customer_id) = customer_map.get(&spec.customer) else {
@@ -2502,8 +2498,8 @@ mod tests {
     use super::*;
     use crate::presets::scenarios::pulse::pulse_scenario;
     use chrono::NaiveDateTime;
-    use meteroid_store::domain::customer_summary::usage_pct;
-    use meteroid_store::utils::datetime::elapsed_fraction;
+    use meteroid_domain::customer_summary::usage_pct;
+    use meteroid_domain::utils::datetime::elapsed_fraction;
     use rust_decimal::prelude::ToPrimitive;
     use rust_decimal_macros::dec;
 

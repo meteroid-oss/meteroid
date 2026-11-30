@@ -5,7 +5,7 @@ use crate::data::ids::TENANT_ID;
 use crate::data::payment::run_mock_payment_provider_seed;
 use crate::test_rest_v2::{Answer, Fixture, fixture, moment_from, second_tenant_key};
 use common_domain::ids::CustomerId;
-use meteroid_store::domain::credit::GrantClassification;
+use meteroid_domain::credit::GrantClassification;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit::customer_credit::DEFAULT_PRIORITY;
 use meteroid_store::repositories::credit::customer_credit_wallets::FundCustomerCreditWallet;
@@ -732,10 +732,10 @@ async fn test_rest_v2_customer_credit() {
 /// Rules: ADR-0013 §18 (core reads custom property definitions; writing them is a module's)
 #[tokio::test]
 async fn test_rest_v2_custom_property_definitions_read_in_core() {
-    use meteroid_store::domain::custom_property_definitions::{
+    use meteroid_domain::custom_property_definitions::{
         CustomPropertyDefinitionNew, PropertyConfig,
     };
-    use meteroid_store::domain::enums::{CustomPropertyEntityType, CustomPropertyType};
+    use meteroid_domain::enums::{CustomPropertyEntityType, CustomPropertyType};
     use meteroid_testkit::custom_properties::{
         archive_custom_property_definition, create_custom_property_definition,
     };

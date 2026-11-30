@@ -14,7 +14,7 @@ common-logging = { workspace = true }
 rate-limiter = { workspace = true, features = ["tonic", "axum"] }
 redis-rate-limiter.workspace = true
 egress-guard.workspace = true
-meteroid-grpc = { path = "../meteroid-grpc", features = ["server"] }
+meteroid-grpc = { path = "../meteroid-grpc" }
 meteroid-middleware = { path = "../meteroid-middleware", features = ["server"] }
 dotenvy.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
@@ -29,6 +29,7 @@ common-domain = { workspace = true, features = ["utoipa", "tonic"] }
 common-eventbus = { workspace = true }
 async-trait.workspace = true
 meteroid-store.workspace = true
+meteroid-domain.workspace = true
 meteroid-mailer.workspace = true
 meteroid-seeder = { workspace = true }
 
@@ -37,6 +38,10 @@ utoipa-axum.workspace = true
 fred = { workspace = true }
 common-grpc-error-as-tonic-macros = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../../../crates/workspace-hack" }
+
+[features]
+# The gRPC and REST surface modules contribute; the worker binary builds without it.
+api = ["meteroid-grpc/server"]
 
 [package.metadata.cargo-machete]
 # companion crate for ErrorAsTonic — its functions are called by generated code, not direct imports

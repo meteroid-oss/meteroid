@@ -1,14 +1,15 @@
 //! Large async fns here wrap their body in `Box::pin(async move { .. }).await`. A caller then
 //! embeds a pointer instead of the whole state machine, and its debug-build poll frame stops
 //! carrying one stack slot per awaited future; the lifecycle chain otherwise nears 2MB in tests.
-use crate::domain::entitlements::EffectiveEntitlement;
-use crate::domain::entity_activity::Actor;
-use crate::domain::{CheckoutSession, Coupon};
-use crate::errors::OfferRefusal;
+use crate::Store;
 use crate::services::clients::usage::UsageClient;
-use crate::{Store, StoreResult};
 use chrono::NaiveDateTime;
 use common_domain::ids::{CouponId, CustomerId, InvoiceId, SubscriptionId, TenantId};
+use meteroid_domain::StoreResult;
+use meteroid_domain::entitlements::EffectiveEntitlement;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::errors::OfferRefusal;
+use meteroid_domain::{CheckoutSession, Coupon};
 use rust_decimal::Decimal;
 use std::sync::Arc;
 
@@ -74,8 +75,6 @@ pub(crate) mod usage_grouping;
 pub mod volume_agreements;
 pub mod webhooks;
 
-use crate::domain::{PaymentTransaction, Subscription};
-pub use crate::domain::{SlotUpgradeBillingMode, UpdateSlotsResult};
 use crate::store::PgConn;
 pub use credit::coupon_grant::{
     CODE_ALREADY_REDEEMED, CODE_NOT_REDEEMABLE, NO_ACTIVE_SUBSCRIPTION, SUBSCRIPTION_REQUIRED,
@@ -88,9 +87,11 @@ pub use credit_paid_features::{CreditPaidFeature, CreditPayer};
 pub use customer_emails::PaymentMethodRequest;
 pub use edge::CheckoutPaymentOutcome;
 pub use invoices::{
-    CustomerDetailsUpdate, InvoiceBillingMode, InvoiceDelivery, IssueAt, ManualInvoice,
-    ManualInvoiceCustomer, ManualInvoiceLine,
+    InvoiceBillingMode, InvoiceDelivery, IssueAt, ManualInvoice, ManualInvoiceCustomer,
+    ManualInvoiceLine,
 };
+use meteroid_domain::{PaymentTransaction, Subscription};
+pub use meteroid_domain::{SlotUpgradeBillingMode, UpdateSlotsResult};
 pub use offers::codes::{CheckedCode, CodeAsk, CodeContext, CodeRefusal, CodeUse, Redeemed};
 pub use payment::hosted_payment_sweep::{HostedPaymentSweepOutcome, PendingHostedPaymentRef};
 pub use payment::hosted_return::HostedReturnOutcome;
@@ -100,7 +101,6 @@ pub use payment::manual::{ManualInvoicePayment, ManualInvoicePaymentKind};
 pub use payment::refund::{OfflineRefundCommand, RefundCommand, ReverseManualPaymentCommand};
 pub use payment::webhook_backed_setup::WebhookBackedSetupOutcome;
 pub use quotes::QuoteConversionResult;
-pub use subscriptions::insert::payment_method::PaymentSetupResult;
 pub use subscriptions::payment_resolution;
 pub use subscriptions::proration;
 pub use subscriptions::utils::PendingMaterialization;
@@ -197,8 +197,8 @@ impl ServicesEdge {
         &self,
         tenant_id: common_domain::ids::TenantId,
         subscription_id: common_domain::ids::SubscriptionId,
-        charge: impl Into<crate::domain::slot_transactions::SeatCharge>,
-        change: impl Into<crate::domain::managed_quantities::SeatChange>,
+        charge: impl Into<meteroid_domain::slot_transactions::SeatCharge>,
+        change: impl Into<meteroid_domain::managed_quantities::SeatChange>,
         billing_mode: SlotUpgradeBillingMode,
         actor: Actor,
     ) -> StoreResult<UpdateSlotsResult> {
@@ -232,9 +232,9 @@ impl ServicesEdge {
         &self,
         tenant_id: common_domain::ids::TenantId,
         subscription_id: common_domain::ids::SubscriptionId,
-        charge: impl Into<crate::domain::slot_transactions::SeatCharge>,
-        change: impl Into<crate::domain::managed_quantities::SeatChange>,
-    ) -> StoreResult<crate::domain::slot_transactions::SlotUpdatePreview> {
+        charge: impl Into<meteroid_domain::slot_transactions::SeatCharge>,
+        change: impl Into<meteroid_domain::managed_quantities::SeatChange>,
+    ) -> StoreResult<meteroid_domain::slot_transactions::SlotUpdatePreview> {
         self.services
             .preview_seat_change(tenant_id, subscription_id, charge.into(), change.into())
             .await
@@ -244,14 +244,14 @@ impl ServicesEdge {
         &self,
         tenant_id: common_domain::ids::TenantId,
         subscription_id: common_domain::ids::SubscriptionId,
-        charge: impl Into<crate::domain::slot_transactions::SeatCharge>,
+        charge: impl Into<meteroid_domain::slot_transactions::SeatCharge>,
         delta: i32,
         payment_method_id: common_domain::ids::CustomerPaymentMethodId,
         at_ts: Option<chrono::NaiveDateTime>,
     ) -> StoreResult<(
-        crate::domain::PaymentTransaction,
+        meteroid_domain::PaymentTransaction,
         i32,
-        Option<crate::domain::payment_transactions::PaymentNextAction>,
+        Option<meteroid_domain::payment_transactions::PaymentNextAction>,
     )> {
         self.services
             .complete_slot_upgrade_checkout(
@@ -273,7 +273,7 @@ impl ServicesEdge {
         total_amount: Decimal,
         payment_date: chrono::DateTime<chrono::FixedOffset>,
         reference: Option<String>,
-    ) -> StoreResult<crate::domain::DetailedInvoice> {
+    ) -> StoreResult<meteroid_domain::DetailedInvoice> {
         self.services
             .mark_invoice_as_paid(
                 actor,
@@ -350,7 +350,7 @@ impl ServicesEdge {
         tenant_id: TenantId,
         invoice_id: InvoiceId,
         command: ReverseManualPaymentCommand,
-        identity: &crate::domain::credit::ApiIdempotency,
+        identity: &meteroid_domain::credit::ApiIdempotency,
     ) -> StoreResult<PaymentTransaction> {
         self.services
             .reverse_invoice_payment(actor, tenant_id, invoice_id, command, identity)
@@ -374,8 +374,8 @@ impl ServicesEdge {
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
         amount_subunit: i64,
-        scope: crate::domain::plan_minimums::MinimumScope,
-    ) -> StoreResult<crate::domain::SubscriptionMinimum> {
+        scope: meteroid_domain::plan_minimums::MinimumScope,
+    ) -> StoreResult<meteroid_domain::SubscriptionMinimum> {
         self.services
             .set_subscription_minimum(tenant_id, subscription_id, amount_subunit, scope)
             .await
@@ -401,7 +401,7 @@ impl ServicesEdge {
         conn: &mut crate::store::PgConn,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
-    ) -> StoreResult<crate::domain::EffectivePlanInfo> {
+    ) -> StoreResult<meteroid_domain::EffectivePlanInfo> {
         self.services
             .get_subscription_effective_plan(conn, tenant_id, subscription_id)
             .await
@@ -414,10 +414,10 @@ impl ServicesEdge {
     /// preview the invoice that would be generated when the checkout is completed.
     pub async fn build_preview_subscription_details(
         &self,
-        session: &crate::domain::CheckoutSession,
+        session: &meteroid_domain::CheckoutSession,
         tenant_id: TenantId,
         coupon_code: Option<&str>,
-    ) -> StoreResult<crate::domain::SubscriptionDetails> {
+    ) -> StoreResult<meteroid_domain::SubscriptionDetails> {
         let mut conn = self.store.get_conn().await?;
         self.services
             .build_preview_subscription_details(&mut conn, session, tenant_id, coupon_code)
@@ -431,8 +431,8 @@ impl ServicesEdge {
         &self,
         tenant_id: common_domain::ids::TenantId,
         subscription_id: common_domain::ids::SubscriptionId,
-        charge: impl Into<crate::domain::slot_transactions::SeatCharge>,
-        change: impl Into<crate::domain::managed_quantities::SeatChange>,
+        charge: impl Into<meteroid_domain::slot_transactions::SeatCharge>,
+        change: impl Into<meteroid_domain::managed_quantities::SeatChange>,
         billing_mode: SlotUpgradeBillingMode,
         at_ts: Option<chrono::NaiveDateTime>,
     ) -> StoreResult<UpdateSlotsResult> {
@@ -614,7 +614,7 @@ async fn checkout_add_on_ids(
         .await?
         .and_then(|session| session.add_ons)
         .and_then(|value| {
-            serde_json::from_value::<crate::domain::CreateSubscriptionAddOns>(value).ok()
+            serde_json::from_value::<meteroid_domain::CreateSubscriptionAddOns>(value).ok()
         });
     Ok(add_ons
         .map(|add_ons| add_ons.add_ons.into_iter().map(|a| a.add_on_id).collect())

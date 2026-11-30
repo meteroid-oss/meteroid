@@ -9,12 +9,12 @@ use crate::plans::model::{
     TieredPlanPricing, TrialConfig, UsagePlanFee, UsagePricingModel, VolumePlanPricing,
 };
 use meteroid_app::errors::RestApiError;
-use meteroid_store::domain;
-use meteroid_store::domain::Price;
-use meteroid_store::domain::price_components::{
+use meteroid_domain as domain;
+use meteroid_domain::Price;
+use meteroid_domain::price_components::{
     PriceComponentNewInternal, PriceEntry, PriceInput, ProductRef,
 };
-use meteroid_store::domain::prices::{FeeStructure, Pricing, UsageModel};
+use meteroid_domain::prices::{FeeStructure, Pricing, UsageModel};
 use std::collections::HashMap;
 
 // ── Domain → REST (response mapping) ──────────────────────────
@@ -173,7 +173,7 @@ fn minimum_commitment_to_rest(
 /// Keeps trailing zeros to match the currency's precision.
 fn subunit_to_major_string(amount_subunit: i64, currency: &str) -> String {
     use common_utils::decimals::ToUnit;
-    use meteroid_store::constants::Currencies;
+    use meteroid_domain::constants::Currencies;
     let precision = Currencies::resolve_currency_precision(currency).unwrap_or(2);
     amount_subunit.to_unit(precision).to_string()
 }
@@ -602,7 +602,7 @@ fn fee_to_domain(
                         cadence: r.term.into(),
                         currency: currency.to_string(),
                         pricing: Pricing::Slot {
-                            model: meteroid_store::domain::price_components::RatingModel::PerUnit {
+                            model: meteroid_domain::price_components::RatingModel::PerUnit {
                                 rate: r.price,
                             },
                             min_slots: f.minimum_count,

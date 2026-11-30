@@ -7,11 +7,11 @@ use bytes::Bytes;
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, CustomerId, PlanId, PlanVersionId, TenantId};
 use csv::ReaderBuilder;
+use meteroid_domain::CreateSubscription;
+use meteroid_domain::batch_jobs::{BatchJob, BatchJobChunk};
+use meteroid_domain::custom_property_definitions::CustomPropertyDefinition;
+use meteroid_domain::enums::{BatchJobStatusEnum, CustomPropertyEntityType};
 use meteroid_store::Services;
-use meteroid_store::domain::CreateSubscription;
-use meteroid_store::domain::batch_jobs::{BatchJob, BatchJobChunk};
-use meteroid_store::domain::custom_property_definitions::CustomPropertyDefinition;
-use meteroid_store::domain::enums::{BatchJobStatusEnum, CustomPropertyEntityType};
 use meteroid_store::hooks::AnalyticsHook;
 use meteroid_store::repositories::{
     CustomPropertyDefinitionsInterface, CustomersInterface, PlansInterface,
@@ -230,7 +230,7 @@ fn map_to_domain(
     customer_id: CustomerId,
     plan_version_id: PlanVersionId,
 ) -> CreateSubscription {
-    use meteroid_store::domain::SubscriptionNew;
+    use meteroid_domain::SubscriptionNew;
 
     CreateSubscription {
         option: None,
@@ -244,7 +244,7 @@ fn map_to_domain(
             end_date: csv.end_date,
             billing_start_date: None,
             activation_condition: csv.activation_condition.into(),
-            offer: meteroid_store::domain::offers::OfferRequest::None,
+            offer: meteroid_domain::offers::OfferRequest::None,
             trial: Default::default(),
             billing_day_anchor: csv.billing_day_anchor,
             payment_methods_config: csv.payment_method.map(Into::into),
@@ -599,7 +599,7 @@ impl BatchJobProcessor for SubscriptionCsvProcessor {
 mod tests {
     use super::*;
     use meteroid_app::services::custom_properties_csv::test_definition;
-    use meteroid_store::domain::enums::CustomPropertyType;
+    use meteroid_domain::enums::CustomPropertyType;
     use serde_json::json;
 
     /// The `custom_properties` field on `NewSubscriptionCsv` is `#[serde(skip)]`ed and filled

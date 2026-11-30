@@ -9,12 +9,12 @@ use common_domain::ids::SubscriptionId;
 use diesel_models::enums::{SubscriptionEventType, SubscriptionStatusEnum, TenantStatusEnum};
 use diesel_models::subscription_events::SubscriptionEventRow;
 use diesel_models::subscriptions::SubscriptionRow;
-use meteroid_store::clients::usage::MockUsageClient;
-use meteroid_store::domain::enums::InvoiceStatusEnum;
-use meteroid_store::domain::{
+use meteroid_domain::enums::InvoiceStatusEnum;
+use meteroid_domain::{
     CreateSubscription, CustomerNew, Invoice, PaginationRequest, PaymentMethodsConfig,
     SubscriptionActivationCondition, SubscriptionNew,
 };
+use meteroid_store::clients::usage::MockUsageClient;
 use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 use meteroid_store::repositories::{CreditNoteInterface, CustomersInterface, InvoiceInterface};
 use meteroid_store::store::PgConn;
@@ -101,7 +101,7 @@ async fn test_issuing(
             common_domain::actor::Actor::System,
             CustomerNew {
                 name: "Issuing Test Co".to_string(),
-                customer_type: meteroid_store::domain::enums::CustomerType::Company,
+                customer_type: meteroid_domain::enums::CustomerType::Company,
                 first_name: None,
                 last_name: None,
                 alias: None,
@@ -113,7 +113,7 @@ async fn test_issuing(
                 shipping_address: None,
                 invoicing_entity_id: None,
                 force_created_date: None,
-                tax_status: meteroid_store::domain::CustomerTaxStatus::Taxable,
+                tax_status: meteroid_domain::CustomerTaxStatus::Taxable,
                 exemption_reason: None,
                 vat_number: None,
                 legal_number: None,
@@ -1012,7 +1012,7 @@ async fn create_subscription(services: &Services, params: SubscriptionParams) ->
                     billing_start_date: params.billing_start_date,
                     activation_condition: params.activation_condition,
                     offer: Default::default(),
-                    trial: meteroid_store::domain::trials::TrialRequest::from_days(
+                    trial: meteroid_domain::trials::TrialRequest::from_days(
                         params.trial_duration,
                         None,
                     ),

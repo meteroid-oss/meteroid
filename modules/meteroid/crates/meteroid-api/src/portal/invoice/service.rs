@@ -4,7 +4,7 @@ use crate::portal::invoice::PortalInvoiceServiceComponents;
 use crate::portal::invoice::error::PortalInvoiceApiError;
 use common_domain::ids::{CustomerConnectionId, CustomerPaymentMethodId, InvoiceId};
 use meteroid_app::services::storage;
-use meteroid_store::domain::PaymentStatusEnum;
+use meteroid_domain::PaymentStatusEnum;
 
 use common_grpc::middleware::server::auth::{RequestExt, ResourceAccess};
 use meteroid_grpc::meteroid::portal::invoice::v1::portal_invoice_service_server::PortalInvoiceService;
@@ -437,8 +437,8 @@ impl PortalInvoiceService for PortalInvoiceServiceComponents {
             .connection_type
             .and_then(|raw| RailProto::try_from(raw).ok())
             .map(|ct| match ct {
-                RailProto::Card => meteroid_store::domain::ConnectionTypeEnum::Card,
-                RailProto::DirectDebit => meteroid_store::domain::ConnectionTypeEnum::DirectDebit,
+                RailProto::Card => meteroid_domain::ConnectionTypeEnum::Card,
+                RailProto::DirectDebit => meteroid_domain::ConnectionTypeEnum::DirectDebit,
             });
 
         let intent = self
@@ -453,10 +453,9 @@ impl PortalInvoiceService for PortalInvoiceServiceComponents {
             .await
             .map_err(Into::<PortalInvoiceApiError>::into)?;
 
-        let next_action =
-            meteroid_store::domain::payment_transactions::PaymentNextAction::RedirectToUrl {
-                url: intent.client_secret,
-            };
+        let next_action = meteroid_domain::payment_transactions::PaymentNextAction::RedirectToUrl {
+            url: intent.client_secret,
+        };
 
         Ok(Response::new(InitiateHostedInvoicePaymentResponse {
             next_action: Some(crate::invoices::mapping::payment_action::domain_to_server(

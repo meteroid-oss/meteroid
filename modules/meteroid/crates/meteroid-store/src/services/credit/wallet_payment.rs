@@ -1,20 +1,21 @@
 //! Charging a top-up: create the provider intent unconfirmed, persist its id, then confirm that id.
 //! No connection or transaction stays open across provider I/O, and a lost create reply is
 //! harmless: nothing was charged.
+use crate::Store;
 use crate::adapters::payment::bridge::payment_intent_from_outcome;
 use crate::adapters::payment::model::{ChargeOutcome, IdempotencyKey, PrepareWalletChargeRequest};
 use crate::adapters::payment::{ConnectorError, PaymentConnector, initialize_payment_connector};
-use crate::domain::connectors::Connector;
-use crate::domain::payment_transactions::{PaymentIntent, PaymentTransaction};
-use crate::domain::{PaymentMethodTypeEnum, PaymentStatusEnum};
-use crate::errors::StoreError;
 use crate::services::Services;
-use crate::{Store, StoreResult};
 use common_domain::ids::{BaseId, CustomerId, PaymentTransactionId, TenantId};
 use diesel_models::customer_connection::CustomerConnectionDetailsRow;
 use diesel_models::customer_payment_methods::CustomerPaymentMethodRow;
 use diesel_models::payments::{PaymentTransactionRow, PaymentTransactionRowPatch};
 use error_stack::{Report, ResultExt};
+use meteroid_domain::StoreResult;
+use meteroid_domain::connectors::Connector;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::payment_transactions::{PaymentIntent, PaymentTransaction};
+use meteroid_domain::{PaymentMethodTypeEnum, PaymentStatusEnum};
 use scoped_futures::ScopedFutureExt;
 
 const PROVIDER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(45);

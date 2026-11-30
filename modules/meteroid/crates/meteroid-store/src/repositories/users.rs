@@ -1,17 +1,8 @@
-use crate::domain::Organization;
-use crate::domain::oauth::{OauthConnection, OauthVerifierData};
-use crate::domain::portal_tokens::{hash_portal_token, is_portal_token};
-use crate::domain::users::{
-    InitRegistrationResponse, LoginUserRequest, LoginUserResponse, Me, MfaActivated,
-    MfaEnrollmentInit, RegisterUserRequest, RegisterUserRequestInternal, RegisterUserResponse,
-    UpdateUser, User, UserWithRole,
-};
-use crate::errors::StoreError;
+use crate::Store;
 use crate::repositories::oauth::OauthInterface;
 use crate::repositories::org_security_audit_log::SecurityAuditInterface;
 use crate::repositories::sso::SsoInterface;
 use crate::store::PgConn;
-use crate::{Store, StoreResult};
 use argon2::password_hash::SaltString;
 use argon2::password_hash::rand_core::OsRng;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
@@ -29,6 +20,16 @@ use diesel_models::password_reset_tokens::{PasswordResetTokenRow, PasswordResetT
 use diesel_models::users::{UserRow, UserRowNew, UserRowPatch};
 use error_stack::{Report, ResultExt, bail};
 use jsonwebtoken::{DecodingKey, Validation};
+use meteroid_domain::Organization;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::oauth::{OauthConnection, OauthVerifierData};
+use meteroid_domain::portal_tokens::{hash_portal_token, is_portal_token};
+use meteroid_domain::users::{
+    InitRegistrationResponse, LoginUserRequest, LoginUserResponse, Me, MfaActivated,
+    MfaEnrollmentInit, RegisterUserRequest, RegisterUserRequestInternal, RegisterUserResponse,
+    UpdateUser, User, UserWithRole,
+};
 use meteroid_mailer::model::{EmailRecipient, EmailValidationLink, ResetPasswordLink};
 use meteroid_oauth::model::OauthProvider;
 use scoped_futures::ScopedFutureExt;
@@ -49,7 +50,7 @@ pub trait UserInterface {
     async fn complete_registration(
         &self,
         req: RegisterUserRequest,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<RegisterUserResponse>;
 
     async fn login_user(&self, req: LoginUserRequest) -> StoreResult<LoginUserResponse>;
@@ -116,14 +117,14 @@ pub trait UserInterface {
     async fn init_reset_password(
         &self,
         email: String,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<()>;
 
     async fn reset_password(
         &self,
         token: SecretString,
         new_password: SecretString,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<UserId>;
 
     async fn oauth_signin(
@@ -131,7 +132,7 @@ pub trait UserInterface {
         provider: OauthProvider,
         code: SecretString,
         state: SecretString,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<LoginUserResponse>;
 
     /// Initiate TOTP enrollment for the authenticated user. Persists a pending
@@ -167,7 +168,7 @@ pub trait UserInterface {
         &self,
         challenge_token: SecretString,
         code: &str,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<LoginUserResponse>;
 }
 
@@ -176,7 +177,7 @@ impl UserInterface for Store {
     async fn complete_registration(
         &self,
         req: RegisterUserRequest,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<RegisterUserResponse> {
         if !self.settings.mailer_enabled {
             validate_domain(&req.email, &self.settings.domains_whitelist)?;
@@ -206,7 +207,7 @@ impl UserInterface for Store {
         let mut validation = Validation::default();
         validation.set_audience(&[Audience::EmailValidation.as_str()]);
 
-        let token_data = crate::jwt::decode::<JwtClaims>(
+        let token_data = meteroid_domain::jwt::decode::<JwtClaims>(
             &token,
             &DecodingKey::from_secret(self.settings.jwt_secret.expose_secret().as_bytes()),
             &validation,
@@ -277,7 +278,7 @@ impl UserInterface for Store {
                 self,
                 user_id_typed,
                 &user_email,
-                crate::domain::org_security_audit_log::SecurityEventType::AuthLoginFailedPassword,
+                meteroid_domain::org_security_audit_log::SecurityEventType::AuthLoginFailedPassword,
                 None,
                 ctx,
             )
@@ -296,7 +297,7 @@ impl UserInterface for Store {
                 self,
                 user_id_typed,
                 &user_email,
-                crate::domain::org_security_audit_log::SecurityEventType::AuthLoginSucceeded,
+                meteroid_domain::org_security_audit_log::SecurityEventType::AuthLoginSucceeded,
                 None,
                 ctx,
             )
@@ -533,7 +534,7 @@ impl UserInterface for Store {
     async fn init_reset_password(
         &self,
         email: String,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<()> {
         let user = {
             let mut conn = self.get_conn().await?;
@@ -575,7 +576,7 @@ impl UserInterface for Store {
                 self,
                 user_id,
                 &user_email,
-                crate::domain::org_security_audit_log::SecurityEventType::AuthPasswordResetRequested,
+                meteroid_domain::org_security_audit_log::SecurityEventType::AuthPasswordResetRequested,
                 None,
                 request_context,
             )
@@ -668,7 +669,7 @@ impl UserInterface for Store {
         &self,
         token: SecretString,
         new_password: SecretString,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<UserId> {
         let token = token.expose_secret().trim().to_string();
         if !is_portal_token(&token) {
@@ -719,7 +720,7 @@ impl UserInterface for Store {
             self,
             user.id,
             &user.email,
-            crate::domain::org_security_audit_log::SecurityEventType::AuthPasswordResetCompleted,
+            meteroid_domain::org_security_audit_log::SecurityEventType::AuthPasswordResetCompleted,
             None,
             request_context,
         )
@@ -732,7 +733,7 @@ impl UserInterface for Store {
         provider: OauthProvider,
         code: SecretString,
         state: SecretString,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<LoginUserResponse> {
         let OauthConnection {
             user,
@@ -797,7 +798,7 @@ impl UserInterface for Store {
                         self,
                         user_id_typed,
                         &user_email,
-                        crate::domain::org_security_audit_log::SecurityEventType::AuthOauthLoginSucceeded,
+                        meteroid_domain::org_security_audit_log::SecurityEventType::AuthOauthLoginSucceeded,
                         Some(serde_json::json!({"provider": format!("{:?}", provider).to_lowercase()})),
                         request_context,
                     )
@@ -877,7 +878,7 @@ impl UserInterface for Store {
             self,
             user_id,
             &user.email,
-            crate::domain::org_security_audit_log::SecurityEventType::UserMfaEnrolled,
+            meteroid_domain::org_security_audit_log::SecurityEventType::UserMfaEnrolled,
             None,
             Default::default(),
         )
@@ -905,7 +906,7 @@ impl UserInterface for Store {
             self,
             user_id,
             &user.email,
-            crate::domain::org_security_audit_log::SecurityEventType::UserMfaDisabled,
+            meteroid_domain::org_security_audit_log::SecurityEventType::UserMfaDisabled,
             None,
             Default::default(),
         )
@@ -942,7 +943,7 @@ impl UserInterface for Store {
             self,
             user_id,
             &user.email,
-            crate::domain::org_security_audit_log::SecurityEventType::UserMfaRecoveryCodesRegenerated,
+            meteroid_domain::org_security_audit_log::SecurityEventType::UserMfaRecoveryCodesRegenerated,
             None,
             Default::default(),
         )
@@ -957,12 +958,12 @@ impl UserInterface for Store {
         &self,
         challenge_token: SecretString,
         code: &str,
-        request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+        request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<LoginUserResponse> {
         let mut validation = Validation::default();
         validation.set_audience(&[Audience::MfaChallenge.as_str()]);
 
-        let token_data = crate::jwt::decode::<JwtClaims>(
+        let token_data = meteroid_domain::jwt::decode::<JwtClaims>(
             challenge_token.expose_secret(),
             &DecodingKey::from_secret(self.settings.jwt_secret.expose_secret().as_bytes()),
             &validation,
@@ -1002,7 +1003,7 @@ impl UserInterface for Store {
                 self,
                 user_id_typed,
                 &user_email,
-                crate::domain::org_security_audit_log::SecurityEventType::AuthMfaChallengeSucceeded,
+                meteroid_domain::org_security_audit_log::SecurityEventType::AuthMfaChallengeSucceeded,
                 None,
                 request_context.clone(),
             )
@@ -1011,7 +1012,7 @@ impl UserInterface for Store {
                 self,
                 user_id_typed,
                 &user_email,
-                crate::domain::org_security_audit_log::SecurityEventType::AuthLoginSucceeded,
+                meteroid_domain::org_security_audit_log::SecurityEventType::AuthLoginSucceeded,
                 None,
                 request_context,
             )
@@ -1037,7 +1038,7 @@ impl UserInterface for Store {
                 self,
                 user_id_typed,
                 &user_email,
-                crate::domain::org_security_audit_log::SecurityEventType::AuthMfaRecoveryCodeConsumed,
+                meteroid_domain::org_security_audit_log::SecurityEventType::AuthMfaRecoveryCodeConsumed,
                 Some(serde_json::json!({"remaining": remaining.len()})),
                 request_context.clone(),
             )
@@ -1046,7 +1047,7 @@ impl UserInterface for Store {
                 self,
                 user_id_typed,
                 &user_email,
-                crate::domain::org_security_audit_log::SecurityEventType::AuthLoginSucceeded,
+                meteroid_domain::org_security_audit_log::SecurityEventType::AuthLoginSucceeded,
                 None,
                 request_context,
             )
@@ -1065,7 +1066,7 @@ impl UserInterface for Store {
             self,
             user_id_typed,
             &user_email,
-            crate::domain::org_security_audit_log::SecurityEventType::AuthMfaChallengeFailed,
+            meteroid_domain::org_security_audit_log::SecurityEventType::AuthMfaChallengeFailed,
             None,
             request_context,
         )
@@ -1091,7 +1092,7 @@ fn generate_jwt_token(
     })
     .map_err(|err| StoreError::SerdeError("failed to generate JWT token".into(), err))?;
 
-    let token = crate::jwt::encode(
+    let token = meteroid_domain::jwt::encode(
         &jsonwebtoken::Header::default(),
         &claims,
         &jsonwebtoken::EncodingKey::from_secret(secret.expose_secret().as_bytes()),
@@ -1292,7 +1293,7 @@ fn generate_mfa_challenge_token(
 pub(crate) async fn register_user_internal(
     store: &Store,
     mut req: RegisterUserRequestInternal,
-    request_context: crate::domain::org_security_audit_log::SecurityRequestContext,
+    request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
 ) -> StoreResult<RegisterUserResponse> {
     req.email = common_domain::email::normalize_email(&req.email);
     let mut conn = store.get_conn().await?;
@@ -1422,11 +1423,11 @@ pub(crate) async fn register_user_internal(
     if let Some(organization_id) = joined_organization_id {
         store
             .record_security_event_best_effort(
-                crate::domain::org_security_audit_log::RecordSecurityEvent {
+                meteroid_domain::org_security_audit_log::RecordSecurityEvent {
                     organization_id,
                     event_type:
-                        crate::domain::org_security_audit_log::SecurityEventType::MemberInviteAccepted,
-                    actor: crate::domain::org_security_audit_log::Actor::User { id: user_id },
+                        meteroid_domain::org_security_audit_log::SecurityEventType::MemberInviteAccepted,
+                    actor: meteroid_domain::org_security_audit_log::Actor::User { id: user_id },
                     actor_email: Some(req.email.clone()),
                     target_user_id: Some(user_id),
                     target_email: Some(req.email.clone()),

@@ -1,15 +1,15 @@
-use crate::StoreResult;
-use crate::domain::customer_emails::{EmailContext, EmailKind};
-use crate::domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
-use crate::domain::enums::SubscriptionEventType;
-use crate::domain::outbox_event::SubscriptionUpdateType;
-use crate::domain::subscription_changes::CancellationOutcome;
-use crate::domain::{Subscription, SubscriptionDetails};
-use crate::errors::StoreError;
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use diesel_models::query::credit_inputs;
 use error_stack::Report;
 use futures::FutureExt;
+use meteroid_domain::StoreResult;
+use meteroid_domain::customer_emails::{EmailContext, EmailKind};
+use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
+use meteroid_domain::enums::SubscriptionEventType;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::SubscriptionUpdateType;
+use meteroid_domain::subscription_changes::CancellationOutcome;
+use meteroid_domain::{Subscription, SubscriptionDetails};
 use scoped_futures::ScopedFutureExt;
 use uuid::Uuid;
 
@@ -51,7 +51,7 @@ async fn documents_of(
 fn refuse_ended(details: &SubscriptionDetails) -> StoreResult<()> {
     if details.subscription.status.is_terminal() {
         return Err(
-            crate::errors::StateRefusal::SubscriptionEnded.report(StoreError::Conflict(
+            meteroid_domain::errors::StateRefusal::SubscriptionEnded.report(StoreError::Conflict(
                 "The subscription has ended: there is nothing to cancel".to_string(),
             )),
         );
@@ -141,7 +141,7 @@ impl Services {
         tenant_id: TenantId,
         reason: Option<String>,
         effective_at: CancellationEffectiveAt,
-        over: crate::domain::subscription_phases::LockInOverride,
+        over: meteroid_domain::subscription_phases::LockInOverride,
     ) -> StoreResult<CancellationOutcome> {
         if actor.is_customer() {
             return Err(Report::new(StoreError::InvalidArgument(
@@ -202,7 +202,7 @@ impl Services {
         requested_at: chrono::DateTime<chrono::Utc>,
         still_unpaid: Option<InvoiceId>,
         confirm_to_customer: bool,
-        over: Option<crate::domain::subscription_phases::LockInOverride>,
+        over: Option<meteroid_domain::subscription_phases::LockInOverride>,
     ) -> StoreResult<Option<CancellationOutcome>> {
         if requested_at > common_clock::now() {
             return Err(Report::new(StoreError::InvalidArgument(
@@ -622,10 +622,10 @@ impl Services {
         subscription_id: SubscriptionId,
         tenant_id: TenantId,
         effective_at: CancellationEffectiveAt,
-    ) -> StoreResult<crate::domain::subscription_changes::CancellationPreview> {
+    ) -> StoreResult<meteroid_domain::subscription_changes::CancellationPreview> {
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
         Box::pin(async move {
-            use crate::domain::subscription_changes::{CancellationPreview, PreviewPart};
+            use meteroid_domain::subscription_changes::{CancellationPreview, PreviewPart};
             use crate::services::evaluate::load::Overlay;
             use crate::services::invoice_lines::credit_units::CreditUnitCover;
 
@@ -689,9 +689,9 @@ impl Services {
             .is_some();
             let mut missing = Vec::new();
             let invoice_type = if final_on_its_own {
-                crate::domain::enums::InvoiceType::Final
+                meteroid_domain::enums::InvoiceType::Final
             } else {
-                crate::domain::enums::InvoiceType::Recurring
+                meteroid_domain::enums::InvoiceType::Recurring
             };
             let final_invoice = match self
                 .compute_invoice_from_facts_with(
@@ -793,7 +793,7 @@ impl Services {
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
         effective_at: CancellationEffectiveAt,
-    ) -> StoreResult<Option<crate::domain::subscription_phases::EarlyTerminationPreview>> {
+    ) -> StoreResult<Option<meteroid_domain::subscription_phases::EarlyTerminationPreview>> {
         let requested_at = common_clock::now();
         let now = requested_at.naive_utc();
         let mut conn = self.store.get_conn().await?;
@@ -819,7 +819,7 @@ impl Services {
             crate::services::subscriptions::lock_in::assess_tx(&mut conn, &details, on, now.date())
                 .await?;
         Ok(assessed.map(
-            |assessed| crate::domain::subscription_phases::EarlyTerminationPreview {
+            |assessed| meteroid_domain::subscription_phases::EarlyTerminationPreview {
                 effective_date: on,
                 free_on: assessed.free_on,
                 cancellation: assessed.cancellation,
@@ -839,8 +839,7 @@ impl Services {
         overlay: &crate::services::evaluate::load::Overlay,
         on: NaiveDate,
         at: chrono::DateTime<chrono::Utc>,
-    ) -> StoreResult<Option<crate::services::invoice_lines::invoice_lines::ComputedInvoiceContent>>
-    {
+    ) -> StoreResult<Option<meteroid_domain::invoice_lines::ComputedInvoiceContent>> {
         if !super::terminate::refunds_on_cancellation(conn, &details.subscription, on).await? {
             return Ok(None);
         }

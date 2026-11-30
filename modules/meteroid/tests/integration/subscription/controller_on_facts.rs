@@ -16,11 +16,11 @@ use diesel::prelude::*;
 use diesel_async::RunQueryDsl;
 use diesel_models::enums::{BillingPeriodEnum as DieselBillingPeriodEnum, SubscriptionStatusEnum};
 use diesel_models::subscription_facts::SubscriptionEndingRow;
-use meteroid_store::domain::coupons::{CouponDiscount, CouponNew};
-use meteroid_store::domain::credit::CreditGrantSource;
-use meteroid_store::domain::enums::InvoiceStatusEnum;
-use meteroid_store::domain::outbox_event::OutboxEvent;
-use meteroid_store::domain::pgmq::PgmqQueue;
+use meteroid_domain::coupons::{CouponDiscount, CouponNew};
+use meteroid_domain::credit::CreditGrantSource;
+use meteroid_domain::enums::InvoiceStatusEnum;
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::pgmq::PgmqQueue;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::pgmq::PgmqInterface;
 use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
@@ -415,8 +415,8 @@ async fn a_free_trial_settled_during_it_is_active_at_its_end(#[future] test_env:
 async fn a_settled_trial_whose_first_charge_fails_goes_through_dunning(
     #[future] test_env: TestEnv,
 ) {
-    use meteroid_store::domain::InvoicePaymentStatus;
-    use meteroid_store::domain::connectors::MockChargeBehavior;
+    use meteroid_domain::InvoicePaymentStatus;
+    use meteroid_domain::connectors::MockChargeBehavior;
 
     let env = test_env.await;
     env.seed_payments().await;
@@ -577,8 +577,8 @@ async fn an_expired_trial_paid_from_a_card_on_file_is_active(#[future] test_env:
 #[rstest]
 #[tokio::test]
 async fn an_expired_trial_checked_out_after_3ds_is_active(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::connectors::MockChargeBehavior;
-    use meteroid_store::domain::enums::PaymentTypeEnum;
+    use meteroid_domain::connectors::MockChargeBehavior;
+    use meteroid_domain::enums::PaymentTypeEnum;
     use meteroid_store::repositories::payment_transactions::PaymentTransactionInterface;
 
     let env = test_env.await;
@@ -1236,7 +1236,7 @@ async fn a_second_cancellation_moves_the_first(#[future] test_env: TestEnv) {
     assert!(
         matches!(
             error.current_context(),
-            meteroid_store::errors::StoreError::Conflict(_)
+            meteroid_domain::errors::StoreError::Conflict(_)
         ),
         "{error:?}"
     );
@@ -1766,7 +1766,7 @@ async fn a_free_plans_included_credit_renews(
     #[future] test_env: TestEnv,
     #[case] typed_free: bool,
 ) {
-    use meteroid_store::domain::prices::{FeeStructure, Pricing};
+    use meteroid_domain::prices::{FeeStructure, Pricing};
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
     let version = PlanVersionId::new();
@@ -1832,7 +1832,7 @@ async fn a_free_plans_included_credit_renews(
 #[rstest]
 #[tokio::test]
 async fn a_paid_plans_period_of_zero_charges_still_gets_its_invoice(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::UsagePricingModel;
+    use meteroid_domain::UsagePricingModel;
     let env = test_env.await;
     env.set_now(at(1, 1, 12));
     let version = PlanVersionId::new();
@@ -1868,19 +1868,15 @@ async fn a_paid_plans_period_of_zero_charges_still_gets_its_invoice(#[future] te
         .await;
     assert_eq!(
         billed(&env, sub_id).await,
-        vec![(
-            meteroid_store::domain::enums::InvoiceType::Recurring,
-            day(1, 1),
-            0
-        )],
+        vec![(meteroid_domain::enums::InvoiceType::Recurring, day(1, 1), 0)],
         "its opening period is invoiced at zero"
     );
 }
 
 /// A free plan billing bandwidth at 0.10 a unit, 100 units in any window read.
 async fn free_plan_with_usage() -> (TestEnv, PlanVersionId) {
+    use meteroid_domain::{UsagePeriod, UsagePricingModel};
     use meteroid_store::clients::usage::{GroupedUsageData, MutableMockUsageClient, UsageData};
-    use meteroid_store::domain::{UsagePeriod, UsagePricingModel};
     let usage = MutableMockUsageClient::new();
     let env = crate::harness::test_env_with_seed_and_usage(
         SeedLevel::PLANS,
@@ -1923,7 +1919,7 @@ async fn free_plan_with_usage() -> (TestEnv, PlanVersionId) {
 async fn billed(
     env: &TestEnv,
     sub_id: SubscriptionId,
-) -> Vec<(meteroid_store::domain::enums::InvoiceType, NaiveDate, i64)> {
+) -> Vec<(meteroid_domain::enums::InvoiceType, NaiveDate, i64)> {
     let mut billed: Vec<_> = env
         .get_invoices(sub_id)
         .await
@@ -1960,7 +1956,7 @@ async fn a_free_plans_metered_fee_bills_its_usage() {
     assert_eq!(
         billed(&env, sub_id).await,
         vec![(
-            meteroid_store::domain::enums::InvoiceType::Recurring,
+            meteroid_domain::enums::InvoiceType::Recurring,
             day(2, 1),
             1000
         )]
@@ -2001,7 +1997,7 @@ async fn a_free_plan_cancelled_at_once_bills_its_usage_to_the_ending() {
     assert_eq!(
         billed(&env, sub_id).await,
         vec![(
-            meteroid_store::domain::enums::InvoiceType::Recurring,
+            meteroid_domain::enums::InvoiceType::Recurring,
             day(1, 20),
             1000
         )]
@@ -2018,9 +2014,9 @@ async fn converted_plan_change(
     fee: Decimal,
     on: NaiveDate,
 ) {
-    use meteroid_store::domain::enums::SubscriptionFeeBillingPeriod;
-    use meteroid_store::domain::scheduled_events::ComponentMapping;
-    use meteroid_store::domain::subscription_components::SubscriptionFee;
+    use meteroid_domain::enums::SubscriptionFeeBillingPeriod;
+    use meteroid_domain::scheduled_events::ComponentMapping;
+    use meteroid_domain::subscription_components::SubscriptionFee;
     let mut conn = env.conn().await;
     let current: Vec<common_domain::ids::SubscriptionPriceComponentId> = {
         use diesel_models::schema::subscription_component::dsl as c;

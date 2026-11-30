@@ -10,14 +10,14 @@ use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
 use scoped_futures::ScopedFutureExt;
 
-use crate::StoreResult;
-use crate::domain::SubscriptionDetails;
-use crate::domain::subscription_phases::{
-    MILESTONE_EVENT, MilestoneDue, MilestoneState, QuoteMilestone, SubscriptionMilestone,
-};
-use crate::errors::StoreError;
 use crate::services::Services;
 use crate::services::subscriptions::lock_in::{milestone_row_id, one_time_row};
+use meteroid_domain::StoreResult;
+use meteroid_domain::SubscriptionDetails;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::subscription_phases::{
+    MILESTONE_EVENT, MilestoneDue, MilestoneState, QuoteMilestone, SubscriptionMilestone,
+};
 
 fn db<T>(result: diesel_models::DbResult<T>) -> StoreResult<T> {
     result.map_err(Into::into)
@@ -176,7 +176,7 @@ async fn bill_milestone_tx(
     db(SubscriptionMilestoneRow::mark_billed(conn, milestone.id, id, false, now).await)?;
     let billing = sub.activated_at.is_some()
         && sub.billing_start_date.unwrap_or(sub.start_date) <= today
-        && !(sub.status == crate::domain::SubscriptionStatusEnum::TrialActive
+        && !(sub.status == meteroid_domain::SubscriptionStatusEnum::TrialActive
             && crate::services::subscriptions::trial_is_free_tx(conn, sub).await?);
     if billing {
         services
@@ -187,7 +187,7 @@ async fn bill_milestone_tx(
                 &details.customer,
                 &Change::of_rows(today, GiveBack::LatestFirst, "milestone").without_packs(),
                 "Contract milestone",
-                crate::domain::enums::CreditNoteOrigin::Amendment,
+                meteroid_domain::enums::CreditNoteOrigin::Amendment,
             )
             .await?;
     }
@@ -213,8 +213,8 @@ async fn audit_tx(
     milestone: &SubscriptionMilestoneRow,
     metadata: serde_json::Value,
 ) -> StoreResult<()> {
-    use crate::domain::entity_activity::{Activity, ActivityType, AuditInput, EntityType};
     use crate::repositories::entity_activity::EntityActivityInterface;
+    use meteroid_domain::entity_activity::{Activity, ActivityType, AuditInput, EntityType};
     let mut metadata = metadata;
     metadata["milestone_id"] = serde_json::json!(milestone.id);
     let activity = Activity::new(

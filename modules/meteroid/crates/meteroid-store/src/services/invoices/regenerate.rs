@@ -1,9 +1,3 @@
-use crate::StoreResult;
-use crate::domain::entity_activity::Actor;
-use crate::domain::{
-    Customer, DetailedInvoice, Invoice, InvoiceStatusEnum, InvoiceType, SubscriptionStatusEnum,
-};
-use crate::errors::StoreError;
 use crate::repositories::SubscriptionInterface;
 use crate::services::invoices::PeriodBilling;
 use crate::services::{InvoiceBillingMode, Services, ServicesEdge};
@@ -12,6 +6,12 @@ use diesel_models::customers::CustomerRow;
 use diesel_models::invoices::InvoiceRow;
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::{Report, bail};
+use meteroid_domain::StoreResult;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{
+    Customer, DetailedInvoice, Invoice, InvoiceStatusEnum, InvoiceType, SubscriptionStatusEnum,
+};
 use scoped_futures::ScopedFutureExt;
 
 impl Services {

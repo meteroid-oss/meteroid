@@ -11,12 +11,12 @@ use diesel_models::subscriptions::SubscriptionRow;
 use scoped_futures::ScopedFutureExt;
 
 use super::db;
-use crate::StoreResult;
-use crate::domain::outbox_event::OutboxEvent;
-use crate::domain::subscription_phases::{PhasePlan, PhaseTerms, SubscriptionPhaseInput};
-use crate::domain::trials::{TrialEnd, TrialEndPreview, TrialOutcome, TrialWithoutCard};
-use crate::domain::usage_alert_events::TrialEndedEvent;
 use crate::services::Services;
+use meteroid_domain::StoreResult;
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::subscription_phases::{PhasePlan, PhaseTerms, SubscriptionPhaseInput};
+use meteroid_domain::trials::{TrialEnd, TrialEndPreview, TrialOutcome, TrialWithoutCard};
+use meteroid_domain::usage_alert_events::TrialEndedEvent;
 
 fn midnight(day: NaiveDate) -> NaiveDateTime {
     day.and_time(NaiveTime::MIN)
@@ -348,8 +348,8 @@ async fn record_failed_end_tx(
     row: &SubscriptionRow,
     without_card: TrialWithoutCard,
 ) -> StoreResult<()> {
-    use crate::domain::entity_activity::{Activity, ActivityType, AuditInput, EntityType};
     use crate::repositories::entity_activity::EntityActivityInterface;
+    use meteroid_domain::entity_activity::{Activity, ActivityType, AuditInput, EntityType};
     let activity = Activity::new(
         ActivityType::SubscriptionTrialEndActionFailed,
         EntityType::Subscription,

@@ -10,8 +10,8 @@ use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use egress_http::Url;
 use error_stack::Report;
 use http::StatusCode;
-use meteroid_store::domain::webhooks_out::{WebhookEndpointNew, WebhookEndpointPatch};
-use meteroid_store::errors::StoreError;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::webhooks_out::{WebhookEndpointNew, WebhookEndpointPatch};
 use meteroid_store::repositories::WebhookOutInterface;
 use secrecy::ExposeSecret;
 

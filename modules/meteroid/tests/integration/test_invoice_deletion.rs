@@ -8,8 +8,8 @@ use diesel_models::entity_activity::EntityActivityRow;
 use diesel_models::enums::ActorTypeEnum;
 use rstest::rstest;
 
-use meteroid_store::domain::outbox_event::OutboxEvent;
-use meteroid_store::domain::pgmq::PgmqQueue;
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::pgmq::PgmqQueue;
 use meteroid_store::repositories::InvoiceInterface;
 use meteroid_store::repositories::pgmq::PgmqInterface;
 
@@ -55,7 +55,7 @@ async fn webhook_events(env: &TestEnv) -> Vec<OutboxEvent> {
 #[rstest]
 #[tokio::test]
 async fn test_delete_recurring_draft_closes_it(#[future] test_env: TestEnv) {
-    use meteroid_store::domain::enums::InvoiceStatusEnum;
+    use meteroid_domain::enums::InvoiceStatusEnum;
     let env = test_env.await;
 
     let sub_id = subscription()

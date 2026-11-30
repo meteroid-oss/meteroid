@@ -1,7 +1,7 @@
 pub mod applied {
     use meteroid_app::conversions::{AsProtoOpt, ProtoConv};
+    use meteroid_domain as domain;
     use meteroid_grpc::meteroid::api::coupons::v1 as server;
-    use meteroid_store::domain;
 
     pub struct AppliedCouponForDisplayWrapper(pub server::AppliedCouponForDisplay);
     impl From<domain::AppliedCouponForDisplay> for AppliedCouponForDisplayWrapper {
@@ -30,11 +30,11 @@ pub mod coupons {
 
     use common_domain::ids::OfferId;
     use meteroid_app::conversions::{AsProtoOpt, ProtoConv};
+    use meteroid_domain as domain;
+    use meteroid_domain::coupons::CouponShape;
+    use meteroid_domain::offers::OfferKeys;
     use meteroid_grpc::meteroid::api::coupons::v1 as server;
     use meteroid_grpc::meteroid::api::offers::v1::OfferRef;
-    use meteroid_store::domain;
-    use meteroid_store::domain::coupons::CouponShape;
-    use meteroid_store::domain::offers::OfferKeys;
 
     pub struct CouponWrapper(pub server::Coupon);
     impl From<domain::coupons::Coupon> for CouponWrapper {
@@ -119,8 +119,8 @@ pub mod coupons {
     }
 
     pub mod filter {
+        use meteroid_domain::coupons::CouponFilter;
         use meteroid_grpc::meteroid::api::coupons::v1::list_coupon_request::CouponFilter as ServerCouponFilter;
-        use meteroid_store::domain::coupons::CouponFilter;
 
         pub fn from_server(value: ServerCouponFilter) -> CouponFilter {
             match value {
@@ -134,8 +134,8 @@ pub mod coupons {
 
     pub mod discount {
         use meteroid_app::conversions::ProtoConv;
+        use meteroid_domain as domain;
         use meteroid_grpc::meteroid::api::coupons::v1 as server;
-        use meteroid_store::domain;
         use rust_decimal::Decimal;
         use tonic::Status;
 

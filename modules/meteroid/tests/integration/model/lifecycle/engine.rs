@@ -6,38 +6,34 @@ use common_domain::actor::Actor;
 use common_domain::ids::{
     AddOnId, BaseId, CustomerId, InvoiceId, PlanVersionId, PriceComponentId, SubscriptionId,
 };
-use meteroid_store::domain::coupons::{CouponDiscount, CouponNew};
-use meteroid_store::domain::enums::{
+use meteroid_domain::coupons::{CouponDiscount, CouponNew};
+use meteroid_domain::enums::{
     BillingMetricAggregateEnum, BillingPeriodEnum, BillingType, CreditNoteOrigin, CreditNoteStatus,
     FeeTypeEnum, InvoicePaymentStatus, InvoiceStatusEnum, InvoiceType, PlanStatusEnum,
     PlanTypeEnum, SubscriptionActivationCondition,
 };
-use meteroid_store::domain::invoicing_entities::InvoicingEntityPatch;
-use meteroid_store::domain::plan_minimums::CreateMinimumScope;
-use meteroid_store::domain::plan_version_add_ons::PlanVersionAddOnNew;
-use meteroid_store::domain::price_components::{
+use meteroid_domain::invoicing_entities::InvoicingEntityPatch;
+use meteroid_domain::plan_minimums::CreateMinimumScope;
+use meteroid_domain::plan_version_add_ons::PlanVersionAddOnNew;
+use meteroid_domain::price_components::{
     CapacityThreshold, DowngradePolicy, FeeType, PriceComponentNewInternal, PriceEntry, PriceInput,
     ProductRef, TermRate, UpgradePolicy, UsagePricingModel,
 };
-use meteroid_store::domain::prices::{
-    FeeStructure, Pricing, extract_fee_structure, extract_pricing,
-};
-use meteroid_store::domain::slot_transactions::SlotUpgradeBillingMode;
-use meteroid_store::domain::subscription_add_ons::{
+use meteroid_domain::prices::{FeeStructure, Pricing, extract_fee_structure, extract_pricing};
+use meteroid_domain::slot_transactions::SlotUpgradeBillingMode;
+use meteroid_domain::subscription_add_ons::{
     CreateSubscriptionAddOn, SubscriptionAddOnCustomization,
 };
-use meteroid_store::domain::subscription_amendment::{
+use meteroid_domain::subscription_amendment::{
     AddExtraComponent, AddOnChanges, ComponentChanges, EditComponent, EditSubscriptionAddOn,
     SubscriptionAmendment,
 };
-use meteroid_store::domain::subscription_changes::{ChangeDocument, PlanChangeMode};
-use meteroid_store::domain::subscription_components::{
+use meteroid_domain::subscription_changes::{ChangeDocument, PlanChangeMode};
+use meteroid_domain::subscription_components::{
     ComponentParameterization, ComponentParameters, CreateSubscriptionComponents,
 };
-use meteroid_store::domain::subscription_coupons::{
-    CreateSubscriptionCoupon, CreateSubscriptionCoupons,
-};
-use meteroid_store::domain::{
+use meteroid_domain::subscription_coupons::{CreateSubscriptionCoupon, CreateSubscriptionCoupons};
+use meteroid_domain::{
     BillableMetricNew, CreditNote, FullPlanNew, Invoice, PaginationRequest, PlanNew,
     PlanVersionNewInternal,
 };
@@ -872,7 +868,7 @@ impl Engine {
                             // A free trial is the plan version's: a trial the request alone
                             // asks for is a paid one.
                             trial: catalog.trial.filter(|_| p == 0).map(|trial| {
-                                Some(meteroid_store::domain::trials::TrialTerms {
+                                Some(meteroid_domain::trials::TrialTerms {
                                     duration_days: u32::try_from((trial.end - day).num_days())
                                         .unwrap_or(0),
                                     free: true,
@@ -1018,7 +1014,7 @@ impl Engine {
         request.subscription.auto_advance_invoices = catalog.auto_advance;
         request.subscription.end_date = catalog.term_end;
         if let Some(trial) = catalog.trial {
-            request.subscription.trial = meteroid_store::domain::trials::TrialRequest::from_days(
+            request.subscription.trial = meteroid_domain::trials::TrialRequest::from_days(
                 Some(u32::try_from((trial.end - day).num_days()).map_err(err)?),
                 None,
             );

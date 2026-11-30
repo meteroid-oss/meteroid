@@ -11,14 +11,14 @@ use common_domain::ids::{
 };
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
 use diesel_models::enums::SubscriptionStatusEnum;
-use meteroid_store::domain::SlotUpgradeBillingMode;
-use meteroid_store::domain::subscription_add_ons::{
+use meteroid_domain::SlotUpgradeBillingMode;
+use meteroid_domain::subscription_add_ons::{
     CreateSubscriptionAddOn, SubscriptionAddOnCustomization,
 };
-use meteroid_store::domain::subscription_amendment::{
+use meteroid_domain::subscription_amendment::{
     AddOnChanges, ComponentChanges, SubscriptionAmendment,
 };
-use meteroid_store::domain::subscription_changes::PlanChangeMode;
+use meteroid_domain::subscription_changes::PlanChangeMode;
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 use rstest::rstest;

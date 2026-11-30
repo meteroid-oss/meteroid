@@ -1,15 +1,15 @@
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use common_domain::ids::{BaseId, EntityActivityId, InvoicingEntityId};
-use meteroid_grpc::meteroid::api::activity::v1::SentEmailAttachment as ProtoSentEmailAttachment;
-use meteroid_grpc::meteroid::api::customeremails::v1 as server;
-use meteroid_store::domain::InvoicingEntity;
-use meteroid_store::domain::customer_emails::{
+use meteroid_domain::InvoicingEntity;
+use meteroid_domain::customer_emails::{
     EmailAudienceMode, EmailKind, EmailKindAudience, EmailKindAudiencePreview, EmailSettings,
     EmailSettingsPatch,
 };
-use meteroid_store::domain::entity_activity::EntityType;
-use meteroid_store::domain::payment_reminders::EmailCopy;
+use meteroid_domain::entity_activity::EntityType;
+use meteroid_domain::payment_reminders::EmailCopy;
+use meteroid_grpc::meteroid::api::activity::v1::SentEmailAttachment as ProtoSentEmailAttachment;
+use meteroid_grpc::meteroid::api::customeremails::v1 as server;
 use meteroid_store::repositories::customer_emails::{
     SentEmailCursor, SentEmailSummary, SkippedEmailSummary,
 };

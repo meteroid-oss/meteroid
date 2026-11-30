@@ -9,7 +9,7 @@ use secrecy::ExposeSecret;
 use crate::data::ids::TENANT_ID;
 use crate::harness::{TestEnv, test_env_minimal};
 use meteroid::services::webhooks_out::tenant_max_in_flight;
-use meteroid_store::domain::webhooks_out::WebhookEndpointNew;
+use meteroid_domain::webhooks_out::WebhookEndpointNew;
 use meteroid_store::repositories::WebhookOutInterface;
 
 const LEGACY_PLAINTEXT: &str = "whsec_legacy-secret";

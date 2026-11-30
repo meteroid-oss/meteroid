@@ -26,14 +26,14 @@ use meteroid_app::features::{
     FeatureCode, QUOTE_MULTIPLE_SIGNERS_NOT_IN_PLAN, QUOTES_FULL_NOT_IN_PLAN,
     ensure_change_allowed, gates, minimum_commitments_open,
 };
-use meteroid_store::domain::enums::QuoteStatusEnum;
-use meteroid_store::domain::plan_minimums::CreateMinimumScope;
-use meteroid_store::domain::plan_options::PlanOptionRef;
-use meteroid_store::domain::quotes::{
+use meteroid_domain::enums::QuoteStatusEnum;
+use meteroid_domain::plan_minimums::CreateMinimumScope;
+use meteroid_domain::plan_options::PlanOptionRef;
+use meteroid_domain::quotes::{
     QuoteCountersigner, QuoteCouponNew, QuoteNew, QuoteSchedule, QuoteSection, RecipientDetails,
 };
-use meteroid_store::domain::subscription_phases::QuoteTerm;
-use meteroid_store::domain::{CreateSubscriptionAddOns, CreateSubscriptionComponents};
+use meteroid_domain::subscription_phases::QuoteTerm;
+use meteroid_domain::{CreateSubscriptionAddOns, CreateSubscriptionComponents};
 use meteroid_store::repositories::QuotesInterface;
 use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 use meteroid_store::repositories::quote_signing::QuoteSigningInterface;
@@ -172,7 +172,7 @@ async fn prepare(
         ));
     }
     // Sold in the plan's currency, whatever the customer's.
-    let in_plan_currency = meteroid_store::domain::Customer {
+    let in_plan_currency = meteroid_domain::Customer {
         currency: currency.clone(),
         ..customer.clone()
     };
@@ -328,11 +328,11 @@ async fn prepare(
 
     let offer = match crate::v2::offers::offer_request(state, auth, body.offer.as_ref(), "").await?
     {
-        meteroid_store::domain::offers::OfferRequest::None => None,
-        meteroid_store::domain::offers::OfferRequest::Offer(id) => {
-            Some(meteroid_store::domain::quotes::QuoteOfferAsk::Offer(id))
+        meteroid_domain::offers::OfferRequest::None => None,
+        meteroid_domain::offers::OfferRequest::Offer(id) => {
+            Some(meteroid_domain::quotes::QuoteOfferAsk::Offer(id))
         }
-        _ => Some(meteroid_store::domain::quotes::QuoteOfferAsk::Plan),
+        _ => Some(meteroid_domain::quotes::QuoteOfferAsk::Plan),
     };
     let actions = body.customer_actions.unwrap_or_default();
     let quote = QuoteNew {
@@ -438,7 +438,7 @@ async fn gates_on(
     state: &AppState,
     auth: &AuthorizedAsTenant,
     prepared: &Prepared,
-    stored: Option<&meteroid_store::domain::quotes::DetailedQuote>,
+    stored: Option<&meteroid_domain::quotes::DetailedQuote>,
 ) -> Result<(), Problem> {
     gated(
         state,

@@ -1,13 +1,13 @@
 use common_domain::ids::ProductFamilyId;
 use common_grpc::middleware::server::auth::RequestExt;
+use meteroid_domain as domain;
+use meteroid_domain::PaginationRequest;
 use meteroid_grpc::meteroid::api::productfamilies::v1::{
     CreateProductFamilyRequest, CreateProductFamilyResponse, GetProductFamilyByLocalIdRequest,
     GetProductFamilyByLocalIdResponse, ListProductFamiliesRequest, ListProductFamiliesResponse,
     UpdateProductFamilyRequest, UpdateProductFamilyResponse,
     product_families_service_server::ProductFamiliesService,
 };
-use meteroid_store::domain;
-use meteroid_store::domain::PaginationRequest;
 use meteroid_store::repositories::ProductFamilyInterface;
 use tonic::{Request, Response, Status};
 

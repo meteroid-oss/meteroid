@@ -1,12 +1,12 @@
 //! The modules a tenant turned on, on top of what its organization's license grants: the
 //! license decides whether a module can run, the tenant whether it does.
-use crate::StoreResult;
 use crate::store::Store;
 use common_domain::ids::TenantId;
 use diesel_models::tenant_modules::TenantModuleRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
 
-use crate::errors::StoreError;
+use meteroid_domain::errors::StoreError;
 
 #[async_trait::async_trait]
 pub trait TenantModulesInterface {

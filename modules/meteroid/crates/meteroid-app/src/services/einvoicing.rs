@@ -4,9 +4,9 @@
 //! which format has this entity opted into, and what do I record when the
 //! document cannot be produced in it. Neither question is document-specific.
 
+use meteroid_domain::einvoicing::{EInvoicingFinding, EInvoicingOutcome};
+use meteroid_domain::invoicing_entities::EInvoicingFormat as DomainFormat;
 use meteroid_invoicing::einvoicing::{EInvoiceFormat, EInvoiceRejection};
-use meteroid_store::domain::einvoicing::{EInvoicingFinding, EInvoicingOutcome};
-use meteroid_store::domain::invoicing_entities::EInvoicingFormat as DomainFormat;
 
 pub fn map_format(format: DomainFormat) -> EInvoiceFormat {
     match format {

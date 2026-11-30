@@ -13,14 +13,14 @@ use diesel_models::invoicing_entities::InvoicingEntityRowProvidersPatch;
 use diesel_models::payments::PaymentTransactionRow;
 use http::HeaderMap;
 use meteroid::api_rest::webhooks::event_handler::handle_normalized_event;
-use meteroid_store::adapters::payment::initialize_payment_connector;
-use meteroid_store::domain::PaymentStatusEnum;
-use meteroid_store::domain::connectors::{
+use meteroid_domain::PaymentStatusEnum;
+use meteroid_domain::connectors::{
     Connector, ConnectorConfig, CredentialState, MockChargeBehavior, MockPublicData,
     MockReconcileStatus, MockRefundBehavior, MockSensitiveData, PaymentConnectorConfig,
     PaymentProviderConfig,
 };
-use meteroid_store::domain::payment_transactions::PaymentTransaction;
+use meteroid_domain::payment_transactions::PaymentTransaction;
+use meteroid_store::adapters::payment::initialize_payment_connector;
 
 use crate::data::ids;
 
@@ -332,7 +332,7 @@ impl TestEnv {
 /// its behaviour from the stored config instead.
 pub fn mock_connector() -> Connector {
     Connector {
-        status: meteroid_store::domain::enums::ConnectorStatusEnum::Active,
+        status: meteroid_domain::enums::ConnectorStatusEnum::Active,
         credentials: CredentialState::Unverified,
         webhook_route: None,
         id: ids::MOCK_CONNECTOR_ID,

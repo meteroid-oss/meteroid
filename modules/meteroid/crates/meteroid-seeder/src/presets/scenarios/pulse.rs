@@ -37,8 +37,8 @@ use super::domain::{
 };
 use super::timeline::{Action, Event, When};
 use chrono::{Datelike, Days, Duration, Months, NaiveDate};
-use meteroid_store::domain::credit_exhausted::UsageAtZero;
-use meteroid_store::domain::{
+use meteroid_domain::credit_exhausted::UsageAtZero;
+use meteroid_domain::{
     BillingMetricAggregateEnum, BillingPeriodEnum, PlanTypeEnum, UsagePricingModel,
 };
 use rust_decimal_macros::dec;

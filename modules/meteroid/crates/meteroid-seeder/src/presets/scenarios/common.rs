@@ -6,7 +6,7 @@ use super::domain::{
 };
 use crate::utils::slugify;
 use common_domain::country::CountryCode;
-use meteroid_store::domain::{
+use meteroid_domain::{
     Address, BillingMetricAggregateEnum, BillingPeriodEnum, DowngradePolicy, TermRate,
     UpgradePolicy, UsagePricingModel,
 };

@@ -3,6 +3,8 @@ use crate::creditnotes::error::CreditNoteApiError;
 use crate::invoices::mapping as invoice_mapping;
 use common_domain::ids::{CreditNoteId, CustomerId, InvoiceId, TenantId};
 use common_grpc::middleware::server::auth::RequestExt;
+use meteroid_domain::enums::OperatorNoteKind;
+use meteroid_domain::{CreditNote as DomainCreditNote, CreditNoteStatus};
 use meteroid_grpc::meteroid::api::creditnotes::v1::{
     CreateCreditNoteRequest, CreateCreditNoteResponse, CreditNoteKind, CreditType,
     DeleteDraftCreditNoteRequest, DeleteDraftCreditNoteResponse, FinalizeCreditNoteRequest,
@@ -16,8 +18,6 @@ use meteroid_grpc::meteroid::api::creditnotes::v1::{
     VoidCreditNoteResponse, credit_notes_service_server::CreditNotesService,
 };
 use meteroid_grpc_mapping::utils::PaginationExt;
-use meteroid_store::domain::enums::OperatorNoteKind;
-use meteroid_store::domain::{CreditNote as DomainCreditNote, CreditNoteStatus};
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::InvoiceInterface;
 use meteroid_store::repositories::credit_notes::{
@@ -137,7 +137,7 @@ impl CreditNotesService for CreditNoteServiceComponents {
             .await
             .map_err(Into::<CreditNoteApiError>::into)?;
 
-        let detailed = meteroid_store::domain::DetailedCreditNote {
+        let detailed = meteroid_domain::DetailedCreditNote {
             credit_note,
             customer,
         };
@@ -187,7 +187,7 @@ impl CreditNotesService for CreditNoteServiceComponents {
                 .await
                 .map_err(Into::<CreditNoteApiError>::into)?;
 
-            let detailed = meteroid_store::domain::DetailedCreditNote {
+            let detailed = meteroid_domain::DetailedCreditNote {
                 credit_note: cn,
                 customer,
             };
@@ -249,7 +249,7 @@ impl CreditNotesService for CreditNoteServiceComponents {
 
         for cn in credit_notes {
             let invoice_lines = invoices.get(&cn.invoice_id).map(Vec::as_slice);
-            let detailed = meteroid_store::domain::DetailedCreditNote {
+            let detailed = meteroid_domain::DetailedCreditNote {
                 credit_note: cn,
                 customer: customer.clone(),
             };
@@ -372,7 +372,7 @@ impl CreditNotesService for CreditNoteServiceComponents {
             .await
             .map_err(Into::<CreditNoteApiError>::into)?;
 
-        let detailed = meteroid_store::domain::DetailedCreditNote {
+        let detailed = meteroid_domain::DetailedCreditNote {
             credit_note: created,
             customer,
         };
@@ -421,7 +421,7 @@ impl CreditNotesService for CreditNoteServiceComponents {
             .await
             .map_err(Into::<CreditNoteApiError>::into)?;
 
-        let detailed = meteroid_store::domain::DetailedCreditNote {
+        let detailed = meteroid_domain::DetailedCreditNote {
             credit_note: finalized,
             customer,
         };
@@ -469,7 +469,7 @@ impl CreditNotesService for CreditNoteServiceComponents {
             .await
             .map_err(Into::<CreditNoteApiError>::into)?;
 
-        let detailed = meteroid_store::domain::DetailedCreditNote {
+        let detailed = meteroid_domain::DetailedCreditNote {
             credit_note: voided,
             customer,
         };

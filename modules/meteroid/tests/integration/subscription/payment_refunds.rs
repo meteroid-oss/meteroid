@@ -19,14 +19,14 @@ use crate::harness::{InvoicesAssertExt, TestEnv, test_env};
 
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, InvoiceId, PaymentTransactionId, SubscriptionId};
-use meteroid_store::domain::PaymentStatusEnum;
-use meteroid_store::domain::connectors::MockRefundBehavior;
-use meteroid_store::domain::credit_notes::CreditNote;
-use meteroid_store::domain::enums::{
+use meteroid_domain::PaymentStatusEnum;
+use meteroid_domain::connectors::MockRefundBehavior;
+use meteroid_domain::credit_notes::CreditNote;
+use meteroid_domain::enums::{
     CreditNoteStatus, InvoicePaymentStatus, PaymentTypeEnum, RefundMode, ReversalKind,
 };
-use meteroid_store::domain::payment_transactions::PaymentTransaction;
-use meteroid_store::errors::StoreError;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::payment_transactions::PaymentTransaction;
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::credit_notes::{
     CreateCreditNoteParams, CreditLineItem, CreditType,

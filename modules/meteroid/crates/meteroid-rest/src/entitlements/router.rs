@@ -11,18 +11,16 @@ use common_domain::ids::{
 };
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
-use meteroid_store::domain::entitlement_checks::{
-    CheckRequest, SnapshotRead, effective_usage_warnings,
-};
-use meteroid_store::domain::entitlement_fold::{Effect, EvalLevel, Tier};
-use meteroid_store::domain::entitlements::{
+use meteroid_domain::entitlement_checks::{CheckRequest, SnapshotRead, effective_usage_warnings};
+use meteroid_domain::entitlement_fold::{Effect, EvalLevel, Tier};
+use meteroid_domain::entitlements::{
     EntitlementSpec, Feature as DomainFeature, FeatureKind as DomainFeatureKind,
     LimitCountedBy as DomainCountedBy,
 };
-use meteroid_store::domain::enums::FeatureStatusEnum;
-use meteroid_store::domain::resources::ResourceInput;
-use meteroid_store::domain::{FeatureListOrder, FeatureNew, FeatureUpdate};
-use meteroid_store::errors::StoreError;
+use meteroid_domain::enums::FeatureStatusEnum;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::resources::ResourceInput;
+use meteroid_domain::{FeatureListOrder, FeatureNew, FeatureUpdate};
 use meteroid_store::repositories::ResourcesInterface;
 use meteroid_store::repositories::add_ons::AddOnInterface;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;

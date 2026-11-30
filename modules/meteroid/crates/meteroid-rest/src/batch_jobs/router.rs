@@ -241,7 +241,7 @@ pub async fn list_batch_job_failures(
 
 // --- Mapping helpers ---
 
-fn map_job(job: meteroid_store::domain::batch_jobs::BatchJob) -> Option<BatchJobResponse> {
+fn map_job(job: meteroid_domain::batch_jobs::BatchJob) -> Option<BatchJobResponse> {
     Some(BatchJobResponse {
         id: job.id,
         job_type: BatchJobType::shown(job.job_type)?,
@@ -256,9 +256,7 @@ fn map_job(job: meteroid_store::domain::batch_jobs::BatchJob) -> Option<BatchJob
     })
 }
 
-fn map_failure(
-    f: meteroid_store::domain::batch_jobs::BatchJobItemFailure,
-) -> BatchJobItemFailureResponse {
+fn map_failure(f: meteroid_domain::batch_jobs::BatchJobItemFailure) -> BatchJobItemFailureResponse {
     BatchJobItemFailureResponse {
         id: f.id,
         chunk_id: f.chunk_id,

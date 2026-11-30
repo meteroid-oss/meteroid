@@ -12,16 +12,16 @@ use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
 use diesel::sql_types::{BigInt, Text, Uuid as SqlUuid};
 use diesel_async::RunQueryDsl;
 use meteroid::workers::pgmq::processors::run_once_invoice_orchestration;
-use meteroid_store::domain::credit::{
+use meteroid_domain::credit::{
     CreditApplication, CreditGrant, CreditGrantSource, CreditGrantState, GrantClassification,
     LedgerEntryKind,
 };
-use meteroid_store::domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum};
-use meteroid_store::domain::outbox_event::OutboxEvent;
-use meteroid_store::domain::pgmq::PgmqQueue;
-use meteroid_store::domain::wallet_events::CreditUnrecoveredCause;
-use meteroid_store::domain::{DetailedInvoice, Invoice, LineItem, LineItemKind};
-use meteroid_store::errors::StoreError;
+use meteroid_domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum};
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::pgmq::PgmqQueue;
+use meteroid_domain::wallet_events::CreditUnrecoveredCause;
+use meteroid_domain::{DetailedInvoice, Invoice, LineItem, LineItemKind};
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit::customer_credit_wallets::DebitCustomerCreditGrant;
 use meteroid_store::repositories::credit_notes::{
@@ -133,7 +133,7 @@ fn note(
 async fn issue(
     setup: &MeteroidSetup,
     params: CreateCreditNoteParams,
-) -> meteroid_store::StoreResult<meteroid_store::domain::CreditNote> {
+) -> meteroid_domain::StoreResult<meteroid_domain::CreditNote> {
     setup
         .store
         .create_and_finalize_credit_note(Actor::System, TENANT_ID, params)
@@ -1034,7 +1034,7 @@ async fn fund_paid_grant(
     priority: i32,
     expires_at: Option<chrono::DateTime<Utc>>,
 ) -> common_domain::ids::CreditGrantId {
-    use meteroid_store::domain::credit::GrantClassification;
+    use meteroid_domain::credit::GrantClassification;
     use meteroid_store::repositories::credit::customer_credit_wallets::FundCustomerCreditWallet;
     let wallet = store
         .create_customer_credit_wallet(tenant_id, customer_id, currency)
@@ -1231,7 +1231,7 @@ async fn credit_grant_expired_webhook_fires_once_even_when_the_sweep_is_retried(
 /// with another amount, it is refused and grants nothing; the same request replays.
 #[tokio::test]
 async fn a_grant_key_reused_for_another_customer_or_request_is_refused() -> TestResult {
-    use meteroid_store::domain::credit::GrantClassification;
+    use meteroid_domain::credit::GrantClassification;
     use meteroid_store::repositories::credit::customer_credit_wallets::FundCustomerCreditWallet;
 
     let setup = setup().await;
@@ -1487,8 +1487,8 @@ async fn credit_pack_plan(setup: &MeteroidSetup) -> TestResult<common_domain::id
     use diesel_models::plans::{PlanRowNew, PlanRowPatch};
     use diesel_models::price_components::PriceComponentRowNew;
     use diesel_models::products::ProductRowNew;
-    use meteroid_store::domain::FeeType;
-    use meteroid_store::domain::price_components::CreditExpiry;
+    use meteroid_domain::FeeType;
+    use meteroid_domain::price_components::CreditExpiry;
 
     let plan_id = PlanId::new();
     let plan_version_id = PlanVersionId::new();
@@ -1591,7 +1591,7 @@ async fn credit_pack_plan(setup: &MeteroidSetup) -> TestResult<common_domain::id
 
 #[tokio::test]
 async fn a_plan_pack_funds_its_credit_when_paid_and_included_credit_when_invoiced() -> TestResult {
-    use meteroid_store::domain::{
+    use meteroid_domain::{
         CreateSubscription, PaginationRequest, SubscriptionActivationCondition, SubscriptionNew,
     };
     let setup = setup().await;
@@ -1899,8 +1899,8 @@ async fn a_voided_invoice_takes_back_its_included_credit() -> TestResult {
 
 /// Included credit that rolls over in full when its period ends.
 fn rolling_included_credit(amount: i64) -> LineItem {
-    use meteroid_store::domain::credit::GrantRollover;
-    use meteroid_store::domain::price_components::CreditExpiry;
+    use meteroid_domain::credit::GrantRollover;
+    use meteroid_domain::price_components::CreditExpiry;
     let included = included_credit(amount);
     LineItem {
         // Begun two days ago, so an expiry moved into the past still follows its start.

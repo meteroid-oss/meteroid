@@ -2,15 +2,15 @@ use common_domain::ids::{
     CouponId, OfferGrantId, OfferId, OrganizationId, PlanId, SubscriptionId, TenantId,
 };
 use common_grpc::middleware::server::auth::RequestExt;
+use meteroid_domain::offers::{
+    GrantDefinition, Keep, Offer, OfferGrantNew, OfferNew, OfferPatch, OfferSource, OfferTrial,
+    PlanStartOffer, StartOfferChange, SubscriptionGrant,
+};
+use meteroid_domain::trials::TrialEligibility;
 use meteroid_grpc::meteroid::api::offers::v1 as proto;
 use meteroid_grpc::meteroid::api::offers::v1::offers_service_server::OffersService;
 use meteroid_grpc::meteroid::api::offers::v1::set_plan_start_offer_request::Change;
 use meteroid_grpc::meteroid::api::offers::v1::set_plan_start_offer_request::inline::TrialChange;
-use meteroid_store::domain::offers::{
-    GrantDefinition, Keep, Offer, OfferGrantNew, OfferNew, OfferPatch, OfferSource, OfferTrial,
-    PlanStartOffer, StartOfferChange, SubscriptionGrant,
-};
-use meteroid_store::domain::trials::TrialEligibility;
 use meteroid_store::services::CodeAsk;
 use tonic::{Request, Response, Status};
 

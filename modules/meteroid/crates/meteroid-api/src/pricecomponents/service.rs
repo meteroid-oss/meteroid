@@ -13,10 +13,10 @@ use meteroid_grpc::meteroid::api::components::v1::{
 use std::collections::HashSet;
 use tonic::{Request, Response, Status};
 
+use meteroid_domain::price_components as domain;
+use meteroid_domain::prices::FeeStructure;
 use meteroid_grpc::meteroid::api::billablemetrics::v1::BillableMetric as ProtoBillableMetric;
 use meteroid_grpc::meteroid::api::products::v1::Product as ProtoProduct;
-use meteroid_store::domain::price_components as domain;
-use meteroid_store::domain::prices::FeeStructure;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 use meteroid_store::repositories::price_components::PriceComponentInterface;
 use meteroid_store::repositories::price_components::PriceComponentInterfaceAuto;
@@ -388,7 +388,7 @@ impl PriceComponentServiceComponents {
             .store
             .create_product(
                 actor,
-                meteroid_store::domain::ProductNew {
+                meteroid_domain::ProductNew {
                     name,
                     description: None,
                     tenant_id,

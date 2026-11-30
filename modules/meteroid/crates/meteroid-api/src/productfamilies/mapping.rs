@@ -1,6 +1,6 @@
 pub mod product_family {
+    use meteroid_domain as domain;
     use meteroid_grpc::meteroid::api::productfamilies::v1::ProductFamily;
-    use meteroid_store::domain;
 
     pub struct ProductFamilyWrapper(pub ProductFamily);
 

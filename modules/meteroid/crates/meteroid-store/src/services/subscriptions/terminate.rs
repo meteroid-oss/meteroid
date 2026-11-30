@@ -1,7 +1,3 @@
-use crate::StoreResult;
-use crate::domain::SubscriptionDetails;
-use crate::domain::entity_activity::Actor;
-use crate::errors::StoreError;
 use crate::services::Services;
 use crate::services::subscriptions::mrr::subscription_movement;
 use crate::services::subscriptions::plan_change_credit::CancellationRecord;
@@ -14,6 +10,10 @@ use diesel_models::subscription_events::SubscriptionEventRow;
 use diesel_models::subscription_facts::{ENDING_CANCEL, SubscriptionEndingRow};
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::SubscriptionDetails;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::errors::StoreError;
 use uuid::Uuid;
 
 /// Whether terminations issue final invoices: the hours of an ending's day after its invoice was
@@ -97,7 +97,7 @@ pub(in crate::services) async fn ending_day_invoiced(
 /// advance; a paid trial did, like any period. The refund and its preview ask the same.
 pub(in crate::services) async fn refunds_on_cancellation(
     conn: &mut PgConn,
-    sub: &crate::domain::Subscription,
+    sub: &meteroid_domain::Subscription,
     termination_date: NaiveDate,
 ) -> StoreResult<bool> {
     let Some(period_end) = sub.current_period_end else {
@@ -107,7 +107,7 @@ pub(in crate::services) async fn refunds_on_cancellation(
         return Ok(false);
     }
     Ok(
-        !(sub.status == crate::domain::SubscriptionStatusEnum::TrialActive
+        !(sub.status == meteroid_domain::SubscriptionStatusEnum::TrialActive
             && super::trial_is_free_tx(conn, sub).await?),
     )
 }

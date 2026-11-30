@@ -8,11 +8,11 @@ use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
 use diesel::QueryableByName;
 use diesel::sql_types::{BigInt, Text, Uuid as SqlUuid};
 use diesel_async::RunQueryDsl;
-use meteroid_store::domain::outbox_event::OutboxEvent;
-use meteroid_store::domain::pgmq::PgmqQueue;
-use meteroid_store::domain::renewals::{NoticeWaiver, RenewalMode, RenewalSource};
-use meteroid_store::domain::subscription_phases::{SubscriptionTerm, SubscriptionTermInput};
-use meteroid_store::errors::StoreError;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::pgmq::PgmqQueue;
+use meteroid_domain::renewals::{NoticeWaiver, RenewalMode, RenewalSource};
+use meteroid_domain::subscription_phases::{SubscriptionTerm, SubscriptionTermInput};
 use meteroid_store::repositories::pgmq::PgmqInterface;
 use meteroid_store::services::renewals::{self, RetentionGate, SweepReport};
 use rstest::rstest;
@@ -56,7 +56,7 @@ async fn set_term(
     env: &TestEnv,
     sub_id: SubscriptionId,
     input: SubscriptionTermInput,
-) -> meteroid_store::StoreResult<SubscriptionTerm> {
+) -> meteroid_domain::StoreResult<SubscriptionTerm> {
     env.services()
         .set_subscription_term(Actor::System, TENANT_ID, sub_id, input)
         .await

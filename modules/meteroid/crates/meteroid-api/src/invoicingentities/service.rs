@@ -5,6 +5,7 @@ use image::ImageFormat;
 use meteroid_app::features::{
     MINIMUM_COMMITMENTS_NOT_IN_PLAN, PORTAL_THEMING_NOT_IN_PLAN, ensure_change_allowed, gates,
 };
+use meteroid_domain::{InvoicingEntityPatch, InvoicingEntityProvidersPatch};
 use meteroid_grpc::meteroid::api::invoicingentities::v1::{
     GetInvoicingEntityProvidersRequest, GetInvoicingEntityProvidersResponse,
     GetInvoicingEntityRequest, GetInvoicingEntityResponse, ListInvoicingEntitiesRequest,
@@ -13,7 +14,6 @@ use meteroid_grpc::meteroid::api::invoicingentities::v1::{
     UpdateInvoicingEntityResponse, UploadInvoicingEntityLogoRequest,
     UploadInvoicingEntityLogoResponse, invoicing_entities_service_server::InvoicingEntitiesService,
 };
-use meteroid_store::domain::{InvoicingEntityPatch, InvoicingEntityProvidersPatch};
 use meteroid_store::repositories::invoicing_entities::{
     InvoicingEntityInterface, InvoicingEntityInterfaceAuto,
 };

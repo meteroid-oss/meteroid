@@ -6,6 +6,9 @@ use meteroid_app::features::{
     PORTAL_EMBEDDING_NOT_IN_PLAN, ResolvedEntitlements, ensure_change_allowed,
     ensure_production_tenant_allowed, gates, production_tenant_limit,
 };
+use meteroid_domain::TenantEnvironmentEnum;
+use meteroid_domain::sandbox_seeds::SandboxSeedStatus;
+use meteroid_domain::tenants::normalize_embed_origins;
 use meteroid_grpc::meteroid::api::tenants::v1::{
     ActiveTenantRequest, ActiveTenantResponse, CancelTenantDeletionRequest,
     CancelTenantDeletionResponse, CopiedRows, CreateTenantRequest, CreateTenantResponse,
@@ -20,9 +23,6 @@ use meteroid_grpc::meteroid::api::tenants::v1::{
     list_tenants_currencies_with_customer_count_response::ListCurrency,
     tenants_service_server::TenantsService,
 };
-use meteroid_store::domain::TenantEnvironmentEnum;
-use meteroid_store::domain::sandbox_seeds::SandboxSeedStatus;
-use meteroid_store::domain::tenants::normalize_embed_origins;
 use meteroid_store::repositories::sandbox::SandboxInterface;
 use meteroid_store::repositories::tenant_copy::TenantCopyScope;
 use meteroid_store::repositories::tenants::TENANT_RESTORE_WINDOW;
@@ -311,7 +311,7 @@ impl TenantsService for TenantServiceComponents {
             .resume_tenant(tenant_id)
             .await
             .map_err(Into::<TenantApiError>::into)?;
-        domain_tenant.status = meteroid_store::domain::enums::TenantStatusEnum::Active;
+        domain_tenant.status = meteroid_domain::enums::TenantStatusEnum::Active;
 
         Ok(Response::new(ResumeTenantResponse {
             tenant: Some(mapping::tenants::domain_to_server(domain_tenant)),

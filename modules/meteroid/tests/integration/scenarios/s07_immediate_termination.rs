@@ -4,7 +4,7 @@
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, CreditGrantId, CustomerId, SubscriptionId};
 use diesel_models::customer_credit::CustomerCreditEntryRow;
-use meteroid_store::domain::{Invoice, InvoicingEntityPatch};
+use meteroid_domain::{Invoice, InvoicingEntityPatch};
 use meteroid_store::repositories::CreditNoteInterface;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
 use meteroid_store::repositories::credit_notes::CreditType;

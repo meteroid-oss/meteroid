@@ -7,8 +7,8 @@ use crate::v2::problem::Problem;
 use common_domain::ids::{
     BaseId, BillableMetricId, CreditUnitId, ManagedQuantityId, ProductId, RateCardId, TenantId,
 };
-use meteroid_store::domain::price_components::UsagePricingModel;
-use meteroid_store::domain::prices::{FeeStructure, Pricing};
+use meteroid_domain::price_components::UsagePricingModel;
+use meteroid_domain::prices::{FeeStructure, Pricing};
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 use meteroid_store::repositories::products::ProductInterface;
 use meteroid_store::repositories::{

@@ -6,10 +6,11 @@ use diesel_models::query::lifecycle_notices::{EndingOverrideRow, claim_ending_ov
 use error_stack::Report;
 use scoped_futures::ScopedFutureExt;
 
-use crate::domain::outbox_event::OutboxEvent;
-use crate::domain::usage_alert_events::OverrideEndingEvent;
-use crate::errors::StoreError;
-use crate::{Store, StoreResult};
+use crate::Store;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::outbox_event::OutboxEvent;
+use meteroid_domain::usage_alert_events::OverrideEndingEvent;
 
 /// How long before its end an override is noticed as ending soon.
 pub const LEAD: chrono::Duration = chrono::Duration::days(7);

@@ -14,9 +14,9 @@ use common_domain::ids::{AliasOr, RateCardId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::StatusCode;
 use meteroid_app::errors::RestApiError;
+use meteroid_domain::rate_cards::RateCardPurpose;
 use meteroid_rest_common::error::RestErrorResponse;
 use meteroid_rest_common::extract::{ApiJson, ApiPath, ApiQuery, ApiValid};
-use meteroid_store::domain::rate_cards::RateCardPurpose;
 use meteroid_store::repositories::RateCardsInterface;
 
 fn today() -> chrono::NaiveDate {

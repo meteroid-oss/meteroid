@@ -1,5 +1,5 @@
-use crate::domain::enums::ConnectorProviderEnum;
 use error_stack::Report;
+use meteroid_domain::enums::ConnectorProviderEnum;
 
 /// Marker attached to a `complete_mandate_setup` error when the intent exists
 /// but its payment method is not populated yet (the redirect can beat the

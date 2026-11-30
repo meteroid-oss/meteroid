@@ -1,11 +1,11 @@
-use crate::StoreResult;
-use crate::domain::{CustomerBrief, CustomerHierarchy};
-use crate::errors::StoreError;
 use crate::store::{PgConn, Store};
 use common_domain::ids::{CustomerId, TenantId};
 use diesel_models::customers::CustomerRow;
 use diesel_models::query::customer_hierarchy::{list_ancestors, list_children};
 use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{CustomerBrief, CustomerHierarchy};
 
 /// Bounds the walk up the hierarchy; far deeper than any real one.
 pub const MAX_ANCESTORS: i32 = 1000;

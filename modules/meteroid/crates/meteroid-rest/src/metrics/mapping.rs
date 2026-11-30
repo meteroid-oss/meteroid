@@ -1,5 +1,5 @@
-use meteroid_store::domain;
-use meteroid_store::domain::billable_metrics::MetricFilters;
+use meteroid_domain as domain;
+use meteroid_domain::billable_metrics::MetricFilters;
 
 use super::model::*;
 

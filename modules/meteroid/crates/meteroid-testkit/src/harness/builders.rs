@@ -3,13 +3,13 @@
 use chrono::NaiveDate;
 use common_domain::actor::Actor;
 use common_domain::ids::{CouponId, CustomerId, PlanVersionId, SubscriptionId};
-use meteroid_store::Services;
-use meteroid_store::domain::plan_options::PlanOptionRef;
-use meteroid_store::domain::subscriptions::PaymentMethodsConfig;
-use meteroid_store::domain::{
+use meteroid_domain::plan_options::PlanOptionRef;
+use meteroid_domain::subscriptions::PaymentMethodsConfig;
+use meteroid_domain::{
     CreateSubscription, CreateSubscriptionCoupon, CreateSubscriptionCoupons,
     SubscriptionActivationCondition, SubscriptionNew,
 };
+use meteroid_store::Services;
 
 use crate::data::ids::{CUST_UBER_ID, PLAN_VERSION_1_LEETCODE_ID, TENANT_ID, USER_ID};
 
@@ -32,8 +32,8 @@ pub struct SubscriptionBuilder {
     billing_day_anchor: Option<u16>,
     option: Option<PlanOptionRef>,
     trial_offer_id: Option<common_domain::ids::OfferId>,
-    trial: Option<meteroid_store::domain::trials::TrialRequest>,
-    offer: meteroid_store::domain::offers::OfferRequest,
+    trial: Option<meteroid_domain::trials::TrialRequest>,
+    offer: meteroid_domain::offers::OfferRequest,
 }
 
 impl Default for SubscriptionBuilder {
@@ -119,13 +119,13 @@ impl SubscriptionBuilder {
     }
 
     /// The trial asked, as a creation asks it (R-153).
-    pub fn trial(mut self, request: meteroid_store::domain::trials::TrialRequest) -> Self {
+    pub fn trial(mut self, request: meteroid_domain::trials::TrialRequest) -> Self {
         self.trial = Some(request);
         self
     }
 
     /// The offer asked, as a creation asks it (R-170); unset: the plan's.
-    pub fn offer(mut self, request: meteroid_store::domain::offers::OfferRequest) -> Self {
+    pub fn offer(mut self, request: meteroid_domain::offers::OfferRequest) -> Self {
         self.offer = request;
         self
     }
@@ -254,16 +254,13 @@ impl SubscriptionBuilder {
                 billing_start_date: None,
                 activation_condition: self.activation_condition,
                 offer: match (self.trial_offer_id, self.offer) {
-                    (Some(named), meteroid_store::domain::offers::OfferRequest::Plan) => {
-                        meteroid_store::domain::offers::OfferRequest::Offer(named)
+                    (Some(named), meteroid_domain::offers::OfferRequest::Plan) => {
+                        meteroid_domain::offers::OfferRequest::Offer(named)
                     }
                     (_, offer) => offer,
                 },
                 trial: self.trial.unwrap_or_else(|| {
-                    meteroid_store::domain::trials::TrialRequest::from_days(
-                        self.trial_duration,
-                        None,
-                    )
+                    meteroid_domain::trials::TrialRequest::from_days(self.trial_duration, None)
                 }),
                 billing_day_anchor: self.billing_day_anchor,
                 payment_methods_config: self.payment_methods_config,

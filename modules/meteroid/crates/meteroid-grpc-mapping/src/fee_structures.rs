@@ -1,9 +1,9 @@
 //! How a charge bills its product (its fee structure) between the store and the gRPC API.
 use common_domain::ids::{BillableMetricId, ManagedQuantityId};
+use meteroid_domain as domain;
+use meteroid_domain::price_components::{DowngradePolicy, UpgradePolicy};
+use meteroid_domain::prices::{FeeStructure, UsageModel};
 use meteroid_grpc::meteroid::api::prices::v1 as prices_proto;
-use meteroid_store::domain;
-use meteroid_store::domain::price_components::{DowngradePolicy, UpgradePolicy};
-use meteroid_store::domain::prices::{FeeStructure, UsageModel};
 use tonic::Status;
 
 pub fn fee_structure_to_proto(fs: FeeStructure) -> prices_proto::FeeStructure {

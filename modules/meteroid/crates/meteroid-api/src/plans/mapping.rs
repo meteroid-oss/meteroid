@@ -1,5 +1,8 @@
 pub mod plans {
     use meteroid_app::conversions::ProtoConv;
+    use meteroid_domain as domain;
+    use meteroid_domain::enums::{PlanStatusEnum, PlanTypeEnum};
+    use meteroid_domain::plan_minimums::{MinimumScope, PlanMinimum};
     use meteroid_grpc::meteroid::api::plans::v1::minimum_commitment::Scope as MinScope;
     use meteroid_grpc::meteroid::api::plans::v1::minimum_commitment::scope::{
         Kind as MinScopeKind, Products as MinScopeProducts,
@@ -13,9 +16,6 @@ pub mod plans {
         ListPlanVersion, PlanOption, PlanOverview, PricedOption,
         plan_billing_configuration as billing_config_grpc,
     };
-    use meteroid_store::domain;
-    use meteroid_store::domain::enums::{PlanStatusEnum, PlanTypeEnum};
-    use meteroid_store::domain::plan_minimums::{MinimumScope, PlanMinimum};
 
     pub fn plan_option_to_proto(option: &domain::plan_options::PlanOption) -> PlanOption {
         PlanOption {
@@ -50,12 +50,12 @@ pub mod plans {
     }
 
     pub fn subscription_minimum_to_proto(
-        min: &meteroid_store::domain::SubscriptionMinimum,
+        min: &meteroid_domain::SubscriptionMinimum,
     ) -> MinimumCommitment {
         build_minimum_commitment_proto(min.amount_subunit, &min.scope)
     }
 
-    pub fn quote_minimum_to_proto(min: &meteroid_store::domain::QuoteMinimum) -> MinimumCommitment {
+    pub fn quote_minimum_to_proto(min: &meteroid_domain::QuoteMinimum) -> MinimumCommitment {
         let mut proto = build_minimum_commitment_proto(min.amount_subunit, &min.scope);
         // Surface unresolved new-product-extra names so a draft quote round-trips them (display
         // and re-editing). They resolve to product ids only at conversion.

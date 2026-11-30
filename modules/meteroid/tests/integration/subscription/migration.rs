@@ -244,9 +244,9 @@ async fn test_migration_rejects_future_start_date(#[future] test_env: TestEnv) {
         .services()
         .insert_subscription(
             common_domain::actor::Actor::System,
-            meteroid_store::domain::CreateSubscription {
+            meteroid_domain::CreateSubscription {
                 option: None,
-                subscription: meteroid_store::domain::SubscriptionNew {
+                subscription: meteroid_domain::SubscriptionNew {
                     customer_id: CUST_UBER_ID,
                     plan_version_id: PLAN_VERSION_1_LEETCODE_ID,
                     net_terms: None,
@@ -255,8 +255,7 @@ async fn test_migration_rejects_future_start_date(#[future] test_env: TestEnv) {
                     start_date: future_date,
                     end_date: None,
                     billing_start_date: None,
-                    activation_condition:
-                        meteroid_store::domain::SubscriptionActivationCondition::OnStart,
+                    activation_condition: meteroid_domain::SubscriptionActivationCondition::OnStart,
                     offer: Default::default(),
                     trial: Default::default(),
                     billing_day_anchor: None,
@@ -299,9 +298,9 @@ async fn test_migration_rejects_manual_activation(#[future] test_env: TestEnv) {
         .services()
         .insert_subscription(
             common_domain::actor::Actor::System,
-            meteroid_store::domain::CreateSubscription {
+            meteroid_domain::CreateSubscription {
                 option: None,
-                subscription: meteroid_store::domain::SubscriptionNew {
+                subscription: meteroid_domain::SubscriptionNew {
                     customer_id: CUST_UBER_ID,
                     plan_version_id: PLAN_VERSION_1_LEETCODE_ID,
                     net_terms: None,
@@ -310,8 +309,7 @@ async fn test_migration_rejects_manual_activation(#[future] test_env: TestEnv) {
                     start_date: NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
                     end_date: None,
                     billing_start_date: None,
-                    activation_condition:
-                        meteroid_store::domain::SubscriptionActivationCondition::Manual,
+                    activation_condition: meteroid_domain::SubscriptionActivationCondition::Manual,
                     offer: Default::default(),
                     trial: Default::default(),
                     billing_day_anchor: None,
@@ -354,9 +352,9 @@ async fn test_migration_rejects_on_checkout_activation(#[future] test_env: TestE
         .services()
         .insert_subscription(
             common_domain::actor::Actor::System,
-            meteroid_store::domain::CreateSubscription {
+            meteroid_domain::CreateSubscription {
                 option: None,
-                subscription: meteroid_store::domain::SubscriptionNew {
+                subscription: meteroid_domain::SubscriptionNew {
                     customer_id: CUST_UBER_ID,
                     plan_version_id: PLAN_VERSION_1_LEETCODE_ID,
                     net_terms: None,
@@ -366,7 +364,7 @@ async fn test_migration_rejects_on_checkout_activation(#[future] test_env: TestE
                     end_date: None,
                     billing_start_date: None,
                     activation_condition:
-                        meteroid_store::domain::SubscriptionActivationCondition::OnCheckout,
+                        meteroid_domain::SubscriptionActivationCondition::OnCheckout,
                     offer: Default::default(),
                     trial: Default::default(),
                     billing_day_anchor: None,
@@ -761,10 +759,10 @@ async fn a_usage_import_bills_its_import_periods_usage_at_renewal() {
     use chrono::{NaiveTime, TimeZone, Utc};
     use common_domain::ids::{BaseId, PlanId, PlanVersionId, PriceComponentId, PriceId};
     use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
+    use meteroid_domain::{UsagePeriod, UsagePricingModel};
     use meteroid_store::clients::usage::{
         GroupedUsageData, MockUsageDataParams, MutableMockUsageClient, UsageData,
     };
-    use meteroid_store::domain::{UsagePeriod, UsagePricingModel};
     use rust_decimal::Decimal;
     use rust_decimal_macros::dec;
 

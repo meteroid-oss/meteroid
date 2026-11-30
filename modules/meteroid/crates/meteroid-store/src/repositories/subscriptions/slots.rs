@@ -1,8 +1,5 @@
 #![allow(clippy::too_many_arguments)]
 
-use crate::StoreResult;
-use crate::domain::{SlotForTransaction, SlotTransactionStatusEnum};
-use crate::errors::StoreError;
 use crate::store::{PgConn, Store};
 use chrono::NaiveTime;
 use common_domain::ids::SlotTransactionId;
@@ -11,6 +8,9 @@ use diesel_models::lock::CustomerLock;
 use diesel_models::managed_quantities::ManagedQuantityRow;
 use diesel_models::slot_transactions::SlotTransactionRow;
 use diesel_models::subscriptions::SubscriptionRow;
+use meteroid_domain::StoreResult;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::{SlotForTransaction, SlotTransactionStatusEnum};
 use meteroid_store_macros::with_conn_delegate;
 use scoped_futures::ScopedFutureExt;
 
@@ -333,7 +333,7 @@ pub(crate) async fn ledger_rows<'a>(
     transactions: impl IntoIterator<
         Item = &'a (
             SubscriptionId,
-            crate::domain::slot_transactions::SlotTransactionNewInternal,
+            meteroid_domain::slot_transactions::SlotTransactionNewInternal,
         ),
     >,
 ) -> StoreResult<Vec<SlotTransactionRow>> {
@@ -401,9 +401,9 @@ pub(crate) async fn name_seat_quantities<'a>(
     conn: &mut PgConn,
     tenant_id: TenantId,
     // Collected by the caller: an iterator of closures held across the await would not be Send.
-    fees: Vec<&'a mut crate::domain::SubscriptionFee>,
+    fees: Vec<&'a mut meteroid_domain::SubscriptionFee>,
 ) -> StoreResult<()> {
-    use crate::domain::SubscriptionFee;
+    use meteroid_domain::SubscriptionFee;
 
     let unnamed: Vec<&'a mut SubscriptionFee> = fees
         .into_iter()
