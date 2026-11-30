@@ -132,6 +132,8 @@ pub async fn run_minimal_seed(pool: &PgPool) {
             contact_name: None,
             contact_phone: None,
             contact_email: None,
+            electronic_address_scheme: None,
+            electronic_address: None,
         }.insert(tx).await?;
 
         HistoricalRatesFromUsdRowNew::insert_batch(tx, vec![

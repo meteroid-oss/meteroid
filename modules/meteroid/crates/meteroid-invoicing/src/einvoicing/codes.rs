@@ -33,6 +33,10 @@ pub const PEPPOL_BILLING_PROCESS: &str = "urn:fdc:peppol.eu:2017:poacc:billing:0
 /// CEF EAS — an email address as an electronic address (BT-34 / BT-49).
 pub const EAS_EMAIL: &str = "EM";
 
+/// ISO 6523 ICD — a French SIREN (BT-30 / BT-47) and SIRET (BT-29 / BT-46).
+pub const ICD_SIREN: &str = "0002";
+pub const ICD_SIRET: &str = "0009";
+
 /// UNTDID 5305 — VAT category code (BT-118 / BT-151).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VatCategory {

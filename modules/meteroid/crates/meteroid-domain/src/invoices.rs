@@ -7,6 +7,7 @@ use crate::payment_transactions::PaymentTransaction;
 use crate::{Address, CouponLineItem, Customer, InvoicingEntity, PlanVersionOverview};
 
 use chrono::{NaiveDate, NaiveDateTime};
+use common_domain::einvoicing::ElectronicAddress;
 use common_domain::ids::{
     BaseId, CustomerId, InvoiceId, InvoicingEntityId, PlanVersionId, StoredDocumentId,
     SubscriptionId, TenantId,
@@ -643,6 +644,9 @@ pub struct InlineCustomer {
     /// BT-10 at snapshot time.
     #[serde(default)]
     pub buyer_reference: Option<String>,
+    /// BT-49 at snapshot time.
+    #[serde(default)]
+    pub electronic_address: Option<ElectronicAddress>,
     pub billing_address: Option<Address>,
     pub snapshot_at: NaiveDateTime,
     /// Customer's preferred document languages captured at snapshot time, most-preferred
@@ -699,6 +703,7 @@ impl From<Customer> for InlineCustomer {
             vat_number: value.vat_number.clone(),
             legal_number: value.legal_number.clone(),
             buyer_reference: value.buyer_reference.clone(),
+            electronic_address: value.electronic_address.clone(),
             billing_address: value.billing_address.clone(),
             snapshot_at: common_clock::now().naive_utc(),
             preferred_locales: value.preferred_locales.clone(),
@@ -730,6 +735,9 @@ pub struct InlineInvoicingEntity {
     pub contact_phone: Option<String>,
     #[serde(default)]
     pub contact_email: Option<String>,
+    /// BT-34 at snapshot time.
+    #[serde(default)]
+    pub electronic_address: Option<ElectronicAddress>,
 }
 
 impl From<InvoicingEntity> for InlineInvoicingEntity {
@@ -745,6 +753,7 @@ impl From<InvoicingEntity> for InlineInvoicingEntity {
             contact_name: value.contact_name.clone(),
             contact_phone: value.contact_phone.clone(),
             contact_email: value.contact_email.clone(),
+            electronic_address: value.electronic_address.clone(),
         }
     }
 }
@@ -1029,6 +1038,7 @@ mod identity_tests {
             vat_number: None,
             legal_number: None,
             buyer_reference: None,
+            electronic_address: None,
             billing_address: None,
             snapshot_at: at(1),
             preferred_locales: Vec::new(),
@@ -1054,6 +1064,7 @@ mod identity_tests {
             contact_name: None,
             contact_phone: None,
             contact_email: None,
+            electronic_address: None,
         }
     }
 

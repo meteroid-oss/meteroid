@@ -61,6 +61,8 @@ const customerFormFields = z.object({
   vatNumber: z.string().optional(),
   legalNumber: z.string().optional(),
   buyerReference: z.string().optional(),
+  electronicAddressScheme: z.string().trim().optional(),
+  electronicAddress: z.string().trim().optional(),
   customTaxes: z.array(customTaxSchema).optional(),
   taxStatus: z.enum(['TAXABLE', 'EXEMPT', 'REVERSE_CHARGE']).default('TAXABLE'),
   exemptionReason: z.string().optional(),

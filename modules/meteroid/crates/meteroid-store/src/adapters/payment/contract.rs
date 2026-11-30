@@ -207,6 +207,7 @@ fn make_test_customer(connector: &Connector) -> meteroid_domain::Customer {
         vat_number: None,
         legal_number: None,
         buyer_reference: None,
+        electronic_address: None,
         current_payment_method_id: None,
         tax_status: meteroid_domain::CustomerTaxStatus::Taxable,
         exemption_reason: None,

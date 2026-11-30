@@ -7,6 +7,7 @@ use crate::batch_jobs::engine::{
 use async_trait::async_trait;
 use bytes::Bytes;
 use common_domain::actor::Actor;
+use common_domain::einvoicing::ElectronicAddress;
 use common_domain::ids::{BaseId, TenantId, UserId};
 use csv::ReaderBuilder;
 use meteroid_app::services::csv_ingest::{CsvString, normalize_csv_encoding};
@@ -77,6 +78,14 @@ fn map_to_domain(
     };
 
     let custom_taxes = parse_tax_rates(&csv.tax_rates)?;
+    let electronic_address = ElectronicAddress::parse_optional(
+        csv.electronic_address_scheme
+            .as_deref()
+            .map(eas_scheme)
+            .as_deref(),
+        csv.electronic_address.as_deref(),
+    )
+    .map_err(|e| format!("electronic_address: {e}"))?;
 
     Ok(CustomerNew {
         name: csv.name.map(|s| s.0).unwrap_or_default(),
@@ -89,6 +98,7 @@ fn map_to_domain(
         phone: csv.phone.map(|p| p.0),
         legal_number: csv.legal_number.map(|n| n.0),
         buyer_reference: csv.buyer_reference.map(|n| n.0),
+        electronic_address,
         currency: csv.currency.0,
         billing_address,
         shipping_address,
@@ -114,6 +124,16 @@ fn map_to_domain(
 /// `preferred_locales` column wins over it. A list we can serve no entry of fails its
 /// row, as it would on the API — a bulk import is the easiest place to lose a language
 /// silently.
+/// The reader types a cell like `0225` as the number 225; numeric EAS schemes are four digits.
+fn eas_scheme(raw: &str) -> String {
+    let raw = raw.trim();
+    if raw.len() < 4 && !raw.is_empty() && raw.bytes().all(|b| b.is_ascii_digit()) {
+        format!("{raw:0>4}")
+    } else {
+        raw.to_owned()
+    }
+}
+
 fn parse_preferred_locales(csv: &mut NewCustomerCsv) -> Result<Vec<String>, String> {
     let locales = csv
         .preferred_locales

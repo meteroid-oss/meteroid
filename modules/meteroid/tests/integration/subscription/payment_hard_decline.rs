@@ -72,6 +72,7 @@ async fn replace_uber_card(env: &TestEnv) {
                 vat_number: None,
                 legal_number: None,
                 buyer_reference: None,
+                electronic_address: None,
                 current_payment_method_id: Some(Some(CUST_UBER_REPLACEMENT_CARD_ID)),
                 invoicing_emails: None,
                 tax_status: None,

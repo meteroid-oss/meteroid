@@ -171,6 +171,7 @@ async fn test_main() {
                     vat_number: None,
                     legal_number: None,
                     buyer_reference: None,
+                    electronic_address: None,
                     custom_taxes: vec![],
                     tax_status: None,
                     exemption_reason: None,

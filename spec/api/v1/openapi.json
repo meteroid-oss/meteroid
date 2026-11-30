@@ -18648,6 +18648,17 @@
           "customer_type": {
             "$ref": "#/components/schemas/CustomerType"
           },
+          "electronic_address": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ElectronicAddress",
+                "description": "BT-49 — where the buyer receives e-invoices."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "first_name": {
             "type": [
               "string",
@@ -18777,6 +18788,17 @@
           "customer_type": {
             "$ref": "#/components/schemas/CustomerType",
             "description": "`INDIVIDUAL` requires `first_name`, `last_name`, and a billing-address country."
+          },
+          "electronic_address": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ElectronicAddress",
+                "description": "BT-49 — where the buyer receives e-invoices."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "exemption_reason": {
             "type": [
@@ -19096,6 +19118,17 @@
               }
             ]
           },
+          "electronic_address": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ElectronicAddress",
+                "description": "BT-49 — where the buyer receives e-invoices. Omit to leave it unchanged; an empty\n`scheme` and `value` clear it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "exemption_reason": {
             "type": [
               "string",
@@ -19358,6 +19391,17 @@
               {
                 "$ref": "#/components/schemas/CustomerType",
                 "description": "`INDIVIDUAL` requires `first_name`, `last_name`, and a billing-address country.\nOmit to keep the stored type — a full replace never silently reclassifies a customer."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "electronic_address": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ElectronicAddress",
+                "description": "BT-49 — where the buyer receives e-invoices. A full replace: omit it to clear it."
               },
               {
                 "type": "null"
@@ -19715,6 +19759,27 @@
             "NOT_ENTITLED": "#/components/schemas/NotEntitledEffectiveEntitlementValue"
           }
         }
+      },
+      "ElectronicAddress": {
+        "type": "object",
+        "description": "BT-34 / BT-49 — where a party receives e-invoices.",
+        "required": [
+          "scheme",
+          "value"
+        ],
+        "properties": {
+          "scheme": {
+            "type": "string",
+            "description": "CEF EAS scheme: `0225` for the French e-invoicing directory, `0088` for a GLN,\n`EM` for an email.",
+            "example": "0225"
+          },
+          "value": {
+            "type": "string",
+            "description": "The address under the scheme. For `0225`: the SIREN, optionally followed by\n`_`-separated parts such as a SIRET and a routing code.",
+            "example": "552100554_55210055400013"
+          }
+        },
+        "additionalProperties": false
       },
       "Entitlement": {
         "type": "object",

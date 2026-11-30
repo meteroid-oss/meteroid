@@ -4,6 +4,7 @@ package meteroid.api.customers.v1;
 
 import "google/protobuf/timestamp.proto";
 import "api/connectors/v1/models.proto";
+import "api/shared/v1/shared.proto";
 
 
 message CustomerBrief {
@@ -139,6 +140,8 @@ message Customer {
   // BT-10 — the reference the buyer routes invoices by (Leitweg-ID for German public
   // bodies). Required by XRechnung.
   optional string buyer_reference = 40;
+  // BT-49 — where the buyer receives e-invoices.
+  optional meteroid.api.shared.v1.ElectronicAddress electronic_address = 41;
 }
 
 message CustomerNew {
@@ -169,6 +172,8 @@ message CustomerNew {
   optional string last_name = 27;
   // BT-10 — buyer reference (Leitweg-ID).
   optional string buyer_reference = 28;
+  // BT-49 — where the buyer receives e-invoices.
+  optional meteroid.api.shared.v1.ElectronicAddress electronic_address = 29;
 }
 
 
@@ -201,6 +206,8 @@ message UpdateCustomer {
   optional string last_name = 26;
   // BT-10 — buyer reference (Leitweg-ID). Empty string clears it.
   optional string buyer_reference = 27;
+  // BT-49. Absent = unchanged; an empty scheme and value clear it.
+  optional meteroid.api.shared.v1.ElectronicAddress electronic_address = 28;
 
   message InvoicingEmails {
     repeated string emails = 1;

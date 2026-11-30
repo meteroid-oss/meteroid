@@ -1341,6 +1341,8 @@ diesel::table! {
         payment_reminder_sequence_id -> Nullable<Uuid>,
         buyer_reference -> Nullable<Text>,
         parent_customer_id -> Nullable<Uuid>,
+        electronic_address_scheme -> Nullable<Text>,
+        electronic_address -> Nullable<Text>,
     }
 }
 
@@ -2188,6 +2190,8 @@ diesel::table! {
         portal_budgets_enabled -> Bool,
         require_billing_information -> Bool,
         min_charge_amount -> Nullable<Int8>,
+        electronic_address_scheme -> Nullable<Text>,
+        electronic_address -> Nullable<Text>,
     }
 }
 

@@ -194,3 +194,29 @@ pub mod usage {
         }
     }
 }
+
+pub mod electronic_address {
+    use common_domain::einvoicing::ElectronicAddress;
+    use meteroid_grpc::meteroid::api::shared::v1 as proto;
+
+    pub fn to_proto(address: ElectronicAddress) -> proto::ElectronicAddress {
+        proto::ElectronicAddress {
+            scheme: address.scheme().to_owned(),
+            value: address.value().to_owned(),
+        }
+    }
+
+    /// An empty scheme and value is no address, which is how a patch clears one.
+    pub fn from_proto(
+        address: proto::ElectronicAddress,
+    ) -> Result<Option<ElectronicAddress>, tonic::Status> {
+        ElectronicAddress::parse_optional(Some(&address.scheme), Some(&address.value))
+            .map_err(|e| tonic::Status::invalid_argument(format!("electronic_address: {e}")))
+    }
+
+    pub fn from_optional_proto(
+        address: Option<proto::ElectronicAddress>,
+    ) -> Result<Option<ElectronicAddress>, tonic::Status> {
+        address.map(from_proto).transpose().map(Option::flatten)
+    }
+}

@@ -47,6 +47,7 @@ pub mod credits;
 pub mod currencies;
 pub mod customers;
 pub mod customproperties;
+pub mod einvoicing;
 pub mod entitlements;
 pub mod events;
 pub mod files;

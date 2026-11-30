@@ -116,6 +116,7 @@ fn create_test_invoice() -> Invoice {
             email: Some("contact@acme.com".to_string()),
             contact_name: None,
             contact_phone: None,
+            electronic_address: None,
             tax_id: Some("FR123456789".to_string()),
             footer_info: Some("Payment to be made within 14 days".to_string()),
             footer_legal: Some("Acme Inc. is registered in France. All prices are in EUR and exclude VAT unless specified.".to_string()),
@@ -126,6 +127,7 @@ fn create_test_invoice() -> Invoice {
             name: "Client Corp".to_string(),
             legal_number: Some("987654321".to_string()),
             buyer_reference: None,
+            electronic_address: None,
             address: Address {
                 line1: Some("456 Client Avenue".to_string()),
                 line2: None,

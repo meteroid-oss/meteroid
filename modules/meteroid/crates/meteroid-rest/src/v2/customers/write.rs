@@ -16,6 +16,7 @@ use axum::Extension;
 use axum::Json;
 use axum::extract::State;
 use axum::response::Response;
+use common_domain::einvoicing::ElectronicAddress;
 use common_domain::ids::{AliasOr, InvoicingEntityId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use error_stack::Report;
@@ -59,6 +60,7 @@ struct Written {
     invoicing_entity_id: Option<InvoicingEntityId>,
     preferred_locales: Vec<String>,
     custom_properties: Option<serde_json::Value>,
+    electronic_address: Option<ElectronicAddress>,
 }
 
 fn checked(input: &CustomerInput) -> Result<Written, Problem> {
@@ -128,11 +130,22 @@ fn checked(input: &CustomerInput) -> Result<Written, Problem> {
             "Custom properties are an object of values by key",
         ));
     }
+    let electronic_address = input
+        .invoicing
+        .electronic_address
+        .as_ref()
+        .map(|address| {
+            ElectronicAddress::parse_optional(Some(&address.scheme), Some(&address.value))
+        })
+        .transpose()
+        .map(Option::flatten)
+        .map_err(|e| Problem::field("/invoicing/electronic_address", "invalid", e.to_string()))?;
     Ok(Written {
         external_id: input
             .external_id
             .as_deref()
             .map(|external_id| external_id.trim().to_owned()),
+        electronic_address,
         name,
         currency,
         invoicing_entity_id,
@@ -230,6 +243,7 @@ pub async fn create_customer(
                 vat_number: text(&body.tax.vat_number),
                 legal_number: text(&body.tax.legal_number),
                 buyer_reference: text(&body.invoicing.buyer_reference),
+                electronic_address: written.electronic_address,
                 custom_taxes: tax_rates(&body),
                 tax_status: body.tax.status.into(),
                 exemption_reason: text(&body.tax.exemption_reason),
@@ -340,6 +354,7 @@ pub async fn update_customer(
                 vat_number: text(&body.tax.vat_number),
                 legal_number: text(&body.tax.legal_number),
                 buyer_reference: text(&body.invoicing.buyer_reference),
+                electronic_address: written.electronic_address,
                 custom_taxes: tax_rates(&body),
                 tax_status: body.tax.status.into(),
                 exemption_reason: text(&body.tax.exemption_reason),

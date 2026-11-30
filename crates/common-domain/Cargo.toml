@@ -10,6 +10,7 @@ license.workspace = true
 [dependencies]
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+en16931 = { workspace = true }
 uuid = { workspace = true, features = ["serde", "v7"] }
 base62 = { workspace = true }
 diesel = { workspace = true, features = [
@@ -28,6 +29,7 @@ unic-langid = { workspace = true }
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 [dev-dependencies]
 serde_json = { workspace = true }
+en16931 = { workspace = true }
 
 [features]
 diesel = ["dep:diesel", "dep:diesel-derive-newtype"]

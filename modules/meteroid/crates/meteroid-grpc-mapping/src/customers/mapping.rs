@@ -158,6 +158,9 @@ pub mod customer {
                 vat_number: value.vat_number,
                 legal_number: value.legal_number,
                 buyer_reference: value.buyer_reference,
+                electronic_address: value
+                    .electronic_address
+                    .map(crate::shared::electronic_address::to_proto),
                 billing_address: value
                     .billing_address
                     .map(ServerAddressWrapper::try_from)

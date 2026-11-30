@@ -122,6 +122,7 @@ fn customer(name: &str, currency: &str, props: serde_json::Value) -> CustomerNew
         vat_number: None,
         legal_number: None,
         buyer_reference: None,
+        electronic_address: None,
         custom_taxes: vec![],
         tax_status: CustomerTaxStatus::Taxable,
         exemption_reason: None,

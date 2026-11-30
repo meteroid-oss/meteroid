@@ -187,6 +187,7 @@ impl Services {
                 vat_number: details.vat_number,
                 legal_number: customer.legal_number.clone(),
                 buyer_reference: customer.buyer_reference.clone(),
+                electronic_address: customer.electronic_address.clone(),
                 email: details.email,
                 alias: customer.alias,
                 preferred_locales: customer.preferred_locales.clone(),

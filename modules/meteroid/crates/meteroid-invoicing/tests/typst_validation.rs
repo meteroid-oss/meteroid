@@ -1674,6 +1674,7 @@ fn create_minimal_invoice() -> Invoice {
             email: Some("test@company.com".to_string()),
             contact_name: None,
             contact_phone: None,
+            electronic_address: None,
             tax_id: None,
             footer_info: None,
             footer_legal: None,
@@ -1684,6 +1685,7 @@ fn create_minimal_invoice() -> Invoice {
             name: "Test Customer".to_string(),
             legal_number: None,
             buyer_reference: None,
+            electronic_address: None,
             address: Address {
                 line1: Some("456 Customer Ave".to_string()),
                 line2: None,
@@ -1800,6 +1802,7 @@ fn create_full_invoice() -> Invoice {
             email: Some("billing@fulltestcorp.com".to_string()),
             contact_name: None,
             contact_phone: None,
+            electronic_address: None,
             tax_id: Some("US123456789".to_string()),
             footer_info: Some("Payment terms: Net 14 days".to_string()),
             footer_legal: Some("All prices exclude VAT unless specified.".to_string()),
@@ -1810,6 +1813,7 @@ fn create_full_invoice() -> Invoice {
             name: "Premium Customer Ltd لد語தא어简".to_string(),
             legal_number: Some("987654321".to_string()),
             buyer_reference: None,
+            electronic_address: None,
             address: Address {
                 line1: Some("321 Premium Plaza".to_string()),
                 line2: Some("Floor 25".to_string()),
@@ -2170,6 +2174,7 @@ fn create_minimal_credit_note() -> CreditNote {
             email: Some("test@company.com".to_string()),
             contact_name: None,
             contact_phone: None,
+            electronic_address: None,
             tax_id: None,
             footer_info: None,
             footer_legal: None,
@@ -2180,6 +2185,7 @@ fn create_minimal_credit_note() -> CreditNote {
             name: "Test Customer".to_string(),
             legal_number: None,
             buyer_reference: None,
+            electronic_address: None,
             address: cn::Address {
                 line1: Some("456 Customer Ave".to_string()),
                 line2: None,
@@ -2268,6 +2274,7 @@ fn create_full_credit_note() -> CreditNote {
             email: Some("billing@fulltestcorp.com".to_string()),
             contact_name: None,
             contact_phone: None,
+            electronic_address: None,
             tax_id: Some("US123456789".to_string()),
             footer_info: Some("Credit notes are non-transferable.".to_string()),
             footer_legal: Some("This credit note is valid for 12 months.".to_string()),
@@ -2278,6 +2285,7 @@ fn create_full_credit_note() -> CreditNote {
             name: "Premium Customer Ltd".to_string(),
             legal_number: Some("987654321".to_string()),
             buyer_reference: None,
+            electronic_address: None,
             address: cn::Address {
                 line1: Some("321 Premium Plaza".to_string()),
                 line2: Some("Floor 25".to_string()),

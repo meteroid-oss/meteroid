@@ -1,4 +1,5 @@
 pub mod invoicing_entities {
+    use crate::shared::electronic_address;
     use common_domain::country::CountryCode;
     use common_domain::ids::{InvoicingEntityId, StoredDocumentId, TaxCategoryId};
 
@@ -183,6 +184,10 @@ pub mod invoicing_entities {
             contact_name: proto.contact_name.map(Some),
             contact_phone: proto.contact_phone.map(Some),
             contact_email: proto.contact_email.map(Some),
+            electronic_address: proto
+                .electronic_address
+                .map(electronic_address::from_proto)
+                .transpose()?,
             require_billing_information: proto.require_billing_information,
             min_charge_amount: proto.min_charge_amount.map(|m| m.amount),
         })
@@ -273,6 +278,7 @@ pub mod invoicing_entities {
             contact_name: domain.contact_name,
             contact_phone: domain.contact_phone,
             contact_email: domain.contact_email,
+            electronic_address: domain.electronic_address.map(electronic_address::to_proto),
             require_billing_information: domain.require_billing_information,
             min_charge_amount: domain.min_charge_amount,
         }

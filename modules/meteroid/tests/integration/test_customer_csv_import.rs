@@ -395,6 +395,83 @@ async fn test_customer_csv_import_preferred_locales() {
     setup.token.cancel();
 }
 
+async fn address_of(store: &Store, alias: &str) -> Option<String> {
+    store
+        .find_customer_by_alias(alias.to_string(), TENANT_ID)
+        .await
+        .unwrap()
+        .electronic_address
+        .map(|a| a.to_string())
+}
+
+#[tokio::test]
+async fn test_customer_csv_import_electronic_address() {
+    helpers::init::logging();
+    let postgres_connection_string =
+        meteroid_it::container::create_seeded_test_database(SeedLevel::MINIMAL).await;
+    let setup =
+        meteroid_it::container::start_meteroid(postgres_connection_string, SeedLevel::MINIMAL)
+            .await;
+
+    let store = setup.store.clone();
+    let processor = CustomerCsvProcessor::new(Arc::new(store.clone()));
+    let job = job();
+    let import = |csv: &'static str, rows: i32| {
+        let processor = &processor;
+        let job = &job;
+        async move {
+            processor
+                .process_chunk(
+                    job,
+                    &chunk(job.id, rows),
+                    Some(csv.as_bytes().to_vec().into()),
+                )
+                .await
+                .unwrap()
+        }
+    };
+
+    let result = import(
+        "name,alias,currency,electronic_address_scheme,electronic_address\n\
+         Acme,acme,EUR,0225,552100554_55210055400013\n\
+         Globex,globex,EUR,0225,55210055\n",
+        2,
+    )
+    .await;
+    assert_eq!(result.failures.len(), 1, "{:?}", result.failures);
+    assert!(result.failures[0].reason.contains("electronic_address"));
+    assert_eq!(
+        address_of(&store, "acme").await.as_deref(),
+        Some("0225:552100554_55210055400013")
+    );
+
+    // A re-import without the columns, or with blank cells, keeps the stored address.
+    for csv in [
+        "name,alias,currency\nAcme,acme,EUR\n",
+        "name,alias,currency,electronic_address_scheme,electronic_address\nAcme,acme,EUR,,\n",
+    ] {
+        let result = import(csv, 1).await;
+        assert!(result.failures.is_empty(), "{:?}", result.failures);
+        assert_eq!(
+            address_of(&store, "acme").await.as_deref(),
+            Some("0225:552100554_55210055400013")
+        );
+    }
+
+    let result = import(
+        "name,alias,currency,electronic_address_scheme,electronic_address\nAcme,acme,EUR,0225,552100554\n",
+        1,
+    )
+    .await;
+    assert!(result.failures.is_empty(), "{:?}", result.failures);
+    assert_eq!(
+        address_of(&store, "acme").await.as_deref(),
+        Some("0225:552100554")
+    );
+
+    setup.token.cancel();
+}
+
 #[tokio::test]
 async fn test_customer_csv_import_reimport_updates_all_fields() {
     helpers::init::logging();

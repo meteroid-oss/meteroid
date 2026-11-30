@@ -82,6 +82,7 @@ async fn customer_in(env: &TestEnv, alias: &str, currency: &str) -> CustomerId {
                 vat_number: None,
                 legal_number: None,
                 buyer_reference: None,
+                electronic_address: None,
                 custom_taxes: vec![],
                 tax_status: CustomerTaxStatus::Taxable,
                 exemption_reason: None,

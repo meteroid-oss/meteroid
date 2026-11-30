@@ -80,6 +80,11 @@ pub struct NewCustomerCsv {
     /// BT-10 — buyer reference (Leitweg-ID).
     #[serde(default, with = "optional_csv_string")]
     pub buyer_reference: Option<CsvString>,
+    /// BT-49 — a CEF EAS scheme (`0225` for the French directory) and the address under it.
+    #[serde(default, with = "optional_csv_string")]
+    pub electronic_address_scheme: Option<CsvString>,
+    #[serde(default, with = "optional_csv_string")]
+    pub electronic_address: Option<CsvString>,
     #[serde(flatten, default)]
     pub tax_rates: CustomTaxRatesCsv,
     #[serde(default, with = "optional_bool")]

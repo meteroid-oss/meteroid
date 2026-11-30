@@ -574,6 +574,7 @@ fn customer(iteration: usize) -> CustomerNew {
         vat_number: None,
         legal_number: None,
         buyer_reference: None,
+        electronic_address: None,
         custom_taxes: vec![],
         connected_account_id: None,
         custom_properties: serde_json::Value::Null,

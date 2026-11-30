@@ -498,6 +498,7 @@ pub mod mapper {
             exchange_rate: accounting_rate.and_then(|r| Decimal::from_f64(r.rate)),
             contact_name: credit_note.seller_details.contact_name,
             contact_phone: credit_note.seller_details.contact_phone,
+            electronic_address: credit_note.seller_details.electronic_address,
         };
 
         let customer = invoicing_model::Customer {
@@ -511,6 +512,7 @@ pub mod mapper {
             tax_id: credit_note.customer_details.vat_number,
             legal_number: credit_note.customer_details.legal_number,
             buyer_reference: credit_note.customer_details.buyer_reference,
+            electronic_address: credit_note.customer_details.electronic_address,
         };
 
         let lines = credit_note

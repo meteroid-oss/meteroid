@@ -2296,6 +2296,8 @@ async fn create_customer_with_tax(conn: &mut PgConn) -> CustomerId {
         vat_number: Some("FR12345678901".to_string()),
         legal_number: None,
         buyer_reference: None,
+        electronic_address_scheme: None,
+        electronic_address: None,
         custom_taxes: serde_json::to_value(vec![CustomerTaxRate {
             tax_code: "vat".to_string(),
             name: "VAT".to_string(),

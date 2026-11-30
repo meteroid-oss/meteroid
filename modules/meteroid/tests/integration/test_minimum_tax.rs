@@ -65,6 +65,8 @@ async fn customer(
         vat_number: (country == "FR").then(|| "FR12345678901".to_string()),
         legal_number: None,
         buyer_reference: None,
+        electronic_address_scheme: None,
+        electronic_address: None,
         custom_taxes: serde_json::to_value(custom_taxes).expect("taxes"),
         invoicing_emails: vec![],
         phone: None,

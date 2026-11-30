@@ -750,6 +750,7 @@ async fn seed_sandbox_data(
             vat_number: customer.vat_number.clone(),
             legal_number: None,
             buyer_reference: None,
+            electronic_address: None,
             alias: customer
                 .alias
                 .clone()

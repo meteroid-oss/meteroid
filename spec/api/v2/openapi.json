@@ -32597,6 +32597,10 @@
             "type": "string",
             "description": "The reference the customer routes invoices by (a Leitweg-ID), BT-10 of an e-invoice."
           },
+          "electronic_address": {
+            "description": "Where the customer receives e-invoices, BT-49 of an e-invoice.",
+            "$ref": "#/components/schemas/ElectronicAddress"
+          },
           "emails": {
             "type": "array",
             "items": {
@@ -32627,6 +32631,17 @@
               "null"
             ],
             "description": "The reference the customer routes invoices by (a Leitweg-ID), BT-10 of an e-invoice."
+          },
+          "electronic_address": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ElectronicAddress"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the customer receives e-invoices (BT-49)."
           },
           "emails": {
             "type": "array",
@@ -33520,6 +33535,27 @@
           "generated",
           "failed"
         ]
+      },
+      "ElectronicAddress": {
+        "type": "object",
+        "description": "BT-34 / BT-49 — where a party receives e-invoices.",
+        "required": [
+          "scheme",
+          "value"
+        ],
+        "properties": {
+          "scheme": {
+            "type": "string",
+            "description": "CEF EAS scheme: `0225` for the French e-invoicing directory, `0088` for a GLN,\n`EM` for an email.",
+            "example": "0225"
+          },
+          "value": {
+            "type": "string",
+            "description": "The address under the scheme. For `0225`: the SIREN, optionally followed by\n`_`-separated parts such as a SIRET and a routing code.",
+            "example": "552100554_55210055400013"
+          }
+        },
+        "additionalProperties": false
       },
       "Entitlement": {
         "type": "object",

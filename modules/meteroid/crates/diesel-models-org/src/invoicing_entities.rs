@@ -62,6 +62,9 @@ pub struct InvoicingEntityRow {
     pub portal_budgets_enabled: bool,
     pub require_billing_information: bool,
     pub min_charge_amount: Option<i64>,
+    /// BT-34 — set together with `electronic_address`, or both null.
+    pub electronic_address_scheme: Option<String>,
+    pub electronic_address: Option<String>,
 }
 
 #[derive(Debug, AsChangeset)]
@@ -107,6 +110,8 @@ pub struct InvoicingEntityRowPatch {
     pub contact_email: Option<Option<String>>,
     pub require_billing_information: Option<bool>,
     pub min_charge_amount: Option<Option<i64>>,
+    pub electronic_address_scheme: Option<Option<String>>,
+    pub electronic_address: Option<Option<String>>,
 }
 
 #[derive(Debug, AsChangeset)]

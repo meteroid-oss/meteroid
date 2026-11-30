@@ -1054,6 +1054,7 @@ mod mapper {
             exchange_rate: accounting_rate.and_then(|r| Decimal::from_f64(r.rate)),
             contact_name: invoice.seller_details.contact_name,
             contact_phone: invoice.seller_details.contact_phone,
+            electronic_address: invoice.seller_details.electronic_address,
         };
 
         let customer = invoicing_model::Customer {
@@ -1065,6 +1066,7 @@ mod mapper {
             email: invoice.customer_details.email,
             legal_number: invoice.customer_details.legal_number,
             buyer_reference: invoice.customer_details.buyer_reference,
+            electronic_address: invoice.customer_details.electronic_address,
             name: invoice.customer_details.name,
             tax_id: invoice.customer_details.vat_number,
         };

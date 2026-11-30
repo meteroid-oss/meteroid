@@ -97,6 +97,8 @@ async fn customer(setup: &MeteroidSetup, country: Option<&str>) -> TestResult<Cu
         }),
         legal_number: (country == Some("FR")).then(|| "55210055400023".to_string()),
         buyer_reference: None,
+        electronic_address_scheme: None,
+        electronic_address: None,
         custom_taxes: serde_json::json!([]),
         invoicing_emails: vec![],
         phone: None,

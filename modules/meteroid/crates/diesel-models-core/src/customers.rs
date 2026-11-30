@@ -59,6 +59,9 @@ pub struct CustomerRow {
     pub buyer_reference: Option<String>,
     /// Set through the hierarchy path, which rejects cycles.
     pub parent_customer_id: Option<CustomerId>,
+    /// BT-49 — set together with `electronic_address`, or both null.
+    pub electronic_address_scheme: Option<String>,
+    pub electronic_address: Option<String>,
 }
 
 /// A `CustomerRow` plus the derived list metrics (MRR + lifecycle_state) computed
@@ -148,6 +151,8 @@ pub struct CustomerRowNew {
     pub first_name: Option<String>,
     pub last_name: Option<String>,
     pub buyer_reference: Option<String>,
+    pub electronic_address_scheme: Option<String>,
+    pub electronic_address: Option<String>,
 }
 
 #[derive(Debug, AsChangeset)]
@@ -183,6 +188,8 @@ pub struct CustomerRowPatch {
     pub first_name: Option<String>,
     pub last_name: Option<String>,
     pub buyer_reference: Option<Option<String>>,
+    pub electronic_address_scheme: Option<Option<String>>,
+    pub electronic_address: Option<Option<String>>,
     // owner_user_id is intentionally absent: as an AsChangeset it is never in the SET
     // clause, so a patch preserves the owner. Owner mutation goes through assign_owner.
 }
@@ -219,6 +226,8 @@ pub struct CustomerRowUpdate {
     pub first_name: Option<String>,
     pub last_name: Option<String>,
     pub buyer_reference: Option<String>,
+    pub electronic_address_scheme: Option<String>,
+    pub electronic_address: Option<String>,
     // owner_user_id intentionally absent: a replace-update never touches the owner column,
     // so ownership is preserved. Owner mutation goes through assign_owner only.
 }

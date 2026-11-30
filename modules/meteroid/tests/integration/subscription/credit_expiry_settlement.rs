@@ -2837,6 +2837,8 @@ async fn french_company(env: &TestEnv) -> common_domain::ids::CustomerId {
         vat_number: Some("FR12345678901".to_string()),
         legal_number: None,
         buyer_reference: None,
+        electronic_address_scheme: None,
+        electronic_address: None,
         custom_taxes: serde_json::json!([]),
         invoicing_emails: vec![],
         phone: None,

@@ -324,6 +324,7 @@ impl Engine {
                     vat_number: None,
                     legal_number: None,
                     buyer_reference: None,
+                    electronic_address: None,
                     custom_taxes: catalog
                         .taxes
                         .iter()

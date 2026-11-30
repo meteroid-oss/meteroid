@@ -1,5 +1,6 @@
 use crate::addresses::model::{Address, ShippingAddress};
 use crate::currencies::model::Currency;
+use crate::einvoicing::ElectronicAddress;
 use common_domain::auth::PortalScope;
 use common_domain::ids::{CustomerId, InvoicingEntityId, string_serde, string_serde_opt};
 use meteroid_rest_common::datetime::ApiDateTime;
@@ -70,6 +71,8 @@ pub struct Customer {
     /// BT-10 — the reference the buyer routes invoices by (a Leitweg-ID for German
     /// public bodies). Required by XRechnung.
     pub buyer_reference: Option<String>,
+    /// BT-49 — where the buyer receives e-invoices.
+    pub electronic_address: Option<ElectronicAddress>,
     pub custom_taxes: Vec<CustomTaxRate>,
     pub connected_account_id: Option<String>,
     /// User-defined custom property values, keyed by definition `key`.
@@ -109,6 +112,8 @@ pub struct CustomerCreateRequest {
     /// BT-10 — the reference the buyer routes invoices by (a Leitweg-ID for German
     /// public bodies). Required by XRechnung.
     pub buyer_reference: Option<String>,
+    /// BT-49 — where the buyer receives e-invoices.
+    pub electronic_address: Option<ElectronicAddress>,
     #[serde(default)]
     pub custom_taxes: Vec<CustomTaxRate>,
     pub is_tax_exempt: Option<bool>,
@@ -166,6 +171,8 @@ pub struct CustomerUpdateRequest {
     /// BT-10 — the reference the buyer routes invoices by (a Leitweg-ID for German
     /// public bodies). Required by XRechnung.
     pub buyer_reference: Option<String>,
+    /// BT-49 — where the buyer receives e-invoices. A full replace: omit it to clear it.
+    pub electronic_address: Option<ElectronicAddress>,
     pub custom_taxes: Vec<CustomTaxRate>,
     pub is_tax_exempt: Option<bool>,
     /// User-defined custom property values (full replace). Omit to leave unchanged.
@@ -206,6 +213,9 @@ pub struct CustomerPatchRequest {
     /// BT-10 — the reference the buyer routes invoices by (a Leitweg-ID for German
     /// public bodies). Required by XRechnung.
     pub buyer_reference: Option<String>,
+    /// BT-49 — where the buyer receives e-invoices. Omit to leave it unchanged; an empty
+    /// `scheme` and `value` clear it.
+    pub electronic_address: Option<ElectronicAddress>,
     pub custom_taxes: Option<Vec<CustomTaxRate>>,
     pub is_tax_exempt: Option<bool>,
     /// Partial update of custom property values (merge; send a key with `null` to remove it).

@@ -5,6 +5,7 @@ use crate::connectors::{Connector, ConnectorMeta};
 use crate::utils::text::blank_to_none;
 use crate::{Address, BankAccount, TaxResolverEnum};
 use common_domain::country::CountryCode;
+use common_domain::einvoicing::ElectronicAddress;
 use common_domain::ids::{
     BankAccountId, ConnectorId, InvoicingEntityId, StoredDocumentId, TaxCategoryId, TenantId,
 };
@@ -68,6 +69,7 @@ impl FooterTranslations {
 
 #[derive(Clone, Debug, Serialize, Deserialize, o2o)]
 #[map_owned(InvoicingEntityRow)]
+#[ghosts(electronic_address_scheme: {@.electronic_address.as_ref().map(|a| a.scheme().to_owned())})]
 pub struct InvoicingEntity {
     pub id: InvoicingEntityId,
     pub is_default: bool,
@@ -153,6 +155,11 @@ pub struct InvoicingEntity {
     pub contact_name: Option<String>,
     pub contact_phone: Option<String>,
     pub contact_email: Option<String>,
+    /// BT-34 — where the seller receives e-invoices.
+    #[from(ElectronicAddress::from_stored(@.electronic_address_scheme, @.electronic_address))]
+    #[into(~.as_ref().map(|a| a.value().to_owned()))]
+    #[serde(default)]
+    pub electronic_address: Option<ElectronicAddress>,
     /// Checkout completes only for customers with complete billing information.
     pub require_billing_information: bool,
     /// Amounts due below it are carried to the next invoice instead of being collected, in
@@ -243,7 +250,10 @@ pub struct InvoicingEntityNew {
 
 #[derive(Clone, Debug, o2o, Default)]
 #[owned_into(InvoicingEntityRowPatch)]
-#[ghosts(accounting_currency: {None})]
+#[ghosts(
+    accounting_currency: {None},
+    electronic_address_scheme: {@.electronic_address.as_ref().map(|a| a.as_ref().map(|a| a.scheme().to_owned()))},
+)]
 pub struct InvoicingEntityPatch {
     pub id: InvoicingEntityId,
     pub legal_name: Option<String>,
@@ -302,6 +312,9 @@ pub struct InvoicingEntityPatch {
     pub contact_phone: Option<Option<String>>,
     #[map(~.map(blank_to_none))]
     pub contact_email: Option<Option<String>>,
+    /// `None` leaves the address untouched; `Some(None)` clears it.
+    #[into(~.as_ref().map(|a| a.as_ref().map(|a| a.value().to_owned())))]
+    pub electronic_address: Option<Option<ElectronicAddress>>,
     pub require_billing_information: Option<bool>,
     /// Outer `None` leaves it untouched; `Some(None)` clears it.
     pub min_charge_amount: Option<Option<i64>>,

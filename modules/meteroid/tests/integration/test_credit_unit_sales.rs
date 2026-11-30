@@ -596,6 +596,8 @@ async fn customer_in(setup: &MeteroidSetup, currency: &str) -> TestResult<Custom
         vat_number: None,
         legal_number: None,
         buyer_reference: None,
+        electronic_address_scheme: None,
+        electronic_address: None,
         custom_taxes: serde_json::to_value(vec![CustomerTaxRate {
             tax_code: "vat".to_owned(),
             name: "VAT".to_owned(),

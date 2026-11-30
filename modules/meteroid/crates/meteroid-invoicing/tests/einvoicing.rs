@@ -7,6 +7,7 @@
 
 use chrono::NaiveDate;
 use common_domain::country::CountryCode;
+use common_domain::einvoicing::ElectronicAddress;
 use meteroid_invoicing::einvoicing::{EInvoiceFormat, check, generate, missing_requirements};
 use meteroid_invoicing::model::{
     Address, Customer, Flags, Invoice, InvoiceLine, InvoiceMetadata, Organization, PaymentMeans,
@@ -47,6 +48,7 @@ fn domestic_invoice() -> Invoice {
             email: Some("billing@meteroid.com".to_string()),
             contact_name: None,
             contact_phone: None,
+            electronic_address: None,
             tax_id: Some("FR12889123456".to_string()),
             footer_info: None,
             footer_legal: None,
@@ -57,6 +59,7 @@ fn domestic_invoice() -> Invoice {
             name: "Client SARL".to_string(),
             legal_number: Some("552 100 554 00023".to_string()),
             buyer_reference: None,
+            electronic_address: None,
             address: Address {
                 line1: Some("3 avenue des Champs".to_string()),
                 line2: None,
@@ -771,6 +774,97 @@ fn the_french_rules_do_not_reach_a_seller_outside_france() {
     assert_eq!(french_findings(&invoice), vec![]);
 }
 
+fn directory(address: &str) -> Option<ElectronicAddress> {
+    Some(ElectronicAddress::parse("0225", address).expect("a directory address"))
+}
+
+/// A buyer registered per site in the French directory is invoiced at that site, not
+/// at whatever the receiving platform would guess from its SIREN.
+#[test]
+fn a_facturx_document_is_addressed_to_the_directory_entries() {
+    let mut invoice = domestic_invoice();
+    invoice.organization.electronic_address = directory("889123456");
+    invoice.customer.electronic_address = directory("552100554_55210055400023");
+
+    let doc = generate(&invoice, EInvoiceFormat::FacturX).expect("valid");
+    assert!(doc.xml.contains(r#"schemeID="0225">889123456<"#), "BT-34");
+    assert!(
+        doc.xml
+            .contains(r#"schemeID="0225">552100554_55210055400023<"#),
+        "BT-49"
+    );
+    assert!(doc.dropped.is_empty(), "dropped: {:?}", doc.dropped);
+}
+
+/// XP Z12-012 identifies a French party by its SIREN under ICD 0002 (BR-FR-09/10/11);
+/// a registered SIRET goes beside it under 0009, so cutting BT-30 down loses nothing.
+#[test]
+fn a_french_registration_number_is_written_as_a_schemed_siren() {
+    let doc = generate(&domestic_invoice(), EInvoiceFormat::FacturX).expect("valid");
+    assert!(
+        doc.xml
+            .contains(r#"<ram:ID schemeID="0002">889123456</ram:ID>"#),
+        "BT-30"
+    );
+    assert!(
+        doc.xml
+            .contains(r#"<ram:ID schemeID="0002">552100554</ram:ID>"#),
+        "BT-47"
+    );
+    assert!(
+        doc.xml
+            .contains(r#"<ram:GlobalID schemeID="0009">88912345600015</ram:GlobalID>"#)
+    );
+    assert!(
+        doc.xml
+            .contains(r#"<ram:GlobalID schemeID="0009">55210055400023</ram:GlobalID>"#)
+    );
+    assert!(doc.dropped.is_empty(), "dropped: {:?}", doc.dropped);
+}
+
+/// Outside France the number is the operator's own, and claims no scheme.
+#[test]
+fn a_foreign_registration_number_goes_across_as_entered() {
+    let mut invoice = domestic_invoice();
+    invoice.customer.address.country = CountryCode::parse_as_opt("DE");
+    invoice.customer.legal_number = Some("HRB 12345".to_string());
+
+    let doc = generate(&invoice, EInvoiceFormat::FacturX).expect("valid");
+    assert!(doc.xml.contains("<ram:ID>HRB 12345</ram:ID>"));
+    assert!(!doc.xml.contains(r#"schemeID="0009">55210055400023"#));
+}
+
+/// A directory address under someone else's SIREN routes the invoice to that company.
+#[test]
+fn a_directory_address_under_another_siren_is_not_issued() {
+    let mut invoice = domestic_invoice();
+    invoice.organization.electronic_address = directory("552100554");
+    invoice.customer.electronic_address = directory("889123456_88912345600015");
+
+    assert_eq!(
+        french_findings(&invoice),
+        vec![
+            pair("FR-PPF-SIREN", "BG-4/BT-34"),
+            pair("FR-PPF-SIREN", "BG-7/BT-49"),
+        ]
+    );
+}
+
+/// The check holds for any seller: the directory is French, whoever invoices into it.
+#[test]
+fn a_foreign_seller_is_held_to_the_buyer_directory_siren() {
+    let mut invoice = domestic_invoice();
+    invoice.organization.address.country = CountryCode::parse_as_opt("DE");
+    invoice.organization.tax_id = Some("DE123456789".to_string());
+    invoice.organization.legal_number = None;
+    invoice.customer.electronic_address = directory("889123456");
+
+    assert_eq!(
+        french_findings(&invoice),
+        vec![pair("FR-PPF-SIREN", "BG-7/BT-49")]
+    );
+}
+
 /// An amount the standard cannot express is a different kind of rejection: no
 /// business rule was broken, so there is nothing to name a field for.
 #[test]
@@ -1310,6 +1404,21 @@ fn xrechnung_without_emails_has_no_electronic_address() {
     assert_eq!(
         rules,
         ["BR-DE-7", "PEPPOL-EN16931-R010", "PEPPOL-EN16931-R020"]
+    );
+}
+
+/// A registered address wins over the email XRechnung otherwise falls back to.
+#[test]
+fn xrechnung_prefers_a_registered_address_to_the_email() {
+    let mut invoice = xrechnung_invoice();
+    invoice.customer.electronic_address =
+        Some(ElectronicAddress::parse("0204", "991-01234-56").expect("a Leitweg-ID"));
+
+    let doc = generate(&invoice, EInvoiceFormat::XRechnung).expect("valid");
+    assert!(doc.xml.contains(r#"schemeID="0204">991-01234-56<"#));
+    assert!(
+        !doc.xml
+            .contains(r#"schemeID="EM">rechnung@ba-mitte.berlin.de<"#)
     );
 }
 

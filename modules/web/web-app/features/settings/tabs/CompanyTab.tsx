@@ -49,6 +49,8 @@ const merchantSchema = z.object({
   contactName: z.string().optional(),
   contactPhone: z.string().optional(),
   contactEmail: z.string().email().optional().or(z.literal('')),
+  electronicAddressScheme: z.string().trim().optional(),
+  electronicAddress: z.string().trim().optional(),
 })
 
 export const CompanyTab = () => {
@@ -97,6 +99,8 @@ export const CompanyTab = () => {
         contactName: currentInvoicingEntity.contactName || '',
         contactPhone: currentInvoicingEntity.contactPhone || '',
         contactEmail: currentInvoicingEntity.contactEmail || '',
+        electronicAddressScheme: currentInvoicingEntity.electronicAddress?.scheme || '',
+        electronicAddress: currentInvoicingEntity.electronicAddress?.value || '',
       })
     } else {
       methods.reset()
@@ -123,6 +127,10 @@ export const CompanyTab = () => {
         contactName: values.contactName,
         contactPhone: values.contactPhone,
         contactEmail: values.contactEmail,
+        electronicAddress: {
+          scheme: values.electronicAddressScheme ?? '',
+          value: values.electronicAddress ?? '',
+        },
       },
     })
   }
@@ -240,6 +248,28 @@ export const CompanyTab = () => {
               description="Customers reach you here from the portal when they need you, for a downgrade or more credit."
               control={methods.control}
               placeholder="billing@example.com"
+              autoComplete="off"
+            />
+          </SettingsFieldGrid>
+        </SettingsSection>
+
+        <SettingsSection
+          title="E-invoicing address"
+          description="Where you receive e-invoices: a CEF EAS scheme and your address under it, as registered with your platform. Leave empty if you have none."
+        >
+          <SettingsFieldGrid>
+            <InputFormField
+              name="electronicAddressScheme"
+              label="Scheme"
+              control={methods.control}
+              placeholder="0225 for the French directory"
+              autoComplete="off"
+            />
+            <InputFormField
+              name="electronicAddress"
+              label="Address"
+              control={methods.control}
+              placeholder="SIREN, SIREN_SIRET or SIREN_SIRET_code"
               autoComplete="off"
             />
           </SettingsFieldGrid>

@@ -73,6 +73,8 @@ export const EditCustomerModal = ({ customer, visible, onCancel }: Props) => {
     vatNumber: customer.vatNumber,
     legalNumber: customer.legalNumber,
     buyerReference: customer.buyerReference,
+    electronicAddressScheme: customer.electronicAddress?.scheme,
+    electronicAddress: customer.electronicAddress?.value,
     customTaxes:
       customer.customTaxes?.map(tax => ({
         taxCode: tax.taxCode,
@@ -116,6 +118,10 @@ export const EditCustomerModal = ({ customer, visible, onCancel }: Props) => {
         vatNumber: data.vatNumber,
         legalNumber: data.legalNumber ?? '',
         buyerReference: data.buyerReference ?? '',
+        electronicAddress: {
+          scheme: data.electronicAddressScheme ?? '',
+          value: data.electronicAddress ?? '',
+        },
         customTaxes: {
           taxes: (data.customTaxes || []).map(tax => ({
             taxCode: tax.taxCode,

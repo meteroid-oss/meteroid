@@ -548,6 +548,8 @@ pub async fn set_customer_default_payment_method(
         vat_number: None,
         legal_number: None,
         buyer_reference: None,
+        electronic_address_scheme: None,
+        electronic_address: None,
         tax_status: None,
         exemption_reason: None,
         custom_taxes: None,

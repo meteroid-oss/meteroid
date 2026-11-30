@@ -285,6 +285,8 @@ async fn preview_customer_tx(
         first_name: None,
         last_name: None,
         buyer_reference: None,
+        electronic_address_scheme: None,
+        electronic_address: None,
     }
     .insert(conn)
     .await

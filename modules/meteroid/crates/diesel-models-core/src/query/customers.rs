@@ -679,6 +679,21 @@ impl CustomerRow {
                 vat_number.eq(excluded(vat_number)),
                 legal_number.eq(excluded(legal_number)),
                 buyer_reference.eq(excluded(buyer_reference)),
+                // Usually set via API/UI: a row without an address keeps the stored pair.
+                electronic_address_scheme.eq(diesel::dsl::sql::<
+                    diesel::sql_types::Nullable<diesel::sql_types::Text>,
+                >(
+                    r#"CASE
+                        WHEN excluded.electronic_address IS NOT NULL
+                            THEN excluded.electronic_address_scheme
+                        ELSE "customer"."electronic_address_scheme"
+                    END"#,
+                )),
+                electronic_address.eq(diesel::dsl::sql::<
+                    diesel::sql_types::Nullable<diesel::sql_types::Text>,
+                >(
+                    r#"COALESCE(excluded.electronic_address, "customer"."electronic_address")"#,
+                )),
                 customer_type.eq(excluded(customer_type)),
                 first_name.eq(excluded(first_name)),
                 last_name.eq(excluded(last_name)),

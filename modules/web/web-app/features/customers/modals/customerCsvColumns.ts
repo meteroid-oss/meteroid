@@ -31,6 +31,14 @@ export const customerCsvOptionalColumns: CsvColumnSpec[] = [
   { name: 'vat_number' },
   { name: 'legal_number', hint: 'National registration number (e.g., SIREN/SIRET, HRB)' },
   { name: 'buyer_reference', hint: 'Reference the buyer routes invoices by (e.g., Leitweg-ID)' },
+  {
+    name: 'electronic_address_scheme',
+    hint: 'CEF EAS scheme of the e-invoicing address (e.g., 0225 for the French directory)',
+  },
+  {
+    name: 'electronic_address',
+    hint: 'E-invoicing address under that scheme (e.g., SIREN_SIRET for 0225)',
+  },
   { name: 'is_tax_exempt', hint: 'true or false' },
   { name: 'exemption_reason' },
   {

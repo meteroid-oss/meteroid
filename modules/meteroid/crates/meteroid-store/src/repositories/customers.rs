@@ -8,6 +8,7 @@ use crate::repositories::organizations::ensure_org_member;
 use crate::repositories::pgmq::PgmqInterface;
 use crate::services::orchestration::payment_transaction_failed::rearm_hard_declined_retries;
 use crate::store::{PgConn, Store, StoreInternal};
+use common_domain::einvoicing::ElectronicAddress;
 use common_domain::ids::{AliasOr, BaseId, ConnectorId, CustomerId, TenantId, UserId};
 use common_domain::lifecycle::{LifecycleSignals, derive_lifecycle_state};
 use common_eventbus::Event;
@@ -1071,6 +1072,8 @@ impl CustomersInterface for Store {
             )
             .await?;
 
+        let (electronic_address_scheme, electronic_address) =
+            ElectronicAddress::to_stored(customer.electronic_address.as_ref());
         let update_model = CustomerRowUpdate {
             id: by_id_or_alias.id,
             name: meteroid_domain::customers::resolve_name(
@@ -1084,6 +1087,8 @@ impl CustomersInterface for Store {
             invoicing_emails: customer.invoicing_emails.into_iter().map(Some).collect(),
             legal_number: customer.legal_number,
             buyer_reference: customer.buyer_reference,
+            electronic_address_scheme,
+            electronic_address,
             phone: customer.phone,
             currency: customer.currency,
             billing_address: customer

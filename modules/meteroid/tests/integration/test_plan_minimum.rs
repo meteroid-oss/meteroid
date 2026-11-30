@@ -2312,6 +2312,8 @@ async fn create_french_b2b_customer(conn: &mut meteroid_store::store::PgConn) ->
         vat_number: Some("FR12345678901".to_string()),
         legal_number: None,
         buyer_reference: None,
+        electronic_address_scheme: None,
+        electronic_address: None,
         custom_taxes: json!([]),
         invoicing_emails: vec![],
         phone: None,

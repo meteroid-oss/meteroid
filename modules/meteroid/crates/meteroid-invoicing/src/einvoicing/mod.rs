@@ -215,10 +215,17 @@ fn findings_of(report: &ValidationReport) -> Vec<Finding> {
 fn where_to_fill(term: &str) -> Option<&'static str> {
     match term.rsplit('/').next()? {
         "BT-10" => Some("Set the buyer reference (Leitweg-ID) on the customer."),
-        "BT-41" | "BT-42" | "BT-43" | "BT-34" => {
+        "BT-41" | "BT-42" | "BT-43" => {
             Some("Set the contact name, phone and email on the invoicing entity.")
         }
-        "BT-49" => Some("Set a billing email on the customer."),
+        "BT-34" => Some(
+            "Set the e-invoicing address on the invoicing entity (for XRechnung, a contact \
+             email also works).",
+        ),
+        "BT-49" => Some(
+            "Set the e-invoicing address on the customer (for XRechnung, a billing email \
+             also works).",
+        ),
         "BG-16" => Some("Add a bank account to the invoicing entity."),
         _ => None,
     }
@@ -239,17 +246,20 @@ pub fn check(invoice: &Invoice, format: EInvoiceFormat) -> InvoicingResult<Valid
 }
 
 /// XRechnung inherits Peppol's routing terms (BT-23, BT-34, BT-49) but, unlike Peppol,
-/// accepts an email as an electronic address — so it needs no network registration.
-/// Peppol gets nothing here: an `EM` address would validate and route nowhere.
+/// accepts an email as an electronic address — so a party without a registered address
+/// is reached at its email. Peppol gets no fallback: an `EM` address would validate and
+/// route nowhere.
 fn addressed(mut mapped: en16931::Invoice, format: EInvoiceFormat) -> en16931::Invoice {
     if format == EInvoiceFormat::XRechnung {
         mapped.business_process = Some(codes::PEPPOL_BILLING_PROCESS.to_owned());
         for party in [&mut mapped.seller, &mut mapped.buyer] {
-            party.electronic_address = party
-                .contact
-                .email
-                .clone()
-                .map(|email| Identifier::schemed(email, codes::EAS_EMAIL));
+            if party.electronic_address.is_none() {
+                party.electronic_address = party
+                    .contact
+                    .email
+                    .clone()
+                    .map(|email| Identifier::schemed(email, codes::EAS_EMAIL));
+            }
         }
     }
     mapped

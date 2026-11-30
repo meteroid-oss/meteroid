@@ -28,6 +28,7 @@ expression: "&updated"
   "vat_number": "VAT123456",
   "legal_number": null,
   "buyer_reference": null,
+  "electronic_address": null,
   "custom_taxes": [
     {
       "tax_code": "TAX001",

@@ -37,6 +37,7 @@ use meteroid_grpc::meteroid::api::customers::v1::{
     GetCustomerHierarchyRequest, GetCustomerHierarchyResponse,
 };
 use meteroid_grpc_mapping::customers::mapping::hierarchy::hierarchy_to_server;
+use meteroid_grpc_mapping::shared::electronic_address;
 use meteroid_grpc_mapping::utils::{PaginationExt, caller_permissions, check_bulk_ids};
 use meteroid_store::repositories::CustomerHierarchyInterface;
 use meteroid_store::repositories::CustomersInterface;
@@ -145,6 +146,7 @@ impl CustomersService for CustomerServiceComponents {
             invoicing_emails: inner.invoicing_emails,
             legal_number: inner.legal_number,
             buyer_reference: inner.buyer_reference,
+            electronic_address: electronic_address::from_optional_proto(inner.electronic_address)?,
             phone: inner.phone,
             currency: inner.currency,
             billing_address: inner
@@ -285,6 +287,10 @@ impl CustomersService for CustomerServiceComponents {
                         .buyer_reference
                         .clone()
                         .map(|value| Some(value).filter(|v| !v.trim().is_empty())),
+                    electronic_address: customer
+                        .electronic_address
+                        .map(electronic_address::from_proto)
+                        .transpose()?,
                     phone: customer.phone.clone(),
                     invoicing_entity_id: InvoicingEntityId::from_proto_opt(
                         customer.invoicing_entity_id,

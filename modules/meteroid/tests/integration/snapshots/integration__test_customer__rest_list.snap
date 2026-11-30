@@ -30,6 +30,7 @@ expression: "&list"
       "vat_number": "VAT123456",
       "legal_number": null,
       "buyer_reference": null,
+      "electronic_address": null,
       "custom_taxes": [
         {
           "tax_code": "TAX001",
@@ -59,6 +60,7 @@ expression: "&list"
       "vat_number": null,
       "legal_number": null,
       "buyer_reference": null,
+      "electronic_address": null,
       "custom_taxes": [],
       "connected_account_id": null,
       "custom_properties": {},
@@ -82,6 +84,7 @@ expression: "&list"
       "vat_number": null,
       "legal_number": null,
       "buyer_reference": null,
+      "electronic_address": null,
       "custom_taxes": [],
       "connected_account_id": null,
       "custom_properties": {},

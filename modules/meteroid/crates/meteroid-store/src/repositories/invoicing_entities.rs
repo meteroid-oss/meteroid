@@ -688,6 +688,7 @@ impl StoreInternal {
             contact_name: None,
             contact_phone: None,
             contact_email: None,
+            electronic_address: None,
             is_default: !other_exists,
             legal_name: invoicing_entity.legal_name.unwrap_or(trade_name),
             invoice_number_pattern: invoicing_entity

@@ -17,6 +17,7 @@
 
 use super::Finding;
 use crate::model::{Address, Customer, Organization};
+use common_domain::einvoicing::ElectronicAddress;
 
 /// Where a seller is registered under a SIREN: metropolitan France and the overseas
 /// departments. Monaco is inside the French VAT territory but not the French company
@@ -29,18 +30,33 @@ const FRENCH_POSTCODE_TERRITORIES: &[&str] = &["FR", "GP", "MQ", "RE", "GF", "YT
 
 const RULE_SIREN: &str = "FR-R123-237";
 const RULE_ADDRESS: &str = "FR-242nA";
+const RULE_DIRECTORY: &str = "FR-PPF-SIREN";
 
 const ADDRESS_BASIS: &str = "CGI, annexe II, art. 242 nonies A: an invoice states the full \
                              name and address of the seller and of the customer";
 
-/// The findings French law adds for this seller and buyer; empty for a seller
-/// outside the French company register.
+/// The findings French law adds for this seller and buyer. Only the French directory's
+/// addresses are checked for a seller outside the French company register.
 pub(crate) fn findings(seller: &Organization, buyer: &Customer) -> Vec<Finding> {
-    if !in_territory(&seller.address, SIREN_TERRITORIES) {
-        return Vec::new();
-    }
+    let mut findings: Vec<Finding> = [
+        directory_finding(
+            seller.electronic_address.as_ref(),
+            seller.legal_number.as_deref(),
+            Party::Seller,
+        ),
+        directory_finding(
+            buyer.electronic_address.as_ref(),
+            buyer.legal_number.as_deref(),
+            Party::Buyer,
+        ),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
 
-    let mut findings = Vec::new();
+    if !in_territory(&seller.address, SIREN_TERRITORIES) {
+        return findings;
+    }
 
     match seller
         .legal_number
@@ -136,6 +152,62 @@ fn address_findings(address: &Address, party: Party, hint: &str) -> Vec<Finding>
     .collect()
 }
 
+/// A directory address is registered under the party's own SIREN: one starting with
+/// another company's routes the invoice to that company.
+fn directory_finding(
+    address: Option<&ElectronicAddress>,
+    legal_number: Option<&str>,
+    party: Party,
+) -> Option<Finding> {
+    let address_siren = address?.french_siren()?;
+    let legal_siren: String = digits(legal_number.filter(|n| is_siren_or_siret(n))?)
+        .chars()
+        .take(9)
+        .collect();
+    if legal_siren == address_siren {
+        return None;
+    }
+    let (term, hint) = match party {
+        Party::Seller => (
+            "BT-34",
+            "Correct the e-invoicing address on the invoicing entity.",
+        ),
+        Party::Buyer => ("BT-49", "Correct the e-invoicing address on the customer."),
+    };
+    Some(Finding {
+        rule: RULE_DIRECTORY.to_owned(),
+        term: format!("{}/{term}", party.group()),
+        message: format!(
+            "The {} e-invoicing address is registered under the SIREN {address_siren}, \
+             but its registration number is {legal_siren}.",
+            party.noun()
+        ),
+        hint: Some(hint.to_owned()),
+    })
+}
+
+/// A French party's registration number as XP Z12-012 identifies it: the SIREN under ICD
+/// `0002` as its legal registration (BR-FR-09/10/11), and a SIRET under `0009` beside it.
+pub(crate) struct FrenchRegistration {
+    pub siren: String,
+    pub siret: Option<String>,
+}
+
+pub(crate) fn french_registration(
+    address: &Address,
+    legal_number: Option<&str>,
+) -> Option<FrenchRegistration> {
+    let number = legal_number.filter(|n| is_siren_or_siret(n))?;
+    if !in_territory(address, SIREN_TERRITORIES) {
+        return None;
+    }
+    let number = digits(number);
+    Some(FrenchRegistration {
+        siren: number[..9].to_owned(),
+        siret: (number.len() == 14).then_some(number),
+    })
+}
+
 fn in_territory(address: &Address, territories: &[&str]) -> bool {
     address
         .country
@@ -152,11 +224,15 @@ fn blank(value: &Option<String>) -> bool {
 /// checked: La Poste's SIREN famously fails it, and a false rejection here would
 /// cost a valid invoice its e-invoice.
 fn is_siren_or_siret(number: &str) -> bool {
-    let digits: String = number
+    let digits = digits(number);
+    digits.chars().all(|c| c.is_ascii_digit()) && matches!(digits.len(), 9 | 14)
+}
+
+fn digits(number: &str) -> String {
+    number
         .chars()
         .filter(|c| !matches!(c, ' ' | '.' | '-'))
-        .collect();
-    digits.chars().all(|c| c.is_ascii_digit()) && matches!(digits.len(), 9 | 14)
+        .collect()
 }
 
 #[cfg(test)]

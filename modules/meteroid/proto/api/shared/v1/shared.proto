@@ -8,3 +8,10 @@ enum BillingPeriod {
   ANNUAL = 2;
   SEMIANNUAL = 3;
 }
+
+// BT-34 / BT-49 — where a party receives e-invoices: a CEF EAS scheme (e.g. "0225" for
+// the French directory, "0088" for a GLN, "EM" for an email) and the address under it.
+message ElectronicAddress {
+  string scheme = 1;
+  string value = 2;
+}

@@ -161,6 +161,7 @@ impl PortalSharedService for PortalSharedServiceComponents {
                     first_name: customer.first_name,
                     last_name: customer.last_name,
                     buyer_reference: None,
+                    electronic_address: None,
                 },
             )
             .await
@@ -407,6 +408,7 @@ impl PortalSharedService for PortalSharedServiceComponents {
             name: None,
             legal_number: None,
             buyer_reference: None,
+            electronic_address: None,
             alias: None,
             billing_email: None,
             phone: None,

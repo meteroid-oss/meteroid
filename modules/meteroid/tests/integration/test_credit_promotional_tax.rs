@@ -83,6 +83,8 @@ async fn customer(
         vat_number: Some(vat_number.to_string()),
         legal_number: None,
         buyer_reference: None,
+        electronic_address_scheme: None,
+        electronic_address: None,
         custom_taxes: serde_json::json!([]),
         invoicing_emails: vec![],
         phone: None,

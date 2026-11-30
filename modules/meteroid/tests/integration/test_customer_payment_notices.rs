@@ -69,6 +69,7 @@ fn customer_patch(customer: CustomerId) -> CustomerPatch {
         vat_number: None,
         legal_number: None,
         buyer_reference: None,
+        electronic_address: None,
         custom_taxes: None,
         current_payment_method_id: None,
         tax_status: None,

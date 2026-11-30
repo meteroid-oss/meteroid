@@ -6,6 +6,7 @@
 //! model would report "missing field" in its own words, and the whole point of
 //! the semantic model is that the finding says `BG-4/BT-31` instead.
 
+use common_domain::einvoicing::ElectronicAddress;
 use en16931::invoice::{
     Code, Contact, CreditTransfer, DocumentTotals, Item, LineAllowanceCharge, LineVat, Party,
     PaymentInstructions, PaymentMeans as En16931PaymentMeans, Period, PostalAddress,
@@ -19,6 +20,7 @@ use meteroid_money::{FormattableCurrency, Money};
 use rust_decimal::Decimal;
 
 use super::codes::{self, VatCategory};
+use super::national;
 use crate::credit_note_model::{CreditNote, CreditNoteLine, CreditType};
 use crate::errors::{InvoicingError, InvoicingResult};
 use crate::model::{
@@ -68,12 +70,34 @@ fn postal_address(address: &Address) -> PostalAddress {
     }
 }
 
+/// BT-30 / BT-47. A French SIREN or SIRET is written as the SIREN under ICD `0002`;
+/// any other number goes across as entered, with no scheme to claim for it.
+fn legal_registration(address: &Address, legal_number: Option<&String>) -> Option<Identifier> {
+    match national::french_registration(address, legal_number.map(String::as_str)) {
+        Some(french) => Some(Identifier::schemed(french.siren, codes::ICD_SIREN)),
+        None => blank_to_none(legal_number).map(Identifier::new),
+    }
+}
+
+/// BT-29 / BT-46 — the SIRET a French registration number names, under ICD `0009`.
+fn siret_identifier(address: &Address, legal_number: Option<&String>) -> Vec<Identifier> {
+    national::french_registration(address, legal_number.map(String::as_str))
+        .and_then(|french| french.siret)
+        .map(|siret| Identifier::schemed(siret, codes::ICD_SIRET))
+        .into_iter()
+        .collect()
+}
+
+fn electronic_address(address: &ElectronicAddress) -> Identifier {
+    Identifier::schemed(address.value(), address.scheme())
+}
+
 fn seller_party(org: &Organization, outside_scope: bool) -> Party {
     Party {
         name: Some(org.name.clone()),
         trading_name: None,
-        identifiers: Vec::new(),
-        legal_registration: blank_to_none(org.legal_number.as_ref()).map(Identifier::new),
+        identifiers: siret_identifier(&org.address, org.legal_number.as_ref()),
+        legal_registration: legal_registration(&org.address, org.legal_number.as_ref()),
         // BR-O-02: an out-of-scope document must not carry the seller's VAT
         // identifier (BT-31). The number still reaches the document, as the tax
         // registration identifier (BT-32), which BR-O leaves alone.
@@ -84,7 +108,7 @@ fn seller_party(org: &Organization, outside_scope: bool) -> Party {
             .then(|| blank_to_none(org.tax_id.as_ref()))
             .flatten(),
         additional_legal_information: blank_to_none(org.footer_legal.as_ref()),
-        electronic_address: None,
+        electronic_address: org.electronic_address.as_ref().map(electronic_address),
         address: postal_address(&org.address),
         contact: Contact {
             name: blank_to_none(org.contact_name.as_ref()),
@@ -98,15 +122,15 @@ fn buyer_party(customer: &Customer, outside_scope: bool) -> Party {
     Party {
         name: Some(customer.name.clone()),
         trading_name: None,
-        identifiers: Vec::new(),
-        legal_registration: blank_to_none(customer.legal_number.as_ref()).map(Identifier::new),
+        identifiers: siret_identifier(&customer.address, customer.legal_number.as_ref()),
+        legal_registration: legal_registration(&customer.address, customer.legal_number.as_ref()),
         // BR-O-04: nor the buyer's VAT identifier (BT-48).
         vat_identifier: (!outside_scope)
             .then(|| blank_to_none(customer.tax_id.as_ref()))
             .flatten(),
         tax_registration: None,
         additional_legal_information: None,
-        electronic_address: None,
+        electronic_address: customer.electronic_address.as_ref().map(electronic_address),
         address: postal_address(&customer.address),
         contact: Contact {
             name: None,

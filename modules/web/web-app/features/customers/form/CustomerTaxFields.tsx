@@ -12,13 +12,14 @@ export const CustomerTaxFields = ({ control }: { control: Control<CustomerFormSc
   const vatNumber = useWatch({ control, name: 'vatNumber' })
   const legalNumber = useWatch({ control, name: 'legalNumber' })
   const buyerReference = useWatch({ control, name: 'buyerReference' })
+  const electronicAddress = useWatch({ control, name: 'electronicAddress' })
   const isIndividual = customerType === 'INDIVIDUAL'
   const exemptionReason = useWatch({ control, name: 'exemptionReason' })
   const configured = Boolean(
     fields.length ||
     (taxStatus && taxStatus !== 'TAXABLE') ||
     exemptionReason ||
-    (isIndividual && (vatNumber || legalNumber || buyerReference))
+    (isIndividual && (vatNumber || legalNumber || buyerReference || electronicAddress))
   )
 
   const identifiers = (
@@ -42,6 +43,24 @@ export const CustomerTaxFields = ({ control }: { control: Control<CustomerFormSc
           layout="horizontal"
           placeholder="Leitweg-ID, for XRechnung"
         />
+      )}
+      {(!isIndividual || electronicAddress) && (
+        <>
+          <InputFormField
+            control={control}
+            label="E-invoicing scheme"
+            name="electronicAddressScheme"
+            layout="horizontal"
+            placeholder="0225 for the French directory"
+          />
+          <InputFormField
+            control={control}
+            label="E-invoicing address"
+            name="electronicAddress"
+            layout="horizontal"
+            placeholder="SIREN, SIREN_SIRET or SIREN_SIRET_code"
+          />
+        </>
       )}
     </>
   )

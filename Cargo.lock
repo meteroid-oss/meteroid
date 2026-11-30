@@ -1320,6 +1320,7 @@ dependencies = [
  "chrono-tz",
  "diesel",
  "diesel-derive-newtype",
+ "en16931",
  "meteroid-utoipa",
  "rust_iso3166",
  "sealed",

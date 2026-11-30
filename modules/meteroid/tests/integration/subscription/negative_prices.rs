@@ -471,6 +471,8 @@ async fn customer_taxed_at_20_percent(env: &TestEnv) -> CustomerId {
         vat_number: None,
         legal_number: None,
         buyer_reference: None,
+        electronic_address_scheme: None,
+        electronic_address: None,
         custom_taxes: serde_json::to_value(vec![CustomerTaxRate {
             tax_code: "SALES_TAX".to_string(),
             name: "Sales tax".to_string(),

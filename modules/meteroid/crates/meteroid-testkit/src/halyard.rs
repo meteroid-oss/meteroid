@@ -496,6 +496,7 @@ impl Halyard {
                     vat_number: None,
                     legal_number: None,
                     buyer_reference: None,
+                    electronic_address: None,
                     custom_taxes,
                     tax_status: CustomerTaxStatus::Taxable,
                     exemption_reason: None,

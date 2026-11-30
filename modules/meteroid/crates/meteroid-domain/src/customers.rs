@@ -6,6 +6,7 @@ use crate::json_value_serde;
 use crate::utils::text::blank_to_none;
 use chrono::NaiveDateTime;
 use common_domain::country::CountryCode;
+use common_domain::einvoicing::ElectronicAddress;
 use common_domain::ids::{
     AliasOr, BaseId, ConnectedAccountId, ConnectorId, CustomerConnectionId, CustomerId,
     CustomerPaymentMethodId, InvoicingEntityId, PaymentReminderSequenceId, TenantId, UserId,
@@ -94,6 +95,9 @@ pub struct Customer {
     /// BT-10 — the reference the buyer routes invoices by (a Leitweg-ID for German
     /// public bodies).
     pub buyer_reference: Option<String>,
+    /// BT-49 — where the buyer receives e-invoices.
+    #[from(ElectronicAddress::from_stored(@.electronic_address_scheme, @.electronic_address))]
+    pub electronic_address: Option<ElectronicAddress>,
     #[map(~.into_iter().flatten().collect())]
     pub invoicing_emails: Vec<String>,
     #[map(~.map(|v| v.try_into()).transpose()?)]
@@ -219,6 +223,8 @@ pub struct CustomerNew {
     /// BT-10 — the reference the buyer routes invoices by (a Leitweg-ID for German
     /// public bodies).
     pub buyer_reference: Option<String>,
+    /// BT-49 — where the buyer receives e-invoices.
+    pub electronic_address: Option<ElectronicAddress>,
     pub custom_taxes: Vec<CustomerTaxRate>,
     pub tax_status: CustomerTaxStatus,
     pub exemption_reason: Option<String>,
@@ -400,6 +406,8 @@ impl TryInto<CustomerRowNew> for CustomerNewWrapper {
     type Error = Report<StoreError>;
 
     fn try_into(self) -> Result<CustomerRowNew, Self::Error> {
+        let (electronic_address_scheme, electronic_address) =
+            ElectronicAddress::to_stored(self.inner.electronic_address.as_ref());
         let vat_number_validation_status = initial_vies_status(
             self.inner.vat_number.as_deref(),
             self.vat_number_format_valid,
@@ -419,6 +427,8 @@ impl TryInto<CustomerRowNew> for CustomerNewWrapper {
             invoicing_emails: self.inner.invoicing_emails.into_iter().map(Some).collect(),
             legal_number: self.inner.legal_number,
             buyer_reference: blank_to_none(self.inner.buyer_reference),
+            electronic_address_scheme,
+            electronic_address,
             phone: self.inner.phone,
             currency: self.inner.currency,
             billing_address: self
@@ -454,7 +464,13 @@ impl TryInto<CustomerRowNew> for CustomerNewWrapper {
 
 #[derive(Clone, Debug, o2o)]
 #[owned_try_into(CustomerRowPatch, StoreErrorReport)]
-#[ghosts(vat_number_format_valid: None, vat_number_validation_status: None, vat_number_checked_at: None, vat_number_vies_check: None)]
+#[ghosts(
+    vat_number_format_valid: None,
+    vat_number_validation_status: None,
+    vat_number_checked_at: None,
+    vat_number_vies_check: None,
+    electronic_address_scheme: {@.electronic_address.as_ref().map(|a| a.as_ref().map(|a| a.scheme().to_owned()))},
+)]
 pub struct CustomerPatch {
     pub id: CustomerId,
     pub name: Option<String>,
@@ -472,6 +488,9 @@ pub struct CustomerPatch {
     pub vat_number: Option<Option<String>>,
     pub legal_number: Option<Option<String>>,
     pub buyer_reference: Option<Option<String>>,
+    /// `None` leaves the address untouched; `Some(None)` clears it.
+    #[into(~.as_ref().map(|a| a.as_ref().map(|a| a.value().to_owned())))]
+    pub electronic_address: Option<Option<ElectronicAddress>>,
     #[map(~.map(|v| serde_json::to_value(&v)).transpose().map_err(| e | {
     StoreError::SerdeError("Failed to serialize custom_taxes".to_string(), e)
     })?)]
@@ -561,6 +580,8 @@ pub struct CustomerUpdate {
     /// BT-10 — the reference the buyer routes invoices by (a Leitweg-ID for German
     /// public bodies).
     pub buyer_reference: Option<String>,
+    /// BT-49 — where the buyer receives e-invoices.
+    pub electronic_address: Option<ElectronicAddress>,
     pub custom_taxes: Vec<CustomerTaxRate>,
     pub tax_status: CustomerTaxStatus,
     pub exemption_reason: Option<String>,
@@ -645,6 +666,7 @@ mod tests {
             exemption_reason: None,
             legal_number: None,
             buyer_reference: None,
+            electronic_address: None,
             connected_account_id: None,
             custom_properties: None,
             preferred_locales: None,

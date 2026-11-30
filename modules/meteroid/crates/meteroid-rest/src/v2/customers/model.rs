@@ -1,5 +1,6 @@
 //! The customer resources of API v2 (ADR-0013 §11): what a customer reads as, what creating one
 //! takes (and what a merge patch is applied to), and the portal token.
+use crate::einvoicing::ElectronicAddress;
 use crate::v2::pagination::Order;
 use chrono::{DateTime, Utc};
 use common_domain::country::CountryCode;
@@ -250,6 +251,9 @@ pub struct CustomerInvoicing {
     /// The reference the customer routes invoices by (a Leitweg-ID), BT-10 of an e-invoice.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub buyer_reference: Option<String>,
+    /// Where the customer receives e-invoices, BT-49 of an e-invoice.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub electronic_address: Option<ElectronicAddress>,
 }
 
 /// A customer: who is billed, in one currency, with its addresses, tax and invoicing settings.
@@ -344,6 +348,7 @@ impl Customer {
                 emails: customer.invoicing_emails,
                 preferred_locales: customer.preferred_locales,
                 buyer_reference: customer.buyer_reference,
+                electronic_address: customer.electronic_address.map(Into::into),
             },
             custom_properties: properties(customer.custom_properties),
             archived: customer.archived_at.is_some(),
@@ -424,6 +429,9 @@ pub struct CustomerInvoicingInput {
     /// The reference the customer routes invoices by (a Leitweg-ID), BT-10 of an e-invoice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub buyer_reference: Option<String>,
+    /// Where the customer receives e-invoices (BT-49).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub electronic_address: Option<ElectronicAddress>,
 }
 
 /// A customer as written: the body of `POST /customers`, and what a merge patch of
@@ -508,6 +516,7 @@ impl CustomerInput {
                 emails: customer.invoicing_emails.clone(),
                 preferred_locales: customer.preferred_locales.clone(),
                 buyer_reference: customer.buyer_reference.clone(),
+                electronic_address: customer.electronic_address.clone().map(Into::into),
             },
             custom_properties: Some(properties(customer.custom_properties.clone())),
         }

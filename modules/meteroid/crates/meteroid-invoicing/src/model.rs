@@ -1,5 +1,6 @@
 use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::country::CountryCode;
+use common_domain::einvoicing::ElectronicAddress;
 use meteroid_money::iso;
 use meteroid_money::iso::Currency;
 use rust_decimal::Decimal;
@@ -189,6 +190,8 @@ pub struct Organization {
     /// BT-41 / BT-42 — who a buyer calls about the invoice.
     pub contact_name: Option<String>,
     pub contact_phone: Option<String>,
+    /// BT-34 — where the seller receives e-invoices.
+    pub electronic_address: Option<ElectronicAddress>,
     pub tax_id: Option<String>,
     pub footer_info: Option<String>,
     pub footer_legal: Option<String>,
@@ -202,6 +205,8 @@ pub struct Customer {
     /// BT-10 — the reference the buyer routes the invoice by (a Leitweg-ID for German
     /// public bodies).
     pub buyer_reference: Option<String>,
+    /// BT-49 — where the buyer receives e-invoices.
+    pub electronic_address: Option<ElectronicAddress>,
     pub address: Address,
     pub email: Option<String>,
     pub tax_id: Option<String>,

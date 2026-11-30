@@ -1326,6 +1326,8 @@ async fn create_french_consumer(env: &TestEnv) -> CustomerId {
         vat_number: None,
         legal_number: None,
         buyer_reference: None,
+        electronic_address_scheme: None,
+        electronic_address: None,
         custom_taxes: serde_json::json!([]),
         invoicing_emails: vec![],
         phone: None,

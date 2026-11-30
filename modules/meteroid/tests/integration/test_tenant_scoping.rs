@@ -301,6 +301,7 @@ async fn test_subscription_rejects_plan_version_of_other_tenant(#[future] test_e
                 vat_number: None,
                 legal_number: None,
                 buyer_reference: None,
+                electronic_address: None,
                 custom_taxes: vec![],
                 connected_account_id: None,
                 custom_properties: serde_json::Value::Null,

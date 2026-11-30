@@ -1318,6 +1318,7 @@ pub(super) async fn set_default_payment_method(
                 vat_number: None,
                 legal_number: None,
                 buyer_reference: None,
+                electronic_address: None,
                 custom_taxes: None,
                 current_payment_method_id: Some(Some(method)),
                 tax_status: None,

@@ -136,6 +136,13 @@ export const CustomersCreatePanel = ({ visible, closePanel }: CustomersCreatePan
         vatNumber: values.vatNumber || undefined,
         legalNumber: values.legalNumber || undefined,
         buyerReference: values.buyerReference || undefined,
+        electronicAddress:
+          values.electronicAddressScheme || values.electronicAddress
+            ? {
+                scheme: values.electronicAddressScheme ?? '',
+                value: values.electronicAddress ?? '',
+              }
+            : undefined,
         customTaxes: (values.customTaxes || []).map(tax => ({
           taxCode: tax.taxCode,
           name: tax.name,

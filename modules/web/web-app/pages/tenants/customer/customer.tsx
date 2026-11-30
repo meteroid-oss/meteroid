@@ -535,6 +535,12 @@ export const Customer = () => {
                   {data.buyerReference && (
                     <DetailRow title="Buyer reference" value={data.buyerReference} />
                   )}
+                  {data.electronicAddress && (
+                    <DetailRow
+                      title="E-invoicing address"
+                      value={`${data.electronicAddress.scheme}:${data.electronicAddress.value}`}
+                    />
+                  )}
                 </Flex>
                 {customPropertyRows.length > 0 && (
                   <>

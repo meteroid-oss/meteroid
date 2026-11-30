@@ -4,6 +4,7 @@ use crate::customers::model::{
     CustomTaxRate, Customer, CustomerCreateRequest, CustomerPatchRequest, CustomerType,
     CustomerUpdateRequest,
 };
+use crate::einvoicing::ElectronicAddress;
 use common_domain::ids::{AliasOr, ConnectedAccountId, CustomerId};
 use meteroid_app::errors::RestApiError;
 use meteroid_domain as domain;
@@ -57,6 +58,7 @@ pub fn domain_to_rest(d: domain::Customer) -> Result<Customer, RestApiError> {
         vat_number: d.vat_number,
         legal_number: d.legal_number,
         buyer_reference: d.buyer_reference,
+        electronic_address: d.electronic_address.map(Into::into),
         custom_taxes: d
             .custom_taxes
             .into_iter()
@@ -95,6 +97,7 @@ pub fn create_req_to_domain(req: CustomerCreateRequest) -> Result<CustomerNew, R
         vat_number: req.vat_number,
         legal_number: req.legal_number,
         buyer_reference: req.buyer_reference,
+        electronic_address: ElectronicAddress::optional_to_domain(req.electronic_address.as_ref())?,
         custom_taxes: req
             .custom_taxes
             .into_iter()
@@ -150,6 +153,7 @@ pub fn update_req_to_domain(
         vat_number: req.vat_number,
         legal_number: req.legal_number,
         buyer_reference: req.buyer_reference,
+        electronic_address: ElectronicAddress::optional_to_domain(req.electronic_address.as_ref())?,
         custom_taxes: req
             .custom_taxes
             .into_iter()
@@ -241,6 +245,11 @@ pub fn patch_req_to_domain(
         vat_number: req.vat_number.map(Some),
         legal_number: req.legal_number.map(Some),
         buyer_reference: req.buyer_reference.map(Some),
+        electronic_address: req
+            .electronic_address
+            .as_ref()
+            .map(ElectronicAddress::to_domain)
+            .transpose()?,
         custom_taxes: req.custom_taxes.map(|taxes| {
             taxes
                 .into_iter()
