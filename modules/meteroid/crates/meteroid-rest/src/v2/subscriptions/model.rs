@@ -768,11 +768,10 @@ pub struct AddOnPurchase {
     pub quantity: u32,
 }
 
-/// A phase of a new subscription from `offset_months` after its billing start (ADR 0023): its
-/// charges priced, added or removed, add-ons, promotions, seat floors, minimum and plan, absolute
-/// over what the subscription is sold. Its plan charges are named by `plan_charge`. Relative, as
-/// a plan's phases are, since the billing start may not be known yet (a subscription started by
-/// its checkout or its payment); a live subscription's timeline dates its phases (`start_date`).
+/// A phase of a new subscription, starting `offset_months` after its billing start. What it
+/// changes is stated against what the subscription is sold, not against the previous phase;
+/// plan charges are named by `plan_charge`. A live subscription's timeline dates each phase
+/// (`start_date`).
 #[derive(Deserialize, ToSchema, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct CreatePhase {

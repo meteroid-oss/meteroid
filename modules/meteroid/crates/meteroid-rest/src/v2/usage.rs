@@ -91,11 +91,9 @@ pub struct MetricUsage {
     /// invoice, before discounts and credits; empty while it bills nothing (a free trial).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub costs: Option<Vec<UsageAmount>>,
-    /// Beta, on a subscription's current period only: `quantity` at its pace so far until the
-    /// period's end. A sum or a count grows linearly; a max, latest, mean or unique count is
-    /// projected as it stands. Each usage window is projected to its own end (a plan change or a
-    /// scheduled stop ends one), so this is what the invoice would bill. Absent until an hour and
-    /// 5% of every window have elapsed, and while a window has not started.
+    /// Beta, on a subscription's current period only: `quantity` at its pace so far, at the
+    /// period's end. Sums and counts grow linearly; max, latest, mean and unique counts stay as
+    /// they are. Absent until an hour and 5% of every usage window have elapsed.
     #[schema(value_type = Option<String>, format = "decimal")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub projected_quantity: Option<Decimal>,
@@ -995,12 +993,10 @@ pub async fn get_unattributed_usage(
 
 /// Get a subscription's usage
 ///
-/// Its usage of each metric it bills over `[from, to)`. Left out, the range is its current
-/// period, and the reading then carries its running total (beta): what each metric's usage adds
-/// so far to the next invoice, and their sum, before discounts and credits, shared for up to 30
-/// seconds (`computed_at`), with where each would end the period at its pace so far
-/// (`projected_quantity`, `projected_costs`, `projected_totals`). Counts towards the usage cost
-/// reads' rate limit.
+/// Usage of each metric it bills over `[from, to)`, the current period by default. For the
+/// current period it also carries, in beta, the costs so far and where the period is heading
+/// (`projected_quantity`, `projected_costs`, `projected_totals`), up to 30 seconds old
+/// (`computed_at`). Counts towards the usage reads' rate limit.
 #[utoipa::path(
     get,
     tag = "Subscriptions",
@@ -1094,12 +1090,10 @@ pub async fn get_subscription_usage(
 
 /// Estimate an event's fee
 ///
-/// What the event would add to the subscription's next invoice if it were ingested now, given
-/// the period's usage so far, written nowhere. Each metric of its code the subscription bills
-/// prices it when its window, usage scope, filters and segmentation take the event in. A unit
-/// price or a rate by dimension gives the event's exact share; any other price (tiers, volume,
-/// packages, a rounded unit conversion, capacity overage) gives what the period's price gains
-/// with it. Before discounts, credits and tax. Gated and rate limited as the usage costs.
+/// What the event would add to the subscription's next invoice if ingested now, given this
+/// period's usage; nothing is written. With tiers, volumes or packages, it is what the period's
+/// price gains with the event. Before discounts, credits and tax. Counts towards the usage reads'
+/// rate limit.
 #[utoipa::path(
     post,
     tag = "Subscriptions",

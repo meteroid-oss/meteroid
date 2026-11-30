@@ -127,12 +127,9 @@ impl Timing {
     };
 }
 
-/// Sugar for a common composition: it fills `quantity` and `timing`, and refuses an explicit one
-/// contradicting it (`preset_conflict`). Responses name the preset a charge reads as, a hint
-/// only. `flat_fee`: a fixed recurring fee, one unit billed in advance; `seats`: per seat of a
-/// managed quantity, in advance; `usage`: metered usage, in arrears; `usage_levels`: usage sold
-/// in levels a buyer picks, in advance; `one_time`: a fee billed once; `credit_pack`: a pack of
-/// credit, its price buying its `grant`.
+/// Shorthand filling `quantity` and `timing`; an explicit one contradicting it is refused
+/// (`preset_conflict`). `flat_fee`, `seats` and `usage_levels` bill in advance, `usage` in
+/// arrears, `one_time` once; a `credit_pack`'s price buys its `grant`. In responses, a hint.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Preset {
@@ -521,13 +518,9 @@ pub struct LevelsModel {
     pub levels: Vec<Level>,
 }
 
-/// How a price turns the quantity into an amount, by `type`: `per_unit`, every unit at one
-/// price; `graduated`, each unit at the tier it falls in; `volume`, every unit at the tier the
-/// total reaches; `package`, by packages, a started one billed whole; `flat`, one amount;
-/// `dimension_rates`, usage at rates by its dimensions; `rate_card`, usage at a rate card's
-/// dated rates; `levels`, levels a buyer picks; `percentage`, a share of the amount the metric
-/// sums; `dynamic`, that amount as is. `flat` prices a quantity of 1 only; `dimension_rates`,
-/// `rate_card`, `levels`, `percentage` and `dynamic` metered usage only.
+/// How a price turns the quantity into an amount, by `type`. `flat` prices a quantity of 1
+/// only; `dimension_rates`, `rate_card`, `levels`, `percentage` and `dynamic` price metered
+/// usage only.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PriceModel {

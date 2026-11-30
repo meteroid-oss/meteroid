@@ -17,9 +17,8 @@ use utoipa::ToSchema;
 pub const PROBLEM_CONTENT_TYPE: &str = "application/problem+json";
 const TYPE_BASE: &str = "https://docs.meteroid.com/api/v2/errors/";
 
-/// What went wrong, specific enough to act on. New codes may be added without a new
-/// `Meteroid-Version`: a client reads one it does not know by its HTTP status. Each code's
-/// meaning is its [`ProblemCode::description`], published as the spec's `x-enum-descriptions`.
+/// What went wrong. New codes may be added without a new `Meteroid-Version`: read a code you do
+/// not know by its HTTP status.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ProblemCode {
@@ -209,75 +208,65 @@ impl ProblemCode {
                 "409. The `code` or `external_id` is used by another resource of the same kind."
             }
             ProblemCode::AlreadyExists => "409. The resource already exists.",
-            ProblemCode::Conflict => {
-                "409. The resource's state refuses the change, for a reason no more specific \
-                 code names: read `detail`."
-            }
+            ProblemCode::Conflict => "409. The resource's state refuses the change: read `detail`.",
             ProblemCode::InvoiceNotDraft => {
-                "409. Only a draft takes this (an edit, a refresh, a deletion): the invoice is \
-                 issued, paid, void or written off. An issued invoice is corrected by a credit \
-                 note."
+                "409. Only a draft takes this; the invoice is issued, paid, void or written \
+                 off. Correct an issued invoice with a credit note."
             }
             ProblemCode::InvoiceNotFinalized => {
-                "409. Only an issued invoice takes this (a void, a write-off, a credit note): \
-                 finalize the draft first."
+                "409. Only an issued invoice takes this: finalize the draft first."
             }
             ProblemCode::CustomerHasLiveSubscriptions => {
-                "409. The customer has a subscription that is active, in trial or pending \
-                 activation: cancel it before archiving the customer."
+                "409. The customer has an active, trialing or pending subscription: cancel it \
+                 before archiving the customer."
             }
             ProblemCode::SubscriptionEnded => {
                 "409. The subscription is cancelled, completed or aborted: it takes no more \
                  changes."
             }
             ProblemCode::SubscriptionChangePending => {
-                "409. A change of the subscription is already scheduled, or a plan change awaits \
-                 its payment: revoke it, or let its checkout complete or expire, first."
+                "409. A change is already scheduled, or a plan change awaits payment: revoke it, \
+                 or let its checkout complete or expire."
             }
             ProblemCode::PlanNotPublished => {
                 "409. The plan has no published version, or the version asked is its draft: \
-                 publish the draft first (`POST /api/v2/plans/{id_or_code}/draft/publish`)."
+                 publish it (`POST /api/v2/plans/{id_or_code}/draft/publish`)."
             }
             ProblemCode::NoDraft => "409. The plan has no draft.",
             ProblemCode::ResourceRequired => {
-                "422. The feature applies per a resource type and the request names no resource \
-                 of it."
+                "422. The feature applies per resource and the request names none."
             }
             ProblemCode::StaleSet => {
-                "409. A count `set` older than the operations kept: the adds after it are no \
-                 longer known."
+                "409. The count `set` is older than the operations kept: later adds are unknown."
             }
             ProblemCode::KeyTaken => "409. A resource type's key is held by another type.",
             ProblemCode::ResourceLimitReached => {
                 "409. The customer holds as many stored resources of the type as allowed."
             }
             ProblemCode::WhenRefused => {
-                "422. The change cannot take effect when asked (`when`): an immediate downgrade, \
-                 a date where only now or the period's end are possible…"
+                "422. The change cannot take effect at `when`: an immediate downgrade, a date \
+                 where only now or the period's end are allowed…"
             }
             ProblemCode::PaymentDeclined => {
-                "402. The payment provider declined the charge: nothing was charged. `detail` says \
-                 why in words fit to show the customer (insufficient funds, an expired card…); \
-                 retrying the same payment method fails again, so ask for another first."
+                "402. The provider declined the charge; nothing was charged. `detail` says why, \
+                 fit to show the customer. The same payment method fails again: ask for another."
             }
             ProblemCode::IdempotencyKeyReused => {
                 "422. The `Idempotency-Key` was used with another request: use a new key."
             }
             ProblemCode::IdempotencyRequestInProgress => {
                 "409. The first request with this `Idempotency-Key` is still running: retry \
-                 shortly for its response."
+                 shortly."
             }
             ProblemCode::IdempotencyResponseLost => {
-                "409. The first request with this `Idempotency-Key` was applied, but its process \
-                 stopped before its response was kept: it is never applied again; read the \
-                 resource for its result."
+                "409. The first request with this `Idempotency-Key` was applied but its response \
+                 was lost. Read the resource for its result."
             }
             ProblemCode::IdempotencyKeyRequired => {
-                "400. The operation moves money and is only sent with an `Idempotency-Key`."
+                "400. The operation moves money and requires an `Idempotency-Key`."
             }
             ProblemCode::UnsupportedVersion => {
-                "400. `Meteroid-Version` is not a date from the first version to the latest: pin a \
-                 published version."
+                "400. `Meteroid-Version` is not a date from the first version to the latest."
             }
             ProblemCode::Unauthorized => "401. The API key is missing, unknown or revoked.",
             ProblemCode::TokenExpired => {
@@ -288,8 +277,7 @@ impl ProblemCode {
                  organization."
             }
             ProblemCode::FeatureNotAvailable => {
-                "403. The organization's plan or edition does not include this feature, or it is \
-                 not turned on for the organization."
+                "403. The feature is not in the organization's plan or edition, or is turned off."
             }
             ProblemCode::RateLimited => "429. Too many requests: retry after `Retry-After`.",
             ProblemCode::PayloadTooLarge => "413. The request body is too large.",

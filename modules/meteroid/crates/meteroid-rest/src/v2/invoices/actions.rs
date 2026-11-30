@@ -363,11 +363,10 @@ pub struct InvoicePaymentLink {
 
 /// Issue a payment link
 ///
-/// The hosted page the customer pays an issued, unpaid invoice on: the link the invoice's email
-/// and PDF carry. Refused for a draft, a void or written-off invoice (`invoice_not_finalized`),
-/// and for one paid, carried to the next invoice or merged into a consolidated one (`conflict`).
-/// It takes no `Idempotency-Key`: asked again, it answers a working link again, the same one
-/// while it lasts, so a retry is safe.
+/// The hosted page where the customer pays an issued, unpaid invoice, as in its email and PDF.
+/// Refused for a draft, void or written-off invoice (`invoice_not_finalized`), and for one
+/// paid, carried forward or consolidated (`conflict`). Safe to retry: it returns the same link
+/// while it lasts.
 #[utoipa::path(
     post,
     tag = "Invoices",

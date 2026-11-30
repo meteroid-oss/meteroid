@@ -177,19 +177,18 @@ where
     crate::api_rest::openapi::apply_sorted_tags(&mut open_api);
     crate::api_rest::openapi::label_beta_operations(&mut open_api);
 
-    let openapi_json: bytes::Bytes =
-        serde_json::to_vec(&crate::api_rest::openapi::spec_json(&open_api))
-            .expect("Failed to serialize OpenAPI")
-            .into();
+    let openapi_value = crate::api_rest::openapi::served_spec_json(&open_api);
+    let openapi_json: bytes::Bytes = serde_json::to_vec(&openapi_value)
+        .expect("Failed to serialize OpenAPI")
+        .into();
 
     // API v2 (ADR-0013), beside v1: its own routes and document, the modules' with core's.
     let (v2_router, v2_open_api) = crate::api_rest::v2::api_v2(app_state.clone(), &edition);
     let module_v2 = crate::api_rest::v2::module_routes(module_v2, app_state.clone());
-    let v2_openapi_json: bytes::Bytes = serde_json::to_vec(
-        &crate::api_rest::v2::published_spec_json(&v2_open_api, &edition),
-    )
-    .expect("Failed to serialize the v2 OpenAPI")
-    .into();
+    let v2_openapi_value = crate::api_rest::v2::published_spec_json(&v2_open_api, &edition);
+    let v2_openapi_json: bytes::Bytes = serde_json::to_vec(&v2_openapi_value)
+        .expect("Failed to serialize the v2 OpenAPI")
+        .into();
 
     let (client_router, client_open_api) = crate::api_rest::client::client_api(edition.client);
     let client_openapi_json: bytes::Bytes =
@@ -231,8 +230,8 @@ where
             }),
         )
         // The reference opens on v2; v1, frozen, stays readable beside it.
-        .merge(Scalar::with_url("/scalar", v2_open_api.clone()))
-        .merge(Scalar::with_url("/scalar/v1", open_api.clone()))
+        .merge(Scalar::with_url("/scalar", v2_openapi_value))
+        .merge(Scalar::with_url("/scalar/v1", openapi_value))
         //todo add "/api" to path and merge with api_routes
         .nest("/files", crate::api_rest::files::file_routes())
         .nest("/webhooks", crate::api_rest::webhooks::webhook_in_routes())

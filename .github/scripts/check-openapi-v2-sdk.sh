@@ -5,12 +5,12 @@
 # - an operation taking a key (`x-idempotency`) declares the `Idempotency-Key` header, required
 #   where `x-idempotency` is `required`, and documents `409 idempotency_request_in_progress`,
 #   `409 idempotency_response_lost` and `422 idempotency_key_reused`; no response says a missing key is anything but a `400`;
-# - every operation documents `500` and `503`; the shared problems carry examples;
+# - every operation documents `500` and `503`; the common problems carry examples;
 # - an enum a response or a webhook holds lists its values as `enum` and `x-extensible-enum`;
 # - a property a response schema does not require is not nullable (it is left out, never null);
 # - webhooks are tagged apart from the operations (a generator making a class per tag drops one);
-# - the replay marker is in a response schema, and a success documents the `RateLimit-*` headers,
-#   a `429` its `Retry-After`, a conditional read its `ETag`;
+# - the replay marker is in a response schema, a `429` documents the `RateLimit-*` headers and its
+#   `Retry-After`, a conditional read its `ETag`;
 # - a currency is `^[A-Z]{3}$`, a day of the month starts at 1, a map of quantities, levels or
 #   prices holds decimals;
 # - no description names the code (`*.rs`, a Rust `None`, a placeholder's doc comment);
@@ -195,11 +195,10 @@ def check(spec, doc):
             if "$ref" in response:
                 continue
             headers = response.get("headers") or {}
-            missing = [h for h in RATE_LIMIT if h not in headers]
-            if missing:
-                problems.append(f"{where} {status}: undocumented {', '.join(missing)}")
-            if status == "429" and "Retry-After" not in headers:
-                problems.append(f"{where} 429: undocumented Retry-After")
+            if status == "429":
+                missing = [h for h in (*RATE_LIMIT, "Retry-After") if h not in headers]
+                if missing:
+                    problems.append(f"{where} 429: undocumented {', '.join(missing)}")
             if conditional and status == "200" and "ETag" not in headers:
                 problems.append(f"{where} 200: a conditional read without its ETag")
         body = (op.get("requestBody") or {}).get("content") or {}
@@ -208,7 +207,11 @@ def check(spec, doc):
                 (problems if "/ee/" not in f"/{spec}" else notes).append(f"{where}: no request example")
     if not marker_used:
         problems.append("no response schema names the IdempotentReplayMarker")
+    common = ("BadRequest", "Unauthorized", "TooManyRequests", "InternalError", "Unavailable",
+              "IdempotencyConflict", "IdempotencyKeyReused")
     for name, response in shared.items():
+        if name not in common:
+            continue
         content = response.get("content") or {}
         if not any(media.get("examples") for media in content.values()):
             problems.append(f"#/components/responses/{name}: no example")

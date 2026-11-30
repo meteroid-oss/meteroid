@@ -9,8 +9,10 @@
 //!   and the request id itself, so no operation declares them; an operation taking a key declares
 //!   `Idempotency-Key` by reference, required where its `x-idempotency` is `required`.
 //! - The headers responses carry (`Meteroid-Version`, `Request-Id`, `Idempotent-Replayed` where
-//!   a key is taken, the request rate's `RateLimit-*`, `Retry-After` on a `429`, `ETag` on a
-//!   conditional read) are `components.headers`, referenced by each response.
+//!   a key is taken, `ETag` on a conditional read) are `components.headers`, referenced by each
+//!   response. The request rate's `RateLimit-*` and `Retry-After` are documented on the `429`.
+//! - A response other than a success with a body of its own, alike on several operations, is
+//!   written once in `components.responses` and referenced, with the operation's description.
 //! - Every operation answers `400`, `401`, `429`, `500` and `503` as problems
 //!   (`components.responses`, each with examples), the `401` with its `WWW-Authenticate`, the
 //!   `429` with the rate limit's headers and limits. One taking a key also answers `409
@@ -38,7 +40,7 @@ use crate::v2::problem::PROBLEM_CONTENT_TYPE;
 use crate::v2::version::{VERSION_HEADER, VERSIONS};
 use meteroid_app::config::RestRateLimitConfig;
 use serde_json::{Map, Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Whether an operation takes an `Idempotency-Key`: `required` or `optional`. A GET, a PUT, a
 /// DELETE, a preview, the entitlement check and a PATCH but those of
@@ -170,13 +172,10 @@ const KEYED_PROBLEMS: &[(&str, &str, &[&str], &str)] = &[
 
 /// What a list's `after` says, on every list paged by cursor: what a list's own text adds follows
 /// it.
-pub const CURSOR_DESCRIPTION: &str = "The `next_cursor` of the previous page; the first page when \
-     left out. A cursor is opaque: send it back as it was answered, with the same filters and \
-     `order`. It \
-     names the last item read, never a position, so a later page neither repeats nor skips an \
-     item however the list changes, and it stays valid unless this list says otherwise. A \
-     cursor that is not one of this list's is refused, `422 validation_failed` with \
-     `errors[0]` at `after`, code `invalid`.";
+pub const CURSOR_DESCRIPTION: &str = "The `next_cursor` of the previous page; omit it for the \
+     first page. Send it back as is, with the same filters and `order`: pages never repeat or \
+     skip an item as the list changes. A cursor from another list is refused \
+     (`422 validation_failed`, `invalid` at `after`).";
 
 /// The text of a list's `after` the document replaces with [`CURSOR_DESCRIPTION`].
 const PLAIN_CURSOR: &str = "The `next_cursor` of the previous page.";
@@ -198,28 +197,17 @@ fn rate_limits() -> String {
     };
     format!(
         "Too many requests: retry later, with the same `Idempotency-Key` for a POST.\n\n\
-         Limits are per tenant environment, every API key of the tenant sharing them, each a \
-         token bucket refilled continuously over its window. At their defaults (a self-hosted \
-         instance sets its own, `RATE_LIMIT_REST_*`), production first, then any other \
-         environment:\n\n\
-         - Requests: {} and {} a second, every route but the event routes and the checks; \
-         `RateLimit-Policy` names the bucket `rest:api` (`rest:non_prod:api`).\n\
-         - Entitlement and wallet checks (`…/entitlements/check`, \
-         `…/entitlements/{{feature}}/check`, `…/wallets/check`): {} and {} a second, bucket \
-         `rest:checks` (`rest:non_prod:checks`).\n\
-         - Requests to the event routes (`/api/v2/events/…`): {} and {} a second, bucket \
-         `rest:metering` (`rest:non_prod:metering`).\n\
-         - Events ingested: {} and {} a second, each `POST /events/ingest` counting the events \
-         it holds, unless the organization's plan sets its own.\n\
-         - Usage reads (`/usage/summary`, and `…/usage…` under a customer or a subscription): \
-         {} and {} a minute, unless the organization's plan sets its own.\n\
-         - Event corrections (`/events/{{event_id}}/void` and `…/amend`, Enterprise edition): \
-         600 and 120 changes a minute.\n\n\
-         The first three count requests: every response they counted carries the `RateLimit` \
-         headers, and their `429` adds `Retry-After`. The others are counted within the \
-         request, after it passed the first: their `429 rate_limited` carries `Retry-After` and \
-         says the same wait in `detail` (`Retry after <n> seconds`); its `RateLimit` headers \
-         are the request rate's, not those of the limit that refused it.",
+         Limits are token buckets per tenant environment, shared by its API keys. Defaults, \
+         production / other environments (`RATE_LIMIT_REST_*` when self-hosted):\n\n\
+         - Requests: {} / {} a second, on every route but those below.\n\
+         - Entitlement and wallet checks (`…/check`): {} / {} a second.\n\
+         - Event routes (`/api/v2/events/…`): {} / {} requests a second.\n\
+         - Events ingested: {} / {} a second, unless your plan sets its own.\n\
+         - Usage reads (`/usage/summary`, `…/usage…`): {} / {} a minute, unless your plan sets \
+         its own.\n\
+         - Event corrections (`…/void`, `…/amend`): 600 / 120 a minute.\n\n\
+         The first three send the `RateLimit` headers, and `Retry-After` on a `429`. The others \
+         answer `429 rate_limited` with `Retry-After`.",
         grouped(limits.prod_rps),
         grouped(limits.non_prod_rps),
         grouped(limits.prod_check_rps),
@@ -264,6 +252,7 @@ pub fn finish(root: &mut Map<String, Value>) {
         components.insert("parameters".to_owned(), request_headers());
         components.insert("headers".to_owned(), response_headers());
     }
+    share_responses(root);
     finish_schemas(root);
     describe_problem_codes(root);
     let mut rest = std::mem::take(root);
@@ -273,6 +262,136 @@ pub fn finish(root: &mut Map<String, Value>) {
         }
     }
     root.extend(rest);
+}
+
+/// The name of a response written once in `components.responses`, by status.
+fn response_name(status: &str) -> &'static str {
+    match status {
+        "202" => "Accepted",
+        "204" => "NoContent",
+        "304" => "NotModified",
+        "400" => "BadRequest",
+        "401" => "Unauthorized",
+        "402" => "PaymentRequired",
+        "403" => "Forbidden",
+        "404" => "NotFound",
+        "409" => "Conflict",
+        "413" => "ContentTooLarge",
+        "415" => "UnsupportedMediaType",
+        "422" => "UnprocessableContent",
+        "429" => "TooManyRequests",
+        "503" => "Unavailable",
+        _ => "Response",
+    }
+}
+
+/// Writes once each response several operations answer alike, but for its description, and
+/// references it from each: the operation's own description stays beside the reference
+/// (OpenAPI 3.1). A `200` or `201` holds its operation's own body and stays where it is.
+fn share_responses(root: &mut Map<String, Value>) {
+    type At = (String, String, String);
+    let mut groups: BTreeMap<(String, String), Vec<(At, String)>> = BTreeMap::new();
+    let Some(paths) = root.get("paths").and_then(Value::as_object) else {
+        return;
+    };
+    for (path, item) in paths {
+        for method in METHODS {
+            let Some(responses) = item
+                .pointer(&format!("/{method}/responses"))
+                .and_then(Value::as_object)
+            else {
+                continue;
+            };
+            for (status, response) in responses {
+                let Some(response) = response.as_object() else {
+                    continue;
+                };
+                if response.contains_key("$ref") || matches!(status.as_str(), "200" | "201") {
+                    continue;
+                }
+                let mut body = response.clone();
+                let description = body
+                    .remove("description")
+                    .and_then(|text| text.as_str().map(str::to_owned))
+                    .unwrap_or_default();
+                let at = (path.clone(), (*method).to_owned(), status.clone());
+                groups
+                    .entry((status.clone(), Value::Object(body).to_string()))
+                    .or_default()
+                    .push((at, description));
+            }
+        }
+    }
+    let mut shared = root
+        .get("components")
+        .and_then(|components| components.get("responses"))
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let mut groups: Vec<_> = groups.into_iter().filter(|(_, at)| at.len() > 1).collect();
+    groups.sort_by(|((a, a_body), a_at), ((b, b_body), b_at)| {
+        a.cmp(b)
+            .then(b_at.len().cmp(&a_at.len()))
+            .then(a_body.cmp(b_body))
+    });
+    let mut references = Vec::new();
+    for ((status, body), at) in groups {
+        let mut body: Map<String, Value> = serde_json::from_str(&body).expect("a response");
+        let keyed = body
+            .get("headers")
+            .is_some_and(|headers| headers.get(REPLAYED_HEADER).is_some());
+        let base = format!(
+            "{}{}",
+            response_name(&status),
+            if keyed { "WithKey" } else { "" }
+        );
+        let name = std::iter::once(base.clone())
+            .chain((2..).map(|n| format!("{base}{n}")))
+            .find(|name| !shared.contains_key(name))
+            .expect("a free name");
+        let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+        for (_, description) in &at {
+            *counts.entry(description).or_default() += 1;
+        }
+        let common = counts
+            .iter()
+            .max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0)))
+            .map(|(text, _)| (*text).to_owned())
+            .unwrap_or_default();
+        let mut response = Map::new();
+        response.insert("description".to_owned(), Value::String(common.clone()));
+        response.append(&mut body);
+        shared.insert(name.clone(), Value::Object(response));
+        for (at, description) in at {
+            let mut reference = Map::new();
+            reference.insert(
+                "$ref".to_owned(),
+                json!(format!("#/components/responses/{name}")),
+            );
+            if description != common {
+                reference.insert("description".to_owned(), Value::String(description));
+            }
+            references.push((at, Value::Object(reference)));
+        }
+    }
+    if let Some(paths) = root.get_mut("paths").and_then(Value::as_object_mut) {
+        for ((path, method, status), reference) in references {
+            if let Some(response) = paths
+                .get_mut(&path)
+                .and_then(|item| item.pointer_mut(&format!("/{method}/responses/{status}")))
+            {
+                *response = reference;
+            }
+        }
+    }
+    if let Some(components) = root.get_mut("components").and_then(Value::as_object_mut) {
+        let mut sorted: Vec<(String, Value)> = shared.into_iter().collect();
+        sorted.sort_by(|(a, _), (b, _)| a.cmp(b));
+        components.insert(
+            "responses".to_owned(),
+            Value::Object(sorted.into_iter().collect()),
+        );
+    }
 }
 
 /// What each problem code means: `x-enum-descriptions` in `enum`'s order, for a generator's
@@ -1283,8 +1402,8 @@ fn finish_operation(
                 if idempotency.is_some() {
                     names.push(REPLAYED_HEADER);
                 }
-                names.extend(RATE_LIMIT_HEADERS);
                 if status == "429" {
+                    names.extend(RATE_LIMIT_HEADERS);
                     names.push(RETRY_AFTER_HEADER);
                 }
                 if conditional && matches!(status.as_str(), "200" | "304") {
@@ -1418,11 +1537,17 @@ fn keyed_problem(
     else {
         return;
     };
+    let listed = codes
+        .iter()
+        .map(|code| format!("`{code}`"))
+        .collect::<Vec<_>>()
+        .join(", ");
     let described = match own.get("description").and_then(Value::as_str) {
         Some(text) if codes.iter().all(|code| text.contains(code)) => return,
-        Some(text) if !text.trim().is_empty() => {
-            format!("{}. Or: {note}", text.trim().trim_end_matches('.'))
-        }
+        Some(text) if !text.trim().is_empty() => format!(
+            "{}. Also {listed}: see the `Idempotency-Key` header.",
+            text.trim().trim_end_matches('.')
+        ),
         _ => note.to_owned(),
     };
     own.insert("description".to_owned(), Value::String(described));
@@ -1565,18 +1690,13 @@ fn request_headers() -> Value {
     let mut key = header(
         IDEMPOTENCY_KEY_HEADER,
         format!(
-            "Taken by an operation whose `{IDEMPOTENCY_EXTENSION}` is `required` or `optional` \
-             (a POST, and a PATCH whose body lists changes), kept 24 hours; a `required` one is \
-             refused without it (`400 idempotency_key_required`). Any other PATCH, a PUT and a \
-             DELETE are sent again as they are. A retry \
-             with the same key and request replays the first response (`{REPLAYED_HEADER}: \
-             true`), or an `{REPLAY_MARKER}` (its `x-replay-marker`) when the first response was \
-             not kept; the same key with another request is refused (`422 \
-             idempotency_key_reused`), while the first still runs (`409 \
-             idempotency_request_in_progress`), and once a first that was applied lost its \
-             response (`409 idempotency_response_lost`): read the resource for its result. A first \
-             response holding a secret is never kept: those operations document the marker as the \
-             other answer of their success."
+            "Makes a retry safe on operations whose `{IDEMPOTENCY_EXTENSION}` is `required` \
+             (`400 idempotency_key_required` without it) or `optional`. Kept 24 hours.\n\
+             - Same key and request: the first response is replayed (`{REPLAYED_HEADER}: \
+             true`), or an `{REPLAY_MARKER}` if it was not kept.\n\
+             - Same key, other request: `422 idempotency_key_reused`.\n\
+             - First still running: `409 idempotency_request_in_progress`.\n\
+             - First applied, response lost: `409 idempotency_response_lost`; read the resource."
         ),
         json!({"type": "string", "minLength": 1, "maxLength": 255}),
     );
@@ -2493,6 +2613,46 @@ mod tests {
     }
 
     #[test]
+    fn a_response_answered_alike_is_written_once_with_each_description() {
+        let problem = |description: &str| {
+            json!({
+                "description": description,
+                "headers": {VERSION_HEADER: {"$ref": "#/components/headers/Meteroid-Version"}},
+                "content": {"application/problem+json": {"schema": {"$ref": "#/x"}}}
+            })
+        };
+        let mut root = json!({
+            "paths": {
+                "/a": {"get": {"responses": {"404": problem("No such a"), "200": {"description": "A"}}}},
+                "/b": {"get": {"responses": {"404": problem("No such a")}}},
+                "/c": {"get": {"responses": {"404": problem("No such c")}}},
+                "/d": {"get": {"responses": {"409": problem("Taken")}}}
+            },
+            "components": {"responses": {}}
+        });
+        share_responses(root.as_object_mut().unwrap());
+        let shared = &root["components"]["responses"]["NotFound"];
+        assert_eq!(shared["description"], "No such a");
+        assert!(shared["headers"][VERSION_HEADER].is_object());
+        assert_eq!(
+            root["paths"]["/b"]["get"]["responses"]["404"],
+            json!({"$ref": "#/components/responses/NotFound"})
+        );
+        assert_eq!(
+            root["paths"]["/c"]["get"]["responses"]["404"],
+            json!({"$ref": "#/components/responses/NotFound", "description": "No such c"})
+        );
+        assert_eq!(
+            root["paths"]["/a"]["get"]["responses"]["200"]["description"],
+            "A"
+        );
+        assert_eq!(
+            root["paths"]["/d"]["get"]["responses"]["409"]["description"],
+            "Taken"
+        );
+    }
+
+    #[test]
     fn every_operation_answers_the_common_problems() {
         let spec = published();
         for (method, path, operation) in operations(&spec) {
@@ -2848,8 +3008,9 @@ mod tests {
                 }
                 let headers = &response["headers"];
                 for name in RATE_LIMIT_HEADERS {
-                    assert!(
+                    assert_eq!(
                         headers[name]["$ref"].is_string(),
+                        status == "429",
                         "{method} {path} {status}"
                     );
                 }

@@ -2160,32 +2160,19 @@ pub fn read_as(event: WebhookOutEventTypeEnum) -> Option<&'static str> {
 }
 
 /// What the `Webhooks` tag says of payload versions, a paragraph of its own.
-pub const VERSIONS_NOTE: &str = "Payload versions. An endpoint's `api_version` pins the shape of \
-     what it receives. An endpoint holding a v2 version (`2026-11-30`) receives each event as \
-     the envelope `{id, type, created_at, api_version, data}` documented here: `data` is the \
-     resource as its v2 GET reads it (the same schema, references, typed ids and decimals), \
-     read when the event is processed, or for a notification what it observed beside the \
-     resources it is about, read alike (a wallet's notice its wallet, credit moving its ledger \
-     entry and grant too). An endpoint created through v2 holds the `Meteroid-Version` its \
-     request named, or the latest version when it named none; one created from the dashboard \
-     the latest version too; one holding none (created through v1, or before versions were \
-     recorded) receives API v1's payloads, which v1's document describes. \
-     `PATCH /api/v2/webhooks/endpoints/{id}` with `api_version` moves an endpoint to another \
-     version from its next event on; nothing else does: a pinned endpoint never changes shape, \
-     and a payload is the same bytes on every retry and resend. A resource deleted before its \
-     event is processed is named by its `id` alone (a wallet, which has none, by its currency \
-     or credit unit).";
+pub const VERSIONS_NOTE: &str = "**Payload versions.** An endpoint's `api_version` pins its \
+     payloads. At a v2 version, each event is `{id, type, created_at, api_version, data}`, \
+     `data` being the resource as its v2 GET returns it. An endpoint takes the creating \
+     request's `Meteroid-Version`, or the latest; one created through v1 gets v1 payloads. Only \
+     a `PATCH` of its `api_version` changes it. A resource deleted before its event is processed \
+     comes as its `id` alone.";
 
 /// What the `Webhooks` tag says of ordering and recovery, a paragraph of its own.
-pub const DELIVERY_NOTE: &str = "Ordering and recovery. Events are not delivered in order: \
-     each is sent on its own, several at once to one endpoint, and a failed one is retried with \
-     backoff (5 seconds, 5 minutes, 30 minutes, 2, 5, 10 and 10 hours, 8 attempts in all) while \
-     later ones go through. Order them by `created_at`, and treat `data` as the resource when \
-     the event was processed, not as of the event: compare its `updated_at` with what you hold, \
-     or read the resource again. Deduplicate by `id`. Every payload of the last 30 days (a \
-     self-hosted instance sets `WEBHOOK_RETENTION_DAYS`) that was sent to an endpoint at a v2 \
-     version is listed by `GET /api/v2/webhooks/events`, to catch up after an outage; \
-     `POST /api/v2/webhooks/endpoints/{id}/test` sends a test event.";
+pub const DELIVERY_NOTE: &str = "**Ordering and retries.** Events arrive out of order, several \
+     at once. A failed delivery is retried after 5 seconds, 5 and 30 minutes, 2, 5, 10 and 10 \
+     hours (8 attempts in all) while later events go through. Order by `created_at`, deduplicate \
+     by `id`, and compare `data.updated_at` with what you hold. `GET /api/v2/webhooks/events` \
+     lists 30 days of payloads, to catch up after an outage.";
 
 /// The schema of an event type's whole payload, named after it (`invoice.paid` is
 /// `InvoicePaidEvent`), its `type` that one value: a member of the `WebhookEvent` union.

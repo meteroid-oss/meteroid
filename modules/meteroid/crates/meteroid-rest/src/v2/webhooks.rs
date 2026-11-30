@@ -48,23 +48,17 @@ use utoipa_axum::routes;
 
 /// How a consumer verifies a delivery, published after the Webhooks tag's own text: the
 /// Standard Webhooks scheme `signing::build_headers` signs with.
-pub const SIGNATURE_VERIFICATION: &str = "**Verifying a delivery.** Every delivery is signed \
-    as the Standard Webhooks specification describes (https://www.standardwebhooks.com), so its \
-    libraries verify it \
-    (https://github.com/standard-webhooks/standard-webhooks/tree/main/libraries): pass them \
-    the endpoint's secret as it reads, the headers and the raw body. Each delivery \
-    carries three headers. `webhook-id` is the event's id (`evt_…`, its payload's `id`), the \
-    same on every attempt and resend of it: deduplicate by it. `webhook-timestamp` is the Unix \
-    time, in seconds, the attempt was sent. `webhook-signature` is `v1,` followed by the base64 \
-    (standard alphabet, padded) of the HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`, \
-    the body's bytes exactly as received: verify them before parsing. The HMAC key is the \
-    secret's bytes, the base64 after its `whsec_` prefix decoded, not the string itself. While \
-    a rotated-out secret still signs (24 hours after its rotation), the header holds one \
-    signature per secret, separated by spaces, the current one first: accept the delivery when \
-    any of them matches, compared in constant time. Refuse a timestamp more than 5 minutes away \
-    from your clock, so a delivery captured on the way cannot be replayed later. An endpoint \
-    migrated from Svix also receives the same three values as `svix-id`, `svix-timestamp` and \
-    `svix-signature`.";
+pub const SIGNATURE_VERIFICATION: &str = "**Verifying a delivery.** Deliveries follow \
+    [Standard Webhooks](https://www.standardwebhooks.com); its \
+    [libraries](https://github.com/standard-webhooks/standard-webhooks/tree/main/libraries) \
+    verify one from the endpoint's secret, the headers and the raw body.\n\
+    - `webhook-id`: the event's id, the same on every retry. Deduplicate by it.\n\
+    - `webhook-timestamp`: Unix seconds. Refuse one over 5 minutes off your clock.\n\
+    - `webhook-signature`: `v1,` and the base64 HMAC-SHA256 of \
+    `<webhook-id>.<webhook-timestamp>.<body>`, keyed by the decoded secret after `whsec_`. For \
+    24 hours after a rotation it holds one signature per secret, space-separated: accept any, \
+    compared in constant time.\n\n\
+    Endpoints migrated from Svix also get `svix-id`, `svix-timestamp` and `svix-signature`.";
 
 // ── Model ───────────────────────────────────────────────────────────
 
@@ -231,12 +225,9 @@ pub struct CreatedWebhookEndpoint {
 /// The secret deliveries are signed with.
 #[derive(Serialize, ToSchema, Debug, Clone)]
 pub struct WebhookSecret {
-    /// `whsec_` followed by the base64 (standard alphabet) of 24 random bytes. The HMAC-SHA256
-    /// key is those bytes, the part after `whsec_` decoded; a Standard Webhooks library takes
-    /// the whole string. A delivery's `webhook-signature` is `v1,` and the base64 of the HMAC of
-    /// `<webhook-id>.<webhook-timestamp>.<body>`; after a rotation it holds one signature per
-    /// secret still signing, separated by spaces (the Webhooks tag says how to verify one).
-    /// Keep it secret: anyone holding it can sign a delivery.
+    /// `whsec_` and the base64 of 24 random bytes. A Standard Webhooks library takes the whole
+    /// string; by hand, the HMAC-SHA256 key is the decoded part after `whsec_` (see the Webhooks
+    /// tag). Keep it secret: anyone holding it can sign a delivery.
     #[schema(example = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw")]
     pub secret: String,
 }
@@ -359,10 +350,8 @@ pub struct UpdateWebhookEndpoint {
 pub struct DeliveryListQuery {
     /// How many items, 1 to 100; 20 by default.
     pub limit: Option<u32>,
-    /// The `next_cursor` of the previous page. On this list a cursor reads only as long as its
-    /// delivery is kept: deliveries are purged with their event 30 days after it by default (a
-    /// self-hosted instance sets `WEBHOOK_RETENTION_DAYS`, 2 at least), and past that the cursor
-    /// is refused as one of another list is.
+    /// The `next_cursor` of the previous page. Here a cursor expires with its delivery, purged
+    /// after 30 days by default (`WEBHOOK_RETENTION_DAYS` when self-hosted, 2 at least).
     pub after: Option<String>,
     /// Only the deliveries in one of these states: repeat the parameter for several
     /// (`?status=pending&status=failed`).
@@ -383,8 +372,8 @@ crate::v2_list!(WebhookEventList, WebhookEventPayload);
 pub struct EventListQuery {
     /// How many items, 1 to 100; 20 by default.
     pub limit: Option<u32>,
-    /// The `next_cursor` of the previous page. On this list a cursor reads only as long as its
-    /// event is kept (30 days by default, as deliveries are).
+    /// The `next_cursor` of the previous page. Here a cursor expires with its event, after 30
+    /// days by default.
     pub after: Option<String>,
     /// Only the events of these types: repeat the parameter for several
     /// (`?type=invoice.paid&type=invoice.voided`).
@@ -968,12 +957,9 @@ pub async fn get_webhook_delivery(
 
 /// Resend a webhook delivery
 ///
-/// Queues the same event for the same endpoint again, at once, as the same delivery (`manual`
-/// from then on): its attempts are kept in its log, each with its answer, and attempt numbers go
-/// on from the last. A delivery that had ended (succeeded, failed or cancelled) starts a new
-/// retry budget: its `status`, `attempts`, `last_response_status` and `last_error` read the
-/// resend's from then on. Refused while the endpoint is disabled, or while the delivery is being
-/// sent.
+/// Sends the event to the same endpoint again, now, as the same delivery (then `manual`).
+/// Attempt numbers continue from the last; an ended delivery gets a fresh retry budget. Refused
+/// while the endpoint is disabled or the delivery is being sent.
 #[utoipa::path(
     post,
     tag = "Webhooks",
@@ -1073,11 +1059,9 @@ pub async fn send_test_webhook_event(
 
 /// List events
 ///
-/// Every event sent to the tenant's endpoints at a v2 version in the last 30 days (a
-/// self-hosted instance sets `WEBHOOK_RETENTION_DAYS`), newest first by when it was recorded,
-/// each payload exactly as its endpoints received it: to catch up after an outage, or check
-/// what was sent. An event no endpoint subscribed to, or sent only in v1's payloads, is not
-/// kept. Test events are left out. Needs an unrestricted key: a payload is the whole resource.
+/// Every payload sent to your v2 endpoints in the last 30 days (`WEBHOOK_RETENTION_DAYS` when
+/// self-hosted), newest first, exactly as sent: to catch up after an outage. Events no endpoint
+/// subscribed to, v1-only events and test events are not kept. Needs an unrestricted key.
 #[utoipa::path(
     get,
     tag = "Webhooks",

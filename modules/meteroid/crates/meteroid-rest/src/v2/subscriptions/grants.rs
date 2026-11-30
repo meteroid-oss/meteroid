@@ -47,11 +47,13 @@ async fn ended(state: &AppState, tenant_id: TenantId, id: SubscriptionId) -> Res
 
 /// End a subscription's grant
 ///
-/// Ends one grant of an offer applied to the subscription now: a discount takes nothing off the
-/// invoices finalized from now (issued ones keep it); credit ends, what is left lapsing as at its
-/// expiry; an entitlement's row ends today; a dated add-on's free window ends today with its end.
-/// `offer.grant_ended` is sent once, reason `revoked`. A grant of a subscription not started
-/// that wrote nothing yet is refused (`not_applicable`); cancel the subscription instead.
+/// Ends one grant of the subscription's offer now:
+/// - a discount stops applying to invoices finalized from now; issued ones keep it;
+/// - credit ends, the rest lapsing as at expiry;
+/// - an entitlement or a dated add-on's free window ends today.
+///
+/// Sends `offer.grant_ended` once, reason `revoked`. On a subscription not started, a grant that
+/// applied nothing yet is refused (`not_applicable`): cancel the subscription instead.
 #[utoipa::path(
     post,
     tag = "Subscriptions",

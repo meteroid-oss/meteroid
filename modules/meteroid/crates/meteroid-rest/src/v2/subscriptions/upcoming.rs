@@ -123,13 +123,10 @@ pub struct UpcomingInvoice {
 
 /// Get a subscription's upcoming invoice
 ///
-/// Its next invoice as it would be issued today, written nowhere: the next period's fixed
-/// charges, the current period's usage so far, discounts, tax, and the changes scheduled by its
-/// date (a cancellation, a plan change, an amendment). The credit it draws is estimated in billing
-/// order across the customer's pending invoices. For where usage is heading, read the
-/// subscription's usage (`projected_costs`). It reads the period's usage, so it counts towards
-/// the usage cost reads' rate limit, as the usage reads do; like them, it is not behind the
-/// usage costs feature: the dashboard and the portal show the same forecast.
+/// The next invoice as it would be issued today; nothing is written. It holds the next period's
+/// fixed charges, this period's usage so far, discounts, tax and any scheduled change. Applied
+/// credit is an estimate. For where usage is heading, read the subscription's usage
+/// (`projected_costs`). Counts towards the usage reads' rate limit.
 #[utoipa::path(
     get,
     tag = "Subscriptions",

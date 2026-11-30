@@ -145,13 +145,10 @@ fn taken(external_id: &str) -> Problem {
 
 /// Create a subscription
 ///
-/// The customer (its id or external id) on a plan (by code or id): its option by alias, seat
-/// counts by managed quantity code, usage levels by product code, price overrides, charges of its
-/// own, add-ons, its offer and trial, and coupons by id or code. It is sold in its customer's
-/// currency when the plan sells it, else in the plan's; a `currency` sent is checked against it.
-/// A refused offer or code answers its field error code (`already_redeemed`, `not_redeemable`,
-/// `not_eligible`, `not_applicable`…) at `/offer` or `/coupons/<i>`. An `Idempotency-Key` is
-/// required: a retry never creates a second subscription.
+/// Puts a customer on a plan. It is sold in the customer's currency when the plan sells it, else
+/// in the plan's; a `currency` sent must match. A refused offer or coupon answers its code
+/// (`already_redeemed`, `not_redeemable`, `not_eligible`, `not_applicable`…) at `/offer` or
+/// `/coupons/<i>`. A retry with the same `Idempotency-Key` never creates a second subscription.
 #[utoipa::path(
     post,
     tag = "Subscriptions",
@@ -163,7 +160,7 @@ fn taken(external_id: &str) -> Problem {
         (status = 403, description = "A catalog offer, phases, or a trial switching to a paid plan, are not included in your plan (`feature_not_available`)", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "The customer is not found", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The external id is taken (`code_taken`), or the plan version is not published (`plan_not_published`)", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "A field is refused: an unknown option, a quantity no seat charge counts, a level the charge does not sell, a resource not the customer's or sold to another subscription over the term…; an offer or a coupon refused, at `/offer` or `/coupons/<i>` (`not_found`, `already_redeemed`, `already_applied`, `not_redeemable`, `not_eligible`, `not_applicable`)", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "A field is refused, or an offer or coupon at `/offer` or `/coupons/<i>` (`not_found`, `already_redeemed`, `already_applied`, `not_redeemable`, `not_eligible`, `not_applicable`)", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]

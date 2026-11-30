@@ -3892,7 +3892,7 @@
       },
       "ProblemCode": {
         "type": "string",
-        "description": "What went wrong, specific enough to act on. New codes may be added without a new\n`Meteroid-Version`: a client reads one it does not know by its HTTP status. Each code's\nmeaning is its [`ProblemCode::description`], published as the spec's `x-enum-descriptions`.",
+        "description": "What went wrong. New codes may be added without a new `Meteroid-Version`: read a code you do\nnot know by its HTTP status.",
         "enum": [
           "invalid_request",
           "validation_failed",
@@ -4649,7 +4649,7 @@
       },
       "UsageSource": {
         "type": "string",
-        "description": "Where the usage came from: `read` when checking, or `live`: kept up to date as usage events\narrive (Enterprise edition).",
+        "description": "Where the usage came from: `read` when checking, or `live`: kept up to date as usage events\narrive (a plan feature).",
         "enum": [
           "read",
           "live"

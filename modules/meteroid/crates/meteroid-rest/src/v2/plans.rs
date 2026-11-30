@@ -1859,11 +1859,10 @@ pub async fn update_plan(
 
 /// Write the draft
 ///
-/// The full desired state of the plan's draft: options, charges, terms and rows. With no draft,
-/// one is made with the next version number; a draft there replaces it, keeping its number. What
-/// v2 does not write yet (the billing day, what happens once credit runs out), and the rows when
-/// left out, are carried over from the version replaced (the draft, else the active version). The
-/// same body sent again reads the same.
+/// The whole draft: options, charges, terms and rows. Creates a draft with the next version
+/// number, or replaces the existing one, keeping its number. Rows left out, the billing day and
+/// what happens once credit runs out are carried over from the draft, else the active version.
+/// Sending the same body again is safe.
 #[utoipa::path(
     put,
     tag = "Plans",

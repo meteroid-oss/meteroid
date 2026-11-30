@@ -60,8 +60,17 @@ impl OperationEdition {
     pub fn notice(self) -> Option<&'static str> {
         match self {
             OperationEdition::Oss => None,
-            OperationEdition::Enterprise => Some("Enterprise edition."),
+            OperationEdition::Enterprise => Some("Plan feature."),
             OperationEdition::Cloud => Some("Meteroid Cloud only."),
+        }
+    }
+
+    /// The label documentation renderers show on the operation (`x-badges`).
+    pub fn badge(self) -> Option<&'static str> {
+        match self {
+            OperationEdition::Oss => None,
+            OperationEdition::Enterprise => Some("Plan feature"),
+            OperationEdition::Cloud => Some("Cloud only"),
         }
     }
 }
@@ -102,13 +111,14 @@ pub fn mark_operations(openapi: &mut OpenApi, edition: OperationEdition) {
         if operation_edition(operation).is_some() {
             continue;
         }
-        operation
-            .extensions
-            .get_or_insert_with(Default::default)
-            .insert(
-                OperationEdition::EXTENSION.to_owned(),
-                serde_json::Value::String(edition.as_str().to_owned()),
-            );
+        let extensions = operation.extensions.get_or_insert_with(Default::default);
+        extensions.insert(
+            OperationEdition::EXTENSION.to_owned(),
+            serde_json::Value::String(edition.as_str().to_owned()),
+        );
+        if let Some(badge) = edition.badge() {
+            extensions.insert("x-badges".to_owned(), serde_json::json!([{"name": badge}]));
+        }
         if let Some(notice) = edition.notice() {
             operation.description = Some(match operation.description.take() {
                 Some(description) if !description.trim().is_empty() => {
@@ -153,7 +163,7 @@ mod tests {
             marks(&core, "/budgets"),
             (
                 Some("enterprise"),
-                Some("Enterprise edition.\n\nSpending limits.")
+                Some("Plan feature.\n\nSpending limits.")
             )
         );
         assert_eq!(

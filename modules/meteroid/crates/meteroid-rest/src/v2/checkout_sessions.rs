@@ -688,11 +688,9 @@ fn redirect(field: &'static str, url: Option<&str>) -> Result<(), Problem> {
 
 /// Create a checkout session
 ///
-/// A hosted checkout of a plan for a customer (its id or external id): the plan by code, its
-/// option by alias, seat counts by managed quantity code, usage levels by product code, price
-/// overrides, charges of its own, add-ons and coupons by code, resolved and checked as
-/// `POST /subscriptions` checks them. The customer pays on `url`; the subscription is created
-/// then. Expires in an hour unless `expires_in_hours` says otherwise.
+/// A hosted checkout of a plan for a customer, checked as `POST /subscriptions` checks a
+/// subscription. The customer pays on `url`, which creates the subscription. Expires in an hour
+/// unless `expires_in_hours` says otherwise.
 #[utoipa::path(
     post,
     tag = "Checkout sessions",

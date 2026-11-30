@@ -184,12 +184,9 @@ impl From<PaymentStatusEnum> for PaymentState {
     }
 }
 
-/// Why a payment was clawed back: `refund`, given back; `chargeback`, by the card holder's bank;
-/// `debtor_recall`, a direct debit recalled by the debtor; `insufficient_funds`;
-/// `mandate_invalid`, the direct debit mandate was revoked or invalid; `returned`, the bank
-/// returned it; `dispute`, lost in a dispute; `other`. `chargeback`, `debtor_recall` and
-/// `dispute` leave the invoice paid and mark the payment disputed; any other makes the amount due
-/// again.
+/// Why a payment was clawed back. `chargeback`, `debtor_recall` (a direct debit recalled) and
+/// `dispute` (lost) leave the invoice paid and mark the payment disputed; any other kind makes
+/// the amount due again.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ReversalKind {

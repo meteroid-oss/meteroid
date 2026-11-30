@@ -711,12 +711,10 @@ async fn seat_ask(
 
 /// Preview a seat change
 ///
-/// What setting (`set`) or changing (`delta`) the count of a managed quantity would bill and
-/// leave, nothing written: the prorated invoice an increase in force at once issues, and the
-/// subscription with its new count and MRR. The count is checked against the bounds of the charge
-/// counting it. With `activation: on_payment` the preview is the same: the invoice is the one the
-/// increase waits on, and the subscription after is as it reads once that invoice is paid. No
-/// `Idempotency-Key` is taken.
+/// What a `set` or `delta` of the count would bill, nothing written: the prorated invoice of an
+/// immediate increase, and the subscription after, with its new count and MRR. The count is
+/// checked against the charge's bounds. With `activation: on_payment`, the invoice is the one
+/// the increase waits on.
 #[utoipa::path(
     post,
     tag = "Subscriptions",
@@ -801,12 +799,10 @@ pub async fn preview_quantity_change(
 
 /// Change a seat count
 ///
-/// Sets (`set`) or changes (`delta`) the count of a managed quantity the subscription holds,
-/// through the charges counting it, as the quantity's policies say: an increase in force at once
-/// is prorated and invoiced, a decrease waits for the period's end unless the quantity gives
-/// unused time back. With `activation: on_payment` an increase applies once its invoice is paid:
-/// the change answers `pending_payment` with that invoice in `awaiting_payment`. An
-/// `Idempotency-Key` is required: a retry never adds seats twice.
+/// Sets (`set`) or changes (`delta`) the count, per the quantity's policies: an immediate
+/// increase is prorated and invoiced; a decrease waits for the period's end unless the quantity
+/// gives unused time back. With `activation: on_payment`, an increase applies once its invoice
+/// is paid: the answer is `pending_payment`, the invoice in `awaiting_payment`.
 #[utoipa::path(
     post,
     tag = "Subscriptions",
@@ -1596,11 +1592,10 @@ pub async fn preview_cancel(
 
 /// Cancel a subscription
 ///
-/// `immediate` (the period settles through now), at `period_end`, or on a `date` (today or later,
-/// not after the subscription's own end). Applied now, it answers the final invoice and the
-/// credit note it issued. A cancellation waiting for its date is replaced by a new one (moved to
-/// its date), or revoked with `POST …/cancel/revoke`; an ended subscription is refused (`409`).
-/// An `Idempotency-Key` is required.
+/// `immediate` (the period settles through now), at `period_end`, or on a `date` (today or
+/// later, not after the subscription's end). An immediate cancellation answers the final invoice
+/// and its credit note. A new cancellation replaces a scheduled one; `POST …/cancel/revoke`
+/// revokes it. An ended subscription is refused (`409`).
 #[utoipa::path(
     post,
     tag = "Subscriptions",

@@ -372,13 +372,11 @@ pub async fn create_invoice(
 
 /// Update an invoice
 ///
-/// A JSON merge patch. Its custom properties change at any status: they are the integrator's own
-/// workflow data (an export, a filing), never the invoice's figures. A draft's lines, memo,
-/// purchase order and due date change as the dashboard's editor changes them: `lines` is the
-/// draft's whole list, each kept line by its `id`, priced again as `quantity × unit_price`; the
-/// draft then finalizes from these lines, no longer priced again from the usage. Refused on an
-/// issued invoice, while a payment of the draft is in progress, and on a draft billing usage in
-/// credits.
+/// A JSON merge patch. Custom properties change at any status. On a draft, the lines, memo,
+/// purchase order and due date change too: `lines` is the whole list, kept lines named by `id`,
+/// each priced as `quantity × unit_price`. The draft then finalizes from these lines, no longer
+/// from usage. Refused while a payment of the draft is in progress, and on a draft billing usage
+/// in credits.
 #[utoipa::path(
     patch,
     tag = "Invoices",

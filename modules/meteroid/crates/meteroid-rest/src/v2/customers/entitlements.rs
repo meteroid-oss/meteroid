@@ -390,11 +390,10 @@ fn snapshot_example() -> serde_json::Value {
 
 /// List what a customer may use
 ///
-/// Every feature, once, at each level: the customer as a whole, and the resource named by
-/// `resource` (a stored resource's id) or by `resource[type]` and `resource[key]` (stored or
-/// not). The `ETag` changes when a value changes, not with usage: send it back as
-/// `If-None-Match` to get `304` while nothing changed. A level whose usage cannot be read comes
-/// without `used`, and the answer carries the warning `usage_unavailable`.
+/// Every feature, for the customer and for the resource named by `resource` (a stored
+/// resource's id) or `resource[type]` and `resource[key]`. The `ETag` changes with values, not
+/// usage: send it as `If-None-Match` for a `304`. Usage that cannot be read leaves out `used`,
+/// with the warning `usage_unavailable`.
 #[utoipa::path(
     get,
     tag = "Customers",

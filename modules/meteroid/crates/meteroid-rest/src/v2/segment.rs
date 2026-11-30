@@ -190,22 +190,15 @@ fn segment_event(
 
 /// Ingest Segment events
 ///
-/// Ingests Segment `track` events as usage, for Segment's Webhooks (Actions) destination: one
-/// event, or a batch of up to 4,000 (the body 1 MB at most). Map only the fields below to stay
-/// under it. Each event's `messageId` is its `event_id`, its `event` name its code, and its
-/// customer the alias in `context.groupId` (or `groupId`), or in `userId` with `customer=user`.
-/// `properties` are flattened (`{"plan": {"tier": "pro"}}` is `plan.tier`). The `timestamp`
-/// rules are `/events/ingest`'s.
+/// For Segment's Webhooks (Actions) destination: one `track` event or up to 4,000, the body
+/// 1 MB at most. `messageId` is the `event_id`, `event` the code, and the customer the alias in
+/// `context.groupId` (or `groupId`), or in `userId` with `customer=user`. Timestamps follow
+/// `/events/ingest`.
 ///
-/// The events accepted are ingested, and the `200` names the ones refused in `rejected`, at
-/// their pointer in the body (`/3/userId`). The whole batch is counted against the events per
-/// second before any of it is ingested: a `429` ingests nothing. Metering takes a batch 500
-/// events at a time: if it stops part way (`503`), the problem's `detail` names the first event
-/// not ingested. Either way, send the batch again.
-///
-/// Sending a batch again is safe for 35 days: an event is deduplicated by its `messageId` and its
-/// customer. Changing `customer` (`group` to `user`) names other customers, so the same
-/// `messageId`s are billed again, to them: pick the mode once per source.
+/// `rejected` lists refused events at their pointer (`/3/userId`). A `429` ingests nothing;
+/// after a `503`, `detail` names the first event not ingested. Resending is safe: events are
+/// deduplicated by `messageId` and customer for 35 days. Pick `customer` once per source, or
+/// the same events are billed again to other customers.
 #[utoipa::path(
     post,
     tag = "Events",

@@ -1133,11 +1133,10 @@ pub async fn get_coupon(
 
 /// Create a coupon
 ///
-/// Answers the coupon created, enabled: one with its own `discount` (or promotional credit), or
-/// one giving a catalog `offer` (Enterprise), never both. A code a live coupon holds, ignoring
-/// case, is refused (`409 code_taken`). Promotional credit takes no duration and is never
-/// `reusable`; a coupon giving an offer takes no duration and no add-ons, and is not `reusable`
-/// when its offer gives credit; a `valid_from` after `expires_at` is refused.
+/// Creates an enabled coupon giving either a `discount` (or promotional credit) or a catalog
+/// `offer` (Enterprise), never both. A code a live coupon holds, ignoring case, is refused
+/// (`409 code_taken`). Promotional credit takes no duration and is never `reusable`; an offer
+/// takes no duration or add-ons, and is not `reusable` when it gives credit.
 #[utoipa::path(
     post,
     tag = "Coupons",
@@ -1429,11 +1428,10 @@ pub async fn update_coupon(
 
 /// Check a code
 ///
-/// Whether the code would be redeemed now, and what it would give, with every check its
-/// redemption takes; nothing is written or held. With `subscription`, on that running
-/// subscription (Enterprise); with `plan`, on a new subscription of it; else the code alone, and
-/// the customer's redemptions and eligibility when `customer` is sent. Always `200` for a
-/// well-formed request, a code naming no coupon included (`valid: false`, `not_found`).
+/// Whether the code would be redeemed now, and what it would give; nothing is written or held.
+/// Checked on a running `subscription` (Enterprise), a new subscription of a `plan`, or the code
+/// alone, with the `customer`'s eligibility if sent. Always `200` for a well-formed request, even
+/// for an unknown code (`valid: false`, `not_found`).
 #[utoipa::path(
     post,
     tag = "Coupons",

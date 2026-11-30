@@ -784,13 +784,9 @@ impl From<GrantStatus> for CreditGrantState {
     }
 }
 
-/// Where the credit came from: `manual` (granted by hand or through the API), `purchase` (a
-/// top-up, an automatic top-up, a credit purchase or a plan's paid credit pack), `plan`
-/// (included with a subscription's plan), `credit_note` (given back by a credit note),
-/// `adjustment` (returned by a negative or voided invoice), `migrated` (the balance that
-/// preceded credit grants), `rollover` (unspent included credit carried over when it expired),
-/// `coupon` (redeemed with a promotional credit coupon) or `overpayment` (money collected above
-/// what an invoice asked).
+/// Where the credit came from. `purchase` covers top-ups and paid credit packs; `adjustment` is
+/// returned by a negative or voided invoice; `migrated` is the balance from before credit
+/// grants; `overpayment` is money collected above an invoice's amount.
 #[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum GrantSource {
@@ -1541,12 +1537,9 @@ pub async fn create_credit_grant(
 
 // ── Credit ledger ───────────────────────────────────────────────────
 
-/// What moved the credit: `credit` (granted), `invoice_application` (applied to a finalized
-/// invoice), `invoice_return` (given back by a voided invoice or a credit note),
-/// `credit_reversal` (removed by a credit note, by hand or by a reversed payment),
-/// `credit_reinstatement` (restored once a reversed payment's money was recovered),
-/// `credit_expiry` (lapsed unspent) or `credit_rollover` (carried out of an expiring grant into
-/// the grant it rolled over to).
+/// What moved the credit. `invoice_return` is given back by a voided invoice or a credit note;
+/// `credit_reversal` is removed by a credit note, by hand or by a reversed payment;
+/// `credit_reinstatement` is restored once a reversed payment is recovered.
 #[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum LedgerEntryType {

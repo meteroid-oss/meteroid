@@ -31384,7 +31384,7 @@
     "invoice.consolidated": {
       "post": {
         "summary": "invoice.consolidated webhook",
-        "description": "An invoice was merged into a consolidated invoice and is superseded by its parent. Sent only for invoicing entities that consolidate recurring invoices, an Enterprise edition setting",
+        "description": "An invoice was merged into a consolidated invoice and is superseded by its parent. Sent only for invoicing entities that consolidate recurring invoices (a plan feature)",
         "operationId": "webhook_invoice_consolidated",
         "tags": [
           "webhooks"

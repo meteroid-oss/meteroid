@@ -448,12 +448,10 @@ pub async fn get_rate_card(
 
 /// Set a rate card's rates
 ///
-/// Changes only the keys and currencies listed: sets their rates and removes keys, the whole
-/// batch from `effective_from` (today by default). The body lists changes, not a merge patch:
-/// it is declared `application/json`, and `application/merge-patch+json` reads alike. Entries are never edited: a change is a new
-/// rate from its day, and earlier days keep their rates. A key's first rate in a currency may
-/// start on a past day unless another key rated its usage since; a change or a removal starts
-/// today or later.
+/// Sets or removes the rates of the keys and currencies listed, from `effective_from` (today by
+/// default); others are untouched. The body lists changes, not a merge patch, though
+/// `application/merge-patch+json` is accepted too. Earlier days keep their rates. A key's first rate in a currency may start in the past unless another key rated
+/// its usage since; a change or removal starts today or later.
 #[utoipa::path(
     patch,
     tag = "Rate cards",

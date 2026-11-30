@@ -146,6 +146,7 @@ fn promote_webhooks_to_top_level(
             .expect("Failed to serialize OpenAPI"),
     )
     .expect("Failed to parse OpenAPI JSON");
+    order_extensions(&mut json_value);
     let webhooks = json_value
         .get_mut("extensions")
         .and_then(|ext| ext.as_object_mut())
@@ -159,6 +160,14 @@ fn promote_webhooks_to_top_level(
         root.insert("webhooks".to_string(), webhooks);
     }
     root
+}
+
+/// A served v1 document as JSON, as it is published: webhooks at the top level, beta operations
+/// marked.
+pub fn served_spec_json(open_api: &utoipa::openapi::OpenApi) -> serde_json::Value {
+    let mut root = promote_webhooks_to_top_level(open_api);
+    mark_beta_operations(&mut root);
+    serde_json::Value::Object(root)
 }
 
 /// The published spec as a JSON object: webhooks at the top level, beta operations marked.
@@ -475,10 +484,34 @@ fn mark_beta_operations(root: &mut serde_json::Map<String, serde_json::Value>) {
 /// A served spec as JSON, beta operations marked like the published one.
 pub fn spec_json(openapi: &utoipa::openapi::OpenApi) -> serde_json::Value {
     let mut value = serde_json::to_value(openapi).expect("Failed to serialize OpenAPI");
+    order_extensions(&mut value);
     if let Some(root) = value.as_object_mut() {
         mark_beta_operations(root);
     }
     value
+}
+
+/// Puts the `x-` keys of every object last, by name: utoipa keeps extensions in a `HashMap`,
+/// which would otherwise order them differently from one generation to the next.
+fn order_extensions(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            let mut extensions: Vec<String> = map
+                .keys()
+                .filter(|key| key.starts_with("x-"))
+                .cloned()
+                .collect();
+            extensions.sort();
+            for key in extensions {
+                if let Some(extension) = map.shift_remove(&key) {
+                    map.insert(key, extension);
+                }
+            }
+            map.values_mut().for_each(order_extensions);
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(order_extensions),
+        _ => {}
+    }
 }
 
 fn remove_hidden_webhooks(
@@ -545,6 +578,7 @@ fn referenced_schemas(openapi: &utoipa::openapi::OpenApi) -> std::collections::B
     }
 
     let mut root = serde_json::to_value(openapi).expect("Failed to serialize OpenAPI");
+    order_extensions(&mut root);
     let schemas = root
         .get_mut("components")
         .and_then(|c| c.as_object_mut())
@@ -2368,7 +2402,7 @@ mod tests {
                         !op["description"]
                             .as_str()
                             .unwrap_or_default()
-                            .starts_with("Enterprise edition."),
+                            .starts_with("Plan feature."),
                         "{name}: {method} {path}"
                     );
                 }

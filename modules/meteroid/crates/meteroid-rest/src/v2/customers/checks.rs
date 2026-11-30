@@ -56,9 +56,9 @@ pub enum CheckReason {
     UsageUnavailable,
     /// The request would take usage past the limit.
     LimitReached,
-    /// A hard budget covering the feature's usage is spent (Enterprise edition).
+    /// A hard budget covering the feature's usage is spent (a plan feature).
     BudgetExceeded,
-    /// The usage is paid from prepaid credit and none is left (Enterprise edition).
+    /// The usage is paid from prepaid credit and none is left (a plan feature).
     CreditExhausted,
 }
 
@@ -101,7 +101,7 @@ pub enum CheckHint {
 }
 
 /// Where the usage came from: `read` when checking, or `live`: kept up to date as usage events
-/// arrive (Enterprise edition).
+/// arrive (a plan feature).
 #[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum UsageSource {
@@ -675,12 +675,10 @@ fn api_key_of(auth: &AuthorizedAsTenant) -> Option<ApiTokenId> {
 
 /// Check an entitlement
 ///
-/// Whether the customer may use `requested` more of a feature now. It is checked at each level
-/// (the customer as a whole, and the resource named by `resource`), and every level must allow.
-/// A limit that bills usage past it never refuses: `in_overage` says when the request goes past
-/// it. When the usage of a limit that refuses cannot be read, the check refuses with
-/// `usage_unavailable` (`reason_type: unavailable`) and a `retry_at` 30 seconds ahead. A check
-/// changes nothing, so it takes no `Idempotency-Key`.
+/// Whether the customer may use `requested` more of a feature now. The customer and the
+/// `resource`, if named, must both allow. A limit that bills overage never refuses: `in_overage`
+/// says the request goes past it. If a refusing limit's usage cannot be read, the check refuses
+/// with `usage_unavailable` (`reason_type: unavailable`) and a `retry_at` 30 seconds ahead.
 #[utoipa::path(
     post,
     tag = "Customers",

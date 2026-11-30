@@ -212,23 +212,16 @@ pub fn metering_event(event: IngestEvent, index: usize) -> Result<grpc::Event, I
 
 /// Ingest events
 ///
-/// Ingests usage events for metering and billing, 1 to 500 a request (the body 1 MB at most).
-/// An event names its `customer` by Meteroid id or its external id; its `properties` are
-/// strings, numbers or booleans, which metering keeps as text (`1048576`, `true`). Its
-/// `timestamp` (RFC 3339, the time it is received when left out) is between 24 hours ago and
-/// 1 hour from now, or up to 13 months ago with `allow_backfilling`.
+/// 1 to 500 events a request, the body 1 MB at most. Properties are stored as text (`1048576`,
+/// `true`).
 ///
-/// Events are deduplicated by `(event_id, customer)` for 35 days after the first copy is
-/// received: re-sending the same pair is not counted twice. The first copy received is kept and
-/// later copies are ignored, whatever they change. An event dated in a period already invoiced
-/// (finalized) is stored but billed by no invoice.
+/// Events are deduplicated by `event_id` and `customer` for 35 days: the first copy is kept,
+/// later ones are ignored even if they differ. An event dated in an invoiced period is stored
+/// but never billed.
 ///
-/// By default one rejected event refuses the whole batch: the answer is `422
-/// validation_failed`, each rejected event in `errors` at its pointer (`/events/3`,
-/// `/events/3/customer`); sending the batch again once fixed is safe. With
-/// `allow_partial_failures`, the accepted events are ingested and the `200` names the rejected
-/// ones in `rejected`. Metering names a rejected event by its `event_id` only: an `event_id`
-/// sent twice in one batch is matched to its copies in the batch's order.
+/// One rejected event refuses the whole batch (`422 validation_failed`, each at its pointer in
+/// `errors`, like `/events/3/customer`); resending the fixed batch is safe. With
+/// `allow_partial_failures`, the others are ingested and `rejected` lists the refused ones.
 #[utoipa::path(
     post,
     tag = "Events",

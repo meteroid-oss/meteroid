@@ -170,12 +170,10 @@ fn cleared_if_empty(value: Option<Option<String>>) -> Option<Option<String>> {
 
 /// Update a subscription
 ///
-/// A JSON merge patch of its invoicing terms, custom properties (merged into its own), external
-/// id, resource (before it is active), end date and entitlement overrides: a field left out is
-/// unchanged, `null` clears it. The end date moves over what is not billed yet only (a date
-/// cutting a period billed is a cancellation on that date). `entitlement_overrides` is written
-/// whole. Every field is written in one transaction: a refused patch changes nothing. Its plan,
-/// charges and seats change through the change endpoints, each with its preview.
+/// A JSON merge patch: a field left out is unchanged, `null` clears it. `custom_properties`
+/// merge; `entitlement_overrides` is replaced whole; the resource changes only before
+/// activation. An end date inside a billed period is a cancellation on that date. A refused
+/// patch changes nothing. Change the plan, charges and seats through the change endpoints.
 #[utoipa::path(
     patch,
     tag = "Subscriptions",

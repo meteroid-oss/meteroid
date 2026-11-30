@@ -672,6 +672,37 @@ async fn test_rest_v2_conventions() {
         .await;
     assert_eq!(spec.status, StatusCode::OK);
     assert!(spec.body["paths"]["/api/v2/plans/{id_or_code}/draft"].is_object());
+    assert!(spec.body["webhooks"]["customer.created"].is_object());
+    let v1 = f.send(f.client.get(f.url("/api-docs/openapi.json"))).await;
+    assert!(v1.body["webhooks"]["customer.created"].is_object());
+    assert!(v1.body.get("extensions").is_none());
+
+    // The reference pages read the documents as served, webhooks and shared responses included.
+    for page in ["/scalar", "/scalar/v1"] {
+        let html = f
+            .client
+            .get(f.url(page))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(
+            html.contains("customer.created"),
+            "{page} lists the webhooks"
+        );
+    }
+    let v2_page = f
+        .client
+        .get(f.url("/scalar"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(v2_page.contains("#/components/responses/NotFound"));
 }
 
 /// The rates a card reads for a key's first dimension value.

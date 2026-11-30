@@ -124,47 +124,22 @@ pub fn api_v2_routes() -> OpenApiRouter<AppState> {
     info(
         title = "Meteroid API v2",
         version = "2026-11-30",
-        description = "The public REST API v2. A request may send `Meteroid-Version: YYYY-MM-DD` \
-            to pin a version (the latest, 2026-11-30, by default; pin it so a later version \
-            never changes what you read) and `X-Request-Id`; every \
-            response echoes the version it was served at and its `Request-Id`. These headers are \
-            documented once (`components.parameters`, `components.headers`), on no operation: \
-            an SDK sends them itself. A POST other than a preview takes an `Idempotency-Key`, and \
-            so does `PATCH /rate-cards/{id_or_code}/rates`, whose body lists changes: a \
-            retry with the same key and request replays the first response \
-            (`Idempotent-Replayed: true`), or an `IdempotentReplayMarker` naming the \
-            resource's `id` when the first response was not kept (larger than 512 KB, or \
-            holding a secret). The operation declares the header, and its `x-idempotency` \
-            says whether the key is `required` (the \
-            writes that can invoice, credit or record money refuse a request without one, \
-            `400 idempotency_key_required`) or `optional`. A PATCH takes `application/json` and \
-            `application/merge-patch+json` alike: one whose body is a JSON merge patch (RFC \
-            7396: a field left out is unchanged, `null` clears it) declares \
-            `application/merge-patch+json`, the one whose body lists changes (`PATCH \
-            /rate-cards/{id_or_code}/rates`) `application/json`. Errors are RFC 9457 problems \
-            (`application/problem+json`) with a specific `code`; `403 forbidden` refuses the \
-            credentials, `403 feature_not_available` a feature the organization's plan or \
-            edition does not include. A `401` carries `WWW-Authenticate: Bearer`. A response \
-            the request rate limit counted carries `RateLimit-Limit`, `RateLimit-Remaining` and \
-            `RateLimit-Reset` (Unix seconds), and the IETF draft's `RateLimit-Policy` and \
-            `RateLimit`; its `429` adds `Retry-After` (seconds). Enums in responses are open: \
-            new values (problem and field error codes, event types, statuses) may appear \
-            without a new `Meteroid-Version`, and a client must accept a value it does not \
-            know (a problem by its HTTP status, a field error as `invalid`); their values are \
-            listed as `enum` and again as `x-extensible-enum`. A field a response leaves out is \
-            absent, never `null`, unless the schema requires it. Lists are paged \
-            by cursor, `?limit=&after=`, as their `x-pagination` describes, newest first; a \
-            list of resources takes `order=asc` for oldest first, a history (ledgers, \
-            deliveries, changes) reads newest first only. A cursor reads only on the list that \
-            answered it. Dates (`format: date`) are UTC calendar days. A filter taking \
-            several values (`status`) is the parameter repeated, \
-            `?status=active&status=trial_active` (`style: form`, `explode: true`), and \
-            `created_after`, `created_before` and `updated_after` are RFC 3339 moments, \
-            exclusive. Prices and rates \
-            are decimal strings in the currency's major unit; amounts billed are integers in \
-            minor units. Requests are rate limited per tenant environment, every API key of the \
-            tenant sharing the limits: the `429` response (`components.responses.TooManyRequests`) \
-            states them.",
+        description = "Meteroid's public REST API.\n\n\
+            **Versions.** Send `Meteroid-Version: YYYY-MM-DD` to pin a version; without it, \
+            the latest (2026-11-30) answers. Responses carry the version and a `Request-Id`.\n\n\
+            **Idempotency.** POSTs (and a few PATCHes) take an `Idempotency-Key`: a retry with \
+            the same key replays the first response (`Idempotent-Replayed: true`). It is \
+            required on writes that move money (`x-idempotency: required`).\n\n\
+            **Errors.** RFC 9457 problems (`application/problem+json`) with a `code`.\n\n\
+            **Lists.** Paged by cursor (`limit`, `after`), newest first; `order=asc` for oldest \
+            first. A filter taking several values repeats the parameter \
+            (`?status=active&status=trial_active`).\n\n\
+            **Money.** Prices and rates are decimal strings in major units; billed amounts are \
+            integers in minor units.\n\n\
+            **Enums are open.** New values can appear without a new version: accept a value you \
+            do not know.\n\n\
+            **Rate limits.** Per tenant environment, shared by its API keys; see the `429` \
+            response.",
         contact(name = "Meteroid", url = "https://meteroid.com", email = "hey@meteroid.com"),
         terms_of_service = "https://meteroid.com/terms"
     ),
@@ -205,7 +180,7 @@ pub fn api_v2_routes() -> OpenApiRouter<AppState> {
         (name = "Pricing pages", description = "A product family's pricing page, priced in one currency and option."),
         (name = "Subscriptions", description = "A customer on a plan: its seats, levels, charges and add-ons, changed now or at the period's end, each change previewed first; its entitlements and usage."),
         (name = "Quotes", description = "A proposal a customer signs: a plan with its prices, add-ons, coupons, price schedule and contract term, sent to its signers and converted into the subscription it describes once accepted."),
-        (name = "Customers", description = "Who is billed: named by id or by external id, with their addresses, tax and invoicing settings and portal token, and what is theirs under the customer's path: what they may use (the snapshot, the check, usage counted by your app, overrides), their resources, credit per currency or credit unit (wallets, grants, the ledger, top-ups), usage, and budgets in the Enterprise edition."),
+        (name = "Customers", description = "Who is billed: named by id or by external id, with their addresses, tax and invoicing settings and portal token, and what is theirs under the customer's path: what they may use (the snapshot, the check, usage counted by your app, overrides), their resources, credit per currency or credit unit (wallets, grants, the ledger, top-ups), usage, and budgets (a plan feature)."),
         (name = "Custom properties", description = "The properties a tenant defines on its customers, subscriptions, invoices, credit notes and quotes, which their `custom_properties` are checked against."),
         (name = "Invoices", description = "What a customer is billed: drafts priced as usage comes in, then issued, paid, voided or written off."),
         (name = "Credit notes", description = "What an invoice gives back: to the customer's balance, in money, or as debt cancelled."),
@@ -214,7 +189,7 @@ pub fn api_v2_routes() -> OpenApiRouter<AppState> {
         (name = "Usage", description = "The tenant's usage by metric. A customer's and a subscription's are under their own paths."),
         (name = "Checkout sessions", description = "A hosted checkout of a plan: the customer pays on its page, which creates the subscription."),
         (name = "Credentials", description = "The calling credentials: their tenant and organization, the key, and what delegated credentials may reach."),
-        (name = "Webhooks", description = "Endpoints Meteroid POSTs signed event payloads to, their signing secret, and their deliveries.")
+        (name = "Webhooks", description = "Endpoints receiving signed event payloads, their secrets and deliveries.")
     )
 )]
 pub struct ApiV2Doc;
@@ -223,16 +198,12 @@ struct SecurityAddon;
 
 /// What `bearer_auth` takes, by kind of credentials.
 const BEARER_AUTH: &str = "`Authorization: Bearer <credentials>`, one of:\n\
-    - a **secret key** (`pv_{env}_…`, `env` the tenant's environment: `prod`, `sand`, `dev`…), \
-    created in Settings → API keys and shown once. It acts for its tenant only. An unrestricted \
-    key reaches every operation; a restricted one only the resources it is given, read or write \
-    each (customers, subscriptions, invoices, payments, catalog, usage, entitlements, webhooks), \
-    and is refused elsewhere with `403 forbidden`; the webhook events (`/webhooks/events`), \
-    which carry whole resources, need an unrestricted key. Keep it on a server.\n\
-    - an **OAuth access token** of a Connect platform, acting for the connected account it was \
-    issued for within its scopes; the money operations refuse it.\n\n\
-    A publishable key (`pk_{env}_…`) is refused (`401`): it is the client API's. `GET \
-    /api/v2/me` says what the credentials are.";
+    - a **secret key** (`pv_prod_…`, `pv_sand_…`), from Settings → API keys, for one tenant. \
+    A restricted key gets `403 forbidden` outside the resources it is given; \
+    `/webhooks/events` needs an unrestricted key. Keep it on a server.\n\
+    - an **OAuth access token** of a Connect platform, for its connected account and scopes. \
+    Money operations refuse it.\n\n\
+    A publishable key (`pk_…`) is refused (`401`). `GET /api/v2/me` describes the credentials.";
 
 impl Modify for SecurityAddon {
     fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
