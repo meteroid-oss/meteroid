@@ -4,7 +4,7 @@ use crate::{DbResult, PgConn};
 use common_domain::ids::{CustomerId, ProductFamilyId, TenantId};
 use diesel::sql_types::{Array, BigInt, Bool, Text, Uuid};
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, QueryableByName, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl ProductFamilyJourneyRow {
@@ -19,7 +19,7 @@ impl ProductFamilyJourneyRow {
             .filter(j::tenant_id.eq(tenant_id))
             .filter(j::product_family_id.eq(product_family_id))
             .select(ProductFamilyJourneyRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .first(conn)
             .await
@@ -37,7 +37,7 @@ impl ProductFamilyJourneyRow {
         let query = j::product_family_journey
             .filter(j::tenant_id.eq(tenant_id))
             .select(ProductFamilyJourneyRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .load(conn)
             .await
@@ -60,7 +60,7 @@ impl ProductFamilyJourneyRow {
                 j::updated_at.eq(common_clock::now()),
             ))
             .returning(ProductFamilyJourneyRow::as_returning());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_result(conn)
             .await

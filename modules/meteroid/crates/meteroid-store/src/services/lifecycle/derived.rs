@@ -226,25 +226,28 @@ impl Services {
     /// Writes the derived state at the fact edit's instant `at` (the clock when later), in the
     /// caller's transaction under the customer's lock; the documents due are the controller's. A
     /// change dated later than the clock applies at its wake. Run again, it writes nothing.
-    pub(crate) async fn derive_state_tx(
-        &self,
-        conn: &mut PgConn,
-        actor: &Actor,
+    pub(crate) fn derive_state_tx<'a>(
+        &'a self,
+        conn: &'a mut PgConn,
+        actor: &'a Actor,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
         at: DateTime<Utc>,
-    ) -> StoreResult<Option<Step>> {
-        let stepped = self
-            .step_subscription_tx(
-                conn,
-                actor,
-                tenant_id,
-                subscription_id,
-                at.min(common_clock::now()),
-                Issue::StateOnly,
-            )
-            .await?;
-        Ok(stepped.map(|stepped| stepped.step))
+    ) -> futures::future::BoxFuture<'a, StoreResult<Option<Step>>> {
+        // Boxed: the transactions awaiting it spent ~60 s proving their futures `Send`.
+        Box::pin(async move {
+            let stepped = self
+                .step_subscription_tx(
+                    conn,
+                    actor,
+                    tenant_id,
+                    subscription_id,
+                    at.min(common_clock::now()),
+                    Issue::StateOnly,
+                )
+                .await?;
+            Ok(stepped.map(|stepped| stepped.step))
+        })
     }
 
     /// One step of the subscription at `now`, under the customer's lock: the transitions since

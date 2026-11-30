@@ -9,7 +9,7 @@ use std::collections::HashMap;
 impl CouponAddOnRowNew {
     pub async fn insert_batch(rows: &[CouponAddOnRowNew], conn: &mut PgConn) -> DbResult<usize> {
         use crate::schema::coupon_add_on::dsl::coupon_add_on;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if rows.is_empty() {
             return Ok(0);
@@ -17,7 +17,7 @@ impl CouponAddOnRowNew {
 
         let query = diesel::insert_into(coupon_add_on).values(rows);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -33,7 +33,7 @@ impl CouponAddOnRow {
         coupon_ids: &[CouponId],
     ) -> DbResult<HashMap<CouponId, Vec<AddOnId>>> {
         use crate::schema::coupon_add_on::dsl::{coupon_add_on, coupon_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if coupon_ids.is_empty() {
             return Ok(HashMap::new());
@@ -41,7 +41,7 @@ impl CouponAddOnRow {
 
         let query = coupon_add_on.filter(coupon_id.eq_any(coupon_ids));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let rows: Vec<CouponAddOnRow> = query
             .load(conn)
@@ -59,11 +59,11 @@ impl CouponAddOnRow {
 
     pub async fn delete_by_coupon_id(conn: &mut PgConn, param_coupon_id: CouponId) -> DbResult<()> {
         use crate::schema::coupon_add_on::dsl::{coupon_add_on, coupon_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::delete(coupon_add_on.filter(coupon_id.eq(param_coupon_id)));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)

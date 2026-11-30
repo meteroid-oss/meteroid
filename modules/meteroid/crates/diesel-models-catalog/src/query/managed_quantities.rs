@@ -7,7 +7,7 @@ use crate::managed_quantities::{
 use crate::{DbResult, PgConn};
 use common_domain::ids::{BaseId, ManagedQuantityId, TenantId};
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl ManagedQuantityRow {
@@ -35,7 +35,7 @@ impl ManagedQuantityRow {
             .values(&new)
             .on_conflict((q::tenant_id, q::code))
             .do_nothing();
-        crate::debug_sql(&insert);
+        let insert = crate::debug_sql(insert);
         insert
             .execute(conn)
             .await
@@ -46,7 +46,7 @@ impl ManagedQuantityRow {
             .filter(q::tenant_id.eq(tenant_id))
             .filter(q::code.eq_any(codes))
             .select((q::code, q::id));
-        crate::debug_sql(&select);
+        let select = crate::debug_sql(select);
         select
             .load::<(String, ManagedQuantityId)>(conn)
             .await
@@ -70,7 +70,7 @@ impl ManagedQuantityRow {
             .filter(q::tenant_id.eq(tenant_id))
             .filter(q::code.eq_any(codes))
             .select((q::code, q::id));
-        crate::debug_sql(&select);
+        let select = crate::debug_sql(select);
         select
             .load::<(String, ManagedQuantityId)>(conn)
             .await
@@ -109,7 +109,7 @@ impl ManagedQuantityRow {
         }
         .limit(limit)
         .select(ManagedQuantityRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .load(conn)
             .await
@@ -124,7 +124,7 @@ impl ManagedQuantityRow {
             .filter(q::tenant_id.eq(tenant_id))
             .order(q::code.asc())
             .select(ManagedQuantityRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .load(conn)
             .await
@@ -143,7 +143,7 @@ impl ManagedQuantityRow {
             .filter(q::tenant_id.eq(tenant_id))
             .filter(q::code.eq(code))
             .select(ManagedQuantityRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .first(conn)
             .await
@@ -163,7 +163,7 @@ impl ManagedQuantityRow {
             .filter(q::tenant_id.eq(tenant_id))
             .filter(q::id.eq(id))
             .select(ManagedQuantityRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .first(conn)
             .await
@@ -187,7 +187,7 @@ impl ManagedQuantityRow {
             .filter(q::tenant_id.eq(tenant_id))
             .filter(q::id.eq_any(ids))
             .select((q::id, q::code));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .load::<(ManagedQuantityId, String)>(conn)
             .await
@@ -208,7 +208,7 @@ impl ManagedQuantityRow {
             .on_conflict((q::tenant_id, q::code))
             .do_nothing()
             .returning(ManagedQuantityRow::as_returning());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_result(conn)
             .await
@@ -235,7 +235,7 @@ impl ManagedQuantityRow {
                 q::updated_at.eq(common_clock::now()),
             ))
             .returning(ManagedQuantityRow::as_returning());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_result(conn)
             .await
@@ -257,7 +257,7 @@ impl ManagedQuantityRow {
             .filter(q::id.eq(id))
             .set((patch, q::updated_at.eq(common_clock::now())))
             .returning(ManagedQuantityRow::as_returning());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_result(conn)
             .await
@@ -283,7 +283,7 @@ pub async fn feature_limit_quantities(
         .filter(l::feature_id.eq_any(features))
         .filter(q::tenant_id.eq(tenant_id))
         .select((l::feature_id, l::managed_quantity_id));
-    crate::debug_sql(&query);
+    let query = crate::debug_sql(query);
     query
         .load::<(common_domain::ids::FeatureId, ManagedQuantityId)>(conn)
         .await
@@ -310,12 +310,12 @@ pub async fn set_feature_limit_quantity(
                 .on_conflict(l::feature_id)
                 .do_update()
                 .set(l::managed_quantity_id.eq(quantity));
-            crate::debug_sql(&query);
+            let query = crate::debug_sql(query);
             query.execute(conn).await
         }
         None => {
             let query = diesel::delete(l::feature_quantity_limit).filter(l::feature_id.eq(feature));
-            crate::debug_sql(&query);
+            let query = crate::debug_sql(query);
             query.execute(conn).await
         }
     };
@@ -337,7 +337,7 @@ pub async fn list_feature_limits(
         .inner_join(q::managed_quantity)
         .filter(q::tenant_id.eq(tenant_id))
         .select((l::managed_quantity_id, l::feature_id));
-    crate::debug_sql(&query);
+    let query = crate::debug_sql(query);
     query
         .load(conn)
         .await

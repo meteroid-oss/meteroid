@@ -7,7 +7,7 @@ use crate::{DbResult, PgConn};
 use chrono::NaiveDate;
 use common_domain::ids::{CustomerId, PlanId, TenantId};
 use diesel::sql_types;
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 const MOVEMENT_COLUMNS: &str = r"

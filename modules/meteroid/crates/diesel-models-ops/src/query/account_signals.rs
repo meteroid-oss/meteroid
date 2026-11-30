@@ -32,7 +32,7 @@ pub async fn customer_billing_mrr(
     tenant_id: TenantId,
     customer_ids: &[CustomerId],
 ) -> DbResult<Vec<CustomerMrrRow>> {
-    use diesel_async::RunQueryDsl;
+    use diesel_models_core::run::RunQueryDsl;
 
     if customer_ids.is_empty() {
         return Ok(vec![]);
@@ -128,7 +128,7 @@ pub async fn list_subscriptions_in_status(
     customer_ids: &[CustomerId],
     statuses: &[SubscriptionStatusEnum],
 ) -> DbResult<Vec<SignalSubscriptionRow>> {
-    use diesel_async::RunQueryDsl;
+    use diesel_models_core::run::RunQueryDsl;
 
     if customer_ids.is_empty() {
         return Ok(vec![]);
@@ -194,7 +194,7 @@ pub async fn list_last_failed_payments(
     tenant_id: TenantId,
     invoice_ids: &[InvoiceId],
 ) -> DbResult<Vec<FailedPaymentRow>> {
-    use diesel_async::RunQueryDsl;
+    use diesel_models_core::run::RunQueryDsl;
 
     if invoice_ids.is_empty() {
         return Ok(vec![]);
@@ -234,7 +234,7 @@ pub async fn list_pending_payment_retries(
     tenant_id: TenantId,
     invoice_ids: &[InvoiceId],
 ) -> DbResult<Vec<PendingRetryRow>> {
-    use diesel_async::RunQueryDsl;
+    use diesel_models_core::run::RunQueryDsl;
 
     if invoice_ids.is_empty() {
         return Ok(vec![]);
@@ -279,7 +279,7 @@ pub async fn list_open_invoices(
     tenant_id: TenantId,
     customer_id: CustomerId,
 ) -> DbResult<Vec<OpenInvoiceRow>> {
-    use diesel_async::RunQueryDsl;
+    use diesel_models_core::run::RunQueryDsl;
 
     diesel::sql_query(format!(
         r#"
@@ -312,7 +312,7 @@ pub async fn pending_cancellation_event(
     subscription_id: SubscriptionId,
 ) -> DbResult<Option<ScheduledEventId>> {
     use diesel::OptionalExtension;
-    use diesel_async::RunQueryDsl;
+    use diesel_models_core::run::RunQueryDsl;
 
     diesel::sql_query(
         r#"

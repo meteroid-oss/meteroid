@@ -1,8 +1,8 @@
 use crate::dead_letter::DeadLetterMessageRowNew;
 use crate::errors::IntoDbResult;
+use crate::run::RunQueryDsl;
 use crate::schema::dead_letter_message;
 use crate::{DbResult, PgConn};
-use diesel_async::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl DeadLetterMessageRowNew {

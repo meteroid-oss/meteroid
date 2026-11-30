@@ -107,7 +107,7 @@ async fn row(env: &TestEnv, invoice: InvoiceId) -> InvoicePaymentReminderRow {
 /// Stands the invoice in `status` directly, as a fixture: no payment moved it.
 async fn set_status(env: &TestEnv, invoice: InvoiceId, status: InvoicePaymentStatus) {
     use diesel::prelude::*;
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::invoice::dsl as i;
 
     let mut conn = env.conn().await;
@@ -163,7 +163,7 @@ fn meta<'a>(row: &'a EntityActivityRow, key: &str) -> Option<&'a serde_json::Val
 
 /// Every message on the email queue, visible or not: `(dedupe_key, total retry attempts)`.
 async fn queued(env: &TestEnv) -> Vec<(String, u32)> {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
 
     #[derive(diesel::QueryableByName)]
     struct Row {
@@ -200,7 +200,7 @@ async fn sent_rows(env: &TestEnv) -> Vec<SentEmailRow> {
 }
 
 async fn sql(env: &TestEnv, statement: &str) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     let mut conn = env.conn().await;
     diesel::sql_query(statement)
         .execute(&mut conn)

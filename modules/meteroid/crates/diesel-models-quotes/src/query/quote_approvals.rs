@@ -7,7 +7,7 @@ use crate::quote_approvals::{
 use crate::{DbResult, PgConn};
 use common_domain::ids::{QuoteApprovalId, QuoteApprovalRuleId, QuoteId, TenantId, UserId};
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl QuoteApprovalRuleRowNew {
@@ -15,7 +15,7 @@ impl QuoteApprovalRuleRowNew {
         use crate::schema::quote_approval_rule::dsl as d;
 
         let query = diesel::insert_into(d::quote_approval_rule).values(self);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .returning(QuoteApprovalRuleRow::as_returning())
             .get_result(conn)
@@ -37,7 +37,7 @@ impl QuoteApprovalRuleRow {
             .filter(d::archived_at.is_null())
             .order(d::created_at.asc())
             .select(QuoteApprovalRuleRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_results(conn)
             .await
@@ -58,7 +58,7 @@ impl QuoteApprovalRuleRow {
             .filter(d::id.eq(id))
             .filter(d::archived_at.is_null())
             .set(patch);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .returning(QuoteApprovalRuleRow::as_returning())
             .get_result(conn)
@@ -80,7 +80,7 @@ impl QuoteApprovalRuleRow {
             .filter(d::id.eq(id))
             .filter(d::archived_at.is_null())
             .set(d::archived_at.eq(common_clock::now().naive_utc()));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await
@@ -94,7 +94,7 @@ impl QuoteApprovalRowNew {
         use crate::schema::quote_approval::dsl as d;
 
         let query = diesel::insert_into(d::quote_approval).values(self);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .returning(QuoteApprovalRow::as_returning())
             .get_result(conn)
@@ -116,7 +116,7 @@ impl QuoteApprovalRow {
             .filter(d::tenant_id.eq(tenant_id))
             .filter(d::id.eq(id))
             .select(QuoteApprovalRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .first(conn)
             .await
@@ -137,7 +137,7 @@ impl QuoteApprovalRow {
             .filter(d::quote_id.eq(quote_id))
             .order(d::requested_at.desc())
             .select(QuoteApprovalRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .first(conn)
             .await
@@ -157,7 +157,7 @@ impl QuoteApprovalRow {
             .filter(d::status.eq(QuoteApprovalStatusEnum::Pending))
             .order(d::requested_at.asc())
             .select(QuoteApprovalRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_results(conn)
             .await
@@ -186,7 +186,7 @@ impl QuoteApprovalRow {
                 d::decided_at.eq(common_clock::now().naive_utc()),
                 d::decision_note.eq(note),
             ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .returning(QuoteApprovalRow::as_returning())
             .get_result(conn)

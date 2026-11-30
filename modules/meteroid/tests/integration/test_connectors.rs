@@ -225,7 +225,7 @@ async fn test_live_gateway_is_confined_to_production_tenants() {
         .expect_err("a tenant with a live connection must stay in production");
     assert_eq!(demoted.code(), tonic::Code::FailedPrecondition);
 
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use meteroid_store::repositories::connectors::refuse_test_credentials_on_production;
     let _ =
         refuse_test_credentials_on_production(&setup.store, production_id, &account(false), None)

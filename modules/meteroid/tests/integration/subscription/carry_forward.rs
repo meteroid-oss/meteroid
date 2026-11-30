@@ -295,9 +295,9 @@ async fn the_entity_minimum_converts_into_the_invoice_currency(#[future] test_en
 
 async fn collect_cards_with_stripe(env: &TestEnv) {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
     use diesel_models::connectors::ConnectorRowNew;
     use diesel_models::enums::{ConnectorProviderEnum, ConnectorStatusEnum, ConnectorTypeEnum};
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::invoicing_entity::dsl as ie;
 
     let mut conn = env.store().get_conn().await.expect("connection");
@@ -637,7 +637,7 @@ async fn a_debt_a_free_plan_will_not_take_reopens(#[future] test_env: TestEnv) {
 async fn a_debt_stranded_before_the_upgrade_reopens_at_start(#[future] test_env: TestEnv) {
     use chrono::TimeZone;
     use diesel::sql_types::Uuid;
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
 
     let env = test_env.await;
     set_min_charge(&env, Some(5_000)).await;
@@ -729,7 +729,7 @@ async fn a_debt_stranded_before_the_upgrade_reopens_at_start(#[future] test_env:
 async fn the_stranded_debts_pass_runs_once(#[future] test_env: TestEnv) {
     use chrono::TimeZone;
     use diesel::sql_types::Uuid;
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
 
     let env = test_env.await;
     assert_eq!(
@@ -810,7 +810,7 @@ struct Count {
 
 /// The customer emails and the webhook events queued so far.
 async fn queued(env: &TestEnv) -> (i64, i64) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     let mut conn = env.conn().await;
     let mut counts = Vec::new();
     for queue in ["send_email_request", "webhook_out"] {

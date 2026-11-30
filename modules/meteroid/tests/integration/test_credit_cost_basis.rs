@@ -7,7 +7,7 @@ use crate::test_customer_credit::{draft, finalize, line, pay_amount};
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, CreditGrantId};
 use diesel::sql_types::{BigInt, Nullable};
-use diesel_async::RunQueryDsl;
+use diesel_models::run::RunQueryDsl;
 use meteroid_domain::credit::{
     CreditCost, CreditGrant, CreditGrantSource, GrantClassification, LedgerEntryKind,
 };

@@ -8,11 +8,11 @@ use error_stack::ResultExt;
 impl QuoteAddOnRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<QuoteAddOnRow> {
         use crate::schema::quote_add_on::dsl::quote_add_on;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(quote_add_on).values(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -26,11 +26,11 @@ impl QuoteAddOnRowNew {
         conn: &mut PgConn,
     ) -> DbResult<Vec<QuoteAddOnRow>> {
         use crate::schema::quote_add_on::dsl::quote_add_on;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(quote_add_on).values(rows);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -48,7 +48,7 @@ impl QuoteAddOnRow {
     ) -> DbResult<Vec<AddOnId>> {
         use crate::schema::quote::dsl as q_dsl;
         use crate::schema::quote_add_on::dsl as qao_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if quote_ids.is_empty() {
             return Ok(vec![]);
@@ -60,7 +60,7 @@ impl QuoteAddOnRow {
             .filter(q_dsl::tenant_id.eq(tenant_id))
             .select(qao_dsl::add_on_id);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -78,7 +78,7 @@ impl QuoteAddOnRow {
         use crate::schema::quote::dsl as q_dsl;
         use crate::schema::quote_add_on::dsl as qao_dsl;
         use diesel::dsl::not;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if quote_ids.is_empty() {
             return Ok(vec![]);
@@ -91,7 +91,7 @@ impl QuoteAddOnRow {
             .filter(not(qao_dsl::product_id.is_null()))
             .select(qao_dsl::product_id);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let rows: Vec<Option<ProductId>> = query
             .get_results(conn)
@@ -107,13 +107,13 @@ impl QuoteAddOnRow {
         param_quote_id: QuoteId,
     ) -> DbResult<Vec<QuoteAddOnRow>> {
         use crate::schema::quote_add_on::dsl::{id, quote_add_on, quote_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = quote_add_on
             .filter(quote_id.eq(param_quote_id))
             .order(id.asc());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -124,11 +124,11 @@ impl QuoteAddOnRow {
 
     pub async fn delete_by_quote_id(conn: &mut PgConn, param_quote_id: QuoteId) -> DbResult<()> {
         use crate::schema::quote_add_on::dsl::{quote_add_on, quote_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::delete(quote_add_on.filter(quote_id.eq(param_quote_id)));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)

@@ -281,7 +281,7 @@ async fn a_checkout_starts_a_trial_asking_no_card_without_one(#[future] test_env
 #[rstest]
 #[tokio::test]
 async fn a_quote_deciding_at_the_end_converts_to_a_manual_trial(#[future] test_env: TestEnv) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use meteroid_store::repositories::quotes::QuotesInterface;
     let env = test_env.await;
     let quote_id = super::trial_offers::draft_quote(

@@ -16,7 +16,7 @@ use common_domain::ids::{
     AliasOr, BaseId, CustomerId, CustomerPaymentMethodId, EntitlementEntityId, ProductId, TenantId,
 };
 use diesel::{QueryableByName, sql_query, sql_types};
-use diesel_async::{AsyncConnection, RunQueryDsl, SimpleAsyncConnection};
+use diesel_async::{AsyncConnection, SimpleAsyncConnection};
 use diesel_models::PgConn;
 use diesel_models::credit_inputs::{CreditFeedCursor, CreditInputChangeRow};
 use diesel_models::customer_credit::CustomerCreditAccountRow;
@@ -25,6 +25,7 @@ use diesel_models::enums::CreditInputChangeKind;
 use diesel_models::errors::{DatabaseError, DatabaseErrorContainer};
 use diesel_models::products::ProductRowNew;
 use diesel_models::query::credit_inputs;
+use diesel_models::run::RunQueryDsl;
 use diesel_models::schema::sql_types::CreditInputChangeKindEnum;
 use meteroid_domain::entitlement_fold::GrantValue;
 use meteroid_domain::entitlements::{EntitlementNew, EntitlementSpec, FeatureKind, FeatureNew};

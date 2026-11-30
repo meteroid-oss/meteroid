@@ -7,7 +7,7 @@ use common_domain::ids::{BaseId, OrganizationId, SubscriptionId, TenantId};
 use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
 use diesel::QueryableByName;
 use diesel::sql_types::{BigInt, Text, Uuid as SqlUuid};
-use diesel_async::RunQueryDsl;
+use diesel_models::run::RunQueryDsl;
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::outbox_event::OutboxEvent;
 use meteroid_domain::pgmq::PgmqQueue;

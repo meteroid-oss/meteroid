@@ -64,7 +64,7 @@ struct Count {
 /// The rows a change writes, per table: the subscription's documents, facts and events, and the
 /// customer's credit notes and ledger.
 async fn written(env: &TestEnv, sub_id: SubscriptionId) -> Vec<(&'static str, i64)> {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
 
     let customer = env.get_subscription(sub_id).await.customer_id.as_uuid();
     let sub = sub_id.as_uuid();

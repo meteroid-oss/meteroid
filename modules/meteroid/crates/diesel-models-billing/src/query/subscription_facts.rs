@@ -9,7 +9,7 @@ use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::ids::{BaseId, SubscriptionId, TenantId};
 use diesel::sql_types::{Array, Date, Timestamp, Uuid as SqlUuid};
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 use uuid::Uuid;
 
@@ -54,7 +54,7 @@ impl SubscriptionPlanWindowRow {
             .order_by(w::from_date.asc())
             .select(SubscriptionPlanWindowRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -74,7 +74,7 @@ impl SubscriptionPlanWindowRow {
             .filter(w::to_date.is_null())
             .select(SubscriptionPlanWindowRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -126,7 +126,7 @@ impl SubscriptionPlanWindowRow {
             .values((&window, w::created_at.eq(common_clock::now().naive_utc())))
             .returning(SubscriptionPlanWindowRow::as_returning());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let opened = query
             .get_result(conn)

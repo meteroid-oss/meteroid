@@ -1,6 +1,6 @@
-use diesel_async::RunQueryDsl;
 use diesel_models::errors::DatabaseErrorContainer;
 use diesel_models::query::tenant_copy::{CopiedTable, OF_TENANT, copy_tenant_rows};
+use diesel_models::run::RunQueryDsl;
 use error_stack::Report;
 use scoped_futures::ScopedFutureExt;
 

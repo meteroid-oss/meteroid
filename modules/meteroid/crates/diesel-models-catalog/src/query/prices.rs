@@ -8,10 +8,10 @@ use error_stack::ResultExt;
 impl PriceRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<PriceRow> {
         use crate::schema::price::dsl::price;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(price).values(self);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -22,10 +22,10 @@ impl PriceRowNew {
 
     pub async fn insert_batch(conn: &mut PgConn, batch: &[PriceRowNew]) -> DbResult<Vec<PriceRow>> {
         use crate::schema::price::dsl::price;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(price).values(batch);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -38,12 +38,12 @@ impl PriceRowNew {
 impl PriceSuccessorRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<PriceRow> {
         use crate::schema::price::dsl::price;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(price)
             .values(self)
             .returning(PriceRow::as_returning());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -60,13 +60,13 @@ impl PriceRow {
         tenant_id: TenantId,
     ) -> DbResult<PriceRow> {
         use crate::schema::price::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = p_dsl::price
             .filter(p_dsl::id.eq(id))
             .filter(p_dsl::tenant_id.eq(tenant_id));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -82,7 +82,7 @@ impl PriceRow {
         tenant_id: TenantId,
     ) -> DbResult<Vec<PriceRow>> {
         use crate::schema::price::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         p_dsl::price
             .filter(p_dsl::product_id.eq(product_id))
@@ -103,7 +103,7 @@ impl PriceRow {
         tenant_id: TenantId,
     ) -> DbResult<Vec<PriceRow>> {
         use crate::schema::price::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = p_dsl::price
             .filter(p_dsl::product_id.eq(product_id))
@@ -112,7 +112,7 @@ impl PriceRow {
             .filter(p_dsl::supersedes.is_null())
             .select(PriceRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -128,7 +128,7 @@ impl PriceRow {
         tenant_id: TenantId,
     ) -> DbResult<bool> {
         use crate::schema::price::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::select(diesel::dsl::exists(
             p_dsl::price
@@ -147,14 +147,14 @@ impl PriceRow {
         tenant_id: TenantId,
     ) -> DbResult<Vec<PriceRow>> {
         use crate::schema::price::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = p_dsl::price
             .filter(p_dsl::id.eq_any(ids))
             .filter(p_dsl::tenant_id.eq(tenant_id))
             .select(PriceRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -170,7 +170,7 @@ impl PriceRow {
         tenant_id: TenantId,
     ) -> DbResult<Vec<PriceRow>> {
         use crate::schema::price::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if product_ids.is_empty() {
             return Ok(vec![]);
@@ -186,7 +186,7 @@ impl PriceRow {
             .order((p_dsl::product_id, p_dsl::created_at.desc()))
             .select(PriceRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -202,7 +202,7 @@ impl PriceRow {
         tenant_id: TenantId,
     ) -> DbResult<Vec<PriceRow>> {
         use crate::schema::price::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if product_ids.is_empty() {
             return Ok(vec![]);
@@ -217,7 +217,7 @@ impl PriceRow {
             .order((p_dsl::product_id, p_dsl::currency, p_dsl::created_at.desc()))
             .select(PriceRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -233,7 +233,7 @@ impl PriceRow {
         tenant_id: TenantId,
     ) -> DbResult<Vec<PriceRow>> {
         use crate::schema::price::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if roots.is_empty() {
             return Ok(vec![]);
@@ -249,7 +249,7 @@ impl PriceRow {
             ))
             .select(PriceRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -260,7 +260,7 @@ impl PriceRow {
 
     pub async fn archive(conn: &mut PgConn, id: PriceId, tenant_id: TenantId) -> DbResult<()> {
         use crate::schema::price::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let now = common_clock::now().naive_utc();
         let query = diesel::update(p_dsl::price)
@@ -268,7 +268,7 @@ impl PriceRow {
             .filter(p_dsl::tenant_id.eq(tenant_id))
             .set(p_dsl::archived_at.eq(Some(now)));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)

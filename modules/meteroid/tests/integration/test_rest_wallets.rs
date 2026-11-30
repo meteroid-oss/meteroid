@@ -512,7 +512,7 @@ async fn rest_top_ups_charge_once_per_key() {
     );
     {
         use diesel::{ExpressionMethods, QueryDsl};
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::customer::dsl as c;
         let mut conn = fixture.setup.store.get_conn().await.unwrap();
         diesel::update(c::customer.filter(c::id.eq(CUST_UBER_ID)))
@@ -1028,7 +1028,7 @@ async fn rest_wallet_threshold_is_the_wallet_of_its_currency() {
     // Written as stored by the usage controls, which own the thresholds' write path.
     {
         use diesel::{ExpressionMethods, QueryDsl};
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::customer_credit_account::dsl as a;
         let mut conn = fixture.setup.store.get_conn().await.unwrap();
         diesel::update(a::customer_credit_account.filter(a::id.eq(wallet.id)))

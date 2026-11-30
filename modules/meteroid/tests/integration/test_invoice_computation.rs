@@ -755,7 +755,7 @@ async fn renewal_details(
     conn: &mut PgConn,
     subscription_id: common_domain::ids::SubscriptionId,
 ) -> meteroid_domain::SubscriptionDetails {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     diesel::sql_query(
         "UPDATE subscription SET current_period_start = $1, current_period_end = $2 WHERE id = $3",
     )
@@ -773,7 +773,7 @@ async fn renewal_details(
 
 /// Whether the LeetCode plan quotes its prices tax-included, for the subscriptions created next.
 async fn set_leetcode_tax_inclusive(conn: &mut PgConn, tax_inclusive: bool) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     diesel::sql_query("UPDATE plan_version SET tax_inclusive = $1 WHERE id = $2")
         .bind::<diesel::sql_types::Bool, _>(tax_inclusive)
         .bind::<diesel::sql_types::Uuid, _>(*PLAN_VERSION_1_LEETCODE_ID)

@@ -1760,7 +1760,7 @@ impl PendingEventRow {
 pub async fn write_pending_scheduled_changes(
     conn: &mut PgConn,
 ) -> StoreResult<Result<PendingConversion, LiveChangesUnwritten>> {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
 
     #[derive(diesel::QueryableByName)]
     struct Exists {
@@ -1832,7 +1832,8 @@ fn sql_error(error: diesel::result::Error) -> Report<StoreError> {
 /// One pending change written as facts and moved to `subscription_change` with them; rolled back
 /// whole when it cannot be.
 async fn write_pending_event(conn: &mut PgConn, row: PendingEventRow) -> StoreResult<()> {
-    use diesel_async::{AsyncConnection, RunQueryDsl};
+    use diesel_async::AsyncConnection;
+    use diesel_models::run::RunQueryDsl;
 
     let event = row.event()?;
     let event = &event;

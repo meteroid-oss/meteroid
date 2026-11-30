@@ -331,7 +331,7 @@ async fn member_removal_waits_for_an_assignment_holding_the_membership(
     #[future] test_env: TestEnv,
 ) {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::customer::dsl as c;
 
     let env = test_env.await;

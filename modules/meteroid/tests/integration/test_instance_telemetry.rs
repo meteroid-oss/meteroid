@@ -2,7 +2,7 @@
 //! production tenants only.
 
 use common_config::instance_telemetry::InstanceTelemetryConfig;
-use diesel_async::RunQueryDsl;
+use diesel_models::run::RunQueryDsl;
 use meteroid::services::instance_telemetry::InstanceTelemetryService;
 use meteroid_store::repositories::instance_telemetry::InstanceTelemetryInterface;
 use meteroid_store::store::PgPool;

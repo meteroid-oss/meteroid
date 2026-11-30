@@ -629,7 +629,7 @@ async fn a_schedule_is_valued_phase_by_phase_without_storing_it(#[future] test_e
     };
     async fn stored(env: &TestEnv) -> (i64, i64) {
         use diesel::{ExpressionMethods, QueryDsl};
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::{customer, subscription};
         let mut conn = env.conn().await;
         let subscriptions = subscription::table

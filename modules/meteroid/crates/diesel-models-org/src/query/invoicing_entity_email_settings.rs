@@ -7,7 +7,7 @@ use chrono::NaiveDateTime;
 use common_domain::ids::{InvoicingEntityId, TenantId};
 use diesel::upsert::excluded;
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 diesel::define_sql_function! {
@@ -35,7 +35,7 @@ impl InvoicingEntityEmailSettingsRowNew {
             .values(self)
             .on_conflict_do_nothing()
             .returning(InvoicingEntityEmailSettingsRow::as_returning());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -67,7 +67,7 @@ impl InvoicingEntityEmailSettingsRowNew {
                 s_dsl::updated_at.eq(now),
             ))
             .returning(InvoicingEntityEmailSettingsRow::as_returning());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -99,7 +99,7 @@ impl InvoicingEntityEmailSettingsRowNew {
                     s_dsl::updated_at.eq(now),
                 ))
                 .returning(InvoicingEntityEmailSettingsRow::as_returning());
-            crate::debug_sql(&query);
+            let query = crate::debug_sql(query);
             query.get_result(conn).await
         } else {
             let query = insert
@@ -111,7 +111,7 @@ impl InvoicingEntityEmailSettingsRowNew {
                     s_dsl::updated_at.eq(now),
                 ))
                 .returning(InvoicingEntityEmailSettingsRow::as_returning());
-            crate::debug_sql(&query);
+            let query = crate::debug_sql(query);
             query.get_result(conn).await
         };
 
@@ -133,7 +133,7 @@ impl InvoicingEntityEmailSettingsRow {
             .filter(s_dsl::tenant_id.eq(tenant_id))
             .filter(s_dsl::invoicing_entity_id.eq(invoicing_entity_id))
             .select(InvoicingEntityEmailSettingsRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)

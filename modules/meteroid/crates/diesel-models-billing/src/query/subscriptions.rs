@@ -12,7 +12,7 @@ use diesel::{
     OptionalExtension, PgSortExpressionMethods, PgTextExpressionMethods, QueryDsl,
     SelectableHelper,
 };
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 
 use crate::enums::ConnectorProviderEnum;
 use crate::extend::connection_metadata;
@@ -29,7 +29,7 @@ impl SubscriptionRowNew {
 
         let query = diesel::insert_into(subscription).values(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -89,7 +89,7 @@ impl SubscriptionRow {
 
         let query = diesel::insert_into(subscription).values(batch);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -117,7 +117,7 @@ impl SubscriptionRow {
             )
             .select(SubscriptionForDisplayRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result::<SubscriptionForDisplayRow>(conn)
@@ -183,7 +183,7 @@ impl SubscriptionRow {
             )
             .select((current_period_start, current_period_end));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result::<(NaiveDate, Option<NaiveDate>)>(conn)
@@ -211,7 +211,7 @@ impl SubscriptionRow {
             .order(id.desc())
             .select(SubscriptionForDisplayRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -238,7 +238,7 @@ impl SubscriptionRow {
             )
             .select(SubscriptionForDisplayRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -263,7 +263,7 @@ impl SubscriptionRow {
             )
             .select(SubscriptionForDisplayRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -286,7 +286,7 @@ impl SubscriptionRow {
             .inner_join(s_dsl::subscription.on(s_dsl::id.nullable().eq(i_dsl::subscription_id)))
             .select(s_dsl::id);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result::<SubscriptionId>(conn)
@@ -401,7 +401,7 @@ impl SubscriptionRow {
             .select(SubscriptionForDisplayRow::as_select())
             .paginate(pagination);
 
-        crate::debug_sql(&paginated_query);
+        let paginated_query = crate::debug_sql(paginated_query);
 
         paginated_query
             .load_and_count_pages::<SubscriptionForDisplayRow>(conn)
@@ -446,7 +446,7 @@ impl SubscriptionRow {
         )
         .set(patch);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -485,7 +485,7 @@ impl SubscriptionRow {
             .filter(s_dsl::status.eq_any(active_statuses))
             .select(SubscriptionRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -535,7 +535,7 @@ impl SubscriptionRow {
             .filter(s_dsl::status.ne(SubscriptionStatusEnum::Aborted))
             .select(SubscriptionRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -627,7 +627,7 @@ impl SubscriptionForDisplayRow {
         .limit(limit)
         .select(SubscriptionForDisplayRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)

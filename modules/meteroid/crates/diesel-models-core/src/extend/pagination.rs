@@ -1,10 +1,11 @@
+use crate::run::RunQueryDsl;
 use diesel::{
     QueryId, QueryResult,
     pg::Pg,
     query_builder::{AstPass, Query, QueryFragment},
     sql_types::BigInt,
 };
-use diesel_async::{AsyncPgConnection, RunQueryDsl, methods::LoadQuery};
+use diesel_async::{AsyncPgConnection, methods::LoadQuery};
 
 #[derive(Default)]
 pub struct PaginationRequest {

@@ -1,4 +1,4 @@
-use diesel_async::RunQueryDsl;
+use crate::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 use crate::errors::IntoDbResult;

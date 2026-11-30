@@ -394,8 +394,8 @@ pub(crate) async fn cancellation_keeps_advance(
     subscription_id: SubscriptionId,
 ) -> StoreResult<bool> {
     use diesel::{ExpressionMethods, OptionalExtension, QueryDsl};
-    use diesel_async::RunQueryDsl;
     use diesel_models::errors::IntoDbResult;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::subscription_ending::dsl as e;
     Ok(db(e::subscription_ending
         .filter(e::subscription_id.eq(subscription_id))
@@ -414,8 +414,8 @@ async fn cancellation_at(
     subscription_id: SubscriptionId,
 ) -> StoreResult<Option<(TenantId, NaiveDateTime)>> {
     use diesel::{ExpressionMethods, OptionalExtension, QueryDsl};
-    use diesel_async::RunQueryDsl;
     use diesel_models::errors::IntoDbResult;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::subscription_ending::dsl as e;
     db(e::subscription_ending
         .filter(e::subscription_id.eq(subscription_id))

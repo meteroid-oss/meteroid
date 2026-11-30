@@ -2426,7 +2426,7 @@ async fn a_change_without_auto_advance_settles_the_draft_once_issued() {
 #[rstest]
 #[tokio::test]
 async fn a_deferred_seat_credit_reads_the_seats_billed(#[future] test_env: TestEnv) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
 
     let env = test_env.await;
     env.set_consolidate_and_grace(false, 720).await;
@@ -2523,7 +2523,7 @@ async fn a_consolidated_invoice_issued_after_the_change_is_settled(#[future] tes
 #[rstest]
 #[tokio::test]
 async fn the_sweep_settles_an_invoice_issued_without_it(#[future] test_env: TestEnv) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
 
     let env = test_env.await;
     env.set_consolidate_and_grace(false, 720).await;
@@ -2620,7 +2620,7 @@ async fn a_change_racing_the_issue_of_the_draft_credits_it_once(#[future] test_e
 #[tokio::test]
 async fn a_tax_included_period_is_credited_alike_issued_or_draft(#[future] test_env: TestEnv) {
     use diesel::ExpressionMethods;
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
 
     let env = test_env.await;
     env.set_consolidate_and_grace(false, 720).await;
@@ -3577,7 +3577,7 @@ async fn the_sweep_follows_a_refund_of_a_kept_payment_the_previous_release_recor
     #[future] test_env: TestEnv,
 ) {
     use diesel::sql_types::{BigInt, Uuid as SqlUuid};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
 
     let env = test_env.await;
     let (_, payment, _) = kept_plan_change_payment(&env).await;
@@ -3633,7 +3633,7 @@ async fn the_sweep_follows_a_refund_of_a_kept_payment_the_previous_release_recor
 #[rstest]
 #[tokio::test]
 async fn a_plan_change_checkout_left_unauthenticated_expires(#[future] test_env: TestEnv) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use meteroid_domain::connectors::MockChargeBehavior;
     use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 
@@ -3687,7 +3687,7 @@ async fn a_plan_change_checkout_left_unauthenticated_expires(#[future] test_env:
 }
 
 async fn aged(env: &TestEnv, session: common_domain::ids::CheckoutSessionId) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     let mut conn = env.conn().await;
     diesel::sql_query(
         "UPDATE payment_transaction SET created_at = now() - interval '2 days' \
@@ -3874,7 +3874,7 @@ async fn a_later_payment_overpaying_a_plan_change_invoice_is_kept_once(
 #[rstest]
 #[tokio::test]
 async fn the_sweep_visits_every_switch_page_by_page(#[future] test_env: TestEnv) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
 
     let env = test_env.await;
     env.set_consolidate_and_grace(false, 720).await;
@@ -3930,7 +3930,7 @@ async fn the_sweep_visits_every_switch_page_by_page(#[future] test_env: TestEnv)
 #[rstest]
 #[tokio::test]
 async fn the_cleanup_keeps_a_checkout_anchoring_a_payment(#[future] test_env: TestEnv) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use meteroid_domain::connectors::MockChargeBehavior;
     use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 
@@ -4377,7 +4377,7 @@ async fn held_draft_switch(env: &TestEnv) -> (SubscriptionId, Invoice) {
 }
 
 async fn run_sql(env: &TestEnv, sql: &str) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     let mut conn = env.conn().await;
     diesel::sql_query(sql)
         .execute(&mut conn)
@@ -4396,7 +4396,7 @@ struct SwitchCheck {
 }
 
 async fn switch_check(env: &TestEnv, sub_id: SubscriptionId) -> SwitchCheck {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     let mut conn = env.conn().await;
     diesel::sql_query(
         "SELECT outgoing_checked_at AS checked_at, outgoing_next_check_at AS next_check_at, \
@@ -4484,7 +4484,7 @@ async fn the_sweep_backs_off_a_held_draft_and_returns_once_it_is_issued(
 #[rstest]
 #[tokio::test]
 async fn the_sweep_waits_for_a_finalization_in_flight(#[future] test_env: TestEnv) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use std::sync::atomic::{AtomicBool, Ordering};
 
     let env = test_env.await;
@@ -4534,7 +4534,7 @@ async fn the_sweep_waits_for_a_finalization_in_flight(#[future] test_env: TestEn
 #[rstest]
 #[tokio::test]
 async fn a_plan_change_locks_the_customer_before_the_subscription(#[future] test_env: TestEnv) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
 
     let env = test_env.await;
     halyard(&env, CreditExpiry::BillingPeriod).await;
@@ -4590,7 +4590,7 @@ async fn a_plan_change_locks_the_customer_before_the_subscription(#[future] test
 #[rstest]
 #[tokio::test]
 async fn a_deferred_seat_credit_reads_the_seats_before_the_new_plan_s(#[future] test_env: TestEnv) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use meteroid_domain::price_components::{DowngradePolicy, UpgradePolicy};
 
     let env = test_env.await;
@@ -4674,7 +4674,7 @@ struct EventOutcome {
 async fn a_scheduled_cancellation_racing_a_seat_update_or_a_change_never_deadlocks(
     #[future] test_env: TestEnv,
 ) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use meteroid_domain::SlotUpgradeBillingMode;
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 
@@ -4861,7 +4861,7 @@ fn rows_read(node: &serde_json::Value, relation: &str) -> f64 {
 #[rstest]
 #[tokio::test]
 async fn a_sweep_page_reads_one_page_of_switches(#[future] test_env: TestEnv) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::subscription_events::INCOMPLETE_SETTLING_SWITCHES_PAGE;
 
     let env = test_env.await;

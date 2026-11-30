@@ -9,8 +9,8 @@ use common_domain::ids::{
     AddOnId, BaseId, PlanId, PlanVersionId, PriceComponentId, PriceId, ProductId, SubscriptionId,
 };
 use diesel::{ExpressionMethods, QueryDsl};
-use diesel_async::RunQueryDsl;
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
+use diesel_models::run::RunQueryDsl;
 use meteroid_domain::price_components::UsagePricingModel;
 use meteroid_domain::{BillingType, Invoice, LineItemKind, UsagePeriod};
 use meteroid_store::clients::usage::{

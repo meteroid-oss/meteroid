@@ -2920,8 +2920,8 @@ async fn test_amendment_removal_nets_the_coupon_and_returns_promotional_credit(
 async fn test_immediate_amendment_under_a_minimum_commitment_is_refused(
     #[future] test_env: TestEnv,
 ) {
-    use diesel_async::RunQueryDsl;
     use diesel_models::plan_version_adjustments::PlanVersionAdjustmentRowNew;
+    use diesel_models::run::RunQueryDsl;
 
     let env = test_env.await;
     diesel::insert_into(diesel_models::schema::plan_version_adjustment::table)
@@ -3546,7 +3546,7 @@ async fn an_increase_after_the_watermark_on_a_charge_billed_before_it_is_billed(
     #[future] test_env: TestEnv,
 ) {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::subscription::dsl as s;
 
     let env = test_env.await;
@@ -3664,7 +3664,7 @@ async fn a_raise_after_a_lowering_past_the_watermark_bills_what_the_note_took_ba
 ) {
     use chrono::{TimeZone, Utc};
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::subscription::dsl as s;
 
     let env = test_env.await;

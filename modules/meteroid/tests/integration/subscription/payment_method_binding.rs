@@ -12,7 +12,7 @@ use crate::harness::{InvoicesAssertExt, TestEnv, subscription, test_env};
 
 async fn transaction_count(env: &TestEnv) -> i64 {
     use diesel::prelude::*;
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::payment_transaction::dsl as pt;
 
     pt::payment_transaction

@@ -193,7 +193,7 @@ async fn a_signup_subscribes_in_the_customers_currency_in_the_journeys_option() 
     );
     {
         use diesel::{ExpressionMethods, QueryDsl};
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::{customer, subscription};
         let mut conn = env.conn().await;
         let customers: Vec<Option<String>> = customer::table

@@ -7,7 +7,7 @@ use common_domain::ids::{
     BaseId, CreditNoteId, InvoiceId, PaymentTransactionId, TenantId, WalletId,
 };
 use diesel::sql_types::{BigInt, Bool, Uuid as SqlUuid};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 #[derive(Debug, Clone, Copy, diesel::QueryableByName)]

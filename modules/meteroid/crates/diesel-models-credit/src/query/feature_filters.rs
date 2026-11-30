@@ -25,7 +25,7 @@ impl FeatureRow {
     ) -> DbResult<Vec<FeatureWithProductRow>> {
         use crate::schema::feature::dsl as f_dsl;
         use crate::schema::product;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let mut query = f_dsl::feature
             .left_join(
@@ -57,7 +57,7 @@ impl FeatureRow {
             query = query.filter(f_dsl::id.gt(after));
         }
         let query = query.order(f_dsl::id.asc()).limit(limit);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let rows: Vec<(FeatureRow, Option<(ProductId, String)>)> = query
             .get_results(conn)

@@ -10,13 +10,13 @@ use error_stack::ResultExt;
 impl TaxCategoryRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<TaxCategoryRow> {
         use crate::schema::tax_category::dsl as tc;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(tc::tax_category)
             .values(self)
             .returning(TaxCategoryRow::as_returning());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -33,14 +33,14 @@ impl TaxCategoryRow {
         tenant_id: TenantId,
     ) -> DbResult<Vec<TaxCategoryRow>> {
         use crate::schema::tax_category::dsl as tc;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = tc::tax_category
             .filter(tc::tenant_id.is_null().or(tc::tenant_id.eq(tenant_id)))
             .select(TaxCategoryRow::as_select())
             .order(tc::name.asc());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -56,7 +56,7 @@ impl TaxCategoryRow {
         tenant_id: TenantId,
     ) -> DbResult<bool> {
         use crate::schema::tax_category::dsl as tc;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::select(diesel::dsl::exists(
             tc::tax_category
@@ -64,7 +64,7 @@ impl TaxCategoryRow {
                 .filter(tc::tenant_id.is_null().or(tc::tenant_id.eq(tenant_id))),
         ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -83,7 +83,7 @@ impl TaxCategoryRow {
         parent_id: Option<TaxCategoryId>,
     ) -> DbResult<Option<TaxCategoryRow>> {
         use crate::schema::tax_category::dsl as tc;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(tc::tax_category)
             .filter(tc::id.eq(id))
@@ -92,7 +92,7 @@ impl TaxCategoryRow {
             .set((tc::name.eq(name), tc::parent_id.eq(parent_id)))
             .returning(TaxCategoryRow::as_returning());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -110,14 +110,14 @@ impl TaxCategoryRow {
         tenant_id: TenantId,
     ) -> DbResult<usize> {
         use crate::schema::tax_category::dsl as tc;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::delete(tc::tax_category)
             .filter(tc::id.eq(id))
             .filter(tc::tenant_id.eq(tenant_id))
             .filter(tc::is_builtin.eq(false));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)

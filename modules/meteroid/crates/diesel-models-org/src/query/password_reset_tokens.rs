@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use common_domain::ids::UserId;
 use diesel::prelude::ExpressionMethods;
 use diesel::{OptionalExtension, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl PasswordResetTokenRowNew {
@@ -14,7 +14,7 @@ impl PasswordResetTokenRowNew {
         use crate::schema::password_reset_token::dsl as d;
 
         let query = diesel::insert_into(d::password_reset_token).values(self);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -41,7 +41,7 @@ impl PasswordResetTokenRow {
             .filter(d::expires_at.gt(now))
             .set(d::consumed_at.eq(now))
             .returning(PasswordResetTokenRow::as_returning());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -62,7 +62,7 @@ impl PasswordResetTokenRow {
             .filter(d::user_id.eq(user_id))
             .filter(d::consumed_at.is_null())
             .set(d::consumed_at.eq(now));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -78,7 +78,7 @@ impl PasswordResetTokenRow {
         use crate::schema::password_reset_token::dsl as d;
 
         let query = diesel::delete(d::password_reset_token).filter(d::expires_at.lt(before));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)

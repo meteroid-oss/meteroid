@@ -1713,7 +1713,7 @@ async fn a_phase_leaving_a_fee_out_bills_it_as_before_the_phases(#[future] test_
 #[rstest]
 #[tokio::test]
 async fn a_phase_keeps_the_day_marker_an_amendment_leaves(#[future] test_env: TestEnv) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     let env = test_env.await;
     env.set_now(at(1, 15, 12));
     let starter = starter_from_jan_1(&env).await;
@@ -2430,7 +2430,7 @@ async fn a_priced_fee_without_its_stored_fee_takes_a_floor_and_a_discount(
     #[future] test_env: TestEnv,
 ) {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::subscription_component::dsl as c;
 
     let env = test_env.await;

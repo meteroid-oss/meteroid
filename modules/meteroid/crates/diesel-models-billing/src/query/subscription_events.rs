@@ -37,13 +37,13 @@ struct CadenceOrigin {
 impl SubscriptionEventRow {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<SubscriptionEventRow> {
         use crate::schema::subscription_event::dsl::subscription_event;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(subscription_event)
             .values(self)
             .returning(SubscriptionEventRow::as_returning());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -57,13 +57,13 @@ impl SubscriptionEventRow {
         events: Vec<&SubscriptionEventRow>,
     ) -> DbResult<Vec<SubscriptionEventRow>> {
         use crate::schema::subscription_event::dsl::subscription_event;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(subscription_event)
             .values(events)
             .returning(SubscriptionEventRow::as_returning());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -80,14 +80,14 @@ impl SubscriptionEventRow {
         use crate::schema::subscription_event::dsl::{
             applies_to, subscription_event, subscription_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = subscription_event
             .filter(subscription_id.eq(subscription_uid))
             .filter(applies_to.eq(date))
             .select(SubscriptionEventRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -107,7 +107,7 @@ impl SubscriptionEventRow {
             applies_to, event_type, subscription_event, subscription_id,
         };
         use diesel::dsl::exists;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::select(exists(
             subscription_event
@@ -134,7 +134,7 @@ impl SubscriptionEventRow {
             event_type, subscription_event, subscription_id,
         };
         use diesel::dsl::exists;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::select(exists(
             subscription_event
@@ -161,7 +161,7 @@ impl SubscriptionEventRow {
         use crate::schema::subscription_event::dsl::{
             applies_to, event_type, subscription_event, subscription_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         subscription_event
             .filter(subscription_id.eq(subscription_uid))
@@ -184,7 +184,7 @@ impl SubscriptionEventRow {
         conn: &mut PgConn,
         subscription_uid: SubscriptionId,
     ) -> DbResult<Option<(common_domain::ids::PlanVersionId, NaiveDate)>> {
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::sql_query(
             "SELECT details ->> 'old_plan_version_id' AS version, applies_to \
@@ -216,7 +216,7 @@ impl SubscriptionEventRow {
             common_domain::ids::PlanVersionId,
         )>,
     > {
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::sql_query(
             "SELECT applies_to, details ->> 'old_plan_version_id' AS old_version, \
@@ -261,7 +261,7 @@ impl SubscriptionEventRow {
         on: NaiveDate,
     ) -> DbResult<Option<NaiveDate>> {
         use diesel::sql_types::{Date, Uuid};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::sql_query(
             "SELECT max((details ->> 'cadence_origin')::date) AS origin \
@@ -288,7 +288,7 @@ impl SubscriptionEventRow {
         origin: NaiveDate,
     ) -> DbResult<usize> {
         use diesel::sql_types::{Date, Uuid};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         lock.on(conn);
         let recorded = diesel::sql_query(
@@ -330,14 +330,14 @@ impl SubscriptionEventRow {
         use crate::schema::subscription_event::dsl::{
             bi_mrr_movement_log_id, event_type, subscription_event, subscription_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::delete(subscription_event)
             .filter(subscription_id.eq(subscription_uid))
             .filter(event_type.eq(SubscriptionEventType::Cancelled))
             .filter(bi_mrr_movement_log_id.is_null());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -355,7 +355,7 @@ impl SubscriptionEventRow {
         use crate::schema::subscription_event::dsl::{
             applies_to, event_type, subscription_event, subscription_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = subscription_event
             .filter(subscription_id.eq(subscription_uid))
@@ -363,7 +363,7 @@ impl SubscriptionEventRow {
             .filter(applies_to.eq(date))
             .select(SubscriptionEventRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -384,7 +384,7 @@ impl SubscriptionEventRow {
             applies_to, event_type, subscription_event, subscription_id,
         };
         use diesel::dsl::exists;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::select(exists(
             subscription_event
@@ -411,7 +411,7 @@ impl SubscriptionEventRow {
         use crate::schema::subscription_event::dsl::{
             applies_to, event_type, subscription_event, subscription_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         subscription_event
             .filter(subscription_id.eq(subscription_uid))
@@ -440,7 +440,7 @@ impl SubscriptionEventRow {
         use crate::schema::subscription_event::dsl::{
             applies_to, created_at, event_type, subscription_event, subscription_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         subscription_event
             .filter(subscription_id.eq(subscription_uid))
@@ -472,7 +472,7 @@ impl SubscriptionEventRow {
         use crate::schema::subscription_event::dsl::{
             applies_to, event_type, subscription_event, subscription_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         subscription_event
             .filter(subscription_id.eq(subscription_uid))
@@ -499,7 +499,7 @@ impl SubscriptionEventRow {
         use crate::schema::subscription_event::dsl::{
             applies_to, event_type, subscription_event, subscription_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let kinds: Vec<Option<String>> = subscription_event
             .filter(subscription_id.eq(subscription_uid))
@@ -530,7 +530,7 @@ impl SubscriptionEventRow {
         use crate::schema::subscription_event::dsl::{
             applies_to, created_at, details, event_type, subscription_event, subscription_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         subscription_event
             .filter(subscription_id.eq(subscription_uid))
@@ -557,7 +557,7 @@ impl SubscriptionEventRow {
         subscription_uid: SubscriptionId,
     ) -> DbResult<usize> {
         use diesel::sql_types::Uuid;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::sql_query(
             "DELETE FROM subscription_event ev \
@@ -583,7 +583,7 @@ impl SubscriptionEventRow {
         record: serde_json::Value,
     ) -> DbResult<usize> {
         use diesel::sql_types::{Date, Jsonb, Uuid};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::sql_query(
             "UPDATE subscription_event \
@@ -611,7 +611,7 @@ impl SubscriptionEventRow {
         note_ids: &[uuid::Uuid],
     ) -> DbResult<usize> {
         use diesel::sql_types::{Date, Jsonb, Text, Uuid};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let ids =
             serde_json::to_value(note_ids.iter().map(ToString::to_string).collect::<Vec<_>>())
@@ -638,7 +638,7 @@ impl SubscriptionEventRow {
         subscription_uid: SubscriptionId,
     ) -> DbResult<Vec<uuid::Uuid>> {
         use diesel::sql_types::{Text, Uuid};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         #[derive(diesel::QueryableByName)]
         struct Note {
@@ -670,7 +670,7 @@ impl SubscriptionEventRow {
         at: NaiveDate,
     ) -> DbResult<usize> {
         use diesel::sql_types::{Date, Text, Uuid};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::sql_query(
             "UPDATE subscription_event SET details = details || '{\"outgoing_complete\": true}' \
@@ -700,7 +700,7 @@ impl SubscriptionEventRow {
         customer: Option<common_domain::ids::CustomerId>,
     ) -> DbResult<Vec<SettlingSwitchDue>> {
         use diesel::sql_types::{BigInt, Bool, Date, Timestamp, Uuid};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         #[derive(diesel::QueryableByName)]
         struct Pending {
@@ -759,7 +759,7 @@ impl SubscriptionEventRow {
         reset: bool,
     ) -> DbResult<usize> {
         use diesel::sql_types::{Bool, Date, Text, Timestamp, Uuid};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::sql_query(
             "UPDATE subscription_event \
@@ -787,13 +787,13 @@ impl SubscriptionEventRow {
         delta: i64,
     ) -> DbResult<()> {
         use crate::schema::subscription_event::dsl::{id, mrr_delta, subscription_event};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(subscription_event)
             .filter(id.eq(event_id))
             .set(mrr_delta.eq(Some(delta)));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -812,13 +812,13 @@ impl SubscriptionEventRow {
             bi_mrr_movement_log_id, id, subscription_event,
         };
         use diesel::ExpressionMethods;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(subscription_event)
             .filter(id.eq(event_id))
             .set(bi_mrr_movement_log_id.eq(Some(mrr_log_id)));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -838,7 +838,7 @@ impl SubscriptionEventRow {
         subscription_uid: SubscriptionId,
     ) -> DbResult<bool> {
         use diesel::sql_types::Uuid;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         lock.on(conn);
         diesel::sql_query(

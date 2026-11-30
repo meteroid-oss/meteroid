@@ -683,7 +683,7 @@ impl Env {
     }
 
     async fn set_draft(&self, draft: bool) {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         diesel::sql_query("UPDATE plan_version SET is_draft_version = $1 WHERE id = $2")
             .bind::<diesel::sql_types::Bool, _>(draft)
             .bind::<diesel::sql_types::Uuid, _>(*VERSION)
@@ -1198,7 +1198,7 @@ async fn test_a_plan_version_names_the_feature_setting_its_credit_rule() {
 
     // Allow overage keeps the version's cap on the unit; another denomination keeps its rule.
     {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         diesel::sql_query(
             "UPDATE plan_version SET credit_exhausted_rule = 'INVOICE_UP_TO',
                  credit_exhausted_caps = '{\"EMAILS\": 300, \"EUR\": 5000}'::jsonb WHERE id = $1",
@@ -1539,7 +1539,7 @@ impl Env {
     }
 
     async fn set_version_rule(&self, rule: &str) {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         diesel::sql_query(
             "UPDATE plan_version
              SET credit_exhausted_rule = $1::\"CreditExhaustedRuleEnum\" WHERE id = $2",
@@ -1667,7 +1667,7 @@ async fn under_the_unit_lock<T: Send + 'static>(
     env: &Env,
     write: impl std::future::Future<Output = T> + Send + 'static,
 ) -> T {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     let mut holder = env.store().get_conn().await.unwrap();
     diesel::sql_query("BEGIN")
         .execute(&mut holder)

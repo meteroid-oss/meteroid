@@ -10,7 +10,7 @@ use error_stack::ResultExt;
 impl HistoricalRatesFromUsdRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<HistoricalRatesFromUsdRow> {
         use crate::schema::historical_rates_from_usd::dsl as r_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(r_dsl::historical_rates_from_usd)
             .values(self)
@@ -20,7 +20,7 @@ impl HistoricalRatesFromUsdRowNew {
                 r_dsl::rates.eq(excluded(r_dsl::rates)),
                 r_dsl::updated_at.eq(excluded(r_dsl::updated_at)),
             ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -34,7 +34,7 @@ impl HistoricalRatesFromUsdRowNew {
         values: Vec<HistoricalRatesFromUsdRowNew>,
     ) -> DbResult<()> {
         use crate::schema::historical_rates_from_usd::dsl as r_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(r_dsl::historical_rates_from_usd)
             .values(values)
@@ -45,7 +45,7 @@ impl HistoricalRatesFromUsdRowNew {
                 r_dsl::updated_at.eq(excluded(r_dsl::updated_at)),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -62,13 +62,13 @@ impl HistoricalRatesFromUsdRow {
         conn: &mut PgConn,
     ) -> DbResult<Option<HistoricalRatesFromUsdRow>> {
         use crate::schema::historical_rates_from_usd::dsl as r_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = r_dsl::historical_rates_from_usd
             .filter(r_dsl::date.le(date))
             .order(r_dsl::date.desc())
             .limit(1);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -83,7 +83,7 @@ impl HistoricalRatesFromUsdRow {
         dates: &[chrono::NaiveDate],
         conn: &mut PgConn,
     ) -> DbResult<Vec<HistoricalRatesFromUsdRow>> {
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::sql_query(
             r"
@@ -106,10 +106,10 @@ impl HistoricalRatesFromUsdRow {
 
     pub async fn latest(conn: &mut PgConn) -> DbResult<Option<HistoricalRatesFromUsdRow>> {
         use crate::schema::historical_rates_from_usd::dsl as r_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = r_dsl::historical_rates_from_usd.order(r_dsl::date.desc());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)

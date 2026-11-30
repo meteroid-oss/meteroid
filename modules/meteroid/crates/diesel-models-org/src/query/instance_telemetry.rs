@@ -3,7 +3,7 @@ use crate::instance_telemetry::{InstanceTelemetryRow, InstanceUsageRow};
 use crate::{DbResult, PgConn};
 use chrono::NaiveDateTime;
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl InstanceTelemetryRow {

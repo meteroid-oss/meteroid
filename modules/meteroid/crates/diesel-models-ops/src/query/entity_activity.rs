@@ -36,10 +36,10 @@ pub struct ActivityCursor {
 impl EntityActivityRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<EntityActivityRow> {
         use crate::schema::entity_activity::dsl::entity_activity;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(entity_activity).values(self);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -50,14 +50,14 @@ impl EntityActivityRowNew {
 
     pub async fn insert_batch(rows: &[Self], conn: &mut PgConn) -> DbResult<usize> {
         use crate::schema::entity_activity::dsl::entity_activity;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if rows.is_empty() {
             return Ok(0);
         }
 
         let query = diesel::insert_into(entity_activity).values(rows);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -77,7 +77,7 @@ impl EntityActivityRow {
         limit: i64,
     ) -> DbResult<Vec<EntityActivityRow>> {
         use crate::schema::entity_activity::dsl as ea;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let mut query = ea::entity_activity
             .filter(ea::tenant_id.eq(param_tenant_id))
@@ -111,7 +111,7 @@ impl EntityActivityRow {
         limit: i64,
     ) -> DbResult<Vec<EntityActivityRow>> {
         use crate::schema::entity_activity::dsl as ea;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let mut query = ea::entity_activity
             .filter(ea::tenant_id.eq(param_tenant_id))
@@ -169,7 +169,7 @@ impl EntityActivityRow {
             );
         }
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -186,7 +186,7 @@ impl EntityActivityRow {
     ) -> DbResult<Option<EntityActivityRow>> {
         use crate::schema::entity_activity::dsl as ea;
         use diesel::OptionalExtension;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         ea::entity_activity
             .filter(ea::tenant_id.eq(param_tenant_id))
@@ -208,7 +208,7 @@ impl EntityActivityRow {
         param_activity_type: &str,
     ) -> DbResult<Vec<EntityActivityRow>> {
         use crate::schema::entity_activity::dsl as ea;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         ea::entity_activity
             .filter(ea::tenant_id.eq(param_tenant_id))
@@ -228,7 +228,7 @@ pub async fn oauth_app_names(
     ids: &[OAuthAppId],
 ) -> DbResult<Vec<(OAuthAppId, String)>> {
     use crate::schema::connect_oauth_app::dsl as coa;
-    use diesel_async::RunQueryDsl;
+    use diesel_models_core::run::RunQueryDsl;
 
     if ids.is_empty() {
         return Ok(vec![]);
@@ -249,7 +249,7 @@ pub async fn workflow_names(
     ids: &[WorkflowId],
 ) -> DbResult<Vec<(WorkflowId, String)>> {
     use crate::schema::workflow::dsl as w;
-    use diesel_async::RunQueryDsl;
+    use diesel_models_core::run::RunQueryDsl;
 
     if ids.is_empty() {
         return Ok(vec![]);

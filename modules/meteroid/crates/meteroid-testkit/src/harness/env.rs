@@ -54,7 +54,7 @@ impl TestEnv {
     /// Development workspace, which the store no longer lets go `Live`.
     pub async fn set_email_delivery_mode(&self, mode: diesel_models::enums::EmailDeliveryModeEnum) {
         use diesel::{ExpressionMethods, QueryDsl};
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::tenant::dsl as t;
 
         let mut conn = self.conn().await;

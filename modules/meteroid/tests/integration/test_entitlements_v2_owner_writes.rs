@@ -12,8 +12,8 @@ use common_domain::ids::{
     AliasOr, BaseId, EntitlementEntityId, FeatureId, ManagedQuantityId, SubscriptionId,
 };
 use diesel::{ExpressionMethods, QueryDsl};
-use diesel_async::RunQueryDsl;
 use diesel_models::query::credit_inputs;
+use diesel_models::run::RunQueryDsl;
 use meteroid_domain::StoreResult;
 use meteroid_domain::entitlement_fold::{Effect, GrantValue, LimitValue};
 use meteroid_domain::entitlements::{

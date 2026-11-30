@@ -16,11 +16,11 @@ use itertools::Itertools;
 impl SubscriptionComponentRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<SubscriptionComponentRow> {
         use crate::schema::subscription_component::dsl::subscription_component;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(subscription_component).values(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -36,11 +36,11 @@ impl SubscriptionComponentRow {
         batch: Vec<&SubscriptionComponentRowNew>,
     ) -> DbResult<Vec<SubscriptionComponentRow>> {
         use crate::schema::subscription_component::dsl::subscription_component;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(subscription_component).values(batch);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -58,7 +58,7 @@ impl SubscriptionComponentRow {
     ) -> DbResult<Option<SubscriptionId>> {
         use crate::schema::subscription_component::dsl as d;
         use diesel::OptionalExtension;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         d::subscription_component
             .filter(d::id.eq(id))
@@ -77,7 +77,7 @@ impl SubscriptionComponentRow {
         root: SubscriptionPriceComponentId,
     ) -> DbResult<Option<NaiveDate>> {
         use crate::schema::subscription_component::dsl as d;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let ends: Vec<Option<NaiveDate>> = d::subscription_component
             .filter(d::id.eq(root).or(d::lineage_id.eq(root)))
@@ -103,7 +103,7 @@ impl SubscriptionComponentRow {
         )>,
     > {
         use crate::schema::subscription_component::dsl as d;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if ids.is_empty() {
             return Ok(vec![]);
@@ -113,7 +113,7 @@ impl SubscriptionComponentRow {
             .filter(d::id.eq_any(ids))
             .select((d::id, d::lineage_id));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -131,7 +131,7 @@ impl SubscriptionComponentRow {
         as_of: Option<NaiveDate>,
     ) -> DbResult<Vec<SubscriptionComponentRow>> {
         use crate::schema::subscription_component::dsl as subscription_component_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let mut query = subscription_component_dsl::subscription_component
             .inner_join(crate::schema::subscription::table)
@@ -150,7 +150,7 @@ impl SubscriptionComponentRow {
             None => query.filter(subscription_component_dsl::effective_to.is_null()),
         };
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -165,7 +165,7 @@ impl SubscriptionComponentRow {
         subscription_ids: &[SubscriptionId],
     ) -> DbResult<HashMap<SubscriptionId, Vec<SubscriptionComponentRow>>> {
         use crate::schema::subscription_component::dsl as subscription_component_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         // In force on the subscription's read day: a change dated later shows from its date.
         let query = subscription_component_dsl::subscription_component
@@ -180,7 +180,7 @@ impl SubscriptionComponentRow {
             ))
             .select(SubscriptionComponentRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let res: Vec<SubscriptionComponentRow> = query
             .get_results(conn)
@@ -199,7 +199,7 @@ impl SubscriptionComponentRow {
         subscription_ids: &[SubscriptionId],
     ) -> DbResult<Vec<SubscriptionComponentRow>> {
         use crate::schema::subscription_component::dsl as subscription_component_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if subscription_ids.is_empty() {
             return Ok(Vec::new());
@@ -210,7 +210,7 @@ impl SubscriptionComponentRow {
             .filter(crate::schema::subscription::tenant_id.eq(tenant_id_param))
             .select(SubscriptionComponentRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -225,7 +225,7 @@ impl SubscriptionComponentRow {
         tenant_id: &TenantId,
     ) -> DbResult<Vec<SubscriptionComponentRow>> {
         use crate::schema::subscription_component::dsl as sc_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         // In force on the subscription's read day: a change dated later shows from its date.
         let query = sc_dsl::subscription_component
@@ -240,7 +240,7 @@ impl SubscriptionComponentRow {
             ))
             .select(SubscriptionComponentRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -258,7 +258,7 @@ impl SubscriptionComponentRow {
         use crate::schema::subscription_component::dsl as sc_dsl;
         use diesel::AggregateExpressionMethods;
         use diesel::dsl::count;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let active_statuses = vec![
             SubscriptionStatusEnum::PendingActivation,
@@ -280,7 +280,7 @@ impl SubscriptionComponentRow {
             ))
             .select(count(sc_dsl::subscription_id).aggregate_distinct());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -299,7 +299,7 @@ impl SubscriptionComponentRow {
         new_period: crate::enums::SubscriptionFeeBillingPeriod,
     ) -> DbResult<()> {
         use crate::schema::subscription_component::dsl as sc_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(sc_dsl::subscription_component)
             .filter(sc_dsl::id.eq(component_id))
@@ -311,7 +311,7 @@ impl SubscriptionComponentRow {
                 sc_dsl::period.eq(new_period),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -326,7 +326,7 @@ impl SubscriptionComponentRow {
         ids: &[SubscriptionPriceComponentId],
     ) -> DbResult<()> {
         use crate::schema::subscription_component::dsl as sc_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if ids.is_empty() {
             return Ok(());
@@ -334,7 +334,7 @@ impl SubscriptionComponentRow {
 
         let query = diesel::delete(sc_dsl::subscription_component).filter(sc_dsl::id.eq_any(ids));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -351,7 +351,7 @@ impl SubscriptionComponentRow {
         effective_to: NaiveDate,
     ) -> DbResult<usize> {
         use crate::schema::subscription_component::dsl as sc_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if ids.is_empty() {
             return Ok(0);
@@ -367,7 +367,7 @@ impl SubscriptionComponentRow {
             )
             .set(sc_dsl::effective_to.eq(effective_to));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -384,7 +384,7 @@ impl SubscriptionComponentRow {
         period_end: NaiveDate,
     ) -> DbResult<Vec<SubscriptionComponentRow>> {
         use crate::schema::subscription_component::dsl as sc_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         // A component overlaps if: effective_from < period_end AND (effective_to IS NULL OR effective_to > period_start)
         let query = sc_dsl::subscription_component
@@ -397,7 +397,7 @@ impl SubscriptionComponentRow {
             )
             .select(SubscriptionComponentRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -416,7 +416,7 @@ impl SubscriptionComponentRow {
     ) -> DbResult<Vec<ProductId>> {
         use common_domain::ids::BaseId;
         use diesel::sql_types;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         #[derive(diesel::QueryableByName)]
         struct Included {
@@ -457,7 +457,7 @@ impl SubscriptionComponentRow {
         use crate::schema::subscription::dsl as s_dsl;
         use crate::schema::subscription_component::dsl as sc_dsl;
         use diesel::dsl::not;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if subscription_ids.is_empty() {
             return Ok(vec![]);
@@ -477,7 +477,7 @@ impl SubscriptionComponentRow {
             .filter(not(sc_dsl::product_id.is_null()))
             .select(sc_dsl::product_id);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let rows: Vec<Option<ProductId>> = query
             .get_results(conn)
@@ -499,7 +499,7 @@ impl SubscriptionComponentRow {
         use crate::schema::subscription::dsl as s;
         use crate::schema::subscription_component::dsl as d;
         use diesel::JoinOnDsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if ids.is_empty() {
             return Ok(HashMap::new());
@@ -524,7 +524,7 @@ impl SubscriptionComponentRow {
         add_ons: &[common_domain::ids::SubscriptionAddOnId],
     ) -> DbResult<std::collections::HashSet<uuid::Uuid>> {
         use diesel::sql_types;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         #[derive(diesel::QueryableByName)]
         struct Once {
@@ -575,7 +575,7 @@ pub async fn exclude_included(
     rows: &[(uuid::Uuid, uuid::Uuid)],
 ) -> DbResult<()> {
     use diesel::sql_types;
-    use diesel_async::RunQueryDsl;
+    use diesel_models_core::run::RunQueryDsl;
 
     if rows.is_empty() {
         return Ok(());
@@ -603,7 +603,7 @@ impl SubscriptionComponentRow {
         usage_from: chrono::DateTime<chrono::Utc>,
     ) -> DbResult<usize> {
         use crate::schema::subscription_component::dsl as t;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
         if ids.is_empty() {
             return Ok(0);
         }
@@ -611,7 +611,7 @@ impl SubscriptionComponentRow {
             .filter(t::id.eq_any(ids))
             .set(t::usage_from.eq(Some(usage_from)));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)

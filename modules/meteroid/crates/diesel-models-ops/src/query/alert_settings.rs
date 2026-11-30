@@ -15,7 +15,7 @@ pub async fn builtin_alert_settings(
     code: &str,
 ) -> DbResult<Option<serde_json::Value>> {
     use crate::schema::alert_definition::dsl as a;
-    use diesel_async::RunQueryDsl;
+    use diesel_models_core::run::RunQueryDsl;
 
     a::alert_definition
         .filter(a::tenant_id.eq(tenant_id))

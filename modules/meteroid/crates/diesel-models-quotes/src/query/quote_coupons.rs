@@ -8,11 +8,11 @@ use error_stack::ResultExt;
 impl QuoteCouponRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<QuoteCouponRow> {
         use crate::schema::quote_coupon::dsl::quote_coupon;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(quote_coupon).values(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -26,11 +26,11 @@ impl QuoteCouponRowNew {
         conn: &mut PgConn,
     ) -> DbResult<Vec<QuoteCouponRow>> {
         use crate::schema::quote_coupon::dsl::quote_coupon;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(quote_coupon).values(rows);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -46,13 +46,13 @@ impl QuoteCouponRow {
         param_quote_id: QuoteId,
     ) -> DbResult<Vec<QuoteCouponRow>> {
         use crate::schema::quote_coupon::dsl::{id, quote_coupon, quote_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = quote_coupon
             .filter(quote_id.eq(param_quote_id))
             .order(id.asc());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -74,7 +74,7 @@ impl QuoteCouponRow {
         use crate::schema::quote::dsl as q;
         use crate::schema::quote_coupon::dsl as qc;
         use diesel::IntoSql;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = qc::quote_coupon
             .inner_join(q::quote)
@@ -91,7 +91,7 @@ impl QuoteCouponRow {
             .order(q::quote_number.asc())
             .limit(limit);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -107,13 +107,13 @@ impl QuoteCouponRow {
         snapshot: Option<serde_json::Value>,
     ) -> DbResult<()> {
         use crate::schema::quote_coupon::dsl::{id, offer_snapshot, quote_coupon};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(quote_coupon)
             .filter(id.eq(param_id))
             .set(offer_snapshot.eq(snapshot));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -125,11 +125,11 @@ impl QuoteCouponRow {
 
     pub async fn delete_by_quote_id(conn: &mut PgConn, param_quote_id: QuoteId) -> DbResult<()> {
         use crate::schema::quote_coupon::dsl::{quote_coupon, quote_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::delete(quote_coupon.filter(quote_id.eq(param_quote_id)));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)

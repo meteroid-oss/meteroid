@@ -239,7 +239,7 @@ async fn a_coupon_is_refused_to_a_customer_its_rule_leaves_out(#[future] test_en
 
     {
         use diesel::{ExpressionMethods, QueryDsl};
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::customer::dsl as c;
         let mut conn = env.conn().await;
         diesel::update(c::customer.filter(c::id.eq(CUST_UBER_ID)))

@@ -10,7 +10,7 @@ use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, InvoiceId};
 use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
 use diesel::sql_types::{BigInt, Text, Uuid as SqlUuid};
-use diesel_async::RunQueryDsl;
+use diesel_models::run::RunQueryDsl;
 use meteroid::workers::pgmq::processors::run_once_invoice_orchestration;
 use meteroid_domain::credit::{
     CreditApplication, CreditGrant, CreditGrantSource, CreditGrantState, GrantClassification,

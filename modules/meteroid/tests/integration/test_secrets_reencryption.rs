@@ -2,7 +2,7 @@
 
 use common_domain::ids::WebhookEndpointId;
 use diesel::sql_types;
-use diesel_async::RunQueryDsl;
+use diesel_models::run::RunQueryDsl;
 use rstest::rstest;
 use secrecy::ExposeSecret;
 

@@ -27,7 +27,7 @@ use meteroid_store::repositories::payment_transactions::PaymentTransactionInterf
 /// Exactly one proves a single charge was attempted despite two completions.
 async fn count_txs_for_session(env: &TestEnv, session_id: CheckoutSessionId) -> i64 {
     use diesel::prelude::*;
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::payment_transaction::dsl as pt;
 
     let mut conn = env.conn().await;
@@ -455,7 +455,7 @@ async fn session_transactions(
     session_id: CheckoutSessionId,
 ) -> Vec<diesel_models::payments::PaymentTransactionRow> {
     use diesel::prelude::*;
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::payment_transaction::dsl as pt;
 
     let mut conn = env.conn().await;
@@ -476,7 +476,7 @@ async fn test_recompletion_after_settlement_before_fulfillment_charges_once(
     #[future] test_env: TestEnv,
 ) {
     use diesel::prelude::*;
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::payment_transaction::dsl as pt;
 
     let env = test_env.await;
@@ -1158,7 +1158,7 @@ async fn test_declined_seat_purchase_leaves_nothing_billed(#[future] test_env: T
     ));
     {
         use diesel::prelude::*;
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::{invoice, slot_transaction};
         let mut conn = env.conn().await;
         let statuses: Vec<diesel_models::enums::InvoiceStatusEnum> = invoice::table

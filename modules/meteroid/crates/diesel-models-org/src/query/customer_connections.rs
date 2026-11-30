@@ -8,10 +8,10 @@ use error_stack::ResultExt;
 impl CustomerConnectionRow {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<CustomerConnectionRow> {
         use crate::schema::customer_connection::dsl::customer_connection;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(customer_connection).values(self);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -26,13 +26,13 @@ impl CustomerConnectionRow {
     pub async fn insert_if_absent(&self, conn: &mut PgConn) -> DbResult<CustomerConnectionRow> {
         use crate::schema::customer_connection::dsl as cc_dsl;
         use diesel::OptionalExtension;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(cc_dsl::customer_connection)
             .values(self)
             .on_conflict((cc_dsl::customer_id, cc_dsl::connector_id))
             .do_nothing();
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let inserted: Option<CustomerConnectionRow> = query
             .get_result(conn)
@@ -62,7 +62,7 @@ impl CustomerConnectionRow {
         use crate::schema::customer::dsl as cust_dsl;
         use crate::schema::customer_connection::dsl as cc_dsl;
         use diesel::prelude::*;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         // Verify the customer belongs to the tenant
         let customer_exists: bool = diesel::dsl::select(diesel::dsl::exists(
@@ -89,7 +89,7 @@ impl CustomerConnectionRow {
             .do_update()
             .set(cc_dsl::external_customer_id.eq(&row.external_customer_id));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -105,7 +105,7 @@ impl CustomerConnectionRow {
     ) -> DbResult<usize> {
         use crate::schema::customer::dsl as cust_dsl;
         use crate::schema::customer_connection::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::delete(c_dsl::customer_connection)
             .filter(c_dsl::id.eq(&id))
@@ -116,7 +116,7 @@ impl CustomerConnectionRow {
                     .select(diesel::dsl::sql::<diesel::sql_types::Integer>("1")),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -132,7 +132,7 @@ impl CustomerConnectionRow {
     ) -> DbResult<CustomerConnectionRow> {
         use crate::schema::customer::dsl as cust_dsl;
         use crate::schema::customer_connection::dsl as ctc_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = ctc_dsl::customer_connection
             .inner_join(cust_dsl::customer.on(ctc_dsl::customer_id.eq(cust_dsl::id)))
@@ -140,7 +140,7 @@ impl CustomerConnectionRow {
             .filter(ctc_dsl::id.eq(id_param))
             .select(CustomerConnectionRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -155,7 +155,7 @@ impl CustomerConnectionRow {
     ) -> DbResult<Vec<CustomerConnectionRow>> {
         use crate::schema::customer::dsl as cust_dsl;
         use crate::schema::customer_connection::dsl as ctc_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = ctc_dsl::customer_connection
             .inner_join(cust_dsl::customer.on(ctc_dsl::customer_id.eq(cust_dsl::id)))
@@ -163,7 +163,7 @@ impl CustomerConnectionRow {
             .filter(cust_dsl::id.eq(customer_id_param))
             .select(CustomerConnectionRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -178,7 +178,7 @@ impl CustomerConnectionRow {
     ) -> DbResult<Vec<CustomerConnectionRow>> {
         use crate::schema::customer::dsl as cust_dsl;
         use crate::schema::customer_connection::dsl as ctc_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = ctc_dsl::customer_connection
             .inner_join(cust_dsl::customer.on(ctc_dsl::customer_id.eq(cust_dsl::id)))
@@ -186,7 +186,7 @@ impl CustomerConnectionRow {
             .filter(cust_dsl::id.eq_any(ids))
             .select(CustomerConnectionRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -206,7 +206,7 @@ impl CustomerConnectionDetailsRow {
         use crate::schema::customer::dsl as cu_dsl;
         use crate::schema::customer_connection::dsl as cc_dsl;
         use crate::schema::invoicing_entity::dsl as ie_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = cc_dsl::customer_connection
             .inner_join(cu_dsl::customer.on(cc_dsl::customer_id.eq(cu_dsl::id)))
@@ -215,7 +215,7 @@ impl CustomerConnectionDetailsRow {
             .filter(cc_dsl::id.eq(id_param))
             .filter(cu_dsl::tenant_id.eq(tenant_id_param))
             .select(CustomerConnectionDetailsRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -236,7 +236,7 @@ impl CustomerConnectionDetailsRow {
         use crate::schema::customer::dsl as cu_dsl;
         use crate::schema::customer_connection::dsl as cc_dsl;
         use crate::schema::invoicing_entity::dsl as ie_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = cc_dsl::customer_connection
             .inner_join(cu_dsl::customer.on(cc_dsl::customer_id.eq(cu_dsl::id)))

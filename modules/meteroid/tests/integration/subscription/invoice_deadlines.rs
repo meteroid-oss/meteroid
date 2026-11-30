@@ -4,8 +4,8 @@
 use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::ids::InvoiceId;
 use diesel::{ExpressionMethods, QueryDsl};
-use diesel_async::RunQueryDsl;
 use diesel_models::invoices::InvoiceRow;
+use diesel_models::run::RunQueryDsl;
 use diesel_models::schema::invoice::dsl as i;
 use meteroid_domain::enums::InvoiceStatusEnum;
 

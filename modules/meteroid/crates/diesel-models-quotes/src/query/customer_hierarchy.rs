@@ -3,7 +3,7 @@ use crate::errors::IntoDbResult;
 use crate::{DbResult, PgConn};
 use common_domain::ids::{CustomerId, TenantId};
 use diesel::{ExpressionMethods, QueryDsl, SelectableHelper, debug_query, sql_types};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 #[derive(diesel::QueryableByName, Debug, Clone)]

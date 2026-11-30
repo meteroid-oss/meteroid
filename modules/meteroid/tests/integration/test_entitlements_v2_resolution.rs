@@ -13,8 +13,8 @@ use common_domain::ids::{
     AliasOr, BaseId, CustomerId, EntitlementEntityId, PlanId, PlanVersionId, ResourceId,
     SubscriptionId,
 };
-use diesel_async::RunQueryDsl;
 use diesel_models::plans::PlanRow;
+use diesel_models::run::RunQueryDsl;
 use meteroid_domain::StoreResult;
 use meteroid_domain::entitlement_checks::{
     CheckHint, CheckReason, CheckRequest, CheckResponse, LevelValue, ReasonType, SnapshotRead,

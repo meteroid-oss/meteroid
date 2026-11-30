@@ -203,7 +203,7 @@ impl TestEnv {
         checkout_session_id: CheckoutSessionId,
     ) -> Vec<PaymentTransactionRow> {
         use diesel::prelude::*;
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::payment_transaction::dsl as pt;
 
         let mut conn = self

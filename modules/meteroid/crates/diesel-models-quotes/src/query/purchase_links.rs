@@ -15,7 +15,7 @@ use diesel::{
     ExpressionMethods, OptionalExtension, QueryDsl, QueryableByName, SelectableHelper, sql_query,
     sql_types,
 };
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 /// Shared by the listing and the locked re-check of abandoned purchases (`pls` joined to its
@@ -53,7 +53,7 @@ impl PurchaseLinkRowNew {
         use crate::schema::purchase_link::dsl as pl;
 
         let query = diesel::insert_into(pl::purchase_link).values(self);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .returning(PurchaseLinkRow::as_returning())
@@ -125,7 +125,7 @@ impl PurchaseLinkRow {
             query = query.filter(pl::archived_at.is_null());
         }
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -238,7 +238,7 @@ impl PurchaseLinkRow {
             .order_by(pl::created_at.asc())
             .select((pl::id, pl::name, p::name, p::description, pl::token));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -300,7 +300,7 @@ impl PurchaseLinkSessionRowNew {
         use crate::schema::purchase_link_session::dsl as pls;
 
         let query = diesel::insert_into(pls::purchase_link_session).values(self);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .returning(PurchaseLinkSessionRow::as_returning())

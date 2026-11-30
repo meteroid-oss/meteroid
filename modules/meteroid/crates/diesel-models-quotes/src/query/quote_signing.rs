@@ -6,7 +6,7 @@ use crate::quote_signing::{
 use crate::{DbResult, PgConn};
 use common_domain::ids::{QuoteId, QuoteSignatureOtpId, TenantId};
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl QuoteEvidenceEventRowNew {
@@ -14,7 +14,7 @@ impl QuoteEvidenceEventRowNew {
         use crate::schema::quote_evidence_event::dsl as d;
 
         let query = diesel::insert_into(d::quote_evidence_event).values(self);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .returning(QuoteEvidenceEventRow::as_returning())
             .get_result(conn)
@@ -37,7 +37,7 @@ impl QuoteEvidenceEventRow {
             .filter(d::quote_id.eq(quote_id))
             .order(d::seq.asc())
             .select(QuoteEvidenceEventRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_results(conn)
             .await
@@ -57,7 +57,7 @@ impl QuoteEvidenceEventRow {
             .filter(d::quote_id.eq(quote_id))
             .order(d::seq.desc())
             .select(QuoteEvidenceEventRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .first(conn)
             .await
@@ -72,7 +72,7 @@ impl QuoteSignatureOtpRowNew {
         use crate::schema::quote_signature_otp::dsl as d;
 
         let query = diesel::insert_into(d::quote_signature_otp).values(self);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .returning(QuoteSignatureOtpRow::as_returning())
             .get_result(conn)
@@ -97,7 +97,7 @@ impl QuoteSignatureOtpRow {
             .filter(d::email.eq(email))
             .order(d::created_at.desc())
             .select(QuoteSignatureOtpRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .first(conn)
             .await
@@ -121,7 +121,7 @@ impl QuoteSignatureOtpRow {
             .filter(d::email.eq(email))
             .filter(d::created_at.gt(since))
             .count();
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_result(conn)
             .await
@@ -143,7 +143,7 @@ impl QuoteSignatureOtpRow {
                 d::attempts.eq(d::attempts + 1),
                 d::verified_at.eq(verified.then_some(now)),
             ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await
@@ -160,7 +160,7 @@ impl QuoteSignatureOtpRow {
         let query = diesel::update(d::quote_signature_otp)
             .filter(d::id.eq(id))
             .set(d::consumed_at.eq(common_clock::now().naive_utc()));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await
@@ -182,7 +182,7 @@ impl QuoteSignatureCertificateRow {
             .values(self)
             .on_conflict(d::quote_id)
             .do_nothing();
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .returning(QuoteSignatureCertificateRow::as_returning())
             .get_result(conn)
@@ -203,7 +203,7 @@ impl QuoteSignatureCertificateRow {
             .filter(d::tenant_id.eq(tenant_id))
             .filter(d::quote_id.eq(quote_id))
             .select(QuoteSignatureCertificateRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .first(conn)
             .await

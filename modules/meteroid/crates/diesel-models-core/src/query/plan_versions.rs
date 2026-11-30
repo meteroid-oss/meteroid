@@ -13,12 +13,12 @@ use error_stack::ResultExt;
 
 impl PlanVersionRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<PlanVersionRow> {
+        use crate::run::RunQueryDsl;
         use crate::schema::plan_version::dsl::plan_version;
-        use diesel_async::RunQueryDsl;
 
         let query = diesel::insert_into(plan_version).values(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -34,8 +34,8 @@ impl PlanVersionRow {
         param_plan_id: PlanId,
         param_tenant_id: TenantId,
     ) -> DbResult<i32> {
+        use crate::run::RunQueryDsl;
         use crate::schema::plan_version::dsl as pv_dsl;
-        use diesel_async::RunQueryDsl;
 
         let current_max: Option<i32> = pv_dsl::plan_version
             .filter(pv_dsl::plan_id.eq(param_plan_id))
@@ -54,13 +54,13 @@ impl PlanVersionRow {
         id: PlanVersionId,
         tenant_id: TenantId,
     ) -> DbResult<PlanVersionRow> {
+        use crate::run::RunQueryDsl;
         use crate::schema::plan_version::dsl as pv_dsl;
-        use diesel_async::RunQueryDsl;
 
         let query = pv_dsl::plan_version
             .filter(pv_dsl::id.eq(id))
             .filter(pv_dsl::tenant_id.eq(tenant_id));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -76,16 +76,16 @@ impl PlanVersionRow {
         id: PlanVersionId,
         tenant_id: TenantId,
     ) -> DbResult<PlanVersionRow> {
+        use crate::run::RunQueryDsl;
         use crate::schema::plan_version::dsl as pv_dsl;
         use diesel::SelectableHelper;
-        use diesel_async::RunQueryDsl;
 
         let query = pv_dsl::plan_version
             .for_no_key_update()
             .filter(pv_dsl::id.eq(id))
             .filter(pv_dsl::tenant_id.eq(tenant_id))
             .select(PlanVersionRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -99,9 +99,9 @@ impl PlanVersionRow {
         id: PlanVersionId,
         tenant_id: TenantId,
     ) -> DbResult<ProductFamilyId> {
+        use crate::run::RunQueryDsl;
         use crate::schema::plan::dsl as p_dsl;
         use crate::schema::plan_version::dsl as pv_dsl;
-        use diesel_async::RunQueryDsl;
 
         pv_dsl::plan_version
             .inner_join(p_dsl::plan.on(pv_dsl::plan_id.eq(p_dsl::id)))
@@ -120,8 +120,8 @@ impl PlanVersionRow {
         plan_version: Option<i32>,
         tenant_id: TenantId,
     ) -> DbResult<PlanVersionRow> {
+        use crate::run::RunQueryDsl;
         use crate::schema::plan_version::dsl as pv_dsl;
-        use diesel_async::RunQueryDsl;
 
         let mut query = pv_dsl::plan_version
             .filter(pv_dsl::plan_id.eq(plan_id))
@@ -135,7 +135,7 @@ impl PlanVersionRow {
 
         query = query.order_by(pv_dsl::version.desc());
 
-        crate::debug_sql(&query);
+        query = crate::debug_sql(query);
 
         query = query.limit(1);
 
@@ -152,8 +152,8 @@ impl PlanVersionRow {
         tenant_id: TenantId,
         is_draft: Option<bool>,
     ) -> DbResult<Option<PlanVersionRow>> {
+        use crate::run::RunQueryDsl;
         use crate::schema::plan_version::dsl as pv_dsl;
-        use diesel_async::RunQueryDsl;
 
         let mut query = pv_dsl::plan_version
             .filter(pv_dsl::plan_id.eq(plan_id))
@@ -166,7 +166,7 @@ impl PlanVersionRow {
 
         query = query.order_by(pv_dsl::version.desc());
 
-        crate::debug_sql(&query);
+        query = crate::debug_sql(query);
 
         query = query.limit(1);
 
@@ -183,8 +183,8 @@ impl PlanVersionRow {
         plan_id: PlanId,
         tenant_id: TenantId,
     ) -> DbResult<PlanVersionRow> {
+        use crate::run::RunQueryDsl;
         use crate::schema::plan_version::dsl as pv_dsl;
-        use diesel_async::RunQueryDsl;
 
         let mut query = pv_dsl::plan_version
             .filter(pv_dsl::plan_id.eq(plan_id))
@@ -193,7 +193,7 @@ impl PlanVersionRow {
 
         query = query.order_by(pv_dsl::version.desc());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -217,7 +217,7 @@ impl PlanVersionRow {
             .into_boxed()
             .paginate(pagination);
 
-        crate::debug_sql(&paginated_query);
+        let paginated_query = crate::debug_sql(paginated_query);
 
         paginated_query
             .load_and_count_pages(conn)
@@ -232,8 +232,8 @@ impl PlanVersionRow {
         plan_id: PlanId,
         tenant_id: TenantId,
     ) -> DbResult<usize> {
+        use crate::run::RunQueryDsl;
         use crate::schema::plan_version::dsl as pv_dsl;
-        use diesel_async::RunQueryDsl;
 
         let query = diesel::delete(
             pv_dsl::plan_version
@@ -243,7 +243,7 @@ impl PlanVersionRow {
                 .filter(pv_dsl::id.ne(excl_plan_version_id)),
         );
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -257,8 +257,8 @@ impl PlanVersionRow {
         id: PlanVersionId,
         tenant_id: TenantId,
     ) -> DbResult<PlanVersionRow> {
+        use crate::run::RunQueryDsl;
         use crate::schema::plan_version::dsl as pv_dsl;
-        use diesel_async::RunQueryDsl;
 
         let query = diesel::update(pv_dsl::plan_version)
             .filter(pv_dsl::id.eq(id))
@@ -266,7 +266,7 @@ impl PlanVersionRow {
             .set(pv_dsl::is_draft_version.eq(false))
             .returning(PlanVersionRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -280,15 +280,15 @@ impl PlanVersionRow {
         id: PlanVersionId,
         tenant_id: TenantId,
     ) -> DbResult<usize> {
+        use crate::run::RunQueryDsl;
         use crate::schema::plan_version::dsl as pv_dsl;
-        use diesel_async::RunQueryDsl;
 
         let query = diesel::delete(pv_dsl::plan_version)
             .filter(pv_dsl::id.eq(id))
             .filter(pv_dsl::tenant_id.eq(tenant_id))
             .filter(pv_dsl::is_draft_version.eq(true));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -303,8 +303,8 @@ impl PlanVersionRow {
         plan_version: Option<i32>,
         tenant_id: TenantId,
     ) -> DbResult<PlanVersionId> {
+        use crate::run::RunQueryDsl;
         use crate::schema::plan_version::dsl as pv_dsl;
-        use diesel_async::RunQueryDsl;
 
         let mut query = pv_dsl::plan_version
             .filter(pv_dsl::plan_id.eq(plan_id))
@@ -319,7 +319,7 @@ impl PlanVersionRow {
 
         query = query.order_by(pv_dsl::version.desc());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first::<PlanVersionId>(conn)
@@ -333,8 +333,8 @@ impl PlanVersionRow {
         ids: &[PlanVersionId],
         tenant_id: TenantId,
     ) -> DbResult<Vec<PlanVersionRow>> {
+        use crate::run::RunQueryDsl;
         use crate::schema::plan_version::dsl as pv_dsl;
-        use diesel_async::RunQueryDsl;
 
         if ids.is_empty() {
             return Ok(Vec::new());
@@ -345,7 +345,7 @@ impl PlanVersionRow {
             .filter(pv_dsl::tenant_id.eq(tenant_id))
             .select(PlanVersionRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -359,8 +359,8 @@ impl PlanVersionRow {
         plan_ids: &[PlanId],
         tenant_id: TenantId,
     ) -> DbResult<Vec<PlanVersionRow>> {
+        use crate::run::RunQueryDsl;
         use crate::schema::plan_version::dsl as pv_dsl;
-        use diesel_async::RunQueryDsl;
 
         if plan_ids.is_empty() {
             return Ok(Vec::new());
@@ -372,7 +372,7 @@ impl PlanVersionRow {
             .filter(pv_dsl::is_draft_version.eq(false))
             .select(PlanVersionRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -386,8 +386,8 @@ impl PlanVersionRow {
         conn: &mut PgConn,
         plan_version_ids: &[PlanVersionId],
     ) -> DbResult<std::collections::HashMap<PlanVersionId, PlanId>> {
+        use crate::run::RunQueryDsl;
         use crate::schema::plan_version::dsl as pv_dsl;
-        use diesel_async::RunQueryDsl;
 
         if plan_version_ids.is_empty() {
             return Ok(std::collections::HashMap::new());
@@ -397,7 +397,7 @@ impl PlanVersionRow {
             .filter(pv_dsl::id.eq_any(plan_version_ids))
             .select((pv_dsl::id, pv_dsl::plan_id));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let rows: Vec<(PlanVersionId, PlanId)> = query
             .load(conn)
@@ -414,10 +414,10 @@ impl PlanVersionRowOverview {
         conn: &mut PgConn,
         tenant_id: TenantId,
     ) -> DbResult<Vec<PlanVersionRowOverview>> {
+        use crate::run::RunQueryDsl;
         use crate::schema::plan::dsl as p_dsl;
         use crate::schema::plan_version::dsl as pv_dsl;
         use crate::schema::product_family::dsl as pf_dsl;
-        use diesel_async::RunQueryDsl;
 
         let query = pv_dsl::plan_version
             .inner_join(p_dsl::plan.on(pv_dsl::plan_id.eq(p_dsl::id)))
@@ -432,7 +432,7 @@ impl PlanVersionRowOverview {
             .distinct_on(pv_dsl::plan_id)
             .select(PlanVersionRowOverview::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -452,8 +452,8 @@ impl PlanVersionRow {
         id: PlanVersionId,
         pause_by_default: bool,
     ) -> DbResult<()> {
+        use crate::run::RunQueryDsl;
         use diesel::sql_types::{Bool, Uuid as SqlUuid};
-        use diesel_async::RunQueryDsl;
 
         diesel::sql_query(
             "UPDATE plan_version pv
@@ -488,8 +488,8 @@ impl PlanVersionRow {
         after: Option<PlanVersionId>,
         limit: i64,
     ) -> DbResult<Vec<(PlanVersionId, TenantId)>> {
+        use crate::run::RunQueryDsl;
         use crate::schema::plan_version::dsl as pv_dsl;
-        use diesel_async::RunQueryDsl;
 
         let mut query = pv_dsl::plan_version
             .filter(pv_dsl::uses_product_pricing.eq(false))
@@ -513,8 +513,8 @@ impl PlanVersionRow {
         id: PlanVersionId,
         tenant_id: TenantId,
     ) -> DbResult<()> {
+        use crate::run::RunQueryDsl;
         use crate::schema::plan_version::dsl as pv_dsl;
-        use diesel_async::RunQueryDsl;
 
         diesel::update(pv_dsl::plan_version)
             .filter(pv_dsl::id.eq(id))
@@ -530,8 +530,8 @@ impl PlanVersionRow {
 
 impl PlanVersionRowPatch {
     pub async fn update_draft(&self, conn: &mut PgConn) -> DbResult<PlanVersionRow> {
+        use crate::run::RunQueryDsl;
         use crate::schema::plan_version::dsl as pv_dsl;
-        use diesel_async::RunQueryDsl;
 
         let query = diesel::update(pv_dsl::plan_version)
             .filter(pv_dsl::id.eq(self.id))
@@ -539,7 +539,7 @@ impl PlanVersionRowPatch {
             .filter(pv_dsl::is_draft_version.eq(true))
             .set(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)

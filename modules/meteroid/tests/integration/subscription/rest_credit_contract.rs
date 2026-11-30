@@ -726,7 +726,7 @@ async fn rest_subscription_coupon_codes_ignore_case_and_refuse_unknown_codes() {
 #[tokio::test]
 async fn a_coupon_code_stored_with_surrounding_spaces_is_matched_by_the_code() {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::coupon::dsl as c;
 
     let env = test_env_with_seed(SeedLevel::PLANS).await;
@@ -810,8 +810,8 @@ fn funded_payload(events: &[meteroid_domain::outbox_event::OutboxEvent], grant_i
 
 async fn cancel_by_hand(env: &TestEnv, subscription_id: SubscriptionId) {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
     use diesel_models::enums::SubscriptionStatusEnum;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::subscription::dsl as s;
     diesel::update(s::subscription.filter(s::id.eq(subscription_id)))
         .set(s::status.eq(SubscriptionStatusEnum::Cancelled))

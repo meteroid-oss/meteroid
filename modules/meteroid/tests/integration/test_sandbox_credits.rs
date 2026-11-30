@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use chrono::{DateTime, Duration, NaiveDateTime, Utc};
 use common_domain::ids::{BaseId, CustomerId, TenantId};
 use diesel::{ExpressionMethods, QueryDsl};
-use diesel_async::RunQueryDsl;
+use diesel_models::run::RunQueryDsl;
 use error_stack::bail;
 use metering_grpc::meteroid::metering::v1::event::CustomerId as EventCustomerId;
 use meteroid_domain::StoreResult;

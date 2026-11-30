@@ -605,7 +605,7 @@ async fn only_invoice(env: &TestEnv, subscription_id: SubscriptionId) -> Invoice
 
 async fn subscriptions_of(env: &TestEnv, customer_id: CustomerId) -> i64 {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::subscription::dsl as s;
 
     let mut conn = env.conn().await;

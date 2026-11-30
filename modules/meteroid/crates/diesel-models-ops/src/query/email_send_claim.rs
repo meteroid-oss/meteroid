@@ -8,7 +8,7 @@ use diesel::upsert::excluded;
 use diesel::{
     BoolExpressionMethods, ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper,
 };
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl EmailSendClaimRow {
@@ -44,7 +44,7 @@ impl EmailSendClaimRow {
                 .and(c_dsl::tenant_id.eq(tenant_id)),
         )
         .returning(EmailSendClaimRow::as_returning());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -63,7 +63,7 @@ impl EmailSendClaimRow {
         let query = c_dsl::email_send_claim
             .filter(c_dsl::dedupe_key.eq(dedupe_key))
             .select(EmailSendClaimRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -94,7 +94,7 @@ impl EmailSendClaimRow {
                 c_dsl::finished_at.eq(now),
                 c_dsl::sent_email_id.eq(sent_email_id),
             ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -123,7 +123,7 @@ impl EmailSendClaimRow {
                 c_dsl::state.eq(EmailSendClaimStateEnum::Unknown),
                 c_dsl::finished_at.eq(now),
             ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)

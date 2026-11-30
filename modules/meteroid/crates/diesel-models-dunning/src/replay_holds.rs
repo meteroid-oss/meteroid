@@ -3,7 +3,7 @@ use crate::errors::IntoDbResult;
 use crate::{DbResult, PgConn};
 use common_domain::ids::{InvoiceId, TenantId};
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 pub async fn hold_invoice_delivery(

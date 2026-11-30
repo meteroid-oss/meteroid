@@ -208,7 +208,7 @@ async fn test_queued_retry_skips_a_hard_declined_method(#[future] test_env: Test
     // A retry queued before the hard decline landed.
     {
         use diesel::{ExpressionMethods, QueryDsl};
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::invoice::dsl as i;
         diesel::update(i::invoice.filter(i::id.eq(invoice_id)))
             .set(i::next_payment_attempt_at.eq(Some(Utc::now().naive_utc())))

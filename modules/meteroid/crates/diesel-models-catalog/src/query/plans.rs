@@ -25,11 +25,11 @@ use error_stack::ResultExt;
 impl PlanRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<PlanRow> {
         use crate::schema::plan::dsl::plan;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(plan).values(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -47,7 +47,7 @@ impl PlanRow {
         tenant_id: TenantId,
     ) -> DbResult<Vec<PlanRow>> {
         use crate::schema::plan::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if ids.is_empty() {
             return Ok(Vec::new());
@@ -58,7 +58,7 @@ impl PlanRow {
             .filter(p_dsl::tenant_id.eq(tenant_id))
             .select(PlanRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -74,7 +74,7 @@ impl PlanRow {
         tenant_id: TenantId,
     ) -> DbResult<Vec<PlanRow>> {
         use crate::schema::plan::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = p_dsl::plan
             .filter(p_dsl::product_family_id.eq(product_family_id))
@@ -83,7 +83,7 @@ impl PlanRow {
             .select(PlanRow::as_select())
             .for_update();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -100,7 +100,7 @@ impl PlanRow {
         ranked: &[PlanId],
     ) -> DbResult<()> {
         use crate::schema::plan::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let now = common_clock::now().naive_utc();
 
@@ -114,7 +114,7 @@ impl PlanRow {
                 p_dsl::updated_at.eq(now),
             ));
 
-        crate::debug_sql(&clear);
+        let clear = crate::debug_sql(clear);
 
         clear
             .execute(conn)
@@ -133,7 +133,7 @@ impl PlanRow {
                     p_dsl::updated_at.eq(now),
                 ));
 
-            crate::debug_sql(&query);
+            let query = crate::debug_sql(query);
 
             query
                 .execute(conn)
@@ -153,7 +153,7 @@ impl PlanRow {
         product_family_id: ProductFamilyId,
     ) -> DbResult<Vec<PlanRow>> {
         use crate::schema::plan::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = p_dsl::plan
             .filter(p_dsl::tenant_id.eq(tenant_id))
@@ -170,7 +170,7 @@ impl PlanRow {
             ))
             .select(PlanRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -186,7 +186,7 @@ impl PlanRow {
         tenant_id: TenantId,
     ) -> DbResult<PlanRow> {
         use crate::schema::plan::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = p_dsl::plan
             .filter(p_dsl::id.eq(id))
@@ -194,7 +194,7 @@ impl PlanRow {
             .select(PlanRow::as_select())
             .for_update();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -209,14 +209,14 @@ impl PlanRow {
         tenant_id: TenantId,
     ) -> DbResult<PlanRow> {
         use crate::schema::plan::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = p_dsl::plan
             .filter(p_dsl::id.eq(id))
             .filter(p_dsl::tenant_id.eq(tenant_id))
             .select(PlanRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -233,7 +233,7 @@ impl PlanRow {
         except: PlanId,
     ) -> DbResult<()> {
         use crate::schema::plan::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(p_dsl::plan)
             .filter(p_dsl::tenant_id.eq(tenant_id))
@@ -242,7 +242,7 @@ impl PlanRow {
             .filter(p_dsl::pricing_popular.eq(true))
             .set(p_dsl::pricing_popular.eq(false));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -268,7 +268,7 @@ impl PlanRow {
         hidden_product_ids: Vec<ProductId>,
     ) -> DbResult<PlanRow> {
         use crate::schema::plan::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(p_dsl::plan)
             .filter(p_dsl::id.eq(id))
@@ -289,7 +289,7 @@ impl PlanRow {
             ))
             .returning(PlanRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -300,7 +300,7 @@ impl PlanRow {
 
     pub async fn activate(conn: &mut PgConn, id: PlanId, tenant_id: TenantId) -> DbResult<PlanRow> {
         use crate::schema::plan::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(p_dsl::plan)
             .filter(p_dsl::id.eq(id))
@@ -311,7 +311,7 @@ impl PlanRow {
             ))
             .returning(PlanRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -323,7 +323,7 @@ impl PlanRow {
     pub async fn delete(conn: &mut PgConn, id: PlanId, tenant_id: TenantId) -> DbResult<usize> {
         use crate::schema::plan::dsl as p_dsl;
         use crate::schema::plan_version::dsl as pv_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::delete(p_dsl::plan)
             .filter(p_dsl::id.eq(id))
@@ -335,7 +335,7 @@ impl PlanRow {
                     .select(diesel::dsl::sql::<diesel::sql_types::Integer>("1")),
             )));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -351,7 +351,7 @@ impl PlanRow {
     ) -> DbResult<PlanWithVersionRow> {
         use crate::schema::plan::dsl as p_dsl;
         use crate::schema::plan_version::dsl as pv_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = p_dsl::plan
             .inner_join(pv_dsl::plan_version.on(p_dsl::id.eq(pv_dsl::plan_id)))
@@ -359,7 +359,7 @@ impl PlanRow {
             .filter(p_dsl::tenant_id.eq(tenant_id))
             .select(PlanWithVersionRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -377,7 +377,7 @@ impl PlanRow {
         use crate::schema::plan_version;
         use crate::schema::plan_version::dsl as pv_dsl;
         use crate::schema::product_family::dsl as pf_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let (active_version_alias, draft_version_alias) = alias!(
             plan_version as active_version_alias,
@@ -421,7 +421,7 @@ impl PlanRow {
                 p_dsl::sold_for_resource_type_id,
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -438,7 +438,7 @@ impl PlanRow {
     ) -> DbResult<PlanWithVersionRow> {
         use crate::schema::plan::dsl as p_dsl;
         use crate::schema::plan_version::dsl as pv_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let mut query = p_dsl::plan
             .left_join(pv_dsl::plan_version.on(p_dsl::id.eq(pv_dsl::plan_id)))
@@ -467,7 +467,7 @@ impl PlanRow {
             .order(pv_dsl::version.desc())
             .select(PlanWithVersionRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -483,7 +483,7 @@ impl PlanRow {
     ) -> DbResult<PlanWithVersionRow> {
         use crate::schema::plan::dsl as p_dsl;
         use crate::schema::plan_version::dsl as pv_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = p_dsl::plan
             .left_join(pv_dsl::plan_version.on(p_dsl::id.eq(pv_dsl::plan_id)))
@@ -491,7 +491,7 @@ impl PlanRow {
             .filter(p_dsl::tenant_id.eq(tenant_id))
             .select(PlanWithVersionRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -509,7 +509,7 @@ impl PlanRow {
             archived_at, id, plan, self_service_rank, status, tenant_id, updated_at,
         };
 
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         // An archived plan leaves the self-serve ladder; unarchiving does not put it back.
         let query = diesel::update(plan)
@@ -522,7 +522,7 @@ impl PlanRow {
                 updated_at.eq(common_clock::now().naive_utc()),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -539,7 +539,7 @@ impl PlanRow {
         param_tenant_id: TenantId,
     ) -> DbResult<()> {
         use crate::schema::plan::dsl::{archived_at, id, plan, status, tenant_id, updated_at};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(plan)
             .filter(id.eq(param_plan_id))
@@ -550,7 +550,7 @@ impl PlanRow {
                 updated_at.eq(common_clock::now().naive_utc()),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -571,7 +571,7 @@ impl PlanRow {
         use crate::schema::plan_component_price::dsl as pcp_dsl;
         use crate::schema::plan_version::dsl as pv_dsl;
         use crate::schema::price_component::dsl as pc_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if price_ids.is_empty() {
             return Ok(vec![]);
@@ -586,7 +586,7 @@ impl PlanRow {
             .distinct()
             .order((p_dsl::name.asc(), pv_dsl::version.asc()));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load::<(String, i32)>(conn)
@@ -608,7 +608,7 @@ impl FullPlanRow {
         use crate::schema::plan::dsl as p_dsl;
         use crate::schema::plan_version::dsl as pv_dsl;
         use crate::schema::product_family::dsl as pf_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let mut query = p_dsl::plan
             .inner_join(pv_dsl::plan_version.on(p_dsl::active_version_id.eq(pv_dsl::id.nullable())))
@@ -669,7 +669,7 @@ impl FullPlanRow {
 
         let paginated_query = query.paginate(pagination);
 
-        crate::debug_sql(&paginated_query);
+        let paginated_query = crate::debug_sql(paginated_query);
 
         let paginated_rows: PaginatedVec<_FullPlanRowEmbed> = paginated_query
             .load_and_count_pages(conn)
@@ -724,7 +724,7 @@ impl FullPlanRow {
         use crate::schema::plan::dsl as p_dsl;
         use crate::schema::plan_version::dsl as pv_dsl;
         use crate::schema::product_family::dsl as pf_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let mut query = p_dsl::plan
             .inner_join(pv_dsl::plan_version.on(p_dsl::id.eq(pv_dsl::plan_id)))
@@ -749,7 +749,7 @@ impl FullPlanRow {
             }
         }
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let base: _FullPlanRowEmbed = query
             .select(_FullPlanRowEmbed::as_select())
@@ -787,7 +787,7 @@ impl PlanRowOverview {
         use crate::schema::plan_version::dsl as pv_dsl;
         use crate::schema::subscription::dsl as s_dsl;
         use diesel::dsl::count_star;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if plan_ids.is_empty() {
             return Ok(vec![]);
@@ -806,7 +806,7 @@ impl PlanRowOverview {
             .group_by(pv_dsl::plan_id)
             .select((pv_dsl::plan_id, count_star()));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -830,7 +830,7 @@ impl PlanRowOverview {
         use crate::schema::plan_version;
         use crate::schema::plan_version::dsl as pv_dsl;
         use crate::schema::product_family::dsl as pf_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let (active_version_alias, draft_version_alias) = alias!(
             plan_version as active_version_alias,
@@ -894,7 +894,7 @@ impl PlanRowOverview {
         }
         .limit(limit);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -1029,7 +1029,7 @@ impl PlanRowOverview {
 
         let paginated_query = query.paginate(pagination);
 
-        crate::debug_sql(&paginated_query);
+        let paginated_query = crate::debug_sql(paginated_query);
 
         paginated_query
             .load_and_count_pages(conn)
@@ -1048,7 +1048,7 @@ impl PlanRow {
         resource_type_id: Option<ResourceTypeId>,
     ) -> DbResult<PlanRow> {
         use crate::schema::plan::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::update(p_dsl::plan)
             .filter(p_dsl::id.eq(plan_id))
@@ -1071,7 +1071,7 @@ impl PlanRow {
         use crate::enums::{EntitlementEntityTypeEnum, EntitlementLevelEnum};
         use crate::schema::{entitlement::dsl as e, plan_version::dsl as pv};
         use common_domain::ids::BaseId;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let versions = pv::plan_version
             .filter(pv::tenant_id.eq(tenant_id))
@@ -1090,7 +1090,7 @@ impl PlanRow {
                     .and(e::entity_id.eq_any(versions))),
             )
             .count();
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_result(conn)
             .await
@@ -1102,14 +1102,14 @@ impl PlanRow {
 impl PlanRowPatch {
     pub async fn update(&self, conn: &mut PgConn) -> DbResult<PlanRow> {
         use crate::schema::plan::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(p_dsl::plan)
             .filter(p_dsl::id.eq(self.id))
             .filter(p_dsl::tenant_id.eq(self.tenant_id))
             .set(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -1127,7 +1127,7 @@ impl PlanRowForSubscription {
     ) -> DbResult<Vec<PlanRowForSubscription>> {
         use crate::schema::plan::dsl as p_dsl;
         use crate::schema::plan_version::dsl as pv_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = pv_dsl::plan_version
             .inner_join(p_dsl::plan.on(pv_dsl::plan_id.eq(p_dsl::id)))
@@ -1145,7 +1145,7 @@ impl PlanRowForSubscription {
                 pv_dsl::tax_inclusive,
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -1210,7 +1210,7 @@ impl SelfServicePlanRow {
         use crate::schema::plan_version::dsl as pv_dsl;
         use crate::schema::price::dsl as pr_dsl;
         use crate::schema::price_component::dsl as pc_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         // Versions with a price in the currency.
         let offering: Vec<PlanVersionId> = pcp_dsl::plan_component_price
@@ -1260,7 +1260,7 @@ impl SelfServicePlanRow {
                 p_dsl::self_service_rank.assume_not_null(),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -1278,7 +1278,7 @@ impl PlanMrrRow {
         plan_ids: &[PlanId],
     ) -> DbResult<Vec<PlanMrrRow>> {
         use diesel::sql_types;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if plan_ids.is_empty() {
             return Ok(vec![]);

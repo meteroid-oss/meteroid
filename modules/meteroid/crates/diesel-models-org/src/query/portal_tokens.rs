@@ -7,7 +7,7 @@ use chrono::{DateTime, Utc};
 use common_domain::ids::{PortalTokenId, TenantId};
 use diesel::prelude::{BoolExpressionMethods, ExpressionMethods, QueryDsl};
 use diesel::{OptionalExtension, PgSortExpressionMethods, debug_query};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 use uuid::Uuid;
 

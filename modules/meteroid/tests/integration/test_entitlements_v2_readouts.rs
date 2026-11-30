@@ -11,7 +11,7 @@ use common_domain::actor::Actor;
 use common_domain::ids::{
     AliasOr, BaseId, EntitlementEntityId, PlanId, PlanVersionId, ResourceId, SubscriptionId,
 };
-use diesel_async::RunQueryDsl;
+use diesel_models::run::RunQueryDsl;
 use meteroid_domain::entitlement_fold::{GrantValue, LimitValue};
 use meteroid_domain::entitlements::{
     EffectiveEntitlement, EffectiveEntitlementValue, EntitlementNew, EntitlementSpec, Feature,

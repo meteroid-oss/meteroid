@@ -5,7 +5,7 @@ use crate::extend::pagination::{Paginate, PaginatedVec, PaginationRequest};
 use crate::{DbResult, PgConn};
 use common_domain::ids::{AddOnId, PlanVersionId, PriceId, ProductId, TenantId};
 use diesel::{ExpressionMethods, PgTextExpressionMethods, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 use std::collections::HashMap;
 use tap::TapFallible;
@@ -16,7 +16,7 @@ impl AddOnRowNew {
 
         let query = diesel::insert_into(ao_dsl::add_on).values(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -38,7 +38,7 @@ impl AddOnRow {
             .filter(ao_dsl::id.eq(id))
             .filter(ao_dsl::tenant_id.eq(tenant_id));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -60,7 +60,7 @@ impl AddOnRow {
             .filter(ao_dsl::tenant_id.eq(tenant_id))
             .for_update();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -139,7 +139,7 @@ impl AddOnRow {
 
         let query = query.paginate(pagination);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load_and_count_pages(conn)
@@ -158,7 +158,7 @@ impl AddOnRow {
             .filter(ao_dsl::archived_at.is_null())
             .set(ao_dsl::archived_at.eq(common_clock::now().naive_utc()));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -178,7 +178,7 @@ impl AddOnRow {
             .filter(ao_dsl::tenant_id.eq(tenant_id))
             .set(ao_dsl::archived_at.eq::<Option<chrono::NaiveDateTime>>(None));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -219,7 +219,7 @@ impl AddOnRow {
         }
         .limit(limit);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -240,7 +240,7 @@ impl AddOnRow {
             .filter(ao_dsl::tenant_id.eq(tenant_id))
             .filter(ao_dsl::archived_at.is_null());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -265,7 +265,7 @@ impl AddOnRow {
             .order((ao_dsl::name.asc(), ao_dsl::id.asc()))
             .select(AddOnRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -284,7 +284,7 @@ impl AddOnRowPatch {
             .filter(ao_dsl::tenant_id.eq(self.tenant_id))
             .set(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -306,7 +306,7 @@ impl AddOnPriceRow {
             .values(rows)
             .on_conflict_do_nothing();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -330,7 +330,7 @@ impl AddOnPriceRow {
             .filter(aop_dsl::add_on_id.eq_any(add_on_ids))
             .select(AddOnPriceRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let rows: Vec<AddOnPriceRow> = query
             .load(conn)
@@ -363,7 +363,7 @@ impl AddOnPriceRow {
                 .filter(diesel::dsl::not(aop_dsl::price_id.eq_any(kept))),
         );
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)

@@ -7,7 +7,7 @@ use crate::{DbResult, PgConn};
 use chrono::{DateTime, Utc};
 use common_domain::ids::{CustomerId, FeatureId, ResourceId, TenantId};
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 use rust_decimal::Decimal;
 

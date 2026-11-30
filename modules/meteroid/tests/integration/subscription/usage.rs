@@ -259,7 +259,7 @@ pub(super) async fn price_usage_only_plan_in_credits(
     unit: CreditUnitId,
     rate: Decimal,
 ) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     diesel::sql_query(
         "WITH credit AS (
              INSERT INTO price (id, product_id, cadence, currency, pricing, tenant_id, created_at,
@@ -2264,7 +2264,7 @@ async fn test_same_day_cancel_does_not_rebill_one_time_fee() {
 #[tokio::test]
 async fn a_usage_line_billed_from_the_facts_lists_its_usage_breakdown() {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::billable_metric::dsl as m;
 
     let start = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();

@@ -3,7 +3,7 @@ use crate::tenant_modules::TenantModuleRow;
 use crate::{DbResult, PgConn};
 use common_domain::ids::TenantId;
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl TenantModuleRow {
@@ -14,7 +14,7 @@ impl TenantModuleRow {
             .filter(m::tenant_id.eq(tenant_id))
             .order(m::module.asc())
             .select(TenantModuleRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .load(conn)
             .await
@@ -33,7 +33,7 @@ impl TenantModuleRow {
             .filter(m::tenant_id.eq(tenant_id))
             .filter(m::module.eq(module))
             .select(TenantModuleRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .first(conn)
             .await
@@ -56,7 +56,7 @@ impl TenantModuleRow {
             .do_update()
             .set(m::enabled_at.eq(m::enabled_at))
             .returning(TenantModuleRow::as_returning());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_result(conn)
             .await
@@ -71,7 +71,7 @@ impl TenantModuleRow {
         let query = diesel::delete(m::tenant_module)
             .filter(m::tenant_id.eq(tenant_id))
             .filter(m::module.eq(module));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await

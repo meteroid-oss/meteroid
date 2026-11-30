@@ -158,7 +158,7 @@ impl Scenario {
 
     async fn given_back_settlements(&self) -> Vec<CreditUsageSettlementRow> {
         use diesel::{ExpressionMethods, QueryDsl, SelectableHelper};
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::credit_usage_settlement::dsl as c;
         let mut conn = self.env.conn().await;
         c::credit_usage_settlement
@@ -1047,7 +1047,7 @@ impl Scenario {
     /// The lapses the ledger recorded; the statement also lists expired value not lapsed yet.
     async fn recorded_expiries(&self) -> Vec<i64> {
         use diesel::{ExpressionMethods, QueryDsl};
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::customer_credit_entry::dsl as e;
         let mut conn = self.env.conn().await;
         e::customer_credit_entry
@@ -1403,7 +1403,7 @@ async fn expired_credit_lapses_after_a_week_even_when_its_settlement_keeps_faili
     assert_eq!(s.amounts(LedgerEntryKind::Expiry).await, vec![-5_000]);
     {
         use diesel::{ExpressionMethods, QueryDsl};
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::customer_credit_entry::dsl as e;
         let mut conn = s.env.conn().await;
         let reasons = e::customer_credit_entry
@@ -2115,8 +2115,8 @@ impl Scenario {
         grant: CreditGrantId,
     ) -> diesel_models::customer_credit::CustomerCreditGrantRow {
         use diesel::{ExpressionMethods, QueryDsl, SelectableHelper};
-        use diesel_async::RunQueryDsl;
         use diesel_models::customer_credit::CustomerCreditGrantRow;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::customer_credit_grant::dsl as g;
         g::customer_credit_grant
             .filter(g::id.eq(grant))

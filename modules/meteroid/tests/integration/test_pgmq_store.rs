@@ -2,7 +2,7 @@
 
 use common_domain::pgmq::{Message, MessageReadQty, MessageReadVtSec};
 use diesel::{ExpressionMethods, QueryDsl};
-use diesel_async::RunQueryDsl;
+use diesel_models::run::RunQueryDsl;
 use diesel_models::schema::dead_letter_message as dlm;
 use rstest::rstest;
 

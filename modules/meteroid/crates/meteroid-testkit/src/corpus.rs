@@ -5,7 +5,7 @@
 //! Without that directory nothing is compared. `CORPUS_UPDATE=1` rewrites the files. Outside CI a
 //! missing file is written; in CI it fails.
 use diesel::sql_types::Text;
-use diesel_async::RunQueryDsl;
+use diesel_models::run::RunQueryDsl;
 use std::path::PathBuf;
 use uuid::Uuid;
 

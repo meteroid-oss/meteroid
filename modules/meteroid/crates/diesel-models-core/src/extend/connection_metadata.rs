@@ -1,8 +1,8 @@
 use crate::errors::{DatabaseError, IntoDbResult};
+use crate::run::RunQueryDsl;
 use crate::{DbResult, PgConn};
 use common_domain::ids::ConnectorId;
 use diesel::sql_types::{Text, Uuid};
-use diesel_async::RunQueryDsl;
 use error_stack::ResultExt;
 
 /// not ideal but allows to reuse the same code for different tables

@@ -3330,8 +3330,8 @@ pub(crate) async fn refresh_subscription_minimum_on_plan_change(
     // Never a minimum in another currency than the subscription's (refused or dropped before).
     {
         use diesel::{ExpressionMethods, QueryDsl};
-        use diesel_async::RunQueryDsl;
         use diesel_models::errors::IntoDbResult;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::{plan_version, subscription};
         use error_stack::ResultExt;
         let sub_currency: String = subscription::table

@@ -200,7 +200,7 @@ async fn test_delete_tenant_and_last_drops_organization() {
 #[tokio::test]
 async fn test_cancel_tenant_deletion_within_restore_window() {
     use common_domain::ids::{BaseId, TenantId};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use meteroid_store::repositories::tenants::TenantInterface;
     use std::str::FromStr;
 

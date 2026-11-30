@@ -826,7 +826,7 @@ async fn a_card_saved_to_pay_counts_as_new_for_a_day(#[future] test_env: TestEnv
     .await;
     {
         use diesel::{ExpressionMethods, QueryDsl};
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::customer_payment_method::dsl as cpm;
         let mut conn = env.conn().await;
         diesel::update(cpm::customer_payment_method.filter(cpm::id.eq(weeks_old)))
@@ -859,7 +859,7 @@ async fn a_mandate_saved_to_pay_an_invoice_becomes_the_default_when_it_settles_d
     #[future] test_env: TestEnv,
 ) {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::customer_payment_method::dsl as cpm;
     use diesel_models::schema::payment_transaction::dsl as pt;
 
@@ -934,7 +934,7 @@ async fn a_card_saved_a_day_before_its_payment_started_stays_an_older_card(
     #[future] test_env: TestEnv,
 ) {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::customer_payment_method::dsl as cpm;
 
     let env = test_env.await;
@@ -1265,7 +1265,7 @@ async fn promo_codes_at_checkout_are_checked_and_shown(#[future] test_env: TestE
     // The payment fails: the session gets back the coupons it had before the attempt.
     {
         use diesel::{ExpressionMethods, QueryDsl};
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::payment_transaction::dsl as pt;
         let mut conn = env.conn().await;
         diesel::update(pt::payment_transaction.filter(pt::checkout_session_id.eq(fresh)))
@@ -1383,7 +1383,7 @@ async fn a_checkout_carrying_a_padded_legacy_code_completes_with_its_coupon(
     #[future] test_env: TestEnv,
 ) {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::coupon::dsl as c;
 
     let env = test_env.await;

@@ -3,7 +3,7 @@ use crate::invoice_annex_templates::{InvoiceAnnexTemplateRow, PlanVersionAnnexTe
 use crate::{DbResult, PgConn};
 use common_domain::ids::{InvoiceAnnexTemplateId, PlanVersionId, TenantId};
 use diesel::{ExpressionMethods, JoinOnDsl, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl InvoiceAnnexTemplateRow {
@@ -23,7 +23,7 @@ impl InvoiceAnnexTemplateRow {
             .filter(l_dsl::plan_version_id.eq(plan_version_id))
             .filter(t_dsl::tenant_id.eq(tenant_id))
             .select(InvoiceAnnexTemplateRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)

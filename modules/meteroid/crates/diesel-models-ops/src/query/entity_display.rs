@@ -6,7 +6,7 @@ use common_domain::ids::{BaseId, TenantId};
 use diesel::{
     ExpressionMethods, NullableExpressionMethods, QueryDsl, QueryableByName, sql_query, sql_types,
 };
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 use std::collections::HashMap;
 use uuid::Uuid;

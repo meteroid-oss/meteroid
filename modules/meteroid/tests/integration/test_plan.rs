@@ -768,7 +768,7 @@ async fn the_self_serve_ladder_orders_a_product_lines_plans() {
 async fn test_plan_subscription_counts() {
     use crate::data::ids::TENANT_ID;
     use common_domain::ids::BaseId;
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use meteroid_domain::{PaginationRequest, PlanFilters};
     use meteroid_store::repositories::PlansInterface;
     use meteroid_store::repositories::stats::StatsInterface;

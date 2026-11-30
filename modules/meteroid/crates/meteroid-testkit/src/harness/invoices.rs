@@ -280,7 +280,7 @@ impl TestEnv {
         start: NaiveDate,
         end: NaiveDate,
     ) {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         let mut conn = self.conn().await;
         diesel::sql_query(
             "UPDATE subscription SET current_period_start = $1, current_period_end = $2 WHERE id = $3",

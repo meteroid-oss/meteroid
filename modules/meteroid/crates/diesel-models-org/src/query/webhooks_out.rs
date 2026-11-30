@@ -19,13 +19,13 @@ use crate::{DbResult, PgConn};
 impl WebhookOutEndpointRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<WebhookOutEndpointRow> {
         use crate::schema::webhook_out_endpoint::dsl::webhook_out_endpoint;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(webhook_out_endpoint)
             .values(self)
             .returning(WebhookOutEndpointRow::as_returning());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -38,11 +38,11 @@ impl WebhookOutEndpointRowNew {
 impl WebhookOutRetiredSecretRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<usize> {
         use crate::schema::webhook_out_retired_secret::dsl::webhook_out_retired_secret;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(webhook_out_retired_secret).values(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -60,7 +60,7 @@ impl WebhookOutRetiredSecretRow {
         now: NaiveDateTime,
     ) -> DbResult<Vec<WebhookOutRetiredSecretRow>> {
         use crate::schema::webhook_out_retired_secret::dsl as r_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = r_dsl::webhook_out_retired_secret
             .filter(r_dsl::endpoint_id.eq(endpoint_id))
@@ -68,7 +68,7 @@ impl WebhookOutRetiredSecretRow {
             .order(r_dsl::expires_at.desc())
             .select(WebhookOutRetiredSecretRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -84,7 +84,7 @@ impl WebhookOutRetiredSecretRow {
         now: NaiveDateTime,
     ) -> DbResult<usize> {
         use crate::schema::webhook_out_retired_secret::dsl as r_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::delete(
             r_dsl::webhook_out_retired_secret
@@ -92,7 +92,7 @@ impl WebhookOutRetiredSecretRow {
                 .filter(r_dsl::expires_at.le(now)),
         );
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -110,7 +110,7 @@ impl WebhookOutEndpointRowPatch {
         endpoint_id: WebhookEndpointId,
     ) -> DbResult<WebhookOutEndpointRow> {
         use crate::schema::webhook_out_endpoint::dsl as e_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(e_dsl::webhook_out_endpoint)
             .filter(e_dsl::id.eq(endpoint_id))
@@ -119,7 +119,7 @@ impl WebhookOutEndpointRowPatch {
             .set(self)
             .returning(WebhookOutEndpointRow::as_returning());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -135,7 +135,7 @@ impl WebhookOutEndpointRow {
         tenant_uid: TenantId,
     ) -> DbResult<Vec<WebhookOutEndpointRow>> {
         use crate::schema::webhook_out_endpoint::dsl as e_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = e_dsl::webhook_out_endpoint
             .filter(e_dsl::tenant_id.eq(tenant_uid))
@@ -143,7 +143,7 @@ impl WebhookOutEndpointRow {
             .select(WebhookOutEndpointRow::as_select())
             .order(e_dsl::created_at.desc());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -158,7 +158,7 @@ impl WebhookOutEndpointRow {
         tenant_uid: TenantId,
     ) -> DbResult<Vec<Option<String>>> {
         use crate::schema::webhook_out_endpoint::dsl as e_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         e_dsl::webhook_out_endpoint
             .filter(e_dsl::tenant_id.eq(tenant_uid))
@@ -171,14 +171,14 @@ impl WebhookOutEndpointRow {
 
     pub async fn count_by_tenant(conn: &mut PgConn, tenant_uid: TenantId) -> DbResult<i64> {
         use crate::schema::webhook_out_endpoint::dsl as e_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = e_dsl::webhook_out_endpoint
             .filter(e_dsl::tenant_id.eq(tenant_uid))
             .filter(e_dsl::archived_at.is_null())
             .count();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -193,7 +193,7 @@ impl WebhookOutEndpointRow {
         tenant_uids: &[TenantId],
     ) -> DbResult<Vec<WebhookOutEndpointRow>> {
         use crate::schema::webhook_out_endpoint::dsl as e_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = e_dsl::webhook_out_endpoint
             .filter(e_dsl::tenant_id.eq_any(tenant_uids))
@@ -201,7 +201,7 @@ impl WebhookOutEndpointRow {
             .filter(e_dsl::disabled.eq(false))
             .select(WebhookOutEndpointRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -216,7 +216,7 @@ impl WebhookOutEndpointRow {
         endpoint_id: WebhookEndpointId,
     ) -> DbResult<WebhookOutEndpointRow> {
         use crate::schema::webhook_out_endpoint::dsl as e_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = e_dsl::webhook_out_endpoint
             .filter(e_dsl::id.eq(endpoint_id))
@@ -224,7 +224,7 @@ impl WebhookOutEndpointRow {
             .filter(e_dsl::archived_at.is_null())
             .select(WebhookOutEndpointRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -239,13 +239,13 @@ impl WebhookOutEndpointRow {
         endpoint_id: WebhookEndpointId,
     ) -> DbResult<Option<WebhookOutEndpointRow>> {
         use crate::schema::webhook_out_endpoint::dsl as e_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = e_dsl::webhook_out_endpoint
             .filter(e_dsl::id.eq(endpoint_id))
             .select(WebhookOutEndpointRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -265,7 +265,7 @@ impl WebhookOutEndpointRow {
         now: NaiveDateTime,
     ) -> DbResult<usize> {
         use crate::schema::webhook_out_endpoint::dsl as e_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::update(e_dsl::webhook_out_endpoint)
             .filter(e_dsl::id.eq(endpoint_id))
@@ -287,7 +287,7 @@ impl WebhookOutEndpointRow {
         now: NaiveDateTime,
     ) -> DbResult<Option<WebhookOutEndpointRow>> {
         use crate::schema::webhook_out_endpoint::dsl as e_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(e_dsl::webhook_out_endpoint)
             .filter(e_dsl::id.eq(endpoint_id))
@@ -296,7 +296,7 @@ impl WebhookOutEndpointRow {
             .set((e_dsl::archived_at.eq(now), e_dsl::updated_at.eq(now)))
             .returning(WebhookOutEndpointRow::as_returning());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -314,7 +314,7 @@ impl WebhookOutEndpointRow {
         endpoint_id: WebhookEndpointId,
     ) -> DbResult<WebhookOutEndpointRow> {
         use crate::schema::webhook_out_endpoint::dsl as e_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = e_dsl::webhook_out_endpoint
             .filter(e_dsl::id.eq(endpoint_id))
@@ -323,7 +323,7 @@ impl WebhookOutEndpointRow {
             .select(WebhookOutEndpointRow::as_select())
             .for_update();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -342,7 +342,7 @@ impl WebhookOutEndpointRow {
         now: NaiveDateTime,
     ) -> DbResult<WebhookOutEndpointRow> {
         use crate::schema::webhook_out_endpoint::dsl as e_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(e_dsl::webhook_out_endpoint)
             .filter(e_dsl::id.eq(endpoint_id))
@@ -354,7 +354,7 @@ impl WebhookOutEndpointRow {
             ))
             .returning(WebhookOutEndpointRow::as_returning());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -370,7 +370,7 @@ impl WebhookOutEndpointRow {
         now: NaiveDateTime,
     ) -> DbResult<usize> {
         use crate::schema::webhook_out_endpoint::dsl as e_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(e_dsl::webhook_out_endpoint)
             .filter(e_dsl::id.eq(endpoint_id))
@@ -381,7 +381,7 @@ impl WebhookOutEndpointRow {
                 e_dsl::updated_at.eq(now),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -404,7 +404,7 @@ impl WebhookOutEndpointRow {
         now: NaiveDateTime,
     ) -> DbResult<usize> {
         use crate::schema::webhook_out_endpoint::dsl as e_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::define_sql_function! {
             #[sql_name = "COALESCE"]
@@ -459,13 +459,13 @@ impl WebhookOutMessageRowNew {
     /// Idempotent on the outbox event id: a redelivered outbox message is a no-op.
     pub async fn insert_ignore_conflict(&self, conn: &mut PgConn) -> DbResult<usize> {
         use crate::schema::webhook_out_message::dsl::webhook_out_message;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(webhook_out_message)
             .values(self)
             .on_conflict_do_nothing();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -481,13 +481,13 @@ impl WebhookOutMessageRow {
         message_id: EventId,
     ) -> DbResult<WebhookOutMessageRow> {
         use crate::schema::webhook_out_message::dsl as m_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = m_dsl::webhook_out_message
             .filter(m_dsl::id.eq(message_id))
             .select(WebhookOutMessageRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -504,7 +504,7 @@ impl WebhookOutMessageRow {
         api_version: Option<&str>,
     ) -> DbResult<WebhookOutMessageRow> {
         use crate::schema::webhook_out_message_version::dsl as v_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let mut message = Self::get_by_id(conn, message_id).await?;
         let Some(api_version) = api_version else {
@@ -516,7 +516,7 @@ impl WebhookOutMessageRow {
             .filter(v_dsl::api_version.eq(api_version))
             .select(v_dsl::payload);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         message.payload = query
             .first(conn)
@@ -528,11 +528,11 @@ impl WebhookOutMessageRow {
 
     pub async fn purge_older_than(conn: &mut PgConn, cutoff: NaiveDateTime) -> DbResult<usize> {
         use crate::schema::webhook_out_message::dsl as m_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::delete(m_dsl::webhook_out_message.filter(m_dsl::created_at.lt(cutoff)));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -549,7 +549,7 @@ impl WebhookOutMessageVersionRow {
         rows: &[WebhookOutMessageVersionRow],
     ) -> DbResult<usize> {
         use crate::schema::webhook_out_message_version::dsl as v_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if rows.is_empty() {
             return Ok(0);
@@ -560,7 +560,7 @@ impl WebhookOutMessageVersionRow {
             .on_conflict((v_dsl::message_id, v_dsl::api_version))
             .do_nothing();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -573,13 +573,13 @@ impl WebhookOutMessageVersionRow {
 impl WebhookOutDeliveryRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<WebhookOutDeliveryRow> {
         use crate::schema::webhook_out_delivery::dsl::webhook_out_delivery;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(webhook_out_delivery)
             .values(self)
             .returning(WebhookOutDeliveryRow::as_returning());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -593,14 +593,14 @@ impl WebhookOutDeliveryRowNew {
         rows: &[WebhookOutDeliveryRowNew],
     ) -> DbResult<usize> {
         use crate::schema::webhook_out_delivery::dsl as d_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(d_dsl::webhook_out_delivery)
             .values(rows)
             .on_conflict((d_dsl::message_id, d_dsl::endpoint_id))
             .do_nothing();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -617,14 +617,14 @@ impl WebhookOutDeliveryRow {
         delivery_id: WebhookDeliveryId,
     ) -> DbResult<WebhookOutDeliveryRow> {
         use crate::schema::webhook_out_delivery::dsl as d_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = d_dsl::webhook_out_delivery
             .filter(d_dsl::id.eq(delivery_id))
             .filter(d_dsl::tenant_id.eq(tenant_uid))
             .select(WebhookOutDeliveryRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -658,7 +658,7 @@ impl WebhookOutDeliveryRow {
             .select(WebhookOutDeliveryListRow::as_select())
             .paginate(pagination);
 
-        crate::debug_sql(&paginated);
+        let paginated = crate::debug_sql(paginated);
 
         paginated
             .load_and_count_pages(conn)
@@ -682,7 +682,7 @@ impl WebhookOutDeliveryRow {
         use crate::schema::webhook_out_delivery::dsl as d_dsl;
         use crate::schema::webhook_out_message::dsl as m_dsl;
         use diesel::BoolExpressionMethods;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let anchor: Option<NaiveDateTime> = match before {
             Some(before) => d_dsl::webhook_out_delivery
@@ -725,7 +725,7 @@ impl WebhookOutDeliveryRow {
             .select(WebhookOutDeliveryListRow::as_select())
             .limit(limit);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -745,7 +745,7 @@ impl WebhookOutDeliveryRow {
         now: NaiveDateTime,
     ) -> DbResult<WebhookOutDeliveryRow> {
         use crate::schema::webhook_out_delivery::dsl as d_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let target = diesel::update(d_dsl::webhook_out_delivery)
             .filter(d_dsl::id.eq(delivery_id))
@@ -788,7 +788,7 @@ impl WebhookOutDeliveryRow {
         now: NaiveDateTime,
     ) -> DbResult<usize> {
         use crate::schema::webhook_out_delivery::dsl as d_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(d_dsl::webhook_out_delivery)
             .filter(d_dsl::endpoint_id.eq(endpoint_id))
@@ -800,7 +800,7 @@ impl WebhookOutDeliveryRow {
                 d_dsl::updated_at.eq(now),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -819,7 +819,7 @@ impl WebhookOutDeliveryRow {
         max_attempts: i32,
         retry_delays_secs: &[i64],
     ) -> DbResult<usize> {
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let raw_sql = r#"
             UPDATE webhook_out_delivery
@@ -846,7 +846,7 @@ impl WebhookOutDeliveryRow {
                 "the attempt's lease expired before its result was recorded",
             );
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -871,7 +871,7 @@ impl WebhookOutDeliveryRow {
         now: NaiveDateTime,
         probe_threshold: i32,
     ) -> DbResult<Vec<WebhookOutDeliveryRow>> {
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let raw_sql = r#"
             WITH inflight AS (
@@ -957,7 +957,7 @@ impl WebhookOutDeliveryRow {
             .bind::<sql_types::Timestamp, _>(now)
             .bind::<sql_types::Integer, _>(probe_threshold);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -984,7 +984,7 @@ impl WebhookOutDeliveryRow {
         now: NaiveDateTime,
     ) -> DbResult<usize> {
         use crate::schema::webhook_out_delivery::dsl as d_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(d_dsl::webhook_out_delivery)
             .filter(d_dsl::id.eq(delivery_id))
@@ -1007,7 +1007,7 @@ impl WebhookOutDeliveryRow {
                 d_dsl::updated_at.eq(now),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -1020,13 +1020,13 @@ impl WebhookOutDeliveryRow {
 impl WebhookOutAttemptRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<WebhookOutAttemptRow> {
         use crate::schema::webhook_out_attempt::dsl::webhook_out_attempt;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(webhook_out_attempt)
             .values(self)
             .returning(WebhookOutAttemptRow::as_returning());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -1044,7 +1044,7 @@ impl WebhookOutAttemptRow {
         delivery_id: WebhookDeliveryId,
     ) -> DbResult<i32> {
         use crate::schema::webhook_out_attempt::dsl as a_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let highest: Option<i32> = a_dsl::webhook_out_attempt
             .filter(a_dsl::delivery_id.eq(delivery_id))
@@ -1065,14 +1065,14 @@ impl WebhookOutAttemptRow {
         delivery_ids: &[WebhookDeliveryId],
     ) -> DbResult<Vec<(WebhookDeliveryId, i64)>> {
         use crate::schema::webhook_out_attempt::dsl as a_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = a_dsl::webhook_out_attempt
             .filter(a_dsl::delivery_id.eq_any(delivery_ids))
             .group_by(a_dsl::delivery_id)
             .select((a_dsl::delivery_id, diesel::dsl::count_star()));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -1086,14 +1086,14 @@ impl WebhookOutAttemptRow {
         delivery_id: WebhookDeliveryId,
     ) -> DbResult<Vec<WebhookOutAttemptRow>> {
         use crate::schema::webhook_out_attempt::dsl as a_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = a_dsl::webhook_out_attempt
             .filter(a_dsl::delivery_id.eq(delivery_id))
             .select(WebhookOutAttemptRow::as_select())
             .order(a_dsl::attempt_number.asc());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -1107,7 +1107,7 @@ impl WebhookOutEndpointRow {
     /// Serialises writes that count a tenant's endpoints, so a concurrent create cannot
     /// slip past the per-tenant cap.
     pub async fn lock_tenant_endpoints(conn: &mut PgConn, tenant_uid: TenantId) -> DbResult<()> {
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::sql_query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
             .bind::<sql_types::Text, _>(tenant_uid.to_string())
@@ -1127,7 +1127,7 @@ impl WebhookOutEndpointRow {
         to: i32,
     ) -> DbResult<usize> {
         use crate::schema::webhook_out_endpoint::dsl as e;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::update(e::webhook_out_endpoint)
             .filter(e::tenant_id.eq(tenant_uid))
@@ -1147,7 +1147,7 @@ impl WebhookOutMessageRow {
         cutoff: NaiveDateTime,
         chunk_size: i64,
     ) -> DbResult<usize> {
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::sql_query(
             "DELETE FROM webhook_out_message WHERE id IN \
@@ -1156,7 +1156,7 @@ impl WebhookOutMessageRow {
         .bind::<sql_types::Timestamp, _>(cutoff)
         .bind::<sql_types::BigInt, _>(chunk_size);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -1209,7 +1209,7 @@ impl WebhookOutDeliveryRow {
         endpoint_id: WebhookEndpointId,
         since: NaiveDateTime,
     ) -> DbResult<Vec<WebhookOutDailyStatsRow>> {
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::sql_query(format!(
             r#"
@@ -1231,7 +1231,7 @@ impl WebhookOutDeliveryRow {
         .bind::<sql_types::Uuid, _>(*endpoint_id)
         .bind::<sql_types::Timestamp, _>(since);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -1246,7 +1246,7 @@ impl WebhookOutDeliveryRow {
         tenant_uid: TenantId,
         since: NaiveDateTime,
     ) -> DbResult<Vec<WebhookOutEndpointStatsRow>> {
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::sql_query(format!(
             r#"
@@ -1265,7 +1265,7 @@ impl WebhookOutDeliveryRow {
         .bind::<sql_types::Uuid, _>(*tenant_uid)
         .bind::<sql_types::Timestamp, _>(since);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -1293,7 +1293,7 @@ impl WebhookOutRenderedMessageRow {
         before: Option<(NaiveDateTime, EventId)>,
         limit: i64,
     ) -> DbResult<Vec<WebhookOutRenderedMessageRow>> {
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::sql_query(format!(
             "{RENDERED_MESSAGES} \
@@ -1308,7 +1308,7 @@ impl WebhookOutRenderedMessageRow {
         .bind::<sql_types::Nullable<sql_types::Array<sql_types::Text>>, _>(event_types)
         .bind::<sql_types::BigInt, _>(limit);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -1323,7 +1323,7 @@ impl WebhookOutRenderedMessageRow {
         tenant_uid: TenantId,
         id: EventId,
     ) -> DbResult<Option<WebhookOutRenderedMessageRow>> {
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::sql_query(format!(
             "{RENDERED_MESSAGES} AND m.id = $2 \
@@ -1332,7 +1332,7 @@ impl WebhookOutRenderedMessageRow {
         .bind::<sql_types::Uuid, _>(*tenant_uid)
         .bind::<sql_types::Uuid, _>(*id);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)

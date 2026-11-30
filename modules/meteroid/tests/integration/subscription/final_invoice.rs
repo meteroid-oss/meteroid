@@ -126,7 +126,7 @@ fn usage_billed(invoices: &[Invoice]) -> i64 {
 
 async fn churn_movements(env: &TestEnv, id: SubscriptionId) -> i64 {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::bi_mrr_movement_log::dsl as m;
     m::bi_mrr_movement_log
         .filter(m::subscription_id.eq(id))
@@ -309,7 +309,7 @@ async fn a_final_invoice_is_issued_apart_from_the_consolidated_renewals() {
     }
     // The merge waits out its floored grace from midnight: bring it to now.
     {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         diesel::sql_query(
             "UPDATE invoice SET finalize_after = now() - interval '1 minute' \
              WHERE tenant_id = $1 AND finalize_after IS NOT NULL",

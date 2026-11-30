@@ -1,10 +1,10 @@
 use crate::errors::IntoDbResult;
 use crate::pgmq::{PgmqMessageRow, PgmqMessageRowNew};
+use crate::run::RunQueryDsl;
 use crate::{DbResult, PgConn};
 use common_domain::pgmq::{MessageId, MessageReadQty, MessageReadVtSec};
 use diesel::QueryableByName;
 use diesel::sql_types;
-use diesel_async::RunQueryDsl;
 use error_stack::ResultExt;
 
 pub async fn send_batch(

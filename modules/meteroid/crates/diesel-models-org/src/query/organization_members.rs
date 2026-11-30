@@ -11,11 +11,11 @@ use error_stack::ResultExt;
 impl OrganizationMemberRow {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<OrganizationMemberRow> {
         use crate::schema::organization_member::dsl::organization_member;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(organization_member).values(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -36,7 +36,7 @@ impl OrganizationMemberRow {
             organization_id, organization_member, user_id,
         };
         use diesel::OptionalExtension;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = organization_member
             .filter(user_id.eq(user_id_param))
@@ -63,7 +63,7 @@ impl OrganizationMemberRow {
         use crate::schema::organization_member::dsl::{
             organization_id, organization_member, user_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if user_ids.is_empty() {
             return Ok(vec![]);
@@ -86,13 +86,13 @@ impl OrganizationMemberRow {
         use crate::schema::organization_member::dsl::{
             organization_id, organization_member, user_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = organization_member
             .filter(user_id.eq(user_id_param))
             .filter(organization_id.eq(org_id_param));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -109,7 +109,7 @@ impl OrganizationMemberRow {
         use crate::schema::organization_member::dsl::{
             organization_id, organization_member, user_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::delete(
             organization_member
@@ -117,7 +117,7 @@ impl OrganizationMemberRow {
                 .filter(organization_id.eq(org_id_param)),
         );
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -138,7 +138,7 @@ impl OrganizationMemberRow {
         use crate::schema::organization_member::dsl::{
             organization_id, organization_member, role, role_id, user_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(
             organization_member
@@ -147,7 +147,7 @@ impl OrganizationMemberRow {
         )
         .set((role.eq(new_role), role_id.eq(new_role_id)));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -161,14 +161,14 @@ impl OrganizationMemberRow {
         use crate::enums::OrganizationUserRole;
         use crate::schema::organization_member::dsl::{organization_id, organization_member, role};
         use diesel::dsl::count_star;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = organization_member
             .filter(organization_id.eq(org_id_param))
             .filter(role.eq(OrganizationUserRole::Admin))
             .select(count_star());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -181,13 +181,13 @@ impl OrganizationMemberRow {
         user_id_param: UserId,
     ) -> DbResult<Vec<OrganizationMemberRow>> {
         use crate::schema::organization_member::dsl::{organization_member, user_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = organization_member
             .filter(user_id.eq(user_id_param))
             .for_update();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -199,7 +199,7 @@ impl OrganizationMemberRow {
     pub async fn count_members(conn: &mut PgConn, org_id_param: OrganizationId) -> DbResult<i64> {
         use crate::schema::organization_member::dsl::{organization_id, organization_member};
         use diesel::dsl::count_star;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         organization_member
             .filter(organization_id.eq(org_id_param))

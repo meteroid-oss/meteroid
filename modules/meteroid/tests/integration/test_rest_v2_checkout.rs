@@ -6,7 +6,7 @@ use crate::data::ids::TENANT_ID;
 use crate::test_rest_v2::fixture;
 use crate::test_rest_v2_subscriptions::{seed, seed_sites, site};
 use common_domain::ids::BaseId;
-use diesel_async::RunQueryDsl;
+use diesel_models::run::RunQueryDsl;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 

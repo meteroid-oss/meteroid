@@ -11,7 +11,7 @@ impl StoredObjectRowNew {
     /// transaction as the owning-row update so document metadata and the reference commit together.
     pub async fn insert_batch(conn: &mut PgConn, rows: &[StoredObjectRowNew]) -> DbResult<()> {
         use crate::schema::stored_object::dsl::stored_object;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if rows.is_empty() {
             return Ok(());
@@ -34,13 +34,13 @@ impl StoredObjectRow {
         id: StoredDocumentId,
     ) -> DbResult<Option<StoredObjectRow>> {
         use crate::schema::stored_object::dsl as d;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = d::stored_object
             .filter(d::id.eq(id))
             .select(StoredObjectRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -57,7 +57,7 @@ impl StoredObjectRow {
         tenant_id: TenantId,
     ) -> DbResult<Vec<StoredObjectRow>> {
         use crate::schema::stored_object::dsl as d;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         d::stored_object
             .filter(d::tenant_id.eq(tenant_id))
@@ -70,7 +70,7 @@ impl StoredObjectRow {
 
     pub async fn delete_by_tenant(conn: &mut PgConn, tenant_id: TenantId) -> DbResult<usize> {
         use crate::schema::stored_object::dsl as d;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::delete(d::stored_object.filter(d::tenant_id.eq(tenant_id)))
             .execute(conn)

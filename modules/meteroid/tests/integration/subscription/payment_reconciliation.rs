@@ -266,7 +266,7 @@ async fn test_uncertain_charge_is_not_recorded_as_a_decline(#[future] test_env: 
 #[tokio::test]
 async fn test_unsent_charge_past_its_replay_window_is_failed(#[future] test_env: TestEnv) {
     use diesel::prelude::*;
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::payment_transaction::dsl as pt;
 
     let env = test_env.await;
@@ -340,7 +340,7 @@ async fn test_unsent_charge_past_its_replay_window_is_failed(#[future] test_env:
 #[tokio::test]
 async fn test_unsent_charge_is_not_resent_once_the_invoice_is_settled(#[future] test_env: TestEnv) {
     use diesel::prelude::*;
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::invoice::dsl as inv;
 
     let env = test_env.await;
@@ -598,7 +598,7 @@ async fn test_resume_authentication_refuses_a_voided_invoice(#[future] test_env:
 
     {
         use diesel::prelude::*;
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::invoice::dsl as i;
 
         let mut conn = env.conn().await;
@@ -726,7 +726,7 @@ async fn test_cancelled_in_flight_debit_reopens_the_processing_invoice(
 
 /// Backdate a pending transaction and its last poll, the state the sweep sees a day later.
 async fn age_transaction(env: &TestEnv, tx_id: PaymentTransactionId, age: &str, last_poll: &str) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     let mut conn = env.conn().await;
     diesel::sql_query(format!(
         "UPDATE payment_transaction SET created_at = NOW() - INTERVAL '{age}', \

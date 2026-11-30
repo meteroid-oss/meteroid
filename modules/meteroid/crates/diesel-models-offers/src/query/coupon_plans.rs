@@ -9,7 +9,7 @@ use std::collections::HashMap;
 impl CouponPlanRowNew {
     pub async fn insert_batch(rows: &[CouponPlanRowNew], conn: &mut PgConn) -> DbResult<usize> {
         use crate::schema::coupon_plan::dsl::coupon_plan;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if rows.is_empty() {
             return Ok(0);
@@ -17,7 +17,7 @@ impl CouponPlanRowNew {
 
         let query = diesel::insert_into(coupon_plan).values(rows);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -33,13 +33,13 @@ impl CouponPlanRow {
         param_coupon_id: CouponId,
     ) -> DbResult<Vec<PlanId>> {
         use crate::schema::coupon_plan::dsl::{coupon_id, coupon_plan, plan_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = coupon_plan
             .filter(coupon_id.eq(param_coupon_id))
             .select(plan_id);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -53,7 +53,7 @@ impl CouponPlanRow {
         coupon_ids: &[CouponId],
     ) -> DbResult<HashMap<CouponId, Vec<PlanId>>> {
         use crate::schema::coupon_plan::dsl::{coupon_id, coupon_plan};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if coupon_ids.is_empty() {
             return Ok(HashMap::new());
@@ -61,7 +61,7 @@ impl CouponPlanRow {
 
         let query = coupon_plan.filter(coupon_id.eq_any(coupon_ids));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let rows: Vec<CouponPlanRow> = query
             .load(conn)
@@ -79,11 +79,11 @@ impl CouponPlanRow {
 
     pub async fn delete_by_coupon_id(conn: &mut PgConn, param_coupon_id: CouponId) -> DbResult<()> {
         use crate::schema::coupon_plan::dsl::{coupon_id, coupon_plan};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::delete(coupon_plan.filter(coupon_id.eq(param_coupon_id)));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)

@@ -592,7 +592,7 @@ async fn test_rest_v2_invoice_updated_at_moves_on_every_edit() {
     let write = |sql: &'static str| {
         let uuid = uuid.clone();
         async move {
-            use diesel_async::RunQueryDsl;
+            use diesel_models::run::RunQueryDsl;
             diesel::sql_query(sql)
                 .bind::<diesel::sql_types::Text, _>(uuid)
                 .execute(&mut fixture.setup.store.get_conn().await.unwrap())
@@ -626,7 +626,7 @@ async fn test_rest_v2_invoice_updated_at_moves_on_every_edit() {
     let stamps = || {
         let uuid = uuid.clone();
         async move {
-            use diesel_async::RunQueryDsl;
+            use diesel_models::run::RunQueryDsl;
             diesel::sql_query(
                 "SELECT store_committed_at::text || ' ' || COALESCE(store_xid::text, '') AS stamps \
                  FROM invoice WHERE id = $1::uuid",
@@ -990,7 +990,7 @@ async fn test_rest_v2_credit_note_issued() {
 /// classifying the column here too, and each one listed still exists.
 #[tokio::test]
 async fn test_touch_triggers_bookkeeping_is_pinned() {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
 
     #[derive(diesel::QueryableByName)]
     struct Text {

@@ -43,10 +43,10 @@ pub type SkippedEmailCursor = SentEmailCursor;
 impl SentEmailRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<SentEmailRow> {
         use crate::schema::sent_email::dsl::sent_email;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(sent_email).values(self);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -66,7 +66,7 @@ impl SentEmailRow {
         since: NaiveDateTime,
     ) -> DbResult<bool> {
         use crate::schema::sent_email::dsl as se;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::select(diesel::dsl::exists(
             se::sent_email
@@ -87,7 +87,7 @@ impl SentEmailRow {
         param_id: EntityActivityId,
     ) -> DbResult<SentEmailRow> {
         use crate::schema::sent_email::dsl as se;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         se::sent_email
             .filter(se::id.eq(param_id))
@@ -107,14 +107,14 @@ impl SentEmailRow {
         use crate::schema::entity_activity::dsl as ea;
         use crate::schema::sent_email::dsl as se;
         use diesel::OptionalExtension;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = se::sent_email
             .inner_join(ea::entity_activity)
             .filter(se::tenant_id.eq(param_tenant_id))
             .filter(se::id.eq(param_id))
             .select(SentEmailWithEntityRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -133,7 +133,7 @@ impl SentEmailRow {
     ) -> DbResult<Vec<SentEmailWithEntityRow>> {
         use crate::schema::entity_activity::dsl as ea;
         use crate::schema::sent_email::dsl as se;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let mut query = se::sent_email
             .inner_join(ea::entity_activity)
@@ -169,7 +169,7 @@ impl SentEmailRow {
                     .or(se::sent_at.eq(cur.sent_at).and(se::id.lt(cur.id))),
             );
         }
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -195,7 +195,7 @@ impl EntityActivityRow {
         use diesel::dsl::{exists, sql};
         use diesel::sql_types::Bool;
         use diesel::{NullableExpressionMethods, PgAnyJsonExpressionMethods};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         // Inlined, not bound, so the planner can prove `idx_entity_activity_email_skipped`.
         let skip_types = sql::<Bool>(&format!(
@@ -257,7 +257,7 @@ impl EntityActivityRow {
                     .or(ea::occurred_at.eq(cur.sent_at).and(ea::id.lt(cur.id))),
             );
         }
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)

@@ -7,12 +7,12 @@ use error_stack::ResultExt;
 
 impl OutboxEventRowNew {
     pub async fn insert_batch(conn: &mut PgConn, events: &[OutboxEventRowNew]) -> DbResult<()> {
+        use crate::run::RunQueryDsl;
         use crate::schema::outbox_event::dsl as oe_dsl;
-        use diesel_async::RunQueryDsl;
 
         let query = diesel::insert_into(oe_dsl::outbox_event).values(events);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)

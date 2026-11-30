@@ -27,7 +27,7 @@ fn of_open_minimum() -> diesel::expression::SqlLiteral<diesel::sql_types::Bool> 
            AND {in_force})"
     ))
 }
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 fn minimum_in_force() -> diesel::expression::SqlLiteral<diesel::sql_types::Bool> {
@@ -54,7 +54,7 @@ impl SubscriptionAdjustmentRow {
             .filter(minimum_in_force())
             .select(SubscriptionAdjustmentRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -115,7 +115,7 @@ impl SubscriptionAdjustmentRow {
             .filter(minimum_in_force())
             .select(SubscriptionAdjustmentRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -134,7 +134,7 @@ impl SubscriptionAdjustmentRowNew {
             crate::schema::subscription_adjustment::created_at.eq(common_clock::now().naive_utc()),
         ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -166,7 +166,7 @@ impl SubscriptionAdjustmentRowNew {
                 .collect::<Vec<_>>(),
         );
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -190,7 +190,7 @@ impl SubscriptionAdjustmentComponentRow {
             .filter(of_open_minimum())
             .select(SubscriptionAdjustmentComponentRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -215,7 +215,7 @@ impl SubscriptionAdjustmentComponentRow {
             .filter(of_open_minimum())
             .select(SubscriptionAdjustmentComponentRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -236,7 +236,7 @@ impl SubscriptionAdjustmentComponentRow {
 
         let query = diesel::insert_into(c_dsl::subscription_adjustment_component).values(batch);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)

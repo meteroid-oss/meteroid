@@ -573,8 +573,8 @@ async fn usage_floors(
     subscription_id: SubscriptionId,
 ) -> StoreResult<HashMap<Uuid, DateTime<Utc>>> {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
     use diesel_models::errors::IntoDbResult;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::subscription_add_on::dsl as a;
     use diesel_models::schema::subscription_component::dsl as c;
     let components: Vec<(Uuid, Option<DateTime<Utc>>)> = db(c::subscription_component

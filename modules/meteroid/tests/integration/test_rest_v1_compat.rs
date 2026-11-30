@@ -53,7 +53,7 @@ impl Fixture {
     }
 
     async fn sql(&self, statement: &str) {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         diesel::sql_query(statement)
             .execute(&mut self.setup.store.get_conn().await.unwrap())
             .await
@@ -500,7 +500,7 @@ async fn product_events_carry_the_kept_fee_type() {
         .await
         .expect("a product");
     {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         diesel::sql_query(
             "UPDATE product SET fee_type = 'RATE', fee_structure = '{\"type\": \"Rate\"}' \
              WHERE id = $1",

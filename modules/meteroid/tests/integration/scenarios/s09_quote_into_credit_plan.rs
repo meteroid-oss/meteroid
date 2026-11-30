@@ -36,7 +36,7 @@ async fn ledger(h: &Halyard, grant: CreditGrantId) -> Vec<String> {
 
 async fn scale_pack(h: &Halyard) -> PriceComponentId {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::price_component::dsl as c;
     c::price_component
         .filter(c::plan_version_id.eq(h.scale))

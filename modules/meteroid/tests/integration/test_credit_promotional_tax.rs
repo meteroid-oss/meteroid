@@ -156,7 +156,7 @@ async fn period_content(
         .id;
     // The renewal opening the second period, before its draft is written.
     {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         diesel::sql_query(
             "UPDATE subscription SET current_period_start = $1, current_period_end = $2 WHERE id = $3",
         )

@@ -644,7 +644,7 @@ async fn test_send_quote_requires_quote_ready_email() {
 #[tokio::test]
 async fn test_quote_minimum_floors_the_converted_mrr() {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::bi_mrr_movement_log::dsl as m;
     use meteroid_domain::plan_minimums::CreateMinimumScope;
     use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;

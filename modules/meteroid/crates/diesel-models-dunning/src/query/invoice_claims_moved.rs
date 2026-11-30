@@ -3,7 +3,7 @@ use crate::{DbResult, PgConn};
 use chrono::NaiveDateTime;
 use common_domain::ids::{BaseId, CustomerId, InvoiceId, TenantId};
 use diesel::{ExpressionMethods, QueryDsl};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 /// Drafts whose usage changed hands since their lines were computed (R-143).

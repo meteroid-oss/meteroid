@@ -5,7 +5,7 @@ use chrono::{DateTime, Utc};
 use common_domain::ids::{CustomerId, TenantId};
 use diesel::QueryableByName;
 use diesel::sql_types::{BigInt, Nullable, Timestamptz, Uuid as SqlUuid};
-use diesel_async::RunQueryDsl;
+use diesel_models::run::RunQueryDsl;
 use distributed_lock::LeaderElection;
 use error_stack::Report;
 use meteroid_app::config::ParsedCron;

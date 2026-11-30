@@ -6,7 +6,7 @@ use crate::{DbResult, PgConn};
 use common_domain::ids::{CreditUnitId, CreditUnitPriceId, CustomerId, SubscriptionId, TenantId};
 use diesel::sql_types;
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, QueryableByName, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl CreditUnitRowNew {
@@ -16,7 +16,7 @@ impl CreditUnitRowNew {
         let query = diesel::insert_into(u::credit_unit)
             .values(self)
             .returning(CreditUnitRow::as_returning());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_result(conn)
             .await
@@ -37,7 +37,7 @@ impl CreditUnitRow {
             .filter(u::tenant_id.eq(tenant_id))
             .filter(u::id.eq(id))
             .select(CreditUnitRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .first(conn)
             .await
@@ -58,7 +58,7 @@ impl CreditUnitRow {
             .filter(u::tenant_id.eq(tenant_id))
             .filter(u::code.eq(code))
             .select(CreditUnitRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .first(conn)
             .await
@@ -81,7 +81,7 @@ impl CreditUnitRow {
             .filter(u::tenant_id.eq(tenant_id))
             .filter(u::id.eq_any(ids))
             .select(CreditUnitRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .load(conn)
             .await
@@ -119,7 +119,7 @@ impl CreditUnitRow {
             query.order(u::id.asc())
         }
         .limit(limit);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .load(conn)
             .await
@@ -143,7 +143,7 @@ impl CreditUnitRow {
         if !include_archived {
             query = query.filter(u::archived_at.is_null());
         }
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .load(conn)
             .await
@@ -241,7 +241,7 @@ impl CreditUnitRow {
         )
         .set((patch, u::updated_at.eq(common_clock::now())))
         .returning(CreditUnitRow::as_returning());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_result(conn)
             .await
@@ -265,7 +265,7 @@ impl CreditUnitRow {
             .filter(u::id.eq(id))
             .select(CreditUnitRow::as_select())
             .for_update();
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .first(conn)
             .await
@@ -282,7 +282,7 @@ impl CreditUnitPriceRowNew {
         let query = diesel::insert_into(p::credit_unit_price)
             .values(self)
             .returning(CreditUnitPriceRow::as_returning());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_result(conn)
             .await
@@ -306,7 +306,7 @@ impl CreditUnitPriceRow {
             .filter(p::currency.eq(currency))
             .filter(p::archived_at.is_null())
             .select(CreditUnitPriceRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .first(conn)
             .await
@@ -327,7 +327,7 @@ impl CreditUnitPriceRow {
             .filter(p::tenant_id.eq(tenant_id))
             .filter(p::id.eq(id))
             .select(CreditUnitPriceRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .first(conn)
             .await
@@ -361,7 +361,7 @@ impl CreditUnitPriceRow {
         if !include_archived {
             query = query.filter(p::archived_at.is_null());
         }
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .load(conn)
             .await
@@ -387,7 +387,7 @@ impl CreditUnitPriceRow {
         )
         .set(p::archived_at.eq(common_clock::now()))
         .returning(CreditUnitPriceRow::as_returning());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_result(conn)
             .await

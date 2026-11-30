@@ -560,7 +560,7 @@ async fn refuse_while_priced_for_a_resource(
     tenant_id: TenantId,
     pricing: &[PricingSubscription],
 ) -> StoreResult<()> {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     if pricing.iter().any(|s| s.live) {
         bail!(StoreError::InvalidArgument(
             "a subscription for a resource prices this metric, so its attribution can't change \
@@ -604,7 +604,7 @@ pub(crate) async fn attribution_drafts(
     tenant_id: TenantId,
     pricing: &[PricingSubscription],
 ) -> StoreResult<i64> {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::invoice::dsl as i;
     let customers = pricing
         .iter()
@@ -632,7 +632,7 @@ async fn mark_attribution_change(
     tenant_id: TenantId,
     pricing: &[PricingSubscription],
 ) -> StoreResult<()> {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::invoice::dsl as i;
     let customers = pricing
         .iter()

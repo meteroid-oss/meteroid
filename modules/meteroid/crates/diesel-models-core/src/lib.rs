@@ -3,13 +3,13 @@
 
 /// Logs a query's SQL and binds at debug level, only with the `debug-sql` feature: binds include
 /// secrets (tokens, password hashes). Without it, it still proves `query` a Pg `QueryFragment`
-/// first, which halves the type checking of a query met for the first time.
+/// first, which halves the type checking of a query met for the first time. By value: a borrowed
+/// query would stay in the state of the future awaiting it.
 #[inline(always)]
-pub fn debug_sql<Q: diesel::query_builder::QueryFragment<diesel::pg::Pg>>(query: &Q) {
+pub fn debug_sql<Q: diesel::query_builder::QueryFragment<diesel::pg::Pg>>(query: Q) -> Q {
     #[cfg(feature = "debug-sql")]
-    log::debug!("{}", diesel::debug_query::<diesel::pg::Pg, _>(query));
-    #[cfg(not(feature = "debug-sql"))]
-    let _ = query;
+    log::debug!("{}", diesel::debug_query::<diesel::pg::Pg, _>(&query));
+    query
 }
 
 pub mod credit_inputs;
@@ -27,6 +27,7 @@ pub mod extend;
 pub mod outbox_event;
 pub mod pgmq;
 pub mod renewals;
+pub mod run;
 
 use diesel_async::pooled_connection::deadpool::Object;
 

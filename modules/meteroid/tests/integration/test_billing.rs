@@ -201,7 +201,7 @@ async fn test_paused_tenant_is_not_claimed(services: &Services, conn: &mut PgCon
 
 async fn set_tenant_status(conn: &mut PgConn, status: TenantStatusEnum) {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::tenant;
 
     diesel::update(tenant::table.filter(tenant::id.eq(TENANT_ID)))
@@ -893,7 +893,7 @@ async fn test_mrr_cancellation_at_period_boundary(
 /// test data and leaves all production billing code untouched.
 async fn isolate_prior_subscriptions(conn: &mut PgConn) {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::{invoice, subscription};
 
     diesel::update(invoice::table)

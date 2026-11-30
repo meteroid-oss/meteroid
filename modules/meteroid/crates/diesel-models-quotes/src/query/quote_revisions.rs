@@ -3,7 +3,7 @@ use crate::quote_revisions::{QuoteRevisionRow, QuoteRevisionRowNew};
 use crate::{DbResult, PgConn};
 use common_domain::ids::{QuoteId, StoredDocumentId, TenantId};
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl QuoteRevisionRowNew {
@@ -15,7 +15,7 @@ impl QuoteRevisionRowNew {
             .values(self)
             .on_conflict((d::quote_id, d::revision))
             .do_nothing();
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await
@@ -38,7 +38,7 @@ impl QuoteRevisionRow {
             .filter(d::quote_id.eq(quote_id))
             .order(d::revision.desc())
             .select(QuoteRevisionRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_results(conn)
             .await
@@ -59,7 +59,7 @@ impl QuoteRevisionRow {
             .filter(d::quote_id.eq(quote_id))
             .filter(d::revision.eq(revision))
             .select(QuoteRevisionRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .first(conn)
             .await
@@ -84,7 +84,7 @@ impl QuoteRevisionRow {
             .filter(d::revision.eq(revision))
             .filter(d::pdf_document_id.is_null())
             .set(d::pdf_document_id.eq(pdf_document_id));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await
@@ -107,7 +107,7 @@ impl QuoteRevisionRow {
             .filter(d::revision.lt(before_revision))
             .filter(d::superseded_at.is_null())
             .set(d::superseded_at.eq(common_clock::now().naive_utc()));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await

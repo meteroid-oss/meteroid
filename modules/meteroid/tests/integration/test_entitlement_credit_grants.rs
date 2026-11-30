@@ -76,7 +76,7 @@ impl Env {
     }
 
     async fn set_draft(&self) {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         diesel::sql_query("UPDATE plan_version SET is_draft_version = true WHERE id = $1")
             .bind::<diesel::sql_types::Uuid, _>(*VERSION)
             .execute(&mut self.store().get_conn().await.unwrap())
@@ -447,7 +447,7 @@ async fn test_a_grant_on_a_multi_currency_draft_prices_every_currency() {
 
 async fn studio_fee(h: &Halyard) -> PriceComponentId {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::price_component::dsl as c;
     c::price_component
         .filter(c::plan_version_id.eq(h.studio))

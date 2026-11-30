@@ -4,7 +4,7 @@ use chrono::{DateTime, Duration, Utc};
 use common_domain::ids::{BaseId, CustomerId, FeatureId, PlanVersionId, SubscriptionId};
 use diesel::QueryableByName;
 use diesel::sql_types::{Nullable, Text, Timestamptz, Uuid as SqlUuid};
-use diesel_async::RunQueryDsl;
+use diesel_models::run::RunQueryDsl;
 use meteroid_store::store::PgConn;
 use meteroid_workers::misc::entitlement_validity_scan::scan;
 use uuid::Uuid;

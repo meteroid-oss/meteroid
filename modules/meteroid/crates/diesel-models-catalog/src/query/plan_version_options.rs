@@ -3,7 +3,7 @@ use crate::plan_version_options::{PlanVersionOptionRow, PlanVersionOptionRowNew}
 use crate::{DbResult, PgConn};
 use common_domain::ids::{PlanOptionId, PlanVersionId, TenantId};
 use diesel::{ExpressionMethods, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl PlanVersionOptionRowNew {
@@ -11,7 +11,7 @@ impl PlanVersionOptionRowNew {
         use crate::schema::plan_version_option::dsl as o_dsl;
 
         let query = diesel::insert_into(o_dsl::plan_version_option).values(self);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_result(conn)
             .await
@@ -29,7 +29,7 @@ impl PlanVersionOptionRowNew {
             return Ok(vec![]);
         }
         let query = diesel::insert_into(o_dsl::plan_version_option).values(batch);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_results(conn)
             .await
@@ -55,7 +55,7 @@ impl PlanVersionOptionRow {
             .filter(o_dsl::plan_version_id.eq_any(plan_version_ids))
             .order((o_dsl::plan_version_id, o_dsl::position, o_dsl::created_at))
             .select(PlanVersionOptionRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .load(conn)
             .await
@@ -82,7 +82,7 @@ impl PlanVersionOptionRow {
             .filter(o_dsl::tenant_id.eq(tenant_id))
             .filter(o_dsl::id.eq(id))
             .select(PlanVersionOptionRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .first(conn)
             .await
@@ -103,7 +103,7 @@ impl PlanVersionOptionRow {
             .filter(o_dsl::tenant_id.eq(tenant_id))
             .filter(o_dsl::id.eq(id))
             .set((o_dsl::name.eq(name), o_dsl::alias.eq(alias)));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_result(conn)
             .await
@@ -123,7 +123,7 @@ impl PlanVersionOptionRow {
             .filter(o_dsl::tenant_id.eq(tenant_id))
             .filter(o_dsl::id.eq(id))
             .set(o_dsl::hidden.eq(hidden));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_result(conn)
             .await
@@ -143,7 +143,7 @@ impl PlanVersionOptionRow {
             .filter(o_dsl::tenant_id.eq(tenant_id))
             .filter(o_dsl::id.eq(id))
             .set(o_dsl::position.eq(position));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await
@@ -159,7 +159,7 @@ impl PlanVersionOptionRow {
         let query = diesel::delete(o_dsl::plan_version_option)
             .filter(o_dsl::tenant_id.eq(tenant_id))
             .filter(o_dsl::id.eq(id));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await

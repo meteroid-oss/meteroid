@@ -49,7 +49,7 @@ fn refused(err: &error_stack::Report<StoreError>, says: &str) -> bool {
 }
 
 async fn set_draft(env: &TestEnv, version: PlanVersionId, draft: bool) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     diesel::sql_query("UPDATE plan_version SET is_draft_version = $2 WHERE id = $1")
         .bind::<diesel::sql_types::Uuid, _>(version.as_uuid())
         .bind::<diesel::sql_types::Bool, _>(draft)
@@ -87,7 +87,7 @@ async fn plan(env: &TestEnv, prices: Vec<PriceInput>) -> (PlanVersionId, PriceCo
 
 /// `customer`, an EUR one in the fixtures, pays in `currency` from now on.
 async fn customer_in(env: &TestEnv, customer: CustomerId, currency: &str) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     diesel::sql_query("UPDATE customer SET currency = $2 WHERE id = $1")
         .bind::<diesel::sql_types::Uuid, _>(customer.as_uuid())
         .bind::<diesel::sql_types::Text, _>(currency)
@@ -412,7 +412,7 @@ async fn a_legacy_single_price_add_on_is_unchanged() {
     assert_eq!(legacy.price.as_ref().map(|p| p.id), Some(legacy.price_id));
 
     {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         diesel::sql_query("DELETE FROM add_on_price WHERE add_on_id = $1")
             .bind::<diesel::sql_types::Uuid, _>(legacy.id.as_uuid())
             .execute(&mut env.conn().await)

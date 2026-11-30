@@ -24,11 +24,11 @@ use tap::TapFallible;
 
 impl CustomerRowNew {
     pub async fn insert(self, conn: &mut PgConn) -> DbResult<CustomerRow> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl::customer;
-        use diesel_async::RunQueryDsl;
 
         let query = diesel::insert_into(customer).values(&self);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -44,8 +44,8 @@ impl CustomerRow {
         tenant_id: TenantId,
         ids_or_aliases: Vec<AliasOr<CustomerId>>,
     ) -> DbResult<Vec<CustomerRow>> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
 
         let mut ids = Vec::new();
         let mut aliases = Vec::new();
@@ -64,7 +64,7 @@ impl CustomerRow {
             .filter(c_dsl::id.eq_any(ids).or(c_dsl::alias.eq_any(aliases)))
             .select(CustomerRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -84,8 +84,8 @@ impl CustomerRow {
         created_before: chrono::NaiveDateTime,
         limit: i64,
     ) -> DbResult<Vec<CustomerRow>> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
 
         let query = c_dsl::customer
             .filter(c_dsl::vat_number.is_not_null())
@@ -113,8 +113,8 @@ impl CustomerRow {
         tenant_id: TenantId,
         id_or_alias: AliasOr<CustomerId>,
     ) -> DbResult<CustomerRow> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
 
         let mut query = c_dsl::customer
             .filter(c_dsl::tenant_id.eq(tenant_id))
@@ -132,7 +132,7 @@ impl CustomerRow {
             }
         }
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -146,8 +146,8 @@ impl CustomerRow {
         tenant_id: TenantId,
         id_or_alias: AliasOr<CustomerId>,
     ) -> DbResult<CustomerRow> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
 
         let mut query = c_dsl::customer
             .filter(c_dsl::tenant_id.eq(tenant_id))
@@ -165,7 +165,7 @@ impl CustomerRow {
             }
         }
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -179,14 +179,14 @@ impl CustomerRow {
         customer_id: &CustomerId,
         tenant_id_param: &TenantId,
     ) -> DbResult<CustomerRow> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
 
         let query = c_dsl::customer
             .filter(c_dsl::id.eq(customer_id))
             .filter(c_dsl::tenant_id.eq(tenant_id_param));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -200,14 +200,14 @@ impl CustomerRow {
         customer_alias: String,
         tenant_id_param: TenantId,
     ) -> DbResult<CustomerRow> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl::{alias, customer, tenant_id};
-        use diesel_async::RunQueryDsl;
 
         let query = customer
             .filter(alias.eq(customer_alias))
             .filter(tenant_id.eq(tenant_id_param));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -221,15 +221,15 @@ impl CustomerRow {
         param_tenant_id: TenantId,
         param_customer_aliases: Vec<String>,
     ) -> DbResult<Vec<CustomerBriefRow>> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl::{alias, customer, tenant_id};
-        use diesel_async::RunQueryDsl;
 
         let query = customer
             .filter(tenant_id.eq(param_tenant_id))
             .filter(alias.eq_any(param_customer_aliases))
             .select(CustomerBriefRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -245,15 +245,15 @@ impl CustomerRow {
         ids: Vec<CustomerId>,
         aliases: Vec<String>,
     ) -> DbResult<Vec<CustomerBriefRow>> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
 
         let query = c_dsl::customer
             .filter(c_dsl::tenant_id.eq(param_tenant_id))
             .filter(c_dsl::id.eq_any(ids).or(c_dsl::alias.eq_any(aliases)))
             .select(CustomerBriefRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -267,15 +267,15 @@ impl CustomerRow {
         param_tenant_id: TenantId,
         param_customer_alias: String,
     ) -> DbResult<CustomerBriefRow> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl::{alias, customer, tenant_id};
-        use diesel_async::RunQueryDsl;
 
         let query = customer
             .filter(tenant_id.eq(param_tenant_id))
             .filter(alias.eq(param_customer_alias))
             .select(CustomerBriefRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -341,7 +341,7 @@ impl CustomerRow {
 
         let paginated_query = query.paginate(pagination);
 
-        crate::debug_sql(&paginated_query);
+        let paginated_query = crate::debug_sql(paginated_query);
 
         paginated_query
             .load_and_count_pages(conn)
@@ -358,8 +358,8 @@ impl CustomerRow {
         param_tenant_id: TenantId,
         filters: Vec<ListFilter>,
     ) -> DbResult<Vec<CustomerId>> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl::{customer, id, tenant_id};
-        use diesel_async::RunQueryDsl;
 
         let mut query = customer
             .filter(tenant_id.eq(param_tenant_id))
@@ -370,7 +370,7 @@ impl CustomerRow {
             query = query.filter(render_list_filter(f, "customer.custom_properties"));
         }
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load::<CustomerId>(conn)
@@ -397,8 +397,8 @@ impl CustomerRow {
         // computed by `list_matching_ids`); `None` applies no id filter.
         param_ids: Option<Vec<CustomerId>>,
     ) -> DbResult<PaginatedVec<CustomerWithMetricsRow>> {
+        use crate::run::RunQueryDsl;
         use diesel::sql_types;
-        use diesel_async::RunQueryDsl;
 
         let (has_id_filter, filter_ids) = match param_ids {
             Some(ids) => (true, ids),
@@ -562,8 +562,8 @@ impl CustomerRow {
         conn: &mut PgConn,
         param_tenant_id: TenantId,
     ) -> DbResult<Vec<String>> {
+        use crate::run::RunQueryDsl;
         use diesel::sql_types;
-        use diesel_async::RunQueryDsl;
 
         #[derive(diesel::QueryableByName)]
         struct CountryRow {
@@ -595,14 +595,14 @@ impl CustomerRow {
         conn: &mut PgConn,
         ids: Vec<CustomerId>,
     ) -> DbResult<Vec<CustomerRow>> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl::{customer, id};
-        use diesel_async::RunQueryDsl;
 
         let query = customer
             .filter(id.eq_any(ids))
             .select(CustomerRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -616,15 +616,15 @@ impl CustomerRow {
         tenant_id_param: &TenantId,
         ids: Vec<CustomerId>,
     ) -> DbResult<Vec<CustomerRow>> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl::{customer, id, tenant_id};
-        use diesel_async::RunQueryDsl;
 
         let query = customer
             .filter(tenant_id.eq(tenant_id_param))
             .filter(id.eq_any(ids))
             .select(CustomerRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -637,11 +637,11 @@ impl CustomerRow {
         conn: &mut PgConn,
         batch: Vec<CustomerRowNew>,
     ) -> DbResult<Vec<CustomerRow>> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl::customer;
-        use diesel_async::RunQueryDsl;
 
         let query = diesel::insert_into(customer).values(&batch);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -656,9 +656,9 @@ impl CustomerRow {
         conn: &mut PgConn,
         mut batch: Vec<CustomerRowNew>,
     ) -> DbResult<Vec<CustomerRow>> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl::*;
         use diesel::upsert::excluded;
-        use diesel_async::RunQueryDsl;
 
         batch.sort_by(|a, b| {
             (a.tenant_id.as_uuid(), &a.alias).cmp(&(b.tenant_id.as_uuid(), &b.alias))
@@ -710,7 +710,7 @@ impl CustomerRow {
                 updated_at.eq(common_clock::now().naive_utc()),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -725,8 +725,8 @@ impl CustomerRow {
         tenant_id: TenantId,
         id: CustomerId,
     ) -> DbResult<CustomerLock> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
 
         let query = c_dsl::customer
             .for_no_key_update()
@@ -734,7 +734,7 @@ impl CustomerRow {
             .filter(c_dsl::id.eq(id))
             .filter(c_dsl::tenant_id.eq(tenant_id));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let _: CustomerId = query
             .first(conn)
@@ -750,8 +750,8 @@ impl CustomerRow {
         tenant_id: TenantId,
         ids: &[CustomerId],
     ) -> DbResult<Vec<CustomerLock>> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
 
         let locked: Vec<CustomerId> = c_dsl::customer
             .for_no_key_update()
@@ -775,8 +775,8 @@ impl CustomerRow {
         tenant_id: TenantId,
         ids: &[CustomerId],
     ) -> DbResult<Vec<CustomerLock>> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
 
         let locked: Vec<CustomerId> = c_dsl::customer
             .for_no_key_update()
@@ -801,15 +801,15 @@ impl CustomerRow {
         id: CustomerId,
         tenant_id: TenantId,
     ) -> DbResult<(CustomerLock, CustomerRow)> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
 
         let query = c_dsl::customer
             .for_no_key_update()
             .filter(c_dsl::id.eq(id))
             .filter(c_dsl::tenant_id.eq(tenant_id));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let row: CustomerRow = query
             .first(conn)
@@ -824,15 +824,15 @@ impl CustomerRow {
         id: CustomerId,
         tenant_id: TenantId,
     ) -> DbResult<usize> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
 
         let query = diesel::update(c_dsl::customer)
             .filter(c_dsl::id.eq(id))
             .filter(c_dsl::tenant_id.eq(tenant_id))
             .set(c_dsl::archived_at.eq(common_clock::now().naive_utc()));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -853,11 +853,11 @@ impl CustomerRow {
         replace: bool,
     ) -> DbResult<Option<CustomerRow>> {
         use crate::enums::ConnectorStatusEnum;
+        use crate::run::RunQueryDsl;
         use crate::schema::connector::dsl as k_dsl;
         use crate::schema::customer::dsl as c_dsl;
         use crate::schema::customer_connection::dsl as cc_dsl;
         use crate::schema::customer_payment_method::dsl as pm_dsl;
-        use diesel_async::RunQueryDsl;
 
         let unusable = pm_dsl::customer_payment_method
             .inner_join(cc_dsl::customer_connection.on(cc_dsl::id.eq(pm_dsl::connection_id)))
@@ -888,7 +888,7 @@ impl CustomerRow {
             ))
             .returning(CustomerRow::as_returning());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -903,15 +903,15 @@ impl CustomerRow {
         tenant_id: TenantId,
         payment_method_id: &CustomerPaymentMethodId,
     ) -> DbResult<usize> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
 
         let query = diesel::update(c_dsl::customer)
             .filter(c_dsl::tenant_id.eq(tenant_id))
             .filter(c_dsl::current_payment_method_id.eq(payment_method_id))
             .set(c_dsl::current_payment_method_id.eq(None::<CustomerPaymentMethodId>));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -928,8 +928,8 @@ impl CustomerRow {
         opt_out: bool,
         sequence_id: Option<PaymentReminderSequenceId>,
     ) -> DbResult<usize> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
 
         let query = diesel::update(c_dsl::customer)
             .filter(c_dsl::tenant_id.eq(tenant_id))
@@ -940,7 +940,7 @@ impl CustomerRow {
                 c_dsl::updated_at.eq(common_clock::now().naive_utc()),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -954,15 +954,15 @@ impl CustomerRow {
         id: CustomerId,
         tenant_id: TenantId,
     ) -> DbResult<usize> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
 
         let query = diesel::update(c_dsl::customer)
             .filter(c_dsl::id.eq(id))
             .filter(c_dsl::tenant_id.eq(tenant_id))
             .set(c_dsl::archived_at.eq(None::<chrono::NaiveDateTime>));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -978,8 +978,8 @@ impl CustomerRow {
         customer_ids: Vec<CustomerId>,
         owner_user_id_param: Option<common_domain::ids::UserId>,
     ) -> DbResult<usize> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
 
         let query = diesel::update(c_dsl::customer)
             .filter(c_dsl::tenant_id.eq(tenant_id_param))
@@ -989,7 +989,7 @@ impl CustomerRow {
                 c_dsl::updated_at.eq(common_clock::now().naive_utc()),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -1005,8 +1005,8 @@ impl CustomerRow {
         org_id: common_domain::ids::OrganizationId,
         user_id: common_domain::ids::UserId,
     ) -> DbResult<usize> {
+        use crate::run::RunQueryDsl;
         use diesel::sql_types;
-        use diesel_async::RunQueryDsl;
 
         diesel::sql_query(
             r#"
@@ -1032,15 +1032,15 @@ impl CustomerRow {
         tenant_id: TenantId,
         customer_ids: &[CustomerId],
     ) -> DbResult<Vec<(CustomerId, String, bool)>> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
 
         let query = c_dsl::customer
             .filter(c_dsl::tenant_id.eq(tenant_id))
             .filter(c_dsl::id.eq_any(customer_ids.to_vec()))
             .select((c_dsl::id, c_dsl::name, c_dsl::archived_at.is_not_null()));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -1054,8 +1054,8 @@ impl CustomerRow {
         tenant_id: TenantId,
         customer_ids: Vec<CustomerId>,
     ) -> DbResult<Option<(CustomerId, String)>> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
 
         let query = c_dsl::customer
             .filter(c_dsl::tenant_id.eq(tenant_id))
@@ -1064,7 +1064,7 @@ impl CustomerRow {
             .select((c_dsl::id, c_dsl::name))
             .limit(1);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first::<(CustomerId, String)>(conn)
@@ -1081,15 +1081,15 @@ impl CustomerRowPatch {
         conn: &mut PgConn,
         param_tenant_id: TenantId,
     ) -> DbResult<Option<CustomerRow>> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl::{customer, id, tenant_id};
-        use diesel_async::RunQueryDsl;
 
         let query = diesel::update(customer)
             .filter(id.eq(self.id))
             .filter(tenant_id.eq(param_tenant_id))
             .set(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -1116,8 +1116,8 @@ impl CustomerRowPatch {
         checked_at: chrono::NaiveDateTime,
         vies_check: Option<serde_json::Value>,
     ) -> DbResult<()> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl as c;
-        use diesel_async::RunQueryDsl;
 
         let query = diesel::update(c::customer)
             .filter(c::id.eq(customer_id))
@@ -1162,8 +1162,8 @@ impl CustomerRowPatch {
         expected_vat_number: &str,
     ) -> DbResult<usize> {
         use crate::enums::CustomerVatValidationStatusEnum;
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl as c;
-        use diesel_async::RunQueryDsl;
 
         let query = diesel::update(c::customer)
             .filter(c::id.eq(customer_id))
@@ -1207,15 +1207,15 @@ impl CustomerRowUpdate {
         conn: &mut PgConn,
         param_tenant_id: TenantId,
     ) -> DbResult<Option<CustomerRow>> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl::{customer, id, tenant_id};
-        use diesel_async::RunQueryDsl;
 
         let query = diesel::update(customer)
             .filter(id.eq(self.id))
             .filter(tenant_id.eq(param_tenant_id))
             .set(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -1235,7 +1235,7 @@ impl CustomerLifecycleSignalRow {
         customer_id: CustomerId,
         tenant_id: TenantId,
     ) -> DbResult<Option<CustomerLifecycleSignalRow>> {
-        use diesel_async::RunQueryDsl;
+        use crate::run::RunQueryDsl;
 
         let raw_sql = r"
             SELECT COALESCE(sub.has_active_paid_sub, false)       AS has_active_paid_sub,
@@ -1297,14 +1297,14 @@ pub async fn connected_account_platform_org(
     conn: &mut PgConn,
     account_id: ConnectedAccountId,
 ) -> DbResult<Option<OrganizationId>> {
+    use crate::run::RunQueryDsl;
     use crate::schema::connect_connected_account::dsl as cca;
-    use diesel_async::RunQueryDsl;
 
     let query = cca::connect_connected_account
         .filter(cca::id.eq(account_id))
         .select(cca::platform_organization_id);
 
-    crate::debug_sql(&query);
+    let query = crate::debug_sql(query);
 
     query
         .first(conn)
@@ -1332,8 +1332,8 @@ impl CustomerRow {
         newest_first: bool,
         limit: i64,
     ) -> DbResult<Vec<CustomerRow>> {
+        use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
 
         let mut query = c_dsl::customer
             .filter(c_dsl::tenant_id.eq(tenant_id))
@@ -1372,7 +1372,7 @@ impl CustomerRow {
         }
         .limit(limit);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)

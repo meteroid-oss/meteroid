@@ -9,7 +9,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, EventId, WebhookDeliveryId, WebhookEndpointId};
-use diesel_async::RunQueryDsl;
+use diesel_models::run::RunQueryDsl;
 use rstest::rstest;
 use secrecy::{ExposeSecret, SecretString};
 

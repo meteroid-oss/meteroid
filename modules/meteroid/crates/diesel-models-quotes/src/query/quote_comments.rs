@@ -4,7 +4,7 @@ use crate::{DbResult, PgConn};
 use chrono::NaiveDateTime;
 use common_domain::ids::{QuoteCommentId, QuoteId, TenantId, UserId};
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl QuoteCommentRowNew {
@@ -12,7 +12,7 @@ impl QuoteCommentRowNew {
         use crate::schema::quote_comment::dsl as d;
 
         let query = diesel::insert_into(d::quote_comment).values(self);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .returning(QuoteCommentRow::as_returning())
             .get_result(conn)
@@ -41,7 +41,7 @@ impl QuoteCommentRow {
         let query = query
             .order((d::created_at.asc(), d::id.asc()))
             .select(QuoteCommentRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_results(conn)
             .await
@@ -60,7 +60,7 @@ impl QuoteCommentRow {
             .filter(d::tenant_id.eq(tenant_id))
             .filter(d::id.eq(id))
             .select(QuoteCommentRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .first(conn)
             .await
@@ -90,7 +90,7 @@ impl QuoteCommentRow {
             query = query.filter(d::id.eq(id));
         }
         let query = query.set((d::resolved_at.eq(at), d::resolved_by.eq(resolved_by)));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await
@@ -111,7 +111,7 @@ impl QuoteCommentRow {
             .filter(d::is_change_request.eq(true))
             .filter(d::resolved_at.is_null())
             .count();
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_result(conn)
             .await
@@ -133,7 +133,7 @@ impl QuoteCommentRow {
             .filter(q::tenant_id.eq(tenant_id))
             .filter(q::id.eq(quote_id))
             .set(q::changes_requested_at.eq(at));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await

@@ -441,7 +441,7 @@ async fn a_cheaper_plan_on_a_longer_period_is_a_downgrade_the_portal_refuses() {
 }
 
 async fn credit_notes_of(env: &TestEnv, sub: SubscriptionId) -> i64 {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     diesel::sql_query("SELECT count(*) AS n FROM credit_note WHERE subscription_id = $1")
         .bind::<diesel::sql_types::Uuid, _>(sub.as_uuid())
         .get_result::<Count>(&mut env.conn().await)
@@ -544,7 +544,7 @@ struct Count {
 }
 
 async fn awaiting_review(env: &TestEnv, invoice_id: InvoiceId) -> i64 {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     diesel::sql_query(
         "SELECT count(*) AS n FROM entity_activity WHERE activity_type = 'invoice.awaiting_review' \
          AND entity_id = $1 AND actor_type = 'CUSTOMER'",

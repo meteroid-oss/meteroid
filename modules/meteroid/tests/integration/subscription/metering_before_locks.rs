@@ -358,7 +358,7 @@ async fn the_missed_ending_sweep_reads_metering_without_holding_the_customer() {
         SCALE, STUDIO, change_on, date, halyard, invoice, pay, scale_usage, start,
     };
     use crate::data::ids::CUST_UBER_ID;
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use meteroid_domain::price_components::CreditExpiry;
 
     let usage = held_usage();
@@ -412,7 +412,7 @@ async fn the_missed_ending_sweep_reads_metering_without_holding_the_customer() {
 
 /// Fails if a session of this test's database has a transaction open.
 async fn no_transaction_open(env: &TestEnv) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     #[derive(diesel::QueryableByName)]
     struct Open {
         #[diesel(sql_type = diesel::sql_types::BigInt)]

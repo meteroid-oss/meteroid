@@ -10,7 +10,7 @@ use common_domain::ids::{
 };
 use diesel::NullableExpressionMethods;
 use diesel::{BoolExpressionMethods, ExpressionMethods, OptionalExtension, QueryDsl};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 macro_rules! coded_table {
@@ -26,7 +26,7 @@ macro_rules! coded_table {
                 .filter(t::tenant_id.eq(tenant_id))
                 .filter(t::code.eq(code))
                 .select(t::id);
-            crate::debug_sql(&query);
+            let query = crate::debug_sql(query);
             query
                 .first::<$id>(conn)
                 .await
@@ -48,7 +48,7 @@ macro_rules! coded_table {
                 .filter(t::tenant_id.eq(tenant_id))
                 .filter(t::id.eq(id))
                 .set(t::code.eq(code));
-            crate::debug_sql(&query);
+            let query = crate::debug_sql(query);
             query
                 .execute(conn)
                 .await
@@ -99,7 +99,7 @@ pub async fn subscription_id_by_external_id(
         .filter(s::tenant_id.eq(tenant_id))
         .filter(s::external_id.eq(external_id))
         .select(s::id);
-    crate::debug_sql(&query);
+    let query = crate::debug_sql(query);
     query
         .first::<SubscriptionId>(conn)
         .await
@@ -121,7 +121,7 @@ pub async fn subscription_id_by_id_or_external_id(
         .filter(s::id.eq(id).or(s::external_id.eq(id.as_base62())))
         .order(s::id.eq(id).desc())
         .select(s::id);
-    crate::debug_sql(&query);
+    let query = crate::debug_sql(query);
     query
         .first::<SubscriptionId>(conn)
         .await
@@ -143,7 +143,7 @@ pub async fn set_subscription_external_id(
         .filter(s::tenant_id.eq(tenant_id))
         .filter(s::id.eq(id))
         .set(s::external_id.eq(external_id));
-    crate::debug_sql(&query);
+    let query = crate::debug_sql(query);
     query
         .execute(conn)
         .await
@@ -165,7 +165,7 @@ pub async fn plan_codes(
         .filter(p::tenant_id.eq(tenant_id))
         .filter(p::id.eq_any(ids))
         .select((p::id, p::code));
-    crate::debug_sql(&query);
+    let query = crate::debug_sql(query);
     query
         .load::<(PlanId, String)>(conn)
         .await
@@ -190,7 +190,7 @@ macro_rules! keys_of {
                 .filter(t::tenant_id.eq(tenant_id))
                 .filter(t::id.eq_any(ids))
                 .select((t::id, t::$key));
-            crate::debug_sql(&query);
+            let query = crate::debug_sql(query);
             query
                 .load::<($id, $value)>(conn)
                 .await
@@ -242,7 +242,7 @@ pub async fn coupon_codes(
         .filter(t::id.eq_any(ids))
         .filter(t::code.is_not_null())
         .select((t::id, t::code.assume_not_null()));
-    crate::debug_sql(&query);
+    let query = crate::debug_sql(query);
     query
         .load::<(CouponId, String)>(conn)
         .await
@@ -289,7 +289,7 @@ pub async fn customer_keys(
         .filter(c::tenant_id.eq(tenant_id))
         .filter(c::id.eq_any(ids))
         .select((c::id, c::alias, c::name));
-    crate::debug_sql(&query);
+    let query = crate::debug_sql(query);
     query
         .load::<(CustomerId, Option<String>, String)>(conn)
         .await
@@ -311,7 +311,7 @@ pub async fn credit_unit_ids(
         .filter(u::tenant_id.eq(tenant_id))
         .filter(u::code.eq_any(codes))
         .select((u::code, u::id));
-    crate::debug_sql(&query);
+    let query = crate::debug_sql(query);
     query
         .load::<(String, CreditUnitId)>(conn)
         .await

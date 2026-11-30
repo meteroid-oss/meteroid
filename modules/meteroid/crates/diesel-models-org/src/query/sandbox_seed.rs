@@ -4,7 +4,7 @@ use crate::sandbox_seed::SandboxSeedRow;
 use crate::{DbResult, PgConn};
 use common_domain::ids::TenantId;
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl SandboxSeedRow {
@@ -25,7 +25,7 @@ impl SandboxSeedRow {
                 s::started_at.eq(common_clock::wall().naive_utc()),
                 s::finished_at.eq(None::<chrono::NaiveDateTime>),
             ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await
@@ -56,7 +56,7 @@ impl SandboxSeedRow {
                 s::failure_reason.eq(failure_reason),
                 s::finished_at.eq(common_clock::wall().naive_utc()),
             ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await
@@ -82,7 +82,7 @@ impl SandboxSeedRow {
                 s::finished_at.eq(common_clock::wall().naive_utc()),
             ))
             .returning(s::tenant_id);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_results(conn)
             .await
@@ -104,7 +104,7 @@ impl SandboxSeedRow {
             .filter(s::tenant_id.eq_any(tenant_ids))
             .filter(s::status.eq(SandboxSeedStatusEnum::InProgress))
             .select(s::tenant_id);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .load(conn)
             .await
@@ -118,7 +118,7 @@ impl SandboxSeedRow {
         let query = s::sandbox_seed
             .filter(s::tenant_id.eq(tenant_id))
             .select(SandboxSeedRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .first(conn)
             .await

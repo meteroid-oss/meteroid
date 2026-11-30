@@ -2,7 +2,8 @@
 //! and stay so through the release's backfills: no ending, no deadline, nothing charged or issued.
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use common_domain::ids::{BaseId, SubscriptionId};
-use diesel_async::{RunQueryDsl, SimpleAsyncConnection};
+use diesel_async::SimpleAsyncConnection;
+use diesel_models::run::RunQueryDsl;
 use meteroid_domain::connectors::MockChargeBehavior;
 use rstest::rstest;
 

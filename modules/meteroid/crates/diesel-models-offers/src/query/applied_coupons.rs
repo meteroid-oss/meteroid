@@ -9,7 +9,7 @@ use common_domain::ids::{
     AddOnId, AppliedCouponId, CouponId, CustomerId, SubscriptionId, TenantId,
 };
 use diesel::{BoolExpressionMethods, ExpressionMethods, JoinOnDsl, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 use rust_decimal::Decimal;
 use std::collections::HashSet;
@@ -65,7 +65,7 @@ impl AppliedCouponRowNew {
             crate::schema::applied_coupon::created_at.eq(common_clock::now().naive_utc()),
         ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -83,7 +83,7 @@ impl AppliedCouponRow {
             .filter(ac::coupon_id.eq(param_coupon_id))
             .count();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -111,7 +111,7 @@ impl AppliedCouponRow {
                 .collect::<Vec<_>>(),
         );
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -157,7 +157,7 @@ impl AppliedCouponRow {
             .select(s_dsl::currency)
             .distinct();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -207,7 +207,7 @@ impl AppliedCouponRow {
                     .nullable()),
             ));
 
-            crate::debug_sql(&query);
+            let query = crate::debug_sql(query);
 
             query
                 .execute(conn)
@@ -220,7 +220,7 @@ impl AppliedCouponRow {
                 ac::applied_count.eq((coalesce_int(ac::applied_count, 0) + 1).nullable()),
             ));
 
-            crate::debug_sql(&query);
+            let query = crate::debug_sql(query);
 
             query
                 .execute(conn)
@@ -283,7 +283,7 @@ impl AppliedCouponRow {
                 .filter(g_dsl::source_id.eq_any(redemptions)),
         ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -311,7 +311,7 @@ impl AppliedCouponRow {
             .filter(g_dsl::source_id.eq_any(redemptions))
             .count();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -474,7 +474,7 @@ impl AppliedCouponForDisplayRow {
 
         let paginated_query = query.paginate(pagination);
 
-        crate::debug_sql(&paginated_query);
+        let paginated_query = crate::debug_sql(paginated_query);
 
         paginated_query
             .load_and_count_pages(conn)
@@ -497,7 +497,7 @@ impl AppliedCouponDetailedRow {
             .filter(ac_dsl::subscription_id.eq(param_subscription_id))
             .select(AppliedCouponDetailedRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -523,7 +523,7 @@ impl AppliedCouponDetailedRow {
             .select(AppliedCouponDetailedRow::as_select())
             .for_update();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let rows: Vec<AppliedCouponDetailedRow> = query
             .get_results(conn)

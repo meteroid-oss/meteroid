@@ -58,7 +58,7 @@ fn refused(err: &error_stack::Report<StoreError>, says: &str) -> bool {
 }
 
 async fn set_draft(env: &TestEnv, version: PlanVersionId, draft: bool) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     diesel::sql_query("UPDATE plan_version SET is_draft_version = $2 WHERE id = $1")
         .bind::<diesel::sql_types::Uuid, _>(version.as_uuid())
         .bind::<diesel::sql_types::Bool, _>(draft)
@@ -194,7 +194,7 @@ async fn monthly_or_annual(
 
 /// `customer`, an EUR one in the fixtures, pays in `currency` from now on.
 async fn customer_in(env: &TestEnv, customer: CustomerId, currency: &str) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     diesel::sql_query("UPDATE customer SET currency = $2 WHERE id = $1")
         .bind::<diesel::sql_types::Uuid, _>(customer.as_uuid())
         .bind::<diesel::sql_types::Text, _>(currency)
@@ -544,7 +544,7 @@ async fn a_plan_change_keeps_the_currency_and_the_option() {
 
 /// `component` made a pre-currency charge: one monthly `rate` in its version's currency.
 async fn to_legacy(env: &TestEnv, component: PriceComponentId, rate: Decimal) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use meteroid_domain::{FeeType, TermRate};
     let fee = serde_json::to_string(&FeeType::Rate {
         rates: vec![TermRate {
@@ -1385,7 +1385,7 @@ async fn to_v1(
     component: PriceComponentId,
     fee: meteroid_domain::FeeType,
 ) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     let fee = serde_json::to_string(&fee).expect("a legacy fee");
     let mut conn = env.conn().await;
     diesel::sql_query("DELETE FROM plan_component_price WHERE plan_component_id = $1")
@@ -1409,7 +1409,7 @@ async fn to_v1(
 }
 
 async fn uses_product_pricing(env: &TestEnv, version: PlanVersionId) -> bool {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     #[derive(diesel::QueryableByName)]
     struct Row {
         #[diesel(sql_type = diesel::sql_types::Bool)]
@@ -1917,7 +1917,7 @@ async fn a_v1_charge_reuses_the_product_of_the_same_charge() {
 /// A legacy fee that doesn't read leaves its version v1, nothing written.
 #[tokio::test]
 async fn an_unreadable_v1_fee_leaves_its_version_untouched() {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     let env = test_env().await;
     let (version, component) = plan(&env, vec![rate("EUR", Monthly, dec!(49))]).await;
     to_v1(&env, version, component, v1_rate(&[(Monthly, dec!(49))])).await;

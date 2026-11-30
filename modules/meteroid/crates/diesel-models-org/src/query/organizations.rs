@@ -11,11 +11,11 @@ use tap::TapFallible;
 impl OrganizationRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<OrganizationRow> {
         use crate::schema::organization::dsl::organization;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(organization).values(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -28,11 +28,11 @@ impl OrganizationRowNew {
 impl OrganizationRow {
     pub async fn exists(conn: &mut PgConn) -> DbResult<bool> {
         use crate::schema::organization::dsl as o_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::dsl::select(diesel::dsl::exists(o_dsl::organization.limit(1)));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -43,7 +43,7 @@ impl OrganizationRow {
 
     pub async fn count(conn: &mut PgConn) -> DbResult<i64> {
         use crate::schema::organization::dsl as o_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         o_dsl::organization
             .count()
@@ -55,11 +55,11 @@ impl OrganizationRow {
 
     pub async fn get_by_id(conn: &mut PgConn, id: OrganizationId) -> DbResult<OrganizationRow> {
         use crate::schema::organization::dsl as o_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = o_dsl::organization.filter(o_dsl::id.eq(id));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -71,14 +71,14 @@ impl OrganizationRow {
     pub async fn get_by_tenant_id(conn: &mut PgConn, id: &TenantId) -> DbResult<OrganizationRow> {
         use crate::schema::organization::dsl as o_dsl;
         use crate::schema::tenant::dsl as t_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = o_dsl::organization
             .inner_join(t_dsl::tenant.on(o_dsl::id.eq(t_dsl::organization_id)))
             .filter(t_dsl::id.eq(id))
             .select(OrganizationRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -89,7 +89,7 @@ impl OrganizationRow {
 
     pub async fn find_by_slug(conn: &mut PgConn, slug: String) -> DbResult<OrganizationRow> {
         use crate::schema::organization::dsl as o_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         // Archived (pending-deletion) organizations are not resolvable — this
         // blocks access/login to them.
@@ -97,7 +97,7 @@ impl OrganizationRow {
             .filter(o_dsl::slug.eq(slug))
             .filter(o_dsl::archived_at.is_null());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -112,13 +112,13 @@ impl OrganizationRow {
         new_trade_name: &String,
     ) -> DbResult<usize> {
         use crate::schema::organization::dsl as o_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(o_dsl::organization)
             .filter(o_dsl::id.eq(param_id))
             .set(o_dsl::trade_name.eq(new_trade_name));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -134,13 +134,13 @@ impl OrganizationRow {
         required: bool,
     ) -> DbResult<usize> {
         use crate::schema::organization::dsl as o_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(o_dsl::organization)
             .filter(o_dsl::id.eq(param_id))
             .set(o_dsl::mfa_required.eq(required));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -156,7 +156,7 @@ impl OrganizationRow {
     ) -> DbResult<Vec<OrganizationRow>> {
         use crate::schema::organization::dsl as o_dsl;
         use crate::schema::organization_member::dsl as om_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = o_dsl::organization
             .inner_join(om_dsl::organization_member.on(o_dsl::id.eq(om_dsl::organization_id)))
@@ -165,7 +165,7 @@ impl OrganizationRow {
             .filter(o_dsl::archived_at.is_null())
             .select(OrganizationRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -178,11 +178,11 @@ impl OrganizationRow {
     /// cascades away via the ON DELETE CASCADE foreign keys.
     pub async fn delete(conn: &mut PgConn, id: OrganizationId) -> DbResult<usize> {
         use crate::schema::organization::dsl as o_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::delete(o_dsl::organization).filter(o_dsl::id.eq(id));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -197,13 +197,13 @@ impl OrganizationRow {
         ids: &[OrganizationId],
     ) -> DbResult<Vec<OrganizationRow>> {
         use crate::schema::organization::dsl as o_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = o_dsl::organization
             .filter(o_dsl::id.eq_any(ids))
             .select(OrganizationRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -219,7 +219,7 @@ impl OrganizationRow {
         at: chrono::NaiveDateTime,
     ) -> DbResult<usize> {
         use crate::schema::organization::dsl as o_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::update(o_dsl::organization.filter(o_dsl::id.eq(id)))
             .set(o_dsl::archived_at.eq(Some(at)))
@@ -231,7 +231,7 @@ impl OrganizationRow {
 
     pub async fn clear_archived_at(conn: &mut PgConn, id: OrganizationId) -> DbResult<usize> {
         use crate::schema::organization::dsl as o_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::update(o_dsl::organization.filter(o_dsl::id.eq(id)))
             .set(o_dsl::archived_at.eq(None::<chrono::NaiveDateTime>))
@@ -244,7 +244,7 @@ impl OrganizationRow {
     /// Hard-delete every archived organization that no longer has any tenant —
     /// the final step once its tenants have all been purged.
     pub async fn delete_empty_archived(conn: &mut PgConn) -> DbResult<usize> {
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::sql_query(
             "DELETE FROM organization o \
@@ -265,13 +265,13 @@ pub async fn verified_domain_owner(
 ) -> DbResult<Option<OrganizationId>> {
     use crate::schema::organization_domain::dsl as d;
     use diesel::OptionalExtension;
-    use diesel_async::RunQueryDsl;
+    use diesel_models_core::run::RunQueryDsl;
 
     let query = d::organization_domain
         .filter(d::domain.eq(domain))
         .filter(d::verified_at.is_not_null())
         .select(d::organization_id);
-    crate::debug_sql(&query);
+    let query = crate::debug_sql(query);
 
     query
         .first(conn)

@@ -11,10 +11,10 @@ use common_domain::ids::{
 };
 use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
 use diesel::{ExpressionMethods, QueryDsl};
-use diesel_async::RunQueryDsl;
 use diesel_models::applied_coupons::{AppliedCouponDetailedRow, AppliedCouponRow};
 use diesel_models::customer_credit::{CustomerCreditEntryRow, CustomerCreditGrantRow};
 use diesel_models::offers::{OfferApplicationItemRow, OfferApplicationRow};
+use diesel_models::run::RunQueryDsl;
 use meteroid_domain::StoreResult;
 use meteroid_domain::coupons::{CouponDiscount, CouponNew};
 use meteroid_domain::credit::{CreditGrant, CreditGrantSource, CreditGrantState};

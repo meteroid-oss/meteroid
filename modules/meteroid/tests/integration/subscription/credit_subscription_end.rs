@@ -1416,7 +1416,7 @@ struct AppliedOn {
 #[rstest]
 #[tokio::test]
 async fn a_subscription_promo_code_needs_its_subscription_named(#[future] test_env: TestEnv) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
 
     let env = test_env.await;
     let started = |customer| {
@@ -1761,7 +1761,7 @@ async fn a_once_credit_billed_on_a_consolidated_invoice_is_never_billed_again(
 async fn a_cancellation_racing_a_scheduled_plan_change_never_deadlocks(
     #[future] test_env: TestEnv,
 ) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
 
     let env = test_env.await;
     for round in 0..4 {
@@ -1840,8 +1840,8 @@ async fn a_cancellation_racing_a_scheduled_plan_change_never_deadlocks(
 }
 
 async fn starter_minimum(env: &TestEnv, amount_subunit: i64) {
-    use diesel_async::RunQueryDsl;
     use diesel_models::plan_version_adjustments::PlanVersionAdjustmentRowNew;
+    use diesel_models::run::RunQueryDsl;
     diesel::insert_into(diesel_models::schema::plan_version_adjustment::table)
         .values(&PlanVersionAdjustmentRowNew {
             kind: diesel_models::enums::AdjustmentKindEnum::Minimum,
@@ -2263,7 +2263,7 @@ async fn an_immediate_cancellation_on_the_renewal_day_credits_the_whole_period()
 #[rstest]
 #[tokio::test]
 async fn undoing_a_cancellation_that_already_ran_is_refused(#[future] test_env: TestEnv) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
 
     #[derive(diesel::QueryableByName)]
     struct Event {

@@ -2,8 +2,8 @@
 
 use common_domain::ids::{BaseId, InvoiceAnnexTemplateId, PlanVersionId, TenantId};
 use diesel::{ExpressionMethods, SelectableHelper};
-use diesel_async::RunQueryDsl;
 use diesel_models::invoice_annex_templates::InvoiceAnnexTemplateRow;
+use diesel_models::run::RunQueryDsl;
 use diesel_models::schema::{invoice_annex_template, plan_version_annex_template};
 use meteroid_domain::invoice_annex_templates::{AnnexDefinition, AnnexTemplate, AnnexTemplateNew};
 use meteroid_store::Store;

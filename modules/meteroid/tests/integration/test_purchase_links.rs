@@ -8,7 +8,7 @@ use common_domain::ids::{
     PaymentTransactionId, SubscriptionId,
 };
 use diesel::{ExpressionMethods, QueryDsl};
-use diesel_async::RunQueryDsl;
+use diesel_models::run::RunQueryDsl;
 use license_protocol::protocol::{InstanceKey, PurchaseRequest};
 use meteroid::services::proof_of_work::{self, Challenge, ProofOfWork};
 use meteroid::services::purchase_links::{

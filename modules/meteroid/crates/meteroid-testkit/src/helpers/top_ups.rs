@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use common_domain::ids::{BaseId, CreditGrantId, CustomerId, WalletId};
 use diesel::{ExpressionMethods, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
 use diesel_models::customer_credit::CustomerCreditOperationRow;
+use diesel_models::run::RunQueryDsl;
 use meteroid::workers::pgmq::processors::run_once_invoice_orchestration;
 use meteroid_domain::credit::{
     AutoTopUpChange, AutomaticTopUpConfig, AutomaticTopUpMethod, ConfigureCreditWallet,

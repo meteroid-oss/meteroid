@@ -1192,7 +1192,7 @@ async fn numeric_property_eq_survives_data_drift(#[future] test_env: TestEnv) {
     let drifted = insert_customer(&env, "Drifted", None, json!({ "seats": 10 })).await;
     let unset = insert_customer(&env, "Unset", None, json!({})).await;
     {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         let mut conn = env.conn().await;
         diesel::sql_query(
             "UPDATE customer SET custom_properties = '{\"seats\": \"many\"}'::jsonb WHERE id = $1",
@@ -1263,7 +1263,7 @@ async fn reorder_refuses_another_tenants_entity_without_seeding(#[future] test_e
         .id;
     // An entity from before the feature: nothing seeded yet.
     {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         let mut conn = env.conn().await;
         diesel::sql_query("DELETE FROM payment_reminder_sequence WHERE invoicing_entity_id = $1")
             .bind::<diesel::sql_types::Uuid, _>(foreign_entity.as_uuid())

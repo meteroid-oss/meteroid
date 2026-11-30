@@ -128,7 +128,7 @@ async fn period_content(
     let start = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
     // The plan quotes its prices tax-included or not; the subscription keeps what it was sold on.
     {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         diesel::sql_query("UPDATE plan_version SET tax_inclusive = $1 WHERE id = $2")
             .bind::<diesel::sql_types::Bool, _>(tax_inclusive)
             .bind::<diesel::sql_types::Uuid, _>(*PLAN_VERSION_1_LEETCODE_ID)
@@ -181,7 +181,7 @@ async fn period_content(
         .id;
     // The renewal opening the second period, before its draft is written.
     {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         diesel::sql_query(
             "UPDATE subscription SET current_period_start = $1, current_period_end = $2 WHERE id = $3",
         )

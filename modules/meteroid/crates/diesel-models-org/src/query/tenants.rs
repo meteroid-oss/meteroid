@@ -11,10 +11,10 @@ use error_stack::ResultExt;
 impl TenantRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<TenantRow> {
         use crate::schema::tenant::dsl::tenant;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(tenant).values(self);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -27,10 +27,10 @@ impl TenantRowNew {
 impl TenantRow {
     pub async fn find_by_id(conn: &mut PgConn, tenant_id: TenantId) -> DbResult<TenantRow> {
         use crate::schema::tenant::dsl::{id, tenant};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = tenant.filter(id.eq(tenant_id));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -44,10 +44,10 @@ impl TenantRow {
         tenant_id: TenantId,
     ) -> DbResult<TenantRow> {
         use crate::schema::tenant::dsl::{id, tenant};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = tenant.filter(id.eq(tenant_id)).for_update();
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -62,14 +62,14 @@ impl TenantRow {
     ) -> DbResult<TenantWithOrganizationRow> {
         use crate::schema::organization::dsl as o_dsl;
         use crate::schema::tenant::dsl as t_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = t_dsl::tenant
             .inner_join(o_dsl::organization.on(t_dsl::organization_id.eq(o_dsl::id)))
             .filter(t_dsl::id.eq(tenant_id))
             .select(TenantWithOrganizationRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -84,7 +84,7 @@ impl TenantRow {
     ) -> DbResult<Vec<TenantWithOrganizationRow>> {
         use crate::schema::organization::dsl as o_dsl;
         use crate::schema::tenant::dsl as t_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if tenant_ids.is_empty() {
             return Ok(vec![]);
@@ -95,7 +95,7 @@ impl TenantRow {
             .filter(t_dsl::id.eq_any(tenant_ids))
             .select(TenantWithOrganizationRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -109,10 +109,10 @@ impl TenantRow {
         tenant_id: TenantId,
     ) -> DbResult<String> {
         use crate::schema::tenant::dsl::{id, reporting_currency, tenant};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = tenant.filter(id.eq(tenant_id)).select(reporting_currency);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -126,10 +126,10 @@ impl TenantRow {
         tenant_id: TenantId,
     ) -> DbResult<bool> {
         use crate::schema::tenant::dsl::{id, keep_last_events, tenant};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = tenant.filter(id.eq(tenant_id)).select(keep_last_events);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -144,12 +144,12 @@ impl TenantRow {
         organization_id: OrganizationId,
     ) -> DbResult<TenantRow> {
         use crate::schema::tenant::dsl as t_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = t_dsl::tenant
             .filter(t_dsl::id.eq(tenant_id))
             .filter(t_dsl::organization_id.eq(organization_id));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -165,7 +165,7 @@ impl TenantRow {
     ) -> DbResult<TenantRow> {
         use crate::schema::organization::dsl as o_dsl;
         use crate::schema::tenant::dsl as t_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         // Tenants pending/marked for deletion, or under an archived org, are not
         // resolvable — blocks access/login.
@@ -178,7 +178,7 @@ impl TenantRow {
             .filter(o_dsl::archived_at.is_null())
             .select(TenantRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -193,7 +193,7 @@ impl TenantRow {
     ) -> DbResult<Vec<TenantRow>> {
         use crate::schema::organization::dsl as o_dsl;
         use crate::schema::tenant::dsl as t_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = t_dsl::tenant
             .inner_join(o_dsl::organization.on(t_dsl::organization_id.eq(o_dsl::id)))
@@ -201,7 +201,7 @@ impl TenantRow {
             .filter(t_dsl::archived_at.is_null())
             .select(TenantRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -218,7 +218,7 @@ impl TenantRow {
         organization_id: OrganizationId,
     ) -> DbResult<Vec<String>> {
         use crate::schema::tenant::dsl as t_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = t_dsl::tenant
             .filter(t_dsl::organization_id.eq(organization_id))
@@ -238,7 +238,7 @@ impl TenantRow {
         organization_id: OrganizationId,
     ) -> DbResult<Vec<String>> {
         use crate::schema::tenant::dsl as t_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = t_dsl::tenant
             .filter(t_dsl::organization_id.eq(organization_id))
@@ -256,7 +256,7 @@ impl TenantRow {
         environment: crate::enums::TenantEnvironmentEnum,
     ) -> DbResult<Vec<TenantRow>> {
         use crate::schema::tenant::dsl as t_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = t_dsl::tenant
             .filter(t_dsl::environment.eq(environment))
@@ -275,7 +275,7 @@ impl TenantRow {
     /// mutation below.
     pub async fn list_lifecycle_managed(conn: &mut PgConn) -> DbResult<Vec<TenantRow>> {
         use crate::schema::tenant::dsl as t_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = t_dsl::tenant
             .filter(t_dsl::environment.ne(TenantEnvironmentEnum::Production))
@@ -299,7 +299,7 @@ impl TenantRow {
         at: chrono::NaiveDateTime,
     ) -> DbResult<usize> {
         use crate::schema::tenant::dsl as t_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         // Keep the legacy archived_at timestamp consistent with the status so
         // existing archived_at-based listings stay correct.
@@ -330,7 +330,7 @@ impl TenantRow {
     ) -> DbResult<usize> {
         use crate::schema::tenant::dsl as t_dsl;
         use diesel::NullableExpressionMethods;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::update(
             t_dsl::tenant
@@ -352,7 +352,7 @@ impl TenantRow {
     /// Brings a tenant pending deletion back to the status it had before.
     pub async fn restore_from_deletion(conn: &mut PgConn, tenant_id: TenantId) -> DbResult<usize> {
         use common_domain::ids::BaseId;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::sql_query(
             "UPDATE tenant SET status = COALESCE(status_before_deletion, 'ACTIVE'), \
@@ -373,7 +373,7 @@ impl TenantRow {
     /// query layer as a last line of defense.
     pub async fn delete(conn: &mut PgConn, tenant_id: TenantId) -> DbResult<usize> {
         use crate::schema::tenant::dsl as t_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::delete(
             t_dsl::tenant
@@ -390,7 +390,7 @@ impl TenantRow {
     /// cleanup worker). Cascades wipe each tenant's scoped rows.
     pub async fn delete_many(conn: &mut PgConn, ids: &[TenantId]) -> DbResult<usize> {
         use crate::schema::tenant::dsl as t_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::delete(
             t_dsl::tenant
@@ -412,7 +412,7 @@ impl TenantRow {
         limit: i64,
     ) -> DbResult<Vec<TenantId>> {
         use crate::schema::tenant::dsl as t_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         t_dsl::tenant
             .filter(t_dsl::status.eq(TenantStatusEnum::PendingDeletion))
@@ -432,7 +432,7 @@ impl TenantRow {
         deleted_after: chrono::NaiveDateTime,
     ) -> DbResult<Vec<TenantRow>> {
         use crate::schema::tenant::dsl as t_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         t_dsl::tenant
             .filter(t_dsl::organization_id.eq(organization_id))
@@ -455,7 +455,7 @@ impl TenantRow {
         stale_before: chrono::NaiveDateTime,
     ) -> DbResult<usize> {
         use crate::schema::tenant::dsl as t_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(t_dsl::tenant.filter(t_dsl::id.eq(tenant_id)))
             .filter(
@@ -478,7 +478,7 @@ impl TenantRow {
     ) -> DbResult<Vec<(String, u64)>> {
         use crate::schema::customer::dsl as c_dsl;
         use crate::schema::tenant::dsl as t_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let currency_stats: Vec<(String, i64)> = c_dsl::customer
             .filter(c_dsl::tenant_id.eq(tenant_id))
@@ -522,7 +522,7 @@ impl TenantRow {
         tenant_id: TenantId,
     ) -> DbResult<Vec<String>> {
         use crate::schema::tenant::dsl as t_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let result: Vec<Option<String>> = t_dsl::tenant
             .filter(t_dsl::id.eq(tenant_id))
@@ -541,7 +541,7 @@ impl TenantRow {
         new_currencies: Vec<String>,
     ) -> DbResult<Vec<String>> {
         use crate::schema::tenant::dsl as t_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         // TODO : commented out as we transition to invoicing-entity default currency
         // Get current currencies and their usage counts in a single query
@@ -589,7 +589,7 @@ impl TenantRow {
         currency: String,
     ) -> DbResult<()> {
         use crate::schema::tenant::dsl as t_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let current: Vec<Option<String>> = t_dsl::tenant
             .filter(t_dsl::id.eq(tenant_id))
@@ -620,13 +620,13 @@ impl TenantRow {
 impl TenantRowPatch {
     pub async fn update(&self, conn: &mut PgConn, tenant_id: TenantId) -> DbResult<TenantRow> {
         use crate::schema::tenant::dsl::{id, tenant};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(tenant.filter(id.eq(tenant_id)))
             .set(self)
             .returning(TenantRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -665,7 +665,7 @@ impl TenantRow {
         invoice_id: Option<common_domain::ids::InvoiceId>,
     ) -> DbResult<bool> {
         use common_domain::ids::BaseId;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::sql_query(
             "SELECT NOT (t.documents_as_production OR COALESCE( \
@@ -693,7 +693,7 @@ impl TenantRow {
         conn: &mut PgConn,
         live_outside_production: bool,
     ) -> DbResult<Vec<GatewayEnvironmentMismatchRow>> {
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::sql_query(
             "SELECT t.id AS tenant_id, t.name AS tenant_name, t.environment::text AS environment, \
@@ -754,7 +754,7 @@ impl TenantRow {
         except: Option<TenantId>,
     ) -> DbResult<i64> {
         use common_domain::ids::BaseId;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::sql_query("SELECT 1 FROM organization WHERE id = $1 FOR NO KEY UPDATE")
             .bind::<diesel::sql_types::Uuid, _>(organization_id.as_uuid())
@@ -787,7 +787,7 @@ impl TenantRow {
     ) -> DbResult<Option<SharedNumberingRow>> {
         use common_domain::ids::BaseId;
         use diesel::OptionalExtension;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::sql_query(
             "SELECT e.legal_name, e.invoice_number_pattern, ot.name AS other_tenant, \

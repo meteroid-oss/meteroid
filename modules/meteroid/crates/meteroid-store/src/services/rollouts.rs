@@ -1349,7 +1349,7 @@ impl RolloutEngine {
         proposal: &Proposal,
     ) -> StoreResult<Option<UsageEstimate>> {
         use diesel::OptionalExtension;
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         if !proposal.lines.iter().any(|l| l.usage) {
             return Ok(None);
         }
@@ -1695,8 +1695,8 @@ pub async fn pending_price_changes(
     subscription_id: SubscriptionId,
 ) -> StoreResult<Vec<PendingPriceChange>> {
     use diesel::prelude::{ExpressionMethods, OptionalExtension, QueryDsl};
-    use diesel_async::RunQueryDsl;
     use diesel_models::errors::IntoDbResult;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::rollout_subscription as rs;
     use error_stack::ResultExt;
 

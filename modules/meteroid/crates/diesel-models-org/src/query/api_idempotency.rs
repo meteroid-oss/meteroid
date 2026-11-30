@@ -4,7 +4,7 @@ use crate::{DbResult, PgConn};
 use chrono::{DateTime, Utc};
 use common_domain::ids::TenantId;
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper, sql_types};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 /// Whether this call is the one that claimed the key, or one of its replays.
@@ -253,7 +253,7 @@ impl ApiIdempotencyKeyRow {
         .bind::<sql_types::BigInt, _>(limit)
         .bind::<sql_types::Text, _>(operation);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)

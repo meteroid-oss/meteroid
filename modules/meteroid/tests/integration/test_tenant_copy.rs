@@ -5,7 +5,7 @@ use crate::meteroid_it::container::SeedLevel;
 use common_domain::ids::BaseId;
 use diesel::QueryableByName;
 use diesel::sql_types::{BigInt, Uuid as SqlUuid};
-use diesel_async::RunQueryDsl;
+use diesel_models::run::RunQueryDsl;
 use meteroid_grpc::meteroid::api;
 use meteroid_grpc::meteroid::api::tenants::v1::TenantEnvironmentEnum;
 use meteroid_store::Store;

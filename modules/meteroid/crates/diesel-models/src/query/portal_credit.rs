@@ -6,7 +6,7 @@ use common_domain::ids::{
     BaseId, CreditGrantId, CustomerId, InvoiceId, SubscriptionId, TenantId, WalletId,
 };
 use diesel::{ExpressionMethods, QueryDsl, QueryableByName, sql_types};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 use uuid::Uuid;
 

@@ -231,8 +231,8 @@ async fn leave_invoices(
     states: &[(NaiveDate, Option<diesel_models::enums::InvoiceStatusEnum>)],
 ) {
     use diesel::prelude::*;
-    use diesel_async::RunQueryDsl;
     use diesel_models::invoices::InvoiceRow;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::invoice::dsl as i;
 
     let invoices = env.get_invoices(sub_id).await;

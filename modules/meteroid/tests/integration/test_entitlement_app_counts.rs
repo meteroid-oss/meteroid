@@ -5,7 +5,7 @@ use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
 use chrono::{DateTime, Duration, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, CustomerId, FeatureId, ResourceTypeId};
-use diesel_async::RunQueryDsl;
+use diesel_models::run::RunQueryDsl;
 use meteroid_domain::StoreResult;
 use meteroid_domain::entitlement_fold::GrantValue;
 use meteroid_domain::entitlements::{FeatureKind, FeatureNew, LimitCountedBy};
@@ -592,7 +592,8 @@ async fn a_set_older_than_the_purged_horizon_stays_stale_whatever_the_retention(
 /// by its metric and fails every resolution of the tenant on one without.
 #[tokio::test]
 async fn a_rollback_leaves_no_feature_the_previous_release_cannot_read() {
-    use diesel_async::{RunQueryDsl, SimpleAsyncConnection};
+    use diesel_async::SimpleAsyncConnection;
+    use diesel_models::run::RunQueryDsl;
     #[derive(diesel::QueryableByName)]
     struct Count {
         #[diesel(sql_type = diesel::sql_types::BigInt)]
@@ -633,7 +634,8 @@ async fn a_rollback_leaves_no_feature_the_previous_release_cannot_read() {
 /// type and a plan sold for one.
 #[tokio::test]
 async fn a_rollback_runs_with_references_to_what_it_drops() {
-    use diesel_async::{RunQueryDsl, SimpleAsyncConnection};
+    use diesel_async::SimpleAsyncConnection;
+    use diesel_models::run::RunQueryDsl;
     #[derive(diesel::QueryableByName)]
     struct Count {
         #[diesel(sql_type = diesel::sql_types::BigInt)]

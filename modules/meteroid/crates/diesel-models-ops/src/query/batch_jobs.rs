@@ -1,6 +1,6 @@
 use chrono::NaiveDateTime;
 use diesel::prelude::*;
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 use crate::batch_jobs::{
@@ -28,7 +28,7 @@ impl BatchJobRowNew {
         use crate::schema::batch_job::dsl::batch_job;
 
         let query = diesel::insert_into(batch_job).values(self);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -54,7 +54,7 @@ impl BatchJobRow {
             .filter(id.eq(job_id))
             .filter(tenant_id.eq(tenant_id_param));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -105,7 +105,7 @@ impl BatchJobRow {
 
         let paginated_query = query.select(BatchJobRow::as_select()).paginate(pagination);
 
-        crate::debug_sql(&paginated_query);
+        let paginated_query = crate::debug_sql(paginated_query);
 
         paginated_query
             .load_and_count_pages(conn)
@@ -135,7 +135,7 @@ impl BatchJobRow {
             .filter(file_hash.eq(hash))
             .filter(status.eq_any(non_terminal));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -190,7 +190,7 @@ impl BatchJobRow {
         "#;
 
         let query = diesel::sql_query(raw_sql);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results::<BatchJobRow>(conn)
@@ -221,7 +221,7 @@ impl BatchJobRow {
                 updated_at.eq(now),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -347,7 +347,7 @@ impl BatchJobRow {
                 error_message.eq(error),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -384,7 +384,7 @@ impl BatchJobRow {
                 updated_at.eq(now),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -420,7 +420,7 @@ impl BatchJobRow {
                 updated_at.eq(now),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -533,7 +533,7 @@ impl BatchJobRow {
                 updated_at.eq(common_clock::wall().naive_utc()),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -555,7 +555,7 @@ impl BatchJobChunkRowNew {
         use crate::schema::batch_job_chunk::dsl::batch_job_chunk;
 
         let query = diesel::insert_into(batch_job_chunk).values(chunks);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -581,7 +581,7 @@ impl BatchJobChunkRow {
             .filter(id.eq(chunk_id))
             .filter(tenant_id.eq(tenant_id_param));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -604,7 +604,7 @@ impl BatchJobChunkRow {
             .filter(tenant_id.eq(tenant_id_param))
             .order_by(chunk_index.asc());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -631,7 +631,7 @@ impl BatchJobChunkRow {
         "#;
 
         let query = diesel::sql_query(raw_sql);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results::<BatchJobChunkRow>(conn)
@@ -836,7 +836,7 @@ impl BatchJobChunkRow {
                 updated_at.eq(now),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -999,7 +999,7 @@ impl BatchJobItemFailureRowNew {
         }
 
         let query = diesel::insert_into(batch_job_item_failure).values(failures);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -1034,7 +1034,7 @@ impl BatchJobItemFailureRow {
             query = query.filter(chunk_id.eq(cid));
         }
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -1063,7 +1063,7 @@ impl BatchJobItemFailureRow {
         }
 
         let count_query = query.count();
-        crate::debug_sql(&count_query);
+        let count_query = crate::debug_sql(count_query);
 
         count_query
             .get_result(conn)
@@ -1099,7 +1099,7 @@ impl BatchJobItemFailureRow {
                 .filter(chunk_id.eq_any(failed_chunk_ids)),
         );
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -1125,7 +1125,7 @@ impl BatchJobEntityRowNew {
         }
 
         let query = diesel::insert_into(batch_job_entity).values(entities);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)

@@ -28,14 +28,14 @@ pub const LIVE_PAYMENT_STATUSES: [PaymentStatusEnum; 3] = [
 impl PaymentTransactionRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<PaymentTransactionRow> {
         use crate::schema::payment_transaction::dsl::payment_transaction;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(payment_transaction).values((
             self,
             crate::schema::payment_transaction::created_at.eq(common_clock::now()),
         ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -52,13 +52,13 @@ impl PaymentTransactionRow {
         tenant_uid: TenantId,
     ) -> DbResult<PaymentTransactionRow> {
         use crate::schema::payment_transaction::dsl::{id, payment_transaction, tenant_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = payment_transaction
             .filter(id.eq(tx_id))
             .filter(tenant_id.eq(tenant_uid));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -74,7 +74,7 @@ impl PaymentTransactionRow {
     ) -> DbResult<Option<PaymentTransactionRow>> {
         use crate::schema::payment_transaction::dsl::{id, payment_transaction, tenant_id};
         use diesel::OptionalExtension;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         payment_transaction
             .filter(id.eq(tx_id))
@@ -94,7 +94,7 @@ impl PaymentTransactionRow {
         tenant_uid: TenantId,
     ) -> DbResult<usize> {
         use crate::schema::payment_transaction::dsl as pt_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::update(pt_dsl::payment_transaction)
             .filter(pt_dsl::id.eq(tx_id))
@@ -115,7 +115,7 @@ impl PaymentTransactionRow {
         tenant_uid: TenantId,
         tx_id: PaymentTransactionId,
     ) -> DbResult<CustomerId> {
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         #[derive(diesel::QueryableByName)]
         struct Owner {
@@ -170,7 +170,7 @@ impl PaymentTransactionRow {
         tx_id: PaymentTransactionId,
     ) -> DbResult<PaymentTransactionRow> {
         use crate::schema::payment_transaction::dsl::{id, payment_transaction, tenant_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         lock.on(conn);
         let query = payment_transaction
@@ -178,7 +178,7 @@ impl PaymentTransactionRow {
             .filter(tenant_id.eq(lock.tenant_id()))
             .for_update();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let row: PaymentTransactionRow = query
             .first(conn)
@@ -198,7 +198,7 @@ impl PaymentTransactionRow {
     ) -> DbResult<bool> {
         use crate::schema::payment_transaction::dsl as pt_dsl;
         use diesel::dsl::{exists, select};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = select(exists(
             pt_dsl::payment_transaction
@@ -206,7 +206,7 @@ impl PaymentTransactionRow {
                 .filter(pt_dsl::tenant_id.eq(tenant_uid)),
         ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -224,7 +224,7 @@ impl PaymentTransactionRow {
         tenant_uid: TenantId,
     ) -> DbResult<i64> {
         use crate::schema::payment_transaction::dsl as pt_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = pt_dsl::payment_transaction
             .filter(pt_dsl::invoice_id.eq(inv_uid))
@@ -234,7 +234,7 @@ impl PaymentTransactionRow {
             .filter(pt_dsl::refunded_at.is_null())
             .count();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -254,7 +254,7 @@ impl PaymentTransactionRow {
         since: Option<chrono::NaiveDateTime>,
     ) -> DbResult<i64> {
         use crate::schema::payment_transaction::dsl as pt_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let mut query = pt_dsl::payment_transaction
             .filter(pt_dsl::invoice_id.eq(inv_uid))
@@ -281,7 +281,7 @@ impl PaymentTransactionRow {
         tenant_uid: TenantId,
     ) -> DbResult<Option<PaymentTransactionRow>> {
         use crate::schema::payment_transaction::dsl as pt_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = pt_dsl::payment_transaction
             .filter(pt_dsl::invoice_id.eq(inv_uid))
@@ -292,7 +292,7 @@ impl PaymentTransactionRow {
             .order_by(pt_dsl::created_at.desc())
             .select(PaymentTransactionRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -311,7 +311,7 @@ impl PaymentTransactionRow {
         method: CustomerPaymentMethodId,
     ) -> DbResult<Option<PaymentTransactionRow>> {
         use crate::schema::payment_transaction::dsl as pt_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = pt_dsl::payment_transaction
             .filter(pt_dsl::invoice_id.eq(inv_uid))
@@ -324,7 +324,7 @@ impl PaymentTransactionRow {
             .order_by(pt_dsl::created_at.desc())
             .select(PaymentTransactionRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -342,7 +342,7 @@ impl PaymentTransactionRow {
     ) -> DbResult<Vec<(SubscriptionId, PaymentTransactionRow)>> {
         use crate::schema::invoice::dsl as i_dsl;
         use crate::schema::payment_transaction::dsl as pt_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = pt_dsl::payment_transaction
             .inner_join(i_dsl::invoice.on(pt_dsl::invoice_id.eq(i_dsl::id.nullable())))
@@ -363,7 +363,7 @@ impl PaymentTransactionRow {
                 PaymentTransactionRow::as_select(),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -379,7 +379,7 @@ impl PaymentTransactionRow {
     ) -> DbResult<Vec<PaymentTransactionWithMethodRow>> {
         use crate::schema::customer_payment_method::dsl as cpm_dsl;
         use crate::schema::payment_transaction::dsl as pt_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = pt_dsl::payment_transaction
             .filter(pt_dsl::invoice_id.eq(inv_uid))
@@ -389,7 +389,7 @@ impl PaymentTransactionRow {
                     .on(pt_dsl::payment_method_id.eq(cpm_dsl::id.nullable())),
             );
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -407,7 +407,7 @@ impl PaymentTransactionRow {
         use crate::schema::payment_transaction::dsl::{
             invoice_id, payment_transaction, payment_type, status, tenant_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if invoice_ids.is_empty() {
             return Ok(Vec::new());
@@ -420,7 +420,7 @@ impl PaymentTransactionRow {
             .select(invoice_id.assume_not_null())
             .distinct();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -439,7 +439,7 @@ impl PaymentTransactionRow {
         mut outstanding: i64,
     ) -> DbResult<Option<chrono::NaiveDateTime>> {
         use crate::schema::payment_transaction::dsl as pt;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let payments: Vec<(Option<chrono::NaiveDateTime>, i64, i64)> = pt::payment_transaction
             .filter(pt::invoice_id.eq(invoice))
@@ -507,7 +507,7 @@ impl PaymentTransactionRow {
         use crate::schema::payment_transaction::dsl::{
             invoice_id, payment_transaction, payment_type, processed_at, status, tenant_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = payment_transaction
             .filter(invoice_id.eq(inv_uid))
@@ -517,7 +517,7 @@ impl PaymentTransactionRow {
             .order(processed_at.desc().nulls_last())
             .select(PaymentTransactionRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -540,14 +540,14 @@ impl PaymentTransactionRow {
         use crate::schema::payment_transaction::dsl::{
             payment_transaction, provider_transaction_id, tenant_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = payment_transaction
             .filter(provider_transaction_id.eq(provider_tx_id))
             .filter(tenant_id.eq(tenant_uid))
             .select(PaymentTransactionRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -575,7 +575,7 @@ impl PaymentTransactionRow {
         };
         use diesel::dsl::sql;
         use diesel::sql_types::{Bool, Timestamptz};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = payment_transaction
             .filter(status.eq(PaymentStatusEnum::Pending))
@@ -590,7 +590,7 @@ impl PaymentTransactionRow {
             .limit(limit)
             .select(id);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let due: Vec<PaymentTransactionId> = query
             .get_results(conn)
@@ -625,7 +625,7 @@ impl PaymentTransactionRow {
         };
         use diesel::dsl::sql;
         use diesel::sql_types::{Bool, Timestamptz};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = payment_transaction
             .filter(status.eq(PaymentStatusEnum::Pending))
@@ -644,7 +644,7 @@ impl PaymentTransactionRow {
             .for_update()
             .skip_locked();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let due: Vec<PaymentTransactionId> = query
             .get_results(conn)
@@ -675,7 +675,7 @@ impl PaymentTransactionRow {
         use crate::schema::payment_transaction::dsl::{
             id, payment_transaction, provider_transaction_id, status, tenant_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::delete(
             payment_transaction
@@ -702,7 +702,7 @@ impl PaymentTransactionRow {
         use crate::schema::payment_transaction::dsl::{
             created_at, payment_transaction, payment_type, refund_mode, status,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = payment_transaction
             .filter(status.eq(PaymentStatusEnum::Ready))
@@ -717,7 +717,7 @@ impl PaymentTransactionRow {
             .limit(limit)
             .select(PaymentTransactionRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -733,7 +733,7 @@ impl PaymentTransactionRow {
         tenant_uid: TenantId,
     ) -> DbResult<Vec<PaymentTransactionRow>> {
         use crate::schema::payment_transaction::dsl as pt_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = pt_dsl::payment_transaction
             .filter(pt_dsl::parent_transaction_id.eq(parent_id))
@@ -741,7 +741,7 @@ impl PaymentTransactionRow {
             .order(pt_dsl::created_at.asc())
             .select(PaymentTransactionRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -757,7 +757,7 @@ impl PaymentTransactionRow {
         tenant_uid: TenantId,
     ) -> DbResult<Vec<PaymentTransactionRow>> {
         use crate::schema::payment_transaction::dsl as pt_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = pt_dsl::payment_transaction
             .filter(pt_dsl::credit_note_id.eq(credit_note_uid))
@@ -765,7 +765,7 @@ impl PaymentTransactionRow {
             .order(pt_dsl::created_at.asc())
             .select(PaymentTransactionRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -783,7 +783,7 @@ impl PaymentTransactionRow {
         statuses: &[PaymentStatusEnum],
     ) -> DbResult<i64> {
         use crate::schema::payment_transaction::dsl as pt_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = pt_dsl::payment_transaction
             .filter(pt_dsl::parent_transaction_id.eq(parent_id))
@@ -791,7 +791,7 @@ impl PaymentTransactionRow {
             .filter(pt_dsl::status.eq_any(statuses.to_vec()))
             .select(pt_dsl::amount);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let amounts: Vec<i64> = query
             .load(conn)
@@ -811,7 +811,7 @@ impl PaymentTransactionRow {
         statuses: &[PaymentStatusEnum],
     ) -> DbResult<i64> {
         use crate::schema::payment_transaction::dsl as pt_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = pt_dsl::payment_transaction
             .filter(pt_dsl::parent_transaction_id.eq(parent_id))
@@ -820,7 +820,7 @@ impl PaymentTransactionRow {
             .filter(pt_dsl::refund_mode.eq(crate::enums::RefundModeEnum::Online))
             .select(pt_dsl::amount);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let amounts: Vec<i64> = query
             .load(conn)
@@ -837,7 +837,7 @@ impl PaymentTransactionRow {
         tenant_uid: TenantId,
     ) -> DbResult<i64> {
         use crate::schema::payment_transaction::dsl as pt_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let amounts: Vec<i64> = pt_dsl::payment_transaction
             .filter(pt_dsl::parent_transaction_id.eq(parent_id))
@@ -865,7 +865,7 @@ impl PaymentTransactionRow {
         tenant_uid: TenantId,
     ) -> DbResult<i64> {
         use crate::schema::payment_transaction::dsl as pt_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let amounts: Vec<i64> = pt_dsl::payment_transaction
             .filter(pt_dsl::invoice_id.eq(inv_uid))
@@ -893,7 +893,7 @@ impl PaymentTransactionRow {
         at: chrono::DateTime<chrono::Utc>,
     ) -> DbResult<()> {
         use crate::schema::payment_transaction::dsl as pt_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::update(pt_dsl::payment_transaction)
             .filter(pt_dsl::id.eq(id))
@@ -915,7 +915,7 @@ impl PaymentTransactionRow {
         excess: i64,
     ) -> DbResult<()> {
         use crate::schema::payment_transaction::dsl as pt_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         lock.on(conn);
         diesel::update(pt_dsl::payment_transaction)
@@ -938,7 +938,7 @@ impl PaymentTransactionRow {
         statuses: &[PaymentStatusEnum],
     ) -> DbResult<i64> {
         use crate::schema::payment_transaction::dsl as pt_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = pt_dsl::payment_transaction
             .filter(pt_dsl::credit_note_id.eq(credit_note_uid))
@@ -946,7 +946,7 @@ impl PaymentTransactionRow {
             .filter(pt_dsl::status.eq_any(statuses.to_vec()))
             .select(pt_dsl::amount);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let amounts: Vec<i64> = query
             .load(conn)
@@ -965,7 +965,7 @@ impl PaymentTransactionRow {
         provider_refund_id: &str,
     ) -> DbResult<Vec<PaymentTransactionRow>> {
         use crate::schema::payment_transaction::dsl as pt_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         lock.on(conn);
         let tenant_uid = lock.tenant_id();
@@ -979,7 +979,7 @@ impl PaymentTransactionRow {
             // unlocked lets a concurrent outcome be overwritten by a stale one.
             .for_update();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let rows: Vec<PaymentTransactionRow> = query
             .load(conn)
@@ -1002,13 +1002,13 @@ impl PaymentTransactionRow {
         use crate::schema::payment_transaction::dsl::{
             id, payment_transaction, receipt_pdf_id, tenant_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(payment_transaction.filter(id.eq(tx_id)))
             .filter(tenant_id.eq(tenant_uid))
             .set(receipt_pdf_id.eq(pdf_id));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -1021,11 +1021,11 @@ impl PaymentTransactionRow {
 impl PaymentTransactionRowPatch {
     pub async fn update(&self, conn: &mut PgConn) -> DbResult<PaymentTransactionRow> {
         use crate::schema::payment_transaction::dsl::{id, payment_transaction};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(payment_transaction.filter(id.eq(self.id))).set(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -1041,7 +1041,7 @@ impl PaymentTransactionRowPatch {
         tx_id: PaymentTransactionId,
     ) -> DbResult<PaymentTransactionRow> {
         use crate::schema::payment_transaction::dsl::{id, payment_transaction, tenant_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(
             payment_transaction
@@ -1050,7 +1050,7 @@ impl PaymentTransactionRowPatch {
         )
         .set(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -1070,7 +1070,7 @@ impl PaymentTransactionRowPatch {
         use crate::schema::payment_transaction::dsl::{
             id, payment_transaction, provider_transaction_id, status, tenant_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(
             payment_transaction
@@ -1081,7 +1081,7 @@ impl PaymentTransactionRowPatch {
         )
         .set(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -1106,7 +1106,7 @@ impl PaymentTransactionRow {
             error_type, id, next_action, payment_transaction, pending_provider_intent_id,
             provider_transaction_id, status, tenant_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(
             payment_transaction
@@ -1123,7 +1123,7 @@ impl PaymentTransactionRow {
             pending_provider_intent_id.eq(None::<String>),
         ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -1144,7 +1144,7 @@ impl PaymentTransactionRow {
         use crate::schema::payment_transaction::dsl::{
             checkout_session_id, created_at, payment_transaction, status, tenant_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = payment_transaction
             .filter(checkout_session_id.eq(checkout_session_uid))
@@ -1157,7 +1157,7 @@ impl PaymentTransactionRow {
             .order(created_at.desc())
             .select(PaymentTransactionRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -1175,7 +1175,7 @@ impl PaymentTransactionRow {
         use crate::schema::payment_transaction::dsl::{
             checkout_session_id, payment_transaction, status, tenant_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         payment_transaction
             .filter(checkout_session_id.eq(checkout_session_uid))
@@ -1201,7 +1201,7 @@ impl PaymentTransactionRow {
         use crate::schema::payment_transaction::dsl::{
             checkout_session_id, created_at, payment_transaction, tenant_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = payment_transaction
             .filter(checkout_session_id.eq(checkout_session_uid))
@@ -1209,7 +1209,7 @@ impl PaymentTransactionRow {
             .order(created_at.desc())
             .select(PaymentTransactionRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -1232,7 +1232,7 @@ impl PaymentTransactionRow {
         use crate::schema::payment_transaction::dsl::{
             checkout_session_id, id, payment_transaction, tenant_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(
             payment_transaction
@@ -1241,7 +1241,7 @@ impl PaymentTransactionRow {
         )
         .set(checkout_session_id.eq(checkout_session_uid));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -1263,7 +1263,7 @@ impl PaymentTransactionRow {
     ) -> DbResult<Vec<PaymentTransactionRow>> {
         use crate::schema::payment_transaction::dsl as pt_dsl;
         use diesel::BoolExpressionMethods;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let mut query = pt_dsl::payment_transaction
             .filter(pt_dsl::pending_provider_intent_id.is_not_null())
@@ -1290,7 +1290,7 @@ impl PaymentTransactionRow {
             );
         }
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -1309,7 +1309,7 @@ impl PaymentTransactionRow {
         intent_id: &str,
     ) -> DbResult<usize> {
         use crate::schema::payment_transaction::dsl as pt_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(
             pt_dsl::payment_transaction
@@ -1319,7 +1319,7 @@ impl PaymentTransactionRow {
         )
         .set(pt_dsl::pending_provider_intent_id.eq(None::<String>));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -1336,7 +1336,7 @@ impl PaymentTransactionRow {
         tx_id: PaymentTransactionId,
     ) -> DbResult<usize> {
         use crate::schema::payment_transaction::dsl as pt_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(
             pt_dsl::payment_transaction
@@ -1346,7 +1346,7 @@ impl PaymentTransactionRow {
         )
         .set(pt_dsl::pending_provider_intent_id.eq(None::<String>));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -1364,7 +1364,7 @@ impl PaymentTransactionRow {
         tenant_uid: TenantId,
     ) -> DbResult<Option<PaymentTransactionRow>> {
         use crate::schema::payment_transaction::dsl as pt_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = pt_dsl::payment_transaction
             .filter(pt_dsl::invoice_id.eq(inv_uid))
@@ -1373,7 +1373,7 @@ impl PaymentTransactionRow {
             .order(pt_dsl::created_at.desc())
             .select(PaymentTransactionRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -1393,7 +1393,7 @@ impl PaymentTransactionRow {
         tenant_uid: TenantId,
     ) -> DbResult<Option<PaymentTransactionRow>> {
         use crate::schema::payment_transaction::dsl as pt_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = pt_dsl::payment_transaction
             .filter(pt_dsl::checkout_session_id.eq(checkout_session_uid))
@@ -1402,7 +1402,7 @@ impl PaymentTransactionRow {
             .order(pt_dsl::created_at.desc())
             .select(PaymentTransactionRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)

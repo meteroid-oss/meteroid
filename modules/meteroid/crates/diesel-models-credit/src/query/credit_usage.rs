@@ -16,7 +16,7 @@ use diesel::upsert::DecoratableTarget;
 use diesel::{
     ExpressionMethods, JoinOnDsl, OptionalExtension, QueryDsl, SelectableHelper, sql_types,
 };
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 use uuid::Uuid;
 

@@ -713,7 +713,7 @@ async fn a_manual_payment_date_funds_a_pack_from_its_payment_or_issue() -> TestR
 #[tokio::test]
 async fn invoice_deadlines_wait_for_the_lifecycle_hold_to_be_released() -> TestResult {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::invoice::dsl as i;
     let env = test_env_with_seed(SeedLevel::PLANS).await;
     let start = (Utc::now().date_naive() - Months::new(2))

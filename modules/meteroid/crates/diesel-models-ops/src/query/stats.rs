@@ -5,7 +5,7 @@ use crate::stats::{
 };
 use crate::{DbResult, PgConn};
 use diesel::{ExpressionMethods, QueryDsl, sql_types};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 
 use crate::errors::IntoDbResult;
 use common_domain::ids::TenantId;
@@ -115,7 +115,7 @@ impl ActiveSubscriptionsCountRow {
             .filter(s_dsl::status.eq_any(active_statuses))
             .count();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)

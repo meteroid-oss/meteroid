@@ -45,11 +45,11 @@ const CHARGED_AS: [&str; 3] = [
 impl ProductRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<ProductRow> {
         use crate::schema::product::dsl::product;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(product).values(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -66,13 +66,13 @@ impl ProductRow {
         tenant_id: TenantId,
     ) -> DbResult<ProductRow> {
         use crate::schema::product::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = p_dsl::product
             .filter(p_dsl::id.eq(id))
             .filter(p_dsl::tenant_id.eq(tenant_id));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -140,7 +140,7 @@ impl ProductRow {
 
         let paginated_query = query.paginate(pagination);
 
-        crate::debug_sql(&paginated_query);
+        let paginated_query = crate::debug_sql(paginated_query);
 
         paginated_query
             .load_and_count_pages(conn)
@@ -160,7 +160,7 @@ impl ProductRow {
         limit: i64,
     ) -> DbResult<Vec<ProductRow>> {
         use crate::schema::product::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let mut query = p_dsl::product
             .filter(p_dsl::tenant_id.eq(tenant_id))
@@ -184,7 +184,7 @@ impl ProductRow {
         .limit(limit)
         .select(ProductRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -260,7 +260,7 @@ impl ProductRow {
 
         let paginated_query = query.paginate(pagination);
 
-        crate::debug_sql(&paginated_query);
+        let paginated_query = crate::debug_sql(paginated_query);
 
         paginated_query
             .load_and_count_pages(conn)
@@ -279,7 +279,7 @@ impl ProductRow {
     ) -> DbResult<Option<ProductRow>> {
         use crate::schema::product::dsl as p_dsl;
         use diesel::OptionalExtension;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = p_dsl::product
             .filter(p_dsl::tenant_id.eq(tenant_id))
@@ -297,7 +297,7 @@ impl ProductRow {
             .order((p_dsl::created_at.asc(), p_dsl::id.asc()))
             .select(ProductRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -313,7 +313,7 @@ impl ProductRow {
         tenant_id: TenantId,
     ) -> DbResult<Vec<ProductRow>> {
         use crate::schema::product::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if ids.is_empty() {
             return Ok(vec![]);
@@ -324,7 +324,7 @@ impl ProductRow {
             .filter(p_dsl::tenant_id.eq(tenant_id))
             .select(ProductRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -340,7 +340,7 @@ impl ProductRow {
     ) -> DbResult<ProductRow> {
         use crate::schema::product::dsl as p_dsl;
 
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(p_dsl::product)
             .filter(p_dsl::id.eq(product_id))
@@ -350,7 +350,7 @@ impl ProductRow {
                 p_dsl::updated_at.eq(common_clock::now().naive_utc()),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -368,7 +368,7 @@ impl ProductRow {
         fee_structure: serde_json::Value,
     ) -> DbResult<()> {
         use crate::schema::product::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(p_dsl::product)
             .filter(p_dsl::id.eq(product_id))
@@ -378,7 +378,7 @@ impl ProductRow {
                 p_dsl::fee_structure.eq(Some(fee_structure)),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -394,7 +394,7 @@ impl ProductRow {
         param_tenant_id: TenantId,
     ) -> DbResult<ProductRow> {
         use crate::schema::product::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(p_dsl::product)
             .filter(p_dsl::id.eq(product_id))
@@ -404,7 +404,7 @@ impl ProductRow {
                 p_dsl::updated_at.eq(common_clock::now().naive_utc()),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -419,7 +419,7 @@ impl ProductRow {
         catalog_only: bool,
     ) -> DbResult<Vec<ProductRow>> {
         use crate::schema::product::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let mut query = p_dsl::product
             .filter(p_dsl::tenant_id.eq(tenant_id))
@@ -432,7 +432,7 @@ impl ProductRow {
 
         let query = query.select(ProductRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -450,7 +450,7 @@ impl ProductRow {
         use crate::schema::plan::dsl as p_dsl;
         use crate::schema::plan_version::dsl as pv_dsl;
         use crate::schema::price_component::dsl as pc_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if product_ids.is_empty() {
             return Ok(HashMap::new());
@@ -473,7 +473,7 @@ impl ProductRow {
                 diesel::dsl::count(p_dsl::id).aggregate_distinct(),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load::<(Option<ProductId>, i64)>(conn)
@@ -497,7 +497,7 @@ impl ProductRow {
         use crate::schema::plan::dsl as p_dsl;
         use crate::schema::plan_version::dsl as pv_dsl;
         use crate::schema::price_component::dsl as pc_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = pc_dsl::price_component
             .inner_join(pv_dsl::plan_version.on(pc_dsl::plan_version_id.eq(pv_dsl::id)))
@@ -524,7 +524,7 @@ impl ProductRow {
                 pv_dsl::is_draft_version.asc(),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load::<(PlanId, String, PlanVersionId, i32, bool)>(conn)
@@ -560,14 +560,14 @@ pub struct ProductPlanVersionRow {
 impl ProductRowPatch {
     pub async fn patch(&self, conn: &mut PgConn) -> DbResult<ProductRow> {
         use crate::schema::product::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(p_dsl::product)
             .filter(p_dsl::id.eq(self.id))
             .filter(p_dsl::tenant_id.eq(self.tenant_id))
             .set((self, p_dsl::updated_at.eq(common_clock::now().naive_utc())));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)

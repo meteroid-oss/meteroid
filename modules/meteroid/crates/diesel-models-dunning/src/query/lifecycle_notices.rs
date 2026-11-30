@@ -5,7 +5,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::ids::{CustomerId, FeatureId, ResourceId, SubscriptionId, TenantId};
 use diesel::QueryableByName;
 use diesel::sql_types::{Bool, Date, Integer, Jsonb, Nullable, Text, Timestamptz, Uuid as SqlUuid};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 use uuid::Uuid;
 

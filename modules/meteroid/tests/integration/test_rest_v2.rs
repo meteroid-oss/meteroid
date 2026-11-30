@@ -431,7 +431,7 @@ async fn test_rest_v2_plan_authored_through_its_draft() {
     let carried = f.put("/api/v2/plans/studio/draft", pro_version("59")).await;
     assert_eq!(carried.status, StatusCode::OK, "{:#}", carried.body);
     {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         let changed = diesel::sql_query(
             "UPDATE plan_version SET period_start_day = 15 WHERE is_draft_version \
              AND plan_id = (SELECT id FROM plan WHERE code = 'studio' AND tenant_id = $1)",
@@ -2105,7 +2105,7 @@ async fn test_rest_v2_families_quantities_and_rate_cards_archived() {
 
 /// The key's claim as a process that died before any of its transactions committed leaves it.
 pub(crate) async fn forget_write_mark(f: &Fixture, key: &str) -> usize {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     diesel::sql_query(
         "DELETE FROM api_idempotency_key WHERE operation = 'v2.write' AND idempotency_key = $1",
     )
@@ -2117,7 +2117,7 @@ pub(crate) async fn forget_write_mark(f: &Fixture, key: &str) -> usize {
 
 /// The key's claim as a process that died leaves it: no response, claimed `minutes` ago.
 pub(crate) async fn left_unanswered(f: &Fixture, key: &str, minutes: i32) -> usize {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     diesel::sql_query(
         "UPDATE api_idempotency_key SET response_status = NULL, response_body = NULL, \
          response_content_type = NULL, created_at = now() - make_interval(mins => $1) \

@@ -486,7 +486,7 @@ impl QuotesInterface for Store {
         limit: usize,
     ) -> StoreResult<Vec<Quote>> {
         use diesel::{ExpressionMethods, QueryDsl, SelectableHelper};
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::quote::dsl as q;
 
         let mut conn = self.get_conn().await?;

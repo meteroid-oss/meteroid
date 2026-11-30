@@ -3,9 +3,9 @@
 
 use common_domain::ids::{BaseId, CustomPropertyDefinitionId, TenantId};
 use diesel::{ExpressionMethods, SelectableHelper};
-use diesel_async::RunQueryDsl;
 use diesel_models::custom_property_definitions::CustomPropertyDefinitionRow;
 use diesel_models::enums::{CustomPropertyEntityTypeEnum, CustomPropertyTypeEnum};
+use diesel_models::run::RunQueryDsl;
 use diesel_models::schema::custom_property_definition as cpd;
 use meteroid_domain::custom_property_definitions::{
     CustomPropertyDefinition, CustomPropertyDefinitionNew,

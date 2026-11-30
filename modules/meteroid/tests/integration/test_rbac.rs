@@ -2,10 +2,10 @@
 
 use common_domain::ids::{BaseId, UserId};
 use diesel::{ExpressionMethods, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
 use diesel_models::enums::OrganizationUserRole as DbOrganizationUserRole;
 use diesel_models::org_security_audit_log::OrgSecurityAuditLogRow;
 use diesel_models::organization_members::OrganizationMemberRow;
+use diesel_models::run::RunQueryDsl;
 use diesel_models::schema::org_security_audit_log::dsl as sa;
 use diesel_models::users::UserRowNew;
 use rstest::rstest;

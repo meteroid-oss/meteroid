@@ -5,7 +5,7 @@ use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, SubscriptionId};
 use diesel::QueryableByName;
 use diesel::sql_types::{BigInt, Text, Uuid as SqlUuid};
-use diesel_async::RunQueryDsl;
+use diesel_models::run::RunQueryDsl;
 use meteroid_domain::enums::{CreditNoteStatus, InvoiceStatusEnum};
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::subscription_phases::{

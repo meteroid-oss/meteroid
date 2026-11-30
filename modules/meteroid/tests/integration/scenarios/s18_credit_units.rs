@@ -4,7 +4,7 @@
 use common_domain::actor::Actor;
 use common_domain::ids::{CreditUnitId, CustomerId, InvoiceId, SubscriptionId, WalletId};
 use diesel::{ExpressionMethods, QueryDsl};
-use diesel_async::RunQueryDsl;
+use diesel_models::run::RunQueryDsl;
 use meteroid_domain::errors::StoreError;
 use meteroid_store::repositories::CreditUnitsInterface;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;

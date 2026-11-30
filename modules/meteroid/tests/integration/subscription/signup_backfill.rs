@@ -7,8 +7,8 @@ use common_domain::ids::{
 };
 use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
 use diesel::{ExpressionMethods, QueryDsl};
-use diesel_async::RunQueryDsl;
 use diesel_models::enums::{BillingPeriodEnum as DieselBillingPeriodEnum, SubscriptionStatusEnum};
+use diesel_models::run::RunQueryDsl;
 use meteroid::workers::batch_jobs::engine::BatchJobProcessor;
 use meteroid::workers::batch_jobs::processors::SignupPlanBackfillProcessor;
 use meteroid_domain::batch_jobs::{BatchJob, BatchJobChunk, BatchJobNew};

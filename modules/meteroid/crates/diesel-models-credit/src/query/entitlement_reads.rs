@@ -6,7 +6,7 @@ use crate::errors::IntoDbResult;
 use crate::{DbResult, PgConn};
 use common_domain::ids::{EntitlementEntityId, EntitlementId, FeatureId, TenantId};
 use diesel::{ExpressionMethods, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 #[diesel::dsl::auto_type(no_type_alias)]

@@ -6,9 +6,9 @@ use std::str::FromStr;
 
 use common_domain::ids::{BaseId, EntityListViewId, TenantId, UserId};
 use diesel::{ExpressionMethods, QueryDsl};
-use diesel_async::RunQueryDsl;
 use diesel_models::enums::OrganizationUserRole as DbOrganizationUserRole;
 use diesel_models::organization_members::OrganizationMemberRow;
+use diesel_models::run::RunQueryDsl;
 use diesel_models::users::UserRowNew;
 use rstest::rstest;
 use serde_json::json;

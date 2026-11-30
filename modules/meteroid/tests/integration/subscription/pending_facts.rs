@@ -12,11 +12,11 @@ use common_domain::ids::{
     SubscriptionAddOnId, SubscriptionId, SubscriptionPriceComponentId,
 };
 use diesel::{ExpressionMethods, QueryDsl};
-use diesel_async::RunQueryDsl;
 use diesel_models::enums::{
     ActorTypeEnum, BillingPeriodEnum as DieselBillingPeriodEnum,
     SubscriptionStatusEnum as DieselStatus,
 };
+use diesel_models::run::RunQueryDsl;
 use diesel_models::subscription_add_ons::{SubscriptionAddOnRow, SubscriptionAddOnRowNew};
 use diesel_models::subscription_changes::SubscriptionChangeRow;
 use diesel_models::subscription_components::{

@@ -8,7 +8,7 @@ use chrono::{DateTime, Utc};
 use common_domain::ids::{BaseId, CreditGrantId, CustomerId, SubscriptionId, TenantId, WalletId};
 use diesel::QueryableByName;
 use diesel::sql_types::{Array, BigInt, Bool, Nullable, Text, Timestamptz, Uuid as SqlUuid};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 use uuid::Uuid;
 

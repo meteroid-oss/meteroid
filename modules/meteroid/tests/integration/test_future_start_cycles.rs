@@ -116,7 +116,7 @@ async fn totals(env: &TestEnv, id: SubscriptionId) -> Vec<i64> {
 
 async fn invoice_cycles(env: &TestEnv, id: SubscriptionId) -> Vec<Option<i32>> {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::invoice::dsl as i;
     i::invoice
         .filter(i::subscription_id.eq(id.as_uuid()))
@@ -375,7 +375,7 @@ async fn a_draft_invoiced_at_creation_is_issued_once_at_the_start() {
 #[tokio::test]
 async fn a_future_start_cancelled_before_its_start_is_never_invoiced() {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::bi_mrr_movement_log::dsl as m;
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 
@@ -418,8 +418,8 @@ async fn a_future_start_cancelled_before_its_start_is_never_invoiced() {
 #[tokio::test]
 async fn a_usage_only_minimum_starting_later_is_booked_at_its_start() {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
     use diesel_models::enums::MrrMovementType;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::bi_mrr_movement_log::dsl as m;
 
     let env = env().await;

@@ -568,7 +568,7 @@ async fn the_next_invoice_applies_a_scheduled_plan_change_as_executing_it_will(
     );
     let seat_rows = async || -> i64 {
         use diesel::{ExpressionMethods, QueryDsl};
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::slot_transaction::dsl as t;
         t::slot_transaction
             .filter(t::subscription_id.eq(sub_id))

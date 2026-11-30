@@ -5,8 +5,9 @@ use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use common_domain::ids::{
     BaseId, PlanId, PlanVersionId, PriceComponentId, PriceId, SubscriptionId,
 };
-use diesel_async::{RunQueryDsl, SimpleAsyncConnection};
+use diesel_async::SimpleAsyncConnection;
 use diesel_models::enums::BillingPeriodEnum;
+use diesel_models::run::RunQueryDsl;
 use meteroid_domain::BillingType;
 use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 use rstest::rstest;

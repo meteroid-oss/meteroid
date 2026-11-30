@@ -1490,8 +1490,8 @@ async fn a_trial_ending_without_a_card_cancels_or_switches(#[future] test_env: T
 #[tokio::test]
 async fn a_trial_end_preview_says_what_the_end_does(#[future] test_env: TestEnv) {
     use diesel::sql_types::Uuid;
-    use diesel_async::RunQueryDsl;
     use diesel_models::enums::SubscriptionStatusEnum;
+    use diesel_models::run::RunQueryDsl;
     use meteroid_domain::trials::{TrialMove, TrialOutcome, TrialWithoutCard};
     let env = test_env.await;
     env.seed_mock_payment_provider(false).await;

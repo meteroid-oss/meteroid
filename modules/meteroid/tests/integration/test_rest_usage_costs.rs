@@ -1844,7 +1844,7 @@ async fn test_a_free_trial_adds_nothing_as_its_invoice_bills_no_usage() {
 #[tokio::test]
 async fn test_tax_inclusive_usage_is_reported_as_its_line_quotes_it() {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
 
     let api = api_with_bandwidth().await;
     {

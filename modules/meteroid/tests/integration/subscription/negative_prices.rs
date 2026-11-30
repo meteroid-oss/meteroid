@@ -20,13 +20,13 @@ use common_domain::ids::{
     BaseId, BillableMetricId, CouponId, CustomerId, PlanId, PlanVersionId, PriceComponentId,
     PriceId, ProductId, SubscriptionId,
 };
-use diesel_async::RunQueryDsl;
 use diesel_models::billable_metrics::BillableMetricRowNew;
 use diesel_models::enums::{
     BillingMetricAggregateEnum, BillingPeriodEnum as DieselBillingPeriodEnum,
 };
 use diesel_models::plan_version_adjustments::PlanVersionAdjustmentRowNew;
 use diesel_models::products::ProductRowNew;
+use diesel_models::run::RunQueryDsl;
 use meteroid_domain::credit::CreditGrantSource;
 use meteroid_domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum, TaxResolverEnum};
 use meteroid_domain::price_components::UsagePricingModel;

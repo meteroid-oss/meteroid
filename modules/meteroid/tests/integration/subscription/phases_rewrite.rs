@@ -233,7 +233,7 @@ async fn a_projection_flags_the_commitments_shortfalls(#[future] test_env: TestE
 #[tokio::test]
 async fn a_written_row_billing_another_price_is_drift(#[future] test_env: TestEnv) {
     use common_domain::ids::BaseId;
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
 
     let env = test_env.await;
     env.set_now(at(1, 15, 12));

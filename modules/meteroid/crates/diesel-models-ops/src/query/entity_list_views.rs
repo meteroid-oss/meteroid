@@ -16,7 +16,7 @@ use diesel::prelude::{
     BoolExpressionMethods, ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper,
 };
 use diesel::{BoxableExpression, sql_types};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 use crate::schema::entity_list_view::dsl as v;
@@ -39,7 +39,7 @@ impl EntityListViewRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<EntityListViewRow> {
         let query = diesel::insert_into(v::entity_list_view).values(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .returning(EntityListViewRow::as_returning())
@@ -64,7 +64,7 @@ impl EntityListViewRow {
             .order((v::created_at.asc(), v::id.asc()))
             .select(EntityListViewRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -138,7 +138,7 @@ impl EntityListViewRow {
             .filter(visible_to(tenant, actor))
             .set(patch);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .returning(EntityListViewRow::as_returning())
@@ -159,7 +159,7 @@ impl EntityListViewRow {
             .filter(v::id.eq(id))
             .filter(visible_to(tenant, actor));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -216,7 +216,7 @@ impl EntityListViewDefaultRow {
             .filter(d::view_id.eq(view_id))
             .filter(d::user_id.ne(keep));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)

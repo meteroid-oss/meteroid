@@ -392,7 +392,7 @@ impl Stack {
     }
 
     async fn grace_elapsed(&self) {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         let mut conn = self.meteroid.store.get_conn().await.unwrap();
         diesel::sql_query(
             "UPDATE invoice SET finalize_after = now() - interval '1 minute' \
@@ -2496,7 +2496,7 @@ impl Stack {
 
     async fn usage_floor(&self, row_id: Uuid) -> Option<DateTime<Utc>> {
         use diesel::{ExpressionMethods, QueryDsl};
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::subscription_component::dsl as c;
         c::subscription_component
             .filter(c::id.eq(row_id))
@@ -2660,7 +2660,7 @@ async fn test_withdrawing_a_cancellation_over_invoiced_ground_is_refused() {
     let for_key = cancelled_after_invoiced_ground(&stack, "Withdrawn", today + Days::new(5)).await;
     stack.process_cycles().await;
     {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         // The controller has not applied it yet: its instant passed, its status is still live.
         diesel::sql_query(
             "UPDATE subscription_ending SET at = $2 WHERE subscription_id = $1 AND kind = 'CANCEL'",
@@ -2729,7 +2729,7 @@ async fn test_withdrawing_a_cancellation_over_invoiced_ground_is_refused() {
 
 /// The subscription's `Cancelled` events: one is recorded with its cancellation, before it applies.
 async fn cancelled_events(store: &meteroid_store::Store, subscription_id: SubscriptionId) -> i64 {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     #[derive(diesel::QueryableByName)]
     struct Count {
         #[diesel(sql_type = diesel::sql_types::BigInt)]
@@ -2774,7 +2774,7 @@ async fn test_a_cancellation_dated_over_invoiced_ground_is_refused() {
 }
 
 async fn sql(env: &TestEnv, query: &str, subscription_id: SubscriptionId) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     diesel::sql_query(query)
         .bind::<diesel::sql_types::Uuid, _>(subscription_id.as_uuid())
         .execute(&mut env.conn().await)
@@ -2986,7 +2986,7 @@ async fn test_a_resource_is_sold_by_one_subscription_at_a_time(#[future] test_en
 async fn test_an_end_date_is_not_moved_over_a_later_sale_of_its_resource(
     #[future] test_env: TestEnv,
 ) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     let env = test_env.await;
     let today = Utc::now().date_naive();
     let key_a = api_key_resource(env.store(), TENANT_ID, CUST_UBER_ID, "key-A").await;
@@ -3128,7 +3128,7 @@ async fn test_a_resource_is_not_sold_again_over_an_ended_subscription(#[future] 
 /// Returns once another transaction of the test database waits on a lock, a minute at most: the
 /// caller holds what it waits for until this returns.
 async fn until_another_waits(env: &TestEnv) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     #[derive(diesel::QueryableByName)]
     struct Waiting {
         #[diesel(sql_type = diesel::sql_types::BigInt)]
@@ -3305,7 +3305,7 @@ async fn test_a_key_change_waits_for_a_sale_in_flight(#[future] test_env: TestEn
 async fn test_the_attribution_preview_counts_every_draft_the_change_refreshes(
     #[future] test_env: TestEnv,
 ) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     let env = test_env.await;
     let today = Utc::now().date_naive();
     let key_a = api_key_resource(env.store(), TENANT_ID, CUST_UBER_ID, "key-A").await;
@@ -3409,7 +3409,7 @@ async fn pending_checkout(
 }
 
 async fn settle(env: &TestEnv, mut transaction: meteroid_domain::PaymentTransaction) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     diesel::sql_query(
         "UPDATE payment_transaction SET status = 'SETTLED', processed_at = now() WHERE id = $1",
     )
@@ -3534,7 +3534,7 @@ async fn test_a_checkout_whose_resource_was_archived_keeps_its_payment_as_credit
         amount: Option<i64>,
     }
     let kept: Kept = {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         diesel::sql_query(
             "SELECT count(*) AS grants, sum(amount)::bigint AS amount FROM customer_credit_grant \
              WHERE source_kind = 'OVERPAYMENT' AND source_id = $1",
@@ -3547,7 +3547,7 @@ async fn test_a_checkout_whose_resource_was_archived_keeps_its_payment_as_credit
     assert_eq!((kept.grants, kept.amount), (1, Some(amount)));
     let for_key: i64 = {
         use diesel::{ExpressionMethods, QueryDsl};
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::subscription::dsl as s;
         s::subscription
             .filter(s::resource_id.eq(key_a))
@@ -3575,7 +3575,7 @@ async fn test_a_checkout_whose_resource_was_archived_keeps_its_payment_as_credit
         amount: Option<i64>,
     }
     let logged: Vec<Logged> = {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         diesel::sql_query(
             "SELECT entity_type, agg_customer_id, (metadata->>'amount')::bigint AS amount \
              FROM entity_activity \
@@ -3634,7 +3634,7 @@ async fn test_a_checkout_refused_for_another_reason_than_its_resource_is_retried
     let key_a = api_key_resource(env.store(), TENANT_ID, CUST_UBER_ID, "key-A").await;
     let (session_id, mut transaction) = pending_checkout(&env, key_a, today).await;
     let archive = async |archived: bool| {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         diesel::sql_query(
             "UPDATE customer SET archived_at = CASE WHEN $2 THEN now() END WHERE id = $1",
         )
@@ -3646,7 +3646,7 @@ async fn test_a_checkout_refused_for_another_reason_than_its_resource_is_retried
     };
     archive(true).await;
     {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         diesel::sql_query(
             "UPDATE payment_transaction SET status = 'SETTLED', processed_at = now() \
              WHERE id = $1",
@@ -3682,7 +3682,7 @@ async fn test_a_checkout_refused_for_another_reason_than_its_resource_is_retried
             #[diesel(sql_type = diesel::sql_types::BigInt)]
             grants: i64,
         }
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         diesel::sql_query(
             "SELECT count(*) AS grants FROM customer_credit_grant \
              WHERE source_kind = 'OVERPAYMENT' AND source_id = $1",
@@ -4241,7 +4241,7 @@ async fn test_the_conversion_refuses_a_start_settled_after_the_start_date(
 
 async fn bandwidth_attribution(env: &TestEnv) -> Option<common_domain::ids::ResourceTypeId> {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::billable_metric::dsl as m;
     m::billable_metric
         .filter(m::id.eq(METRIC_BANDWIDTH))
@@ -4296,7 +4296,8 @@ async fn test_the_conversion_refuses_a_metric_filtered_on_two_properties(
 async fn test_the_conversion_gives_a_filter_whose_code_is_taken_a_type_of_its_own(
     #[future] test_env: TestEnv,
 ) {
-    use diesel_async::{RunQueryDsl, SimpleAsyncConnection};
+    use diesel_async::SimpleAsyncConnection;
+    use diesel_models::run::RunQueryDsl;
     #[derive(diesel::QueryableByName)]
     struct Coded {
         #[diesel(sql_type = diesel::sql_types::Text)]
@@ -4341,7 +4342,7 @@ async fn test_the_conversion_gives_a_filter_whose_code_is_taken_a_type_of_its_ow
 #[rstest]
 #[tokio::test]
 async fn test_the_conversion_attributes_a_metric_priced_by_an_add_on(#[future] test_env: TestEnv) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use meteroid_domain::prices::{FeeStructure, UsageModel};
     let env = test_env.await;
     let priced = insert_bandwidth(&env).await;
@@ -4416,7 +4417,7 @@ async fn test_the_conversion_attributes_a_metric_priced_by_an_add_on(#[future] t
 async fn test_after_the_conversion_a_filter_without_a_resource_is_refused(
     #[future] test_env: TestEnv,
 ) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     #[derive(diesel::QueryableByName)]
     struct Validated {
         #[diesel(sql_type = diesel::sql_types::Bool)]
@@ -4584,7 +4585,7 @@ struct PreflightRow {
 
 /// The checks of the entitlements v2 preflight, its second statement.
 async fn preflight_checks(env: &TestEnv) -> Vec<PreflightRow> {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     let preflight = include_str!("../../migrations/preflight/entitlements_v2.sql");
     let checks = &preflight[preflight.find("-- The checks.").expect("the checks")..];
     diesel::sql_query(checks)
@@ -4599,7 +4600,7 @@ async fn preflight_checks(env: &TestEnv) -> Vec<PreflightRow> {
 #[tokio::test]
 async fn test_the_conversion_gives_a_dotted_property_a_slug_code(#[future] test_env: TestEnv) {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::resource_type::dsl as t;
     use diesel_models::schema::resource_type_key::dsl as k;
     let env = test_env.await;
@@ -4641,7 +4642,8 @@ async fn test_the_conversion_gives_a_dotted_property_a_slug_code(#[future] test_
 #[rstest]
 #[tokio::test]
 async fn test_colliding_properties_get_distinct_type_codes(#[future] test_env: TestEnv) {
-    use diesel_async::{RunQueryDsl, SimpleAsyncConnection};
+    use diesel_async::SimpleAsyncConnection;
+    use diesel_models::run::RunQueryDsl;
     #[derive(diesel::QueryableByName)]
     struct Coded {
         #[diesel(sql_type = diesel::sql_types::Text)]
@@ -4708,7 +4710,8 @@ async fn test_colliding_properties_get_distinct_type_codes(#[future] test_env: T
 #[tokio::test]
 async fn test_the_preflight_lists_no_add_on_value_converted_rows_keep(#[future] test_env: TestEnv) {
     use crate::data::ids::PLAN_LEETCODE_ID;
-    use diesel_async::{RunQueryDsl, SimpleAsyncConnection};
+    use diesel_async::SimpleAsyncConnection;
+    use diesel_models::run::RunQueryDsl;
     use meteroid_domain::prices::{FeeStructure, UsageModel};
     let env = test_env.await;
     let subscription = insert_bandwidth(&env).await;
@@ -4826,7 +4829,8 @@ async fn test_the_preflight_lists_no_add_on_value_converted_rows_keep(#[future] 
 async fn test_an_attribution_change_is_refused_once_an_ended_subscription_invoiced(
     #[future] test_env: TestEnv,
 ) {
-    use diesel_async::{RunQueryDsl, SimpleAsyncConnection};
+    use diesel_async::SimpleAsyncConnection;
+    use diesel_models::run::RunQueryDsl;
     let owned = test_env.await;
     let env = &owned;
     let today = Utc::now().date_naive();
@@ -5000,7 +5004,7 @@ async fn test_a_cancellation_over_consolidated_ground_is_refused() {
     stack.process_cycles().await;
     {
         use diesel::{ExpressionMethods, QueryDsl};
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::invoice::dsl as i;
         let consolidated: i64 = i::invoice
             .filter(i::subscription_id.eq(customer_level))
@@ -5421,7 +5425,7 @@ async fn test_an_add_on_settled_after_a_renewal_bills_its_metric_from_the_invoic
 
     let mut transaction = transaction;
     {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         diesel::sql_query(
             "UPDATE payment_transaction SET status = 'SETTLED', processed_at = now() WHERE id = $1",
         )
@@ -5452,7 +5456,7 @@ async fn test_an_add_on_settled_after_a_renewal_bills_its_metric_from_the_invoic
     assert_eq!(bought.effective_from, priced_on, "dated from its pricing");
     let floor: Option<DateTime<Utc>> = {
         use diesel::{ExpressionMethods, QueryDsl};
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::subscription_add_on::dsl as a;
         a::subscription_add_on
             .filter(a::id.eq(bought.id))
@@ -5567,7 +5571,7 @@ async fn test_an_ended_subscription_is_not_cancelled_again() {
     }
     let ending: chrono::NaiveDateTime = {
         use diesel::{ExpressionMethods, QueryDsl};
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::subscription_ending::dsl as e;
         e::subscription_ending
             .filter(e::subscription_id.eq(for_key))
@@ -5713,7 +5717,7 @@ async fn test_an_ended_subscription_without_its_cancellation_claims_up_to_its_te
         .await
         .unwrap();
     {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         diesel::sql_query(
             "UPDATE subscription SET status = 'CANCELLED', terminated_at = $2 WHERE id = $1",
         )
@@ -5758,7 +5762,7 @@ async fn test_an_ended_subscription_without_any_ending_claims_up_to_its_period_s
         .await
         .unwrap();
     {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         diesel::sql_query(
             "UPDATE subscription SET status = 'CANCELLED', terminated_at = NULL, end_date = NULL,
                  current_period_start = $2
@@ -5841,7 +5845,7 @@ async fn test_releasing_a_pending_claim_over_invoiced_ground_is_refused() {
         .unwrap();
     stack.process_cycles().await;
     {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         diesel::sql_query(
             "UPDATE subscription SET status = 'PENDING_ACTIVATION', activated_at = NULL
              WHERE id = $1",
@@ -5932,7 +5936,7 @@ async fn test_an_end_of_period_change_dated_in_the_past_is_a_late_change() {
         .expect("the amendment at the period's end");
     let added: Uuid = {
         use diesel::{ExpressionMethods, QueryDsl};
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::subscription_component::dsl as c;
         let rows: Vec<(Uuid, NaiveDate)> = c::subscription_component
             .filter(c::subscription_id.eq(for_key))
@@ -5953,7 +5957,7 @@ async fn test_an_end_of_period_change_dated_in_the_past_is_a_late_change() {
 }
 
 async fn sql_on(stack: &Stack, query: &str, subscription_id: SubscriptionId, day: NaiveDate) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     diesel::sql_query(query)
         .bind::<diesel::sql_types::Uuid, _>(subscription_id.as_uuid())
         .bind::<diesel::sql_types::Date, _>(day)

@@ -16,8 +16,8 @@ use common_domain::ids::{
 };
 use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
 use diesel::{ExpressionMethods, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
 use diesel_models::customer_credit::CustomerCreditOperationRow;
+use diesel_models::run::RunQueryDsl;
 use meteroid_domain::connectors::MockChargeBehavior;
 use meteroid_domain::credit::{
     CreditGrantSource, GrantClassification, SelfServiceTopUpState, TopUpWallet,

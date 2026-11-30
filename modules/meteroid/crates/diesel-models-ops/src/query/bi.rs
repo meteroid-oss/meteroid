@@ -7,11 +7,11 @@ use error_stack::ResultExt;
 impl BiMrrMovementLogRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<BiMrrMovementLogRow> {
         use crate::schema::bi_mrr_movement_log::dsl::bi_mrr_movement_log;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(bi_mrr_movement_log).values(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -26,11 +26,11 @@ impl BiMrrMovementLogRow {
         invoices: Vec<BiMrrMovementLogRowNew>,
     ) -> DbResult<Vec<BiMrrMovementLogRow>> {
         use crate::schema::bi_mrr_movement_log::dsl::bi_mrr_movement_log;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(bi_mrr_movement_log).values(&invoices);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)

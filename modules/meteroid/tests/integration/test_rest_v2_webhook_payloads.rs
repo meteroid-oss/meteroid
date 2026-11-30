@@ -18,7 +18,7 @@ use common_domain::ids::{
     BaseId, CheckoutSessionId, CreditGrantId, CustomerId, EventId, PaymentTransactionId,
     RetentionSessionId, SubscriptionId, WebhookEndpointId,
 };
-use diesel_async::RunQueryDsl;
+use diesel_models::run::RunQueryDsl;
 use meteroid::workers::pgmq::processors;
 use meteroid::workers::webhook_delivery::WebhookDeliveryWorker;
 use meteroid_domain::outbox_event::{

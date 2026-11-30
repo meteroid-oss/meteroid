@@ -39,7 +39,7 @@ impl SlotTransactionRow {
     ) -> DbResult<usize> {
         use crate::schema::{invoice, slot_transaction};
         use diesel::prelude::*;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if from_invoice_ids.is_empty() {
             return Ok(0);
@@ -56,7 +56,7 @@ impl SlotTransactionRow {
         )
         .set(slot_transaction::invoice_id.eq(Some(to_invoice_id)));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -67,11 +67,11 @@ impl SlotTransactionRow {
 
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<SlotTransactionRow> {
         use crate::schema::slot_transaction::dsl::slot_transaction;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(slot_transaction).values(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -82,7 +82,7 @@ impl SlotTransactionRow {
 
     pub async fn insert_batch(conn: &mut PgConn, items: Vec<&SlotTransactionRow>) -> DbResult<()> {
         use crate::schema::slot_transaction::dsl::slot_transaction;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if items.is_empty() {
             return Ok(());
@@ -90,7 +90,7 @@ impl SlotTransactionRow {
 
         let query = diesel::insert_into(slot_transaction).values(items);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -109,7 +109,7 @@ impl SlotTransactionRow {
         quantity: ManagedQuantityId,
         at_ts: NaiveDateTime,
     ) -> DbResult<Option<i32>> {
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         // The count in force at $4 (`SLOT_COUNT`).
         let raw_sql = format!(
@@ -141,7 +141,7 @@ impl SlotTransactionRow {
         use crate::enums::SlotTransactionStatusEnum;
         use crate::schema::{slot_transaction, subscription};
         use diesel::prelude::*;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         lock.on(conn);
         let query = diesel::delete(
@@ -157,7 +157,7 @@ impl SlotTransactionRow {
                         .filter(subscription::tenant_id.eq(lock.tenant_id())),
                 )),
         );
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await
@@ -176,7 +176,7 @@ impl SlotTransactionRow {
         use crate::enums::SlotTransactionStatusEnum;
         use crate::schema::{slot_transaction, subscription};
         use diesel::prelude::*;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         slot_transaction::table
             .inner_join(subscription::table)
@@ -201,7 +201,7 @@ impl SlotTransactionRow {
         quantity: ManagedQuantityId,
         at_ts: Option<NaiveDateTime>,
     ) -> DbResult<FetchTransactionResult> {
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         {
             use crate::schema::subscription::dsl as s_dsl;
@@ -233,7 +233,7 @@ impl SlotTransactionRow {
             .bind::<sql_types::Uuid, _>(quantity)
             .bind::<sql_types::Timestamp, _>(at_ts);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let result = query
             .get_result::<FetchTransactionResult>(conn)
@@ -263,7 +263,7 @@ impl SlotTransactionRow {
     pub async fn holds_pending_seats(conn: &mut PgConn, invoice_id: InvoiceId) -> DbResult<bool> {
         use crate::schema::slot_transaction::dsl;
         use diesel::{ExpressionMethods, QueryDsl};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::select(diesel::dsl::exists(
             dsl::slot_transaction
@@ -285,7 +285,7 @@ impl SlotTransactionRow {
         use crate::enums::SlotTransactionStatusEnum;
         use crate::schema::{invoice, slot_transaction};
         use diesel::prelude::*;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         lock.on(conn);
         let query = diesel::update(
@@ -304,7 +304,7 @@ impl SlotTransactionRow {
             slot_transaction::effective_at.eq(effective_at),
         ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -322,7 +322,7 @@ impl SlotTransactionRow {
         use crate::enums::SlotTransactionStatusEnum;
         use crate::schema::{invoice, slot_transaction};
         use diesel::prelude::*;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         lock.on(conn);
         let query = diesel::delete(
@@ -337,7 +337,7 @@ impl SlotTransactionRow {
                 )),
         );
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -357,7 +357,7 @@ impl SlotTransactionRow {
     ) -> DbResult<usize> {
         use crate::schema::slot_transaction;
         use diesel::prelude::*;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if seeds.is_empty() || delta == 0 {
             return Ok(0);
@@ -371,7 +371,7 @@ impl SlotTransactionRow {
         )
         .set(slot_transaction::prev_active_slots.eq(slot_transaction::prev_active_slots + delta));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -389,7 +389,7 @@ impl SlotTransactionRow {
     ) -> DbResult<Vec<SlotTransactionRow>> {
         use crate::schema::{slot_transaction, subscription};
         use diesel::prelude::*;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let mut query = slot_transaction::table
             .inner_join(
@@ -409,7 +409,7 @@ impl SlotTransactionRow {
             query = query.filter(slot_transaction::status.eq(status));
         }
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -425,7 +425,7 @@ impl SlotTransactionRow {
     ) -> DbResult<Option<common_domain::ids::SubscriptionId>> {
         use crate::schema::{slot_transaction, subscription};
         use diesel::prelude::*;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         slot_transaction::table
             .inner_join(subscription::table)
@@ -447,7 +447,7 @@ impl SlotTransactionRow {
         use crate::enums::SlotTransactionStatusEnum;
         use crate::schema::{slot_transaction, subscription};
         use diesel::prelude::*;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let now = common_clock::now().naive_utc();
 
@@ -463,7 +463,7 @@ impl SlotTransactionRow {
                 )),
         );
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)

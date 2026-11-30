@@ -244,7 +244,7 @@ async fn get_shared_postgres() -> &'static SharedPostgres {
     POSTGRES_INSTANCE
         .get_or_init(|| async {
             use diesel::sql_query;
-            use diesel_async::RunQueryDsl;
+            use diesel_models::run::RunQueryDsl;
 
             let base_connection_string = match std::env::var("METEROID_TEST_PG_URL") {
                 Ok(url) => {
@@ -359,7 +359,7 @@ async fn database_fingerprint(
     conn: &mut meteroid_store::store::PgConn,
     database: &str,
 ) -> Option<String> {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
 
     diesel::dsl::sql::<diesel::sql_types::Nullable<diesel::sql_types::Text>>(&format!(
         "SELECT shobj_description(oid, 'pg_database') FROM pg_database \
@@ -397,7 +397,7 @@ async fn warn_if_durable(conn: &mut meteroid_store::store::PgConn) {
 /// process reaps at a time; the others go on to their test.
 async fn reap_orphan_databases(conn: &mut meteroid_store::store::PgConn) {
     use diesel::sql_query;
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
 
     const REAP_LOCK: i64 = 0x6D65_7465_7265_6170; // "metereap"
     let locked: bool = diesel::dsl::sql::<diesel::sql_types::Bool>(&format!(
@@ -1042,7 +1042,7 @@ async fn clone_database(
     seeded: Option<SeedLevel>,
 ) -> TestDatabase {
     use diesel::sql_query;
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
 
     let test_id = TEST_DB_COUNTER.fetch_add(1, Ordering::SeqCst);
     let db_name = format!("test_db_{}_{}", std::process::id(), test_id);
@@ -1070,7 +1070,7 @@ async fn clone_database(
 /// stamped with the current migrations and seed sources.
 async fn ensure_seeded_template(shared: &SharedPostgres, seed_level: SeedLevel, template: &str) {
     use diesel::sql_query;
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
 
     let fingerprint = seeded_fingerprint(seed_level);
     let pool = meteroid_store::store::diesel_make_pg_pool(PgConfig::new(

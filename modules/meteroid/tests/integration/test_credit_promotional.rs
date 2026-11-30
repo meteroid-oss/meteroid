@@ -608,7 +608,7 @@ async fn a_credit_note_returns_the_promotional_credit_and_the_tax_charged() -> T
 #[tokio::test]
 async fn the_note_completing_a_line_returns_the_tax_an_earlier_release_left() -> TestResult {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::credit_note::dsl as cn;
     use diesel_models::schema::invoice::dsl as inv;
 

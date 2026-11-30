@@ -15,7 +15,7 @@ use diesel::{
     AsChangeset, ExpressionMethods, OptionalExtension, PgSortExpressionMethods, QueryDsl,
     QueryableByName, SelectableHelper,
 };
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 use uuid::Uuid;
 
@@ -103,7 +103,7 @@ impl PaymentReminderSequenceRowNew {
         use crate::schema::payment_reminder_sequence::dsl as sq_dsl;
 
         let query = diesel::insert_into(sq_dsl::payment_reminder_sequence).values(self);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -172,7 +172,7 @@ impl PaymentReminderSequenceRow {
             .filter(sq_dsl::tenant_id.eq(tenant_id))
             .filter(sq_dsl::id.eq(id))
             .select(PaymentReminderSequenceRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -194,7 +194,7 @@ impl PaymentReminderSequenceRow {
             .filter(sq_dsl::tenant_id.eq(tenant_id))
             .filter(sq_dsl::id.eq(id))
             .select(PaymentReminderSequenceRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -219,7 +219,7 @@ impl PaymentReminderSequenceRow {
             .filter(sq_dsl::id.eq(id))
             .filter(sq_dsl::archived_at.is_null())
             .select(PaymentReminderSequenceRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -244,7 +244,7 @@ impl PaymentReminderSequenceRow {
             .filter(sq_dsl::audience.is_null())
             .filter(sq_dsl::archived_at.is_null())
             .select(PaymentReminderSequenceRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -275,7 +275,7 @@ impl PaymentReminderSequenceRow {
         if !include_archived {
             query = query.filter(sq_dsl::archived_at.is_null());
         }
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -296,7 +296,7 @@ impl PaymentReminderSequenceRow {
             .filter(sq_dsl::tenant_id.eq(tenant_id))
             .filter(sq_dsl::id.eq(id))
             .set(sq_dsl::position.eq(position));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -337,7 +337,7 @@ impl PaymentReminderSequenceRow {
             .filter(sq_dsl::id.eq(id))
             .set(patch)
             .returning(PaymentReminderSequenceRow::as_returning());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -359,7 +359,7 @@ impl PaymentReminderSequenceRow {
             .filter(sq_dsl::id.eq(id))
             .filter(sq_dsl::archived_at.is_null())
             .set((sq_dsl::archived_at.eq(now), sq_dsl::updated_at.eq(now)));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -430,7 +430,7 @@ impl PaymentReminderStepRowNew {
         }
 
         let query = diesel::insert_into(st_dsl::payment_reminder_step).values(rows);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -453,7 +453,7 @@ impl PaymentReminderStepRow {
             .filter(st_dsl::sequence_id.eq_any(sequence_ids))
             .order((st_dsl::sequence_id, st_dsl::offset_days))
             .select(PaymentReminderStepRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -472,7 +472,7 @@ impl PaymentReminderStepRow {
         let query = diesel::delete(st_dsl::payment_reminder_step)
             .filter(st_dsl::tenant_id.eq(tenant_id))
             .filter(st_dsl::sequence_id.eq(sequence_id));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -487,7 +487,7 @@ impl InvoicePaymentReminderRowNew {
         use crate::schema::invoice_payment_reminder::dsl as r_dsl;
 
         let query = diesel::insert_into(r_dsl::invoice_payment_reminder).values(self);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -509,7 +509,7 @@ impl InvoicePaymentReminderRow {
             .filter(r_dsl::tenant_id.eq(tenant_id))
             .filter(r_dsl::invoice_id.eq(invoice_id))
             .select(InvoicePaymentReminderRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -534,7 +534,7 @@ impl InvoicePaymentReminderRow {
             .filter(r_dsl::tenant_id.eq(tenant_id))
             .filter(r_dsl::invoice_id.eq(invoice_id))
             .select(InvoicePaymentReminderRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let row: Option<InvoicePaymentReminderRow> = query
             .first(conn)
@@ -764,7 +764,7 @@ impl InvoiceReminderUpdates {
                 r_dsl::ended_at.eq(None::<NaiveDateTime>),
             ))
             .returning(InvoicePaymentReminderRow::as_returning());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -800,7 +800,7 @@ impl InvoiceReminderUpdates {
         let query = diesel::insert_into(r_dsl::invoice_payment_reminder)
             .values(&row)
             .on_conflict_do_nothing();
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -828,7 +828,7 @@ impl InvoiceReminderUpdates {
                 r_dsl::next_reminder_at.eq(next_reminder_at),
                 r_dsl::completed_at.eq(next_reminder_at.is_none().then_some(now)),
             ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -850,7 +850,7 @@ impl InvoiceReminderUpdates {
             .filter(r_dsl::tenant_id.eq(tenant_id))
             .filter(r_dsl::invoice_id.eq(invoice_id))
             .set(r_dsl::next_reminder_at.eq(Some(next_reminder_at)));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -874,7 +874,7 @@ impl InvoiceReminderUpdates {
                 r_dsl::next_reminder_at.eq(None::<NaiveDateTime>),
                 r_dsl::completed_at.eq(Some(now)),
             ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -902,7 +902,7 @@ impl InvoiceReminderUpdates {
                 r_dsl::paused_until.eq(None::<NaiveDateTime>),
                 r_dsl::ended_at.eq(Some(now)),
             ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -928,7 +928,7 @@ impl InvoiceReminderUpdates {
                 r_dsl::state.eq(ReminderStateEnum::Enrolled),
                 r_dsl::ended_at.eq(None::<NaiveDateTime>),
             ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -966,7 +966,7 @@ impl InvoiceReminderUpdates {
         let insert = diesel::insert_into(r_dsl::invoice_payment_reminder)
             .values(&bare)
             .on_conflict_do_nothing();
-        crate::debug_sql(&insert);
+        let insert = crate::debug_sql(insert);
         insert
             .execute(conn)
             .await
@@ -986,7 +986,7 @@ impl InvoiceReminderUpdates {
                 r_dsl::next_reminder_at.eq(None::<NaiveDateTime>),
                 r_dsl::paused_until.eq(None::<NaiveDateTime>),
             ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -1009,7 +1009,7 @@ impl InvoiceReminderUpdates {
             .filter(r_dsl::state.eq(ReminderStateEnum::Enrolled))
             .filter(r_dsl::stopped_at.is_null())
             .set(r_dsl::paused_until.eq(Some(until)));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -1030,7 +1030,7 @@ impl InvoiceReminderUpdates {
             .filter(r_dsl::invoice_id.eq(invoice_id))
             .filter(r_dsl::paused_until.is_not_null())
             .set(r_dsl::paused_until.eq(None::<NaiveDateTime>));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -1059,7 +1059,7 @@ impl InvoiceReminderUpdates {
                 r_dsl::next_reminder_at.eq(None::<NaiveDateTime>),
                 r_dsl::paused_until.eq(None::<NaiveDateTime>),
             ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -1102,7 +1102,7 @@ impl InvoiceReminderUpdates {
                 r_dsl::completed_at.eq(next_reminder_at.is_none().then_some(now)),
                 r_dsl::ended_at.eq(None::<NaiveDateTime>),
             ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -1147,7 +1147,7 @@ impl InvoiceReminderUpdates {
                 r_dsl::next_reminder_at.eq(None::<NaiveDateTime>),
                 r_dsl::paused_until.eq(None::<NaiveDateTime>),
             ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)

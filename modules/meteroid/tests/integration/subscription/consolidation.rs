@@ -598,8 +598,8 @@ async fn test_zero_grace_still_consolidates(#[future] test_env: TestEnv) {
 #[rstest]
 #[tokio::test]
 async fn test_consolidated_invoice_includes_per_subscription_minimum(#[future] test_env: TestEnv) {
-    use diesel_async::RunQueryDsl;
     use diesel_models::plan_version_adjustments::PlanVersionAdjustmentRowNew;
+    use diesel_models::run::RunQueryDsl;
     use meteroid_domain::LineItemKind;
 
     let env = test_env.await;
@@ -981,7 +981,8 @@ async fn the_reconcile_watermark_counts_a_consolidated_renewal_as_issued(
     #[future] test_env: TestEnv,
 ) {
     use diesel::prelude::*;
-    use diesel_async::{RunQueryDsl, SimpleAsyncConnection};
+    use diesel_async::SimpleAsyncConnection;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::subscription::dsl as s;
 
     let env = test_env.await;

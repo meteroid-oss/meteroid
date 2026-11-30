@@ -2,7 +2,7 @@
 
 use chrono::{Duration, Utc};
 use diesel::{ExpressionMethods, QueryDsl};
-use diesel_async::RunQueryDsl;
+use diesel_models::run::RunQueryDsl;
 use rstest::rstest;
 use serde_json::json;
 use tonic::Code;

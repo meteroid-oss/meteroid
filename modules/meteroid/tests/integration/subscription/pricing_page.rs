@@ -422,7 +422,7 @@ async fn a_card_reads_in_its_main_fees_period() {
 /// Only active plans are shown: one made inactive leaves the page.
 #[tokio::test]
 async fn an_inactive_plan_is_hidden() {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     let env = test_env().await;
     let (live, ..) = rate_plan(&env, "Live", dec!(10)).await;
     let (retired, ..) = rate_plan(&env, "Retired", dec!(20)).await;
@@ -1125,7 +1125,7 @@ async fn a_hidden_option_is_sold_when_named_only() {
 /// The default option is always shown, and never becomes a hidden one's place by a reorder.
 #[tokio::test]
 async fn the_default_option_cannot_be_hidden() {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     let env = test_env().await;
     let (_, version) = options_plan(
         &env,

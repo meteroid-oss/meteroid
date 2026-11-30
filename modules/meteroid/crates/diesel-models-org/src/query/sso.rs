@@ -13,12 +13,12 @@ impl OrganizationSsoConnectionRow {
         id: SsoConnectionId,
     ) -> DbResult<Option<OrganizationSsoConnectionRow>> {
         use crate::schema::organization_sso_connection::dsl as s_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = s_dsl::organization_sso_connection
             .filter(s_dsl::id.eq(id))
             .select(OrganizationSsoConnectionRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -35,13 +35,13 @@ impl OrganizationSsoConnectionRow {
         org_id: OrganizationId,
     ) -> DbResult<Option<OrganizationSsoConnectionRow>> {
         use crate::schema::organization_sso_connection::dsl as s_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = s_dsl::organization_sso_connection
             .filter(s_dsl::organization_id.eq(org_id))
             .filter(s_dsl::enabled.eq(true))
             .select(OrganizationSsoConnectionRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)

@@ -320,7 +320,7 @@ async fn held_by_a_checkout(
     customer: CustomerId,
     coupon: CouponId,
 ) -> CheckoutSessionId {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
 
     let id = env
         .store()
@@ -669,7 +669,7 @@ async fn every_redemption_path_writes_an_application_naming_the_code(#[future] t
     env.set_mock_charge_behavior(MockChargeBehavior::Succeeded)
         .await;
     {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         diesel::sql_query(
             "UPDATE payment_transaction SET status = 'SETTLED', processed_at = $2, \
              created_at = $3 WHERE id = $1",
@@ -715,7 +715,7 @@ async fn every_redemption_path_writes_an_application_naming_the_code(#[future] t
     // at noon by the replay (a code is redeemed at a moment it existed), redeemed at 13:00.
     env.set_now(at(1, 1, 14));
     let replayed = {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use meteroid_store::services::sandbox_replay::SandboxReplayInterface;
         let mut conn = env.conn().await;
         diesel::sql_query(format!(

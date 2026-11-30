@@ -4,7 +4,8 @@
 //! a test gets them without asking; `assert_credit_invariants` checks one tenant mid-test.
 use common_domain::ids::{BaseId, SubscriptionId, TenantId};
 use diesel::sql_types::{Array, Text};
-use diesel_async::{RunQueryDsl, SimpleAsyncConnection};
+use diesel_async::SimpleAsyncConnection;
+use diesel_models::run::RunQueryDsl;
 use meteroid_store::store::PgConn;
 use meteroid_store::{Services, Store};
 use uuid::Uuid;

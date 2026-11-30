@@ -40,12 +40,12 @@ async fn mark_owners(conn: &mut PgConn, rows: &[EntitlementRow]) -> DbResult<()>
 impl FeatureRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<FeatureRow> {
         use crate::schema::feature::dsl::feature;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(feature)
             .values(self)
             .returning(FeatureRow::as_returning());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -63,7 +63,7 @@ impl FeatureRow {
     ) -> DbResult<FeatureWithProductRow> {
         use crate::schema::feature::dsl as f_dsl;
         use crate::schema::product;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = f_dsl::feature
             .left_join(
@@ -77,7 +77,7 @@ impl FeatureRow {
                 FeatureRow::as_select(),
                 (product::id, product::name).nullable(),
             ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let (feature, product_opt): (FeatureRow, Option<(ProductId, String)>) = query
             .first(conn)
@@ -97,7 +97,7 @@ impl FeatureRow {
     ) -> DbResult<FeatureWithProductRow> {
         use crate::schema::feature::dsl as f_dsl;
         use crate::schema::product;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let mut query = f_dsl::feature
             .left_join(
@@ -121,7 +121,7 @@ impl FeatureRow {
                     .filter(f_dsl::status.ne(FeatureStatusEnum::Archived))
             }
         }
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let (feature, product_opt): (FeatureRow, Option<(ProductId, String)>) = query
             .first(conn)
@@ -148,7 +148,7 @@ impl FeatureRow {
         use crate::schema::product;
         use diesel::PgTextExpressionMethods;
         use diesel::sql_types::{Nullable, Text};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::define_sql_function! {
             fn lower(x: Nullable<Text>) -> Nullable<Text>;
@@ -194,7 +194,7 @@ impl FeatureRow {
                     .order((f_dsl::name.asc(), f_dsl::id.asc()))
                     .select(FeatureRow::as_select());
                 let paginated = query.paginate(pagination);
-                crate::debug_sql(&paginated);
+                let paginated = crate::debug_sql(paginated);
                 paginated
                     .load_and_count_pages(conn)
                     .await
@@ -219,7 +219,7 @@ impl FeatureRow {
                     ))
                     .select(FeatureRow::as_select());
                 let paginated = query.paginate(pagination);
-                crate::debug_sql(&paginated);
+                let paginated = crate::debug_sql(paginated);
                 paginated
                     .load_and_count_pages(conn)
                     .await
@@ -272,7 +272,7 @@ impl FeatureRow {
         patch: FeatureRowPatch,
     ) -> DbResult<FeatureWithProductRow> {
         use crate::schema::feature::dsl::{feature, id, tenant_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let previous_product = if patch.product_id.is_some() {
             use crate::schema::feature::dsl::product_id;
@@ -294,7 +294,7 @@ impl FeatureRow {
             .filter(tenant_id.eq(param_tenant_id))
             .set(&patch)
             .returning(FeatureRow::as_returning());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let updated_row: FeatureRow = query
             .get_result(conn)
@@ -328,13 +328,13 @@ impl FeatureRow {
     ) -> DbResult<()> {
         use crate::schema::feature::dsl::{feature, id, status, tenant_id, updated_at};
 
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(feature)
             .filter(id.eq(param_id))
             .filter(tenant_id.eq(param_tenant_id))
             .set((status.eq(new_status), updated_at.eq(common_clock::now())));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -361,7 +361,7 @@ impl FeatureRow {
     ) -> DbResult<Vec<FeatureWithProductRow>> {
         use crate::schema::feature::dsl as f_dsl;
         use crate::schema::product;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = f_dsl::feature
             .left_join(
@@ -376,7 +376,7 @@ impl FeatureRow {
                 FeatureRow::as_select(),
                 (product::id, product::name).nullable(),
             ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let rows: Vec<(FeatureRow, Option<(ProductId, String)>)> = query
             .get_results(conn)
@@ -399,7 +399,7 @@ impl FeatureRow {
         param_tenant_id: TenantId,
     ) -> DbResult<bool> {
         use crate::schema::feature::dsl as f_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::select(diesel::dsl::exists(
             f_dsl::feature
@@ -407,7 +407,7 @@ impl FeatureRow {
                 .filter(f_dsl::credit_unit_id.is_not_null())
                 .filter(f_dsl::status.ne(FeatureStatusEnum::Archived)),
         ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -423,7 +423,7 @@ impl FeatureRow {
         unit_ids: &[CreditUnitId],
     ) -> DbResult<Vec<FeatureRow>> {
         use crate::schema::feature::dsl as f_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if unit_ids.is_empty() {
             return Ok(Vec::new());
@@ -434,7 +434,7 @@ impl FeatureRow {
             .filter(f_dsl::status.ne(FeatureStatusEnum::Archived))
             .order((f_dsl::created_at.asc(), f_dsl::id.asc()))
             .select(FeatureRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -450,10 +450,10 @@ impl FeatureRow {
         ids: &[FeatureId],
     ) -> DbResult<Vec<FeatureId>> {
         use crate::schema::feature::dsl as f_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = archived_feature_ids(param_tenant_id).filter(f_dsl::id.eq_any(ids));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -469,13 +469,13 @@ impl FeatureRow {
         param_code: &str,
     ) -> DbResult<Vec<FeatureRow>> {
         use crate::schema::feature::dsl as f_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = f_dsl::feature
             .filter(f_dsl::tenant_id.eq(param_tenant_id))
             .filter(f_dsl::code.eq(param_code))
             .select(FeatureRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -493,7 +493,7 @@ impl FeatureRow {
     ) -> DbResult<Option<FeatureRow>> {
         use crate::schema::feature::dsl as f_dsl;
         use diesel::OptionalExtension;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = f_dsl::feature
             .filter(f_dsl::tenant_id.eq(param_tenant_id))
@@ -501,7 +501,7 @@ impl FeatureRow {
             .filter(f_dsl::id.ne(exclude))
             .filter(f_dsl::status.ne(FeatureStatusEnum::Archived))
             .select(FeatureRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -521,7 +521,7 @@ impl FeatureRow {
     ) -> DbResult<Vec<FeatureWithProductRow>> {
         use crate::schema::feature::dsl as f_dsl;
         use crate::schema::product;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if product_ids.is_empty() && !include_global {
             // No product scope and no global — empty result without round-tripping the DB.
@@ -589,7 +589,7 @@ impl FeatureRow {
         use crate::schema::feature::dsl as f_dsl;
         use crate::schema::product;
         use diesel::sql_types::{Bool, Uuid as SqlUuid};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         // The keys of each order, the id last; a global feature sorts last, by its name.
         const BY_ID: &[&str] = &["feature.id"];
@@ -656,7 +656,7 @@ impl FeatureRow {
             .collect::<Vec<_>>()
             .join(", ");
         let query = query.order(diesel::dsl::sql::<Bool>(&ordered)).limit(limit);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let rows: Vec<(FeatureRow, Option<(ProductId, String)>)> = query
             .get_results(conn)
@@ -680,7 +680,7 @@ impl FeatureRow {
         param_product_id: ProductId,
     ) -> DbResult<Vec<FeatureRow>> {
         use crate::schema::feature::dsl as f_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = f_dsl::feature
             .filter(f_dsl::tenant_id.eq(param_tenant_id))
@@ -688,7 +688,7 @@ impl FeatureRow {
             .filter(f_dsl::status.ne(FeatureStatusEnum::Archived))
             .order(f_dsl::id.asc())
             .select(FeatureRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -704,7 +704,7 @@ impl FeatureRow {
         product_ids: &[ProductId],
     ) -> DbResult<std::collections::HashMap<ProductId, i64>> {
         use crate::schema::feature::dsl as f_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if product_ids.is_empty() {
             return Ok(std::collections::HashMap::new());
@@ -717,7 +717,7 @@ impl FeatureRow {
             .group_by(f_dsl::product_id)
             .select((f_dsl::product_id, diesel::dsl::count(f_dsl::id)));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load::<(Option<ProductId>, i64)>(conn)
@@ -763,7 +763,7 @@ struct AnchoredRow {
 /// lineage the earlier of its `valid_from` and its creation. Never moved by edits.
 async fn anchored(conn: &mut PgConn, rows: &[EntitlementRowNew]) -> DbResult<Vec<AnchoredRow>> {
     use crate::schema::entitlement::dsl as e;
-    use diesel_async::RunQueryDsl;
+    use diesel_models_core::run::RunQueryDsl;
 
     let lineages = rows.iter().map(|r| r.lineage_id).collect::<Vec<_>>();
     let mut anchors: std::collections::HashMap<EntitlementId, chrono::DateTime<chrono::Utc>> =
@@ -802,14 +802,14 @@ impl EntitlementRowNew {
 
     pub async fn insert_batch(rows: &[Self], conn: &mut PgConn) -> DbResult<Vec<EntitlementRow>> {
         use crate::schema::entitlement::dsl::entitlement;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if rows.is_empty() {
             return Ok(Vec::new());
         }
         let anchored = anchored(conn, rows).await?;
         let query = diesel::insert_into(entitlement).values(&anchored);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         let inserted: Vec<EntitlementRow> = query
             .get_results(conn)
             .await
@@ -852,7 +852,7 @@ impl EntitlementRowNew {
         use crate::schema::entitlement::dsl as e;
         use diesel::PgExpressionMethods;
         use diesel::sql_types::{Bool, Nullable, Text, Timestamptz};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let same_key = |o: &Self| {
             (
@@ -941,13 +941,13 @@ impl EntitlementRow {
         param_tenant_id: TenantId,
     ) -> DbResult<EntitlementRow> {
         use crate::schema::entitlement::dsl::{entitlement, feature_id, id, tenant_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = entitlement
             .filter(id.eq(param_id))
             .filter(tenant_id.eq(param_tenant_id))
             .filter(feature_id.ne_all(archived_feature_ids(param_tenant_id)));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -962,7 +962,7 @@ impl EntitlementRow {
         param_tenant_id: TenantId,
     ) -> DbResult<Vec<EntitlementRow>> {
         use crate::schema::entitlement::dsl::{entitlement, feature_id, revoked_at, tenant_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         entitlement
             .filter(feature_id.eq(param_feature_id))
@@ -1000,7 +1000,7 @@ impl EntitlementRow {
         use crate::schema::entitlement::dsl::{
             entitlement, entity_id, entity_type, feature_id, revoked_at, tenant_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
         use std::collections::BTreeMap;
 
         if owners.is_empty() || feature_ids.is_some_and(<[FeatureId]>::is_empty) {
@@ -1035,7 +1035,7 @@ impl EntitlementRow {
         if let Some(ids) = feature_ids {
             query = query.filter(feature_id.eq_any(ids));
         }
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -1053,7 +1053,7 @@ impl EntitlementRow {
         use crate::schema::entitlement::dsl::{
             entitlement, entity_id, entity_type, revoked_at, tenant_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if matches!(feature_ids, Some(ids) if ids.is_empty()) {
             return Ok(vec![]);
@@ -1085,7 +1085,7 @@ impl EntitlementRow {
         use crate::schema::entitlement::dsl::{
             entitlement, entity_id, entity_type, feature_id, revoked_at, tenant_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let entity_type_param: EntitlementEntityTypeEnum = (&param_entity_id).into();
 
@@ -1108,7 +1108,7 @@ impl EntitlementRow {
         param_resource_id: ResourceId,
     ) -> DbResult<bool> {
         use crate::schema::entitlement::dsl::{entitlement, resource_id, tenant_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::select(diesel::dsl::exists(
             entitlement
@@ -1130,7 +1130,7 @@ impl EntitlementRow {
         dst_plan_version_id: PlanVersionId,
         param_tenant_id: TenantId,
     ) -> DbResult<usize> {
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::sql_query(
             "INSERT INTO entitlement
@@ -1160,7 +1160,7 @@ impl EntitlementRow {
         param_lineage_id: EntitlementId,
     ) -> DbResult<EntitlementRow> {
         use crate::schema::entitlement::dsl as e_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         e_dsl::entitlement
             .filter(e_dsl::tenant_id.eq(param_tenant_id))
@@ -1182,7 +1182,7 @@ impl EntitlementRow {
         param_lineage_id: EntitlementId,
     ) -> DbResult<bool> {
         use crate::schema::entitlement::dsl as e_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::select(diesel::dsl::exists(
             e_dsl::entitlement
@@ -1205,7 +1205,7 @@ impl EntitlementRow {
         param_revoked_by: Option<Uuid>,
     ) -> DbResult<EntitlementRow> {
         use crate::schema::entitlement::dsl as e_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let open = Self::lock_open(conn, param_tenant_id, param_lineage_id).await?;
         let revoked: EntitlementRow = diesel::update(e_dsl::entitlement)
@@ -1230,7 +1230,7 @@ impl EntitlementRow {
         param_lineage_id: EntitlementId,
     ) -> DbResult<Vec<EntitlementRow>> {
         use crate::schema::entitlement::dsl as e_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         e_dsl::entitlement
             .filter(e_dsl::tenant_id.eq(param_tenant_id))
@@ -1255,7 +1255,7 @@ impl EntitlementRow {
         lineages: &[EntitlementId],
     ) -> DbResult<Vec<EntitlementRow>> {
         use crate::schema::entitlement::dsl as e_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if lineages.is_empty() {
             return Ok(vec![]);
@@ -1266,7 +1266,7 @@ impl EntitlementRow {
             .filter(e_dsl::entity_id.eq(owner.as_uuid()))
             .filter(e_dsl::lineage_id.eq_any(lineages))
             .returning(EntitlementRow::as_returning());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         let deleted: Vec<EntitlementRow> = query
             .get_results(conn)
             .await
@@ -1283,13 +1283,13 @@ impl EntitlementRow {
         owner: EntitlementEntityId,
     ) -> DbResult<usize> {
         use crate::schema::entitlement::dsl as e_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::delete(e_dsl::entitlement)
             .filter(e_dsl::tenant_id.eq(param_tenant_id))
             .filter(e_dsl::entity_type.eq(EntitlementEntityTypeEnum::from(&owner)))
             .filter(e_dsl::entity_id.eq(owner.as_uuid()));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await
@@ -1307,7 +1307,7 @@ pub async fn included_products_of_subscriptions(
     subscription_ids: &[SubscriptionId],
 ) -> DbResult<Vec<(SubscriptionId, ProductId)>> {
     use diesel::sql_types;
-    use diesel_async::RunQueryDsl;
+    use diesel_models_core::run::RunQueryDsl;
 
     #[derive(diesel::QueryableByName)]
     struct Included {
@@ -1334,7 +1334,7 @@ pub async fn included_products_of_subscriptions(
     )
     .bind::<sql_types::Array<sql_types::Uuid>, _>(ids)
     .bind::<sql_types::Uuid, _>(param_tenant_id.as_uuid());
-    crate::debug_sql(&query);
+    let query = crate::debug_sql(query);
     query
         .get_results::<Included>(conn)
         .await
@@ -1355,7 +1355,7 @@ pub async fn add_on_fee_structures(
     add_on_ids: &[common_domain::ids::AddOnId],
 ) -> DbResult<Vec<(common_domain::ids::AddOnId, serde_json::Value)>> {
     use crate::schema::add_on::dsl as ao_dsl;
-    use diesel_async::RunQueryDsl;
+    use diesel_models_core::run::RunQueryDsl;
 
     if add_on_ids.is_empty() {
         return Ok(vec![]);
@@ -1364,7 +1364,7 @@ pub async fn add_on_fee_structures(
         .filter(ao_dsl::tenant_id.eq(param_tenant_id))
         .filter(ao_dsl::id.eq_any(add_on_ids))
         .select((ao_dsl::id, ao_dsl::fee_structure));
-    crate::debug_sql(&query);
+    let query = crate::debug_sql(query);
     query
         .load(conn)
         .await

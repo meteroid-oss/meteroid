@@ -4,7 +4,7 @@ use crate::{DbResult, PgConn};
 use chrono::{DateTime, Utc};
 use common_domain::ids::{BaseId, CustomerId, SubscriptionId, TenantId};
 use diesel::{OptionalExtension, QueryableByName, sql_types};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl BillingControllerRow {

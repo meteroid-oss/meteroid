@@ -433,7 +433,7 @@ impl UnitScenario {
 
     async fn remaining(&self, grant: CreditGrantId) -> i64 {
         use diesel::{ExpressionMethods, QueryDsl};
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::customer_credit_grant::dsl as g;
         let mut conn = self.env.conn().await;
         g::customer_credit_grant
@@ -447,7 +447,7 @@ impl UnitScenario {
     /// The movements of one grant, oldest first, as (kind, amount, invoice).
     async fn movements(&self, grant: CreditGrantId) -> Vec<(String, i64, Option<InvoiceId>)> {
         use diesel::{ExpressionMethods, QueryDsl};
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::customer_credit_entry::dsl as e;
         let mut conn = self.env.conn().await;
         e::customer_credit_entry

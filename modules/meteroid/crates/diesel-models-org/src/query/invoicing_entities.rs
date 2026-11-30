@@ -21,13 +21,13 @@ impl InvoicingEntityRow {
         ids: Vec<InvoicingEntityId>,
     ) -> DbResult<Vec<InvoicingEntityRow>> {
         use crate::schema::invoicing_entity::dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = dsl::invoicing_entity
             .filter(dsl::id.eq_any(ids))
             .select(InvoicingEntityRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -38,13 +38,13 @@ impl InvoicingEntityRow {
 
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<InvoicingEntityRow> {
         use crate::schema::invoicing_entity::dsl::invoicing_entity;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(invoicing_entity)
             .values(self)
             .returning(InvoicingEntityRow::as_returning());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -57,13 +57,13 @@ impl InvoicingEntityRow {
         tenant_id: TenantId,
     ) -> DbResult<Vec<InvoicingEntityRow>> {
         use crate::schema::invoicing_entity::dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = dsl::invoicing_entity
             .filter(dsl::tenant_id.eq(tenant_id))
             .select(InvoicingEntityRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -74,13 +74,13 @@ impl InvoicingEntityRow {
 
     pub async fn exists_any_for_tenant(conn: &mut PgConn, tenant_id: TenantId) -> DbResult<bool> {
         use crate::schema::invoicing_entity::dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::dsl::select(diesel::dsl::exists(
             dsl::invoicing_entity.filter(dsl::tenant_id.eq(tenant_id)),
         ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -96,7 +96,7 @@ impl InvoicingEntityRow {
     ) -> DbResult<bool> {
         use crate::schema::customer::dsl as c_dsl;
         use crate::schema::invoice::dsl as i_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::dsl::select(diesel::dsl::exists(
             i_dsl::invoice
@@ -105,7 +105,7 @@ impl InvoicingEntityRow {
                 .filter(c_dsl::invoicing_entity_id.eq(invoicing_entity_id)),
         ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -119,14 +119,14 @@ impl InvoicingEntityRow {
         tenant_id: TenantId,
     ) -> DbResult<InvoicingEntityRow> {
         use crate::schema::invoicing_entity::dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = dsl::invoicing_entity
             .filter(dsl::tenant_id.eq(tenant_id))
             .filter(dsl::is_default.eq(true))
             .select(InvoicingEntityRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -144,7 +144,7 @@ impl InvoicingEntityRow {
     ) -> DbResult<(i32, bool)> {
         use crate::schema::customer::dsl as c;
         use crate::schema::invoicing_entity::dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         c::customer
             .inner_join(dsl::invoicing_entity.on(dsl::id.eq(c::invoicing_entity_id)))
@@ -164,7 +164,7 @@ impl InvoicingEntityRow {
     ) -> DbResult<bool> {
         use crate::schema::customer::dsl as c;
         use crate::schema::invoicing_entity::dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         c::customer
             .inner_join(dsl::invoicing_entity.on(dsl::id.eq(c::invoicing_entity_id)))
@@ -183,14 +183,14 @@ impl InvoicingEntityRow {
         tenant_id: TenantId,
     ) -> DbResult<InvoicingEntityRow> {
         use crate::schema::invoicing_entity::dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = dsl::invoicing_entity
             .filter(dsl::id.eq(id))
             .filter(dsl::tenant_id.eq(tenant_id))
             .select(InvoicingEntityRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -205,7 +205,7 @@ impl InvoicingEntityRow {
         tenant_id: TenantId,
     ) -> DbResult<InvoicingEntityRow> {
         use crate::schema::invoicing_entity::dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = dsl::invoicing_entity
             .for_no_key_update()
@@ -213,7 +213,7 @@ impl InvoicingEntityRow {
             .filter(dsl::tenant_id.eq(tenant_id))
             .select(InvoicingEntityRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -229,7 +229,7 @@ impl InvoicingEntityRow {
         new_invoice_number: i64,
     ) -> DbResult<InvoicingEntityRow> {
         use crate::schema::invoicing_entity::dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(dsl::invoicing_entity)
             .filter(dsl::id.eq(id))
@@ -237,7 +237,7 @@ impl InvoicingEntityRow {
             .set(dsl::next_invoice_number.eq(new_invoice_number + 1))
             .returning(InvoicingEntityRow::as_returning());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -253,7 +253,7 @@ impl InvoicingEntityRow {
         new_credit_note_number: i64,
     ) -> DbResult<InvoicingEntityRow> {
         use crate::schema::invoicing_entity::dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(dsl::invoicing_entity)
             .filter(dsl::id.eq(id))
@@ -261,7 +261,7 @@ impl InvoicingEntityRow {
             .set(dsl::next_credit_note_number.eq(new_credit_note_number + 1))
             .returning(InvoicingEntityRow::as_returning());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -280,7 +280,7 @@ impl InvoicingEntityRow {
     ) -> DbResult<Vec<InvoicingEntityRow>> {
         use crate::schema::invoicing_entity::dsl;
         use diesel::BoolExpressionMethods;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = dsl::invoicing_entity
             .filter(dsl::tenant_id.eq(tenant_id))
@@ -292,7 +292,7 @@ impl InvoicingEntityRow {
             .order(dsl::legal_name.asc())
             .select(InvoicingEntityRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -308,7 +308,7 @@ impl InvoicingEntityRow {
         connector_id: ConnectorId,
     ) -> DbResult<()> {
         use crate::schema::invoicing_entity::dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::update(dsl::invoicing_entity)
             .filter(dsl::tenant_id.eq(tenant_id))
@@ -352,7 +352,7 @@ impl InvoicingEntityProvidersRow {
         use crate::schema::invoicing_entity::dsl as i_dsl;
 
         use diesel::alias;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let (card_connector, direct_debut_connector) = alias!(
             crate::schema::connector as card_connector,
@@ -386,7 +386,7 @@ impl InvoicingEntityProvidersRow {
                 Option::<BankAccountRow>::as_select(),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -404,7 +404,7 @@ impl InvoicingEntityProvidersRow {
         use crate::schema::invoicing_entity::dsl as i_dsl;
 
         use diesel::alias;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let (card_connector, direct_debut_connector) = alias!(
             crate::schema::connector as card_connector,
@@ -437,7 +437,7 @@ impl InvoicingEntityProvidersRow {
                 Option::<BankAccountRow>::as_select(),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -454,7 +454,7 @@ impl InvoicingEntityRowPatch {
         tenant_id: TenantId,
     ) -> DbResult<InvoicingEntityRow> {
         use crate::schema::invoicing_entity::dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(dsl::invoicing_entity)
             .filter(dsl::id.eq(self.id))
@@ -462,7 +462,7 @@ impl InvoicingEntityRowPatch {
             .set(self)
             .returning(InvoicingEntityRow::as_returning());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -479,7 +479,7 @@ impl InvoicingEntityRowProvidersPatch {
         tenant_id: TenantId,
     ) -> DbResult<InvoicingEntityRow> {
         use crate::schema::invoicing_entity::dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(dsl::invoicing_entity)
             .filter(dsl::id.eq(self.id))
@@ -487,7 +487,7 @@ impl InvoicingEntityRowProvidersPatch {
             .set(self)
             .returning(InvoicingEntityRow::as_returning());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -504,7 +504,7 @@ pub async fn get_invoicing_entity_id_by_invoice_id(
 ) -> DbResult<InvoicingEntityId> {
     use crate::schema::customer::dsl as c_dsl;
     use crate::schema::invoice::dsl as i_dsl;
-    use diesel_async::RunQueryDsl;
+    use diesel_models_core::run::RunQueryDsl;
 
     let query = i_dsl::invoice
         .inner_join(c_dsl::customer.on(i_dsl::customer_id.eq(c_dsl::id)))
@@ -512,7 +512,7 @@ pub async fn get_invoicing_entity_id_by_invoice_id(
         .filter(i_dsl::id.eq(invoice_id))
         .select(c_dsl::invoicing_entity_id);
 
-    crate::debug_sql(&query);
+    let query = crate::debug_sql(query);
 
     query
         .get_result(conn)

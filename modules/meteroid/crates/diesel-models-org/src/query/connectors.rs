@@ -10,11 +10,11 @@ use error_stack::ResultExt;
 impl ConnectorRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<ConnectorRow> {
         use crate::schema::connector::dsl::connector;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(connector).values(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -32,7 +32,7 @@ impl ConnectorRow {
         tenant_uid: TenantId,
     ) -> DbResult<usize> {
         use crate::schema::connector::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::delete(
             c_dsl::connector
@@ -41,7 +41,7 @@ impl ConnectorRow {
                 .filter(c_dsl::status.eq(ConnectorStatusEnum::Draft)),
         );
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -57,13 +57,13 @@ impl ConnectorRow {
         tenant_uid: TenantId,
     ) -> DbResult<ConnectorRow> {
         use crate::schema::connector::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = c_dsl::connector
             .filter(c_dsl::id.eq(id))
             .filter(c_dsl::tenant_id.eq(tenant_uid));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -78,11 +78,11 @@ impl ConnectorRow {
         id: ConnectorId,
     ) -> DbResult<ConnectorRow> {
         use crate::schema::connector::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = c_dsl::connector.filter(c_dsl::id.eq(id));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -98,14 +98,14 @@ impl ConnectorRow {
         tenant_uid: TenantId,
     ) -> DbResult<ConnectorRow> {
         use crate::schema::connector::dsl::{alias, connector, status, tenant_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = connector
             .filter(alias.eq(connector_alias))
             .filter(tenant_id.eq(tenant_uid))
             .filter(status.ne(ConnectorStatusEnum::Deleted));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -124,7 +124,7 @@ impl ConnectorRow {
         use crate::schema::connector::dsl::{
             connector, connector_type, created_at, provider, status, tenant_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let mut query = connector
             .filter(tenant_id.eq(tenant_uid))
@@ -140,7 +140,7 @@ impl ConnectorRow {
             query = query.filter(provider.eq(cp));
         }
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -155,14 +155,14 @@ impl ConnectorRow {
         provider_filter: crate::enums::ConnectorProviderEnum,
     ) -> DbResult<Vec<ConnectorRow>> {
         use crate::schema::connector::dsl::{connector, created_at, provider, status};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = connector
             .filter(provider.eq(provider_filter))
             .filter(status.ne(ConnectorStatusEnum::Deleted))
             .order(created_at.asc());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -178,7 +178,7 @@ impl ConnectorRow {
         ids: &[ConnectorId],
     ) -> DbResult<Vec<ConnectorId>> {
         use crate::schema::connector::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = c_dsl::connector
             .filter(c_dsl::tenant_id.eq(tenant_uid))
@@ -186,7 +186,7 @@ impl ConnectorRow {
             .filter(c_dsl::status.eq(ConnectorStatusEnum::Active))
             .select(c_dsl::id);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -202,7 +202,7 @@ impl ConnectorRow {
         new_status: ConnectorStatusEnum,
     ) -> DbResult<ConnectorRow> {
         use crate::schema::connector::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let now = common_clock::now().naive_utc();
         let query = diesel::update(c_dsl::connector)
@@ -210,7 +210,7 @@ impl ConnectorRow {
             .filter(c_dsl::tenant_id.eq(tenant_uid))
             .set((c_dsl::status.eq(new_status), c_dsl::updated_at.eq(now)));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -226,7 +226,7 @@ impl ConnectorRow {
         tenant_uid: TenantId,
     ) -> DbResult<ConnectorRow> {
         use crate::schema::connector::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let now = common_clock::now().naive_utc();
         let query = diesel::update(c_dsl::connector)
@@ -238,7 +238,7 @@ impl ConnectorRow {
                 c_dsl::updated_at.eq(now),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -257,14 +257,14 @@ impl ConnectorRow {
         tenant_uid: TenantId,
     ) -> DbResult<ConnectorRow> {
         use crate::schema::connector::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = c_dsl::connector
             .filter(c_dsl::id.eq(id))
             .filter(c_dsl::tenant_id.eq(tenant_uid))
             .for_key_share();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -281,7 +281,7 @@ impl ConnectorRow {
         error: Option<String>,
     ) -> DbResult<usize> {
         use crate::schema::connector::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let at = error.as_ref().map(|_| common_clock::now().naive_utc());
         let query = diesel::update(c_dsl::connector)
@@ -292,7 +292,7 @@ impl ConnectorRow {
                 c_dsl::credentials_error_at.eq(at),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -308,14 +308,14 @@ impl ConnectorRow {
         tenant_uid: TenantId,
     ) -> DbResult<ConnectorRow> {
         use crate::schema::connector::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = c_dsl::connector
             .filter(c_dsl::id.eq(id))
             .filter(c_dsl::tenant_id.eq(tenant_uid))
             .for_update();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -332,7 +332,7 @@ impl ConnectorRow {
         tenant_uid: TenantId,
     ) -> DbResult<Option<ConnectorRow>> {
         use crate::schema::connector::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = c_dsl::connector
             .filter(c_dsl::id.eq(id))
@@ -340,7 +340,7 @@ impl ConnectorRow {
             .for_update()
             .skip_locked();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -375,7 +375,7 @@ impl ConnectorRow {
         use crate::schema::customer_payment_method::dsl as pm_dsl;
         use diesel::AggregateExpressionMethods;
         use diesel::dsl::count;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = pm_dsl::customer_payment_method
             .inner_join(cc_dsl::customer_connection)
@@ -384,7 +384,7 @@ impl ConnectorRow {
             .filter(pm_dsl::archived_at.is_null())
             .select(count(pm_dsl::customer_id).aggregate_distinct());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -407,7 +407,7 @@ impl ConnectorRow {
         use diesel::BoolExpressionMethods;
         use diesel::PgAnyJsonExpressionMethods;
         use diesel::dsl::count_star;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = s_dsl::subscription
             .inner_join(c_dsl::customer.inner_join(ie_dsl::invoicing_entity))
@@ -427,7 +427,7 @@ impl ConnectorRow {
             )
             .select(count_star());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -452,7 +452,7 @@ impl ConnectorRow {
         use diesel::AggregateExpressionMethods;
         use diesel::dsl::count;
         use diesel::{BoolExpressionMethods, JoinOnDsl, NullableExpressionMethods};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let (pending_conn, hosted_conn) = diesel::alias!(
             crate::schema::customer_connection as pending_conn,
@@ -490,7 +490,7 @@ impl ConnectorRow {
                 )
                 .select(count(pt_dsl::id).aggregate_distinct());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -510,14 +510,14 @@ pub struct ConnectorUsageRow {
 impl ConnectorRowPatch {
     pub async fn patch(&self, conn: &mut PgConn, tenant_id: TenantId) -> DbResult<ConnectorRow> {
         use crate::schema::connector::dsl as c_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(c_dsl::connector)
             .filter(c_dsl::id.eq(self.id))
             .filter(c_dsl::tenant_id.eq(tenant_id))
             .set(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)

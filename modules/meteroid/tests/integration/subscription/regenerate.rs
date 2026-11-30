@@ -75,7 +75,7 @@ async fn cancelling_mid_period_after_a_void_credits_nothing_back() {
 
 async fn mrr_movements(env: &TestEnv) -> i64 {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::bi_mrr_movement_log::dsl as m;
     m::bi_mrr_movement_log
         .filter(m::tenant_id.eq(TENANT_ID))
@@ -307,8 +307,8 @@ async fn regeneration_is_refused_after_a_change_within_the_period() {
 #[tokio::test]
 async fn cancelling_on_an_invoiced_renewal_day_churns_once() {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
     use diesel_models::enums::MrrMovementType;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::bi_mrr_movement_log::dsl as m;
 
     let env = test_env_with_seed(SeedLevel::PLANS).await;
@@ -353,8 +353,8 @@ async fn cancelling_on_an_invoiced_renewal_day_churns_once() {
 #[tokio::test]
 async fn a_churn_booked_by_an_earlier_invoice_of_the_end_day_is_not_booked_again() {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
     use diesel_models::enums::MrrMovementType;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::bi_mrr_movement_log::dsl as m;
     use meteroid_store::repositories::InvoiceInterface;
 

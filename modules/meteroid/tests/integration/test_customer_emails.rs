@@ -277,7 +277,7 @@ fn reasons(rows: &[EntityActivityRow], activity_type: &str) -> Vec<String> {
 
 /// Every message on the email queue, visible or not: `(attempts, seconds until visible)`.
 async fn queued_email_messages(env: &TestEnv) -> Vec<(EmailSendAttempts, i64)> {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
 
     #[derive(diesel::QueryableByName)]
     struct Row {
@@ -306,7 +306,7 @@ async fn queued_email_messages(env: &TestEnv) -> Vec<(EmailSendAttempts, i64)> {
 }
 
 async fn make_queue_visible(env: &TestEnv) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     let mut conn = env.conn().await;
     diesel::sql_query("UPDATE pgmq.q_send_email_request SET vt = now()")
         .execute(&mut conn)
@@ -315,7 +315,7 @@ async fn make_queue_visible(env: &TestEnv) {
 }
 
 async fn delete_settings_row(env: &TestEnv, entity: InvoicingEntityId) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     let mut conn = env.conn().await;
     diesel::sql_query("DELETE FROM invoicing_entity_email_settings WHERE invoicing_entity_id = $1")
         .bind::<diesel::sql_types::Uuid, _>(entity.as_uuid())
@@ -604,7 +604,8 @@ const SUBSCRIPTION_LIFECYCLE_UP: &str =
 async fn the_upgrade_keeps_the_cancellation_email_off_for_existing_entities(
     #[future] test_env: TestEnv,
 ) {
-    use diesel_async::{RunQueryDsl, SimpleAsyncConnection};
+    use diesel_async::SimpleAsyncConnection;
+    use diesel_models::run::RunQueryDsl;
     let env = test_env.await;
     let with_row = create_entity(&env, "Existing").await;
     let without_row = create_entity(&env, "Without settings").await;
@@ -1784,7 +1785,7 @@ async fn preview_invoice_email_needs_invoices_read(#[future] test_env: TestEnv) 
         .expect("insert member");
         // Custom-role authoring is EE; core only resolves a stored role.
         use diesel::ExpressionMethods;
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::role::dsl as r;
         diesel::insert_into(r::role)
             .values((
@@ -2305,7 +2306,7 @@ async fn in_flight_claim_is_looked_at_again_not_acked(#[future] test_env: TestEn
 
     // The window elapses with the claim still SENDING: the delayed pass marks it UNKNOWN.
     {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         let mut conn = env.conn().await;
         diesel::sql_query(
             "UPDATE email_send_claim SET claimed_at = claimed_at - interval '16 minutes' \
@@ -2752,7 +2753,7 @@ fn recipients_of(emails: &[Email]) -> Vec<String> {
 
 /// Unscoped on purpose: proves nothing was written, whichever tenant the entity belongs to.
 async fn stored_audience_rows(env: &TestEnv, entity: InvoicingEntityId) -> i64 {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     #[derive(diesel::QueryableByName)]
     struct Row {
         #[diesel(sql_type = diesel::sql_types::BigInt)]
@@ -2973,7 +2974,7 @@ async fn rule_is_read_at_send_time_and_clearing_restores_everyone(#[future] test
 #[rstest]
 #[tokio::test]
 async fn unreadable_stored_rules_are_ignored(#[future] test_env: TestEnv) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     let env = test_env.await;
     two_customers_with_recipients(&env).await;
     let mut conn = env.conn().await;
@@ -3243,7 +3244,7 @@ async fn enqueue_quote_ready(env: &TestEnv, quote_id: QuoteId) {
 }
 
 async fn set_customer_tier(env: &TestEnv, customer: CustomerId, tier: &str) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     let mut conn = env.conn().await;
     diesel::sql_query("UPDATE customer SET custom_properties = jsonb_build_object('tier', $2::text) WHERE id = $1")
         .bind::<diesel::sql_types::Uuid, _>(customer.as_uuid())
@@ -3441,7 +3442,7 @@ async fn force_payment_status(
     status: diesel_models::enums::InvoicePaymentStatus,
 ) {
     use diesel::prelude::*;
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::invoice::dsl as i;
 
     let mut conn = env.conn().await;
@@ -3490,7 +3491,7 @@ async fn a_signup_start_at_customer_creation_needs_subscriptions_manage(
         .await
         .expect("insert member");
         use diesel::ExpressionMethods;
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::role::dsl as r;
         diesel::insert_into(r::role)
             .values((

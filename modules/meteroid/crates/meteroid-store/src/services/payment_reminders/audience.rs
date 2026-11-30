@@ -6,7 +6,6 @@ use common_domain::ids::{BaseId, CustomerId, InvoiceId, InvoicingEntityId, PlanI
 use diesel::pg::Pg;
 use diesel::query_builder::{BoxedSqlQuery, SqlQuery};
 use diesel::sql_types;
-use diesel_async::RunQueryDsl;
 use diesel_models::custom_property_definitions::CustomPropertyDefinitionRow;
 use diesel_models::customers::CustomerRow;
 use diesel_models::errors::DatabaseErrorContainer;
@@ -14,6 +13,7 @@ use diesel_models::plans::PlanRow;
 use diesel_models::query::payment_reminders::{
     AUDIENCE_FACTS_SQL, AudienceCustomerMatchRow, AudienceMatchRow, CUSTOMER_AUDIENCE_FACTS_SQL,
 };
+use diesel_models::run::RunQueryDsl;
 use error_stack::Report;
 use meteroid_domain::constants::{Countries, Currencies};
 use meteroid_domain::custom_property_definitions::CustomPropertyDefinition;

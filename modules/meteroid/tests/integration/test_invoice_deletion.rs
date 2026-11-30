@@ -107,7 +107,7 @@ async fn test_delete_recurring_draft_closes_it(#[future] test_env: TestEnv) {
 #[tokio::test]
 async fn test_delete_draft_invoice_is_audited_and_webhooked(#[future] test_env: TestEnv) {
     use diesel::prelude::*;
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::invoice::dsl as i;
     let env = test_env.await;
 

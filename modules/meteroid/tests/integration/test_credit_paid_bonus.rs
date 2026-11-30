@@ -261,7 +261,7 @@ async fn a_refund_after_use_returns_the_unspent_paid_credit_only() -> TestResult
 #[tokio::test]
 async fn a_provider_refund_of_a_discounted_pack_reports_only_the_spent_paid_credit() -> TestResult {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use meteroid_domain::payment_transactions::ObservedRefundStatus;
     use meteroid_store::repositories::payment_transactions::{
         ObservedRefund, ObservedRefunds, PaymentTransactionInterface,

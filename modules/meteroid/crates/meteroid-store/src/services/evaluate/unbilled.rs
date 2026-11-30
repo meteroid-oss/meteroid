@@ -10,9 +10,9 @@ use common_domain::ids::{
     BillableMetricId, CustomerId, InvoicingEntityId, ProductId, SubscriptionId, TenantId,
 };
 use diesel::{BoolExpressionMethods, ExpressionMethods, QueryDsl};
-use diesel_async::RunQueryDsl;
 use diesel_models::errors::IntoDbResult;
 use diesel_models::invoices::InvoiceRow;
+use diesel_models::run::RunQueryDsl;
 use error_stack::Report;
 use rust_decimal::Decimal;
 

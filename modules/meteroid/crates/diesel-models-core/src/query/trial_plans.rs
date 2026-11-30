@@ -1,8 +1,8 @@
 //! The one reader of a trial's plan (ADR 0011 §3.9): a subscription in an active trial resolves
 //! the active version of the plan its trial fact records, at the plan tiers.
+use crate::run::RunQueryDsl;
 use common_domain::ids::{PlanVersionId, SubscriptionId, TenantId};
 use diesel::sql_types::{Array, Uuid as SqlUuid};
-use diesel_async::RunQueryDsl;
 use error_stack::ResultExt;
 
 use crate::errors::IntoDbResult;

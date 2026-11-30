@@ -11,9 +11,9 @@ use common_domain::ids::{
     BaseId, CustomerId, PlanId, PlanVersionId, PriceComponentId, PriceId, SubscriptionId,
 };
 use diesel::{ExpressionMethods, QueryDsl};
-use diesel_async::RunQueryDsl;
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
 use diesel_models::plan_version_adjustments::PlanVersionAdjustmentRowNew;
+use diesel_models::run::RunQueryDsl;
 use meteroid_domain::enums::{FeeTypeEnum, InvoiceStatusEnum, TaxResolverEnum};
 use meteroid_domain::plan_minimums::MinimumScope;
 use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef, UsagePricingModel};

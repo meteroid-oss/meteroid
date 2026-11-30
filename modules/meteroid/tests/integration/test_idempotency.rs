@@ -100,7 +100,7 @@ struct KeptKey {
 #[tokio::test]
 async fn test_idempotency_purge_keeps_the_store_keys() {
     use diesel::sql_types::{Integer, Text, Uuid as SqlUuid};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use meteroid_store::repositories::{V2_OPERATION, V2_WRITE_OPERATION};
     use meteroid_workers::misc::idempotency_key_cleanup::purge_v2_idempotency_keys;
 

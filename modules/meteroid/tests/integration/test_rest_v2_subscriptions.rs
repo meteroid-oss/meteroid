@@ -1145,7 +1145,7 @@ async fn test_rest_v2_subscription_write_kept_when_not_read_back() {
     assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
     // A charge without its product, as data older than products reads: v2 reads it as `legacy`.
     {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         diesel::sql_query(
             "UPDATE subscription_component SET product_id = NULL \
              WHERE subscription_id = (SELECT id FROM subscription WHERE external_id = $1) \
@@ -1292,7 +1292,7 @@ async fn test_rest_v2_subscription_updated_at_skips_bookkeeping() {
     };
     // Each committed on its own, its triggers' writes with it.
     let write = |sql: &'static str| async move {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         diesel::sql_query(sql)
             .bind::<diesel::sql_types::Text, _>("quiet")
             .execute(&mut fixture.setup.store.get_conn().await.unwrap())

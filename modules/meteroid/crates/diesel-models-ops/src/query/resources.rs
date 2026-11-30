@@ -8,7 +8,7 @@ use crate::{DbResult, PgConn};
 use chrono::{DateTime, Utc};
 use common_domain::ids::{BaseId, CustomerId, ResourceId, ResourceTypeId, TenantId};
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl ResourceTypeRowNew {
@@ -191,7 +191,7 @@ impl ResourceRowNew {
                 dsl::updated_at.eq(common_clock::now()),
             ))
             .returning(ResourceRow::as_returning());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)

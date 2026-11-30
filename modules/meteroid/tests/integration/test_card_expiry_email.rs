@@ -97,7 +97,7 @@ async fn a_card_expiring_soon_is_notified_once_when_the_tenant_opts_in(
 
     // A card with an unreadable expiry is skipped, never failing the sweep for everyone.
     {
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         diesel::sql_query("UPDATE customer_payment_method SET card_exp_month = 13 WHERE id = $1")
             .bind::<diesel::sql_types::Uuid, _>(CUST_SPOTIFY_PAYMENT_METHOD_ID.as_uuid())
             .execute(&mut env.conn().await)

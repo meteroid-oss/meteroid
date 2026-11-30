@@ -2,7 +2,7 @@
 use crate::errors::IntoDbResult;
 use crate::{DbResult, PgConn};
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 pub async fn completed(conn: &mut PgConn, name: &str) -> DbResult<bool> {

@@ -3,7 +3,7 @@ use crate::rate_cards::{RateCardEntryRow, RateCardRow, RateCardRowNew};
 use crate::{DbResult, PgConn};
 use common_domain::ids::{BillableMetricId, RateCardEntryId, RateCardId, TenantId};
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl RateCardRowNew {
@@ -13,7 +13,7 @@ impl RateCardRowNew {
         let query = diesel::insert_into(c::rate_card)
             .values(self)
             .returning(RateCardRow::as_returning());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_result(conn)
             .await
@@ -56,7 +56,7 @@ impl RateCardRow {
                 c::updated_at.eq(common_clock::now()),
             ))
             .returning(RateCardRow::as_returning());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_result(conn)
             .await
@@ -82,7 +82,7 @@ impl RateCardRow {
                 c::updated_at.eq(common_clock::now()),
             ))
             .returning(RateCardRow::as_returning());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_result(conn)
             .await
@@ -128,7 +128,7 @@ impl RateCardRow {
         }
         .limit(limit)
         .select(RateCardRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .load(conn)
             .await
@@ -157,7 +157,7 @@ impl RateCardRow {
         if let Some(purpose) = purpose {
             query = query.filter(c::purpose.eq(purpose));
         }
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .load(conn)
             .await
@@ -176,7 +176,7 @@ impl RateCardRow {
             .filter(c::tenant_id.eq(tenant_id))
             .filter(c::id.eq(id))
             .select(RateCardRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .first(conn)
             .await
@@ -196,7 +196,7 @@ impl RateCardRow {
             .filter(c::tenant_id.eq(tenant_id))
             .filter(c::code.eq(code))
             .select(RateCardRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .first(conn)
             .await
@@ -218,7 +218,7 @@ impl RateCardRow {
             .filter(c::id.eq(id))
             .for_update()
             .select(RateCardRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .first(conn)
             .await
@@ -241,7 +241,7 @@ impl RateCardEntryRow {
             .filter(e::rate_card_id.eq(rate_card_id))
             .order((e::key.asc(), e::effective_from.asc()))
             .select(RateCardEntryRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .load(conn)
             .await
@@ -256,7 +256,7 @@ impl RateCardEntryRow {
             return Ok(());
         }
         let query = diesel::insert_into(e::rate_card_entry).values(rows);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await
@@ -281,7 +281,7 @@ impl RateCardEntryRow {
             .filter(e::tenant_id.eq(tenant_id))
             .filter(e::id.eq_any(ids))
             .filter(e::effective_from.gt(today));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await

@@ -8,7 +8,7 @@ use common_domain::ids::{
     TenantId,
 };
 use diesel::{QueryableByName, sql_types};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 /// One row per credit unit counted by a live feature of the tenant `$1`: whether its features

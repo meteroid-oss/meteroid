@@ -14,7 +14,7 @@ impl PlanRow {
         eligibility: Option<serde_json::Value>,
     ) -> DbResult<PlanRow> {
         use crate::schema::plan::dsl as p_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(p_dsl::plan)
             .filter(p_dsl::id.eq(id))
@@ -25,7 +25,7 @@ impl PlanRow {
             ))
             .returning(PlanRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)

@@ -12,7 +12,7 @@ pub use diesel_models_catalog::{
     plans, price_components, prices, product_families, product_family_journeys, products,
     rate_cards, subscription_phases, tax_categories, volume_agreements,
 };
-pub use diesel_models_core::{DbResult, PgConn, aliases, debug_sql, enums, schema};
+pub use diesel_models_core::{DbResult, PgConn, aliases, debug_sql, enums, run, schema};
 pub use diesel_models_core::{
     credit_inputs, customers, dead_letter, errors, extend, lock, outbox_event, pgmq, plan_versions,
     production_revenue, renewals,

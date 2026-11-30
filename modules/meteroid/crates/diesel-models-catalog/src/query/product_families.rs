@@ -12,11 +12,11 @@ use error_stack::ResultExt;
 impl ProductFamilyRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<ProductFamilyRow> {
         use crate::schema::product_family::dsl::product_family;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(product_family).values(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -38,7 +38,7 @@ impl ProductFamilyRow {
         limit: i64,
     ) -> DbResult<Vec<ProductFamilyRow>> {
         use crate::schema::product_family::dsl as pf_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let mut query = pf_dsl::product_family
             .filter(pf_dsl::tenant_id.eq(tenant_id))
@@ -58,7 +58,7 @@ impl ProductFamilyRow {
         }
         .limit(limit);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -104,7 +104,7 @@ impl ProductFamilyRow {
 
         let paginated_query = query.paginate(pagination);
 
-        crate::debug_sql(&paginated_query);
+        let paginated_query = crate::debug_sql(paginated_query);
 
         paginated_query
             .load_and_count_pages(conn)
@@ -120,7 +120,7 @@ impl ProductFamilyRow {
         name: &str,
     ) -> DbResult<ProductFamilyRow> {
         use crate::schema::product_family::dsl as pf_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(pf_dsl::product_family)
             .filter(pf_dsl::id.eq(id))
@@ -129,7 +129,7 @@ impl ProductFamilyRow {
                 pf_dsl::name.eq(name),
                 pf_dsl::updated_at.eq(common_clock::now().naive_utc()),
             ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_result(conn)
             .await
@@ -145,7 +145,7 @@ impl ProductFamilyRow {
         archived_at: Option<chrono::NaiveDateTime>,
     ) -> DbResult<ProductFamilyRow> {
         use crate::schema::product_family::dsl as pf_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(pf_dsl::product_family)
             .filter(pf_dsl::id.eq(id))
@@ -154,7 +154,7 @@ impl ProductFamilyRow {
                 pf_dsl::archived_at.eq(archived_at),
                 pf_dsl::updated_at.eq(common_clock::now().naive_utc()),
             ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_result(conn)
             .await
@@ -169,13 +169,13 @@ impl ProductFamilyRow {
     ) -> DbResult<Option<ProductFamilyRow>> {
         use crate::schema::product_family::dsl as pf_dsl;
         use diesel::OptionalExtension;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = pf_dsl::product_family
             .filter(pf_dsl::tenant_id.eq(tenant_id))
             .filter(pf_dsl::archived_at.is_null())
             .order(pf_dsl::id.asc());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .first(conn)
             .await
@@ -190,13 +190,13 @@ impl ProductFamilyRow {
         tenant_id: TenantId,
     ) -> DbResult<ProductFamilyRow> {
         use crate::schema::product_family::dsl as pf_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = pf_dsl::product_family
             .filter(pf_dsl::id.eq(id))
             .filter(pf_dsl::tenant_id.eq(tenant_id));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)

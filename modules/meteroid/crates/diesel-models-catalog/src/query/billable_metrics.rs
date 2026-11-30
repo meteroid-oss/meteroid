@@ -13,11 +13,11 @@ use error_stack::ResultExt;
 impl BillableMetricRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<BillableMetricRow> {
         use crate::schema::billable_metric::dsl::billable_metric;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(billable_metric).values(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -34,12 +34,12 @@ impl BillableMetricRow {
         param_tenant_id: TenantId,
     ) -> DbResult<BillableMetricRow> {
         use crate::schema::billable_metric::dsl::{billable_metric, id, tenant_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = billable_metric
             .filter(id.eq(param_billable_metric_id))
             .filter(tenant_id.eq(param_tenant_id));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -54,7 +54,7 @@ impl BillableMetricRow {
         tenant_id_param: &TenantId,
     ) -> DbResult<Vec<BillableMetricRow>> {
         use crate::schema::billable_metric::dsl::{billable_metric, id, tenant_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         billable_metric
             .filter(id.eq_any(metric_ids))
@@ -76,7 +76,7 @@ impl BillableMetricRow {
         limit: i64,
     ) -> DbResult<Vec<BillableMetricRow>> {
         use crate::schema::billable_metric::dsl as bm_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let mut query = bm_dsl::billable_metric
             .filter(bm_dsl::tenant_id.eq(tenant_id))
@@ -100,7 +100,7 @@ impl BillableMetricRow {
         .limit(limit)
         .select(BillableMetricRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -174,7 +174,7 @@ impl BillableMetricRow {
 
         let paginated_query = query.paginate(pagination);
 
-        crate::debug_sql(&paginated_query);
+        let paginated_query = crate::debug_sql(paginated_query);
 
         paginated_query
             .load_and_count_pages(conn)
@@ -190,7 +190,7 @@ impl BillableMetricRow {
         use crate::schema::billable_metric::dsl::{
             archived_at, billable_metric, created_at, tenant_id,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         billable_metric
             .filter(tenant_id.eq(tenant_id_param))
@@ -211,12 +211,12 @@ impl BillableMetricRow {
     ) -> DbResult<Option<BillableMetricRow>> {
         use crate::schema::billable_metric::dsl as m;
         use diesel::OptionalExtension;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = m::billable_metric
             .filter(m::tenant_id.eq(tenant_id_param))
             .filter(m::catalog_code.eq(code));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .first(conn)
             .await
@@ -232,7 +232,7 @@ impl BillableMetricRow {
         code_param: &str,
     ) -> DbResult<Vec<BillableMetricRow>> {
         use crate::schema::billable_metric::dsl::{billable_metric, code, tenant_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         billable_metric
             .filter(tenant_id.eq(tenant_id_param))
@@ -250,14 +250,14 @@ impl BillableMetricRow {
     ) -> DbResult<()> {
         use crate::schema::billable_metric::dsl::{archived_at, billable_metric, id, tenant_id};
 
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(billable_metric)
             .filter(id.eq(param_billable_metric_id))
             .filter(tenant_id.eq(param_tenant_id))
             .set(archived_at.eq(Some(common_clock::now().naive_utc())));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -274,14 +274,14 @@ impl BillableMetricRow {
         param_tenant_id: TenantId,
     ) -> DbResult<()> {
         use crate::schema::billable_metric::dsl::{archived_at, billable_metric, id, tenant_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(billable_metric)
             .filter(id.eq(param_billable_metric_id))
             .filter(tenant_id.eq(param_tenant_id))
             .set(archived_at.eq::<Option<chrono::NaiveDateTime>>(None));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -299,14 +299,14 @@ impl BillableMetricRow {
         patch: crate::billable_metrics::BillableMetricRowPatch,
     ) -> DbResult<BillableMetricRow> {
         use crate::schema::billable_metric::dsl::{billable_metric, id, tenant_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(billable_metric)
             .filter(id.eq(param_billable_metric_id))
             .filter(tenant_id.eq(param_tenant_id))
             .set(&patch);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)

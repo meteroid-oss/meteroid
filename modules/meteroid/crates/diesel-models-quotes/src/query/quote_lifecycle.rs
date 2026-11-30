@@ -4,7 +4,7 @@ use crate::{DbResult, PgConn};
 use common_domain::ids::{QuoteId, TenantId};
 use diesel::upsert::excluded;
 use diesel::{ExpressionMethods, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl QuoteConversionFailureRow {
@@ -19,7 +19,7 @@ impl QuoteConversionFailureRow {
                 d::error.eq(excluded(d::error)),
                 d::failed_at.eq(excluded(d::failed_at)),
             ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await
@@ -69,7 +69,7 @@ pub async fn next_quote_number(conn: &mut PgConn, tenant_id: TenantId) -> DbResu
         .do_update()
         .set(d::last_number.eq(d::last_number + 1))
         .returning(d::last_number);
-    crate::debug_sql(&query);
+    let query = crate::debug_sql(query);
     query
         .get_result(conn)
         .await

@@ -8,7 +8,7 @@ use crate::subscriptions::{
 use crate::{DbResult, PgConn};
 
 use diesel::{ExpressionMethods, QueryDsl};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 
 use crate::enums::SubscriptionStatusEnum;
 use common_domain::ids::{CustomerId, PlanVersionId, SubscriptionId, TenantId};
@@ -37,7 +37,7 @@ impl SubscriptionRow {
                 s_dsl::pending_checkout.eq(false),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -70,7 +70,7 @@ impl SubscriptionRow {
                 s_dsl::pending_checkout.eq(false),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -92,7 +92,7 @@ impl SubscriptionRow {
             .filter(id.eq(subscription_id))
             .set(mrr_cents.eq(mrr_cents + mrr_cents_delta));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -205,7 +205,7 @@ impl SubscriptionRow {
             .select((tenant_id, customer_id))
             .filter(id.eq(subscription_id_param));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let (tenant, customer): (TenantId, CustomerId) = query
             .get_result(conn)
@@ -268,7 +268,7 @@ impl SubscriptionRow {
                     s_dsl::period.eq(period),
                 ));
 
-            crate::debug_sql(&query);
+            let query = crate::debug_sql(query);
 
             query
                 .execute(conn)
@@ -281,7 +281,7 @@ impl SubscriptionRow {
                 .filter(s_dsl::tenant_id.eq(tenant_id))
                 .set(s_dsl::plan_version_id.eq(new_plan_version_id));
 
-            crate::debug_sql(&query);
+            let query = crate::debug_sql(query);
 
             query
                 .execute(conn)
@@ -303,7 +303,7 @@ impl SubscriptionCycleRowPatch {
             .filter(dsl::tenant_id.eq(&self.tenant_id))
             .set(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -323,7 +323,7 @@ impl SubscriptionCadenceRowPatch {
             .filter(dsl::tenant_id.eq(&self.tenant_id))
             .set(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)

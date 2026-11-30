@@ -1,7 +1,7 @@
 //! A subscription's phases, live (not withdrawn) in `seq` order.
 
 use diesel::prelude::*;
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 use crate::errors::IntoDbResult;
@@ -15,7 +15,7 @@ impl SubscriptionPhaseRow {
 
         let query = diesel::insert_into(subscription_phase).values(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .returning(SubscriptionPhaseRow::as_returning())
@@ -41,7 +41,7 @@ impl SubscriptionPhaseRow {
             .order(seq.asc())
             .select(SubscriptionPhaseRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -65,7 +65,7 @@ impl SubscriptionPhaseRow {
             .order((subscription_id.asc(), seq.asc()))
             .select(SubscriptionPhaseRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -89,7 +89,7 @@ impl SubscriptionPhaseRow {
             .filter(withdrawn_at.is_null())
             .set(rollout_id.eq(rollout_param));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -106,7 +106,7 @@ impl SubscriptionPhaseRow {
             .filter(withdrawn_at.is_null())
             .set(withdrawn_at.eq(Some(common_clock::now().naive_utc())));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -129,7 +129,7 @@ impl SubscriptionPhaseRow {
             .filter(id.eq(id_param))
             .set((change_id.eq(change_id_param), terms.eq(terms_param)));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -146,7 +146,7 @@ impl SubscriptionTimelineItemRow {
 
         let query = diesel::insert_into(subscription_timeline_item).values(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .returning(SubscriptionTimelineItemRow::as_returning())
@@ -172,7 +172,7 @@ impl SubscriptionTimelineItemRow {
             .order(start_date.asc())
             .select(SubscriptionTimelineItemRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -191,7 +191,7 @@ impl SubscriptionTimelineItemRow {
             .filter(withdrawn_at.is_null())
             .set(withdrawn_at.eq(Some(common_clock::now().naive_utc())));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -216,7 +216,7 @@ impl SubscriptionTimelineItemRow {
             .filter(id.eq(id_param))
             .set((until_date.eq(until), end_change_id.eq(end_change_id_param)));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -244,7 +244,7 @@ impl SubscriptionTimelineItemRow {
                 end_change_id.eq(end_change_id_param),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -266,7 +266,7 @@ impl crate::subscription_phases::SubscriptionTermRow {
             .do_update()
             .set(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .returning(Self::as_returning())
@@ -290,7 +290,7 @@ impl crate::subscription_phases::SubscriptionTermRow {
             .filter(tenant_id.eq(tenant_id_param))
             .select(Self::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -311,7 +311,7 @@ impl crate::subscription_phases::SubscriptionTermRow {
             .filter(renewal_phase_id.eq(phase))
             .select(Self::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)

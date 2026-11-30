@@ -19,14 +19,14 @@ use error_stack::ResultExt;
 impl CreditNoteRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<CreditNoteRow> {
         use crate::schema::credit_note::dsl::credit_note;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(credit_note).values((
             self,
             crate::schema::credit_note::created_at.eq(common_clock::now()),
         ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -47,7 +47,7 @@ impl CreditNoteRow {
         debt: i64,
     ) -> DbResult<()> {
         use crate::schema::credit_note::dsl as note;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
         diesel::update(
             note::credit_note
                 .filter(note::tenant_id.eq(tenant))
@@ -71,7 +71,7 @@ impl CreditNoteRow {
         param_credit_note_id: CreditNoteId,
     ) -> DbResult<CreditNoteRow> {
         use crate::schema::credit_note::dsl as cn_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let row: CreditNoteRow = cn_dsl::credit_note
             .filter(cn_dsl::tenant_id.eq(lock.tenant_id()))
@@ -92,14 +92,14 @@ impl CreditNoteRow {
         param_credit_note_id: CreditNoteId,
     ) -> DbResult<CreditNoteRow> {
         use crate::schema::credit_note::dsl as cn_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = cn_dsl::credit_note
             .filter(cn_dsl::tenant_id.eq(param_tenant_id))
             .filter(cn_dsl::id.eq(param_credit_note_id))
             .select(CreditNoteRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -115,7 +115,7 @@ impl CreditNoteRow {
         param_credit_note_id: CreditNoteId,
     ) -> DbResult<CreditNoteRow> {
         use crate::schema::credit_note::dsl as cn_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = cn_dsl::credit_note
             .filter(cn_dsl::tenant_id.eq(lock.tenant_id()))
@@ -123,7 +123,7 @@ impl CreditNoteRow {
             .select(CreditNoteRow::as_select())
             .for_update();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let row: CreditNoteRow = query
             .first(conn)
@@ -142,7 +142,7 @@ impl CreditNoteRow {
         param_tenant_id: TenantId,
     ) -> DbResult<Vec<CreditNoteId>> {
         use crate::schema::credit_note::dsl as cn_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         cn_dsl::credit_note
             .filter(cn_dsl::invoice_id.eq(param_invoice_id))
@@ -165,7 +165,7 @@ impl CreditNoteRow {
         param_subscription_id: SubscriptionId,
     ) -> DbResult<Vec<CreditNoteId>> {
         use crate::schema::credit_note::dsl as cn_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         cn_dsl::credit_note
             .filter(cn_dsl::tenant_id.eq(param_tenant_id))
@@ -186,7 +186,7 @@ impl CreditNoteRow {
         invoice_ids: &[InvoiceId],
     ) -> DbResult<std::collections::HashMap<InvoiceId, i64>> {
         use crate::schema::credit_note::dsl as cn_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if invoice_ids.is_empty() {
             return Ok(std::collections::HashMap::new());
@@ -203,7 +203,7 @@ impl CreditNoteRow {
                 cn_dsl::debt_cancelled_amount_cents,
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let notes: Vec<(InvoiceId, crate::enums::CreditTypeEnum, i64, i64)> = query
             .load(conn)
@@ -234,14 +234,14 @@ impl CreditNoteRow {
     ) -> DbResult<Option<CreditNoteRow>> {
         use crate::schema::credit_note::dsl as cn_dsl;
         use diesel::OptionalExtension;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(cn_dsl::credit_note)
             .filter(cn_dsl::tenant_id.eq(param_tenant_id))
             .filter(cn_dsl::id.eq(param_credit_note_id))
             .set(cn_dsl::custom_properties.eq(custom_properties));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -257,7 +257,7 @@ impl CreditNoteRow {
         param_invoice_id: InvoiceId,
     ) -> DbResult<Vec<CreditNoteRow>> {
         use crate::schema::credit_note::dsl as cn_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = cn_dsl::credit_note
             .filter(cn_dsl::tenant_id.eq(param_tenant_id))
@@ -265,7 +265,7 @@ impl CreditNoteRow {
             .order(cn_dsl::created_at.desc())
             .select(CreditNoteRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -280,7 +280,7 @@ impl CreditNoteRow {
         param_customer_id: CustomerId,
     ) -> DbResult<Vec<CreditNoteRow>> {
         use crate::schema::credit_note::dsl as cn_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = cn_dsl::credit_note
             .filter(cn_dsl::tenant_id.eq(param_tenant_id))
@@ -288,7 +288,7 @@ impl CreditNoteRow {
             .order(cn_dsl::created_at.desc())
             .select(CreditNoteRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -303,7 +303,7 @@ impl CreditNoteRow {
         tenant_id: TenantId,
     ) -> DbResult<usize> {
         use crate::schema::credit_note::dsl as cn_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let now = common_clock::now().naive_utc();
 
@@ -317,7 +317,7 @@ impl CreditNoteRow {
                 cn_dsl::finalized_at.eq(now),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -333,7 +333,7 @@ impl CreditNoteRow {
         credit_note_number: &str,
     ) -> DbResult<usize> {
         use crate::schema::credit_note::dsl as cn_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let now = common_clock::now().naive_utc();
 
@@ -348,7 +348,7 @@ impl CreditNoteRow {
                 cn_dsl::finalized_at.eq(now),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -359,7 +359,7 @@ impl CreditNoteRow {
 
     pub async fn void(conn: &mut PgConn, id: CreditNoteId, tenant_id: TenantId) -> DbResult<usize> {
         use crate::schema::credit_note::dsl as cn_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let now = common_clock::now().naive_utc();
 
@@ -373,7 +373,7 @@ impl CreditNoteRow {
                 cn_dsl::voided_at.eq(now),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -465,7 +465,7 @@ impl CreditNoteRow {
 
         let paginated_query = query.paginate(pagination);
 
-        crate::debug_sql(&paginated_query);
+        let paginated_query = crate::debug_sql(paginated_query);
 
         paginated_query
             .load_and_count_pages(conn)
@@ -479,13 +479,13 @@ impl CreditNoteRow {
         credit_note_ids: Vec<CreditNoteId>,
     ) -> DbResult<Vec<CreditNoteRow>> {
         use crate::schema::credit_note::dsl as cn_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = cn_dsl::credit_note
             .filter(cn_dsl::id.eq_any(credit_note_ids))
             .select(CreditNoteRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -504,7 +504,7 @@ impl CreditNoteRow {
         einvoicing_report: Option<serde_json::Value>,
     ) -> DbResult<usize> {
         use crate::schema::credit_note::dsl as cn_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let now = common_clock::now().naive_utc();
 
@@ -519,7 +519,7 @@ impl CreditNoteRow {
                 cn_dsl::updated_at.eq(now),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -534,14 +534,14 @@ impl CreditNoteRow {
         tenant_id: TenantId,
     ) -> DbResult<usize> {
         use crate::schema::credit_note::dsl as cn_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::delete(cn_dsl::credit_note)
             .filter(cn_dsl::id.eq(id))
             .filter(cn_dsl::tenant_id.eq(tenant_id))
             .filter(cn_dsl::status.eq(CreditNoteStatus::Draft));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -559,13 +559,13 @@ impl CreditNoteRowPatch {
         conn: &mut PgConn,
     ) -> DbResult<usize> {
         use crate::schema::credit_note::dsl as cn_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(cn_dsl::credit_note)
             .filter(cn_dsl::id.eq(id).and(cn_dsl::tenant_id.eq(tenant_id)))
             .set(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -583,7 +583,7 @@ impl CreditNoteRow {
         invoice_ids: &[InvoiceId],
     ) -> DbResult<Vec<(InvoiceId, serde_json::Value)>> {
         use crate::schema::credit_note::dsl as cn;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if invoice_ids.is_empty() {
             return Ok(Vec::new());
@@ -594,7 +594,7 @@ impl CreditNoteRow {
             .filter(cn::status.eq(CreditNoteStatus::Finalized))
             .select((cn::invoice_id, cn::line_items));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -610,7 +610,7 @@ impl CreditNoteRow {
         invoice_ids: &[InvoiceId],
     ) -> DbResult<Vec<CreditNoteRow>> {
         use crate::schema::credit_note::dsl as cn;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if invoice_ids.is_empty() {
             return Ok(Vec::new());
@@ -621,7 +621,7 @@ impl CreditNoteRow {
             .filter(cn::status.eq(CreditNoteStatus::Finalized))
             .select(CreditNoteRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -649,7 +649,7 @@ impl CreditNoteRow {
         limit: i64,
     ) -> DbResult<Vec<CreditNoteRow>> {
         use crate::schema::credit_note::dsl as cn_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let mut query = cn_dsl::credit_note
             .filter(cn_dsl::tenant_id.eq(param_tenant_id))
@@ -685,7 +685,7 @@ impl CreditNoteRow {
         }
         .limit(limit);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)

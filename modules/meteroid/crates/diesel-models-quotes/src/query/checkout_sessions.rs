@@ -9,7 +9,7 @@ use diesel::{
     BoolExpressionMethods, ExpressionMethods, NullableExpressionMethods, OptionalExtension,
     QueryDsl,
 };
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl CheckoutSessionRowNew {
@@ -37,7 +37,7 @@ impl CheckoutSessionRowNew {
             crate::schema::checkout_session::created_at.eq(common_clock::now()),
         ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -98,7 +98,7 @@ impl CheckoutSessionRow {
             .filter(cs_dsl::id.eq(id))
             .filter(cs_dsl::tenant_id.eq(tenant_id));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -131,7 +131,7 @@ impl CheckoutSessionRow {
             .filter(cs_dsl::tenant_id.eq(tenant_id))
             .for_no_key_update();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let row: CheckoutSessionRow = query
             .first(conn)
@@ -180,7 +180,7 @@ impl CheckoutSessionRow {
             )
             .order_by(cs_dsl::created_at.desc());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -208,7 +208,7 @@ impl CheckoutSessionRow {
                 cs_dsl::completed_at.eq(completed_at),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -247,7 +247,7 @@ impl CheckoutSessionRow {
                 cs_dsl::coupon_ids.eq(coupon_ids),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -336,7 +336,7 @@ impl CheckoutSessionRow {
                 cs_dsl::subscription_id.eq(subscription_id),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -373,7 +373,7 @@ impl CheckoutSessionRow {
         }
         let query = query.count();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -413,7 +413,7 @@ impl CheckoutSessionRow {
                 cs_dsl::coupon_ids_before_payment.eq(None::<Vec<Option<common_domain::ids::CouponId>>>),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -443,7 +443,7 @@ impl CheckoutSessionRow {
             )
             .set(cs_dsl::status.eq(CheckoutSessionStatusEnum::Expired));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -461,7 +461,7 @@ impl CheckoutSessionRow {
             .filter(cs_dsl::expires_at.lt(now))
             .set(cs_dsl::status.eq(CheckoutSessionStatusEnum::Expired));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -485,7 +485,7 @@ impl CheckoutSessionRow {
                     .select(diesel::dsl::sql::<diesel::sql_types::Integer>("1")),
             )));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -540,7 +540,7 @@ impl CheckoutSessionRow {
         }
         .limit(limit);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -570,7 +570,7 @@ impl CheckoutSessionRow {
             query = query.filter(cs_dsl::status.eq(s));
         }
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -597,7 +597,7 @@ impl CheckoutSessionRow {
             )
             .set(cs_dsl::status.eq(CheckoutSessionStatusEnum::Cancelled));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -626,7 +626,7 @@ impl CheckoutSessionRow {
             )
             .set(cs_dsl::status.eq(CheckoutSessionStatusEnum::Cancelled));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)

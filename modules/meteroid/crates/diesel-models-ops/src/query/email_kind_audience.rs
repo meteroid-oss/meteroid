@@ -4,7 +4,7 @@ use crate::{DbResult, PgConn};
 use common_domain::ids::{InvoicingEntityId, TenantId};
 use diesel::upsert::excluded;
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl EmailKindAudienceRow {
@@ -22,7 +22,7 @@ impl EmailKindAudienceRow {
                 a_dsl::updated_at.eq(excluded(a_dsl::updated_at)),
             ))
             .returning(EmailKindAudienceRow::as_returning());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -43,7 +43,7 @@ impl EmailKindAudienceRow {
             .filter(a_dsl::invoicing_entity_id.eq(invoicing_entity_id))
             .order(a_dsl::kind.asc())
             .select(EmailKindAudienceRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -65,7 +65,7 @@ impl EmailKindAudienceRow {
             .filter(a_dsl::invoicing_entity_id.eq(invoicing_entity_id))
             .filter(a_dsl::kind.eq(kind))
             .select(EmailKindAudienceRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -89,7 +89,7 @@ impl EmailKindAudienceRow {
             .filter(a_dsl::invoicing_entity_id.eq(invoicing_entity_id))
             .filter(a_dsl::kind.eq(kind))
             .returning(EmailKindAudienceRow::as_returning());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)

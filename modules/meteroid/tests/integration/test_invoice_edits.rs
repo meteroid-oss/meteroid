@@ -81,7 +81,7 @@ async fn a_draft_discount_outside_its_subtotal_is_refused() {
 #[tokio::test]
 async fn a_draft_edit_counts_as_paid_only_the_cash_collected() {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::invoice;
 
     let (_setup, services, store, invoice) = setup_unpaid_invoice().await;

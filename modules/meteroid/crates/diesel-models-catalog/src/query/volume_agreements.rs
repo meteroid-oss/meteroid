@@ -1,7 +1,7 @@
 use chrono::NaiveDate;
 use common_domain::ids::{CustomerId, InvoiceId, SubscriptionId, TenantId, VolumeAgreementId};
 use diesel::prelude::*;
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 
 use crate::schema::{
     volume_agreement as va, volume_agreement_basis as vab, volume_agreement_member as vam,

@@ -74,7 +74,7 @@ async fn quantity(env: &TestEnv, code: &str) -> ManagedQuantityId {
 
 /// A product of the catalog's family, with no structure: its charges own one.
 async fn product(env: &TestEnv, name: &str) -> ProductId {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     let id = ProductId::new();
     diesel::insert_into(diesel_models::schema::product::table)
         .values(&diesel_models::products::ProductRowNew {
@@ -168,7 +168,7 @@ pub(super) async fn adjustments(env: &TestEnv, sub_id: SubscriptionId) -> Vec<In
 async fn a_seat_snapshot_without_its_quantity_counts_the_quantity_of_its_unit(
     #[future] test_env: TestEnv,
 ) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     let env = test_env.await;
     let sub_id = on_starter(&env).await;
     diesel::sql_query(
@@ -206,7 +206,7 @@ async fn a_seat_snapshot_without_its_quantity_counts_the_quantity_of_its_unit(
 #[rstest]
 #[tokio::test]
 async fn a_seat_charge_naming_no_quantity_bills_as_one_naming_it(#[future] test_env: TestEnv) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     let env = test_env.await;
     diesel::sql_query(
         "UPDATE price_component SET fee_structure = fee_structure - 'quantity_id' WHERE id = $1",
@@ -973,7 +973,7 @@ async fn a_scheduled_change_sets_the_count_of_a_quantity_not_held(#[future] test
 #[rstest]
 #[tokio::test]
 async fn a_v1_seat_subscription_changes_its_seats_after_the_migration(#[future] test_env: TestEnv) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     let env = test_env.await;
     let sub_id = on_starter(&env).await;
     diesel::sql_query("UPDATE price_component SET fee_structure = NULL WHERE id = $1")
@@ -1084,7 +1084,7 @@ async fn a_unit_names_one_quantity_whatever_its_spelling(#[future] test_env: Tes
 #[rstest]
 #[tokio::test]
 async fn a_v1_add_on_takes_the_structure_its_price_tells(#[future] test_env: TestEnv) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     let env = test_env.await;
     let of_starter = env
         .store()

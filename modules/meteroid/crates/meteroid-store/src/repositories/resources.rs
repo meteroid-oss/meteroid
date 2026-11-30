@@ -5,7 +5,6 @@ use common_domain::ids::{
     AliasOr, BaseId, CustomerId, EntitlementId, ResourceId, ResourceTypeId, TenantId,
 };
 use diesel::{ExpressionMethods, QueryDsl, QueryableByName, sql_types};
-use diesel_async::RunQueryDsl;
 use diesel_models::customer_credit::CreditRecomputeMarkRow;
 use diesel_models::customers::CustomerRow;
 use diesel_models::entitlements::EntitlementRow;
@@ -15,6 +14,7 @@ use diesel_models::resources::{
     ResourceRow, ResourceRowNew, ResourceTypeKeyRow, ResourceTypeRow, ResourceTypeRowNew,
     ResourceTypeRowPatch,
 };
+use diesel_models::run::RunQueryDsl;
 use diesel_models::tenants::TenantRow;
 use error_stack::Report;
 use meteroid_domain::StoreResult;

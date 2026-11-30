@@ -965,8 +965,8 @@ async fn a_free_trial_set_on_the_subscription_cancelled_records_no_credit(
     use common_domain::actor::Actor;
     use common_domain::ids::{BaseId, PlanId, PlanVersionId, PriceComponentId, PriceId};
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
     use diesel_models::enums::BillingPeriodEnum;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::subscription_event::dsl as e;
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 
@@ -1145,7 +1145,7 @@ async fn a_trial_keeps_the_freeness_it_started_with(#[future] test_env: TestEnv)
     env.get_invoices(sub_id).await.assert().has_count(0);
     {
         use diesel::{ExpressionMethods, QueryDsl};
-        use diesel_async::RunQueryDsl;
+        use diesel_models::run::RunQueryDsl;
         use diesel_models::schema::subscription_event::dsl as e;
         let recorded: Vec<Option<serde_json::Value>> = e::subscription_event
             .filter(e::subscription_id.eq(sub_id.as_uuid()))

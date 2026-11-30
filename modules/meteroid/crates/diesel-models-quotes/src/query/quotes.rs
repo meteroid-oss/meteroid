@@ -19,11 +19,11 @@ use error_stack::ResultExt;
 impl QuoteRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<QuoteRow> {
         use crate::schema::quote::dsl::quote;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(quote).values(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -34,11 +34,11 @@ impl QuoteRowNew {
 
     pub async fn insert_batch(rows: &[QuoteRowNew], conn: &mut PgConn) -> DbResult<Vec<QuoteRow>> {
         use crate::schema::quote::dsl::quote;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(quote).values(rows);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -55,13 +55,13 @@ impl QuoteRow {
         param_quote_id: QuoteId,
     ) -> DbResult<QuoteRow> {
         use crate::schema::quote::dsl::{id, quote, tenant_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = quote
             .filter(tenant_id.eq(param_tenant_id))
             .filter(id.eq(param_quote_id));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -77,7 +77,7 @@ impl QuoteRow {
     ) -> DbResult<QuoteWithCustomerRow> {
         use crate::schema::customer::dsl as c_dsl;
         use crate::schema::quote::dsl as q_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = q_dsl::quote
             .inner_join(
@@ -89,7 +89,7 @@ impl QuoteRow {
             .filter(q_dsl::id.eq(param_quote_id))
             .select(QuoteWithCustomerRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -179,7 +179,7 @@ impl QuoteRow {
 
         let query = query.select(QuoteWithCustomerRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .paginate(pagination)
@@ -191,11 +191,11 @@ impl QuoteRow {
 
     pub async fn list_by_ids(conn: &mut PgConn, ids: Vec<QuoteId>) -> DbResult<Vec<QuoteRow>> {
         use crate::schema::quote::dsl::{id, quote};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = quote.filter(id.eq_any(ids));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -211,14 +211,14 @@ impl QuoteRow {
         update: QuoteRowUpdate,
     ) -> DbResult<QuoteRow> {
         use crate::schema::quote::dsl::{id, quote, tenant_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(quote)
             .filter(id.eq(param_quote_id))
             .filter(tenant_id.eq(param_tenant_id))
             .set(update);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -234,7 +234,7 @@ impl QuoteRow {
         replace: QuoteRowReplace,
     ) -> DbResult<QuoteRow> {
         use crate::schema::quote::dsl::{id, quote, status, tenant_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(quote)
             .filter(id.eq(param_quote_id))
@@ -242,7 +242,7 @@ impl QuoteRow {
             .filter(status.eq_any([QuoteStatusEnum::Draft, QuoteStatusEnum::Pending]))
             .set(replace);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -261,7 +261,7 @@ impl QuoteRow {
         use crate::schema::quote::dsl::{
             id, pdf_document_id, quote, sharing_key, tenant_id, updated_at,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(quote)
             .filter(id.eq(param_quote_id))
@@ -272,7 +272,7 @@ impl QuoteRow {
                 updated_at.eq(common_clock::now().naive_utc()),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -294,7 +294,7 @@ impl QuoteRow {
         use crate::schema::quote::dsl::{
             converted_at, converted_to_subscription_id, id, quote, status, tenant_id, updated_at,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let now = common_clock::now().naive_utc();
 
@@ -310,7 +310,7 @@ impl QuoteRow {
                 updated_at.eq(Some(now)),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -327,14 +327,14 @@ impl QuoteRow {
         param_quote_id: QuoteId,
     ) -> DbResult<QuoteRow> {
         use crate::schema::quote::dsl::{id, quote, tenant_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = quote
             .filter(tenant_id.eq(param_tenant_id))
             .filter(id.eq(param_quote_id))
             .for_update();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -350,7 +350,7 @@ impl QuoteRow {
         param_purchase_order: Option<String>,
     ) -> DbResult<QuoteRow> {
         use crate::schema::quote::dsl::{id, purchase_order, quote, status, tenant_id, updated_at};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let now = common_clock::now().naive_utc();
 
@@ -363,7 +363,7 @@ impl QuoteRow {
                 updated_at.eq(Some(now)),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -376,11 +376,11 @@ impl QuoteRow {
 impl QuoteSignatureRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<QuoteSignatureRow> {
         use crate::schema::quote_signature::dsl::quote_signature;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(quote_signature).values(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -396,13 +396,13 @@ impl QuoteSignatureRow {
         param_quote_id: QuoteId,
     ) -> DbResult<Vec<QuoteSignatureRow>> {
         use crate::schema::quote_signature::dsl::{quote_id, quote_signature, signed_at};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = quote_signature
             .filter(quote_id.eq(param_quote_id))
             .order(signed_at.desc());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -422,7 +422,7 @@ impl QuoteComponentRow {
         use crate::schema::quote::dsl as q_dsl;
         use crate::schema::quote_component::dsl as qc_dsl;
         use diesel::dsl::not;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if quote_ids.is_empty() {
             return Ok(vec![]);
@@ -435,7 +435,7 @@ impl QuoteComponentRow {
             .filter(not(qc_dsl::product_id.is_null()))
             .select(qc_dsl::product_id);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let rows: Vec<Option<ProductId>> = query
             .get_results(conn)
@@ -451,13 +451,13 @@ impl QuoteComponentRow {
         param_quote_id: QuoteId,
     ) -> DbResult<Vec<QuoteComponentRow>> {
         use crate::schema::quote_component::dsl::{id, quote_component, quote_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = quote_component
             .filter(quote_id.eq(param_quote_id))
             .order(id.asc());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -468,11 +468,11 @@ impl QuoteComponentRow {
 
     pub async fn delete_by_quote_id(conn: &mut PgConn, param_quote_id: QuoteId) -> DbResult<()> {
         use crate::schema::quote_component::dsl::{quote_component, quote_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::delete(quote_component.filter(quote_id.eq(param_quote_id)));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -486,11 +486,11 @@ impl QuoteComponentRow {
 impl QuoteComponentRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<QuoteComponentRow> {
         use crate::schema::quote_component::dsl::quote_component;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(quote_component).values(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -504,11 +504,11 @@ impl QuoteComponentRowNew {
         conn: &mut PgConn,
     ) -> DbResult<Vec<QuoteComponentRow>> {
         use crate::schema::quote_component::dsl::quote_component;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(quote_component).values(rows);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -526,7 +526,7 @@ impl QuoteRow {
     ) -> DbResult<Vec<(common_domain::ids::SubscriptionId, String)>> {
         use crate::schema::quote::dsl as q;
         use diesel::NullableExpressionMethods;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = q::quote
             .filter(q::converted_to_subscription_id.eq_any(subscription_ids))
@@ -535,7 +535,7 @@ impl QuoteRow {
                 q::converted_to_subscription_id.assume_not_null(),
                 q::hubspot_deal_id.assume_not_null(),
             ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_results(conn)
             .await

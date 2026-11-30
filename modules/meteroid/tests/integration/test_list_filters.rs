@@ -11,7 +11,7 @@ use std::str::FromStr;
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, TenantId};
 use diesel::{ExpressionMethods, QueryDsl};
-use diesel_async::RunQueryDsl;
+use diesel_models::run::RunQueryDsl;
 use rstest::rstest;
 use serde_json::json;
 

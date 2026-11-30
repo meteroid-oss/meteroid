@@ -13,8 +13,8 @@ use common_domain::ids::{
 };
 use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
 use diesel::prelude::*;
-use diesel_async::RunQueryDsl;
 use diesel_models::enums::{BillingPeriodEnum as DieselBillingPeriodEnum, SubscriptionStatusEnum};
+use diesel_models::run::RunQueryDsl;
 use diesel_models::subscription_facts::SubscriptionEndingRow;
 use meteroid_domain::coupons::{CouponDiscount, CouponNew};
 use meteroid_domain::credit::CreditGrantSource;

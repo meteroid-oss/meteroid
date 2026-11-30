@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use common_domain::ids::{ApiTokenId, BaseId, TenantId};
-use diesel_async::RunQueryDsl;
+use diesel_models::run::RunQueryDsl;
 use meteroid::config::InstanceBootstrapConfig;
 use meteroid_domain::enums::{ConnectorProviderEnum, ConnectorTypeEnum};
 use meteroid_store::Store;

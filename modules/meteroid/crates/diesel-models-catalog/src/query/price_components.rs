@@ -24,7 +24,7 @@ pub async fn list_product_ids_for_plan_version(
     use crate::schema::plan_version::dsl as pv_dsl;
     use crate::schema::price_component::dsl as pc_dsl;
     use diesel::dsl::not;
-    use diesel_async::RunQueryDsl;
+    use diesel_models_core::run::RunQueryDsl;
 
     let query = pc_dsl::price_component
         .inner_join(pv_dsl::plan_version)
@@ -33,7 +33,7 @@ pub async fn list_product_ids_for_plan_version(
         .filter(not(pc_dsl::product_id.is_null()))
         .select(pc_dsl::product_id);
 
-    crate::debug_sql(&query);
+    let query = crate::debug_sql(query);
 
     let rows: Vec<Option<ProductId>> = query
         .get_results(conn)
@@ -63,7 +63,7 @@ pub async fn products_by_charge_name(
     use crate::schema::plan_version::dsl as pv;
     use crate::schema::price_component::dsl as pc;
     use crate::schema::product::dsl as p;
-    use diesel_async::RunQueryDsl;
+    use diesel_models_core::run::RunQueryDsl;
 
     pc::price_component
         .inner_join(pv::plan_version)
@@ -90,7 +90,7 @@ pub async fn family_products_by_charge_name(
     use crate::schema::plan_version::dsl as pv;
     use crate::schema::price_component::dsl as pc;
     use crate::schema::product::dsl as p;
-    use diesel_async::RunQueryDsl;
+    use diesel_models_core::run::RunQueryDsl;
 
     pc::price_component
         .inner_join(pv::plan_version)
@@ -117,7 +117,7 @@ pub async fn charge_structures_of_prices(
     price_ids: &[common_domain::ids::PriceId],
 ) -> DbResult<Vec<(common_domain::ids::PriceId, serde_json::Value)>> {
     use diesel::sql_types::{Array, Uuid};
-    use diesel_async::RunQueryDsl;
+    use diesel_models_core::run::RunQueryDsl;
 
     if price_ids.is_empty() {
         return Ok(Vec::new());
@@ -136,7 +136,7 @@ pub async fn charge_structures_of_prices(
     )
     .bind::<Uuid, _>(tenant_id)
     .bind::<Array<Uuid>, _>(price_ids.iter().map(|id| id.as_uuid()).collect::<Vec<_>>());
-    crate::debug_sql(&query);
+    let query = crate::debug_sql(query);
     query
         .load::<PriceChargeStructureRow>(conn)
         .await
@@ -165,7 +165,7 @@ pub async fn charge_structures_of_products(
     product_ids: &[ProductId],
 ) -> DbResult<Vec<(ProductId, serde_json::Value)>> {
     use diesel::sql_types::{Array, Uuid};
-    use diesel_async::RunQueryDsl;
+    use diesel_models_core::run::RunQueryDsl;
 
     if product_ids.is_empty() {
         return Ok(Vec::new());
@@ -190,7 +190,7 @@ pub async fn charge_structures_of_products(
             .map(|id| id.as_uuid())
             .collect::<Vec<_>>(),
     );
-    crate::debug_sql(&query);
+    let query = crate::debug_sql(query);
     query
         .load::<ProductChargeStructureRow>(conn)
         .await
@@ -223,7 +223,7 @@ pub async fn charge_structures_by_ids(
     HashMap<common_domain::ids::AddOnId, serde_json::Value>,
 )> {
     use diesel::sql_types::{Array, Uuid};
-    use diesel_async::RunQueryDsl;
+    use diesel_models_core::run::RunQueryDsl;
 
     let mut components = HashMap::new();
     if !component_ids.is_empty() {
@@ -240,7 +240,7 @@ pub async fn charge_structures_by_ids(
                 .map(|id| id.as_uuid())
                 .collect::<Vec<_>>(),
         );
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         for row in query
             .load::<ChargeStructureByIdRow>(conn)
             .await
@@ -257,7 +257,7 @@ pub async fn charge_structures_by_ids(
         )
         .bind::<Uuid, _>(tenant_id)
         .bind::<Array<Uuid>, _>(add_on_ids.iter().map(|id| id.as_uuid()).collect::<Vec<_>>());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         for row in query
             .load::<ChargeStructureByIdRow>(conn)
             .await
@@ -273,11 +273,11 @@ pub async fn charge_structures_by_ids(
 impl PriceComponentRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<PriceComponentRow> {
         use crate::schema::price_component::dsl::price_component;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(price_component).values(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -296,7 +296,7 @@ impl PriceComponentRow {
     ) -> DbResult<PriceComponentRow> {
         use crate::schema::plan_version::dsl as pv_dsl;
         use crate::schema::price_component::dsl as pc_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = pc_dsl::price_component
             .inner_join(pv_dsl::plan_version)
@@ -304,7 +304,7 @@ impl PriceComponentRow {
             .filter(pc_dsl::id.eq(param_id))
             .select(PriceComponentRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -318,11 +318,11 @@ impl PriceComponentRow {
         price_component_param: PriceComponentRowNew,
     ) -> DbResult<PriceComponentRow> {
         use crate::schema::price_component::dsl::price_component;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(price_component).values(&price_component_param);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -337,11 +337,11 @@ impl PriceComponentRow {
         price_components: Vec<PriceComponentRowNew>,
     ) -> DbResult<Vec<PriceComponentRow>> {
         use crate::schema::price_component::dsl::price_component;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(price_component).values(&price_components);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -358,7 +358,7 @@ impl PriceComponentRow {
     ) -> DbResult<Vec<PriceComponentRow>> {
         use crate::schema::plan_version::dsl as plan_version_dsl;
         use crate::schema::price_component::dsl::{plan_version_id, price_component};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = price_component
             .inner_join(plan_version_dsl::plan_version)
@@ -366,7 +366,7 @@ impl PriceComponentRow {
             .filter(plan_version_dsl::tenant_id.eq(tenant_id_param))
             .select(PriceComponentRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -383,7 +383,7 @@ impl PriceComponentRow {
     ) -> DbResult<HashMap<PlanVersionId, Vec<PriceComponentRow>>> {
         use crate::schema::plan_version::dsl as pv_dsl;
         use crate::schema::price_component::dsl::{plan_version_id, price_component};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = price_component
             .inner_join(pv_dsl::plan_version)
@@ -391,7 +391,7 @@ impl PriceComponentRow {
             .filter(pv_dsl::tenant_id.eq(param_tenant_id))
             .select(PriceComponentRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let res: Vec<PriceComponentRow> = query
             .get_results(conn)
@@ -412,7 +412,7 @@ impl PriceComponentRow {
     ) -> DbResult<Option<PriceComponentRow>> {
         use crate::schema::plan_version::dsl as plan_version_dsl;
         use crate::schema::price_component::dsl::{id, plan_version_id, price_component};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let plan_version_with_id_in_tenant = plan_version_dsl::plan_version
             .select(plan_version_dsl::id)
@@ -424,7 +424,7 @@ impl PriceComponentRow {
             .filter(plan_version_id.eq_any(plan_version_with_id_in_tenant))
             .set(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -444,7 +444,7 @@ impl PriceComponentRow {
     ) -> DbResult<()> {
         use crate::schema::plan_version::dsl as plan_version_dsl;
         use crate::schema::price_component::dsl as pc;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let in_tenant = plan_version_dsl::plan_version
             .select(plan_version_dsl::id)
@@ -453,7 +453,7 @@ impl PriceComponentRow {
             .filter(pc::id.eq(component_id))
             .filter(pc::plan_version_id.eq_any(in_tenant))
             .set(pc::fee_structure.eq(None::<serde_json::Value>));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await
@@ -469,7 +469,7 @@ impl PriceComponentRow {
     ) -> DbResult<()> {
         use crate::schema::plan_version::dsl as plan_version_dsl;
         use crate::schema::price_component::dsl::{id, plan_version_id, price_component};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         // check the tenant (https://github.com/diesel-rs/diesel/issues/1478)
         let plan_version_with_id_in_tenant = plan_version_dsl::plan_version
@@ -481,7 +481,7 @@ impl PriceComponentRow {
             .filter(id.eq(component_id))
             .filter(plan_version_id.eq_any(plan_version_with_id_in_tenant));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -499,14 +499,14 @@ impl PriceComponentRow {
     ) -> DbResult<Vec<PriceComponentRow>> {
         use crate::schema::plan_version::dsl as pv_dsl;
         use crate::schema::price_component::dsl as pc_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = pc_dsl::price_component
             .inner_join(pv_dsl::plan_version)
             .filter(pv_dsl::tenant_id.eq(tenant_id))
             .select(PriceComponentRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)

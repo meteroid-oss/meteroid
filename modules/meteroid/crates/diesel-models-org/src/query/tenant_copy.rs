@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use common_domain::ids::{BaseId, TenantId, join_base62, split_base62};
 use diesel::sql_types::{Array, Text, Uuid as SqlUuid};
 use diesel::{QueryableByName, sql_query};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 use uuid::Uuid;
 

@@ -4,7 +4,7 @@
 //! subscription-scoped variant must name its subscription and pays only that one.
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, CouponId, CustomerId, SubscriptionId};
-use diesel_async::RunQueryDsl;
+use diesel_models::run::RunQueryDsl;
 use meteroid_domain::coupons::{CouponCreditScope, CouponDiscount, CouponNew};
 use meteroid_store::services::sandbox_replay::SandboxReplayInterface;
 use rust_decimal_macros::dec;

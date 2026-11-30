@@ -10,7 +10,7 @@ use diesel::{
     BoolExpressionMethods, ExpressionMethods, NullableExpressionMethods, PgSortExpressionMethods,
     PgTextExpressionMethods, QueryDsl,
 };
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 use std::collections::{HashMap, HashSet};
 use tap::TapFallible;
@@ -72,7 +72,7 @@ impl CouponRowNew {
 
         let query = diesel::insert_into(c_dsl::coupon).values(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -94,7 +94,7 @@ impl CouponRow {
             .filter(c_dsl::id.eq(id))
             .filter(c_dsl::tenant_id.eq(tenant_id));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -117,7 +117,7 @@ impl CouponRow {
             .filter(c_dsl::tenant_id.eq(tenant_id))
             .for_no_key_update();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -148,7 +148,7 @@ impl CouponRow {
             .select(c_dsl::id)
             .for_share();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load::<CouponId>(conn)
@@ -264,7 +264,7 @@ impl CouponRow {
         };
         let query = query.paginate(pagination);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load_and_count_pages(conn)
@@ -354,7 +354,7 @@ impl CouponRow {
         }
         .limit(limit);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -378,7 +378,7 @@ impl CouponRow {
             .filter(c_dsl::code.eq(code))
             .order((c_dsl::archived_at.desc(), c_dsl::id.desc()));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -395,7 +395,7 @@ impl CouponRow {
             .filter(c_dsl::id.eq(id))
             .filter(c_dsl::tenant_id.eq(tenant_id));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -415,7 +415,7 @@ impl CouponRow {
             .filter(c_dsl::id.eq_any(ids))
             .filter(c_dsl::tenant_id.eq(tenant_id));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -457,7 +457,7 @@ impl CouponRow {
             .order(c_dsl::id)
             .for_update();
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -477,7 +477,7 @@ impl CouponRow {
             .filter(c_dsl::id.eq(coupon_id))
             .set(c_dsl::redemption_count.eq(c_dsl::redemption_count + delta));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -497,7 +497,7 @@ impl CouponRow {
             .group_by(ac_dsl::coupon_id)
             .select((ac_dsl::coupon_id, diesel::dsl::count(ac_dsl::customer_id)));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load::<(CouponId, i64)>(conn)
@@ -526,7 +526,7 @@ impl CouponRow {
             .filter(ac_dsl::coupon_id.eq_any(coupon_ids))
             .select(ac_dsl::coupon_id)
             .distinct();
-        crate::debug_sql(&applied);
+        let applied = crate::debug_sql(applied);
         let mut redeemed: HashSet<CouponId> = applied
             .load::<CouponId>(conn)
             .await
@@ -542,7 +542,7 @@ impl CouponRow {
             .filter(oa_dsl::withdrawn_at.is_null())
             .select(oa_dsl::coupon_id.assume_not_null())
             .distinct();
-        crate::debug_sql(&applications);
+        let applications = crate::debug_sql(applications);
         redeemed.extend(
             applications
                 .load::<CouponId>(conn)
@@ -590,7 +590,7 @@ impl CouponRow {
                 .sql(")")),
             );
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -637,7 +637,7 @@ impl CouponRow {
                     .eq_any(folded)),
             );
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -694,7 +694,7 @@ impl CouponRowPatch {
             .filter(c_dsl::tenant_id.eq(self.tenant_id))
             .set(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -713,7 +713,7 @@ impl CouponStatusRowPatch {
             .filter(c_dsl::tenant_id.eq(self.tenant_id))
             .set(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)

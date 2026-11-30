@@ -69,7 +69,7 @@ async fn test_slot_transactions_comprehensive() {
 #[tokio::test]
 async fn test_a_seat_purchase_draft_is_waived_unless_its_seats_await_payment() {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::subscription::dsl;
 
     helpers::init::logging();

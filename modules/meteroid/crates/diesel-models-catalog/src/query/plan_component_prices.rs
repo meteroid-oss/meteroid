@@ -11,13 +11,13 @@ impl PlanComponentPriceRowNew {
         batch: &[PlanComponentPriceRowNew],
     ) -> DbResult<Vec<PlanComponentPriceRow>> {
         use crate::schema::plan_component_price::dsl::plan_component_price;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if batch.is_empty() {
             return Ok(vec![]);
         }
         let query = diesel::insert_into(plan_component_price).values(batch);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -33,13 +33,13 @@ impl PlanComponentPriceRow {
         component_ids: &[PriceComponentId],
     ) -> DbResult<Vec<PlanComponentPriceRow>> {
         use crate::schema::plan_component_price::dsl as pcp_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = pcp_dsl::plan_component_price
             .filter(pcp_dsl::plan_component_id.eq_any(component_ids))
             .select(PlanComponentPriceRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -55,12 +55,12 @@ impl PlanComponentPriceRow {
         keep: &[common_domain::ids::PriceId],
     ) -> DbResult<()> {
         use crate::schema::plan_component_price::dsl as pcp_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::delete(pcp_dsl::plan_component_price)
             .filter(pcp_dsl::plan_component_id.eq(component_id))
             .filter(diesel::dsl::not(pcp_dsl::price_id.eq_any(keep)));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await
@@ -77,7 +77,7 @@ impl PlanComponentPriceRow {
         prices: &[common_domain::ids::PriceId],
     ) -> DbResult<()> {
         use crate::schema::plan_component_price::dsl as pcp_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if prices.is_empty() {
             return Ok(());
@@ -85,7 +85,7 @@ impl PlanComponentPriceRow {
         let query = diesel::delete(pcp_dsl::plan_component_price)
             .filter(pcp_dsl::plan_component_id.eq(component_id))
             .filter(pcp_dsl::price_id.eq_any(prices));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await
@@ -100,7 +100,7 @@ impl PlanComponentPriceRow {
         option_ids: &[PlanOptionId],
     ) -> DbResult<Vec<PlanComponentPriceRow>> {
         use crate::schema::plan_component_price::dsl as pcp_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if option_ids.is_empty() {
             return Ok(vec![]);
@@ -108,7 +108,7 @@ impl PlanComponentPriceRow {
         let query = pcp_dsl::plan_component_price
             .filter(pcp_dsl::option_id.eq_any(option_ids))
             .select(PlanComponentPriceRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .load(conn)
             .await
@@ -124,7 +124,7 @@ impl PlanComponentPriceRow {
         prices: &[common_domain::ids::PriceId],
     ) -> DbResult<()> {
         use crate::schema::plan_component_price::dsl as pcp_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if prices.is_empty() {
             return Ok(());
@@ -133,7 +133,7 @@ impl PlanComponentPriceRow {
             .filter(pcp_dsl::plan_component_id.eq(component_id))
             .filter(pcp_dsl::option_id.eq(option_id))
             .filter(pcp_dsl::price_id.eq_any(prices));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await
@@ -147,12 +147,12 @@ impl PlanComponentPriceRow {
         component_id: PriceComponentId,
     ) -> DbResult<()> {
         use crate::schema::plan_component_price::dsl as pcp_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::delete(pcp_dsl::plan_component_price)
             .filter(pcp_dsl::plan_component_id.eq(component_id));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)

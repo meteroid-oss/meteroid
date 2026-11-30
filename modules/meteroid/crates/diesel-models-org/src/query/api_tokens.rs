@@ -9,11 +9,11 @@ use error_stack::ResultExt;
 impl ApiTokenRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<ApiTokenRow> {
         use crate::schema::api_token::dsl::api_token;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(api_token).values(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -30,7 +30,7 @@ impl ApiTokenRow {
         ids: &[ApiTokenId],
     ) -> DbResult<Vec<ApiTokenRow>> {
         use crate::schema::api_token::dsl::{api_token, id, tenant_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if ids.is_empty() {
             return Ok(vec![]);
@@ -51,7 +51,7 @@ impl ApiTokenRow {
     ) -> DbResult<Option<ApiTokenRow>> {
         use crate::schema::api_token::dsl::{api_token, id};
         use diesel::OptionalExtension;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         api_token
             .filter(id.eq(param_id))
@@ -67,11 +67,11 @@ impl ApiTokenRow {
         param_tenant_id: TenantId,
     ) -> DbResult<Vec<ApiTokenRow>> {
         use crate::schema::api_token::dsl::{api_token, tenant_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = api_token.filter(tenant_id.eq(param_tenant_id));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -88,7 +88,7 @@ impl ApiTokenRow {
     ) -> DbResult<usize> {
         use crate::schema::api_token::dsl::{api_token, first_used_at, id, last_used_at};
         use diesel::NullableExpressionMethods;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::define_sql_function! {
             #[sql_name = "COALESCE"]
@@ -100,7 +100,7 @@ impl ApiTokenRow {
             first_used_at.eq(coalesce_ts(first_used_at, used_at).nullable()),
         ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -119,7 +119,7 @@ impl ApiTokenRow {
         old_expires_at: chrono::NaiveDateTime,
     ) -> DbResult<usize> {
         use crate::schema::api_token::dsl::{api_token, expires_at, id, replaced_by_id, tenant_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(
             api_token
@@ -129,7 +129,7 @@ impl ApiTokenRow {
         )
         .set((expires_at.eq(old_expires_at), replaced_by_id.eq(new_id)));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -145,7 +145,7 @@ impl ApiTokenRow {
         param_tenant_id: TenantId,
     ) -> DbResult<()> {
         use diesel::sql_types::Text;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::sql_query("SELECT pg_notify($1, $2)")
             .bind::<Text, _>(channel)
@@ -163,7 +163,7 @@ impl ApiTokenRow {
         param_tenant_id: TenantId,
     ) -> DbResult<usize> {
         use crate::schema::api_token::dsl::{api_token, id, tenant_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::delete(
             api_token
@@ -171,7 +171,7 @@ impl ApiTokenRow {
                 .filter(tenant_id.eq(param_tenant_id)),
         );
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -188,7 +188,7 @@ impl ApiTokenValidationRow {
     ) -> DbResult<ApiTokenValidationRow> {
         use crate::schema::api_token::dsl as at_dsl;
         use crate::schema::tenant::dsl as t_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         // A publishable key never validates as a secret one, whatever the path reading it.
         let query = at_dsl::api_token
@@ -201,7 +201,7 @@ impl ApiTokenValidationRow {
             ]))
             .select(ApiTokenValidationRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -221,7 +221,7 @@ impl PublishableKeyRow {
         use crate::schema::api_token::dsl as at_dsl;
         use crate::schema::tenant::dsl as t_dsl;
         use diesel::OptionalExtension;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = at_dsl::api_token
             .inner_join(t_dsl::tenant.on(t_dsl::id.eq(at_dsl::tenant_id)))
@@ -233,7 +233,7 @@ impl PublishableKeyRow {
             ]))
             .select(PublishableKeyRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)

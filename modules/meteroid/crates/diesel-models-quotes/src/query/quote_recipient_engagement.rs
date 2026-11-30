@@ -4,7 +4,7 @@ use crate::{DbResult, PgConn};
 use chrono::NaiveDateTime;
 use common_domain::ids::{BaseId, QuoteId, QuoteRecipientEngagementId, TenantId};
 use diesel::{ExpressionMethods, QueryDsl, SelectableHelper, sql_types};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl QuoteRecipientEngagementRow {
@@ -56,7 +56,7 @@ impl QuoteRecipientEngagementRow {
             .filter(d::quote_id.eq(quote_id))
             .order(d::last_viewed_at.desc())
             .select(QuoteRecipientEngagementRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_results(conn)
             .await

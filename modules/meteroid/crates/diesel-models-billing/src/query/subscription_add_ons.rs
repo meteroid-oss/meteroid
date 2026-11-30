@@ -5,7 +5,7 @@ use chrono::NaiveDate;
 use common_domain::ids::{ProductId, SubscriptionAddOnId, SubscriptionId, TenantId};
 use diesel::QueryDsl;
 use diesel::{BoolExpressionMethods, ExpressionMethods, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl SubscriptionAddOnRow {
@@ -30,7 +30,7 @@ impl SubscriptionAddOnRow {
         .set(sao_dsl::effective_to.eq(effective_to))
         .returning(SubscriptionAddOnRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -58,7 +58,7 @@ impl SubscriptionAddOnRow {
                 .collect::<Vec<_>>(),
         );
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -83,7 +83,7 @@ impl SubscriptionAddOnRow {
             .filter(d::id.eq_any(ids))
             .select((d::id, d::lineage_id));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .load(conn)
@@ -106,7 +106,7 @@ impl SubscriptionAddOnRow {
             .filter(s_dsl::tenant_id.eq(tenant_id))
             .select(SubscriptionAddOnRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -133,7 +133,7 @@ impl SubscriptionAddOnRow {
             .filter(s_dsl::tenant_id.eq(tenant_id))
             .select(SubscriptionAddOnRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -169,7 +169,7 @@ impl SubscriptionAddOnRow {
             None => query.filter(sao_dsl::effective_to.is_null()),
         };
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -200,7 +200,7 @@ impl SubscriptionAddOnRow {
             )
             .set(sao_dsl::effective_to.eq(effective_to));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -229,7 +229,7 @@ impl SubscriptionAddOnRow {
             )
             .select(SubscriptionAddOnRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -264,7 +264,7 @@ impl SubscriptionAddOnRow {
             ))
             .select(sao_dsl::add_on_id);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -302,7 +302,7 @@ impl SubscriptionAddOnRow {
             .filter(not(sao_dsl::product_id.is_null()))
             .select(sao_dsl::product_id);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         let rows: Vec<Option<ProductId>> = query
             .get_results(conn)
@@ -349,7 +349,7 @@ impl SubscriptionAddOnRow {
         usage_from: chrono::DateTime<chrono::Utc>,
     ) -> DbResult<usize> {
         use crate::schema::subscription_add_on::dsl as t;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
         if ids.is_empty() {
             return Ok(0);
         }
@@ -357,7 +357,7 @@ impl SubscriptionAddOnRow {
             .filter(t::id.eq_any(ids))
             .set(t::usage_from.eq(Some(usage_from)));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)

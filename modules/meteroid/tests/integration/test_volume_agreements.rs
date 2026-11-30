@@ -9,8 +9,8 @@ use common_domain::ids::{
     BaseId, CustomerId, PlanId, PlanVersionId, PriceComponentId, PriceId, SubscriptionId,
     VolumeAgreementId, VolumeAgreementMemberId,
 };
-use diesel_async::RunQueryDsl;
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
+use diesel_models::run::RunQueryDsl;
 use diesel_models::volume_agreements::{
     VolumeAgreementBasisRow, VolumeAgreementInvoiceBasisRow, VolumeAgreementMemberRow,
     VolumeAgreementMetricRow, VolumeAgreementRow,

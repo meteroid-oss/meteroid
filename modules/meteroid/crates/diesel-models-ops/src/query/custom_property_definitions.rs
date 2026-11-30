@@ -6,7 +6,7 @@ use crate::errors::IntoDbResult;
 use crate::{DbResult, PgConn};
 use common_domain::ids::{CustomPropertyDefinitionId, TenantId};
 use diesel::{ExpressionMethods, QueryDsl};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 use tap::TapFallible;
 
@@ -15,7 +15,7 @@ impl CustomPropertyDefinitionRowNew {
         use crate::schema::custom_property_definition::dsl as t_dsl;
 
         let query = diesel::insert_into(t_dsl::custom_property_definition).values(self);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -36,7 +36,7 @@ impl CustomPropertyDefinitionRow {
         let query = t_dsl::custom_property_definition
             .filter(t_dsl::id.eq(id))
             .filter(t_dsl::tenant_id.eq(tenant_id));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -69,7 +69,7 @@ impl CustomPropertyDefinitionRow {
         let query = query
             .order(t_dsl::display_order.asc())
             .then_order_by(t_dsl::created_at.asc());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)

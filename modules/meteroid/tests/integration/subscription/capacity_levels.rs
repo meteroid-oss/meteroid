@@ -733,7 +733,7 @@ async fn a_change_written_by_main_lists_the_levels_of_the_new_plan() {
 /// Waits until `n` backends of this database wait on a lock.
 async fn waiting_on_locks(env: &TestEnv, n: i64) {
     use diesel::sql_types::BigInt;
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     let mut conn = env.conn().await;
     for _ in 0..300 {
         let waiting: i64 = diesel::select(diesel::dsl::sql::<BigInt>(

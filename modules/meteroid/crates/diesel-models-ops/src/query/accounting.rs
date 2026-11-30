@@ -12,7 +12,7 @@ use error_stack::ResultExt;
 impl CustomTaxRow {
     pub async fn upsert(&self, conn: &mut PgConn, tenant_id: TenantId) -> DbResult<CustomTaxRow> {
         use crate::schema::{custom_tax::dsl as ct_dsl, invoicing_entity::dsl as ie_dsl};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let invoicing_entity_exists = ie_dsl::invoicing_entity
             .filter(ie_dsl::id.eq(self.invoicing_entity_id))
@@ -43,7 +43,7 @@ impl CustomTaxRow {
                 ct_dsl::tax_category_id.eq(excluded(ct_dsl::tax_category_id)),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -56,7 +56,7 @@ impl CustomTaxRow {
     /// matched, so the call fails with `NotFound`. The invoicing entity is not changed.
     pub async fn update(&self, conn: &mut PgConn, tenant_id: TenantId) -> DbResult<CustomTaxRow> {
         use crate::schema::custom_tax::dsl as ct_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(ct_dsl::custom_tax)
             .filter(ct_dsl::id.eq(self.id))
@@ -68,7 +68,7 @@ impl CustomTaxRow {
                 ct_dsl::tax_category_id.eq(self.tax_category_id),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -83,7 +83,7 @@ impl CustomTaxRow {
         tenant_id: TenantId,
     ) -> DbResult<usize> {
         use crate::schema::{custom_tax::dsl as ct_dsl, invoicing_entity::dsl as ie_dsl};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::delete(ct_dsl::custom_tax)
             .filter(ct_dsl::id.eq(tax_id))
@@ -95,7 +95,7 @@ impl CustomTaxRow {
                 ),
             );
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -110,7 +110,7 @@ impl CustomTaxRow {
         tenant_id: TenantId,
     ) -> DbResult<Vec<CustomTaxRow>> {
         use crate::schema::{custom_tax::dsl as ct_dsl, invoicing_entity::dsl as ie_dsl};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = ct_dsl::custom_tax
             .filter(ct_dsl::invoicing_entity_id.eq(param_id))
@@ -122,7 +122,7 @@ impl CustomTaxRow {
                 ),
             );
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -139,7 +139,7 @@ impl CustomTaxRow {
         category_ids: &[TaxCategoryId],
     ) -> DbResult<Vec<CustomTaxRow>> {
         use crate::schema::{custom_tax::dsl as ct_dsl, invoicing_entity::dsl as ie_dsl};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if category_ids.is_empty() {
             return Ok(vec![]);
@@ -156,7 +156,7 @@ impl CustomTaxRow {
                 ),
             );
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -176,7 +176,7 @@ impl ProductAccountingRow {
             invoicing_entity::dsl as ie_dsl, product::dsl as p_dsl,
             product_accounting::dsl as pa_dsl,
         };
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let _invoicing_entity_exists = ie_dsl::invoicing_entity
             .filter(ie_dsl::id.eq(self.invoicing_entity_id))
@@ -205,7 +205,7 @@ impl ProductAccountingRow {
                 pa_dsl::ledger_account_code.eq(excluded(pa_dsl::ledger_account_code)),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -223,7 +223,7 @@ impl ProductAccountingWithTaxRow {
         use crate::schema::custom_tax::dsl as ct_dsl;
         use crate::schema::product_accounting::dsl as pa_dsl;
         use crate::schema::product_custom_tax::dsl as pct_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = pa_dsl::product_accounting
             .filter(pa_dsl::product_id.eq(param_product_id))
@@ -235,7 +235,7 @@ impl ProductAccountingWithTaxRow {
             .left_join(ct_dsl::custom_tax.on(pct_dsl::custom_tax_id.eq(ct_dsl::id)))
             .select(ProductAccountingWithTaxRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -254,7 +254,7 @@ impl ProductAccountingWithTaxRow {
         use crate::schema::invoicing_entity::dsl as ie_dsl;
         use crate::schema::product_accounting::dsl as pa_dsl;
         use crate::schema::product_custom_tax::dsl as pct_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = pa_dsl::product_accounting
             .filter(pa_dsl::invoicing_entity_id.eq(param_invoicing_entity_id))
@@ -274,7 +274,7 @@ impl ProductAccountingWithTaxRow {
             .left_join(ct_dsl::custom_tax.on(pct_dsl::custom_tax_id.eq(ct_dsl::id)))
             .select(ProductAccountingWithTaxRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)

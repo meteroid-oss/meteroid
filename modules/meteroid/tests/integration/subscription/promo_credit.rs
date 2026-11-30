@@ -1230,8 +1230,8 @@ async fn a_once_credit_on_an_add_on_without_its_fee_snapshot_is_found_billed(
     #[future] test_env: TestEnv,
 ) {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
     use diesel_models::invoices::InvoiceRow;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::subscription_add_on::dsl as a;
     use meteroid_domain::subscription_add_ons::{
         CreateSubscriptionAddOn, SubscriptionAddOnCustomization,

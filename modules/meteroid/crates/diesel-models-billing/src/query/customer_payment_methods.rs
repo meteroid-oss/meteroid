@@ -22,12 +22,12 @@ impl CustomerPaymentMethodRow {
         tenant_id_param: &TenantId,
     ) -> DbResult<usize> {
         use crate::schema::customer_payment_method::dsl::{customer_payment_method, id, tenant_id};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::delete(customer_payment_method)
             .filter(id.eq(id_param))
             .filter(tenant_id.eq(tenant_id_param));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -42,13 +42,13 @@ impl CustomerPaymentMethodRow {
         payment_method_id_param: &CustomerPaymentMethodId,
     ) -> DbResult<CustomerPaymentMethodRow> {
         use crate::schema::customer_payment_method::dsl as cpm_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = cpm_dsl::customer_payment_method
             .filter(cpm_dsl::id.eq(payment_method_id_param))
             .filter(cpm_dsl::tenant_id.eq(tenant_id_param))
             .select(CustomerPaymentMethodRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -65,13 +65,13 @@ impl CustomerPaymentMethodRow {
         external_payment_method_id_param: &str,
     ) -> DbResult<Option<CustomerPaymentMethodRow>> {
         use crate::schema::customer_payment_method::dsl as cpm_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = cpm_dsl::customer_payment_method
             .filter(cpm_dsl::external_payment_method_id.eq(external_payment_method_id_param))
             .filter(cpm_dsl::tenant_id.eq(tenant_id_param))
             .select(CustomerPaymentMethodRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -89,7 +89,7 @@ impl CustomerPaymentMethodRow {
         id_param: &CustomerPaymentMethodId,
     ) -> DbResult<usize> {
         use crate::schema::customer_payment_method::dsl as cpm_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(cpm_dsl::customer_payment_method)
             .filter(cpm_dsl::id.eq(id_param))
@@ -99,7 +99,7 @@ impl CustomerPaymentMethodRow {
                 cpm_dsl::archived_at.eq(common_clock::now().naive_utc()),
                 cpm_dsl::updated_at.eq(common_clock::now().naive_utc()),
             ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -116,14 +116,14 @@ impl CustomerPaymentMethodRow {
         use crate::schema::customer::dsl as cust_dsl;
         use crate::schema::invoicing_entity::dsl as ie_dsl;
         use crate::schema::subscription::dsl as sub_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = sub_dsl::subscription
             .inner_join(cust_dsl::customer.inner_join(ie_dsl::invoicing_entity))
             .filter(sub_dsl::id.eq(subscription_id_param))
             .filter(sub_dsl::tenant_id.eq(tenant_id_param))
             .select(ResolvedSubscriptionPaymentContext::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -140,7 +140,7 @@ impl CustomerPaymentMethodRow {
     ) -> DbResult<Vec<CustomerPaymentMethodWithConnector>> {
         use crate::schema::customer_connection::dsl as cc_dsl;
         use crate::schema::customer_payment_method::dsl as cpm_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if provider_ids.is_empty() {
             return Ok(vec![]);
@@ -153,7 +153,7 @@ impl CustomerPaymentMethodRow {
             .filter(cpm_dsl::archived_at.is_null())
             .filter(cc_dsl::connector_id.eq_any(provider_ids))
             .select(CustomerPaymentMethodWithConnector::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -168,13 +168,13 @@ impl CustomerPaymentMethodRow {
         connection_id_param: &CustomerConnectionId,
     ) -> DbResult<Vec<CustomerPaymentMethodRow>> {
         use crate::schema::customer_payment_method::dsl as cpm_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = cpm_dsl::customer_payment_method
             .filter(cpm_dsl::connection_id.eq(connection_id_param))
             .filter(cpm_dsl::tenant_id.eq(tenant_id_param))
             .select(CustomerPaymentMethodRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -194,7 +194,7 @@ impl CustomerPaymentMethodRow {
         use crate::schema::customer_connection::dsl as cc_dsl;
         use crate::schema::customer_payment_method::dsl as cpm_dsl;
         use diesel::JoinOnDsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::select(diesel::dsl::exists(
             cpm_dsl::customer_payment_method
@@ -206,7 +206,7 @@ impl CustomerPaymentMethodRow {
                 .filter(cpm_dsl::payment_method_type.eq(PaymentMethodTypeEnum::Card))
                 .filter(k_dsl::status.eq(ConnectorStatusEnum::Active)),
         ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -221,13 +221,13 @@ impl CustomerPaymentMethodRow {
         customer_id_param: &CustomerId,
     ) -> DbResult<Vec<CustomerPaymentMethodRow>> {
         use crate::schema::customer_payment_method::dsl as cpm_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = cpm_dsl::customer_payment_method
             .filter(cpm_dsl::customer_id.eq(customer_id_param))
             .filter(cpm_dsl::tenant_id.eq(tenant_id_param))
             .select(CustomerPaymentMethodRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -250,7 +250,7 @@ impl CustomerPaymentMethodRow {
         refreshed: bool,
     ) -> DbResult<usize> {
         use crate::schema::customer_payment_method::dsl as cpm;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let target = cpm::customer_payment_method
             .filter(cpm::tenant_id.eq(tenant_uid))
@@ -269,11 +269,11 @@ impl CustomerPaymentMethodRow {
                 details,
                 cpm::card_refreshed_at.eq(Some(common_clock::now())),
             ));
-            crate::debug_sql(&query);
+            let query = crate::debug_sql(query);
             query.execute(conn).await
         } else {
             let query = diesel::update(target).set(details);
-            crate::debug_sql(&query);
+            let query = crate::debug_sql(query);
             query.execute(conn).await
         };
         result
@@ -292,7 +292,7 @@ impl CustomerPaymentMethodRow {
         use crate::schema::customer_payment_method::dsl as cpm;
         use crate::schema::payment_transaction::dsl as pt;
         use diesel::dsl::{exists, not};
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let paid = pt::payment_transaction
             .filter(pt::tenant_id.eq(tenant_uid))
@@ -303,7 +303,7 @@ impl CustomerPaymentMethodRow {
             .filter(cpm::id.eq(payment_method_id))
             .filter(not(exists(paid)))
             .set(cpm::saved_for_payment_at.eq(common_clock::now().naive_utc()));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -322,7 +322,7 @@ impl CustomerPaymentMethodRow {
         payment_started_at: chrono::DateTime<chrono::Utc>,
     ) -> DbResult<bool> {
         use crate::schema::customer_payment_method::dsl as cpm;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let target = cpm::customer_payment_method
             .filter(cpm::tenant_id.eq(tenant_uid))
@@ -331,7 +331,7 @@ impl CustomerPaymentMethodRow {
             .filter(cpm::saved_for_payment_at.gt(payment_started_at
                 - chrono::Duration::hours(i64::from(SAVED_FOR_PAYMENT_WINDOW_HOURS))))
             .set(cpm::saved_for_payment_at.eq(None::<chrono::DateTime<chrono::Utc>>));
-        crate::debug_sql(&fresh);
+        let fresh = crate::debug_sql(fresh);
         let fresh = fresh
             .execute(conn)
             .await
@@ -342,7 +342,7 @@ impl CustomerPaymentMethodRow {
         let stale = diesel::update(target)
             .filter(cpm::saved_for_payment_at.is_not_null())
             .set(cpm::saved_for_payment_at.eq(None::<chrono::DateTime<chrono::Utc>>));
-        crate::debug_sql(&stale);
+        let stale = crate::debug_sql(stale);
         stale
             .execute(conn)
             .await
@@ -356,7 +356,7 @@ impl CustomerPaymentMethodRowNew {
     /// Insert, or refresh the row with the same provider id.
     pub async fn upsert(&self, conn: &mut PgConn) -> DbResult<CustomerPaymentMethodRow> {
         use crate::schema::customer_payment_method::dsl as cpm_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(cpm_dsl::customer_payment_method)
             .values(self)
@@ -366,7 +366,7 @@ impl CustomerPaymentMethodRowNew {
                 self,
                 cpm_dsl::updated_at.eq(common_clock::now().naive_utc()),
             ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -383,7 +383,7 @@ impl CustomerPaymentMethodRowNew {
     ) -> DbResult<CustomerPaymentMethodRow> {
         use crate::schema::customer_payment_method::dsl as cpm_dsl;
         use diesel::upsert::DecoratableTarget;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(cpm_dsl::customer_payment_method)
             .values(self)
@@ -398,7 +398,7 @@ impl CustomerPaymentMethodRowNew {
                 self,
                 cpm_dsl::updated_at.eq(common_clock::now().naive_utc()),
             ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -441,7 +441,7 @@ pub async fn list_expiring_charged_cards(
     limit: i64,
 ) -> DbResult<Vec<ExpiringCardRow>> {
     use diesel::sql_types::{Array, Date, Int4, Int8, Uuid};
-    use diesel_async::RunQueryDsl;
+    use diesel_models_core::run::RunQueryDsl;
 
     diesel::sql_query(
         "WITH due AS (
@@ -502,7 +502,7 @@ pub async fn record_expiry_notice(
     exp_month: i32,
 ) -> DbResult<bool> {
     use diesel::sql_types::{Int4, Timestamptz, Uuid};
-    use diesel_async::RunQueryDsl;
+    use diesel_models_core::run::RunQueryDsl;
 
     diesel::sql_query(
         "INSERT INTO payment_method_expiry_notice (payment_method_id, tenant_id, exp_year, exp_month)
@@ -532,7 +532,7 @@ pub async fn record_expiry_notice_failure(
     exp_month: i32,
 ) -> DbResult<()> {
     use diesel::sql_types::{Int4, Uuid};
-    use diesel_async::RunQueryDsl;
+    use diesel_models_core::run::RunQueryDsl;
 
     diesel::sql_query(
         "INSERT INTO payment_method_expiry_notice

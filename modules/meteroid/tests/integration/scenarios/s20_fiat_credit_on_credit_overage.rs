@@ -211,7 +211,7 @@ async fn s20_lapsing_paid_dollars_pay_the_overage_with_its_tax() {
 /// 29.5M lite tokens of Sep 12 cost 5,900 credits on the plan's usage and 2,950 on Batch API.
 async fn studio_with_batch_api(h: &Halyard) -> (CustomerId, SubscriptionId) {
     use diesel::{ExpressionMethods, QueryDsl};
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use meteroid_domain::enums::{BillingPeriodEnum, FeeTypeEnum};
     use meteroid_domain::price_components::{
         PriceEntry, PriceInput, ProductRef, UsagePricingModel,

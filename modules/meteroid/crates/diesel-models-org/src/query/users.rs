@@ -15,7 +15,7 @@ diesel::define_sql_function! {
 impl UserRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<()> {
         use crate::schema::user::dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(dsl::user).values((
             dsl::id.eq(self.id),
@@ -23,7 +23,7 @@ impl UserRowNew {
             dsl::password_hash.eq(&self.password_hash),
         ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -37,13 +37,13 @@ impl UserRowNew {
 impl UserRow {
     pub async fn find_by_id(conn: &mut PgConn, id: UserId) -> DbResult<UserRow> {
         use crate::schema::user::dsl as u_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = u_dsl::user
             .filter(u_dsl::id.eq(id))
             .select(UserRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -54,7 +54,7 @@ impl UserRow {
 
     pub async fn find_by_ids(conn: &mut PgConn, ids: &[UserId]) -> DbResult<Vec<UserRow>> {
         use crate::schema::user::dsl as u_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if ids.is_empty() {
             return Ok(vec![]);
@@ -77,7 +77,7 @@ impl UserRow {
         use crate::schema::organization_member::dsl as om_dsl;
         use crate::schema::tenant::dsl as t_dsl;
         use crate::schema::user::dsl as u_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         if ids.is_empty() {
             return Ok(vec![]);
@@ -89,7 +89,7 @@ impl UserRow {
             .filter(u_dsl::archived_at.is_null())
             .filter(t_dsl::id.eq(tenant_id))
             .select(UserRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .load(conn)
             .await
@@ -104,7 +104,7 @@ impl UserRow {
     ) -> DbResult<UserWithRoleRow> {
         use crate::schema::organization_member::dsl as om_dsl;
         use crate::schema::user::dsl as u_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = u_dsl::user
             .inner_join(om_dsl::organization_member.on(u_dsl::id.eq(om_dsl::user_id)))
@@ -112,7 +112,7 @@ impl UserRow {
             .filter(om_dsl::organization_id.eq(organization_id))
             .select(UserWithRoleRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -129,7 +129,7 @@ impl UserRow {
         use crate::schema::organization_member::dsl as om_dsl;
         use crate::schema::tenant::dsl as t_dsl; // we retrieve the org_id from the tenant table
         use crate::schema::user::dsl as u_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = u_dsl::user
             .inner_join(om_dsl::organization_member.on(u_dsl::id.eq(om_dsl::user_id)))
@@ -138,7 +138,7 @@ impl UserRow {
             .filter(t_dsl::id.eq(tenant_id))
             .select(UserWithRoleRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -154,7 +154,7 @@ impl UserRow {
     ) -> DbResult<UserWithRoleRow> {
         use crate::schema::organization_member::dsl as om_dsl;
         use crate::schema::user::dsl as u_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = u_dsl::user
             .inner_join(om_dsl::organization_member.on(u_dsl::id.eq(om_dsl::user_id)))
@@ -166,7 +166,7 @@ impl UserRow {
             ))
             .select(UserWithRoleRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -179,7 +179,7 @@ impl UserRow {
     /// the one spelled exactly as typed wins, so each stays reachable as before.
     pub async fn find_by_email(conn: &mut PgConn, email: String) -> DbResult<Option<UserRow>> {
         use crate::schema::user::dsl as u_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = u_dsl::user
             .filter(lower(u_dsl::email).eq(lower(normalize_email(&email))))
@@ -189,7 +189,7 @@ impl UserRow {
             ))
             .select(UserRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -205,7 +205,7 @@ impl UserRow {
     ) -> DbResult<Vec<UserWithRoleRow>> {
         use crate::schema::organization_member::dsl as om_dsl;
         use crate::schema::user::dsl as u_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = u_dsl::user
             .inner_join(om_dsl::organization_member.on(u_dsl::id.eq(om_dsl::user_id)))
@@ -213,7 +213,7 @@ impl UserRow {
             .order_by((om_dsl::role.asc(), u_dsl::email.asc()))
             .select(UserWithRoleRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -224,11 +224,11 @@ impl UserRow {
 
     pub async fn any_exists(conn: &mut PgConn) -> DbResult<bool> {
         use crate::schema::user::dsl as u_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::dsl::select(diesel::dsl::exists(u_dsl::user.limit(1)));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -244,7 +244,7 @@ impl UserRow {
         new_password_hash: &str,
     ) -> DbResult<()> {
         use crate::schema::user::dsl as u_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(u_dsl::user)
             .filter(u_dsl::id.eq(user_id))
@@ -253,7 +253,7 @@ impl UserRow {
                 u_dsl::session_epoch.eq(u_dsl::session_epoch + 1),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -269,7 +269,7 @@ impl UserRow {
         secret: &str,
     ) -> DbResult<()> {
         use crate::schema::user::dsl as u_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::update(u_dsl::user)
             .filter(u_dsl::id.eq(user_id))
@@ -288,7 +288,7 @@ impl UserRow {
         recovery_code_hashes: &[String],
     ) -> DbResult<()> {
         use crate::schema::user::dsl as u_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::update(u_dsl::user)
             .filter(u_dsl::id.eq(user_id))
@@ -306,7 +306,7 @@ impl UserRow {
 
     pub async fn disable_totp(conn: &mut PgConn, user_id: UserId) -> DbResult<()> {
         use crate::schema::user::dsl as u_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::update(u_dsl::user)
             .filter(u_dsl::id.eq(user_id))
@@ -329,7 +329,7 @@ impl UserRow {
         recovery_code_hashes: &[String],
     ) -> DbResult<()> {
         use crate::schema::user::dsl as u_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::update(u_dsl::user)
             .filter(u_dsl::id.eq(user_id))
@@ -348,7 +348,7 @@ impl UserRow {
         remaining_hashes: &[String],
     ) -> DbResult<usize> {
         use crate::schema::user::dsl as u_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::update(u_dsl::user)
             .filter(u_dsl::id.eq(user_id))
@@ -364,7 +364,7 @@ impl UserRow {
     /// records still reference. Returns 0 when the user is unknown or already archived.
     pub async fn anonymize(conn: &mut PgConn, user_id: UserId) -> DbResult<usize> {
         use crate::schema::user::dsl as u_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::update(u_dsl::user)
             .filter(u_dsl::id.eq(user_id))
@@ -391,13 +391,13 @@ impl UserRow {
     /// `None` when the user is missing or deleted.
     pub async fn active_session_epoch(conn: &mut PgConn, user_id: UserId) -> DbResult<Option<i32>> {
         use crate::schema::user::dsl as u_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = u_dsl::user
             .filter(u_dsl::id.eq(user_id))
             .filter(u_dsl::archived_at.is_null())
             .select(u_dsl::session_epoch);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -409,7 +409,7 @@ impl UserRow {
 
     pub async fn is_active(conn: &mut PgConn, user_id: UserId) -> DbResult<bool> {
         use crate::schema::user::dsl as u_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::select(diesel::dsl::exists(
             u_dsl::user
@@ -432,7 +432,7 @@ impl UserRow {
     ) -> DbResult<serde_json::Value> {
         use crate::schema::user::dsl as u_dsl;
         use diesel::PgJsonbExpressionMethods;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::update(u_dsl::user)
             .filter(u_dsl::id.eq(user_id))
@@ -448,14 +448,14 @@ impl UserRow {
 impl UserRowPatch {
     pub async fn update_user(&self, conn: &mut PgConn) -> DbResult<UserRow> {
         use crate::schema::user::dsl as u_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::update(u_dsl::user)
             .filter(u_dsl::id.eq(self.id))
             .set(self)
             .returning(UserRow::as_returning());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)

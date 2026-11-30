@@ -5,9 +5,9 @@
 //! must be released explicitly with [`advisory_unlock`], not merely by dropping the handle.
 
 use crate::errors::IntoDbResult;
+use crate::run::RunQueryDsl;
 use crate::{DbResult, PgConn};
 use diesel::{QueryableByName, sql_query, sql_types};
-use diesel_async::RunQueryDsl;
 use error_stack::ResultExt;
 
 #[derive(QueryableByName)]

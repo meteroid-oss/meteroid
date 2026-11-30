@@ -6,7 +6,7 @@ use crate::{DbResult, PgConn};
 use chrono::NaiveDateTime;
 use common_domain::ids::{SubscriptionId, TenantId};
 use diesel::{ExpressionMethods, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 use uuid::Uuid;
 
@@ -15,7 +15,7 @@ impl SubscriptionUsageFilterRowNew {
         use crate::schema::subscription_usage_filter::dsl as f;
 
         let query = diesel::insert_into(f::subscription_usage_filter).values(self);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await
@@ -42,7 +42,7 @@ impl SubscriptionUsageFilterRow {
             .filter(f::subscription_id.eq_any(subscription_ids))
             .order((f::subscription_id, f::effective_from))
             .select(SubscriptionUsageFilterRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_results(conn)
             .await
@@ -65,7 +65,7 @@ impl SubscriptionUsageFilterRow {
                 .filter(f::tenant_id.eq(tenant_id)),
         )
         .set(f::effective_until.eq(Some(until)));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await
@@ -90,7 +90,7 @@ impl SubscriptionUsageFilterRow {
                 .filter(f::tenant_id.eq(tenant_id)),
         )
         .set((f::property.eq(property), f::value.eq(value)));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await

@@ -4,7 +4,7 @@ use crate::{DbResult, PgConn};
 use common_domain::ids::{QuoteId, TenantId};
 use diesel::upsert::excluded;
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl QuoteContractValueRow {
@@ -19,7 +19,7 @@ impl QuoteContractValueRow {
                 d::value.eq(excluded(d::value)),
                 d::computed_at.eq(excluded(d::computed_at)),
             ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await

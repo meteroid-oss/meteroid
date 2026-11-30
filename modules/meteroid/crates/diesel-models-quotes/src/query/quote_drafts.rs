@@ -3,7 +3,7 @@ use crate::quote_drafts::{QuoteDraftRow, QuoteDraftRowNew};
 use crate::{DbResult, PgConn};
 use common_domain::ids::{QuoteDraftId, QuoteId, TenantId, UserId};
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl QuoteDraftRowNew {
@@ -11,7 +11,7 @@ impl QuoteDraftRowNew {
         use crate::schema::quote_draft::dsl as d;
 
         let query = diesel::insert_into(d::quote_draft).values(self);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .returning(QuoteDraftRow::as_returning())
             .get_result(conn)
@@ -33,7 +33,7 @@ impl QuoteDraftRow {
             .filter(d::tenant_id.eq(tenant_id))
             .filter(d::id.eq(id))
             .select(QuoteDraftRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .first(conn)
             .await
@@ -53,7 +53,7 @@ impl QuoteDraftRow {
             .filter(d::tenant_id.eq(tenant_id))
             .filter(d::quote_id.eq(quote_id))
             .select(QuoteDraftRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .first(conn)
             .await
@@ -76,7 +76,7 @@ impl QuoteDraftRow {
             .order(d::updated_at.desc())
             .limit(limit)
             .select(QuoteDraftRow::as_select());
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .get_results(conn)
             .await
@@ -110,7 +110,7 @@ impl QuoteDraftRow {
                 d::version.eq(d::version + 1),
                 d::updated_at.eq(common_clock::now().naive_utc()),
             ));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .returning(QuoteDraftRow::as_returning())
             .get_result(conn)
@@ -130,7 +130,7 @@ impl QuoteDraftRow {
         let query = diesel::delete(d::quote_draft)
             .filter(d::tenant_id.eq(tenant_id))
             .filter(d::id.eq(id));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await
@@ -148,7 +148,7 @@ impl QuoteDraftRow {
         let query = diesel::delete(d::quote_draft)
             .filter(d::tenant_id.eq(tenant_id))
             .filter(d::quote_id.eq(quote_id));
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
         query
             .execute(conn)
             .await

@@ -6,12 +6,12 @@ use common_domain::ids::{
     SubscriptionId, TenantId,
 };
 use diesel::{ExpressionMethods, JoinOnDsl, QueryDsl};
-use diesel_async::RunQueryDsl;
 use diesel_models::PgConn;
 use diesel_models::billable_metrics::BillableMetricRow;
 use diesel_models::enums::{SubscriptionActivationConditionEnum, SubscriptionStatusEnum};
 use diesel_models::errors::IntoDbResult;
 use diesel_models::resources::{ResourceRow, ResourceTypeKeyRow};
+use diesel_models::run::RunQueryDsl;
 use diesel_models::subscription_add_ons::SubscriptionAddOnRow;
 use diesel_models::subscription_components::SubscriptionComponentRow;
 use diesel_models::subscriptions::SubscriptionRow;

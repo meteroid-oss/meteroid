@@ -59,7 +59,7 @@ impl EncryptedColumn {
         after: Option<&str>,
         limit: i64,
     ) -> DbResult<Vec<EncryptedValueRow>> {
-        use diesel_async::RunQueryDsl;
+        use crate::run::RunQueryDsl;
 
         let (table, column) = (self.table, self.column);
         diesel::sql_query(format!(
@@ -84,7 +84,7 @@ impl EncryptedColumn {
         old: &str,
         new: &str,
     ) -> DbResult<bool> {
-        use diesel_async::RunQueryDsl;
+        use crate::run::RunQueryDsl;
 
         let (table, column, id_type) = (self.table, self.column, self.id_type);
         diesel::sql_query(format!(

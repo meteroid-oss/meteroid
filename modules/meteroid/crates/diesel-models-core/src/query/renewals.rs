@@ -1,7 +1,7 @@
+use crate::run::RunQueryDsl;
 use common_domain::ids::{BaseId, SubscriptionId, TenantId};
 use diesel::prelude::*;
 use diesel::sql_types::{Array, Nullable, Uuid as SqlUuid};
-use diesel_async::RunQueryDsl;
 use error_stack::ResultExt;
 
 use crate::errors::IntoDbResult;

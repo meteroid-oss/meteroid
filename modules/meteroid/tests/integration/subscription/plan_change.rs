@@ -1518,7 +1518,7 @@ async fn starter_to_team_counting(
     env: &TestEnv,
     quantity: common_domain::ids::ManagedQuantityId,
 ) -> (SubscriptionId, PlanVersionId) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use meteroid_domain::price_components::{DowngradePolicy, UpgradePolicy};
     use meteroid_domain::prices::FeeStructure;
     let day = |m, d| NaiveDate::from_ymd_opt(2024, m, d).unwrap();
@@ -4494,7 +4494,7 @@ async fn a_change_at_period_end_naming_no_option_keeps_the_annual_period(
 
 /// Strips the option from the plan changes written ahead for `sub_id`, as main wrote them.
 pub(super) async fn as_written_by_main(env: &TestEnv, sub_id: SubscriptionId) {
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     let stripped = diesel::sql_query(
         "UPDATE subscription_change
          SET change = change #- '{ApplyPlanChange,new_plan_option_id}'

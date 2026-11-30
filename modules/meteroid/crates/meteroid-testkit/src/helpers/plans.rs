@@ -1,6 +1,6 @@
 use common_domain::ids::PlanVersionId;
 use diesel::{ExpressionMethods, QueryDsl};
-use diesel_async::RunQueryDsl;
+use diesel_models::run::RunQueryDsl;
 use diesel_models::schema::plan_version::dsl as pv;
 use meteroid_store::Store;
 

@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use common_domain::ids::{OfferId, QuoteId, TenantId};
 use diesel::upsert::excluded;
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 use crate::errors::IntoDbResult;
@@ -25,7 +25,7 @@ impl QuoteOfferRow {
                 q::frozen_at.eq(None::<DateTime<Utc>>),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -47,7 +47,7 @@ impl QuoteOfferRow {
             .filter(q::quote_id.eq(quote_id))
             .select(QuoteOfferRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -64,7 +64,7 @@ impl QuoteOfferRow {
             .filter(q::tenant_id.eq(tenant_id))
             .filter(q::quote_id.eq(quote_id));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -94,7 +94,7 @@ impl QuoteOfferRow {
                 q::frozen_at.eq(Some(at)),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)

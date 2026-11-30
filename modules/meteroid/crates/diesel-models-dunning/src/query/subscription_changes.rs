@@ -2,7 +2,7 @@
 
 use chrono::NaiveDateTime;
 use diesel::prelude::*;
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 use crate::enums::SubscriptionChangeKindEnum;
@@ -26,7 +26,7 @@ impl SubscriptionChangeRowNew {
 
         let query = diesel::insert_into(subscription_change).values(self);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .returning(SubscriptionChangeRow::as_returning())
@@ -90,7 +90,7 @@ impl SubscriptionChangeRow {
             .order_by((effective_at.asc(), created_at.asc()))
             .select(SubscriptionChangeRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -120,7 +120,7 @@ impl SubscriptionChangeRow {
             .order_by(effective_at.asc())
             .select(SubscriptionChangeRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -147,7 +147,7 @@ impl SubscriptionChangeRow {
             .order_by(effective_at.asc())
             .select(SubscriptionChangeRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -177,7 +177,7 @@ impl SubscriptionChangeRow {
             .order_by(effective_at.asc())
             .select(SubscriptionChangeRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -209,7 +209,7 @@ impl SubscriptionChangeRow {
             .order_by((effective_at.asc(), created_at.asc()))
             .select(SubscriptionChangeRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -240,7 +240,7 @@ impl SubscriptionChangeRow {
                 updated_at.eq(common_clock::now().naive_utc()),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -271,7 +271,7 @@ impl SubscriptionChangeRow {
                 updated_at.eq(now),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)

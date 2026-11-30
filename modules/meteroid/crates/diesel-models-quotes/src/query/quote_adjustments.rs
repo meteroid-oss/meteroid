@@ -12,7 +12,7 @@ use crate::{DbResult, PgConn};
 
 use common_domain::ids::QuoteId;
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
+use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl QuoteAdjustmentRow {
@@ -27,7 +27,7 @@ impl QuoteAdjustmentRow {
             .filter(m_dsl::kind.eq(AdjustmentKindEnum::Minimum))
             .select(QuoteAdjustmentRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .first(conn)
@@ -44,7 +44,7 @@ impl QuoteAdjustmentRow {
             .filter(m_dsl::quote_id.eq(quote_id_param))
             .filter(m_dsl::kind.eq(AdjustmentKindEnum::Minimum));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -68,7 +68,7 @@ impl QuoteAdjustmentRowNew {
                 m_dsl::includes_all_components.eq(self.includes_all_components),
             ));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -90,7 +90,7 @@ impl QuoteAdjustmentComponentRow {
             .filter(c_dsl::kind.eq(AdjustmentKindEnum::Minimum))
             .select(QuoteAdjustmentComponentRow::as_select());
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_results(conn)
@@ -111,7 +111,7 @@ impl QuoteAdjustmentComponentRow {
 
         let query = diesel::insert_into(c_dsl::quote_adjustment_component).values(batch);
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)
@@ -128,7 +128,7 @@ impl QuoteAdjustmentComponentRow {
             .filter(c_dsl::quote_id.eq(quote_id_param))
             .filter(c_dsl::kind.eq(AdjustmentKindEnum::Minimum));
 
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .execute(conn)

@@ -15,8 +15,8 @@ use common_domain::ids::{
     BaseId, CreditUnitId, CustomerId, PaymentTransactionId, ProductId, WalletId,
 };
 use diesel::{ExpressionMethods, QueryDsl, SelectableHelper};
-use diesel_async::RunQueryDsl;
 use diesel_models::customer_credit::{CreditPurchaseRow, CustomerCreditOperationRow};
+use diesel_models::run::RunQueryDsl;
 
 use diesel_models::products::ProductRowNew;
 use meteroid::workers::pgmq::processors::run_once_invoice_orchestration;

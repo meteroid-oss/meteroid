@@ -1829,7 +1829,7 @@ async fn test_selfserve_checkout_with_existing_mandate_activates_in_flight(
 #[tokio::test]
 async fn test_deferred_checkout_materialization_prices_at_charge_date(#[future] test_env: TestEnv) {
     use diesel::prelude::*;
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use meteroid_domain::CreateCheckoutSession;
     use meteroid_domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
     use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;

@@ -9,10 +9,10 @@ use uuid::Uuid;
 impl WebhookInEventRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<WebhookInEventRow> {
         use crate::schema::webhook_in_event::dsl as wi_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(wi_dsl::webhook_in_event).values(self);
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -26,13 +26,13 @@ impl WebhookInEventRowNew {
     /// (a repeated webhook delivery); `Some(row)` when this is a fresh event.
     pub async fn insert_dedup(&self, conn: &mut PgConn) -> DbResult<Option<WebhookInEventRow>> {
         use crate::schema::webhook_in_event::dsl as wi_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         let query = diesel::insert_into(wi_dsl::webhook_in_event)
             .values(self)
             .on_conflict((wi_dsl::provider_config_id, wi_dsl::event_id))
             .do_nothing();
-        crate::debug_sql(&query);
+        let query = crate::debug_sql(query);
 
         query
             .get_result(conn)
@@ -46,7 +46,7 @@ impl WebhookInEventRowNew {
 impl WebhookInEventRow {
     pub async fn get_by_id(conn: &mut PgConn, event_uid: Uuid) -> DbResult<WebhookInEventRow> {
         use crate::schema::webhook_in_event::dsl as wi_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         wi_dsl::webhook_in_event
             .filter(wi_dsl::id.eq(event_uid))
@@ -66,7 +66,7 @@ impl WebhookInEventRow {
         error: Option<String>,
     ) -> DbResult<()> {
         use crate::schema::webhook_in_event::dsl as wi_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::update(wi_dsl::webhook_in_event)
             .filter(wi_dsl::id.eq(event_uid))
@@ -84,7 +84,7 @@ impl WebhookInEventRow {
 
     pub async fn mark_failed(conn: &mut PgConn, event_uid: Uuid, error: String) -> DbResult<()> {
         use crate::schema::webhook_in_event::dsl as wi_dsl;
-        use diesel_async::RunQueryDsl;
+        use diesel_models_core::run::RunQueryDsl;
 
         diesel::update(wi_dsl::webhook_in_event)
             .filter(wi_dsl::id.eq(event_uid))

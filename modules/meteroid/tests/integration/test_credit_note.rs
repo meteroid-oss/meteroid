@@ -1642,7 +1642,8 @@ async fn test_credit_note_debt_cancellation_void_reverts_invoice() {
 /// holding the customer can still lock the note while the void waits, without a deadlock.
 #[tokio::test]
 async fn test_credit_note_void_locks_customer_before_note() {
-    use diesel_async::{RunQueryDsl, SimpleAsyncConnection};
+    use diesel_async::SimpleAsyncConnection;
+    use diesel_models::run::RunQueryDsl;
 
     let (_setup, _services, store, invoice) = setup_unpaid_invoice().await;
     let credit_note = store
@@ -2358,7 +2359,7 @@ async fn set_invoice_annexes(
     annexes: &[meteroid_domain::invoices::InvoiceAnnex],
 ) {
     use diesel::prelude::*;
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::invoice;
 
     diesel::update(invoice::table.filter(invoice::id.eq(invoice_id)))
@@ -2954,7 +2955,7 @@ async fn a_reissued_invoice_gives_back_only_its_unused_days() {
 #[tokio::test]
 async fn an_unresolvable_priced_row_reads_flagged_and_refuses_billing_and_quantity_credits() {
     use common_domain::actor::Actor;
-    use diesel_async::RunQueryDsl;
+    use diesel_models::run::RunQueryDsl;
     use meteroid_domain::errors::StoreError;
     use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 
