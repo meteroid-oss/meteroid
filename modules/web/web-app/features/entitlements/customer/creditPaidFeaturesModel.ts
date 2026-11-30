@@ -1,4 +1,5 @@
 import { formatWalletAmount } from '@/features/credit/format'
+import { creditRuleLabels } from '@/features/plans/creditRule'
 import { periodUsageFor } from '@/features/subscriptions/subscriptionWallets'
 import { CreditExhaustedRule_Kind } from '@/rpc/api/plans/v1/models_pb'
 import {
@@ -30,9 +31,9 @@ export const creditExhaustedRule = (
 }
 
 export const exhaustedRuleLabel: Record<ExhaustedRule, string> = {
-  pause: 'Access denied at zero',
-  cap: 'Invoiced up to a cap, then access denied',
-  invoice: 'Invoiced beyond credit',
+  pause: creditRuleLabels[CreditExhaustedRule_Kind.PAUSE],
+  cap: creditRuleLabels[CreditExhaustedRule_Kind.INVOICE_UP_TO],
+  invoice: creditRuleLabels[CreditExhaustedRule_Kind.INVOICE],
 }
 
 /** The wallet's credit groups that can pay any of the feature's charges. */

@@ -2,17 +2,19 @@
 //! revokes the open row and inserts a successor.
 use crate::Store;
 use crate::repositories::credit::inputs::InputsOwner;
+use crate::repositories::credit_overage::{unpriced_overage, value_still_needed};
 use crate::repositories::resources::ResourceRefusal;
 use crate::services::entitlements::resolve::{add_on_quantities, held_units, seat_quantities};
 use crate::services::entitlements::{readout_of, winning};
 use crate::store::PgConn;
 use common_domain::ids::{
-    AddOnId, AliasOr, BaseId, CustomerId, EntitlementEntityId, EntitlementId, FeatureId,
-    ManagedQuantityId, PlanId, PlanVersionId, ProductId, QuoteId, ResourceId, ResourceTypeId,
-    SubscriptionId, TenantId,
+    AddOnId, AliasOr, BaseId, CreditUnitId, CustomerId, EntitlementEntityId, EntitlementId,
+    FeatureId, ManagedQuantityId, PlanId, PlanVersionId, ProductId, QuoteId, ResourceId,
+    ResourceTypeId, SubscriptionId, TenantId,
 };
 use diesel_models::add_ons::AddOnRow;
 use diesel_models::billable_metrics::BillableMetricRow;
+use diesel_models::credit_units::CreditUnitRow;
 use diesel_models::customer_credit::CreditRecomputeMarkRow;
 use diesel_models::entitlement_app_counts::EntitlementAppCountRow;
 use diesel_models::entitlements::{
@@ -27,6 +29,7 @@ use diesel_models::managed_quantities::ManagedQuantityRow;
 use diesel_models::plan_versions::PlanVersionRow;
 use diesel_models::plans::PlanRow;
 use diesel_models::products::ProductRow;
+use diesel_models::query::credit_rules::UnpricedOverageRow;
 use diesel_models::query::entity_display::{
     EntitlementSourceIds, EntitlementSourceNames, entitlement_source_names,
 };
@@ -48,12 +51,16 @@ use meteroid_domain::entitlement_checks::ResolvedCustomer;
 use meteroid_domain::entitlement_fold::{
     Condition, Contribution, Effect, EvalLevel, GrantValue, RowLevel, Tier, fold,
 };
+use meteroid_domain::entitlement_policy::AtLimit;
+use meteroid_domain::entitlement_policy::FeaturePolicy;
+use meteroid_domain::entitlement_policy::LimitCounting;
 use meteroid_domain::entitlements::{
     EntitlementSpec, FeatureKind, FeatureRef, ResolvedEntitlement, ResolvedEntitlementValue,
     ResolvedOrigin, ValueType, from_json, to_json,
 };
 use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
 use meteroid_domain::enums::{FeatureStatusEnum, SubscriptionStatusEnum};
+use meteroid_domain::errors::EntitlementRefusal;
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::prices::FeeStructure;
 use meteroid_domain::resources::Attributes;
@@ -453,16 +460,236 @@ async fn validate_feature(
     {
         return Err(invalid("a select needs distinct options"));
     }
-    match (kind, policy) {
-        (FeatureKind::Limit(_), Some(policy)) => policy.validate(kind.counted_by_app())?,
-        (_, Some(_)) => return Err(invalid("only a limit has a policy")),
+    match (kind.limit_counting(), policy) {
+        (Some(counting), Some(policy)) => policy.validate(counting)?,
+        (None, Some(_)) => return Err(invalid("only a limit has a policy")),
         (_, None) => {}
     }
     if let Some(type_id) = level_type_id {
+        if kind.credit_unit_id().is_some() {
+            return Err(invalid(CREDIT_LIMIT_PER_CUSTOMER));
+        }
         let type_row = active_type(conn, tenant_id, type_id).await?;
         ensure_metric_attributed(conn, tenant_id, kind, &type_row).await?;
     }
     Ok(())
+}
+
+const CREDIT_LIMIT_PER_CUSTOMER: &str =
+    "A limit counted from credits applies to the whole customer, not per resource";
+
+/// A credit limit's policy in the edition: without the usage controls the check reads the
+/// invoiced balance, which can't deny at zero, so the limit only allows overage (§3.15).
+fn credit_policy_in_edition(
+    controls: bool,
+    kind: &FeatureKind,
+    policy: Option<FeaturePolicy>,
+) -> StoreResult<Option<FeaturePolicy>> {
+    if controls || kind.credit_unit_id().is_none() {
+        return Ok(policy);
+    }
+    match policy {
+        None => Ok(Some(FeaturePolicy {
+            resets: meteroid_domain::entitlement_policy::Resets::Never,
+            at_limit: AtLimit::AllowAndBill,
+            ..FeaturePolicy::default()
+        })),
+        Some(policy) if !policy.at_limit.allows_overage() => {
+            Err(EntitlementRefusal::CreditDenyNeedsEnterprise
+                .report("Deny access for credit limits needs Enterprise"))
+        }
+        Some(policy) => Ok(Some(policy)),
+    }
+}
+
+/// A new limit counted from a credit balance reads a live unit of the tenant (§3.15).
+async fn ensure_credit_unit_usable(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    kind: &FeatureKind,
+) -> StoreResult<()> {
+    let Some(unit_id) = kind.credit_unit_id() else {
+        return Ok(());
+    };
+    let unit = CreditUnitRow::find_by_id(conn, tenant_id, unit_id)
+        .await?
+        .ok_or_else(credit_unit_not_found)?;
+    if unit.archived_at.is_some() {
+        return Err(EntitlementRefusal::CreditUnitArchived.report(format!(
+            "{} are archived: a new limit can't count from them",
+            unit.plural_name
+        )));
+    }
+    Ok(())
+}
+
+/// What a live feature counted from a credit unit says at its limit; unset, it denies.
+fn credit_at_limit(row: &FeatureRow) -> StoreResult<AtLimit> {
+    Ok(row
+        .policy
+        .clone()
+        .map(|policy| from_json::<FeaturePolicy>(policy, "feature policy"))
+        .transpose()?
+        .map_or(AtLimit::DenyNew, |policy| policy.at_limit))
+}
+
+fn at_limit_label(at_limit: AtLimit) -> &'static str {
+    if at_limit.allows_overage() {
+        "allows overage"
+    } else {
+        "denies access"
+    }
+}
+
+/// A feature's insert refused: its code is another live feature's (the unique index on live
+/// codes), or as the database says.
+fn feature_insert_refused(error: DatabaseErrorContainer, code: &str) -> Report<StoreError> {
+    match error.error.current_context() {
+        DatabaseError::UniqueViolation => {
+            EntitlementRefusal::FeatureCodeTaken.report(format!("The code '{code}' is taken"))
+        }
+        _ => error.into(),
+    }
+}
+
+fn credit_unit_not_found() -> Report<StoreError> {
+    EntitlementRefusal::CreditUnitNotFound.report("Credit unit not found")
+}
+
+/// Under the unit's lock, refuses `feature_id`'s say on `unit_id` becoming `at_limit` (`None`: it
+/// drops its say, archived) when another live feature counted from the unit disagrees, or when it
+/// would invoice usage past zero a published version prices at no money (ADR 0011 §3.15).
+pub(crate) async fn ensure_credit_say_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    feature_id: Option<FeatureId>,
+    unit_id: CreditUnitId,
+    at_limit: Option<AtLimit>,
+) -> StoreResult<()> {
+    let unit = CreditUnitRow::lock_by_id(conn, tenant_id, unit_id)
+        .await?
+        .ok_or_else(credit_unit_not_found)?;
+    let live = FeatureRow::list_live_counted_from_credit_units(conn, tenant_id, &[unit_id]).await?;
+    let before = live.first().map(credit_at_limit).transpose()?;
+    let other = live.iter().find(|row| Some(row.id) != feature_id);
+    let theirs = other.map(credit_at_limit).transpose()?;
+    if let (Some(mine), Some(theirs), Some(other)) = (at_limit, theirs, other)
+        && mine.allows_overage() != theirs.allows_overage()
+    {
+        return Err(EntitlementRefusal::CreditRuleDisagreement.report(format!(
+            "{} already {} for {}: features counted from one credit unit must make the same \
+             choice",
+            other.name,
+            at_limit_label(theirs),
+            unit.plural_name
+        )));
+    }
+    let after = at_limit.or(theirs);
+    let allows = |say: Option<AtLimit>| say.map(AtLimit::allows_overage);
+    if allows(before) == allows(after) {
+        return Ok(());
+    }
+    let unpriced =
+        UnpricedOverageRow::of_unit_under(conn, tenant_id, unit_id, allows(after)).await?;
+    match unpriced.first() {
+        Some(row) => Err(unpriced_overage(row)),
+        None => Ok(()),
+    }
+}
+
+/// Under the unit's lock, after a value of the unit is removed: refuses it while a published
+/// version bills usage past zero in the unit in that currency with no overage price.
+pub(crate) async fn ensure_unit_overage_priced_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    unit_id: CreditUnitId,
+) -> StoreResult<()> {
+    let live = FeatureRow::list_live_counted_from_credit_units(conn, tenant_id, &[unit_id]).await?;
+    let allows = live
+        .first()
+        .map(credit_at_limit)
+        .transpose()?
+        .map(AtLimit::allows_overage);
+    let unpriced = UnpricedOverageRow::of_unit_under(conn, tenant_id, unit_id, allows).await?;
+    match unpriced.first() {
+        Some(row) => Err(value_still_needed(row)),
+        None => Ok(()),
+    }
+}
+
+/// Refuses an owner whose rows are not written, as a row write on it is refused.
+pub(crate) async fn ensure_owner_writable(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    entity: EntitlementEntityId,
+) -> StoreResult<()> {
+    CheckedOwner::check(conn, tenant_id, entity)
+        .await
+        .map(|_| ())
+}
+
+/// Writes the `on` row of a limit counted from credits on `entity` when the owner has no row of
+/// it (ADR 0011 §3.15): a plan version's Set to, an add-on's Raise to however often it is bought
+/// (the balance, not the row, adds up).
+pub(crate) async fn ensure_credit_row_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    entity: EntitlementEntityId,
+    feature: &Feature,
+    actor: &Actor,
+) -> StoreResult<Option<Entitlement>> {
+    let open = EntitlementRow::list_open_for_owners(
+        conn,
+        tenant_id,
+        std::slice::from_ref(&entity),
+        Some(std::slice::from_ref(&feature.id)),
+    )
+    .await?;
+    if !open.is_empty() {
+        return Ok(None);
+    }
+    let owner = CheckedOwner::check(conn, tenant_id, entity).await?;
+    let mut spec = EntitlementSpec::new(feature.id, GrantValue::Boolean(true));
+    if matches!(entity, EntitlementEntityId::AddOn(_)) {
+        spec.effect = Some(Effect::RaiseTo);
+    }
+    let row = new_row(
+        conn,
+        tenant_id,
+        feature,
+        owner,
+        None,
+        spec,
+        Some(actor),
+        None,
+    )
+    .await?;
+    ensure_no_overlap(conn, std::slice::from_ref(&row)).await?;
+    Ok(Some(row.insert(conn).await?.try_into()?))
+}
+
+/// Whether every open row of the credit limit `feature_id` on `entity` is `off`: its credit
+/// charges still grant, and the feature refuses its customers until a row turns it on.
+pub(crate) async fn credit_rows_off_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    entity: EntitlementEntityId,
+    feature_id: FeatureId,
+) -> StoreResult<bool> {
+    let open = EntitlementRow::list_open_for_owners(
+        conn,
+        tenant_id,
+        std::slice::from_ref(&entity),
+        Some(std::slice::from_ref(&feature_id)),
+    )
+    .await?
+    .into_iter()
+    .map(Entitlement::try_from)
+    .collect::<StoreResult<Vec<_>>>()?;
+    Ok(!open.is_empty()
+        && open
+            .iter()
+            .all(|row| row.value == GrantValue::Boolean(false)))
 }
 
 /// What the actor writes into `created_by` and `created_by_kind`.
@@ -676,12 +903,21 @@ async fn new_row(
         )));
     }
     if let Some(policy) = &spec.policy_override {
-        if effect != Effect::Set || !matches!(feature.kind, FeatureKind::Limit(_)) {
+        let Some(counting) = feature
+            .kind
+            .limit_counting()
+            .filter(|_| effect == Effect::Set)
+        else {
             return Err(invalid(
                 "only a Set to row of a limit carries a policy override",
             ));
+        };
+        if counting == LimitCounting::Credits {
+            return Err(invalid(
+                "a limit counted from a credit balance takes no policy override",
+            ));
         }
-        policy.validate(feature.kind.counted_by_app())?;
+        policy.validate(counting)?;
     }
     if let (Some(from), Some(until)) = (spec.valid_from, spec.valid_until)
         && from >= until
@@ -691,6 +927,11 @@ async fn new_row(
 
     let level = spec.level.normalised(feature.level_type_id);
     let eval = level.eval(feature.level_type_id);
+    if feature.kind.credit_unit_id().is_some()
+        && (eval != feature.own_level() || resource_id.is_some())
+    {
+        return Err(invalid(CREDIT_LIMIT_PER_CUSTOMER));
+    }
     if order.is_unordered() && eval != feature.own_level() {
         return Err(invalid(
             "an unordered value only has rows on its feature's level",
@@ -980,11 +1221,15 @@ pub(crate) async fn redate_entitlement_tx(
 #[async_trait::async_trait]
 impl EntitlementsInterface for Store {
     async fn create_feature(&self, actor: Actor, feature: FeatureNew) -> StoreResult<Feature> {
+        let mut feature = feature;
+        feature.policy =
+            credit_policy_in_edition(self.hooks.credit.available(), &feature.kind, feature.policy)?;
         let tenant_id = feature.tenant_id;
         let default = feature.default.clone();
         {
             let mut conn = self.get_conn().await?;
             ensure_product_in_tenant(&mut conn, tenant_id, feature.product_id).await?;
+            ensure_credit_unit_usable(&mut conn, tenant_id, &feature.kind).await?;
             validate_feature(
                 &mut conn,
                 tenant_id,
@@ -994,11 +1239,22 @@ impl EntitlementsInterface for Store {
             )
             .await?;
         }
+        let credit_say = feature
+            .kind
+            .credit_unit_id()
+            .map(|unit_id| (unit_id, feature.at_limit()));
         let row: FeatureRowNew = feature.into();
         self.transaction_bumping_tenants(|conn| {
             let actor = &actor;
             async move {
-                let inserted = row.insert(conn).await?;
+                if let Some((unit_id, at_limit)) = credit_say {
+                    ensure_credit_say_tx(conn, tenant_id, None, unit_id, Some(at_limit)).await?;
+                }
+                let code = row.code.clone();
+                let inserted = row
+                    .insert(conn)
+                    .await
+                    .map_err(|error| feature_insert_refused(error, &code))?;
                 let mut f = feature_of(conn, inserted.id, tenant_id).await?;
 
                 let bumped = default.is_some().then_some(tenant_id);
@@ -1109,9 +1365,11 @@ impl EntitlementsInterface for Store {
         tenant_id: TenantId,
         update: FeatureUpdate,
     ) -> StoreResult<Feature> {
+        let controls = self.hooks.credit.available();
         let feature = self
             .transaction_bumping_tenant(tenant_id, |conn| {
-                async move { update_feature_tx(conn, id, tenant_id, update).await }.scope_boxed()
+                async move { update_feature_tx(conn, id, tenant_id, update, controls).await }
+                    .scope_boxed()
             })
             .await?;
         let mut conn = self.get_conn().await?;
@@ -1126,6 +1384,9 @@ impl EntitlementsInterface for Store {
         per_unit_of: Option<ManagedQuantityId>,
         mut defaults: Vec<EntitlementSpec>,
     ) -> StoreResult<Feature> {
+        let mut feature = feature;
+        feature.policy =
+            credit_policy_in_edition(self.hooks.credit.available(), &feature.kind, feature.policy)?;
         let tenant_id = feature.tenant_id;
         if let Some(value) = feature.default.clone() {
             defaults.push(EntitlementSpec::new(id, value));
@@ -1133,6 +1394,7 @@ impl EntitlementsInterface for Store {
         self.transaction_bumping_tenants(|conn| {
             async move {
                 ensure_product_in_tenant(conn, tenant_id, feature.product_id).await?;
+                ensure_credit_unit_usable(conn, tenant_id, &feature.kind).await?;
                 validate_feature(
                     conn,
                     tenant_id,
@@ -1141,9 +1403,16 @@ impl EntitlementsInterface for Store {
                     feature.level_type_id,
                 )
                 .await?;
+                if let Some(unit_id) = feature.kind.credit_unit_id() {
+                    let at_limit = feature.at_limit();
+                    ensure_credit_say_tx(conn, tenant_id, Some(id), unit_id, Some(at_limit))
+                        .await?;
+                }
                 let mut row: FeatureRowNew = feature.into();
                 row.id = id;
-                row.insert(conn).await?;
+                row.insert(conn)
+                    .await
+                    .map_err(|error| feature_insert_refused(error, &row.code))?;
                 let created = feature_of(conn, id, tenant_id).await?;
                 // A new feature has no rows of other owners yet: its own only move resolutions.
                 let bumped = per_unit_of.is_some() || !defaults.is_empty();
@@ -1189,7 +1458,10 @@ impl EntitlementsInterface for Store {
         self.transaction_bumping_tenant(tenant_id, |conn| {
             async move {
                 let feature = match update {
-                    Some(update) => update_feature_tx(conn, id, tenant_id, update).await?,
+                    Some(update) => {
+                        let controls = self.hooks.credit.available();
+                        update_feature_tx(conn, id, tenant_id, update, controls).await?
+                    }
                     None => feature_of(conn, id, tenant_id).await?,
                 };
                 if let Some(quantity) = per_unit_of {
@@ -1243,9 +1515,23 @@ impl EntitlementsInterface for Store {
             ))));
         }
         drop(conn);
+        let credit_say =
+            current
+                .kind
+                .credit_unit_id()
+                .and_then(|unit_id| match (&current.status, &status) {
+                    (_, FeatureStatusEnum::Archived) => Some((unit_id, None)),
+                    (FeatureStatusEnum::Archived, _) => {
+                        Some((unit_id, Some(current.policy_or_default().at_limit)))
+                    }
+                    _ => None,
+                });
         self.transaction_bumping_tenant(tenant_id, |conn| {
             let actor = &actor;
             async move {
+                if let Some((unit_id, at_limit)) = credit_say {
+                    ensure_credit_say_tx(conn, tenant_id, Some(id), unit_id, at_limit).await?;
+                }
                 FeatureRow::set_status(conn, id, tenant_id, status.into()).await?;
                 let activity = Activity::new(activity_type, EntityType::Feature, id.as_uuid());
                 self.internal
@@ -1793,6 +2079,9 @@ async fn set_limit_quantity_tx(
     if !matches!(feature.kind, FeatureKind::Limit(_)) {
         return Err(invalid("only a limit counts per unit of a quantity"));
     }
+    if quantity.is_some() && feature.kind.credit_unit_id().is_some() {
+        return Err(invalid("A limit counted from credits can't be per unit"));
+    }
     ensure_editable(feature)?;
     if let Some(quantity) = quantity {
         let live = ManagedQuantityRow::find(conn, tenant_id, quantity)
@@ -1813,14 +2102,19 @@ async fn set_limit_quantity_tx(
     Ok(())
 }
 
-/// A feature's edit on the caller's transaction: its checks, then its row.
+/// A feature's edit on the caller's transaction: its checks, then its row. `controls`: the
+/// edition runs the usage controls.
 async fn update_feature_tx(
     conn: &mut PgConn,
     id: FeatureId,
     tenant_id: TenantId,
     update: FeatureUpdate,
+    controls: bool,
 ) -> StoreResult<Feature> {
     let current = feature_of(conn, id, tenant_id).await?;
+    if update.policy.is_some() {
+        credit_policy_in_edition(controls, &current.kind, update.policy.clone())?;
+    }
     ensure_editable(&current)?;
     ensure_product_in_tenant(conn, tenant_id, update.product_id.flatten()).await?;
 
@@ -1873,6 +2167,9 @@ async fn update_feature_tx(
         .filter(|_| update.level_type_id != Some(current.level_type_id));
     let policy = update.policy.clone().or(current.policy.clone());
     validate_feature(conn, tenant_id, &kind, policy.as_ref(), new_level).await?;
+    if let (Some(unit_id), Some(updated)) = (kind.credit_unit_id(), &update.policy) {
+        ensure_credit_say_tx(conn, tenant_id, Some(id), unit_id, Some(updated.at_limit)).await?;
+    }
     // Rows and counts were written for the old level, which a new one would reinterpret.
     if update
         .level_type_id
@@ -2107,20 +2404,40 @@ pub(crate) async fn with_origin_names(
     tenant_id: TenantId,
     items: Vec<(FeatureRef, ResolvedEntitlementValue, EntitlementEntityId)>,
 ) -> StoreResult<Vec<ResolvedEntitlement>> {
+    let items = items
+        .into_iter()
+        .map(|(feature, value, entity)| ((feature, value), entity))
+        .collect();
+    Ok(with_named_origins(conn, tenant_id, items)
+        .await?
+        .into_iter()
+        .map(|((feature, value), origin)| ResolvedEntitlement {
+            feature,
+            value,
+            origin,
+        })
+        .collect())
+}
+
+/// Each item with its origin, named as [`with_origin_names`] names it.
+pub(crate) async fn with_named_origins<T>(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    items: Vec<(T, EntitlementEntityId)>,
+) -> StoreResult<Vec<(T, ResolvedOrigin)>> {
     let origins = items
         .iter()
-        .map(|(_, _, origin)| *origin)
+        .map(|(_, origin)| *origin)
         .filter(|origin| !matches!(origin, EntitlementEntityId::Subscription(_)));
     let names = SourceNames::load(conn, tenant_id, origins, []).await?;
     Ok(items
         .into_iter()
-        .map(|(feature, value, entity)| ResolvedEntitlement {
-            feature,
-            value,
-            origin: ResolvedOrigin {
+        .map(|(item, entity)| {
+            let origin = ResolvedOrigin {
                 name: names.entity(&entity),
                 entity,
-            },
+            };
+            (item, origin)
         })
         .collect())
 }
@@ -2475,6 +2792,43 @@ mod tests {
                 EntitlementEntityId::AddOn(aid1),
                 EntitlementEntityId::AddOn(aid2),
             ]
+        );
+    }
+
+    #[test]
+    fn a_credit_limit_only_allows_overage_without_the_usage_controls() {
+        use meteroid_domain::entitlements::LimitCountedBy;
+        let credits = FeatureKind::Limit(LimitCountedBy::Credits(CreditUnitId::new()));
+        let deny = FeaturePolicy {
+            resets: meteroid_domain::entitlement_policy::Resets::Never,
+            at_limit: AtLimit::DenyNew,
+            ..FeaturePolicy::default()
+        };
+        let refused = credit_policy_in_edition(false, &credits, Some(deny.clone())).unwrap_err();
+        assert_eq!(
+            EntitlementRefusal::of(&refused),
+            Some(EntitlementRefusal::CreditDenyNeedsEnterprise)
+        );
+        assert!(matches!(
+            refused.current_context(),
+            StoreError::FailedPrecondition(_)
+        ));
+        let defaulted = credit_policy_in_edition(false, &credits, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(defaulted.at_limit, AtLimit::AllowAndBill);
+        assert!(defaulted.validate(LimitCounting::Credits).is_ok());
+        assert_eq!(
+            credit_policy_in_edition(true, &credits, Some(deny.clone())).unwrap(),
+            Some(deny.clone())
+        );
+        assert_eq!(
+            credit_policy_in_edition(true, &credits, None).unwrap(),
+            None
+        );
+        assert_eq!(
+            credit_policy_in_edition(false, &FeatureKind::Boolean, None).unwrap(),
+            None
         );
     }
 

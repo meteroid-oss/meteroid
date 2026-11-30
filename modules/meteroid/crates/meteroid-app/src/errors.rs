@@ -123,6 +123,9 @@ pub enum RestApiError {
     /// A `403` that says why.
     #[error("{0}")]
     ForbiddenBecause(String),
+    /// A 403 for a feature the organization's plan lacks.
+    #[error("{0}")]
+    Denied(String),
     #[error("Invalid input: {0}")]
     InvalidInput(String),
     /// Well-formed input the API refuses (`422`).
@@ -169,9 +172,9 @@ impl IntoResponse for RestApiError {
                 ErrorCode::InternalServerError,
             ),
             RestApiError::Unauthorized => (StatusCode::UNAUTHORIZED, ErrorCode::Unauthorized),
-            RestApiError::Forbidden | RestApiError::ForbiddenBecause(_) => {
-                (StatusCode::FORBIDDEN, ErrorCode::Forbidden)
-            }
+            RestApiError::Forbidden
+            | RestApiError::ForbiddenBecause(_)
+            | RestApiError::Denied(_) => (StatusCode::FORBIDDEN, ErrorCode::Forbidden),
             RestApiError::InvalidInput(_) => (StatusCode::BAD_REQUEST, ErrorCode::BadRequest),
             RestApiError::Unprocessable(_) => {
                 (StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::BadRequest)
@@ -216,6 +219,15 @@ impl IntoResponse for RestApiError {
                         (StatusCode::CONFLICT, ErrorCode::IdempotencyKeyReused)
                     }
                     R::StaleSet => (StatusCode::CONFLICT, ErrorCode::StaleSet),
+                    // v1 answers these as it answered them before they had a code.
+                    R::CreditRuleDisagreement
+                    | R::CreditOverageUnpriced
+                    | R::CreditUnitArchived
+                    | R::CreditUnitNotFound
+                    | R::CreditDenyNeedsEnterprise => {
+                        (StatusCode::BAD_REQUEST, ErrorCode::BadRequest)
+                    }
+                    R::FeatureCodeTaken => (StatusCode::CONFLICT, ErrorCode::Conflict),
                 }
             }
         };
@@ -250,14 +262,24 @@ impl IntoResponse for RestApiError {
 
 impl From<Report<StoreError>> for RestApiError {
     fn from(err: Report<StoreError>) -> Self {
-        if let (
-            Some(refusal),
-            StoreError::Conflict(message) | StoreError::InvalidArgument(message),
-        ) = (
-            meteroid_domain::errors::EntitlementRefusal::of(&err),
-            err.current_context(),
-        ) {
-            return RestApiError::Refused(refusal, message.clone());
+        {
+            use meteroid_domain::errors::EntitlementRefusal as R;
+            match (R::of(&err), err.current_context()) {
+                (
+                    Some(
+                        refusal @ (R::ResourceRequired
+                        | R::NotSubscribed
+                        | R::IdempotencyKeyReused
+                        | R::StaleSet),
+                    ),
+                    StoreError::Conflict(message) | StoreError::InvalidArgument(message),
+                ) => return RestApiError::Refused(refusal, message.clone()),
+                // A capability of the edition, refused as the request's.
+                (Some(R::CreditDenyNeedsEnterprise), StoreError::FailedPrecondition(message)) => {
+                    return RestApiError::InvalidInput(message.clone());
+                }
+                _ => {}
+            }
         }
         if let (Some(_), StoreError::InvalidArgument(message)) = (
             meteroid_domain::errors::TrialRefusal::of(&err),
@@ -332,7 +354,8 @@ impl From<tonic::Status> for RestApiError {
                 RestApiError::InvalidInput(status.message().to_string())
             }
             tonic::Code::Unauthenticated => RestApiError::Unauthorized,
-            tonic::Code::PermissionDenied => RestApiError::Forbidden,
+            tonic::Code::PermissionDenied if status.message().is_empty() => RestApiError::Forbidden,
+            tonic::Code::PermissionDenied => RestApiError::Denied(status.message().to_string()),
             tonic::Code::Unavailable => RestApiError::Unavailable("please retry later".to_string()),
             code => {
                 log::error!(
@@ -382,6 +405,13 @@ mod tests {
         assert!(matches!(
             RestApiError::from(other),
             RestApiError::StoreError
+        ));
+        let gated = RestApiError::from(tonic::Status::permission_denied("Not in your plan."));
+        assert!(matches!(&gated, RestApiError::Denied(message) if message == "Not in your plan."));
+        assert_eq!(gated.into_response().status(), StatusCode::FORBIDDEN);
+        assert!(matches!(
+            RestApiError::from(tonic::Status::permission_denied("")),
+            RestApiError::Forbidden
         ));
         let pool = Report::new(StoreError::DatabaseConnectionError);
         let error = RestApiError::from(pool);

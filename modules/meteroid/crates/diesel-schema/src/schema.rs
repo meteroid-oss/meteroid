@@ -1935,6 +1935,7 @@ diesel::table! {
         limit_counted_by -> Nullable<FeatureLimitCountedByEnum>,
         level_resource_type_id -> Nullable<Uuid>,
         policy -> Nullable<Jsonb>,
+        credit_unit_id -> Nullable<Uuid>,
     }
 }
 
@@ -5388,6 +5389,7 @@ diesel::joinable!(entity_list_view_default -> entity_list_view (view_id));
 diesel::joinable!(entity_list_view_default -> tenant (tenant_id));
 diesel::joinable!(entity_list_view_default -> user (user_id));
 diesel::joinable!(feature -> billable_metric (metric_id));
+diesel::joinable!(feature -> credit_unit (credit_unit_id));
 diesel::joinable!(feature -> product (product_id));
 diesel::joinable!(feature -> resource_type (level_resource_type_id));
 diesel::joinable!(feature -> tenant (tenant_id));

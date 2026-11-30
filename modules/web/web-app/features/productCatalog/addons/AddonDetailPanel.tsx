@@ -9,10 +9,16 @@ import { Gate } from '@/components/Gate'
 import { LocalId } from '@/components/LocalId'
 import { PanelHead, PanelSection } from '@/components/layouts'
 import { EntityActivityTimeline } from '@/features/activity/EntityActivityTimeline'
+import { useNotGrantedLabel } from '@/features/entitlements/useUngrantedCredits'
 import { simpleAmountOf, templateFor } from '@/features/plans/canvas/chargeFormat'
 import { ChargeForm } from '@/features/plans/charges/ChargeForm'
 import { ContextChip } from '@/features/plans/charges/InlineChargeFields'
-import { cellPrices, hasTerm, termFormValue, termLabel } from '@/features/plans/currencies/priceCells'
+import {
+  cellPrices,
+  hasTerm,
+  termFormValue,
+  termLabel,
+} from '@/features/plans/currencies/priceCells'
 import { useComponentMetric } from '@/features/plans/pricecomponents/componentRefs'
 import { PricingDetailsView } from '@/features/plans/pricecomponents/components/PricingDetailsView'
 import { buildPriceInputs } from '@/features/pricing/conversions'
@@ -32,9 +38,16 @@ import {
   listAddOns,
   removeAddOn,
 } from '@/rpc/api/addons/v1/addons-AddOnsService_connectquery'
+import { listEntitlementsByEntity } from '@/rpc/api/entitlements/v1/entitlements-EntitlementsService_connectquery'
 import { useConfirmationModal } from 'providers/ConfirmationProvider'
 
-import { AddOnPricesGrid, AddOnPricesTable, inputOfPrice, priceOfInput, withPrice } from './AddOnPricesTable'
+import {
+  AddOnPricesGrid,
+  AddOnPricesTable,
+  inputOfPrice,
+  priceOfInput,
+  withPrice,
+} from './AddOnPricesTable'
 import { AddonEntitlementsSection } from './AddonEntitlementsSection'
 import { AddonOfferedWith } from './AddonOfferedWith'
 import { PerSubscriptionField, SelfServiceField } from './AddonSettingsFields'
@@ -58,10 +71,17 @@ type Patch = {
 }
 
 /** The add-on open beside the catalog: what it is, its prices, the plans offering it. */
-export const AddonDetailPanel = ({ addonId, onClose }: { addonId: string; onClose: () => void }) => {
+export const AddonDetailPanel = ({
+  addonId,
+  onClose,
+}: {
+  addonId: string
+  onClose: () => void
+}) => {
   const queryClient = useQueryClient()
   const showConfirmationModal = useConfirmationModal()
   const canManage = usePermissions().has('catalog:manage')
+  const entitlementsId = useId()
 
   const addonQuery = useQuery(getAddOn, { addOnId: addonId })
   const addOn = addonQuery.data?.addOn
@@ -72,15 +92,23 @@ export const AddonDetailPanel = ({ addonId, onClose }: { addonId: string; onClos
   const [renaming, setRenaming] = useState(false)
   // The cell a single amount does not hold, priced in the charge form under the grid.
   const [editing, setEditing] = useState<Cell>()
+  const notGranted = useNotGrantedLabel({ case: 'addOnId', value: addonId })
 
   const invalidate = () =>
-    Promise.all(
-      [listAddOns, getAddOn].map(method =>
+    Promise.all([
+      ...[listAddOns, getAddOn].map(method =>
         queryClient.invalidateQueries({
           queryKey: createConnectQueryKey({ schema: method.parent, cardinality: undefined }),
         })
-      )
-    )
+      ),
+      // Its credit price grants what its entitlements of credit limits read.
+      queryClient.invalidateQueries({
+        queryKey: createConnectQueryKey({
+          schema: listEntitlementsByEntity,
+          cardinality: undefined,
+        }),
+      }),
+    ])
 
   const removeMutation = useMutation(removeAddOn, {
     onSuccess: async () => {
@@ -130,6 +158,7 @@ export const AddonDetailPanel = ({ addonId, onClose }: { addonId: string; onClos
   const first = prices[0]
   const defaultCurrency = addOn.price?.currency ?? first?.currency
   const complex = first && simpleAmountOf(first) === undefined
+  const ungranted = notGranted(prices)
   const shown = {
     selfServiceable: pending.selfServiceable ?? addOn.selfServiceable,
     max:
@@ -228,6 +257,19 @@ export const AddonDetailPanel = ({ addonId, onClose }: { addonId: string; onClos
         {complex && defaultCurrency && !editing && (
           <PricingDetailsView prices={[first]} currency={defaultCurrency} />
         )}
+        {ungranted && (
+          <button
+            type="button"
+            className="mt-2 text-xs font-medium text-warning hover:underline"
+            onClick={() =>
+              document
+                .getElementById(entitlementsId)
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }
+          >
+            {ungranted}
+          </button>
+        )}
       </PanelSection>
 
       {canManage && (
@@ -262,7 +304,7 @@ export const AddonDetailPanel = ({ addonId, onClose }: { addonId: string; onClos
       </PanelSection>
 
       {env.entitlementsEnabled && (
-        <div className="px-4 py-3">
+        <div id={entitlementsId} className="px-4 py-3">
           <AddonEntitlementsSection
             addonId={addOn.id}
             maxInstances={shown.max}
@@ -358,24 +400,22 @@ const CellPriceForm = ({
   const metric = useComponentMetric(structural.metricId)
   // Read once: the cell this form opened on.
   const [own] = useState(() => cellPrices(prices, cell.currency, cell.period)[0])
-  const [initial] = useState(
-    (): StoredCharge => ({
-      feeType,
-      formData: {
-        ...buildDefaults(
-          feeType,
-          own ?? templateFor(prices, cell.currency, cell.period),
-          false,
-          structural.usageModel
-        ),
-        metricId: structural.metricId,
-        slotUnitName: structural.slotUnitName,
-        quantityId: structural.quantityId,
-        billingType: structural.billingType,
-        term: termFormValue(cell.period),
-      },
-    })
-  )
+  const [initial] = useState((): StoredCharge => ({
+    feeType,
+    formData: {
+      ...buildDefaults(
+        feeType,
+        own ?? templateFor(prices, cell.currency, cell.period),
+        false,
+        structural.usageModel
+      ),
+      metricId: structural.metricId,
+      slotUnitName: structural.slotUnitName,
+      quantityId: structural.quantityId,
+      billingType: structural.billingType,
+      term: termFormValue(cell.period),
+    },
+  }))
   const lock: ChargeLock = {
     feeType,
     billingType: structural.billingType as ChargeLock['billingType'],

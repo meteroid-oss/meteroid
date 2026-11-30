@@ -1,3 +1,4 @@
+import { ConnectError } from '@connectrpc/connect'
 import { createConnectQueryKey, skipToken, useMutation } from '@connectrpc/connect-query'
 import {
   Alert,
@@ -24,16 +25,23 @@ import { CheckIcon, CopyIcon, InfoIcon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useWatch } from 'react-hook-form'
 import { Link, useNavigate } from 'react-router'
-import { toast } from 'sonner'
 import { z } from 'zod'
 
 import { CodeBlock } from '@/components/CodeBlock'
 import ConfirmationModal from '@/components/ConfirmationModal'
 import { type ChoiceCardOption, ChoiceCardsFormField, ValuesTagInput } from '@/components/form'
+import { useModule } from '@/edition'
 import { PolicyFields } from '@/features/entitlements/PolicyFields'
+import { featureErrorField } from '@/features/entitlements/features/featureErrors'
 import { KIND_ICON, KIND_NAME, type KindKey } from '@/features/entitlements/features/featureKind'
 import { featureSnippet } from '@/features/entitlements/features/featureSnippet'
-import { policyFromForm, policySchema, policyToForm } from '@/features/entitlements/model'
+import {
+  type LimitCounting,
+  type PolicyDefaults,
+  policyFromForm,
+  policySchema,
+  policyToForm,
+} from '@/features/entitlements/model'
 import {
   FEATURE_CODE_CHARSET_MESSAGE,
   FEATURE_CODE_LENGTH_MESSAGE,
@@ -43,15 +51,19 @@ import {
 } from '@/features/entitlements/utils'
 import { TypeSelect } from '@/features/resources/TypeSelect'
 import { lower, useResourceTypes } from '@/features/resources/hooks'
+import { PlanLockChip } from '@/features/settings/components/PlanLockChip'
 import { useBasePath } from '@/hooks/useBasePath'
+import { entitlementCodes, useEntitlement } from '@/hooks/useEntitlement'
 import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
 import { env } from '@/lib/env'
 import { copyToClipboard } from '@/lib/helpers'
+import { rpcErrorMessage } from '@/lib/rpcError'
 import {
   getBillableMetric,
   listBillableMetrics,
 } from '@/rpc/api/billablemetrics/v1/billablemetrics-BillableMetricsService_connectquery'
+import { listCreditUnits } from '@/rpc/api/creditunits/v1/creditunits-CreditUnitsService_connectquery'
 import {
   createFeature,
   listEntitlementsByFeature,
@@ -63,7 +75,9 @@ import {
   FeatureValueType,
   LimitCountedBy,
 } from '@/rpc/api/entitlements/v1/models_pb'
+import { getPlanVersionCreditRules } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 import { listProducts } from '@/rpc/api/products/v1/products-ProductsService_connectquery'
+import { listCustomerWallets } from '@/rpc/api/wallets/v1/wallets-WalletsService_connectquery'
 
 const KINDS = ['BOOLEAN', 'VALUE', 'LIMIT'] as const
 const GLOBAL = '__global__'
@@ -99,7 +113,10 @@ const KIND_OPTIONS: ChoiceCardOption<KindKey>[] = KINDS.map(kind => {
   }
 })
 
-const COUNTED_BY_OPTIONS: ChoiceCardOption<'EVENTS' | 'APP'>[] = [
+const COUNTED_BY = ['EVENTS', 'APP', 'CREDITS'] as const
+type CountedBy = (typeof COUNTED_BY)[number]
+
+const COUNTED_BY_OPTIONS: ChoiceCardOption<CountedBy>[] = [
   {
     value: 'EVENTS',
     label: 'From usage events',
@@ -110,7 +127,25 @@ const COUNTED_BY_OPTIONS: ChoiceCardOption<'EVENTS' | 'APP'>[] = [
     label: 'By your app',
     hint: 'Your app sends the current count with each check.',
   },
+  {
+    value: 'CREDITS',
+    label: 'From credits',
+    hint: "The customer's balance in a credit unit.",
+  },
 ]
+
+const COUNTING: Record<CountedBy, LimitCounting> = {
+  EVENTS: 'events',
+  APP: 'app',
+  CREDITS: 'credits',
+}
+
+const countedByOf = (f?: Feature): CountedBy =>
+  f?.limit?.countedBy === LimitCountedBy.APP
+    ? 'APP'
+    : f?.limit?.countedBy === LimitCountedBy.CREDITS
+      ? 'CREDITS'
+      : 'EVENTS'
 
 const schema = z
   .object({
@@ -127,8 +162,9 @@ const schema = z
     higherIsBetter: z.boolean(),
     options: z.array(z.string()),
     ordered: z.boolean(),
-    countedBy: z.enum(['EVENTS', 'APP']),
+    countedBy: z.enum(COUNTED_BY),
     metricId: z.string().optional(),
+    creditUnitId: z.string().optional(),
     unit: z.string().optional(),
     levelTypeId: z.string().optional(),
     policy: policySchema,
@@ -137,6 +173,10 @@ const schema = z
     message: 'Pick the metric that counts it',
     path: ['metricId'],
   })
+  .refine(d => d.kind !== 'LIMIT' || d.countedBy !== 'CREDITS' || !!d.creditUnitId, {
+    message: 'Pick the credit unit',
+    path: ['creditUnitId'],
+  })
   .refine(d => d.kind !== 'VALUE' || d.valueType !== 'SELECT' || d.options.length > 0, {
     message: 'Add at least one option',
     path: ['options'],
@@ -144,7 +184,11 @@ const schema = z
 
 type FormData = z.infer<typeof schema>
 
-const toForm = (f?: Feature, productId?: string): FormData => ({
+const toForm = (
+  f: Feature | undefined,
+  productId: string | undefined,
+  defaults: PolicyDefaults
+): FormData => ({
   name: f?.name ?? '',
   code: f?.code ?? '',
   description: f?.description ?? '',
@@ -158,11 +202,12 @@ const toForm = (f?: Feature, productId?: string): FormData => ({
   higherIsBetter: f?.value?.higherIsBetter ?? true,
   options: f?.value?.options ?? [],
   ordered: f?.value?.ordered ?? false,
-  countedBy: f?.limit?.countedBy === LimitCountedBy.APP ? 'APP' : 'EVENTS',
+  countedBy: countedByOf(f),
   metricId: f?.limit?.metricId ?? '',
+  creditUnitId: f?.limit?.creditUnitId ?? '',
   unit: f?.unit ?? '',
   levelTypeId: f?.levelResourceTypeId,
-  policy: policyToForm(f?.policy, f?.limit?.countedBy === LimitCountedBy.APP),
+  policy: policyToForm(f?.policy, COUNTING[countedByOf(f)], defaults),
 })
 
 // Empty in any form ('' / undefined / null) is the same: a control reporting '' for an untouched
@@ -181,8 +226,12 @@ const sameValue = (a: unknown, b: unknown): boolean => {
   return a === b
 }
 
-const hasUnit = (d: Pick<FormData, 'kind' | 'valueType'>) =>
-  d.kind === 'LIMIT' || (d.kind === 'VALUE' && d.valueType === 'NUMBER')
+/** Counted from a credit balance: the unit is the credit unit, it applies per customer. */
+const isCredits = (d: Pick<FormData, 'kind' | 'countedBy'>) =>
+  d.kind === 'LIMIT' && d.countedBy === 'CREDITS'
+
+const hasUnit = (d: Pick<FormData, 'kind' | 'valueType' | 'countedBy'>) =>
+  (d.kind === 'LIMIT' && !isCredits(d)) || (d.kind === 'VALUE' && d.valueType === 'NUMBER')
 
 interface Props {
   feature?: Feature
@@ -203,19 +252,33 @@ export const FeatureCreateSheet = ({ feature, initialProductId, onClose }: Props
       ?.billableMetrics ?? []
   const products =
     useQuery(listProducts, { pagination: { page: 0, perPage: 200 } }).data?.products ?? []
+  const creditPricing = useEntitlement(entitlementCodes.CREDIT_PRICING)
+  // Denying access at zero balance is a usage control: without the module, a credit limit allows overage.
+  const policyDefaults: PolicyDefaults = { creditDeny: useModule('usage-controls') !== undefined }
+  const editingCredits = countedByOf(feature) === 'CREDITS' && feature?.kind === FeatureKind.LIMIT
+  const countedByOptions = isEdit
+    ? COUNTED_BY_OPTIONS.filter(o => o.value !== 'CREDITS' || editingCredits)
+    : COUNTED_BY_OPTIONS.map(o =>
+        o.value === 'CREDITS' && !creditPricing
+          ? { ...o, disabled: true, badge: <PlanLockChip /> }
+          : o
+      )
 
   // Errors show from the first save on, then follow each change: an empty field you left is no
   // mistake yet.
   const form = useZodForm({
     schema,
-    defaultValues: toForm(feature, initialProductId),
+    defaultValues: toForm(feature, initialProductId, policyDefaults),
     mode: 'onSubmit',
     reValidateMode: 'onChange',
   })
   const [copied, setCopied] = useState(false)
-  const { isDirty } = form.formState
+  const { isDirty, dirtyFields } = form.formState
   const d = useWatch({ control: form.control }) as FormData
-  const appCounted = d.kind === 'LIMIT' && d.countedBy === 'APP'
+  const credits = isCredits(d)
+  const creditUnits = (
+    useQuery(listCreditUnits, { includeArchived: true }, { enabled: credits }).data?.units ?? []
+  ).filter(u => !u.archived || u.id === feature?.limit?.creditUnitId)
   useEffect(() => {
     if (!isEdit && !form.formState.dirtyFields.code)
       form.setValue('code', slugifyCode(d.name ?? ''))
@@ -259,10 +322,10 @@ export const FeatureCreateSheet = ({ feature, initialProductId, onClose }: Props
         code: d.code,
         kind: d.kind,
         countedBy: d.countedBy,
-        type,
+        type: credits ? undefined : type,
         baseUrl: env.meteroidRestApiUri,
       }),
-    [d.code, d.kind, d.countedBy, type]
+    [d.code, d.kind, d.countedBy, credits, type]
   )
 
   const close = (saved?: Feature) => {
@@ -271,7 +334,7 @@ export const FeatureCreateSheet = ({ feature, initialProductId, onClose }: Props
   }
   // Asks first only when something was entered: compared with the values the sheet opened with,
   // not `isDirty`, which a control setting '' on an untouched field already trips.
-  const [initialValues] = useState(() => toForm(feature, initialProductId))
+  const [initialValues] = useState(() => toForm(feature, initialProductId, policyDefaults))
   const safeClose = () =>
     isDirty && !sameValue(form.getValues(), initialValues) ? setConfirmingClose(true) : close()
 
@@ -279,21 +342,47 @@ export const FeatureCreateSheet = ({ feature, initialProductId, onClose }: Props
     queryClient.invalidateQueries({
       queryKey: createConnectQueryKey({ schema: createFeature.parent, cardinality: undefined }),
     })
+    // A credit limit's choice at the limit is the rule in effect for its unit, on plans and wallets.
+    if (saved && countedByOf(saved) === 'CREDITS') {
+      queryClient.invalidateQueries({
+        queryKey: createConnectQueryKey({
+          schema: getPlanVersionCreditRules,
+          cardinality: undefined,
+        }),
+      })
+      queryClient.invalidateQueries({
+        queryKey: createConnectQueryKey({
+          schema: listCustomerWallets.parent,
+          cardinality: undefined,
+        }),
+      })
+    }
     close(saved)
   }
+  const failed = (e: ConnectError) =>
+    form.setError(featureErrorField(e), {
+      message: rpcErrorMessage(e, e.message),
+    })
   const createMutation = useMutation(createFeature, {
     onSuccess: r => done(r.feature),
-    onError: e => toast.error(e.message),
+    onError: failed,
   })
   const updateMutation = useMutation(updateFeature, {
     onSuccess: r => done(r.feature),
-    onError: e => toast.error(e.message),
+    onError: failed,
   })
 
   const onSubmit = form.handleSubmit(data => {
     if (guarded) return
-    const policy = data.kind === 'LIMIT' ? policyFromForm(data.policy, appCounted) : undefined
+    const creditCounted = isCredits(data)
+    // An edit sends a credit limit's choice only when changed: the server checks it against the
+    // other features counted from the unit.
+    const policy =
+      data.kind === 'LIMIT' && !(feature && creditCounted && !dirtyFields.policy)
+        ? policyFromForm(data.policy, COUNTING[data.countedBy])
+        : undefined
     const unit = hasUnit(data) ? data.unit?.trim() || undefined : undefined
+    const levelTypeId = creditCounted ? undefined : data.levelTypeId
     const productId = data.productId === GLOBAL ? undefined : data.productId || undefined
     if (feature)
       return updateMutation.mutate({
@@ -303,9 +392,9 @@ export const FeatureCreateSheet = ({ feature, initialProductId, onClose }: Props
         productId,
         clearProductId: !productId && !!feature.product,
         unit,
-        clearUnit: !unit && !!feature.unit,
-        levelResourceTypeId: data.levelTypeId,
-        clearLevelResourceTypeId: !data.levelTypeId && !!feature.levelResourceTypeId,
+        clearUnit: !unit && !!feature.unit && !creditCounted,
+        levelResourceTypeId: levelTypeId,
+        clearLevelResourceTypeId: !levelTypeId && !!feature.levelResourceTypeId,
         policy,
         higherIsBetter:
           data.kind === 'VALUE' && data.valueType === 'NUMBER' ? data.higherIsBetter : undefined,
@@ -334,10 +423,11 @@ export const FeatureCreateSheet = ({ feature, initialProductId, onClose }: Props
           ? {
               countedBy: LimitCountedBy[data.countedBy],
               metricId: data.countedBy === 'EVENTS' ? data.metricId : undefined,
+              creditUnitId: data.countedBy === 'CREDITS' ? data.creditUnitId : undefined,
             }
           : undefined,
       unit,
-      levelResourceTypeId: data.levelTypeId,
+      levelResourceTypeId: levelTypeId,
       policy,
     })
   })
@@ -469,26 +559,51 @@ export const FeatureCreateSheet = ({ feature, initialProductId, onClose }: Props
                     {d.kind === 'LIMIT' && (
                       <section className="space-y-4 px-6 py-5">
                         <h3 className="text-sm font-semibold">Limit</h3>
-                        <InputFormField
-                          name="unit"
-                          label="Unit"
-                          placeholder="e.g. projects"
-                          control={form.control}
-                          containerClassName="sm:max-w-xs"
-                        />
+                        {!credits && (
+                          <InputFormField
+                            name="unit"
+                            label="Unit"
+                            placeholder="e.g. projects"
+                            control={form.control}
+                            containerClassName="sm:max-w-xs"
+                          />
+                        )}
                         <ChoiceCardsFormField
                           name="countedBy"
                           label="How usage is counted"
                           control={form.control}
-                          columns={2}
+                          columns={countedByOptions.length === 3 ? 3 : 2}
                           disabled={isEdit}
-                          options={COUNTED_BY_OPTIONS}
-                          onValueChange={v =>
-                            form.setValue('policy', policyToForm(undefined, v === 'APP'), {
-                              shouldDirty: true,
-                            })
-                          }
+                          options={countedByOptions}
+                          onValueChange={v => {
+                            form.setValue(
+                              'policy',
+                              policyToForm(undefined, COUNTING[v], policyDefaults),
+                              {
+                                shouldDirty: true,
+                              }
+                            )
+                            if (v === 'CREDITS')
+                              form.setValue('levelTypeId', undefined, { shouldDirty: true })
+                          }}
                         />
+                        {credits && (
+                          <SelectFormField
+                            name="creditUnitId"
+                            label="Credit unit"
+                            disabled={isEdit}
+                            control={form.control}
+                            placeholder="Select a credit unit"
+                            containerClassName="sm:max-w-xs"
+                            empty={creditUnits.length === 0}
+                          >
+                            {creditUnits.map(u => (
+                              <SelectItem key={u.id} value={u.id}>
+                                {u.pluralName} ({u.code})
+                              </SelectItem>
+                            ))}
+                          </SelectFormField>
+                        )}
                         {d.countedBy === 'EVENTS' && (
                           <SelectFormField
                             name="metricId"
@@ -505,11 +620,15 @@ export const FeatureCreateSheet = ({ feature, initialProductId, onClose }: Props
                             ))}
                           </SelectFormField>
                         )}
-                        <PolicyFields name="policy" appCounted={appCounted} />
+                        <PolicyFields
+                          name="policy"
+                          counting={COUNTING[d.countedBy]}
+                          creditDenyLocked={!policyDefaults.creditDeny}
+                        />
                       </section>
                     )}
 
-                    {hasTypes && (
+                    {hasTypes && !credits && (
                       <section className="space-y-4 px-6 py-5">
                         <GenericFormField
                           name="levelTypeId"
@@ -584,6 +703,11 @@ export const FeatureCreateSheet = ({ feature, initialProductId, onClose }: Props
                 </aside>
               </div>
 
+              {form.formState.errors.root?.message && (
+                <p className="px-6 pb-3 text-sm text-destructive">
+                  {form.formState.errors.root.message}
+                </p>
+              )}
               <SheetFooter className="border-t-[0.5px] border-foreground/[0.102] p-3">
                 <Button type="button" variant="secondary" size="sm" onClick={safeClose}>
                   Cancel

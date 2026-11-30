@@ -19,7 +19,7 @@ use meteroid_domain::entitlement_checks::{
 };
 use meteroid_domain::entitlement_fold::{EvalLevel, GrantValue, LimitValue};
 use meteroid_domain::entitlement_levels::{LevelOutcome, combined_value, decide};
-use meteroid_domain::entitlement_policy::{AtLimit, Resets};
+use meteroid_domain::entitlement_policy::Resets;
 use meteroid_domain::entitlements::{Feature, FeatureKind, LimitCountedBy};
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::resources::{ResolvedResource, ResourceInput};
@@ -175,6 +175,12 @@ impl Store {
         if unavailable {
             response.warnings.push(USAGE_UNAVAILABLE_WARNING.to_owned());
         }
+        if used
+            .iter()
+            .any(|u| u.balance().is_some_and(|credit| credit.live))
+        {
+            response.usage_source = UsageSource::Monitor;
+        }
         let mut conn = self.get_conn().await?;
 
         let outcomes: Vec<LevelOutcome> = resolved
@@ -216,6 +222,7 @@ impl Store {
                         level,
                     )
                     .await?,
+                    credit_balance: outcome.usage.balance(),
                 })
             } else {
                 None
@@ -229,18 +236,13 @@ impl Store {
                 },
                 limit,
                 used: outcome.usage.used(),
+                remaining: outcome.usage.remaining(),
                 near_limit: assessment.near_limit,
                 reset_at: outcome.reset_at,
                 window: level.window.clone(),
                 deciding_subscription: level.deciding_subscription,
                 denial: assessment.denial,
-                in_overage: outcome.policy.at_limit == AtLimit::AllowAndBill
-                    && limit
-                        .zip(outcome.usage.used())
-                        .is_some_and(|(limit, used)| {
-                            used.checked_add(requested)
-                                .is_none_or(|total| total > limit)
-                        }),
+                in_overage: outcome.in_overage(requested),
                 explain,
             });
         }

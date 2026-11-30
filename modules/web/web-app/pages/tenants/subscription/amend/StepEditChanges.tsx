@@ -76,7 +76,7 @@ export const canOverridePrice = (fee: SubscriptionFee | undefined): boolean =>
   fee?.fee.case !== 'credit'
 
 const CREDIT_PACK_OVERRIDE_HINT =
-  "A credit pack's price can't be overridden. Remove it and add a new credit pack component instead."
+  "A credit charge's price can't be overridden. Remove it and add a new credit charge instead."
 
 const OverridePriceButton = ({ fee, onClick }: { fee?: SubscriptionFee; onClick: () => void }) =>
   canOverridePrice(fee) ? (
@@ -92,7 +92,9 @@ const OverridePriceButton = ({ fee, onClick }: { fee?: SubscriptionFee; onClick:
           </Button>
         </span>
       </TooltipTrigger>
-      <TooltipContent multiline className="max-w-xs">{CREDIT_PACK_OVERRIDE_HINT}</TooltipContent>
+      <TooltipContent multiline className="max-w-xs">
+        {CREDIT_PACK_OVERRIDE_HINT}
+      </TooltipContent>
     </Tooltip>
   )
 

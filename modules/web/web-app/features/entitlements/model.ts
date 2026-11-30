@@ -39,6 +39,14 @@ type Types = Map<string, ResourceType>
 export const isLimit = (f: Feature | undefined) => f?.kind === FeatureKind.LIMIT
 export const isAppCounted = (f: Feature | undefined) =>
   isLimit(f) && f?.limit?.countedBy === LimitCountedBy.APP
+/** A limit counted from a credit balance: its rows switch it on or off, the balance is the amount. */
+export const isCreditCounted = (f: Feature | undefined) =>
+  isLimit(f) && f?.limit?.countedBy === LimitCountedBy.CREDITS
+/** A limit whose rows carry an amount and whose policy can be overridden. */
+export const hasLimitAmount = (f: Feature | undefined) => isLimit(f) && !isCreditCounted(f)
+/** Rows take on or off only. */
+export const isOnOff = (f: Feature | undefined) =>
+  f?.kind === FeatureKind.BOOLEAN || isCreditCounted(f)
 
 /** Text, json and unordered select values can't be compared: they only take Set to. */
 export const isOrdered = (f: Feature | undefined) =>
@@ -90,8 +98,14 @@ export const sourceOf = (owner: Owner, resourceId?: string): Source => {
 }
 
 export const EFFECT: Record<EntitlementEffect, { label: string; hint: string }> = {
-  [EntitlementEffect.UNSPECIFIED]: { label: 'Set to', hint: 'Exactly this, whatever the plan and add-ons give' },
-  [EntitlementEffect.SET]: { label: 'Set to', hint: 'Exactly this, whatever the plan and add-ons give' },
+  [EntitlementEffect.UNSPECIFIED]: {
+    label: 'Set to',
+    hint: 'Exactly this, whatever the plan and add-ons give',
+  },
+  [EntitlementEffect.SET]: {
+    label: 'Set to',
+    hint: 'Exactly this, whatever the plan and add-ons give',
+  },
   [EntitlementEffect.ADD]: { label: 'Add', hint: 'Once per add-on bought' },
   [EntitlementEffect.RAISE_TO]: { label: 'Raise to', hint: 'Never less than this' },
   [EntitlementEffect.CAP_AT]: { label: 'Cap at', hint: 'Never more than this' },
@@ -147,9 +161,15 @@ export function levelLabel(key: LevelKey, f: Feature | undefined, types: Types):
 }
 
 /** The levels a new row of this feature may take, own level first. */
-export function levelOptions(f: Feature, source: Source, soldForTypeId: string | undefined, types: ResourceType[]) {
+export function levelOptions(
+  f: Feature,
+  source: Source,
+  soldForTypeId: string | undefined,
+  types: ResourceType[]
+) {
   const keys: LevelKey[] = ['feature']
-  if (!isOrdered(f) || source === 'resource') return keys
+  // A credit balance is the customer's: its rows sit on the customer level only.
+  if (!isOrdered(f) || source === 'resource' || isCreditCounted(f)) return keys
   if (f.levelResourceTypeId) {
     // Customer-wide caps belong on customer plans and overrides, never on a plan sold for a type.
     if (!(source === 'plan' && soldForTypeId)) keys.push('customer')
@@ -180,7 +200,10 @@ export function valueLabel(v: EntitlementValue | undefined, f?: Feature): string
 }
 
 /** A value's place in the feature's order, higher is better; unset when unordered. */
-export function valueRank(v: EntitlementValue | undefined, f: Feature | undefined): number | undefined {
+export function valueRank(
+  v: EntitlementValue | undefined,
+  f: Feature | undefined
+): number | undefined {
   const inner = v?.value
   switch (inner?.case) {
     case 'booleanValue':
@@ -190,7 +213,8 @@ export function valueRank(v: EntitlementValue | undefined, f: Feature | undefine
       return inner.value.limit ? Number(inner.value.limit) : Infinity
     case 'configValue': {
       const c = inner.value.value
-      if (c.case === 'number') return Number(c.value) * (f?.value?.higherIsBetter === false ? -1 : 1)
+      if (c.case === 'number')
+        return Number(c.value) * (f?.value?.higherIsBetter === false ? -1 : 1)
       if (c.case === 'text' && f?.value?.ordered) return f.value.options.indexOf(c.value)
       return undefined
     }
@@ -239,7 +263,11 @@ const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 /** Who a level's value is for: "Each site", "Across all sites", "Each customer". */
 export function levelSubject(key: LevelKey, f: Feature | undefined, types: Types): string {
   const label = levelLabel(key, f, types)
-  return label.startsWith('Per ') ? `Each ${label.slice(4)}` : label === 'Customer' ? 'Each customer' : label
+  return label.startsWith('Per ')
+    ? `Each ${label.slice(4)}`
+    : label === 'Customer'
+      ? 'Each customer'
+      : label
 }
 
 /** What one row gives, its condition and level aside (the line's subject names the level). */
@@ -248,7 +276,10 @@ export function rowPhrase(e: RowLike, f: Feature | undefined): string {
   const effect = effectOf(e)
   switch (effect) {
     case EntitlementEffect.ADD:
-      return `+${value} per unit bought`
+      // An add-on's Add turns an on/off value on: there is no amount to add.
+      return e.value?.value.case === 'booleanValue'
+        ? capitalize(value)
+        : `+${value} per unit bought`
     case EntitlementEffect.RAISE_TO:
     case EntitlementEffect.CAP_AT:
       return `${EFFECT[effect].label} ${value}`
@@ -315,12 +346,14 @@ function outcomes(
   })
 }
 
-const isOffValue = (v: EntitlementValue) =>
+export const isOffValue = (v: EntitlementValue) =>
   (v.value.case === 'booleanValue' || v.value.case === 'meteredValue') && !v.value.value.enabled
 
 const isAdditive = (f: Feature) =>
-  f.kind === FeatureKind.LIMIT ||
-  (f.kind === FeatureKind.VALUE && f.value?.type === FeatureValueType.NUMBER && f.value.higherIsBetter !== false)
+  hasLimitAmount(f) ||
+  (f.kind === FeatureKind.VALUE &&
+    f.value?.type === FeatureValueType.NUMBER &&
+    f.value.higherIsBetter !== false)
 
 /** `base + value × quantity`: off or nothing starts from 0, unlimited absorbs. */
 function added(base: EntitlementValue | undefined, v: EntitlementValue, quantity: number) {
@@ -331,12 +364,19 @@ function added(base: EntitlementValue | undefined, v: EntitlementValue, quantity
       const limit =
         !inner.value.limit || (b?.enabled && !b.limit)
           ? undefined
-          : new Decimal(inner.value.limit).times(quantity).plus(b?.enabled && b.limit ? b.limit : 0).toString()
-      return create(EntitlementValueSchema, { value: { case: 'meteredValue', value: { enabled: true, limit } } })
+          : new Decimal(inner.value.limit)
+              .times(quantity)
+              .plus(b?.enabled && b.limit ? b.limit : 0)
+              .toString()
+      return create(EntitlementValueSchema, {
+        value: { case: 'meteredValue', value: { enabled: true, limit } },
+      })
     }
     if (inner.case === 'configValue' && inner.value.value.case === 'number') {
       const b = base?.value.case === 'configValue' ? base.value.value.value : undefined
-      const sum = new Decimal(inner.value.value.value).times(quantity).plus(b?.case === 'number' ? b.value : 0)
+      const sum = new Decimal(inner.value.value.value)
+        .times(quantity)
+        .plus(b?.case === 'number' ? b.value : 0)
       return create(EntitlementValueSchema, {
         value: { case: 'configValue', value: { value: { case: 'number', value: sum.toString() } } },
       })
@@ -355,18 +395,28 @@ const compareValues = (a: EntitlementValue, b: EntitlementValue, f: Feature) => 
   return ra === rb ? 0 : ra > rb ? 1 : -1
 }
 
-export const sameValue = (a: EntitlementValue | undefined, b: EntitlementValue | undefined, f: Feature) =>
-  a?.value.case === b?.value.case && valueLabel(a, f) === valueLabel(b, f)
+export const sameValue = (
+  a: EntitlementValue | undefined,
+  b: EntitlementValue | undefined,
+  f: Feature
+) => a?.value.case === b?.value.case && valueLabel(a, f) === valueLabel(b, f)
 
 /** A fold's running value; `unconstrained` on a level other than the feature's own, before any row. */
 type Acc = EntitlementValue | 'unconstrained' | undefined
 
 /** One Add, Raise to or Cap at row over the running value, as the server applies it; unset when it changes nothing. */
-function step(acc: Acc, v: EntitlementValue, effect: EntitlementEffect, quantity: number, f: Feature) {
+function step(
+  acc: Acc,
+  v: EntitlementValue,
+  effect: EntitlementEffect,
+  quantity: number,
+  f: Feature
+) {
   const current = acc === 'unconstrained' ? undefined : acc
   let next: EntitlementValue | undefined
   if (effect === EntitlementEffect.CAP_AT)
-    next = acc === 'unconstrained' ? v : current && compareValues(v, current, f) === -1 ? v : undefined
+    next =
+      acc === 'unconstrained' ? v : current && compareValues(v, current, f) === -1 ? v : undefined
   else if (isOffValue(v) || quantity === 0 || acc === 'unconstrained') next = undefined
   else if (effect === EntitlementEffect.ADD && isAdditive(f)) next = added(current, v, quantity)
   else next = current && compareValues(v, current, f) !== 1 ? undefined : v
@@ -409,12 +459,21 @@ const TIER_SOURCE: Record<Tier, Source> = {
   [Tier.RESOURCE_OVERRIDE]: 'resource',
 }
 
-const granted = (r: FoldRow & { value: EntitlementValue }): EntitlementValue => {
+// On/off rows (a credit limit's too) carry no amount for units to multiply.
+const granted = (r: FoldRow & { value: EntitlementValue }, f: Feature): EntitlementValue => {
   const inner = r.value.value
-  if (r.units === undefined || inner.case !== 'meteredValue' || !inner.value.enabled || !inner.value.limit)
+  if (
+    isOnOff(f) ||
+    r.units === undefined ||
+    inner.case !== 'meteredValue' ||
+    !inner.value.enabled ||
+    !inner.value.limit
+  )
     return r.value
   const limit = new Decimal(inner.value.limit).times(r.units).toString()
-  return create(EntitlementValueSchema, { value: { case: 'meteredValue', value: { enabled: true, limit } } })
+  return create(EntitlementValueSchema, {
+    value: { case: 'meteredValue', value: { enabled: true, limit } },
+  })
 }
 
 /**
@@ -439,17 +498,22 @@ export function foldRows(
       .filter(r => effectOf(r) === EntitlementEffect.SET)
       .reduce<(typeof kept)[number] | undefined>((best, r) => {
         if (!best) return r
-        const bySpecificity = specificity(clausesOf(r.condition)) - specificity(clausesOf(best.condition))
+        const bySpecificity =
+          specificity(clausesOf(r.condition)) - specificity(clausesOf(best.condition))
         if (bySpecificity !== 0) return bySpecificity > 0 ? r : best
-        return compareValues(granted(r), granted(best), f) === 1 ? r : best
+        return compareValues(granted(r, f), granted(best, f), f) === 1 ? r : best
       }, undefined)
     if (winner) {
-      acc = granted(winner)
+      acc = granted(winner, f)
       applied = [winner.key]
     }
-    for (const effect of [EntitlementEffect.ADD, EntitlementEffect.RAISE_TO, EntitlementEffect.CAP_AT]) {
+    for (const effect of [
+      EntitlementEffect.ADD,
+      EntitlementEffect.RAISE_TO,
+      EntitlementEffect.CAP_AT,
+    ]) {
       for (const r of kept.filter(r => effectOf(r) === effect)) {
-        const next = step(acc, granted(r), effect, r.quantity, f)
+        const next = step(acc, granted(r, f), effect, r.quantity, f)
         if (next) {
           acc = next
           applied.push(r.key)
@@ -461,17 +525,26 @@ export function foldRows(
 }
 
 /** A resolved preview's value as an entitlement value, for folding rows over it. */
-export const resolvedEntitlementValue = (r: ResolvedEntitlement | undefined): EntitlementValue | undefined => {
+export const resolvedEntitlementValue = (
+  r: ResolvedEntitlement | undefined
+): EntitlementValue | undefined => {
   const inner = r?.value
   switch (inner?.case) {
     case 'boolean':
-      return create(EntitlementValueSchema, { value: { case: 'booleanValue', value: { enabled: inner.value.enabled } } })
+      return create(EntitlementValueSchema, {
+        value: { case: 'booleanValue', value: { enabled: inner.value.enabled } },
+      })
     case 'metered':
       return create(EntitlementValueSchema, {
-        value: { case: 'meteredValue', value: { enabled: inner.value.enabled, limit: inner.value.limit } },
+        value: {
+          case: 'meteredValue',
+          value: { enabled: inner.value.enabled, limit: inner.value.limit },
+        },
       })
     case 'config':
-      return create(EntitlementValueSchema, { value: { case: 'configValue', value: inner.value.value ?? {} } })
+      return create(EntitlementValueSchema, {
+        value: { case: 'configValue', value: inner.value.value ?? {} },
+      })
     default:
       return undefined
   }
@@ -486,7 +559,9 @@ export function addOnOutcome(
 ): string {
   const label = (v: EntitlementValue | undefined) => (v ? capitalize(valueLabel(v)) : '—')
   const from = label(base)
-  const counts = multiInstance && effectOf(row) === EntitlementEffect.ADD ? [1, 2] : [1]
+  // Only an amount grows with the instances held: an on/off value is on from the first.
+  const counts =
+    multiInstance && effectOf(row) === EntitlementEffect.ADD && isAdditive(f) ? [1, 2] : [1]
   const results = counts.map(n => label(applyRow(base, row, n, f)))
   if (results.every(r => r === from)) return `${from} · unchanged`
   return counts.length > 1
@@ -494,11 +569,42 @@ export function addOnOutcome(
     : `${from} → ${results[0]}`
 }
 
+// ── Credit balances ───────────────────────────────────────────────────────────
+
+type CreditUnitNames = { name: string; pluralName: string }
+
+const isOne = (amount: string) => {
+  try {
+    return new Decimal(amount).abs().eq(1)
+  } catch {
+    return false
+  }
+}
+
+/** "600 Email credits", "1 Email credit". */
+export const creditAmountLabel = (amount: string, unit: CreditUnitNames | undefined) => {
+  const noun = isOne(amount) ? (unit?.name ?? 'credit') : (unit?.pluralName ?? 'credits')
+  return `${formatDecimalGrouped(amount)} ${noun}`
+}
+
+/** "600 Email credits left": a credit-counted level's `remaining`. */
+export const creditsLeftLabel = (remaining: string, unit: CreditUnitNames | undefined) =>
+  `${creditAmountLabel(remaining, unit)} left`
+
+export const isCreditDepleted = (remaining: string | undefined) =>
+  remaining !== undefined && !(Number(remaining) > 0)
+
 // ── Policy ────────────────────────────────────────────────────────────────────
 
+/** How a limit is counted, which decides the policy it takes. */
+export type LimitCounting = 'events' | 'app' | 'credits'
+
+export const countingOf = (f: Feature | undefined): LimitCounting =>
+  isAppCounted(f) ? 'app' : isCreditCounted(f) ? 'credits' : 'events'
+
 const RESETS_LABEL: Record<PolicyResets, string> = {
-  [PolicyResets.UNSPECIFIED]: 'resets each billing cycle',
-  [PolicyResets.BILLING_CYCLE]: 'resets each billing cycle',
+  [PolicyResets.UNSPECIFIED]: 'resets each billing period',
+  [PolicyResets.BILLING_CYCLE]: 'resets each billing period',
   [PolicyResets.CALENDAR]: 'resets each calendar {n}',
   [PolicyResets.FIXED]: 'resets every {n}',
   [PolicyResets.SLIDING]: 'over the last {n}',
@@ -511,7 +617,16 @@ const periodLabel = (p: FeaturePolicy) => {
   return interval === 1 ? unit : `${interval} ${unit}s`
 }
 
-export function policyLabel(p: FeaturePolicy | undefined, appCounted: boolean): string {
+/** A credit limit's choice at zero balance, in the words of its select, wherever it reads. */
+export const CREDIT_DENIED_STATUS = 'Deny access'
+export const CREDIT_ALLOWED_STATUS = 'Allow overage'
+
+export const creditPolicyStatus = (p: FeaturePolicy | undefined) =>
+  p?.atLimit === PolicyAtLimit.ALLOW_AND_BILL ? CREDIT_ALLOWED_STATUS : CREDIT_DENIED_STATUS
+
+export function policyLabel(p: FeaturePolicy | undefined, counting: LimitCounting): string {
+  if (counting === 'credits') return creditPolicyStatus(p)
+  const appCounted = counting === 'app'
   if (!p) return appCounted ? 'Deny new at limit · never resets' : '—'
   const resets = appCounted ? 'never resets' : RESETS_LABEL[p.resets].replace('{n}', periodLabel(p))
   const atLimit =
@@ -527,7 +642,7 @@ export function policyLabel(p: FeaturePolicy | undefined, appCounted: boolean): 
 }
 
 export const RESETS_OPTIONS = [
-  ['BILLING_CYCLE', 'Each billing cycle'],
+  ['BILLING_CYCLE', 'Each billing period'],
   ['CALENDAR', 'On calendar boundaries'],
   ['FIXED', 'Every period from activation'],
   ['SLIDING', 'Over the last period'],
@@ -536,7 +651,20 @@ export const RESETS_OPTIONS = [
 
 export const PERIOD_UNITS = ['HOUR', 'DAY', 'WEEK', 'MONTH', 'YEAR'] as const
 
-const windowed = (resets: string) => resets === 'CALENDAR' || resets === 'FIXED' || resets === 'SLIDING'
+/** "When the limit is reached" of a limit with an amount; one counted by your app only denies new usage. */
+export const AT_LIMIT_OPTIONS = [
+  ['DENY', 'Deny access'],
+  ['ALLOW_AND_BILL', 'Allow overage'],
+] as const
+
+/** A credit balance never resets and takes no grace or alerts: it denies access or allows overage. */
+export const CREDIT_AT_LIMIT_OPTIONS = [
+  ['DENY_NEW', CREDIT_DENIED_STATUS],
+  ['ALLOW_AND_BILL', CREDIT_ALLOWED_STATUS],
+] as const
+
+const windowed = (resets: string) =>
+  resets === 'CALENDAR' || resets === 'FIXED' || resets === 'SLIDING'
 
 export const policySchema = z
   .object({
@@ -561,37 +689,66 @@ export const policySchema = z
 
 export type PolicyForm = z.infer<typeof policySchema>
 
-export const policyToForm = (p: FeaturePolicy | undefined, appCounted: boolean): PolicyForm => ({
-  resets: appCounted
-    ? 'NEVER'
-    : p && p.resets !== PolicyResets.UNSPECIFIED
-      ? (PolicyResets[p.resets] as PolicyForm['resets'])
-      : 'BILLING_CYCLE',
+/** Where denying access is not available (no usage controls), a new credit limit allows overage. */
+export type PolicyDefaults = { creditDeny?: boolean }
+
+const atLimitToForm = (
+  p: FeaturePolicy | undefined,
+  counting: LimitCounting,
+  { creditDeny = true }: PolicyDefaults
+): PolicyForm['atLimit'] => {
+  if (counting === 'app') return 'DENY_NEW'
+  if (p?.atLimit === PolicyAtLimit.ALLOW_AND_BILL) return 'ALLOW_AND_BILL'
+  if (counting !== 'credits') return 'DENY'
+  return p || creditDeny ? 'DENY_NEW' : 'ALLOW_AND_BILL'
+}
+
+export const policyToForm = (
+  p: FeaturePolicy | undefined,
+  counting: LimitCounting,
+  defaults: PolicyDefaults = {}
+): PolicyForm => ({
+  resets:
+    counting !== 'events'
+      ? 'NEVER'
+      : p && p.resets !== PolicyResets.UNSPECIFIED
+        ? (PolicyResets[p.resets] as PolicyForm['resets'])
+        : 'BILLING_CYCLE',
   periodUnit: p?.period ? (CalendarUnit[p.period.unit] as PolicyForm['periodUnit']) : 'MONTH',
   periodInterval: String(p?.period?.interval ?? 1),
-  atLimit: appCounted
-    ? 'DENY_NEW'
-    : p?.atLimit === PolicyAtLimit.ALLOW_AND_BILL
-      ? 'ALLOW_AND_BILL'
-      : 'DENY',
+  atLimit: atLimitToForm(p, counting, defaults),
   gracePct: p?.gracePct ? String(p.gracePct) : '',
-  thresholds: formatThresholds(p?.thresholds ?? [80, 100]),
+  thresholds: counting === 'credits' ? '' : formatThresholds(p?.thresholds ?? [80, 100]),
 })
 
-/** A limit counted by the app never resets and only blocks new usage, without grace. */
+/**
+ * A limit counted by the app never resets and only denies new usage, without grace. One counted
+ * from credits never resets either, and the wallet's low-balance thresholds are its alerts.
+ */
 export const policyFromForm = (
   p: PolicyForm,
-  appCounted: boolean
-): MessageInitShape<typeof FeaturePolicySchema> => ({
-  resets: appCounted ? PolicyResets.NEVER : PolicyResets[p.resets],
-  period:
-    !appCounted && windowed(p.resets)
-      ? { unit: CalendarUnit[p.periodUnit], interval: Number(p.periodInterval) }
-      : undefined,
-  atLimit: appCounted ? PolicyAtLimit.DENY_NEW : PolicyAtLimit[p.atLimit],
-  gracePct: !appCounted && p.atLimit === 'DENY' && p.gracePct ? Number(p.gracePct) : 0,
-  thresholds: parseThresholds(p.thresholds),
-})
+  counting: LimitCounting
+): MessageInitShape<typeof FeaturePolicySchema> => {
+  if (counting === 'credits')
+    return {
+      resets: PolicyResets.NEVER,
+      atLimit:
+        p.atLimit === 'ALLOW_AND_BILL' ? PolicyAtLimit.ALLOW_AND_BILL : PolicyAtLimit.DENY_NEW,
+      gracePct: 0,
+      thresholds: [],
+    }
+  const appCounted = counting === 'app'
+  return {
+    resets: appCounted ? PolicyResets.NEVER : PolicyResets[p.resets],
+    period:
+      !appCounted && windowed(p.resets)
+        ? { unit: CalendarUnit[p.periodUnit], interval: Number(p.periodInterval) }
+        : undefined,
+    atLimit: appCounted ? PolicyAtLimit.DENY_NEW : PolicyAtLimit[p.atLimit],
+    gracePct: !appCounted && p.atLimit === 'DENY' && p.gracePct ? Number(p.gracePct) : 0,
+    thresholds: parseThresholds(p.thresholds),
+  }
+}
 
 // ── Explain ───────────────────────────────────────────────────────────────────
 
@@ -623,7 +780,11 @@ export const isWarningReason = (reason: CheckReason | undefined) =>
   reason === CheckReason.USAGE_UNAVAILABLE
 
 /** "Needs a site" for `RESOURCE_REQUIRED`: the code stays in tooltips. */
-export const reasonLabel = (reason: CheckReason | undefined, type: ResourceType | undefined) => {
+export const reasonLabel = (
+  reason: CheckReason | undefined,
+  type: ResourceType | undefined,
+  creditCounted = false
+) => {
   switch (reason) {
     case CheckReason.RESOURCE_REQUIRED:
       return `Needs a ${type ? lower(type.name) : 'resource'}`
@@ -640,7 +801,7 @@ export const reasonLabel = (reason: CheckReason | undefined, type: ResourceType 
     case CheckReason.BUDGET_EXCEEDED:
       return 'Budget exceeded'
     case CheckReason.CREDIT_EXHAUSTED:
-      return 'Credit exhausted'
+      return creditCounted ? 'Not enough credits' : 'Credit exhausted'
     default:
       return undefined
   }

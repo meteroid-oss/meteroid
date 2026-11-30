@@ -9,12 +9,17 @@ use crate::services::credit::forecast::{
 use crate::services::credit::value_application::quoted_subtotal;
 use crate::services::credit::wallet_purchase::AUTOMATIC_TOP_UP_NAMESPACE;
 use crate::services::entitlements::limits::level_monitor_id;
+use crate::services::entitlements::resolve::{credit_balance, credit_spender};
+use crate::services::entitlements::winning;
 use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::ids::{
     BaseId, BillableMetricId, CreditGrantId, CustomerId, EntitlementEntityId, InvoiceId,
     SubscriptionAddOnId, SubscriptionId, SubscriptionPriceComponentId, TenantId,
 };
 use diesel_models::billable_metrics::BillableMetricRow;
+use diesel_models::credit_units::CreditUnitRow;
+use diesel_models::customer_credit::PlanCreditRuleRow;
+use diesel_models::enums::CreditExhaustedRuleEnum;
 use diesel_models::query::portal_credit::{
     list_active_slots, list_applied_coupons_for_subscriptions, list_customer_invoice_numbers,
     list_portal_grant_details, list_portal_ledger_kind_totals,
@@ -29,12 +34,16 @@ use meteroid_domain::credit::{
     AutomaticTopUp, CreditGrant, CreditGrantSource, CreditGrantState, CreditWallet, GrantRollover,
     LedgerEntryKind, PortalCreditCapabilities,
 };
+use meteroid_domain::credit_exhausted::UsageAtZero;
 use meteroid_domain::credit_outlook::CreditOutlook;
+use meteroid_domain::entitlement_checks::LevelValue;
 use meteroid_domain::entitlement_fold::EvalLevel;
+use meteroid_domain::entitlement_fold::GrantValue;
 use meteroid_domain::entitlements::{EffectiveEntitlementValue, OverageBehavior};
 use meteroid_domain::enums::SubscriptionStatusEnum;
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::invoice_lines::LineItem;
+use meteroid_domain::portal_credit::PortalCreditLimit;
 use meteroid_domain::portal_credit::{
     PortalCreditGrant, PortalCreditOverview, PortalCreditSource, PortalCreditTotals,
     PortalExpiringCredit, PortalLimitGroupUsage, PortalLimitOrigin, PortalNextCredit,
@@ -1100,6 +1109,95 @@ impl ServicesEdge {
             limit.reached_at = limit
                 .window_start
                 .and_then(|start| reached_at(&crossings, monitor_ids, start));
+        }
+        Ok(limits)
+    }
+
+    /// The limits counted from a credit balance the customer may draw on, each with the balance
+    /// left in its unit (ADR 0011 §3.15).
+    pub async fn portal_credit_limits(
+        &self,
+        tenant_id: TenantId,
+        customer_id: CustomerId,
+    ) -> StoreResult<Vec<PortalCreditLimit>> {
+        let now = common_clock::now();
+        let mut conn = self.store.get_conn().await?;
+        let resolved = self
+            .store
+            .resolve_customer_entitlements(&mut conn, tenant_id, customer_id, None, None, now)
+            .await?;
+        let plan_rules = if self.store.hooks.credit.available()
+            && resolved
+                .features
+                .iter()
+                .any(|feature| feature.feature.kind.credit_unit_id().is_some())
+        {
+            PlanCreditRuleRow::list_for_customers(&mut conn, tenant_id, &[customer_id]).await?
+        } else {
+            Vec::new()
+        };
+        let mut limits = Vec::new();
+        let mut balances = HashMap::new();
+        for feature in resolved.features {
+            let Some(unit_id) = feature.feature.kind.credit_unit_id() else {
+                continue;
+            };
+            let Some(level) = feature.levels.iter().find(|l| l.own) else {
+                continue;
+            };
+            if level.value != LevelValue::Value(GrantValue::Boolean(true)) {
+                continue;
+            }
+            let Some(unit) = CreditUnitRow::find_by_id(&mut conn, tenant_id, unit_id).await? else {
+                continue;
+            };
+            let spender = credit_spender(&feature.feature, level);
+            let balance = match balances.get(&(unit_id, spender)) {
+                Some(balance) => *balance,
+                None => {
+                    let balance = credit_balance(
+                        &mut conn,
+                        self.store.hooks.credit.as_ref(),
+                        tenant_id,
+                        customer_id,
+                        unit_id,
+                        spender,
+                        now,
+                    )
+                    .await?;
+                    balances.insert((unit_id, spender), balance);
+                    balance
+                }
+            };
+            let origin = match winning(&level.explain).map(|c| c.source) {
+                Some(EntitlementEntityId::Customer(_) | EntitlementEntityId::Subscription(_)) => {
+                    PortalLimitOrigin::Account
+                }
+                _ => PortalLimitOrigin::Plan,
+            };
+            let billed_past_zero = !balance.pauses(level.policy.at_limit);
+            let code = unit.code.trim().to_uppercase();
+            // A wallet that never pauses lifts the plans' caps as it lifts their pause.
+            let overage_capped = billed_past_zero
+                && balance.usage_at_zero == UsageAtZero::FollowPlan
+                && plan_rules.iter().any(|row| {
+                    row.denomination == code
+                        && row.credit_exhausted_rule == CreditExhaustedRuleEnum::InvoiceUpTo
+                });
+            limits.push(PortalCreditLimit {
+                feature_id: feature.feature.id,
+                name: feature.feature.name.clone(),
+                origin,
+                remaining: balance.remaining(),
+                unit_name: unit.name,
+                unit_plural_name: unit.plural_name,
+                warning: balance.low,
+                exhausted: balance.balance <= Decimal::ZERO
+                    && balance.pauses(level.policy.at_limit),
+                billed_past_zero,
+                overage_capped,
+                wallet_id: balance.wallet_id,
+            });
         }
         Ok(limits)
     }

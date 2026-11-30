@@ -328,6 +328,38 @@ pub struct LimitCrossing {
     pub fired_at: DateTime<Utc>,
 }
 
+/// What a wallet holds for usage now, in its minor units.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WalletBalance {
+    pub balance_minor: i64,
+    pub as_of: DateTime<Utc>,
+    /// The usage not invoiced yet is taken out.
+    pub live: bool,
+}
+
+/// Whose usage a limit counted from a credit balance reads the balance for (ADR 0011 §3.15): the
+/// subscription deciding its level, else credit belonging to no subscription; and the feature's
+/// product, else credit restricted to no product.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CreditSpender {
+    pub subscription_id: Option<SubscriptionId>,
+    pub product_id: Option<ProductId>,
+}
+
+impl CreditSpender {
+    /// Whether the grant can pay this spender's usage.
+    pub fn pays(&self, scoped: &diesel_models::customer_credit::ScopedGrantRow) -> bool {
+        scoped
+            .grant
+            .subscription_id
+            .is_none_or(|own| self.subscription_id == Some(own))
+            && (scoped.product_ids.is_empty()
+                || self
+                    .product_id
+                    .is_some_and(|product| scoped.product_ids.contains(&product)))
+    }
+}
+
 /// What the live usage controls hold of all of a customer's wallets.
 #[derive(Debug, Clone, Default)]
 pub struct LiveWallets {
@@ -561,6 +593,25 @@ pub trait CreditControlHooks: Send + Sync {
         _customer_id: CustomerId,
     ) -> StoreResult<HashMap<CreditGrantId, i64>> {
         Ok(HashMap::new())
+    }
+
+    /// What `spender` can spend of the wallet, as a limit counted from a credit balance reads it
+    /// (ADR 0011 §3.15). Core's own reads the ledger: the usage not invoiced yet is not taken out.
+    async fn wallet_balance(
+        &self,
+        conn: &mut PgConn,
+        wallet: &CustomerCreditAccountRow,
+        spender: CreditSpender,
+        now: DateTime<Utc>,
+    ) -> StoreResult<WalletBalance> {
+        Ok(WalletBalance {
+            balance_minor: crate::repositories::credit::customer_credit::spendable_minor_tx(
+                conn, wallet, spender, now,
+            )
+            .await?,
+            as_of: now,
+            live: false,
+        })
     }
 
     /// One per currency the customer holds a wallet in.

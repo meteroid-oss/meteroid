@@ -104,6 +104,14 @@ pub struct EntitlementLevel {
     )]
     #[schema(value_type = Option<String>, format = "decimal")]
     pub used: Option<Decimal>,
+    /// A limit counted from credits that is `on`: the credit in its unit the deciding
+    /// subscription can spend, never below 0.
+    #[serde(
+        with = "rust_decimal::serde::str_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<String>, format = "decimal")]
+    pub remaining: Option<Decimal>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window: Option<UsageWindow>,
     /// The subscription whose value applies here, when several include the feature.
@@ -197,6 +205,7 @@ fn level_of(feature: &Feature, level: SnapshotLevel, codes: &Codes) -> Entitleme
         reason,
         policy: limit.then(|| (&level.policy).into()),
         used: if limit { level.used } else { None },
+        remaining: level.remaining.map(|remaining| remaining.normalize()),
         window: level
             .window
             .as_ref()

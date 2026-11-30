@@ -244,7 +244,7 @@ impl Services {
             .iter()
             .map(|target| target.details.subscription.plan_version_id)
             .collect();
-        let mut rates = OverageRates::load(
+        let rates = OverageRates::load(
             conn,
             tenant_id,
             customer_id,
@@ -321,8 +321,13 @@ impl Services {
                         };
                         block.covered = shares.next().unwrap_or(0);
                         let price_rate = *block.price_rate.get_or_insert(block.rate);
-                        block.rate =
-                            rates.rate(block.unit_id, &block.code, plan_version_id, price_rate);
+                        block.rate = rates.rate(
+                            block.unit_id,
+                            &block.code,
+                            plan_version_id,
+                            price_rate,
+                            block.consumed > block.covered,
+                        )?;
                         let money = overage_money(block, precision)?;
                         line.amount_subtotal = money;
                         line.taxable_amount = money;

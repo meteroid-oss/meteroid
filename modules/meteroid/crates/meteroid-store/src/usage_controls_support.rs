@@ -66,6 +66,7 @@ pub mod ledger {
     pub use crate::repositories::credit::customer_credit::grant_products_tx;
     pub use crate::repositories::credit::customer_credit::lock_customer_tx;
     pub use crate::repositories::credit::customer_credit::normalized_currency;
+    pub use crate::repositories::credit::customer_credit::spendable_minor_tx;
 }
 
 pub mod entitlements {

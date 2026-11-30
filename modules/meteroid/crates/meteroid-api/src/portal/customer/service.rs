@@ -420,6 +420,18 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
             .portal_usage_limits(tenant, customer_id)
             .await
             .map_err(Into::<PortalCustomerApiError>::into)?;
+        let credit_limits = self
+            .services
+            .portal_credit_limits(tenant, customer_id)
+            .await
+            .map_err(Into::<PortalCustomerApiError>::into)?;
+        let origin = |origin: PortalLimitOrigin| -> i32 {
+            match origin {
+                PortalLimitOrigin::Plan => LimitOrigin::Plan,
+                PortalLimitOrigin::Account => LimitOrigin::Account,
+            }
+            .into()
+        };
         let group =
             |usage: meteroid_domain::portal_credit::PortalLimitGroupUsage| LimitGroupUsage {
                 group: usage.group.into_iter().collect(),
@@ -452,6 +464,22 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
                         limit.unit_singular,
                         limit.unit_plural,
                     ),
+                })
+                .collect(),
+            credit_limits: credit_limits
+                .into_iter()
+                .map(|limit| CreditLimitStatus {
+                    id: limit.feature_id.as_proto(),
+                    name: limit.name,
+                    origin: origin(limit.origin),
+                    remaining: limit.remaining.normalize().to_string(),
+                    unit_name: limit.unit_name,
+                    unit_plural_name: limit.unit_plural_name,
+                    warning: limit.warning,
+                    exhausted: limit.exhausted,
+                    billed_past_zero: limit.billed_past_zero,
+                    overage_capped: limit.overage_capped,
+                    wallet_id: limit.wallet_id.map(|id| id.as_proto()),
                 })
                 .collect(),
         }))

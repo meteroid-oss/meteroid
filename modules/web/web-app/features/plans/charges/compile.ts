@@ -74,7 +74,7 @@ export const MODEL_LABELS: Record<RatingModel, string> = {
   percentage: 'Percentage',
   dynamic: 'Price from events',
   included: 'Included + overage',
-  credit_pack: 'Credit pack',
+  credit_pack: 'Credits',
 }
 
 export function modelsFor(source: QuantitySource): RatingModel[] {
@@ -502,7 +502,7 @@ export const PRESETS: ChargePreset[] = [
   },
   {
     id: 'credit',
-    label: 'Credit pack',
+    label: 'Credits',
     shape: { source: 'fixed', model: 'credit_pack', recurrence: 'recurring', billing: 'advance' },
   },
   { id: 'include', label: 'Include without price' },

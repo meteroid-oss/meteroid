@@ -7,7 +7,7 @@ use crate::enums::SubscriptionFeeBillingPeriod;
 use crate::subscription_components::SubscriptionComponent;
 use crate::subscription_coupons::AppliedCouponDetailed;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
-use common_domain::ids::{BillableMetricId, FeatureId, SubscriptionId};
+use common_domain::ids::{BillableMetricId, FeatureId, SubscriptionId, WalletId};
 use rust_decimal::Decimal;
 use std::collections::{BTreeMap, HashMap};
 
@@ -127,6 +127,29 @@ pub enum PortalLimitOrigin {
 pub struct PortalLimitGroupUsage {
     pub group: BTreeMap<String, String>,
     pub used: Decimal,
+}
+
+/// A limit counted from a credit balance, as the customer may still use it (ADR 0011 §3.15).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PortalCreditLimit {
+    pub feature_id: FeatureId,
+    pub name: String,
+    pub origin: PortalLimitOrigin,
+    /// What the subscription deciding the feature can spend in the unit, never below 0.
+    pub remaining: Decimal,
+    pub unit_name: String,
+    pub unit_plural_name: String,
+    /// At zero, or below one of the wallet's low-balance thresholds.
+    pub warning: bool,
+    /// No credit is left and usage stops at zero: the feature is refused.
+    pub exhausted: bool,
+    /// Usage past the balance goes on and is invoiced (allow overage).
+    pub billed_past_zero: bool,
+    /// Billed past zero only up to a cap each billing period, on at least one of the customer's
+    /// subscriptions: past it, that subscription's usage in the unit is refused.
+    pub overage_capped: bool,
+    /// The customer's wallet in the unit, where credit is added; none before the first grant.
+    pub wallet_id: Option<WalletId>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

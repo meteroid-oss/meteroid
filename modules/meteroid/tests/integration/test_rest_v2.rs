@@ -115,6 +115,26 @@ pub(crate) async fn fixture() -> Fixture {
     crate::helpers::init::logging();
     let database = meteroid_it::container::create_seeded_test_database(SeedLevel::PLANS).await;
     let setup = meteroid_it::container::start_meteroid(database, SeedLevel::PLANS).await;
+    fixture_over(setup).await
+}
+
+/// `fixture`, the edition claiming the usage controls: a credit limit may deny access at zero.
+pub(crate) async fn credit_controls_fixture() -> Fixture {
+    crate::helpers::init::logging();
+    let database = meteroid_it::container::create_seeded_test_database(SeedLevel::PLANS).await;
+    let modules = meteroid_testkit::editions::core_test_modules_claiming_credit_controls();
+    let instance = modules.edition.instance();
+    let setup = meteroid_it::container::start_meteroid_with_modules(
+        database,
+        SeedLevel::PLANS,
+        instance,
+        modules,
+    )
+    .await;
+    fixture_over(setup).await
+}
+
+async fn fixture_over(setup: MeteroidSetup) -> Fixture {
     let auth = meteroid_it::svc_auth::login(setup.channel.clone()).await;
     let clients = AllClients::from_channel(
         setup.channel.clone(),

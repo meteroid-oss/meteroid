@@ -2,6 +2,7 @@ import Decimal from 'decimal.js'
 
 import { formatPerUnit, rawQuantity, unitNoun, unitPlural } from '@/features/billing/metrics/units'
 import { TERMS, hasTerm, termAdverb, termPer } from '@/features/plans/currencies/priceCells'
+import { creditChargeName } from '@/features/pricing/creditCharge'
 import { fixedQuantityTotal } from '@/features/pricing/fixedQuantity'
 import { cardRatesLabelOfMultiplier } from '@/features/productCatalog/ratecards/markup'
 import { currencyPrecision } from '@/lib/data/currency-precision'
@@ -29,7 +30,10 @@ type Priced = Pick<Price, 'pricing' | 'cadence' | 'currency' | 'creditUnit'>
 type TierRow = { firstUnit: bigint; unitPrice: string; flatFee?: string }
 type Money = (amount: string | Decimal) => string
 
-const compactFormat = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
+const compactFormat = new Intl.NumberFormat('en-US', {
+  notation: 'compact',
+  maximumFractionDigits: 1,
+})
 const countFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 6 })
 
 /** An amount in `currency`, cents only when it has some: "$99", "$0.0004", "€12.50". */
@@ -51,7 +55,8 @@ export const money =
     }
   }
 
-const credits: Money = amount => `${countFormat.format(new Decimal(amount || 0).toNumber())} credits`
+const credits: Money = amount =>
+  `${countFormat.format(new Decimal(amount || 0).toNumber())} credits`
 
 /** The fee's money, and usage's: credits when the price is in a credit unit. */
 const formatters = (price: Priced) => {
@@ -116,7 +121,9 @@ const volume = (rows: TierRow[], m: Money, per: string, unit?: MetricUnit) => {
 /** "per 1M tokens", "per 10 seats": a package's block. */
 const perBlock = (blockSize: bigint, unit?: MetricUnit) => {
   const raw = rawQuantity(blockSize, unit) ?? Number(blockSize)
-  return raw === 1 ? `per ${unitNoun(1, unit)}` : `per ${compact(blockSize, unit)} ${unitNoun(raw, unit)}`
+  return raw === 1
+    ? `per ${unitNoun(1, unit)}`
+    : `per ${compact(blockSize, unit)} ${unitNoun(raw, unit)}`
 }
 
 /** A usage model in words, `per` naming its unit ("per unit", "per 1M tokens", "each"). */
@@ -141,10 +148,9 @@ const modelWords = (
       const low = Decimal.min(...rates)
       const high = Decimal.max(...rates)
       // Rates per 1M units read "per 1M tokens".
-      const each =
-        new Decimal(model.value.unitSize || 1).equals(1)
-          ? per
-          : `per ${compactFormat.format(Number(model.value.unitSize))} ${unitNoun(2, unit)}`
+      const each = new Decimal(model.value.unitSize || 1).equals(1)
+        ? per
+        : `per ${compactFormat.format(Number(model.value.unitSize))} ${unitNoun(2, unit)}`
       return low.equals(high)
         ? `${m(low)} ${each}, by dimension`
         : `${m(low)} to ${m(high)} ${each}, by dimension`
@@ -294,7 +300,8 @@ export const countsWords = (price: Priced | undefined, ctx: ChargeContext = {}):
       const amount = new Decimal(pricing.value.creditAmount || 0).mul(
         Math.max(pricing.value.quantity, 1)
       )
-      return `Credit pack, ${countFormat.format(amount.toNumber())} credits`
+      const name = creditChargeName(pricing.value.unitPrice, pricing.value.once)
+      return `${name}, ${countFormat.format(amount.toNumber())} credits`
     }
     default:
       return ''

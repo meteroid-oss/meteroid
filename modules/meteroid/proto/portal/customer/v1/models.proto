@@ -122,6 +122,28 @@ message UsageLimitStatus {
   optional meteroid.api.entitlements.v1.ProductRef product = 16;
 }
 
+// A limit counted from a credit balance: what the customer's balance in its unit still allows.
+message CreditLimitStatus {
+  string id = 1;
+  string name = 2;
+  LimitOrigin origin = 3;
+  // The balance left in the credit unit, never below 0.
+  string remaining = 4;
+  string unit_name = 5;
+  string unit_plural_name = 6;
+  // At zero, or below one of the wallet's low-balance thresholds.
+  bool warning = 7;
+  // No credit is left and usage stops at zero: the feature is refused.
+  bool exhausted = 8;
+  // The customer's wallet in the unit, where credit is added; unset before the first grant.
+  optional string wallet_id = 9;
+  // Usage past the balance goes on and is invoiced (allow overage).
+  bool billed_past_zero = 10;
+  // Invoiced past the balance only up to a cap each billing period, on at least one of the
+  // customer's subscriptions; past it, that subscription's usage is refused.
+  bool overage_capped = 11;
+}
+
 message LimitGroupUsage {
   map<string, string> group = 1;
   string used = 2;

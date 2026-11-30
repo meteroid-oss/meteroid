@@ -53,3 +53,36 @@ pub fn core_test_modules() -> Modules {
         ..Modules::core()
     }
 }
+
+/// Claims the usage controls without running their engine, so a core test sees what the store
+/// decides in an edition running them (Deny access on a credit limit, pausing rules); the balance
+/// stays core's ledger reading.
+struct ClaimedCreditControls;
+
+#[async_trait::async_trait]
+impl meteroid_store::hooks::CreditControlHooks for ClaimedCreditControls {
+    fn available(&self) -> bool {
+        true
+    }
+}
+
+struct CreditControlsClaimed;
+
+#[async_trait::async_trait]
+impl ApiModule for CreditControlsClaimed {
+    fn id(&self) -> &'static str {
+        "test-credit-controls-claimed"
+    }
+
+    fn credit_control_hooks(&self) -> Option<Arc<dyn meteroid_store::hooks::CreditControlHooks>> {
+        Some(Arc::new(ClaimedCreditControls))
+    }
+}
+
+/// `core_test_modules`, claiming the usage controls (`ClaimedCreditControls`).
+pub fn core_test_modules_claiming_credit_controls() -> Modules {
+    Modules {
+        api: vec![Arc::new(CoreTestedGates), Arc::new(CreditControlsClaimed)],
+        ..Modules::core()
+    }
+}

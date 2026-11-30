@@ -9,7 +9,9 @@ use rust_decimal::Decimal;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-pub use crate::entitlement_levels::{CheckReason, LevelUsage, LevelValue, ReasonType, Uncountable};
+pub use crate::entitlement_levels::{
+    CheckReason, CreditBalance, LevelUsage, LevelValue, ReasonType, Uncountable,
+};
 
 /// Whether a feature's values hold for the whole customer, or only per resource: only resource
 /// subscriptions include it, so its values are not OR-ed into a customer-wide one.
@@ -106,9 +108,10 @@ pub fn effective_usage_warnings(entitlements: &[EffectiveEntitlement]) -> Vec<St
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UsageSource {
-    /// Read at check time from metering and the app counts (core).
+    /// Read at check time from metering and the app counts (core); a credit balance as invoiced.
     Read,
-    /// From the live engine's level monitors (Enterprise).
+    /// From the live engine's level monitors, or a credit balance less the usage not invoiced yet
+    /// (Enterprise).
     Monitor,
 }
 
@@ -161,6 +164,8 @@ pub struct CheckLevelExplain {
     pub contributions: Vec<Contribution>,
     pub candidates: Vec<DecidingCandidate>,
     pub app_counts: Vec<AppCountExplain>,
+    /// A limit counted from a credit balance: the balance read.
+    pub credit_balance: Option<CreditBalance>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -171,6 +176,8 @@ pub struct CheckLevel {
     /// The level's limit when it is a number.
     pub limit: Option<Decimal>,
     pub used: Option<Decimal>,
+    /// A limit counted from a credit balance: the balance, never below 0.
+    pub remaining: Option<Decimal>,
     pub near_limit: bool,
     pub reset_at: Option<DateTime<Utc>>,
     /// A limit counted from events: the window its usage is counted over.
@@ -258,6 +265,8 @@ pub struct SnapshotLevel {
     pub deciding_subscription: Option<SubscriptionId>,
     pub window: Option<LevelWindow>,
     pub used: Option<Decimal>,
+    /// A limit counted from a credit balance: the balance, never below 0.
+    pub remaining: Option<Decimal>,
     /// Metering could not answer for `used`.
     pub usage_unavailable: bool,
     /// The row that set the value, named; `None` without a value.

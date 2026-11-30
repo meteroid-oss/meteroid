@@ -72,6 +72,8 @@ const LEAKS: &[&str] = &[
     "SELECT count(*) AS n FROM price_component c JOIN plan_version v ON v.id = c.plan_version_id, \
      billable_metric m WHERE v.tenant_id = $1 AND m.tenant_id <> v.tenant_id \
        AND c.legacy_fee::text LIKE '%' || m.id::text || '%'",
+    "SELECT count(*) AS n FROM feature f JOIN credit_unit u ON u.id = f.credit_unit_id \
+     WHERE f.tenant_id = $1 AND u.tenant_id <> f.tenant_id",
 ];
 
 #[tokio::test]
@@ -105,6 +107,23 @@ async fn test_copy_configuration_into_a_production_tenant() {
         &format!(
             "INSERT INTO dunning_policy (tenant_id, retry_days, exhausted_action) \
              VALUES ('{source}', '{{3,7}}', 'CANCEL_SUBSCRIPTION')"
+        ),
+    )
+    .await;
+    let unit = uuid::Uuid::now_v7();
+    execute(
+        &setup.store,
+        &format!(
+            "INSERT INTO credit_unit (id, tenant_id, code, name, plural_name, precision) \
+             VALUES ('{unit}', '{source}', 'EMAILS', 'Email', 'Emails', 0)"
+        ),
+    )
+    .await;
+    execute(
+        &setup.store,
+        &format!(
+            "INSERT INTO feature (tenant_id, name, code, feature_type, kind, limit_counted_by, credit_unit_id) \
+             VALUES ('{source}', 'Emails', 'emails', 'METERED', 'LIMIT', 'CREDITS', '{unit}')"
         ),
     )
     .await;
@@ -156,6 +175,16 @@ async fn test_copy_configuration_into_a_production_tenant() {
     for sql in LEAKS {
         assert_eq!(count(&setup.store, sql, target).await, 0, "{sql}");
     }
+    assert_eq!(
+        count(
+            &setup.store,
+            "SELECT count(*) AS n FROM feature WHERE tenant_id = $1 AND credit_unit_id IS NOT NULL",
+            target
+        )
+        .await,
+        1,
+        "the copied credit limit counts the copied unit"
+    );
     assert_eq!(
         count(
             &setup.store,

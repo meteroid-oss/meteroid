@@ -27,6 +27,15 @@ pub enum EntitlementRefusal {
     NotSubscribed,
     IdempotencyKeyReused,
     StaleSet,
+    /// Features counted from one credit unit disagree on what usage past zero does.
+    CreditRuleDisagreement,
+    /// Usage past zero in a credit unit would be invoiced at no money.
+    CreditOverageUnpriced,
+    CreditUnitArchived,
+    CreditUnitNotFound,
+    FeatureCodeTaken,
+    /// Deny access at zero on a credit limit needs the usage controls (the live balance).
+    CreditDenyNeedsEnterprise,
 }
 
 impl EntitlementRefusal {
@@ -36,15 +45,32 @@ impl EntitlementRefusal {
             Self::NotSubscribed => "NOT_SUBSCRIBED",
             Self::IdempotencyKeyReused => "IDEMPOTENCY_KEY_REUSED",
             Self::StaleSet => "STALE_SET",
+            Self::CreditRuleDisagreement => "CREDIT_RULE_DISAGREEMENT",
+            Self::CreditOverageUnpriced => "CREDIT_OVERAGE_UNPRICED",
+            Self::CreditUnitArchived => "CREDIT_UNIT_ARCHIVED",
+            Self::CreditUnitNotFound => "CREDIT_UNIT_NOT_FOUND",
+            Self::FeatureCodeTaken => "FEATURE_CODE_TAKEN",
+            Self::CreditDenyNeedsEnterprise => "CREDIT_DENY_NEEDS_ENTERPRISE",
         }
     }
 
-    /// The reused key and the stale set are conflicts, the others invalid arguments.
+    /// The reused key and the stale set are conflicts, a taken code a duplicate (`message` its
+    /// key), a capability of the edition a failed precondition, the others invalid arguments.
     pub fn report(self, message: impl Into<String>) -> error_stack::Report<StoreError> {
         let message = message.into();
         let error = match self {
             Self::IdempotencyKeyReused | Self::StaleSet => StoreError::Conflict(message),
-            Self::ResourceRequired | Self::NotSubscribed => StoreError::InvalidArgument(message),
+            Self::FeatureCodeTaken => StoreError::DuplicateValue {
+                entity: "feature",
+                key: Some(message),
+            },
+            Self::CreditDenyNeedsEnterprise => StoreError::FailedPrecondition(message),
+            Self::ResourceRequired
+            | Self::NotSubscribed
+            | Self::CreditRuleDisagreement
+            | Self::CreditOverageUnpriced
+            | Self::CreditUnitArchived
+            | Self::CreditUnitNotFound => StoreError::InvalidArgument(message),
         };
         error_stack::Report::new(error).attach_opaque(self)
     }

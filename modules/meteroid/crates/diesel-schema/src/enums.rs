@@ -937,6 +937,7 @@ pub enum FeatureValueTypeEnum {
 pub enum FeatureLimitCountedByEnum {
     Events,
     App,
+    Credits,
 }
 
 #[derive(diesel_derive_enum::DbEnum, Debug, Clone, Copy, PartialEq, Eq, Hash)]

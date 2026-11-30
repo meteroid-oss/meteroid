@@ -155,8 +155,9 @@ const ENTERPRISE_FEATURES: EnterpriseArea[] = [
         availability: 'free',
       },
       {
-        name: 'Credit packs',
-        description: 'Include credit in plans, add-ons and subscriptions, or sell it as packs.',
+        name: 'Included credits and credit packs',
+        description:
+          'Include credits in plans, add-ons and subscriptions, or sell them as credit packs.',
         availability: 'free',
       },
       {

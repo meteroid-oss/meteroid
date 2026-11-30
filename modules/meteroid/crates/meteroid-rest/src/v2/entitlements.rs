@@ -7,6 +7,7 @@ use crate::v2::Reader;
 use crate::v2::bounds;
 use crate::v2::problem::Problem;
 use chrono::{DateTime, Utc};
+use common_domain::ids::EntitlementEntityId;
 use common_domain::ids::{BaseId, FeatureId, ProductId, TenantId};
 use meteroid_domain::entitlement_fold::{Condition, Tier};
 use meteroid_domain::entitlements::{Entitlement as DomainEntitlement, EntitlementSpec, Feature};
@@ -89,13 +90,52 @@ async fn owner_codes(
     Ok(codes)
 }
 
+/// The credits each plan version and add-on among `rows`' owners grants of its rows' limits
+/// counted from credits, read from its credit charges (ADR 0011 §3.15).
+async fn load_credits(
+    state: &impl Reader,
+    tenant_id: TenantId,
+    codes: &mut Codes,
+    rows: &[&DomainEntitlement],
+) -> Result<(), Problem> {
+    let mut owners: Vec<EntitlementEntityId> = rows
+        .iter()
+        .filter(|row| {
+            matches!(
+                row.entity,
+                EntitlementEntityId::PlanVersion(_) | EntitlementEntityId::AddOn(_)
+            ) && codes
+                .features
+                .get(&row.feature_id)
+                .is_some_and(|feature| feature.counted_from_credits)
+        })
+        .map(|row| row.entity)
+        .collect();
+    owners.sort_by_key(|owner| owner.as_uuid());
+    owners.dedup();
+    let grants = state
+        .store()
+        .credit_grants_of_owners(tenant_id, &owners)
+        .await?;
+    for (owner, owner_grants) in grants {
+        for grant in owner_grants {
+            codes
+                .credits
+                .insert((owner, grant.feature_id), (&grant).into());
+        }
+    }
+    Ok(())
+}
+
 /// One owner's rows, canonical.
 pub async fn render(
     state: &impl Reader,
     tenant_id: TenantId,
     rows: Vec<DomainEntitlement>,
 ) -> Result<Vec<Entitlement>, Problem> {
-    let codes = owner_codes(state, tenant_id, &rows.iter().collect::<Vec<_>>()).await?;
+    let all: Vec<&DomainEntitlement> = rows.iter().collect();
+    let mut codes = owner_codes(state, tenant_id, &all).await?;
+    load_credits(state, tenant_id, &mut codes, &all).await?;
     Ok(canonical(&codes, rows))
 }
 
@@ -106,7 +146,8 @@ pub async fn render_each(
     owners: Vec<Vec<DomainEntitlement>>,
 ) -> Result<Vec<Vec<Entitlement>>, Problem> {
     let all: Vec<&DomainEntitlement> = owners.iter().flatten().collect();
-    let codes = owner_codes(state, tenant_id, &all).await?;
+    let mut codes = owner_codes(state, tenant_id, &all).await?;
+    load_credits(state, tenant_id, &mut codes, &all).await?;
     Ok(owners
         .into_iter()
         .map(|rows| canonical(&codes, rows))
@@ -140,6 +181,23 @@ fn checked(
     at: &str,
     earlier: &[&EntitlementSpec],
 ) -> Result<EntitlementSpec, Problem> {
+    if feature.kind.credit_unit_id().is_some() {
+        if input.policy.is_some() {
+            return Err(Problem::field(
+                format!("{at}/policy"),
+                "invalid",
+                "A limit counted from credits takes no policy of its own: set it on the feature",
+            ));
+        }
+        if input.level == Some(model::LevelKind::ResourceType) {
+            return Err(Problem::field(
+                format!("{at}/level"),
+                "invalid",
+                "A limit counted from credits applies to the whole customer: the balance is \
+                 customer-wide",
+            ));
+        }
+    }
     // The store gives an add-on its default effect: it knows how the add-on is bought.
     let spec = model::spec_of(input, feature, types, tier, true, at)?;
     if let Some(first) = earlier

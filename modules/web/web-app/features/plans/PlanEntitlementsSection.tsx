@@ -1,4 +1,9 @@
-import { createConnectQueryKey, createQueryOptions, useMutation, useTransport } from '@connectrpc/connect-query'
+import {
+  createConnectQueryKey,
+  createQueryOptions,
+  useMutation,
+  useTransport,
+} from '@connectrpc/connect-query'
 import { Alert, AlertDescription, Button } from '@md/ui'
 import { useQueries, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle } from 'lucide-react'
@@ -28,7 +33,9 @@ const usePricedMetricsNotAttributedTo = (planVersionId: string, typeId: string |
     ...new Set(
       components.flatMap(c => {
         const structure = c.feeStructure?.structure
-        return structure?.case === 'usage' || structure?.case === 'capacity' ? [structure.value.metricId] : []
+        return structure?.case === 'usage' || structure?.case === 'capacity'
+          ? [structure.value.metricId]
+          : []
       })
     ),
   ]
@@ -43,16 +50,23 @@ const usePricedMetricsNotAttributedTo = (planVersionId: string, typeId: string |
 }
 
 /** "Sold for" filters the wizard and drives warnings, never a block. */
-export const usePlanSoldForWarnings = (plan: Pick<Plan, 'soldForResourceTypeId'>, planVersionId: string) => {
+export const usePlanSoldForWarnings = (
+  plan: Pick<Plan, 'soldForResourceTypeId'>,
+  planVersionId: string
+) => {
   const { byId } = useResourceTypes()
-  const data = useQuery(listEntitlementsByEntity, { entity: { EntityId: { case: 'planVersionId', value: planVersionId } } }).data
+  const data = useQuery(listEntitlementsByEntity, {
+    entity: { EntityId: { case: 'planVersionId', value: planVersionId } },
+  }).data
   const notAttributed = usePricedMetricsNotAttributedTo(planVersionId, plan.soldForResourceTypeId)
   const type = plan.soldForResourceTypeId ? byId.get(plan.soldForResourceTypeId) : undefined
   if (!type) return []
   const customerLevel = (data?.features ?? []).filter(f => !f.levelResourceTypeId).map(f => f.name)
   return [
     ...(customerLevel.length
-      ? [`Checks of ${customerLevel.join(', ')} without a ${lower(type.name)} return “Needs a ${lower(type.name)}”.`]
+      ? [
+          `Checks of ${customerLevel.join(', ')} without a ${lower(type.name)} return “Needs a ${lower(type.name)}”.`,
+        ]
       : []),
     ...(notAttributed.length
       ? [
@@ -82,7 +96,9 @@ export const PlanEntitlementsSection = ({
   const creditPaid = useCreditPaidLabels(planVersionId)
   const soldFor = useMutation(setPlanSoldFor, {
     onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: createConnectQueryKey({ schema: setPlanSoldFor.parent, cardinality: undefined }) }),
+      queryClient.invalidateQueries({
+        queryKey: createConnectQueryKey({ schema: setPlanSoldFor.parent, cardinality: undefined }),
+      }),
     onError: err => toast.error(err.message),
   })
 
@@ -92,6 +108,7 @@ export const PlanEntitlementsSection = ({
         owner={{ case: 'planVersionId', value: planVersionId }}
         soldForTypeId={plan.soldForResourceTypeId}
         ownerName={plan.name}
+        isDraftVersion={isDraft}
         metricLabels={creditPaid}
         canEdit={canManage && isDraft}
         canEditRow={row => canManage && (isDraft || row.entity?.EntityId.case === 'planId')}

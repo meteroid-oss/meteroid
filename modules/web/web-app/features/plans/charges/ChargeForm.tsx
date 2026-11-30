@@ -85,7 +85,7 @@ export interface ChargeFormProps {
    * charge). Default: a capacity charge prices its one level, and is not offered otherwise.
    */
   manyLevels?: boolean
-  /** "Credit pack" is offered, as an add-on sells it. */
+  /** "Credits" is offered, as an add-on sells them. */
   creditPack?: boolean
   /** Kinds not offered here, e.g. seats on an add-on. */
   hiddenKinds?: ChargeKind[]
@@ -326,7 +326,7 @@ export interface NewChargeFormProps {
   includable?: boolean
   /** "Usage levels" is offered, with several levels (plans only); see ChargeFormProps. */
   manyLevels?: boolean
-  /** "Credit pack" is offered, as an add-on sells it. */
+  /** "Credits" is offered, as an add-on sells them. */
   creditPack?: boolean
   /** Kinds not offered here, e.g. seats on an add-on. */
   hiddenKinds?: ChargeKind[]

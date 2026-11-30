@@ -64,20 +64,40 @@ const SubIcon = ({ size = 36 }: { size?: number }) => (
       flex: `0 0 ${size}px`,
     }}
   >
-    <svg width={size * 0.5} height={size * 0.5} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+    <svg
+      width={size * 0.5}
+      height={size * 0.5}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+    >
       <path d="M4 7h16M4 12h16M4 17h10" />
     </svg>
   </div>
 )
 
 const CardIcon = () => (
-  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--mtp-text-3)" strokeWidth="1.7">
+  <svg
+    width="20"
+    height="20"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="var(--mtp-text-3)"
+    strokeWidth="1.7"
+  >
     <rect x="2" y="5" width="20" height="14" rx="2.5" />
     <path d="M2 10h20" />
   </svg>
 )
 
-const PaymentMethodRow = ({ pm, onChange }: { pm: CustomerPaymentMethod; onChange: () => void }) => (
+const PaymentMethodRow = ({
+  pm,
+  onChange,
+}: {
+  pm: CustomerPaymentMethod
+  onChange: () => void
+}) => (
   <div
     style={{
       marginTop: 'auto',
@@ -102,9 +122,19 @@ const SubscriptionPrice = ({ sub }: { sub: SubscriptionSummary }) => {
   if (!sub.planPrice) return <div style={{ marginLeft: 'auto' }} />
   const payg = isPayAsYouGo(sub.planPrice)
   return (
-    <div style={{ marginLeft: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
+    <div
+      style={{
+        marginLeft: 'auto',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'flex-end',
+        gap: 2,
+      }}
+    >
       {payg ? (
-        <span style={{ fontSize: 13.5, fontWeight: 500, color: 'var(--mtp-text)' }}>{PAY_AS_YOU_GO}</span>
+        <span style={{ fontSize: 13.5, fontWeight: 500, color: 'var(--mtp-text)' }}>
+          {PAY_AS_YOU_GO}
+        </span>
       ) : (
         <Mono style={{ fontSize: 13.5, fontWeight: 500, color: 'var(--mtp-text)' }}>
           {planPriceAmount(sub.planPrice)}
@@ -129,6 +159,7 @@ export const OverviewScreen = () => {
   const credit = useCreditOverview()
   const limitsQuery = useUsageLimits()
   const limits = limitsQuery.data?.limits ?? []
+  const creditLimits = limitsQuery.data?.creditLimits ?? []
   const planLimit = planLimitOf(limits)
   const plans = useQuery(
     listAvailablePlans,
@@ -166,6 +197,7 @@ export const OverviewScreen = () => {
       <PortalAlerts
         credit={credit.data}
         limits={limits}
+        creditLimits={creditLimits}
         freePlan={freePlan}
         onAddCredit={() => goTo('balance')}
         onUpgrade={showUpgrade ? () => scrollTo(UPGRADE_SECTION_ID) : undefined}
@@ -190,7 +222,9 @@ export const OverviewScreen = () => {
           className="mtp-overview-grid"
         >
           <SpotlightCard style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+            <div
+              style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}
+            >
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <Eyebrow spot>Current plan</Eyebrow>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -257,11 +291,19 @@ export const OverviewScreen = () => {
 
       <CreditSummary
         credit={credit.data}
-        limitsCard={otherLimits.length > 0 ? <LimitsCard limits={otherLimits} /> : null}
+        limitsCard={
+          otherLimits.length > 0 || creditLimits.length > 0 ? (
+            <LimitsCard limits={otherLimits} creditLimits={creditLimits} />
+          ) : null
+        }
       />
 
       {showUpgrade && primary && (
-        <UpgradeSection plans={upgradePlans} subscriptionId={primary.id} currency={primary.currency} />
+        <UpgradeSection
+          plans={upgradePlans}
+          subscriptionId={primary.id}
+          currency={primary.currency}
+        />
       )}
 
       {subs.length !== 1 && (
@@ -304,7 +346,9 @@ export const OverviewScreen = () => {
                 </span>
                 <span style={{ fontSize: 12, color: 'var(--mtp-text-3)' }}>
                   {s.pendingCancellationDate ? (
-                    <span style={{ color: 'var(--mtp-danger)' }}>cancels {date(s.pendingCancellationDate)}</span>
+                    <span style={{ color: 'var(--mtp-danger)' }}>
+                      cancels {date(s.pendingCancellationDate)}
+                    </span>
                   ) : s.nextBillingDate ? (
                     `renews ${date(s.nextBillingDate)}`
                   ) : (

@@ -17,12 +17,14 @@ use axum::Json;
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use common_domain::ids::{
-    AliasOr, BaseId, BillableMetricId, FeatureId, ManagedQuantityId, ProductId, ResourceTypeId,
-    TenantId,
+    AliasOr, BaseId, BillableMetricId, CreditUnitId, FeatureId, ManagedQuantityId, ProductId,
+    ResourceTypeId, TenantId,
 };
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::StatusCode;
+use meteroid_app::features::ensure_credit_limits_allowed;
 use meteroid_domain::entitlement_policy::FeaturePolicy;
+use meteroid_domain::entitlement_policy::LimitCounting;
 use meteroid_domain::entitlements::{
     self as domain, FeatureKind as DomainKind, FeatureNew, FeatureProductRef, FeatureUpdate,
     ValueType,
@@ -30,9 +32,9 @@ use meteroid_domain::entitlements::{
 use meteroid_domain::enums::FeatureStatusEnum;
 use meteroid_domain::errors::StoreError;
 use meteroid_rest_common::datetime::ApiDateTime;
-use meteroid_store::repositories::ManagedQuantitiesInterface;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 use meteroid_store::repositories::entitlements::{EntitlementsInterface, FeaturePageFilter};
+use meteroid_store::repositories::{CreditUnitsInterface, ManagedQuantitiesInterface};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use utoipa::{IntoParams, ToSchema};
@@ -74,7 +76,8 @@ impl From<FeatureStatus> for FeatureStatusEnum {
     }
 }
 
-/// What a feature is. Its type, `value_type`, `counted_by` and `metric` are fixed once created.
+/// What a feature is. Its type, `value_type`, `counted_by`, `metric` and `credit_unit` are fixed
+/// once created.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum FeatureType {
@@ -123,6 +126,10 @@ pub enum LimitCountedBy {
     Events,
     /// Your app reports the count (`POST …/entitlements/{feature}/usage`).
     App,
+    /// The customer's balance in `credit_unit`: rows are `on` or `off`, the balance is the
+    /// amount, granted by the credit charges of plans and add-ons (included credits, credit
+    /// packs) and by top-ups, and the feature applies to the whole customer.
+    Credits,
 }
 
 /// A limit on usage.
@@ -133,12 +140,20 @@ pub struct LimitFeature {
     /// `events` only: the metric counted, by code (id or code on input).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metric: Option<String>,
+    /// `credits` only: the credit unit whose balance is the limit, by code (id or code on input).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit_unit: Option<String>,
     /// A managed quantity, by code (id or code on input): the limit is then per unit a
     /// subscription holds ("5 projects per seat"), as an add-on's rows count per instance.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub per_unit_of: Option<String>,
     /// Always read; on create, left out: `{resets: billing_cycle, at_limit: deny}` from events,
-    /// `{resets: never, at_limit: deny_new}` by the app.
+    /// `{resets: never, at_limit: deny_new}` by the app and from credits (`allow_and_bill` from
+    /// credits outside the Enterprise edition). From credits, `at_limit` is `deny_new` (deny
+    /// access at zero, Enterprise edition: `credit_deny_needs_enterprise` otherwise) or
+    /// `allow_and_bill` (allow overage: usage priced in the unit is invoiced past zero); the
+    /// features counted from one credit unit make the same choice (`credit_rule_disagreement`
+    /// otherwise).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub policy: Option<Policy>,
 }
@@ -191,6 +206,8 @@ pub struct FeatureListQuery {
     pub include_archived: bool,
     /// Only the features applying per this resource type (by code or id), or `customer`.
     pub applies_per: Option<String>,
+    /// Only the limits counted this way: `events`, `app` or `credits`.
+    pub counted_by: Option<LimitCountedBy>,
     /// How many items, 1 to 100; 20 by default.
     pub limit: Option<u32>,
     /// The `next_cursor` of the previous page.
@@ -248,6 +265,9 @@ pub struct UpdateFeatureType {
     /// Fixed.
     #[serde(default)]
     pub metric: Option<String>,
+    /// Fixed.
+    #[serde(default)]
+    pub credit_unit: Option<String>,
     /// `null`: per subscription again.
     #[serde(default, with = "::serde_with::rust::double_option")]
     #[schema(value_type = Option<String>)]
@@ -286,6 +306,10 @@ pub struct UpdateFeature {
 // ── Mapping ─────────────────────────────────────────────────────────
 
 pub(crate) const MAX_CODE_LENGTH: usize = 128;
+const AT_LIMIT: &str = "/type/policy/at_limit";
+const CREDIT_UNIT: &str = "/type/credit_unit";
+const CREDIT_LIMIT_PER_CUSTOMER: &str =
+    "A limit counted from credits applies to the whole customer: the balance is customer-wide";
 
 fn check_code(code: &str) -> Result<(), Problem> {
     let valid = !code.is_empty()
@@ -444,7 +468,31 @@ async fn domain_type(
             (DomainKind::Value(value_type), None, None)
         }
         FeatureType::Limit(limit) => {
+            if limit.counted_by != LimitCountedBy::Credits && limit.credit_unit.is_some() {
+                return Err(Problem::field(
+                    "/type/credit_unit",
+                    "invalid",
+                    "Only a limit counted from credits names a credit unit",
+                ));
+            }
             let counted_by = match (limit.counted_by, limit.metric.as_deref()) {
+                (LimitCountedBy::Credits, Some(_)) => {
+                    return Err(Problem::field(
+                        "/type/metric",
+                        "invalid",
+                        "A limit counted from credits has no metric",
+                    ));
+                }
+                (LimitCountedBy::Credits, None) => {
+                    let Some(raw) = limit.credit_unit.as_deref() else {
+                        return Err(Problem::field(
+                            "/type/credit_unit",
+                            "required",
+                            "A limit counted from credits names its credit unit",
+                        ));
+                    };
+                    domain::LimitCountedBy::Credits(credit_unit_of(state, tenant_id, raw).await?)
+                }
                 (LimitCountedBy::Events, Some(raw)) => {
                     let metric = ids::metric(&state.store, tenant_id, raw)
                         .await
@@ -473,12 +521,39 @@ async fn domain_type(
                 None => None,
             };
             let quantity = match limit.per_unit_of.as_deref() {
+                Some(_) if kind.credit_unit_id().is_some() => {
+                    return Err(Problem::field(
+                        "/type/per_unit_of",
+                        "invalid",
+                        "A limit counted from credits is the balance: it counts per unit of nothing",
+                    ));
+                }
                 Some(raw) => Some(quantity_of(state, tenant_id, raw).await?),
                 None => None,
             };
             (kind, policy, quantity)
         }
     })
+}
+
+/// A live credit unit of an id or a code, at `/type/credit_unit`.
+async fn credit_unit_of(
+    state: &AppState,
+    tenant_id: TenantId,
+    raw: &str,
+) -> Result<CreditUnitId, Problem> {
+    let path = "/type/credit_unit";
+    let unit = crate::v2::credit_units::credit_unit(state, tenant_id, raw)
+        .await
+        .map_err(not_found_at(path, "credit unit", raw))?;
+    if unit.archived_at.is_some() {
+        return Err(Problem::field(
+            path,
+            "archived",
+            format!("The credit unit '{}' is archived", unit.code),
+        ));
+    }
+    Ok(unit.id)
 }
 
 fn check_options(options: &[String]) -> Result<(), Problem> {
@@ -514,6 +589,7 @@ struct FeatureCodes {
     codes: Codes,
     metrics: HashMap<BillableMetricId, String>,
     quantities: HashMap<FeatureId, String>,
+    credit_units: HashMap<CreditUnitId, String>,
 }
 
 impl FeatureCodes {
@@ -561,10 +637,22 @@ impl FeatureCodes {
         } else {
             HashMap::new()
         };
+        let credit_units = if features.iter().any(|f| f.kind.credit_unit_id().is_some()) {
+            state
+                .store
+                .list_credit_units(tenant_id, true)
+                .await?
+                .into_iter()
+                .map(|unit| (unit.id, unit.code.into_inner()))
+                .collect()
+        } else {
+            HashMap::new()
+        };
         Ok(FeatureCodes {
             codes,
             metrics,
             quantities,
+            credit_units,
         })
     }
 
@@ -601,9 +689,16 @@ impl FeatureCodes {
                 counted_by: match counted_by {
                     domain::LimitCountedBy::Events(_) => LimitCountedBy::Events,
                     domain::LimitCountedBy::App => LimitCountedBy::App,
+                    domain::LimitCountedBy::Credits(_) => LimitCountedBy::Credits,
                 },
                 metric: feature.kind.metric_id().map(|id| {
                     self.metrics
+                        .get(&id)
+                        .cloned()
+                        .unwrap_or_else(|| id.to_string())
+                }),
+                credit_unit: feature.kind.credit_unit_id().map(|id| {
+                    self.credit_units
                         .get(&id)
                         .cloned()
                         .unwrap_or_else(|| id.to_string())
@@ -797,22 +892,39 @@ pub async fn list_features(
         ],
         None => vec![FeatureStatusEnum::Active, FeatureStatusEnum::Disabled],
     };
-    let features = state
-        .store
-        .list_features_after(
-            auth.tenant_id,
-            FeaturePageFilter {
-                statuses: Some(statuses),
-                product_id,
-                level,
-                order: None,
-                newest_first: page.newest_first(),
-            },
-            after,
-            limit + 1,
-        )
-        .await
-        .map_err(|error| Problem::at("after", error))?;
+    let filter = FeaturePageFilter {
+        statuses: Some(statuses),
+        product_id,
+        level,
+        order: None,
+        newest_first: page.newest_first(),
+    };
+    let features = match query.counted_by {
+        None => {
+            state
+                .store
+                .list_features_after(auth.tenant_id, filter, after, limit + 1)
+                .await
+        }
+        Some(counted_by) => {
+            let counted_by = match counted_by {
+                LimitCountedBy::Events => LimitCounting::Events,
+                LimitCountedBy::App => LimitCounting::App,
+                LimitCountedBy::Credits => LimitCounting::Credits,
+            };
+            state
+                .store
+                .list_features_counted_by_after(
+                    auth.tenant_id,
+                    filter,
+                    counted_by,
+                    after,
+                    limit + 1,
+                )
+                .await
+        }
+    }
+    .map_err(|error| Problem::at("after", error))?;
     let paged = keyset(features, limit, LIST, |feature| feature.id.as_uuid());
     let data = to_api(&state, auth.tenant_id, paged.data).await?;
     Ok(Json(FeatureList {
@@ -881,13 +993,22 @@ pub async fn get_feature(
                 "unit": "projects",
                 "applies_per": "site"
             }))),
+            ("credits" = (summary = "A limit counted from a credit balance", value = json!({
+                "code": "emails",
+                "name": "Emails",
+                "type": {"type": "limit", "counted_by": "credits", "credit_unit": "EMAIL_CREDITS"},
+                "unit": "emails",
+                "defaults": [{"feature": "emails", "value": {"type": "on"}}]
+            }))),
         )
     ),
     responses(
         (status = 201, description = "Created", body = Feature, examples(
             ("events" = (summary = "A limit counted from a metric's events", value = json!(examples::events()))),
             ("app" = (summary = "A limit per site counted by your app", value = json!(examples::app()))),
+            ("credits" = (summary = "A limit counted from a credit balance", value = json!(examples::credits()))),
         )),
+        (status = 403, description = "A limit counted from credits, where credit units are not enabled", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The code is taken", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "A field is refused", body = Problem, content_type = "application/problem+json"),
     ),
@@ -899,6 +1020,18 @@ pub async fn create_feature(
     Body(body): Body<CreateFeature>,
 ) -> Result<Response, Problem> {
     let tenant_id = auth.tenant_id;
+    // Gated before any field is read: without credit units, the unit itself is never found.
+    let counted_from_credits = matches!(
+        &body.kind,
+        FeatureType::Limit(limit) if limit.counted_by == LimitCountedBy::Credits
+    );
+    ensure_credit_limits_allowed(
+        state.feature_resolver.as_ref(),
+        auth.organization_id,
+        counted_from_credits,
+    )
+    .await
+    .map_err(Problem::gated)?;
     let code = body.code.trim().to_owned();
     check_code(&code)?;
     let name = body.name.trim().to_owned();
@@ -914,6 +1047,13 @@ pub async fn create_feature(
     let (kind, policy, per_unit_of) = domain_type(&state, tenant_id, &body.kind).await?;
     let unit = unit_of(body.unit.as_deref(), &kind)?;
     let level_type_id = match body.applies_per.as_deref() {
+        Some(_) if kind.credit_unit_id().is_some() => {
+            return Err(Problem::field(
+                "/applies_per",
+                "invalid",
+                CREDIT_LIMIT_PER_CUSTOMER,
+            ));
+        }
         Some(raw) => Some(level_of(&state, tenant_id, raw, "/applies_per").await?),
         None => None,
     };
@@ -969,10 +1109,10 @@ pub async fn create_feature(
         )
         .await
         .map_err(|error| {
-            let problem = if body.defaults.is_empty() {
-                Problem::from(error)
-            } else {
-                Problem::at("/defaults", error)
+            let problem = match Problem::credit_refusal_path(&error, AT_LIMIT, CREDIT_UNIT) {
+                Some(path) => Problem::at(path, error),
+                None if body.defaults.is_empty() => Problem::from(error),
+                None => Problem::at("/defaults", error),
             };
             problem.code_taken(&code)
         })?;
@@ -1007,6 +1147,7 @@ async fn type_patch(
     let counted_by = match &current.kind {
         DomainKind::Limit(domain::LimitCountedBy::Events(_)) => Some(LimitCountedBy::Events),
         DomainKind::Limit(domain::LimitCountedBy::App) => Some(LimitCountedBy::App),
+        DomainKind::Limit(domain::LimitCountedBy::Credits(_)) => Some(LimitCountedBy::Credits),
         _ => None,
     };
     if patch.counted_by.is_some() && patch.counted_by != counted_by {
@@ -1018,6 +1159,14 @@ async fn type_patch(
             .map_err(not_found_at("/type/metric", "metric", raw))?;
         if current.kind.metric_id() != Some(metric.id) {
             return Err(fixed("/type/metric", "metric"));
+        }
+    }
+    if let Some(raw) = patch.credit_unit.as_deref() {
+        let unit = crate::v2::credit_units::credit_unit(state, tenant_id, raw)
+            .await
+            .map_err(not_found_at("/type/credit_unit", "credit unit", raw))?;
+        if current.kind.credit_unit_id() != Some(unit.id) {
+            return Err(fixed("/type/credit_unit", "credit unit"));
         }
     }
     if let Some(higher_is_better) = patch.higher_is_better {
@@ -1158,6 +1307,13 @@ pub async fn update_feature(
     update.level_type_id = match &body.applies_per {
         None => None,
         Some(None) => Some(None),
+        Some(Some(_)) if current.kind.credit_unit_id().is_some() => {
+            return Err(Problem::field(
+                "/applies_per",
+                "invalid",
+                CREDIT_LIMIT_PER_CUSTOMER,
+            ));
+        }
         Some(Some(raw)) => Some(Some(
             level_of(&state, tenant_id, raw, "/applies_per").await?,
         )),
@@ -1216,9 +1372,11 @@ pub async fn update_feature(
             defaults,
         )
         .await
-        .map_err(|error| match pointer {
-            Some(pointer) => Problem::at(pointer, error),
-            None => Problem::from(error),
+        .map_err(|error| {
+            match Problem::credit_refusal_path(&error, AT_LIMIT, CREDIT_UNIT).or(pointer) {
+                Some(pointer) => Problem::at(pointer, error),
+                None => Problem::from(error),
+            }
         })?;
     Ok(written(&state, tenant_id, StatusCode::OK, updated).await)
 }
@@ -1461,6 +1619,42 @@ mod examples {
             "unit": "projects",
             "applies_per": {"id": "rty_5tY7uI9oP1aS3dF5gH7jK9", "code": "site"},
             "defaults": [],
+            "created_at": CREATED_AT,
+            "updated_at": CREATED_AT
+        })
+    }
+
+    pub fn credits() -> Value {
+        let feature = "feat_9pQ2wE4rT6yU8iO1aS3dF5";
+        json!({
+            "id": feature,
+            "code": "emails",
+            "name": "Emails",
+            "status": "active",
+            "archived": false,
+            "type": {
+                "type": "limit",
+                "counted_by": "credits",
+                "credit_unit": "EMAIL_CREDITS",
+                "policy": {
+                    "resets": {"type": "never"},
+                    "at_limit": "deny_new",
+                    "grace_percent": "0",
+                    "threshold_percents": []
+                }
+            },
+            "unit": "emails",
+            "defaults": [{
+                "id": "ent_3kL5zX7cV9bN2mQ4wE6rT8",
+                "feature": "emails",
+                "value": {"type": "on"},
+                "effect": "set",
+                "level": "customer",
+                "owner": {"type": "feature", "id": feature},
+                "created_by": {"type": "api_key", "id": "tkn_2aS4dF6gH8jK1lZ3xC5vB7"},
+                "created_at": CREATED_AT,
+                "updated_at": CREATED_AT
+            }],
             "created_at": CREATED_AT,
             "updated_at": CREATED_AT
         })

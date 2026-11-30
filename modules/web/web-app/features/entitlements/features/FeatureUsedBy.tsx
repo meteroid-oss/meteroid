@@ -6,6 +6,7 @@ import { Link } from 'react-router'
 import { LocalId } from '@/components/LocalId'
 import { PanelEmptyState } from '@/components/empty-state/PanelEmptyState'
 import { SimpleTable } from '@/components/table/SimpleTable'
+import { creditGrantOf, grantsCredits, overageLabel } from '@/features/entitlements/creditGrants'
 import { grantValueLabel } from '@/features/entitlements/features/featureKind'
 import {
   clausesOf,
@@ -14,6 +15,7 @@ import {
   levelLabel,
   type Owner,
 } from '@/features/entitlements/model'
+import { CreditAmounts } from '@/features/entitlements/rows/grantDisplay'
 import { useResourceTypes } from '@/features/resources/hooks'
 import { useBasePath } from '@/hooks/useBasePath'
 import { useQuery } from '@/lib/connectrpc'
@@ -72,7 +74,11 @@ const SourceCell = ({ name, to, meta }: { name?: string; to?: string; meta: Reac
     ) : (
       <span className="text-sm font-medium">{name}</span>
     )}
-    {typeof meta === 'string' ? <span className="text-xs text-muted-foreground">{meta}</span> : meta}
+    {typeof meta === 'string' ? (
+      <span className="text-xs text-muted-foreground">{meta}</span>
+    ) : (
+      meta
+    )}
   </div>
 )
 
@@ -111,6 +117,7 @@ export const FeatureUsedBy = ({ feature }: { feature: Feature }) => {
   const basePath = useBasePath()
   const { byId: types } = useResourceTypes()
   const query = useQuery(listEntitlementsByFeature, { featureId: feature.id })
+  const creditGrants = useMemo(() => query.data?.creditGrants ?? [], [query.data])
 
   const grants = useMemo<Grant[]>(
     () =>
@@ -129,7 +136,11 @@ export const FeatureUsedBy = ({ feature }: { feature: Feature }) => {
     () => [...new Set(grants.flatMap(g => (g.owner.case === 'customerId' ? [g.owner.value] : [])))],
     [grants]
   )
-  const customersQuery = useQuery(listCustomersByIds, { ids: customerIds }, { enabled: customerIds.length > 0 })
+  const customersQuery = useQuery(
+    listCustomersByIds,
+    { ids: customerIds },
+    { enabled: customerIds.length > 0 }
+  )
   const customerNames = useMemo(
     () => new Map((customersQuery.data?.customers ?? []).map(c => [c.id, c.name])),
     [customersQuery.data]
@@ -166,7 +177,9 @@ export const FeatureUsedBy = ({ feature }: { feature: Feature }) => {
                 <SourceCell
                   name="Subscription"
                   to={`${basePath}/subscriptions/${owner.value}`}
-                  meta={<LocalId localId={owner.value} className="max-w-24" buttonClassName="w-fit" />}
+                  meta={
+                    <LocalId localId={owner.value} className="max-w-24" buttonClassName="w-fit" />
+                  }
                 />
               )
             case 'quoteId':
@@ -174,13 +187,19 @@ export const FeatureUsedBy = ({ feature }: { feature: Feature }) => {
                 <SourceCell
                   name="Quote"
                   to={`${basePath}/quotes/${owner.value}`}
-                  meta={<LocalId localId={owner.value} className="max-w-24" buttonClassName="w-fit" />}
+                  meta={
+                    <LocalId localId={owner.value} className="max-w-24" buttonClassName="w-fit" />
+                  }
                 />
               )
             case 'customerId':
               return (
                 <SourceCell
-                  name={customersQuery.isLoading ? undefined : (customerNames.get(owner.value) ?? owner.value)}
+                  name={
+                    customersQuery.isLoading
+                      ? undefined
+                      : (customerNames.get(owner.value) ?? owner.value)
+                  }
                   to={`${basePath}/customers/${owner.value}?tab=entitlements`}
                   meta={entitlement.resourceId ? 'Resource override' : 'Customer override'}
                 />
@@ -194,18 +213,23 @@ export const FeatureUsedBy = ({ feature }: { feature: Feature }) => {
         id: 'value',
         header: 'Value',
         cell: ({ row }) => {
-          const { entitlement, group } = row.original
+          const { entitlement, group, owner } = row.original
           const level = levelKeyOf(entitlement)
           const clauses = clausesOf(entitlement.condition)
+          const credits = grantsCredits(owner)
+            ? creditGrantOf(creditGrants, feature.id, owner)
+            : undefined
           const meta = [
             level === 'feature' ? undefined : levelLabel(level, feature, types),
             Object.keys(clauses).length ? `Only when ${conditionLabel(clauses, types)}` : undefined,
+            credits && overageLabel(credits.overagePrices),
           ].filter(Boolean)
           return (
             <div className="flex min-w-0 flex-col">
               <span className="text-[13px]">
                 {grantValueLabel(entitlement, feature, group === 'override')}
               </span>
+              <CreditAmounts grant={credits} feature={feature} />
               {meta.length > 0 && (
                 <span className="text-xs text-muted-foreground">{meta.join(' · ')}</span>
               )}
@@ -214,7 +238,7 @@ export const FeatureUsedBy = ({ feature }: { feature: Feature }) => {
         },
       },
     ],
-    [basePath, customerNames, customersQuery.isLoading, feature, types]
+    [basePath, creditGrants, customerNames, customersQuery.isLoading, feature, types]
   )
 
   if (query.isLoading)

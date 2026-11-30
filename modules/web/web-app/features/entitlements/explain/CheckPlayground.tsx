@@ -47,10 +47,16 @@ export const CheckPlayground = () => {
   const subject = useCheckSubject({})
   const { customerId, customerName, feature, target } = subject
   const { hasTypes } = useResourceTypes()
-  const { methods, amounts, withRequested, withCount } = useCheckAmounts(feature)
+  const { methods, amounts, withRequested, withCount, requestedUnit } = useCheckAmounts(feature)
   const [run, setRun] = useState<Run>()
 
-  const check = useExplain(run?.customerId ?? '', run?.feature.code, run?.target ?? { kind: 'customer' }, !!run, run?.amounts)
+  const check = useExplain(
+    run?.customerId ?? '',
+    run?.feature.code,
+    run?.target ?? { kind: 'customer' },
+    !!run,
+    run?.amounts
+  )
   const data = check.data
   const ready = !!customerId && !!feature && isTargetReady(target) && !!amounts
   const body = feature && amounts ? restCheckBody(feature.code, target, amounts) : undefined
@@ -94,8 +100,20 @@ export const CheckPlayground = () => {
             />
           </div>
         )}
-        {withRequested && <CheckAmountsFields methods={methods} withCount={withCount} />}
-        <Button type="button" size="sm" className="self-start" disabled={!ready || check.isFetching} onClick={onRun}>
+        {withRequested && (
+          <CheckAmountsFields
+            methods={methods}
+            withCount={withCount}
+            requestedUnit={requestedUnit}
+          />
+        )}
+        <Button
+          type="button"
+          size="sm"
+          className="self-start"
+          disabled={!ready || check.isFetching}
+          onClick={onRun}
+        >
           Run check
         </Button>
       </div>
@@ -115,7 +133,12 @@ export const CheckPlayground = () => {
                 </Code>
               </TabsContent>
               <TabsContent value="get" className="mt-0">
-                <Code copy={curlGet(env.meteroidRestApiUri, restCheckGet(customerId, feature.code, target, amounts))}>
+                <Code
+                  copy={curlGet(
+                    env.meteroidRestApiUri,
+                    restCheckGet(customerId, feature.code, target, amounts)
+                  )}
+                >
                   {`GET ${formatGet(restCheckGet(customerId, feature.code, target, amounts))}`}
                 </Code>
               </TabsContent>
@@ -134,8 +157,9 @@ export const CheckPlayground = () => {
                   variant="ghost"
                   hasIcon
                   onClick={() =>
-                    copyToClipboard(toJsonString(CheckEntitlementResponseSchema, data, { prettySpaces: 2 }), () =>
-                      toast.success('Copied')
+                    copyToClipboard(
+                      toJsonString(CheckEntitlementResponseSchema, data, { prettySpaces: 2 }),
+                      () => toast.success('Copied')
                     )
                   }
                 >

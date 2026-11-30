@@ -18,12 +18,28 @@ import { Fragment, type KeyboardEvent, useState } from 'react'
 
 import { PanelEmptyState } from '@/components/empty-state/PanelEmptyState'
 import { GroupHeaderRow } from '@/components/table/GroupHeaderRow'
+import { CreditsLeft } from '@/features/entitlements/CreditsLeft'
 import { ComputationTrace } from '@/features/entitlements/explain/ComputationTrace'
 import { EvaluateFor } from '@/features/entitlements/explain/EvaluateFor'
-import { type Target, isTargetReady, targetRequest } from '@/features/entitlements/explain/checkRequest'
-import { displayValue, isOffValue, isOnValue, sourceLabel } from '@/features/entitlements/explain/display'
+import {
+  type Target,
+  isTargetReady,
+  targetRequest,
+} from '@/features/entitlements/explain/checkRequest'
+import {
+  displayValue,
+  isOffValue,
+  isOnValue,
+  sourceLabel,
+} from '@/features/entitlements/explain/display'
 import { subscriptionName, useExplain } from '@/features/entitlements/explain/useExplain'
-import { isAppCounted, isLimit, kindLabel, reasonLabel } from '@/features/entitlements/model'
+import {
+  isAppCounted,
+  isCreditCounted,
+  isLimit,
+  kindLabel,
+  reasonLabel,
+} from '@/features/entitlements/model'
 import { productRows } from '@/features/entitlements/productGroups'
 import { formatDecimalGrouped } from '@/features/entitlements/utils'
 import { lower, useResourceSubscriptions, useResourceTypes } from '@/features/resources/hooks'
@@ -86,7 +102,12 @@ export const EffectiveEntitlementsCard = ({ customerId, customerName, creditPaid
         {types.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[13px] text-muted-foreground">Evaluate for</span>
-            <EvaluateFor customerId={customerId} customerName={customerName} value={target} onChange={setTarget} />
+            <EvaluateFor
+              customerId={customerId}
+              customerName={customerName}
+              value={target}
+              onChange={setTarget}
+            />
           </div>
         )}
       </div>
@@ -151,8 +172,13 @@ type RowProps = {
   types: Map<string, ResourceType>
 }
 
-const ownLevelOf = <L extends Pick<SnapshotLevel, 'resourceTypeId'>>(levels: L[], feature?: Feature) =>
-  levels.find(l => (l.resourceTypeId ?? undefined) === (feature?.levelResourceTypeId ?? undefined)) ?? levels[0]
+const ownLevelOf = <L extends Pick<SnapshotLevel, 'resourceTypeId'>>(
+  levels: L[],
+  feature?: Feature
+) =>
+  levels.find(
+    l => (l.resourceTypeId ?? undefined) === (feature?.levelResourceTypeId ?? undefined)
+  ) ?? levels[0]
 
 const FeatureRow = ({
   snapshot: sf,
@@ -171,7 +197,9 @@ const FeatureRow = ({
 
   const from = (() => {
     if (own?.origin) return sourceLabel(own.origin)
-    const deciding = own?.decidingSubscriptionId ? subscriptions.byId.get(own.decidingSubscriptionId) : undefined
+    const deciding = own?.decidingSubscriptionId
+      ? subscriptions.byId.get(own.decidingSubscriptionId)
+      : undefined
     return deciding ? `Subscription · ${subscriptionName(deciding)}` : undefined
   })()
 
@@ -205,9 +233,17 @@ const FeatureRow = ({
           )}
         </TableCell>
         <TableCell className="py-3 align-top">
-          <ValueCell snapshot={sf} own={own} feature={feature} types={types} paidWithCredit={paidWithCredit} />
+          <ValueCell
+            snapshot={sf}
+            own={own}
+            feature={feature}
+            types={types}
+            paidWithCredit={paidWithCredit}
+          />
         </TableCell>
-        <TableCell className="py-3 align-top text-[13px] text-muted-foreground">{from ?? '—'}</TableCell>
+        <TableCell className="py-3 align-top text-[13px] text-muted-foreground">
+          {from ?? '—'}
+        </TableCell>
         <TableCell className="py-3 pr-5 align-top">
           <ChevronRightIcon
             size={16}
@@ -243,7 +279,11 @@ const FeatureRow = ({
 const hasReason = (l: Pick<SnapshotLevel, 'reason'> | undefined) =>
   l?.reason !== undefined && l.reason !== CheckReason.UNSPECIFIED
 
-const levelName = (l: SnapshotLevel, feature: Feature | undefined, types: Map<string, ResourceType>) => {
+const levelName = (
+  l: SnapshotLevel,
+  feature: Feature | undefined,
+  types: Map<string, ResourceType>
+) => {
   const type = l.resourceTypeId ? types.get(l.resourceTypeId) : undefined
   const own = feature?.levelResourceTypeId ? types.get(feature.levelResourceTypeId) : undefined
   return type ? `Per ${lower(type.name)}` : own ? `Across all ${lower(own.pluralName)}` : 'Customer'
@@ -265,13 +305,20 @@ const ValueCell = ({
   const ownType = feature?.levelResourceTypeId ? types.get(feature.levelResourceTypeId) : undefined
   const others = sf.levels.filter(l => l !== own && (l.value || hasReason(l)))
   const usage = isLimit(feature) && own?.used !== undefined ? own : undefined
+  const credits = isCreditCounted(feature)
+  const remaining = credits && !isOffValue(sf.value) ? own?.remaining : undefined
 
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       {!sf.value && hasReason(own) ? (
-        <Badge variant={own?.reason === CheckReason.RESOURCE_REQUIRED ? 'warning' : 'outline'} size="sm">
-          {reasonLabel(own?.reason, ownType)}
+        <Badge
+          variant={own?.reason === CheckReason.RESOURCE_REQUIRED ? 'warning' : 'outline'}
+          size="sm"
+        >
+          {reasonLabel(own?.reason, ownType, credits)}
         </Badge>
+      ) : remaining !== undefined ? (
+        <CreditsLeft feature={feature} remaining={remaining} className="text-sm font-medium" />
       ) : (
         <span
           className={cn(
@@ -280,12 +327,18 @@ const ValueCell = ({
             isOnValue(sf.value) && 'text-success'
           )}
         >
-          {sf.value ? displayValue(sf.value, feature) : feature?.kind === FeatureKind.VALUE ? '—' : 'Off'}
+          {sf.value
+            ? displayValue(sf.value, feature)
+            : feature?.kind === FeatureKind.VALUE
+              ? '—'
+              : 'Off'}
         </span>
       )}
       {usage && <UsageBar level={usage} appCounted={isAppCounted(feature)} />}
       {isLimit(feature) && own?.usageUnavailable && (
-        <span className="text-xs text-muted-foreground">{reasonLabel(CheckReason.USAGE_UNAVAILABLE, ownType)}</span>
+        <span className="text-xs text-muted-foreground">
+          {reasonLabel(CheckReason.USAGE_UNAVAILABLE, ownType)}
+        </span>
       )}
       {others.map(l => (
         <span key={`${l.resourceTypeId ?? ''}:${l.path}`} className="text-xs text-muted-foreground">
@@ -360,7 +413,7 @@ const resetsLabel = (p: FeaturePolicy | undefined) => {
   switch (p.resets) {
     case PolicyResets.UNSPECIFIED:
     case PolicyResets.BILLING_CYCLE:
-      return 'resets each billing cycle'
+      return 'resets each billing period'
     case PolicyResets.CALENDAR:
     case PolicyResets.FIXED:
       return n === 1 ? `resets ${adverb}` : `resets every ${span}`

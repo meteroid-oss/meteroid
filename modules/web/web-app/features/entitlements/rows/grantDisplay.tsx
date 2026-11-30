@@ -2,19 +2,31 @@ import { Badge, Tooltip, TooltipContent, TooltipTrigger } from '@md/ui'
 import { Fragment, type ReactNode } from 'react'
 
 import {
+  CREDITS_OFF_STATUS,
+  creditParts,
+  grantEditedInPricing,
+  grantOwner,
+  overageLabel,
+} from '@/features/entitlements/creditGrants'
+import {
   EFFECT,
   type Source,
   clausesOf,
+  countingOf,
+  creditPolicyStatus,
   effectOf,
-  isAppCounted,
+  isCreditCounted,
   kindLabel,
   levelKeyOf,
   levelLabel,
   policyLabel,
   valueLabel,
 } from '@/features/entitlements/model'
+import { EditInPricingLink } from '@/features/entitlements/rows/EditInPricing'
+import { useCreditUnit } from '@/features/entitlements/useCreditUnit'
 import { attributeKeyLabel, useResourceTypes } from '@/features/resources/hooks'
 import {
+  type CreditGrant,
   EntitlementEffect,
   type Entitlement,
   type EntitlementValue,
@@ -60,32 +72,75 @@ export function grantValueText(
 
 const Dot = () => <span aria-hidden>·</span>
 
-/** The value over its kind, level and policy notes. */
+/** "1,000 Email credits / month · expire at period end · 1,000 once", each named as pricing names its charge. */
+export const CreditAmounts = ({
+  grant,
+  feature,
+}: {
+  grant: CreditGrant | undefined
+  feature: Feature | undefined
+}) => {
+  const parts = creditParts(grant, useCreditUnit(feature))
+  if (!parts.length) return null
+  return (
+    <div className="flex flex-wrap items-center gap-1 text-[13px]">
+      {parts.map((part, i) => (
+        <Fragment key={part.period}>
+          {i > 0 && <span className="text-muted-foreground">·</span>}
+          <span className="tabular-nums">{part.label}</span>
+          {part.expiry && <span className="text-muted-foreground">· {part.expiry}</span>}
+          <Badge variant="outline" size="sm" className="font-normal">
+            {part.kind}
+          </Badge>
+        </Fragment>
+      ))}
+      {grantEditedInPricing(grant) && <EditInPricingLink owner={grantOwner(grant)} />}
+    </div>
+  )
+}
+
+/** The value over its kind, level and policy notes; a credit limit's credits under it. */
 export const GrantValue = ({
   row,
   feature,
   source,
   metricLabel,
+  creditGrant,
+  creditsOff = false,
 }: {
   row: Entitlement
   feature: Feature | undefined
   source: Source
   metricLabel?: string
+  creditGrant?: CreditGrant
+  /** Every row of the feature on the owner is off: the credits are kept, and refused. */
+  creditsOff?: boolean
 }) => {
   const { byId } = useResourceTypes()
+  const creditUnit = useCreditUnit(feature)
   const level = feature ? levelLabel(levelKeyOf(row), feature, byId) : undefined
   const policy = row.policyOverride ?? feature?.policy
+  const overage = creditGrant && overageLabel(creditGrant.overagePrices)
   const meta: ReactNode[] = [
     feature && kindLabel(feature),
+    creditUnit?.pluralName,
     level && level !== 'Customer' && level.toLowerCase(),
     // policyLabel leads with the at-limit part: "Overage allowed".
-    policy?.atLimit === PolicyAtLimit.ALLOW_AND_BILL && policyLabel(policy, isAppCounted(feature)).split(' · ')[0],
+    overage ||
+      (isCreditCounted(feature)
+        ? creditPolicyStatus(feature?.policy)
+        : policy?.atLimit === PolicyAtLimit.ALLOW_AND_BILL &&
+          policyLabel(policy, countingOf(feature)).split(' · ')[0]),
     row.policyOverride && (
       <Tooltip>
         <TooltipTrigger asChild>
-          <span className="cursor-default underline decoration-dotted underline-offset-2">custom policy</span>
+          <span className="cursor-default underline decoration-dotted underline-offset-2">
+            custom policy
+          </span>
         </TooltipTrigger>
-        <TooltipContent>{capitalize(policyLabel(row.policyOverride, isAppCounted(feature)))}</TooltipContent>
+        <TooltipContent>
+          {capitalize(policyLabel(row.policyOverride, countingOf(feature)))}
+        </TooltipContent>
       </Tooltip>
     ),
   ].filter(Boolean)
@@ -93,6 +148,12 @@ export const GrantValue = ({
   return (
     <div className="flex flex-col gap-0.5">
       <span className="text-sm font-medium">{grantValueText(row, feature, source)}</span>
+      <CreditAmounts grant={creditGrant} feature={feature} />
+      {creditsOff && (
+        <Badge variant="warning" size="sm" className="w-fit">
+          {CREDITS_OFF_STATUS}
+        </Badge>
+      )}
       {(meta.length > 0 || metricLabel) && (
         <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
           {meta.map((m, i) => (

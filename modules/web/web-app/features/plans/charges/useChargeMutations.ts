@@ -6,6 +6,7 @@ import { usePlanWithVersion } from '@/features/plans/hooks/usePlan'
 import { existingPriceEntries, wrapAsNewPriceEntries } from '@/features/pricing/conversions'
 import { rpcErrorMessage } from '@/lib/rpcError'
 import { getResolvedEntitlementsForPlanVersion } from '@/rpc/api/entitlements/v1/entitlements-EntitlementsService_connectquery'
+import { getPlanVersionCreditRules } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 import {
   clearComponentPrice,
   createPriceComponent,
@@ -15,11 +16,7 @@ import {
   setComponentPrice,
 } from '@/rpc/api/pricecomponents/v1/pricecomponents-PriceComponentsService_connectquery'
 
-import type {
-  PriceComponent,
-  PriceInput,
-  ProductRef,
-} from '@/rpc/api/pricecomponents/v1/models_pb'
+import type { PriceComponent, PriceInput, ProductRef } from '@/rpc/api/pricecomponents/v1/models_pb'
 import type { FeeStructure } from '@/rpc/api/prices/v1/models_pb'
 
 /** The writes of the plan editor's pricing: one cell, or the charge's structure. */
@@ -33,6 +30,12 @@ export const useChargeMutations = () => {
     queryClient.invalidateQueries({
       queryKey: createConnectQueryKey({
         schema: getResolvedEntitlementsForPlanVersion.parent,
+        cardinality: undefined,
+      }),
+    })
+    queryClient.invalidateQueries({
+      queryKey: createConnectQueryKey({
+        schema: getPlanVersionCreditRules,
         cardinality: undefined,
       }),
     })
@@ -63,8 +66,7 @@ export const useChargeMutations = () => {
   const planVersionId = version?.id ?? ''
 
   return {
-    pending:
-      set.isPending || clear.isPending || edit.isPending || add.isPending || drop.isPending,
+    pending: set.isPending || clear.isPending || edit.isPending || add.isPending || drop.isPending,
     /** One price in the input's currency, for each listed option; none listed: every option. */
     setCell: (component: Pick<PriceComponent, 'id'>, optionIds: string[], price: PriceInput) =>
       set.mutateAsync({ priceComponentId: component.id, optionIds, price }),
@@ -72,8 +74,11 @@ export const useChargeMutations = () => {
      * The whole cell in the prices' currency, for each listed option (none listed: every
      * option): a capacity charge's levels, every level it held before replaced.
      */
-    setCellPrices: (component: Pick<PriceComponent, 'id'>, optionIds: string[], prices: PriceInput[]) =>
-      set.mutateAsync({ priceComponentId: component.id, optionIds, prices }),
+    setCellPrices: (
+      component: Pick<PriceComponent, 'id'>,
+      optionIds: string[],
+      prices: PriceInput[]
+    ) => set.mutateAsync({ priceComponentId: component.id, optionIds, prices }),
     /** Empties those options' cells in `currency`; none listed: every option. */
     clearCell: (component: Pick<PriceComponent, 'id'>, optionIds: string[], currency: string) =>
       clear.mutateAsync({ priceComponentId: component.id, optionIds, currency }),

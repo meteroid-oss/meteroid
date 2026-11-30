@@ -11,6 +11,7 @@ use common_domain::ids::{
 };
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
+use meteroid_app::features::ensure_credit_limits_allowed;
 use meteroid_domain::entitlement_checks::{CheckRequest, SnapshotRead, effective_usage_warnings};
 use meteroid_domain::entitlement_fold::{Effect, EvalLevel, Tier};
 use meteroid_domain::entitlements::{
@@ -38,8 +39,9 @@ use crate::entitlements::model::{
     CustomerFeaturePath, EffectiveEntitlementListResponse, Entitlement, EntitlementCheck,
     EntitlementCheckQuery, EntitlementCheckRequest, EntitlementEffect, EntitlementHistoryResponse,
     EntitlementListResponse, EntitlementSnapshot, EntitlementSpecRequest, EntitlementValue,
-    Feature, FeatureListRequest, FeatureListResponse, ReportUsageRequest, ReportUsageResponse,
-    ResolvedEntitlementListResponse, UpdateEntitlementRequest, UpdateFeatureRequest,
+    Feature, FeatureListRequest, FeatureListResponse, LimitCountedBy, ReportUsageRequest,
+    ReportUsageResponse, ResolvedEntitlementListResponse, UpdateEntitlementRequest,
+    UpdateFeatureRequest,
 };
 use crate::resources::error::ApiError;
 use meteroid_app::errors::RestApiError;
@@ -148,8 +150,9 @@ pub async fn get_feature(
     request_body(content = CreateFeatureRequest, content_type = "application/json"),
     responses(
         (status = 201, description = "Feature created", body = Feature),
-        (status = 400, description = "Bad request, including an unknown product or metric reference", body = RestErrorResponse),
+        (status = 400, description = "Bad request, including an unknown product, metric or credit unit reference", body = RestErrorResponse),
         (status = 401, description = "Unauthorized", body = RestErrorResponse),
+        (status = 403, description = "A limit counted from a credit balance, where credit units are not enabled", body = RestErrorResponse),
         (status = 409, description = "A feature with this code already exists", body = RestErrorResponse),
     ),
     security(("bearer_auth" = []))
@@ -162,6 +165,16 @@ pub async fn create_feature(
 ) -> Result<impl IntoResponse, ApiError> {
     let tenant_id = authorized_state.tenant_id;
 
+    ensure_credit_limits_allowed(
+        app_state.feature_resolver.as_ref(),
+        authorized_state.organization_id,
+        payload
+            .limit
+            .as_ref()
+            .is_some_and(|limit| limit.counted_by == LimitCountedBy::Credits),
+    )
+    .await
+    .map_err(RestApiError::from)?;
     let v1_defaults = payload.feature_type.is_some()
         && matches!(payload.entitlement, Some(EntitlementValue::Metered(_)));
     let kind = mapping::created_feature_kind(

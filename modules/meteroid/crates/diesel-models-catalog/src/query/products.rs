@@ -269,6 +269,44 @@ impl ProductRow {
             .into_db_result()
     }
 
+    /// The oldest live product of the family named `name` that no charge or add-on bills as
+    /// anything but credit.
+    pub async fn find_credit_product_by_name(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        family_id: ProductFamilyId,
+        name: &str,
+    ) -> DbResult<Option<ProductRow>> {
+        use crate::schema::product::dsl as p_dsl;
+        use diesel::OptionalExtension;
+        use diesel_async::RunQueryDsl;
+
+        let query = p_dsl::product
+            .filter(p_dsl::tenant_id.eq(tenant_id))
+            .filter(p_dsl::product_family_id.eq(family_id))
+            .filter(p_dsl::name.eq(name))
+            .filter(p_dsl::archived_at.is_null())
+            .filter(diesel::dsl::sql::<diesel::sql_types::Bool>(
+                "NOT EXISTS (SELECT 1 FROM price_component pc \
+                 WHERE pc.product_id = \"product\".\"id\" \
+                   AND pc.fee_structure ->> 'type' IS DISTINCT FROM 'Credit') \
+                 AND NOT EXISTS (SELECT 1 FROM add_on a \
+                 WHERE a.product_id = \"product\".\"id\" \
+                   AND a.fee_structure ->> 'type' IS DISTINCT FROM 'Credit')",
+            ))
+            .order((p_dsl::created_at.asc(), p_dsl::id.asc()))
+            .select(ProductRow::as_select());
+
+        crate::debug_sql(&query);
+
+        query
+            .first(conn)
+            .await
+            .optional()
+            .attach("Error while finding a credit product by name")
+            .into_db_result()
+    }
+
     pub async fn list_by_ids(
         conn: &mut PgConn,
         ids: &[ProductId],

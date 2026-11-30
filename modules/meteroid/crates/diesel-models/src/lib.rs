@@ -64,9 +64,9 @@ pub mod query {
         plan_versions, production_revenue, renewals, trial_plans,
     };
     pub use diesel_models_credit::query::{
-        credit_inputs, credit_reversal_sweep, credit_usage, customer_credit,
+        credit_inputs, credit_reversal_sweep, credit_rules, credit_usage, customer_credit,
         customer_credit_activity, customer_credit_operation, entitlement_app_counts,
-        entitlement_reads, entitlements, payment_reversal_movements,
+        entitlement_reads, entitlements, feature_filters, payment_reversal_movements,
     };
     pub use diesel_models_dunning::query::{
         invoice_claims_moved, lifecycle_notices, one_off_passes, payment_reminders,

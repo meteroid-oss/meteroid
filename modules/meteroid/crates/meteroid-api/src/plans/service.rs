@@ -18,9 +18,10 @@ use meteroid_grpc::meteroid::api::plans::v1::{
     ArchivePlanRequest, ArchivePlanResponse, ClearPlanMinimumCommitmentRequest,
     ClearPlanMinimumCommitmentResponse, CopyVersionToDraftRequest, CopyVersionToDraftResponse,
     CreateDraftPlanRequest, CreateDraftPlanResponse, CreatePlanOptionRequest,
-    CreatePlanOptionResponse, DiscardDraftVersionRequest, DiscardDraftVersionResponse,
-    GetPlanOverviewRequest, GetPlanOverviewResponse, GetPlanParametersRequest,
-    GetPlanParametersResponse, GetPlanWithVersionByVersionIdRequest,
+    CreatePlanOptionResponse, CreditUnitRule, DiscardDraftVersionRequest,
+    DiscardDraftVersionResponse, GetPlanOverviewRequest, GetPlanOverviewResponse,
+    GetPlanParametersRequest, GetPlanParametersResponse, GetPlanVersionCreditRulesRequest,
+    GetPlanVersionCreditRulesResponse, GetPlanWithVersionByVersionIdRequest,
     GetPlanWithVersionByVersionIdResponse, GetPlanWithVersionRequest, GetPlanWithVersionResponse,
     ListPlanVersionByIdRequest, ListPlanVersionByIdResponse, ListPlansRequest, ListPlansResponse,
     PublishPlanVersionRequest, PublishPlanVersionResponse, RemovePlanOptionRequest,
@@ -425,6 +426,36 @@ impl PlansService for PlanServiceComponents {
 
         Ok(Response::new(GetPlanWithVersionResponse {
             plan: Some(res),
+        }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn get_plan_version_credit_rules(
+        &self,
+        request: Request<GetPlanVersionCreditRulesRequest>,
+    ) -> Result<Response<GetPlanVersionCreditRulesResponse>, Status> {
+        let tenant_id = request.tenant()?;
+        let req = request.into_inner();
+
+        let rules = self
+            .store
+            .plan_version_credit_rules(tenant_id, PlanVersionId::from_proto(&req.plan_version_id)?)
+            .await
+            .map_err(Into::<PlanApiError>::into)?;
+
+        Ok(Response::new(GetPlanVersionCreditRulesResponse {
+            rules: rules
+                .into_iter()
+                .map(|rule| CreditUnitRule {
+                    credit_unit_id: rule.unit_id.as_proto(),
+                    credit_unit_code: rule.unit_code,
+                    rule: Some(
+                        crate::plans::mapping::plans::credit_exhausted_rule_to_proto(&rule.rule),
+                    ),
+                    set_by_feature_id: rule.set_by.as_ref().map(|by| by.feature_id.as_proto()),
+                    set_by_feature_name: rule.set_by.map(|by| by.feature_name),
+                })
+                .collect(),
         }))
     }
 

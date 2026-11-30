@@ -1,6 +1,7 @@
 //! Invoice-time customer credit, kept beside the documents that move it: every movement commits in
 //! the same transaction as its invoice, credit note or operator request.
 use crate::hooks::CreditControlHooks;
+use crate::hooks::CreditSpender;
 use crate::repositories::credit::allocation::{
     Allocation, CreditDemand, CreditRequest, GrantCandidate, GrantPool, allocate, assign,
     rollover_stand_in,
@@ -731,6 +732,46 @@ pub async fn available_minor_tx(
     unswept_rollovers_tx(conn, account_id, now)
         .await?
         .into_iter()
+        .try_fold(live, |sum, (_, carried)| sum.checked_add(carried))
+        .ok_or_else(overflow)
+}
+
+/// What `spender`'s usage can spend of the wallet at `now`, as `available_minor_tx` counts it:
+/// the credit of its subscription and the credit of none, restricted to no product or to its own.
+pub async fn spendable_minor_tx(
+    conn: &mut PgConn,
+    wallet: &CustomerCreditAccountRow,
+    spender: CreditSpender,
+    now: DateTime<Utc>,
+) -> StoreResult<i64> {
+    let grants = CustomerCreditGrantRow::list_drawable(
+        conn,
+        wallet.tenant_id,
+        wallet.customer_id,
+        wallet.id,
+        SubscriptionFilter::CustomerWideOr(spender.subscription_id.into_iter().collect()),
+    )
+    .await?;
+    let live = grants
+        .iter()
+        .filter(|scoped| {
+            scoped.grant.effective_at <= now
+                && scoped.grant.lapses_at.is_none_or(|at| at > now)
+                && spender.pays(scoped)
+        })
+        .try_fold(0_i64, |sum, scoped| sum.checked_add(scoped.grant.remaining))
+        .ok_or_else(overflow)?;
+    let carried = unswept_rollovers_tx(conn, wallet.id, now).await?;
+    let ids = carried.iter().map(|(id, _)| *id).collect::<Vec<_>>();
+    // A rollover keeps its grant's subscription and products.
+    let scopes = CustomerCreditGrantRow::list_by_ids_scoped(conn, wallet.tenant_id, &ids).await?;
+    carried
+        .into_iter()
+        .filter(|(id, _)| {
+            scopes
+                .iter()
+                .any(|scoped| scoped.grant.id == *id && spender.pays(scoped))
+        })
         .try_fold(live, |sum, (_, carried)| sum.checked_add(carried))
         .ok_or_else(overflow)
 }

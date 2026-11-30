@@ -26,7 +26,9 @@ const feature = create(FeatureSchema, {
   limit: { countedBy: LimitCountedBy.EVENTS },
 })
 const limit = (n: string) =>
-  create(EntitlementValueSchema, { value: { case: 'meteredValue', value: { enabled: true, limit: n } } })
+  create(EntitlementValueSchema, {
+    value: { case: 'meteredValue', value: { enabled: true, limit: n } },
+  })
 const label = (v: EntitlementValue | undefined) => valueLabel(v, feature)
 
 const plan = (value: string, discarded = DiscardReason.UNSPECIFIED) =>
@@ -55,7 +57,11 @@ const neighbours = [
   { label: 'On Starter', value: limit('300') },
 ]
 
-const outcomes = (effect: EntitlementEffect, value: string, extra: Partial<Parameters<typeof overrideOutcomes>[0]> = {}) =>
+const outcomes = (
+  effect: EntitlementEffect,
+  value: string,
+  extra: Partial<Parameters<typeof overrideOutcomes>[0]> = {}
+) =>
   overrideOutcomes({
     feature,
     ownLevel: true,
@@ -144,8 +150,12 @@ describe('overrideOutcomes', () => {
       quantity: 1,
       discarded: DiscardReason.NOT_IN_EFFECT,
     })
-    expect(outcomes(EntitlementEffect.RAISE_TO, '2000', { contributions: [...today, expired] })).toBeDefined()
-    expect(outcomes(EntitlementEffect.RAISE_TO, '2000', { serverValue: limit('999') })).toBeUndefined()
+    expect(
+      outcomes(EntitlementEffect.RAISE_TO, '2000', { contributions: [...today, expired] })
+    ).toBeDefined()
+    expect(
+      outcomes(EntitlementEffect.RAISE_TO, '2000', { serverValue: limit('999') })
+    ).toBeUndefined()
   })
 })
 
@@ -159,7 +169,9 @@ describe('foldRows', () => {
   })
 
   it('caps from nothing on another level, and raises nothing there', () => {
-    expect(label(foldRows([row(EntitlementEffect.CAP_AT, '500')], feature, false).value)).toBe('500')
+    expect(label(foldRows([row(EntitlementEffect.CAP_AT, '500')], feature, false).value)).toBe(
+      '500'
+    )
     expect(foldRows([row(EntitlementEffect.RAISE_TO, '500')], feature, false).value).toBeUndefined()
   })
 
@@ -178,9 +190,81 @@ describe('foldRows', () => {
   })
 
   it('applyRow adds once per unit held', () => {
-    expect(label(applyRow(limit('600'), { effect: EntitlementEffect.ADD, value: limit('300') }, 2, feature))).toBe(
-      '1,200'
-    )
+    expect(
+      label(
+        applyRow(limit('600'), { effect: EntitlementEffect.ADD, value: limit('300') }, 2, feature)
+      )
+    ).toBe('1,200')
+  })
+})
+
+describe('a limit counted from credits', () => {
+  const credits = create(FeatureSchema, {
+    id: 'emails',
+    code: 'emails',
+    name: 'Emails',
+    kind: FeatureKind.LIMIT,
+    limit: { countedBy: LimitCountedBy.CREDITS, creditUnitId: 'cu_email' },
+  })
+  const onOff = (enabled: boolean) =>
+    create(EntitlementValueSchema, { value: { case: 'booleanValue', value: { enabled } } })
+  const onOffLabel = (v: EntitlementValue | undefined) => valueLabel(v, credits)
+  const contribution = (
+    key: string,
+    tier: Tier,
+    effect: EntitlementEffect,
+    enabled: boolean,
+    quantity = 1
+  ) =>
+    create(ContributionSchema, {
+      entitlementId: key,
+      tier,
+      effect,
+      value: onOff(enabled),
+      quantity,
+    })
+
+  it('folds as on or off, an add-on held twice and units counting for nothing', () => {
+    const rows = [
+      {
+        key: 'plan',
+        tier: Tier.PLAN_VERSION,
+        effect: EntitlementEffect.SET,
+        value: onOff(false),
+        quantity: 1,
+        units: 5,
+      },
+      {
+        key: 'addon',
+        tier: Tier.ADD_ON,
+        effect: EntitlementEffect.ADD,
+        value: onOff(true),
+        quantity: 2,
+      },
+    ]
+    const folded = foldRows(rows, credits, true)
+    expect(onOffLabel(folded.value)).toBe('on')
+    expect(folded.applied).toEqual(['plan', 'addon'])
+    expect(
+      onOffLabel(
+        applyRow(onOff(false), { effect: EntitlementEffect.ADD, value: onOff(true) }, 3, credits)
+      )
+    ).toBe('on')
+  })
+
+  it('previews now only: plans resolve no credit limit', () => {
+    const columns = overrideOutcomes({
+      feature: credits,
+      ownLevel: true,
+      contributions: [contribution('plan', Tier.PLAN_VERSION, EntitlementEffect.SET, true)],
+      serverValue: onOff(true),
+      row: { effect: EntitlementEffect.SET, value: onOff(false) },
+      tier: Tier.CUSTOMER,
+      plans: [{ label: 'On Scale', value: undefined }],
+    })
+    expect(columns?.map(c => [c.label, onOffLabel(c.without), onOffLabel(c.with)])).toEqual([
+      ['Now', 'on', 'off'],
+    ])
   })
 })
 
@@ -215,6 +299,8 @@ describe('planNeighbours', () => {
   })
 
   it('has none for a plan off the ladder', () => {
-    expect(planNeighbours([overview('starter', 0), overview('custom', undefined)], 'custom')).toEqual({})
+    expect(
+      planNeighbours([overview('starter', 0), overview('custom', undefined)], 'custom')
+    ).toEqual({})
   })
 })

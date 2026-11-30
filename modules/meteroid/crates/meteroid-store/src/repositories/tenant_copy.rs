@@ -155,7 +155,12 @@ const CATALOG: &[CopiedTable] = &[
         ..table("coupon_add_on", OF_COUPONS)
     },
     CopiedTable {
-        mapped: &["product_id", "metric_id", "level_resource_type_id"],
+        mapped: &[
+            "product_id",
+            "metric_id",
+            "level_resource_type_id",
+            "credit_unit_id",
+        ],
         ..table("feature", OF_TENANT)
     },
     CopiedTable {

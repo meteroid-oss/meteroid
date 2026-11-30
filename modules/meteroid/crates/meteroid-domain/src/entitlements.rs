@@ -1,6 +1,7 @@
 use crate::entitlement_fold::{
     Condition, Effect, EvalLevel, FoldRow, GrantValue, LimitValue, RowLevel, Tier, ValueOrder,
 };
+use crate::entitlement_policy::LimitCounting;
 use crate::entitlement_policy::{AtLimit, FeaturePolicy, Resets};
 use crate::enums::FeatureStatusEnum;
 use crate::errors::{StoreError, StoreErrorReport};
@@ -8,8 +9,8 @@ use crate::resources::Attributes;
 use chrono::{DateTime, Utc};
 use common_domain::actor::{Actor, ActorType};
 use common_domain::ids::{
-    BaseId, BillableMetricId, EntitlementEntityId, EntitlementId, FeatureId, ProductId, ResourceId,
-    ResourceTypeId, SubscriptionId, TenantId,
+    BaseId, BillableMetricId, CreditUnitId, EntitlementEntityId, EntitlementId, FeatureId,
+    ProductId, ResourceId, ResourceTypeId, SubscriptionId, TenantId,
 };
 use diesel_models::entitlements::{EntitlementRow, FeatureRowNew, FeatureWithProductRow};
 use diesel_models::enums::{
@@ -85,6 +86,8 @@ pub enum ValueType {
 pub enum LimitCountedBy {
     Events(BillableMetricId),
     App,
+    /// The customer's balance in the credit unit (§3.15).
+    Credits(CreditUnitId),
 }
 
 /// ADR 0011 §3.1.
@@ -98,7 +101,10 @@ pub enum FeatureKind {
 impl FeatureKind {
     pub fn value_order(&self) -> ValueOrder {
         match self {
-            FeatureKind::Boolean => ValueOrder::Boolean,
+            // A credit limit's rows switch drawing on the balance on or off.
+            FeatureKind::Boolean | FeatureKind::Limit(LimitCountedBy::Credits(_)) => {
+                ValueOrder::Boolean
+            }
             FeatureKind::Limit(_) => ValueOrder::Limit,
             FeatureKind::Value(ValueType::Number { higher_is_better }) => ValueOrder::Number {
                 higher_is_better: *higher_is_better,
@@ -122,14 +128,32 @@ impl FeatureKind {
         matches!(self, FeatureKind::Limit(LimitCountedBy::App))
     }
 
-    /// The policy a limit starts with: app counts never reset and deny new.
+    pub fn credit_unit_id(&self) -> Option<CreditUnitId> {
+        match self {
+            FeatureKind::Limit(LimitCountedBy::Credits(unit_id)) => Some(*unit_id),
+            _ => None,
+        }
+    }
+
+    pub fn limit_counting(&self) -> Option<LimitCounting> {
+        match self {
+            FeatureKind::Limit(LimitCountedBy::Events(_)) => Some(LimitCounting::Events),
+            FeatureKind::Limit(LimitCountedBy::App) => Some(LimitCounting::App),
+            FeatureKind::Limit(LimitCountedBy::Credits(_)) => Some(LimitCounting::Credits),
+            _ => None,
+        }
+    }
+
+    /// The policy a limit starts with: app counts and credit balances never reset and deny new.
     pub fn default_policy(&self) -> Option<FeaturePolicy> {
         match self {
-            FeatureKind::Limit(LimitCountedBy::App) => Some(FeaturePolicy {
-                resets: Resets::Never,
-                at_limit: AtLimit::DenyNew,
-                ..FeaturePolicy::default()
-            }),
+            FeatureKind::Limit(LimitCountedBy::App | LimitCountedBy::Credits(_)) => {
+                Some(FeaturePolicy {
+                    resets: Resets::Never,
+                    at_limit: AtLimit::DenyNew,
+                    ..FeaturePolicy::default()
+                })
+            }
             FeatureKind::Limit(LimitCountedBy::Events(_)) => Some(FeaturePolicy::default()),
             _ => None,
         }
@@ -139,6 +163,15 @@ impl FeatureKind {
     pub fn check_value(&self, value: &GrantValue) -> Result<(), String> {
         let fits = match (self, value) {
             (FeatureKind::Boolean, GrantValue::Boolean(_)) => true,
+            (FeatureKind::Limit(LimitCountedBy::Credits(_)), GrantValue::Boolean(_)) => true,
+            (FeatureKind::Limit(LimitCountedBy::Credits(_)), _) => {
+                return Err(
+                    "a limit counted from a credit balance takes on or off: its amount is the \
+                     customer's balance, granted by credit charges. Set the credits on the plan's \
+                     or add-on's credit charges (included credits or a credit pack)"
+                        .into(),
+                );
+            }
             (FeatureKind::Limit(_), GrantValue::Limit(LimitValue::Amount(n)))
                 if n.is_sign_negative() =>
             {
@@ -220,6 +253,7 @@ impl FeatureKind {
                 Some(match counted_by {
                     LimitCountedBy::Events(_) => FeatureLimitCountedByEnum::Events,
                     LimitCountedBy::App => FeatureLimitCountedByEnum::App,
+                    LimitCountedBy::Credits(_) => FeatureLimitCountedByEnum::Credits,
                 }),
             ),
             FeatureKind::Value(ValueType::Number { higher_is_better }) => {
@@ -328,6 +362,11 @@ impl TryFrom<FeatureWithProductRow> for Feature {
             FeatureKindEnum::Boolean => FeatureKind::Boolean,
             FeatureKindEnum::Limit => FeatureKind::Limit(match feature.limit_counted_by {
                 Some(FeatureLimitCountedByEnum::App) => LimitCountedBy::App,
+                Some(FeatureLimitCountedByEnum::Credits) => {
+                    LimitCountedBy::Credits(feature.credit_unit_id.ok_or_else(|| {
+                        invalid("a limit counted from credits needs a credit unit")
+                    })?)
+                }
                 _ => LimitCountedBy::Events(
                     feature
                         .metric_id
@@ -391,6 +430,17 @@ pub struct FeatureNew {
     pub default: Option<GrantValue>,
 }
 
+impl FeatureNew {
+    /// What the new limit does at its limit: its policy's, else its kind's default.
+    pub fn at_limit(&self) -> AtLimit {
+        self.policy
+            .clone()
+            .or_else(|| self.kind.default_policy())
+            .unwrap_or_default()
+            .at_limit
+    }
+}
+
 impl From<FeatureNew> for FeatureRowNew {
     fn from(f: FeatureNew) -> Self {
         let (feature_type, config_options, config_value_type) = f.kind.legacy_columns();
@@ -406,6 +456,7 @@ impl From<FeatureNew> for FeatureRowNew {
             feature_type,
             status: DbFeatureStatusEnum::Active,
             metric_id: f.kind.metric_id(),
+            credit_unit_id: f.kind.credit_unit_id(),
             config_options,
             config_value_type,
             kind,
@@ -760,6 +811,12 @@ pub enum EffectiveEntitlementValue {
     Config {
         value: ConfigValue,
     },
+    /// A limit counted from a credit balance (§3.15).
+    CreditBalance {
+        enabled: bool,
+        /// The customer's balance in the unit, never below 0; `None` when switched off.
+        remaining: Option<Decimal>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -856,6 +913,27 @@ mod tests {
         let policy = FeatureKind::Limit(LimitCountedBy::App)
             .default_policy()
             .unwrap();
-        assert_eq!(policy.validate(true), Ok(()));
+        assert_eq!(policy.validate(LimitCounting::App), Ok(()));
+    }
+
+    #[test]
+    fn credit_limits_take_on_or_off_and_never_reset() {
+        let kind = FeatureKind::Limit(LimitCountedBy::Credits(CreditUnitId::new()));
+        assert_eq!(kind.value_order(), ValueOrder::Boolean);
+        assert!(kind.check_value(&GrantValue::Boolean(true)).is_ok());
+        assert!(kind.check_value(&GrantValue::Boolean(false)).is_ok());
+        for limit in [
+            LimitValue::Amount(dec!(100)),
+            LimitValue::Unlimited,
+            LimitValue::Off,
+        ] {
+            assert!(kind.check_value(&GrantValue::Limit(limit)).is_err());
+        }
+        let policy = kind.default_policy().unwrap();
+        assert_eq!(policy.validate(LimitCounting::Credits), Ok(()));
+        assert!(
+            ResolvedEntitlementValue::of(&kind, &GrantValue::Boolean(true), &policy, false)
+                .is_none()
+        );
     }
 }

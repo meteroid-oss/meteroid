@@ -88,6 +88,7 @@ pub mod connectors;
 pub mod coupons;
 pub mod credit;
 pub mod credit_exhausted;
+pub mod credit_grants;
 pub mod credit_groups;
 pub mod credit_ledger_labels;
 pub mod credit_notes;

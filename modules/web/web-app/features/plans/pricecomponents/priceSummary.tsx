@@ -1,5 +1,9 @@
-import { useComponentMetric, useComponentProduct } from '@/features/plans/pricecomponents/componentRefs'
+import {
+  useComponentMetric,
+  useComponentProduct,
+} from '@/features/plans/pricecomponents/componentRefs'
 import { PriceComponentProperty } from '@/features/plans/pricecomponents/components/PriceComponentProperty'
+import { creditChargeKind } from '@/features/pricing/creditCharge'
 import { formatCadence } from '@/lib/mapping/prices'
 
 import type { Price } from '@/rpc/api/prices/v1/models_pb'
@@ -60,7 +64,7 @@ export function deriveSummary(prices: Price[]): PriceSummary {
     case 'creditPricing': {
       const packs = pricing.value.quantity
       return {
-        pricingModel: 'Credit pack',
+        pricingModel: creditChargeKind(pricing.value.unitPrice),
         cadence: `${pricing.value.once ? 'Once at start' : cadenceStr}${packs > 1 ? ` (x${packs})` : ''}`,
       }
     }

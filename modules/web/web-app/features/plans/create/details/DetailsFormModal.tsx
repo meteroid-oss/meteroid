@@ -21,11 +21,12 @@ import { Slot, hasSlot, useModule } from '@/edition'
 import { minorUnitsToInputAtPrecision, parseMinorUnitsAtPrecision } from '@/features/credit/amounts'
 import {
   creditRuleKey,
-  creditRuleSummary,
+  creditRuleLines,
   defaultCreditRule,
   usageDenominations,
   versionChargesUsage,
 } from '@/features/plans/creditRule'
+import { CreditRuleLines } from '@/features/plans/details/CreditRuleLines'
 import { useIsDraftVersion, usePlanWithVersion } from '@/features/plans/hooks/usePlan'
 import { useCreditUnits } from '@/features/pricing/CreditUnitPriceFields'
 import { PlanLockChip } from '@/features/settings/components/PlanLockChip'
@@ -37,6 +38,7 @@ import { editPlanSchema } from '@/lib/schemas/plans'
 import { CreditExhaustedRule_Kind, Plan, PlanVersion } from '@/rpc/api/plans/v1/models_pb'
 import {
   getPlanOverview,
+  getPlanVersionCreditRules,
   updateDraftPlanOverview,
   updatePublishedPlanOverview,
 } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
@@ -75,7 +77,15 @@ const BasicDetailedForm = ({ plan, version }: Props) => {
   const isDraft = useIsDraftVersion()
   const components =
     useQuery(listPriceComponents, { planVersionId: version.id }).data?.components ?? []
-  const denominations = usageDenominations(components, version.currency, useCreditUnits())
+  const units = useCreditUnits()
+  const denominations = usageDenominations(components, version.currency, units)
+  const chargesUsage = versionChargesUsage(components)
+  const unitRules =
+    useQuery(
+      getPlanVersionCreditRules,
+      { planVersionId: version.id },
+      { enabled: isDraft && chargesUsage }
+    ).data?.rules ?? []
   const chosen = version.creditExhaustedRule
   const defaultRule = defaultCreditRule(components)
   const licensingEnabled = useEntitlement(entitlementCodes.LICENSING)
@@ -249,20 +259,23 @@ const BasicDetailedForm = ({ plan, version }: Props) => {
                 label="Prices include tax"
                 description="Customers pay the listed price, with tax carved out of it on the invoice. Leave off to add tax on top."
               />
-              {versionChargesUsage(components) &&
+              {chargesUsage &&
                 (hasSlot('planEdit.creditRule') ? (
                   <Slot
                     name="planEdit.creditRule"
                     control={methods.control}
                     denominations={denominations}
+                    unitRules={unitRules}
                     defaulted={!chosen && !ruleTouched}
                   />
                 ) : (
                   <div className="space-y-2">
                     <p className="text-sm font-medium leading-none">When credit runs out</p>
-                    <p className="text-[0.8rem] text-muted-foreground">
-                      {creditRuleSummary(chosen, components, denominations)}
-                    </p>
+                    <div className="text-[0.8rem] text-muted-foreground">
+                      <CreditRuleLines
+                        lines={creditRuleLines(chosen, components, denominations, unitRules, units)}
+                      />
+                    </div>
                   </div>
                 ))}
             </div>

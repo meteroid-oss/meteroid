@@ -47,6 +47,28 @@ impl AddOnRow {
             .into_db_result()
     }
 
+    /// The add-on, locked FOR UPDATE.
+    pub async fn lock_by_id(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        id: AddOnId,
+    ) -> DbResult<AddOnRow> {
+        use crate::schema::add_on::dsl as ao_dsl;
+
+        let query = ao_dsl::add_on
+            .filter(ao_dsl::id.eq(id))
+            .filter(ao_dsl::tenant_id.eq(tenant_id))
+            .for_update();
+
+        crate::debug_sql(&query);
+
+        query
+            .first(conn)
+            .await
+            .attach("Error while locking add-on")
+            .into_db_result()
+    }
+
     /// List add-ons for a tenant. If `plan_version_id` is provided, filters through the junction table.
     /// If `currency` is provided, filters add-ons priced in that currency.
     pub async fn list_by_tenant_id(

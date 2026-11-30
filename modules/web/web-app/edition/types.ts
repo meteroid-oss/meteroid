@@ -14,7 +14,12 @@ import type { EmailKind } from '@/rpc/api/customeremails/v1/models_pb'
 import type { CustomerBrief, CustomerPaymentMethod } from '@/rpc/api/customers/v1/models_pb'
 import type { EventSummary } from '@/rpc/api/events/v1/events_pb'
 import type { InvoiceAnnex } from '@/rpc/api/invoices/v1/models_pb'
-import type { MinimumCommitment, PlanTrial, PlanVersion } from '@/rpc/api/plans/v1/models_pb'
+import type {
+  CreditUnitRule,
+  MinimumCommitment,
+  PlanTrial,
+  PlanVersion,
+} from '@/rpc/api/plans/v1/models_pb'
 import type { DetailedQuote, QuoteAttachment } from '@/rpc/api/quotes/v1/models_pb'
 import type { PlanPhaseTemplateSchema } from '@/rpc/api/subscriptionphases/v1/subscriptionphases_pb'
 import type { Subscription } from '@/rpc/api/subscriptions/v1/models_pb'
@@ -448,6 +453,8 @@ export interface PlanCreditRuleContext {
   control: Control<EditPlanSchema>
   /** The currencies and credit units the version charges usage in. */
   denominations: Denomination[]
+  /** The rule in effect per credit unit; one a feature counted from the unit sets names it. */
+  unitRules: CreditUnitRule[]
   /** The rule shown is the version's default, not chosen yet. */
   defaulted: boolean
 }

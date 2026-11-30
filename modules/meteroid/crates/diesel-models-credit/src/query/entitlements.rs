@@ -8,8 +8,8 @@ use crate::errors::IntoDbResult;
 use crate::extend::pagination::{Paginate, PaginatedVec, PaginationRequest};
 use crate::{DbResult, PgConn};
 use common_domain::ids::{
-    AliasOr, BaseId, EntitlementEntityId, EntitlementId, FeatureId, PlanVersionId, ProductId,
-    ResourceId, ResourceTypeId, SubscriptionId, TenantId,
+    AliasOr, BaseId, CreditUnitId, EntitlementEntityId, EntitlementId, FeatureId, PlanVersionId,
+    ProductId, ResourceId, ResourceTypeId, SubscriptionId, TenantId,
 };
 use diesel::{
     BoolExpressionMethods, ExpressionMethods, JoinOnDsl, NullableExpressionMethods, QueryDsl,
@@ -391,6 +391,56 @@ impl FeatureRow {
                 product: product_opt.map(|(id, name)| FeatureProductMeta { id, name }),
             })
             .collect())
+    }
+
+    /// Whether the tenant has a live (not archived) feature counted from a credit unit.
+    pub async fn any_live_counted_from_credits(
+        conn: &mut PgConn,
+        param_tenant_id: TenantId,
+    ) -> DbResult<bool> {
+        use crate::schema::feature::dsl as f_dsl;
+        use diesel_async::RunQueryDsl;
+
+        let query = diesel::select(diesel::dsl::exists(
+            f_dsl::feature
+                .filter(f_dsl::tenant_id.eq(param_tenant_id))
+                .filter(f_dsl::credit_unit_id.is_not_null())
+                .filter(f_dsl::status.ne(FeatureStatusEnum::Archived)),
+        ));
+        crate::debug_sql(&query);
+
+        query
+            .get_result(conn)
+            .await
+            .attach("Error while looking for features counted from credits")
+            .into_db_result()
+    }
+
+    /// The live (not archived) features counted from the credit units of `unit_ids`, oldest first.
+    pub async fn list_live_counted_from_credit_units(
+        conn: &mut PgConn,
+        param_tenant_id: TenantId,
+        unit_ids: &[CreditUnitId],
+    ) -> DbResult<Vec<FeatureRow>> {
+        use crate::schema::feature::dsl as f_dsl;
+        use diesel_async::RunQueryDsl;
+
+        if unit_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let query = f_dsl::feature
+            .filter(f_dsl::tenant_id.eq(param_tenant_id))
+            .filter(f_dsl::credit_unit_id.eq_any(unit_ids))
+            .filter(f_dsl::status.ne(FeatureStatusEnum::Archived))
+            .order((f_dsl::created_at.asc(), f_dsl::id.asc()))
+            .select(FeatureRow::as_select());
+        crate::debug_sql(&query);
+
+        query
+            .get_results(conn)
+            .await
+            .attach("Error while listing the features counted from credit units")
+            .into_db_result()
     }
 
     /// The subset of `ids` that are archived features of this tenant.

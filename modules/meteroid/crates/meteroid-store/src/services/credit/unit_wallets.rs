@@ -16,9 +16,8 @@ use diesel_models::customer_credit::{
     CustomerCreditAccountRow, CustomerCreditGrantProductRow, CustomerCreditOperationRow,
 };
 use diesel_models::customers::CustomerRow;
-use diesel_models::enums::CreditExhaustedRuleEnum;
-use diesel_models::plan_versions::PlanVersionRow;
 use diesel_models::products::ProductRow;
+use diesel_models::query::credit_rules::PlanVersionCreditRuleRow;
 use error_stack::Report;
 use meteroid_domain::StoreResult;
 use meteroid_domain::constants::Currencies;
@@ -33,7 +32,7 @@ use meteroid_domain::{CreditPurchaseLineName, Customer, LineItem};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 /// Where a top-up's operation pins the terms of a unit sale.
 pub const UNIT_SALE_KEY: &str = "unit_sale";
@@ -305,8 +304,8 @@ pub(crate) struct OverageRates {
     currency: String,
     accounts: HashMap<CreditUnitId, CustomerCreditAccountRow>,
     list: HashMap<CreditUnitId, Decimal>,
-    rules: HashMap<PlanVersionId, CreditExhaustedRule>,
-    warned: HashSet<CreditUnitId>,
+    /// The rule in effect by version and unit code (ADR 0011 §3.15).
+    rules: HashMap<(PlanVersionId, String), CreditExhaustedRule>,
 }
 
 impl OverageRates {
@@ -331,15 +330,23 @@ impl OverageRates {
             .filter(|price| price.currency == currency)
             .map(|price| (price.credit_unit_id, price.unit_price))
             .collect();
-        let rules = PlanVersionRow::list_by_ids_and_tenant_id(conn, plan_version_ids, tenant_id)
+        let codes: Vec<String> = CreditUnitRow::list_by_ids(conn, tenant_id, unit_ids)
             .await?
             .into_iter()
-            .map(|version| {
-                let rule = version
-                    .credit_exhausted_rule
-                    .unwrap_or(CreditExhaustedRuleEnum::Invoice);
-                let rule = CreditExhaustedRule::from_row(rule, &version.credit_exhausted_caps);
-                (version.id, rule)
+            .map(|unit| unit.code)
+            .collect();
+        let mut version_ids = plan_version_ids.to_vec();
+        version_ids.sort_by_key(|id| id.as_uuid());
+        version_ids.dedup();
+        let rules = PlanVersionCreditRuleRow::list(conn, tenant_id, &version_ids, &codes)
+            .await?
+            .into_iter()
+            .map(|row| {
+                let rule = CreditExhaustedRule::from_row(
+                    row.credit_exhausted_rule,
+                    &row.credit_exhausted_caps,
+                );
+                ((row.plan_version_id, row.denomination), rule)
             })
             .collect();
         Ok(Self {
@@ -348,38 +355,41 @@ impl OverageRates {
             accounts,
             list,
             rules,
-            warned: HashSet::new(),
         })
     }
 
     /// The rate credits of `unit_id` that a subscription billing `plan_version_id` uses at
     /// `price_rate` (the price's own rate) are billed at beyond the balance (`overage_rate`),
-    /// invoiced past zero exactly where the access check lets usage through.
+    /// invoiced past zero exactly where the access check lets usage through. Credits invoiced
+    /// `past_zero` at no money break an invariant the writes keep (`credit_overage`): refused.
     pub(crate) fn rate(
-        &mut self,
+        &self,
         unit_id: CreditUnitId,
         code: &str,
         plan_version_id: PlanVersionId,
         price_rate: Decimal,
-    ) -> Decimal {
+        past_zero: bool,
+    ) -> StoreResult<Decimal> {
         let account = self.accounts.get(&unit_id);
         let usage_at_zero = account.map_or(UsageAtZero::FollowPlan, |a| a.usage_at_zero.into());
-        let invoiced = usage_at_zero.allowance(self.rules.get(&plan_version_id), code) != Some(0);
+        let rule = self
+            .rules
+            .get(&(plan_version_id, code.trim().to_uppercase()));
+        let invoiced = usage_at_zero.allowance(rule, code) != Some(0);
         let rate = overage_rate(
             price_rate,
             invoiced,
             account.and_then(|account| customer_price(account, &self.currency)),
             self.list.get(&unit_id).copied(),
         );
-        if invoiced && rate.is_zero() && self.warned.insert(unit_id) {
-            log::warn!(
-                "credits of unit {unit_id} used past zero are invoiced at no money (tenant {}, \
-                 {}): the unit has no value in that currency",
-                self.tenant_id,
-                self.currency
-            );
+        if past_zero && invoiced && rate.is_zero() {
+            return Err(Report::new(StoreError::BillingInvariantViolated(format!(
+                "{code} credits used past zero would be invoiced at no money (tenant {}, {}): \
+                 the price has no overage price and the unit no value in that currency",
+                self.tenant_id, self.currency
+            ))));
         }
-        rate
+        Ok(rate)
     }
 }
 
@@ -800,6 +810,54 @@ mod tests {
             },
             plural_name: "Halyard credits".to_owned(),
         }
+    }
+
+    /// No wallet and no value of the unit: the price's rate alone prices the overage.
+    fn rates(rule: CreditExhaustedRule, version: PlanVersionId) -> OverageRates {
+        OverageRates {
+            tenant_id: TenantId::new(),
+            currency: "EUR".to_owned(),
+            accounts: HashMap::new(),
+            list: HashMap::new(),
+            rules: [((version, "EMAIL".to_owned()), rule)]
+                .into_iter()
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn usage_invoiced_past_zero_at_no_money_is_refused() {
+        let version = PlanVersionId::new();
+        let invoiced = rates(CreditExhaustedRule::Invoice, version);
+        let unit = CreditUnitId::new();
+        let refused = invoiced
+            .rate(unit, "email", version, Decimal::ZERO, true)
+            .unwrap_err();
+        assert!(matches!(
+            refused.current_context(),
+            StoreError::BillingInvariantViolated(_)
+        ));
+        // Covered by the balance, nothing is billed past zero.
+        assert_eq!(
+            invoiced
+                .rate(unit, "email", version, Decimal::ZERO, false)
+                .unwrap(),
+            Decimal::ZERO
+        );
+        assert_eq!(
+            invoiced
+                .rate(unit, "email", version, dec!(0.02), true)
+                .unwrap(),
+            dec!(0.02)
+        );
+        // Paused at zero, late usage past it is billed at the price's own rate, nothing here.
+        let paused = rates(CreditExhaustedRule::Pause, version);
+        assert_eq!(
+            paused
+                .rate(unit, "email", version, Decimal::ZERO, true)
+                .unwrap(),
+            Decimal::ZERO
+        );
     }
 
     #[test]

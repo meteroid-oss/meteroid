@@ -1295,6 +1295,20 @@ impl Services {
                 .await
                 .map_err(Into::<Report<StoreError>>::into)?;
         }
+        crate::repositories::credit_overage::ensure_subscription_overage_priced_tx(
+            conn,
+            tenant_id,
+            None,
+            component_rows
+                .iter()
+                .map(|row| (row.subscription_id, row.price_id))
+                .chain(
+                    addon_rows
+                        .iter()
+                        .map(|row| (row.subscription_id, row.price_id)),
+                ),
+        )
+        .await?;
         under_scheduled_rows(
             conn,
             subscription_id,

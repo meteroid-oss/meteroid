@@ -1,4 +1,5 @@
 use crate::Store;
+use crate::repositories::credit_overage::ensure_add_on_overage_priced_tx;
 use crate::repositories::entitlements::{insert_entitlement_specs, replace_entitlements_tx};
 use crate::repositories::price_components::{
     charge_structure_tx, ensure_prices_fit_charge, resolve_component_internal,
@@ -496,6 +497,72 @@ async fn reprice_add_on(
     Ok(first)
 }
 
+impl Store {
+    /// `update_add_on_with_entitlements` on the caller's transaction.
+    pub(crate) async fn update_add_on_tx(
+        &self,
+        conn: &mut PgConn,
+        actor: &Actor,
+        patch: AddOnPatch,
+        prices: Option<AddOnPriceChange>,
+        entitlements: Option<Vec<EntitlementSpec>>,
+    ) -> StoreResult<AddOn> {
+        let tenant_id = patch.tenant_id;
+        let add_on_id = patch.id;
+        let existing = AddOnRow::get_by_id(conn, tenant_id, add_on_id)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+        let mut patch = patch;
+        if let Some(max) = patch.max_instances_per_subscription
+            && let Ok(structure) =
+                serde_json::from_value::<FeeStructure>(existing.fee_structure.clone())
+        {
+            patch.max_instances_per_subscription = Some(instances_allowed(&structure, max)?);
+        }
+
+        let new_price_id = match prices {
+            Some(change) => Some(reprice_add_on(conn, &existing, change, tenant_id).await?),
+            None => None,
+        };
+
+        let row_patch: AddOnRowPatch = patch.into_row_patch(new_price_id);
+
+        let row = row_patch
+            .patch(conn)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
+        if let Some(specs) = entitlements {
+            replace_entitlements_tx(
+                conn,
+                Some(actor),
+                tenant_id,
+                EntitlementEntityId::AddOn(add_on_id),
+                specs,
+            )
+            .await?;
+        }
+
+        let mut enriched = enrich_add_ons(conn, vec![row], tenant_id).await?;
+        let addon = enriched
+            .pop()
+            .ok_or_else(|| Report::new(StoreError::InvalidArgument("Add-on not found".into())))?;
+        if new_price_id.is_some() {
+            ensure_add_on_overage_priced_tx(conn, tenant_id, add_on_id, &addon.prices).await?;
+        }
+
+        self.internal
+            .record_outbox_batch_tx(
+                conn,
+                tenant_id,
+                actor,
+                vec![OutboxEvent::add_on_updated(addon.clone().into())],
+            )
+            .await?;
+
+        Ok(addon)
+    }
+}
+
 #[async_trait::async_trait]
 impl AddOnInterface for Store {
     async fn list_add_ons(
@@ -619,6 +686,7 @@ impl AddOnInterface for Store {
                 let mut addon = enriched.pop().ok_or_else(|| {
                     Report::new(StoreError::InvalidArgument("Add-on not found".into()))
                 })?;
+                ensure_add_on_overage_priced_tx(conn, tenant_id, addon.id, &addon.prices).await?;
 
                 if !entitlements.is_empty() {
                     addon.entitlements = insert_entitlement_specs(
@@ -786,6 +854,7 @@ impl AddOnInterface for Store {
                 let mut addon = enriched.pop().ok_or_else(|| {
                     Report::new(StoreError::InvalidArgument("Add-on not found".into()))
                 })?;
+                ensure_add_on_overage_priced_tx(conn, tenant_id, addon.id, &addon.prices).await?;
 
                 if !entitlements.is_empty() {
                     addon.entitlements = insert_entitlement_specs(
@@ -832,60 +901,11 @@ impl AddOnInterface for Store {
         entitlements: Option<Vec<EntitlementSpec>>,
     ) -> StoreResult<AddOn> {
         let tenant_id = patch.tenant_id;
-        let add_on_id = patch.id;
-
         self.transaction_bumping_tenant(tenant_id, |conn| {
             let actor = &actor;
             async move {
-                let existing = AddOnRow::get_by_id(conn, tenant_id, add_on_id)
+                self.update_add_on_tx(conn, actor, patch, prices, entitlements)
                     .await
-                    .map_err(Into::<Report<StoreError>>::into)?;
-                let mut patch = patch;
-                if let Some(max) = patch.max_instances_per_subscription
-                    && let Ok(structure) =
-                        serde_json::from_value::<FeeStructure>(existing.fee_structure.clone())
-                {
-                    patch.max_instances_per_subscription =
-                        Some(instances_allowed(&structure, max)?);
-                }
-
-                let new_price_id = match prices {
-                    Some(change) => Some(reprice_add_on(conn, &existing, change, tenant_id).await?),
-                    None => None,
-                };
-
-                let row_patch: AddOnRowPatch = patch.into_row_patch(new_price_id);
-
-                let row = row_patch
-                    .patch(conn)
-                    .await
-                    .map_err(Into::<Report<StoreError>>::into)?;
-                if let Some(specs) = entitlements {
-                    replace_entitlements_tx(
-                        conn,
-                        Some(actor),
-                        tenant_id,
-                        EntitlementEntityId::AddOn(add_on_id),
-                        specs,
-                    )
-                    .await?;
-                }
-
-                let mut enriched = enrich_add_ons(conn, vec![row], tenant_id).await?;
-                let addon = enriched.pop().ok_or_else(|| {
-                    Report::new(StoreError::InvalidArgument("Add-on not found".into()))
-                })?;
-
-                self.internal
-                    .record_outbox_batch_tx(
-                        conn,
-                        tenant_id,
-                        actor,
-                        vec![OutboxEvent::add_on_updated(addon.clone().into())],
-                    )
-                    .await?;
-
-                Ok(addon)
             }
             .scope_boxed()
         })
@@ -929,11 +949,25 @@ impl AddOnInterface for Store {
     }
 
     async fn unarchive_add_on(&self, id: AddOnId, tenant_id: TenantId) -> StoreResult<()> {
-        let mut conn = self.get_conn().await?;
-
-        AddOnRow::unarchive(&mut conn, id, tenant_id)
-            .await
-            .map_err(Into::<Report<StoreError>>::into)
+        self.transaction(|conn| {
+            async move {
+                AddOnRow::unarchive(conn, id, tenant_id)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                let row = AddOnRow::get_by_id(conn, tenant_id, id)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                let addon = enrich_add_ons(conn, vec![row], tenant_id)
+                    .await?
+                    .pop()
+                    .ok_or_else(|| {
+                        Report::new(StoreError::InvalidArgument("Add-on not found".into()))
+                    })?;
+                ensure_add_on_overage_priced_tx(conn, tenant_id, id, &addon.prices).await
+            }
+            .scope_boxed()
+        })
+        .await
     }
 }
 

@@ -1,11 +1,12 @@
-import { create } from '@bufbuild/protobuf';
+import { create } from '@bufbuild/protobuf'
 import Decimal from 'decimal.js'
 
+import { creditChargeName } from '@/features/pricing/creditCharge'
 import { fixedQuantityTotal } from '@/features/pricing/fixedQuantity'
 import { formatCadence } from '@/lib/mapping/prices'
 import { formatCurrencyNoRounding, formatUsage } from '@/lib/utils/numbers'
-import { UsageFeeSchema, PriceComponent } from '@/rpc/api/pricecomponents/v1/models_pb';
-import { Price , FeeStructure_BillingType } from '@/rpc/api/prices/v1/models_pb'
+import { UsageFeeSchema, PriceComponent } from '@/rpc/api/pricecomponents/v1/models_pb'
+import { Price, FeeStructure_BillingType } from '@/rpc/api/prices/v1/models_pb'
 import { BillingPeriod } from '@/rpc/api/shared/v1/shared_pb'
 import {
   SubscriptionFeeSchema,
@@ -17,11 +18,10 @@ import {
   SubscriptionFee_RateSubscriptionFeeSchema,
   SubscriptionFee_SlotSubscriptionFeeSchema,
   SubscriptionFeeBillingPeriod,
-} from '@/rpc/api/subscriptions/v1/models_pb';
+} from '@/rpc/api/subscriptions/v1/models_pb'
 
 import type { CreditUnit } from '@/rpc/api/creditunits/v1/models_pb'
-import type { SubscriptionFee } from '@/rpc/api/subscriptions/v1/models_pb';
-
+import type { SubscriptionFee } from '@/rpc/api/subscriptions/v1/models_pb'
 
 /**
  * Get the first (and currently only) price from a PriceComponent.
@@ -49,7 +49,7 @@ export function getPricingTypeLabel(price: Price): string {
     case 'oneTimePricing':
       return 'One-time'
     case 'creditPricing':
-      return 'Credit pack'
+      return creditChargeName(price.pricing.value.unitPrice, price.pricing.value.once)
     default:
       return 'Unknown'
   }
@@ -58,9 +58,7 @@ export function getPricingTypeLabel(price: Price): string {
 /**
  * Map BillingPeriod → SubscriptionFeeBillingPeriod
  */
-export function billingPeriodToSubscriptionPeriod(
-  bp: BillingPeriod
-): SubscriptionFeeBillingPeriod {
+export function billingPeriodToSubscriptionPeriod(bp: BillingPeriod): SubscriptionFeeBillingPeriod {
   switch (bp) {
     case BillingPeriod.MONTHLY:
       return SubscriptionFeeBillingPeriod.MONTHLY
@@ -86,7 +84,11 @@ export function priceToSubscriptionPeriod(price: Price): SubscriptionFeeBillingP
   return billingPeriodToSubscriptionPeriod(price.cadence)
 }
 
-const feeCreditUnit = (creditUnitId: string, creditUnits: CreditUnit[] | undefined, rate?: string) => {
+const feeCreditUnit = (
+  creditUnitId: string,
+  creditUnits: CreditUnit[] | undefined,
+  rate?: string
+) => {
   const unit = creditUnits?.find(u => u.id === creditUnitId)
   return create(SubscriptionFee_FeeCreditUnitSchema, {
     creditUnitId,
@@ -430,9 +432,7 @@ function usagePriceSummary(
       const max = Math.max(...prices)
       const label = usage.model.case === 'tiered' ? 'Tiered' : 'Volume'
       const amount =
-        min === max
-          ? `${amountOf(min)}/unit`
-          : `${amountOf(min)} – ${amountOf(max)}/unit`
+        min === max ? `${amountOf(min)}/unit` : `${amountOf(min)} – ${amountOf(max)}/unit`
       return { model: label, amount }
     }
 

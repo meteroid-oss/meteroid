@@ -495,12 +495,26 @@ pub async fn update_credit_unit(
         None
     };
     let prices = checked_prices(body.prices.unwrap_or_default())?;
+    // A value removed is refused while usage past zero would be billed at no money without it.
+    let removed: Vec<String> = prices
+        .iter()
+        .filter(|(_, price)| price.is_none())
+        .map(|(currency, _)| currency.clone())
+        .collect();
     // Its fields and its prices in one transaction: a refusal of any writes none.
     let updated = state
         .store
         .update_credit_unit_with_prices(tenant_id, unit.id, patch, prices)
         .await
-        .map_err(|error| Problem::at("/product", error))?;
+        .map_err(|error| {
+            let unpriced = meteroid_domain::errors::EntitlementRefusal::of(&error)
+                == Some(meteroid_domain::errors::EntitlementRefusal::CreditOverageUnpriced);
+            match removed.as_slice() {
+                [currency] if unpriced => Problem::at(format!("/prices/{currency}"), error),
+                _ if unpriced => Problem::at("/prices", error),
+                _ => Problem::at("/product", error),
+            }
+        })?;
     Ok(written(&state, tenant_id, StatusCode::OK, updated, None).await)
 }
 
@@ -515,6 +529,7 @@ pub async fn update_credit_unit(
     responses(
         (status = 200, description = "Archived", body = CreditUnit),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "A live feature counts from the unit: archive it first", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]

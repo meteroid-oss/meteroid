@@ -1,6 +1,7 @@
 use std::error::Error;
 
 use error_stack::Report;
+use meteroid_grpc_mapping::errors::coded;
 use thiserror::Error;
 
 use common_grpc_error_as_tonic_macros_impl::ErrorAsTonic;
@@ -36,9 +37,9 @@ impl From<Report<StoreError>> for CreditUnitsApiError {
                 Some(code) => format!("A credit unit with code '{code}' already exists"),
                 None => "A credit unit with that code already exists".to_string(),
             }),
-            StoreError::InvalidArgument(msg) => Self::InvalidArgument(msg.clone()),
+            StoreError::InvalidArgument(msg) => Self::InvalidArgument(coded(&value, msg)),
             StoreError::ValueNotFound(msg) => Self::NotFound(msg.clone()),
-            StoreError::FailedPrecondition(msg) => Self::FailedPrecondition(msg.clone()),
+            StoreError::FailedPrecondition(msg) => Self::FailedPrecondition(coded(&value, msg)),
             _ => Self::StoreError(
                 "Error in credit units service".to_string(),
                 Box::new(value.into_error()),

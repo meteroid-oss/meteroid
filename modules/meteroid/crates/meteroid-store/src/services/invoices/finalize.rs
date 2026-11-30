@@ -22,6 +22,7 @@ use diesel_models::invoices::{InvoiceRow, InvoiceRowIdentityPatch, InvoiceRowLin
 use diesel_models::invoicing_entities::InvoicingEntityRow;
 use diesel_models::lock::CustomerLock;
 use diesel_models::plan_versions::PlanVersionRow;
+use diesel_models::query::credit_rules::PlanVersionCreditRuleRow;
 use diesel_models::{DbResult, PgConn};
 use error_stack::Report;
 use meteroid_domain::StoreResult;
@@ -1307,6 +1308,7 @@ async fn usage_past_cap_tx(
         PlanVersionRow::find_by_id_and_tenant_id(conn, plan_version_id, invoice.tenant_id)
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
+    // A unit's feature only ever keeps a cap the version has (ADR 0011 §3.15).
     if version.credit_exhausted_rule != Some(CreditExhaustedRuleEnum::InvoiceUpTo) {
         return Ok(vec![]);
     }
@@ -1314,10 +1316,11 @@ async fn usage_past_cap_tx(
     if billed.is_empty() {
         return Ok(vec![]);
     }
-    let rule = CreditExhaustedRule::from_row(
-        CreditExhaustedRuleEnum::InvoiceUpTo,
-        &version.credit_exhausted_caps,
-    );
+    let denominations: Vec<String> = billed.keys().cloned().collect();
+    let rules =
+        PlanVersionCreditRuleRow::list(conn, invoice.tenant_id, &[plan_version_id], &denominations)
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
     let wallets =
         CustomerCreditAccountRow::list_for_customer(conn, invoice.tenant_id, invoice.customer_id)
             .await
@@ -1325,6 +1328,14 @@ async fn usage_past_cap_tx(
     Ok(billed
         .into_iter()
         .filter_map(|(denomination, amount)| {
+            let row = rules
+                .iter()
+                .find(|row| row.denomination == denomination)
+                .filter(|row| row.credit_exhausted_rule == CreditExhaustedRuleEnum::InvoiceUpTo)?;
+            let rule = CreditExhaustedRule::from_row(
+                row.credit_exhausted_rule,
+                &row.credit_exhausted_caps,
+            );
             let usage_at_zero = wallets
                 .iter()
                 .find(|wallet| wallet.currency.trim().eq_ignore_ascii_case(&denomination))

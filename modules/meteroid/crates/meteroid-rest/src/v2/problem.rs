@@ -40,6 +40,9 @@ pub enum ProblemCode {
     StaleSet,
     KeyTaken,
     ResourceLimitReached,
+    CreditRuleDisagreement,
+    CreditOverageUnpriced,
+    CreditDenyNeedsEnterprise,
     WhenRefused,
     PaymentDeclined,
     IdempotencyKeyReused,
@@ -62,7 +65,7 @@ pub enum ProblemCode {
 
 impl ProblemCode {
     /// Every code, in the spec's order.
-    pub const ALL: [ProblemCode; 36] = [
+    pub const ALL: [ProblemCode; 39] = [
         ProblemCode::InvalidRequest,
         ProblemCode::ValidationFailed,
         ProblemCode::NotExpressible,
@@ -81,6 +84,9 @@ impl ProblemCode {
         ProblemCode::StaleSet,
         ProblemCode::KeyTaken,
         ProblemCode::ResourceLimitReached,
+        ProblemCode::CreditRuleDisagreement,
+        ProblemCode::CreditOverageUnpriced,
+        ProblemCode::CreditDenyNeedsEnterprise,
         ProblemCode::WhenRefused,
         ProblemCode::PaymentDeclined,
         ProblemCode::IdempotencyKeyReused,
@@ -121,6 +127,9 @@ impl ProblemCode {
             ProblemCode::StaleSet => "stale_set",
             ProblemCode::KeyTaken => "key_taken",
             ProblemCode::ResourceLimitReached => "resource_limit_reached",
+            ProblemCode::CreditRuleDisagreement => "credit_rule_disagreement",
+            ProblemCode::CreditOverageUnpriced => "credit_overage_unpriced",
+            ProblemCode::CreditDenyNeedsEnterprise => "credit_deny_needs_enterprise",
             ProblemCode::WhenRefused => "when_refused",
             ProblemCode::PaymentDeclined => "payment_declined",
             ProblemCode::IdempotencyKeyReused => "idempotency_key_reused",
@@ -162,6 +171,13 @@ impl ProblemCode {
             ProblemCode::StaleSet => "The count set is older than the operations kept",
             ProblemCode::KeyTaken => "The key is taken",
             ProblemCode::ResourceLimitReached => "The customer holds the most resources allowed",
+            ProblemCode::CreditRuleDisagreement => {
+                "Features counted from one credit unit make different choices"
+            }
+            ProblemCode::CreditOverageUnpriced => "Usage past zero would be invoiced at no money",
+            ProblemCode::CreditDenyNeedsEnterprise => {
+                "Deny access for credit limits needs Enterprise"
+            }
             ProblemCode::WhenRefused => "The change cannot take effect when asked",
             ProblemCode::PaymentDeclined => "The payment was declined",
             ProblemCode::IdempotencyKeyReused => {
@@ -242,6 +258,19 @@ impl ProblemCode {
             ProblemCode::KeyTaken => "409. A resource type's key is held by another type.",
             ProblemCode::ResourceLimitReached => {
                 "409. The customer holds as many stored resources of the type as allowed."
+            }
+            ProblemCode::CreditRuleDisagreement => {
+                "422. Features counted from one credit unit choose alike what usage past zero in \
+                 the unit does: the request's choice is not another feature's."
+            }
+            ProblemCode::CreditOverageUnpriced => {
+                "422. Usage past zero in a credit unit would be invoiced at no money: it has no \
+                 overage price and the credit unit no value in its currency. Set either, or deny \
+                 access at zero."
+            }
+            ProblemCode::CreditDenyNeedsEnterprise => {
+                "422. Deny access at zero on a limit counted from credits needs the Enterprise \
+                 edition."
             }
             ProblemCode::WhenRefused => {
                 "422. The change cannot take effect at `when`: an immediate downgrade, a date \
@@ -625,16 +654,50 @@ impl Problem {
         if let Some(refusal) = OfferRefusal::of(&error) {
             return Self::refused(refusal, store_message(error.current_context()), &path);
         }
-        let archived = ResourceRefusal::of(&error) == Some(ResourceRefusal::TypeArchived);
+        let code = match (ResourceRefusal::of(&error), EntitlementRefusal::of(&error)) {
+            (Some(ResourceRefusal::TypeArchived), _)
+            | (_, Some(EntitlementRefusal::CreditUnitArchived)) => FieldErrorCode::Archived,
+            (_, Some(EntitlementRefusal::CreditUnitNotFound)) => FieldErrorCode::NotFound,
+            _ => FieldErrorCode::Invalid,
+        };
         let mut problem = Problem::from(error);
-        if problem.code == ProblemCode::ValidationFailed && problem.errors.is_empty() {
+        let fielded = matches!(
+            problem.code,
+            ProblemCode::ValidationFailed
+                | ProblemCode::CreditRuleDisagreement
+                | ProblemCode::CreditOverageUnpriced
+                | ProblemCode::CreditDenyNeedsEnterprise
+        );
+        if fielded && problem.errors.is_empty() {
             problem.errors.push(FieldError {
                 path,
-                code: if archived { "archived" } else { "invalid" }.to_owned(),
+                code: code.as_str().to_owned(),
                 message: problem.detail.clone().unwrap_or_default(),
             });
         }
         problem
+    }
+
+    /// The pointer a credit-limit refusal of a feature write names: the choice at the limit,
+    /// the credit unit, or the code; None for any other refusal.
+    pub fn credit_refusal_path<'a>(
+        error: &Report<StoreError>,
+        at_limit: &'a str,
+        credit_unit: &'a str,
+    ) -> Option<&'a str> {
+        match EntitlementRefusal::of(error)? {
+            EntitlementRefusal::CreditRuleDisagreement
+            | EntitlementRefusal::CreditOverageUnpriced
+            | EntitlementRefusal::CreditDenyNeedsEnterprise => Some(at_limit),
+            EntitlementRefusal::CreditUnitArchived | EntitlementRefusal::CreditUnitNotFound => {
+                Some(credit_unit)
+            }
+            EntitlementRefusal::ResourceRequired
+            | EntitlementRefusal::NotSubscribed
+            | EntitlementRefusal::IdempotencyKeyReused
+            | EntitlementRefusal::StaleSet
+            | EntitlementRefusal::FeatureCodeTaken => None,
+        }
     }
 
     /// A store refusal of a write naming a resource: at `/resource` when the resource is at
@@ -764,7 +827,47 @@ impl From<Report<StoreError>> for Problem {
                     message,
                 );
             }
-            Some(EntitlementRefusal::NotSubscribed) | None => {}
+            Some(EntitlementRefusal::CreditRuleDisagreement) => {
+                return Problem::new(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    ProblemCode::CreditRuleDisagreement,
+                    message,
+                );
+            }
+            Some(EntitlementRefusal::CreditOverageUnpriced) => {
+                return Problem::new(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    ProblemCode::CreditOverageUnpriced,
+                    message,
+                );
+            }
+            Some(EntitlementRefusal::CreditDenyNeedsEnterprise) => {
+                return Problem::new(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    ProblemCode::CreditDenyNeedsEnterprise,
+                    message,
+                );
+            }
+            Some(EntitlementRefusal::FeatureCodeTaken) => {
+                let message = match context {
+                    StoreError::DuplicateValue { key: Some(key), .. } => key.clone(),
+                    _ => message,
+                };
+                let mut taken = Problem::conflict(ProblemCode::CodeTaken, message.clone());
+                taken.errors.push(FieldError {
+                    path: "/code".to_owned(),
+                    code: FieldErrorCode::Duplicate.as_str().to_owned(),
+                    message,
+                });
+                return taken;
+            }
+            // Refused fields: `at` names the field.
+            Some(
+                EntitlementRefusal::CreditUnitArchived
+                | EntitlementRefusal::CreditUnitNotFound
+                | EntitlementRefusal::NotSubscribed,
+            )
+            | None => {}
         }
         match ResourceRefusal::of(&error) {
             Some(ResourceRefusal::KeyClash) => {
@@ -867,6 +970,7 @@ impl From<RestApiError> for Problem {
             RestApiError::ForbiddenBecause(message) => {
                 Problem::new(StatusCode::FORBIDDEN, ProblemCode::Forbidden, message)
             }
+            RestApiError::Denied(message) => Problem::feature_not_available(message),
             RestApiError::RateLimitExceeded(message) => Problem::new(
                 StatusCode::TOO_MANY_REQUESTS,
                 ProblemCode::RateLimited,
@@ -1106,6 +1210,47 @@ mod tests {
                 serde_json::json!(code.as_str())
             );
         }
+    }
+
+    #[test]
+    fn a_credit_limit_refusal_reads_as_its_code_at_its_field() {
+        let unpriced = Problem::at(
+            "/type/policy/at_limit",
+            EntitlementRefusal::CreditOverageUnpriced.report("no money"),
+        );
+        assert_eq!(unpriced.code, ProblemCode::CreditOverageUnpriced);
+        assert_eq!(unpriced.status, 422);
+        assert_eq!(unpriced.errors[0].path, "/type/policy/at_limit");
+        assert_eq!(unpriced.errors[0].code, "invalid");
+        let deny = Problem::from(EntitlementRefusal::CreditDenyNeedsEnterprise.report("needs"));
+        assert_eq!(deny.code, ProblemCode::CreditDenyNeedsEnterprise);
+        assert_eq!(deny.status, 422);
+        let missing = Problem::at(
+            "/type/credit_unit",
+            EntitlementRefusal::CreditUnitNotFound.report("Credit unit not found"),
+        );
+        assert_eq!(missing.code, ProblemCode::ValidationFailed);
+        assert_eq!(missing.errors[0].code, "not_found");
+        let archived = Problem::at(
+            "/type/credit_unit",
+            EntitlementRefusal::CreditUnitArchived.report("archived"),
+        );
+        assert_eq!(archived.errors[0].code, "archived");
+        let taken = Problem::from(
+            EntitlementRefusal::FeatureCodeTaken.report("The code 'emails' is taken"),
+        );
+        assert_eq!(taken.code, ProblemCode::CodeTaken);
+        assert_eq!(taken.status, 409);
+        assert_eq!(taken.errors[0].path, "/code");
+        assert_eq!(taken.detail.as_deref(), Some("The code 'emails' is taken"));
+        assert_eq!(
+            Problem::credit_refusal_path(
+                &EntitlementRefusal::CreditRuleDisagreement.report("disagree"),
+                "/at",
+                "/unit"
+            ),
+            Some("/at")
+        );
     }
 
     #[test]

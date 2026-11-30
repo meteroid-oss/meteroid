@@ -27,7 +27,15 @@ import {
   cn,
 } from '@md/ui'
 import { useQueries } from '@tanstack/react-query'
-import { ArchiveIcon, Boxes, Columns3Icon, HelpCircleIcon, MoreVerticalIcon, PencilIcon, PlusIcon } from 'lucide-react'
+import {
+  ArchiveIcon,
+  Boxes,
+  Columns3Icon,
+  HelpCircleIcon,
+  MoreVerticalIcon,
+  PencilIcon,
+  PlusIcon,
+} from 'lucide-react'
 import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
@@ -35,9 +43,10 @@ import { toast } from 'sonner'
 import { PanelEmptyState } from '@/components/empty-state/PanelEmptyState'
 import { ListToolbarSearch } from '@/components/layouts/ListPageLayout'
 import { GroupHeaderRow } from '@/components/table/GroupHeaderRow'
+import { CreditsLeft } from '@/features/entitlements/CreditsLeft'
 import { ExplainDialog } from '@/features/entitlements/explain/ExplainDialog'
 import { type Target } from '@/features/entitlements/explain/checkRequest'
-import { isLimit, reasonLabel, valueLabel } from '@/features/entitlements/model'
+import { isCreditCounted, isLimit, reasonLabel, valueLabel } from '@/features/entitlements/model'
 import { productGroups, productRows } from '@/features/entitlements/productGroups'
 import { EntitlementRowsEditor } from '@/features/entitlements/rows/EntitlementRowsEditor'
 import { formatDecimalGrouped } from '@/features/entitlements/utils'
@@ -107,11 +116,22 @@ export const ResourcesTab = ({ customerId, customerName, type: fixed }: Props) =
       </Tabs>
     ) : undefined
   return (
-    <ResourcesCard key={type.id} customerId={customerId} customerName={customerName} type={type} switcher={switcher} />
+    <ResourcesCard
+      key={type.id}
+      customerId={customerId}
+      customerName={customerName}
+      type={type}
+      switcher={switcher}
+    />
   )
 }
 
-const ResourcesCard = ({ customerId, customerName, type, switcher }: Scope & { switcher?: ReactNode }) => {
+const ResourcesCard = ({
+  customerId,
+  customerName,
+  type,
+  switcher,
+}: Scope & { switcher?: ReactNode }) => {
   const basePath = useBasePath()
   const navigate = useNavigate()
   const { has } = usePermissions()
@@ -122,8 +142,9 @@ const ResourcesCard = ({ customerId, customerName, type, switcher }: Scope & { s
   const { resources, isLoading } = useCustomerResources(customerId, type.id)
   const subscriptions = useResourceSubscriptions(customerId)
   const overrides =
-    useQuery(listEntitlementsByEntity, { entity: { EntityId: { case: 'customerId', value: customerId } } }).data
-      ?.entitlements ?? []
+    useQuery(listEntitlementsByEntity, {
+      entity: { EntityId: { case: 'customerId', value: customerId } },
+    }).data?.entitlements ?? []
   const limits = (
     useQuery(listFeatures, {
       levelResourceTypeId: type.id,
@@ -132,10 +153,14 @@ const ResourcesCard = ({ customerId, customerName, type, switcher }: Scope & { s
     }).data?.features ?? []
   ).filter(isLimit)
   const [columns, setColumns] = useState<string[]>()
-  const usage = limits.filter(f => (columns ?? limits.slice(0, MAX_USAGE_COLUMNS).map(l => l.id)).includes(f.id))
+  const usage = limits.filter(f =>
+    (columns ?? limits.slice(0, MAX_USAGE_COLUMNS).map(l => l.id)).includes(f.id)
+  )
   const toggleColumn = (id: string) =>
     setColumns(
-      usage.some(f => f.id === id) ? usage.filter(f => f.id !== id).map(f => f.id) : [...usage.map(f => f.id), id]
+      usage.some(f => f.id === id)
+        ? usage.filter(f => f.id !== id).map(f => f.id)
+        : [...usage.map(f => f.id), id]
     )
 
   const [search, setSearch] = useState('')
@@ -160,7 +185,8 @@ const ResourcesCard = ({ customerId, customerName, type, switcher }: Scope & { s
 
   const needle = search.trim().toLowerCase()
   const shown = resources.filter(
-    r => !needle || r.keyValue.toLowerCase().includes(needle) || r.name?.toLowerCase().includes(needle)
+    r =>
+      !needle || r.keyValue.toLowerCase().includes(needle) || r.name?.toLowerCase().includes(needle)
   )
   const coverage = (r: Resource): Coverage => ({
     own: subscriptions.forResource(r.id),
@@ -245,7 +271,10 @@ const ResourcesCard = ({ customerId, customerName, type, switcher }: Scope & { s
           <Skeleton className="h-24 w-full" />
         </div>
       ) : shown.length === 0 ? (
-        <PanelEmptyState icon={Boxes} title={needle ? `No matching ${lower(type.pluralName)}` : `No ${lower(type.pluralName)}`} />
+        <PanelEmptyState
+          icon={Boxes}
+          title={needle ? `No matching ${lower(type.pluralName)}` : `No ${lower(type.pluralName)}`}
+        />
       ) : (
         <Table>
           <TableHeader>
@@ -273,8 +302,14 @@ const ResourcesCard = ({ customerId, customerName, type, switcher }: Scope & { s
                   <TableCell>
                     <div className="text-sm font-medium">{r.name || r.keyValue}</div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                      {r.name && <span className="mr-1 font-mono text-xs text-muted-foreground">{r.keyValue}</span>}
-                      {Object.keys(r.attributes).length > 0 && <AttributeBadges attributes={r.attributes} />}
+                      {r.name && (
+                        <span className="mr-1 font-mono text-xs text-muted-foreground">
+                          {r.keyValue}
+                        </span>
+                      )}
+                      {Object.keys(r.attributes).length > 0 && (
+                        <AttributeBadges attributes={r.attributes} />
+                      )}
                     </div>
                   </TableCell>
                   <TableCell className="text-[13px]" onClick={e => e.stopPropagation()}>
@@ -286,22 +321,35 @@ const ResourcesCard = ({ customerId, customerName, type, switcher }: Scope & { s
                   <TableCell className="w-px" onClick={e => e.stopPropagation()}>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`${resourceLabel(r)} actions`}>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8"
+                          aria-label={`${resourceLabel(r)} actions`}
+                        >
                           <MoreVerticalIcon size={16} />
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
                         <DropdownMenuItem onClick={() => setOpenedId(r.id)}>
                           Overrides…
-                          {count > 0 && <span className="ml-auto pl-4 text-xs text-muted-foreground">{count}</span>}
+                          {count > 0 && (
+                            <span className="ml-auto pl-4 text-xs text-muted-foreground">
+                              {count}
+                            </span>
+                          )}
                         </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => setExplain({ kind: 'stored', type, resource: r })}>
+                        <DropdownMenuItem
+                          onClick={() => setExplain({ kind: 'stored', type, resource: r })}
+                        >
                           Why this value…
                         </DropdownMenuItem>
                         {canSubscribe && cover.own.length === 0 && (
                           <DropdownMenuItem
                             onClick={() =>
-                              navigate(`${basePath}/subscriptions/create?customerId=${customerId}&resourceId=${r.id}`)
+                              navigate(
+                                `${basePath}/subscriptions/create?customerId=${customerId}&resourceId=${r.id}`
+                              )
                             }
                           >
                             New subscription
@@ -311,7 +359,10 @@ const ResourcesCard = ({ customerId, customerName, type, switcher }: Scope & { s
                           <>
                             <DropdownMenuSeparator />
                             <DropdownMenuItem onClick={() => setEditing(r)}>Edit</DropdownMenuItem>
-                            <DropdownMenuItem disabled={archive.isPending} onClick={() => confirmArchive(r)}>
+                            <DropdownMenuItem
+                              disabled={archive.isPending}
+                              onClick={() => confirmArchive(r)}
+                            >
                               Archive
                             </DropdownMenuItem>
                           </>
@@ -326,9 +377,16 @@ const ResourcesCard = ({ customerId, customerName, type, switcher }: Scope & { s
         </Table>
       )}
 
-      {adding && <ResourceDialog customerId={customerId} type={type} onClose={() => setAdding(false)} />}
+      {adding && (
+        <ResourceDialog customerId={customerId} type={type} onClose={() => setAdding(false)} />
+      )}
       {editing && (
-        <ResourceDialog customerId={customerId} type={type} resource={editing} onClose={() => setEditing(undefined)} />
+        <ResourceDialog
+          customerId={customerId}
+          type={type}
+          resource={editing}
+          onClose={() => setEditing(undefined)}
+        />
       )}
       {opened && (
         <ResourceSheet
@@ -362,7 +420,10 @@ const CoverageLinks = ({ coverage }: { coverage: Coverage }) => {
       {subs.map(s => (
         <span key={s.id} className="flex items-center gap-1.5">
           <Link
-            className={cn('font-medium hover:underline', coverage.own.length ? 'text-brand' : 'text-muted-foreground')}
+            className={cn(
+              'font-medium hover:underline',
+              coverage.own.length ? 'text-brand' : 'text-muted-foreground'
+            )}
             to={`${basePath}/subscriptions/${s.id}`}
           >
             {s.planName}
@@ -381,7 +442,11 @@ const CoverageLinks = ({ coverage }: { coverage: Coverage }) => {
 /** "6 / 8" over a thin bar coloured by how close it is to the limit. */
 const UsageBar = ({ level, feature }: { level?: SnapshotLevel; feature?: Feature }) => {
   if (level?.usageUnavailable)
-    return <span className="text-muted-foreground">{reasonLabel(CheckReason.USAGE_UNAVAILABLE, undefined)}</span>
+    return (
+      <span className="text-muted-foreground">
+        {reasonLabel(CheckReason.USAGE_UNAVAILABLE, undefined)}
+      </span>
+    )
   if (level?.used === undefined) return <span className="text-muted-foreground">—</span>
   const v = level.value?.value
   const metered = v?.case === 'meteredValue' ? v.value : undefined
@@ -418,7 +483,10 @@ const UsageBar = ({ level, feature }: { level?: SnapshotLevel; feature?: Feature
 }
 
 const useResourceSnapshot = (customerId: string, type: ResourceType, resource: Resource) =>
-  useQuery(getEntitlementSnapshot, { customerId, resources: resourceSelector(type, resource.keyValue) })
+  useQuery(getEntitlementSnapshot, {
+    customerId,
+    resources: resourceSelector(type, resource.keyValue),
+  })
 
 /** The usage columns' features on each resource, by resource id: one batched snapshot per 100 resources. */
 const useResourceUsage = (customerId: string, resources: Resource[], features: Feature[]) => {
@@ -430,7 +498,11 @@ const useResourceUsage = (customerId: string, resources: Resource[], features: F
   )
   const results = useQueries({
     queries: batches.map(resourceIds =>
-      createQueryOptions(getEntitlementSnapshots, { customerId, resourceIds, featureIds }, { transport })
+      createQueryOptions(
+        getEntitlementSnapshots,
+        { customerId, resourceIds, featureIds },
+        { transport }
+      )
     ),
   })
   return new Map(results.flatMap(r => r.data?.snapshots ?? []).map(s => [s.resourceId, s.features]))
@@ -450,7 +522,9 @@ const UsageCells = ({
       <TableCell key={f.id}>
         <UsageBar
           feature={f}
-          level={snapshot?.find(sf => sf.feature?.id === f.id)?.levels.find(l => l.resourceTypeId === type.id)}
+          level={snapshot
+            ?.find(sf => sf.feature?.id === f.id)
+            ?.levels.find(l => l.resourceTypeId === type.id)}
         />
       </TableCell>
     ))}
@@ -561,14 +635,22 @@ const ResourceSheet = ({
                         own?.reason !== undefined && own.reason !== CheckReason.UNSPECIFIED
                           ? reasonLabel(own.reason, type)
                           : undefined
+                      // A credit balance is the customer's: the resource draws on the customer level.
+                      const creditsLeft = isCreditCounted(feature)
+                        ? sf.levels.find(l => l.remaining !== undefined)?.remaining
+                        : undefined
                       return (
                         <Fragment key={sf.feature?.id}>
                           {header && <GroupHeaderRow colSpan={3}>{header}</GroupHeaderRow>}
                           <TableRow>
-                            <TableCell className="text-sm font-medium">{sf.feature?.name}</TableCell>
+                            <TableCell className="text-sm font-medium">
+                              {sf.feature?.name}
+                            </TableCell>
                             <TableCell className="text-[13px]">
                               {reason ? (
                                 <span className="text-muted-foreground">{reason}</span>
+                              ) : creditsLeft !== undefined ? (
+                                <CreditsLeft feature={feature} remaining={creditsLeft} />
                               ) : own?.used !== undefined || own?.usageUnavailable ? (
                                 <UsageBar level={own} feature={feature} />
                               ) : sf.value ? (

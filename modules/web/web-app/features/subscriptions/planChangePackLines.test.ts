@@ -14,7 +14,11 @@ const line = (kind: PlanChangePackLine_Kind, amountCents: bigint) =>
 describe('packLineView', () => {
   it('shows an included pack as the credit it grants, not +$0.00', () => {
     const view = packLineView(line(PlanChangePackLine_Kind.CHARGE, 0n), 'USD', '100 credits')
-    expect(view).toEqual({ label: 'Included credit granted', detail: undefined, value: '+100 credits' })
+    expect(view).toEqual({
+      label: 'Included credits granted',
+      detail: undefined,
+      value: '+100 credits',
+    })
   })
 
   it('signs a billed pack with + and a fee credit with the minus sign', () => {
@@ -25,7 +29,11 @@ describe('packLineView', () => {
     const feeCredit = packLineView(line(PlanChangePackLine_Kind.FEE_CREDIT, -250n), 'USD', '')
     expect(feeCredit?.value).toBe('−$2.50')
 
-    const removed = packLineView(line(PlanChangePackLine_Kind.CREDIT_REMOVED, 0n), 'USD', '40 credits')
+    const removed = packLineView(
+      line(PlanChangePackLine_Kind.CREDIT_REMOVED, 0n),
+      'USD',
+      '40 credits'
+    )
     expect(removed?.value).toBe('−40 credits')
   })
 })

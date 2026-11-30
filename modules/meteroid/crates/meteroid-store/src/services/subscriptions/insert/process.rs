@@ -1582,6 +1582,20 @@ impl Services {
                     SubscriptionAddOnRow::insert_batch(conn, add_ons)
                         .map_err(Into::<StoreErrorReport>::into)
                         .await?;
+                    crate::repositories::credit_overage::ensure_subscription_overage_priced_tx(
+                        conn,
+                        tenant_id,
+                        None,
+                        patched_components
+                            .iter()
+                            .map(|row| (row.subscription_id, row.price_id))
+                            .chain(
+                                patched_add_ons
+                                    .iter()
+                                    .map(|row| (row.subscription_id, row.price_id)),
+                            ),
+                    )
+                    .await?;
 
                     let excluded: Vec<(uuid::Uuid, uuid::Uuid)> = processed
                         .iter()

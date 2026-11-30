@@ -262,6 +262,7 @@ pub async fn start_api_server_with_incoming(
         .add_service(api::entitlements::entitlements_service(
             store.clone(),
             services.clone(),
+            feature_resolver.clone(),
         ))
         .add_service(api::tenants::service(
             store.clone(),

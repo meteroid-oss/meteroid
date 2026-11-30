@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   CalendarUnit,
+  EffectiveEntitlement_CreditBalanceEntitlementSchema,
   EffectiveEntitlement_MeteredEntitlementSchema,
   EffectiveEntitlementSchema,
   OverageBehaviorSchema,
@@ -112,5 +113,21 @@ describe('the value an effective entitlement shows', () => {
     expect(effectiveValueLabel(metered(undefined, '12'))).toBe('12 / ∞')
     expect(effectiveValueLabel(metered('500'))).toBe('500')
     expect(effectiveValueLabel(metered())).toBe('Unlimited')
+  })
+
+  const credit = (enabled: boolean, remaining?: string) =>
+    create(EffectiveEntitlementSchema, {
+      value: {
+        case: 'creditBalance',
+        value: create(EffectiveEntitlement_CreditBalanceEntitlementSchema, { enabled, remaining }),
+      },
+    }).value
+
+  it('reads a credit balance by its switch, at zero too', () => {
+    expect(effectiveValueLabel(credit(true, '600'))).toBe('Enabled')
+    expect(effectiveValueLabel(credit(true, '0'))).toBe('Enabled')
+    expect(effectiveValueLabel(credit(false))).toBe('Disabled')
+    expect(configuredEnabled(credit(true, '0'))).toBe(true)
+    expect(isEntitlementDisabled(credit(false))).toBe(true)
   })
 })

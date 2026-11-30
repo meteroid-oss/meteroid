@@ -5,6 +5,8 @@ use error_stack::Report;
 use meteroid_domain::errors::{RateLimited, StoreError};
 use thiserror::Error;
 
+use crate::errors::coded;
+
 #[derive(Debug, Error, ErrorAsTonic)]
 pub enum WalletApiError {
     #[error("{0}")]
@@ -45,10 +47,10 @@ impl From<Report<StoreError>> for WalletApiError {
             return Self::RateLimited(message.clone());
         }
         match value.current_context() {
-            StoreError::InvalidArgument(msg) => Self::InvalidArgument(msg.clone()),
+            StoreError::InvalidArgument(msg) => Self::InvalidArgument(coded(&value, msg)),
             StoreError::ValueNotFound(msg) => Self::NotFound(format!("{msg} not found")),
-            StoreError::FailedPrecondition(msg) => Self::FailedPrecondition(msg.clone()),
-            StoreError::Conflict(msg) => Self::Conflict(msg.clone()),
+            StoreError::FailedPrecondition(msg) => Self::FailedPrecondition(coded(&value, msg)),
+            StoreError::Conflict(msg) => Self::Conflict(coded(&value, msg)),
             StoreError::Forbidden(msg) => Self::PermissionDenied(msg.clone()),
             _ => Self::StoreError(
                 "Error in wallet service".to_string(),

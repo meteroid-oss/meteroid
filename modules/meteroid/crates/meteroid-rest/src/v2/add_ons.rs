@@ -415,7 +415,9 @@ pub async fn create_add_on(
         .await
         // A store refusal points at the charge only when no row could be refused.
         .map_err(|error| {
-            let problem = if body.entitlements.is_empty() {
+            let problem = if unpriced(&error) {
+                Problem::at("/charge/prices", error)
+            } else if body.entitlements.is_empty() {
                 Problem::at("/charge", error)
             } else {
                 Problem::from(error)
@@ -529,11 +531,20 @@ pub async fn update_add_on(
         .map_err(|error| {
             if only_rows {
                 Problem::at("/entitlements", error)
+            } else if unpriced(&error) {
+                Problem::at("/prices", error)
             } else {
                 Problem::from(error)
             }
         })?;
     Ok(written(&state, auth.tenant_id, StatusCode::OK, add_on).await)
+}
+
+/// A refusal of the add-on's prices: usage past zero in a credit unit they price would be
+/// invoiced at no money.
+fn unpriced(error: &error_stack::Report<meteroid_domain::errors::StoreError>) -> bool {
+    meteroid_domain::errors::EntitlementRefusal::of(error)
+        == Some(meteroid_domain::errors::EntitlementRefusal::CreditOverageUnpriced)
 }
 
 /// Archive an add-on

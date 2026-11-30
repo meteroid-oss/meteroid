@@ -261,6 +261,7 @@ pub async fn create_entitlement_override(
         policy: body.policy,
         id: None,
         owner: None,
+        credits: None,
         created_by: None,
         created_at: None,
         updated_at: None,

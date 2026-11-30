@@ -1,11 +1,12 @@
 import { AlertTriangle } from 'lucide-react'
 
 import { Slot } from '@/edition'
+import { WalletStatus } from '@/rpc/portal/wallets/v1/models_pb'
 
-import { limitReachedCopy } from '../limits'
+import { creditExhaustedCopy, limitReachedCopy } from '../limits'
 import { PButton } from '../primitives'
 
-import type { UsageLimitStatus } from '@/rpc/portal/customer/v1/models_pb'
+import type { CreditLimitStatus, UsageLimitStatus } from '@/rpc/portal/customer/v1/models_pb'
 import type { GetCreditOverviewResponse } from '@/rpc/portal/wallets/v1/wallets_pb'
 import type { ReactNode } from 'react'
 
@@ -63,22 +64,31 @@ export const AlertBanner = ({
   </div>
 )
 
-/** The account states that need the customer: the banners modules contribute, then a hard limit reached. */
+/** The account states that need the customer: the banners modules contribute, then a limit used up. */
 export const PortalAlerts = ({
   credit,
   limits,
+  creditLimits,
   freePlan,
   onAddCredit,
   onUpgrade,
 }: {
   credit?: GetCreditOverviewResponse
   limits?: UsageLimitStatus[]
+  creditLimits?: CreditLimitStatus[]
   freePlan?: boolean
   onAddCredit: (walletId: string) => void
   onUpgrade?: () => void
 }) => {
   const reached = limits?.find(limit => limit.hard && limit.reached)
-  const reachedCopy = reached && limitReachedCopy(reached, !!freePlan)
+  // A paused wallet's banner already says the credit ran out.
+  const creditPaused = !!credit?.wallets.some(w => w.wallet?.status === WalletStatus.USAGE_BLOCKED)
+  const exhausted = creditPaused
+    ? undefined
+    : creditLimits?.find(limit => limit.exhausted && !limit.billedPastZero)
+  const reachedCopy = reached
+    ? limitReachedCopy(reached, !!freePlan)
+    : exhausted && creditExhaustedCopy(exhausted)
 
   return (
     <>
@@ -89,7 +99,15 @@ export const PortalAlerts = ({
           icon={<AlertTriangle size={20} />}
           title={reachedCopy.title}
           text={reachedCopy.text}
-          action={onUpgrade ? { label: 'Upgrade', onClick: onUpgrade } : undefined}
+          action={
+            reached
+              ? onUpgrade
+                ? { label: 'Upgrade', onClick: onUpgrade }
+                : undefined
+              : exhausted?.walletId
+                ? { label: 'Add credit', onClick: () => onAddCredit(exhausted.walletId!) }
+                : undefined
+          }
         />
       )}
     </>

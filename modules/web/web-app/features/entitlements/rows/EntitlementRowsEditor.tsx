@@ -21,10 +21,20 @@ import { HelpCircle, HistoryIcon, Pencil, PlusIcon, Trash2 } from 'lucide-react'
 import { type ReactNode, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
+import { creditGrantOf, creditsUnusable } from '@/features/entitlements/creditGrants'
 import { type LevelKey, type Source, levelKeyOf, sourceOf } from '@/features/entitlements/model'
-import { type GrantAction, GrantsTable } from '@/features/entitlements/rows/GrantsTable'
+import {
+  type GrantAction,
+  GrantsTable,
+  type GrantsTableRow,
+} from '@/features/entitlements/rows/GrantsTable'
 import { type RowScope, RowSheet } from '@/features/entitlements/rows/RowSheet'
-import { GrantValue, GrantWhen, isOverrideSource } from '@/features/entitlements/rows/grantDisplay'
+import {
+  CreditAmounts,
+  GrantValue,
+  GrantWhen,
+  isOverrideSource,
+} from '@/features/entitlements/rows/grantDisplay'
 import { useQuery } from '@/lib/connectrpc'
 import {
   deleteEntitlement,
@@ -33,7 +43,7 @@ import {
 } from '@/rpc/api/entitlements/v1/entitlements-EntitlementsService_connectquery'
 import { parseAndFormatDateTime } from '@/utils/date'
 
-import type { Entitlement, Feature } from '@/rpc/api/entitlements/v1/models_pb'
+import type { CreditGrant, Entitlement, Feature } from '@/rpc/api/entitlements/v1/models_pb'
 
 type Props = RowScope & {
   canEdit?: boolean
@@ -55,6 +65,9 @@ type Props = RowScope & {
 
 type Editing = { existing?: Entitlement; feature?: Feature } | undefined
 
+/** A row, or the credits a plan version's or add-on's charges grant of a credit limit it has no row of. */
+type Item = { featureId: string; row: Entitlement } | { featureId: string; credits: CreditGrant }
+
 const levelRank = (k: LevelKey) => (k === 'feature' ? 0 : k === 'customer' ? 1 : 2)
 
 export const EntitlementRowsEditor = ({
@@ -75,27 +88,47 @@ export const EntitlementRowsEditor = ({
   const source = sourceOf(scope.owner, scope.resource?.id)
 
   const query = useQuery(listEntitlementsByEntity, { entity: { EntityId: scope.owner } })
-  const features = useMemo(() => new Map((query.data?.features ?? []).map(f => [f.id, f])), [query.data])
-  const rows = useMemo(() => {
-    const name = (e: Entitlement) => features.get(e.featureId)?.name ?? e.featureId
-    return (query.data?.entitlements ?? [])
-      .filter(e => e.resourceId === scope.resource?.id)
-      .sort(
-        (a, b) =>
-          name(a).localeCompare(name(b)) ||
-          a.featureId.localeCompare(b.featureId) ||
-          levelRank(levelKeyOf(a)) - levelRank(levelKeyOf(b)) ||
-          levelKeyOf(a).localeCompare(levelKeyOf(b)) ||
-          a.createdAt.localeCompare(b.createdAt)
+  const features = useMemo(
+    () => new Map((query.data?.features ?? []).map(f => [f.id, f])),
+    [query.data]
+  )
+  const creditGrants = useMemo(() => query.data?.creditGrants ?? [], [query.data])
+  const items = useMemo<Item[]>(() => {
+    const name = (featureId: string) => features.get(featureId)?.name ?? featureId
+    const rows = (query.data?.entitlements ?? []).filter(e => e.resourceId === scope.resource?.id)
+    const credits = creditGrants.filter(
+      g =>
+        creditGrantOf([g], g.featureId, scope.owner) && !rows.some(e => e.featureId === g.featureId)
+    )
+    return [
+      ...rows.map(row => ({ featureId: row.featureId, row })),
+      ...credits.map(grant => ({ featureId: grant.featureId, credits: grant })),
+    ].sort((a, b) => {
+      const byFeature =
+        name(a.featureId).localeCompare(name(b.featureId)) || a.featureId.localeCompare(b.featureId)
+      if (byFeature || !('row' in a) || !('row' in b)) return byFeature
+      return (
+        levelRank(levelKeyOf(a.row)) - levelRank(levelKeyOf(b.row)) ||
+        levelKeyOf(a.row).localeCompare(levelKeyOf(b.row)) ||
+        a.row.createdAt.localeCompare(b.row.createdAt)
       )
-  }, [query.data, features, scope.resource?.id])
+    })
+  }, [query.data, creditGrants, features, scope.owner, scope.resource?.id])
+
+  const ownRows = useMemo(
+    () => (query.data?.entitlements ?? []).filter(e => e.resourceId === scope.resource?.id),
+    [query.data, scope.resource?.id]
+  )
 
   const queryClient = useQueryClient()
   const deleteMutation = useMutation(deleteEntitlement, {
     onSuccess: () => {
       setDeleting(undefined)
       return queryClient.invalidateQueries({
-        queryKey: createConnectQueryKey({ schema: listEntitlementsByEntity.parent, cardinality: undefined }),
+        queryKey: createConnectQueryKey({
+          schema: listEntitlementsByEntity.parent,
+          cardinality: undefined,
+        }),
       })
     },
     onError: err => toast.error(err.message),
@@ -111,10 +144,20 @@ export const EntitlementRowsEditor = ({
   return (
     <section className="flex flex-col gap-3">
       {(heading || title || canEdit) && (
-        <div className={cn('flex items-center gap-2', heading || title ? 'justify-between' : 'justify-end')}>
+        <div
+          className={cn(
+            'flex items-center gap-2',
+            heading || title ? 'justify-between' : 'justify-end'
+          )}
+        >
           {heading ?? (title && <h3 className="text-sm font-semibold">{title}</h3>)}
           {canEdit && (
-            <Button size="sm" variant="outline" hasIcon onClick={() => setEditing({ feature: fixedFeature })}>
+            <Button
+              size="sm"
+              variant="outline"
+              hasIcon
+              onClick={() => setEditing({ feature: fixedFeature })}
+            >
               <PlusIcon size={14} />{' '}
               {source === 'default'
                 ? 'Add default'
@@ -129,33 +172,88 @@ export const EntitlementRowsEditor = ({
 
       {query.isLoading ? (
         <Skeleton className="h-24 w-full" />
-      ) : rows.length === 0 ? (
+      ) : items.length === 0 ? (
         <p className="rounded-lg border border-border px-4 py-6 text-center text-sm text-muted-foreground">
           {emptyText}
         </p>
       ) : (
         <GrantsTable
-          rows={rows.map(e => {
-            const feature = features.get(e.featureId)
-            const metricLabel = feature?.limit?.metricId ? metricLabels?.get(feature.limit.metricId) : undefined
+          rows={items.map((item, i): GrantsTableRow => {
+            const feature = features.get(item.featureId)
+            // A credit limit's credits are the owner's, whatever its rows: they show on its first row.
+            const creditGrant =
+              items[i - 1]?.featureId === item.featureId
+                ? undefined
+                : creditGrantOf(creditGrants, item.featureId, scope.owner)
+            if (!('row' in item))
+              return {
+                key: `credits:${item.featureId}`,
+                featureId: item.featureId,
+                feature,
+                value: (
+                  <div className="flex flex-col gap-1">
+                    <Badge variant="warning" size="sm">
+                      Not granted
+                    </Badge>
+                    <CreditAmounts grant={item.credits} feature={feature} />
+                  </div>
+                ),
+                when: <span className="text-sm text-muted-foreground">—</span>,
+                actions:
+                  canEdit && feature
+                    ? [{ label: 'Grant', icon: PlusIcon, onSelect: () => setEditing({ feature }) }]
+                    : [],
+              }
+            const e = item.row
+            const metricLabel = feature?.limit?.metricId
+              ? metricLabels?.get(feature.limit.metricId)
+              : undefined
             const editable = canEditRow ? canEditRow(e) : canEdit
             const actions: GrantAction[] = [
               ...(editable && feature
-                ? [{ label: 'Edit', icon: Pencil, onSelect: () => setEditing({ existing: e, feature }) }]
+                ? [
+                    {
+                      label: 'Edit',
+                      icon: Pencil,
+                      onSelect: () => setEditing({ existing: e, feature }),
+                    },
+                  ]
                 : []),
               { label: 'History', icon: HistoryIcon, onSelect: () => setHistory(e) },
               ...(onEvaluate && feature
-                ? [{ label: 'Why this value…', icon: HelpCircle, onSelect: () => onEvaluate(feature) }]
+                ? [
+                    {
+                      label: 'Why this value…',
+                      icon: HelpCircle,
+                      onSelect: () => onEvaluate(feature),
+                    },
+                  ]
                 : []),
               ...(editable
-                ? [{ label: 'Remove', icon: Trash2, destructive: true, onSelect: () => setDeleting(e) }]
+                ? [
+                    {
+                      label: 'Remove',
+                      icon: Trash2,
+                      destructive: true,
+                      onSelect: () => setDeleting(e),
+                    },
+                  ]
                 : []),
             ]
             return {
               key: e.id,
               featureId: e.featureId,
               feature,
-              value: <GrantValue row={e} feature={feature} source={source} metricLabel={metricLabel} />,
+              value: (
+                <GrantValue
+                  row={e}
+                  feature={feature}
+                  source={source}
+                  metricLabel={metricLabel}
+                  creditGrant={creditGrant}
+                  creditsOff={creditsUnusable(creditGrant, ownRows)}
+                />
+              ),
               when: <GrantWhen row={e} badges={allVersions(e)} />,
               actions,
             }
@@ -229,7 +327,9 @@ export const HistoryDialog = ({
                 <div className="flex min-w-0 flex-col gap-1.5">
                   <GrantValue row={revision} feature={feature} source={source} />
                   <GrantWhen row={revision} />
-                  {revision.reason && <span className="text-xs text-muted-foreground">{revision.reason}</span>}
+                  {revision.reason && (
+                    <span className="text-xs text-muted-foreground">{revision.reason}</span>
+                  )}
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1 text-xs text-muted-foreground">
                   <Badge variant={revision.revokedAt ? 'outline' : 'secondary'} size="sm">

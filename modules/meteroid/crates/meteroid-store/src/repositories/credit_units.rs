@@ -1,11 +1,13 @@
 //! CRUD for the tenant's credit unit catalog. Code and precision are immutable once
 //! created (`CreditUnitPatch` carries neither); only name,
 //! plural name, symbol and `archived_at` can change.
+use crate::repositories::entitlements::ensure_unit_overage_priced_tx;
 use crate::store::{PgConn, Store};
 use common_domain::ids::{BaseId, CreditUnitId, CreditUnitPriceId, ProductId, TenantId};
 use diesel_models::credit_units::{
     CreditUnitPriceRow, CreditUnitPriceRowNew, CreditUnitRow, CreditUnitRowNew, CreditUnitRowPatch,
 };
+use diesel_models::entitlements::FeatureRow;
 use diesel_models::errors::DatabaseError;
 use diesel_models::products::ProductRow;
 use error_stack::Report;
@@ -213,10 +215,14 @@ impl CreditUnitsInterface for Store {
         let row_patch: CreditUnitRowPatch = (&patch).into();
 
         let (tenant_id, id) = (patch.tenant_id, patch.id);
+        let archives = patch.archived == Some(true);
         drop(conn);
         let unit: CreditUnit = self
             .transaction_bumping_tenant(tenant_id, |conn| {
                 async move {
+                    if archives {
+                        ensure_unit_archivable_tx(conn, tenant_id, id).await?;
+                    }
                     CreditUnitRow::update(conn, tenant_id, id, &row_patch)
                         .await
                         .map_err(|err| Report::new(StoreError::DatabaseError(err.error)))
@@ -262,6 +268,9 @@ impl CreditUnitsInterface for Store {
                         if let Some(Some(product_id)) = patch.product_id {
                             ensure_sellable_product(conn, tenant_id, product_id).await?;
                         }
+                        if patch.archived == Some(true) {
+                            ensure_unit_archivable_tx(conn, tenant_id, id).await?;
+                        }
                         let row_patch: CreditUnitRowPatch = patch.into();
                         CreditUnitRow::update(conn, tenant_id, id, &row_patch)
                             .await
@@ -273,6 +282,7 @@ impl CreditUnitsInterface for Store {
                             Report::new(StoreError::ValueNotFound(format!("credit unit {id}")))
                         })?
                         .try_into()?;
+                    let removes_a_value = prices.iter().any(|(_, unit_price)| unit_price.is_none());
                     for (currency, unit_price) in prices {
                         CreditUnitPriceRow::archive_active(conn, tenant_id, id, &currency).await?;
                         if let Some(unit_price) = unit_price {
@@ -287,6 +297,9 @@ impl CreditUnitsInterface for Store {
                             .insert(conn)
                             .await?;
                         }
+                    }
+                    if removes_a_value {
+                        ensure_unit_overage_priced_tx(conn, tenant_id, id).await?;
                     }
                     Ok(unit)
                 }
@@ -433,20 +446,50 @@ impl CreditUnitsInterface for Store {
                     if price.archived_at.is_some() {
                         return Ok(CreditUnitPrice::from(price));
                     }
-                    CreditUnitPriceRow::archive_active(conn, tenant_id, unit_id, &price.currency)
-                        .await?
-                        .map(CreditUnitPrice::from)
-                        .ok_or_else(|| {
-                            Report::new(StoreError::ValueNotFound(format!(
-                                "credit unit price {price_id}"
-                            )))
-                        })
+                    let archived = CreditUnitPriceRow::archive_active(
+                        conn,
+                        tenant_id,
+                        unit_id,
+                        &price.currency,
+                    )
+                    .await?
+                    .map(CreditUnitPrice::from)
+                    .ok_or_else(|| {
+                        Report::new(StoreError::ValueNotFound(format!(
+                            "credit unit price {price_id}"
+                        )))
+                    })?;
+                    ensure_unit_overage_priced_tx(conn, tenant_id, unit_id).await?;
+                    Ok(archived)
                 }
                 .scope_boxed()
             })
             .await?;
         self.stop_unit_auto_top_ups(tenant_id, unit_id).await?;
         Ok(price)
+    }
+}
+
+/// Under the unit's lock, refuses archiving it while a live feature counts from it: the feature
+/// would keep reading a unit nothing can be newly priced or granted in.
+async fn ensure_unit_archivable_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    id: CreditUnitId,
+) -> StoreResult<()> {
+    let unit = CreditUnitRow::lock_by_id(conn, tenant_id, id)
+        .await?
+        .ok_or_else(|| Report::new(StoreError::ValueNotFound(format!("credit unit {id}"))))?;
+    if unit.archived_at.is_some() {
+        return Ok(());
+    }
+    let live = FeatureRow::list_live_counted_from_credit_units(conn, tenant_id, &[id]).await?;
+    match live.first() {
+        Some(feature) => Err(Report::new(StoreError::FailedPrecondition(format!(
+            "{} counts from {}: archive the feature before the credit unit",
+            feature.name, unit.plural_name
+        )))),
+        None => Ok(()),
     }
 }
 

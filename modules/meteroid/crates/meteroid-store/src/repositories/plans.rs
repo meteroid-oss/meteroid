@@ -574,22 +574,30 @@ impl Store {
     }
 }
 
-/// Credits beyond the balance are invoiced at the price's rate, unless the version pauses usage
-/// once credit runs out: only then may a credit unit price leave its rate empty (zero).
+/// Credits beyond the balance are invoiced at the price's overage price, else at the unit's value
+/// in its currency: a price with neither, the version's or an add-on's sold in its currencies, is
+/// refused unless its unit pauses at zero under the rule in effect for it (ADR 0011 §3.15).
 pub(crate) async fn ensure_rated_beyond_credit(
     conn: &mut PgConn,
     version: &PlanVersionRow,
 ) -> StoreResult<()> {
-    if version.credit_exhausted_rule != Some(diesel_models::enums::CreditExhaustedRuleEnum::Pause)
-        && PlanVersionRow::has_unrated_credit_price(conn, version.tenant_id, version.id).await?
-    {
-        return Err(Report::new(StoreError::InvalidArgument(
-            "a price in credits needs a price per credit beyond the balance unless usage pauses \
-             once the credit runs out"
-                .to_owned(),
-        )));
+    // The units' locks order this read against a feature write or a value change on them.
+    diesel_models::query::credit_rules::lock_units_priced_by_version(
+        conn,
+        version.tenant_id,
+        version.id,
+    )
+    .await?;
+    let unpriced = diesel_models::query::credit_rules::UnpricedOverageRow::of_version(
+        conn,
+        version.tenant_id,
+        version.id,
+    )
+    .await?;
+    match unpriced.first() {
+        Some(first) => Err(crate::repositories::credit_overage::unpriced_overage(first)),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// Refuses a version whose pack pays for a product none of its usage charges, nor its add-ons',

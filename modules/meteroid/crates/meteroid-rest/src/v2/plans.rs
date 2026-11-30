@@ -21,7 +21,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use common_domain::ids::{
-    AddOnId, BaseId, PlanId, ProductFamilyId, ProductId, ResourceTypeId, TenantId,
+    AddOnId, BaseId, FeatureId, PlanId, ProductFamilyId, ProductId, ResourceTypeId, TenantId,
 };
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::StatusCode;
@@ -41,6 +41,7 @@ use meteroid_domain::pricing_pages::PlanPricingPage;
 use meteroid_domain::{FullPlan, PlanNew, PlanPatch, PlanVersionFilter, PlanVersionNewInternal};
 use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::repositories::add_ons::AddOnInterfaceAuto;
+use meteroid_store::repositories::entitlements::EntitlementsInterface;
 use meteroid_store::repositories::plan_version_add_ons::PlanVersionAddOnInterface;
 use meteroid_store::repositories::{
     CatalogCodesInterface, PlanDraftsInterface, PlansInterface, PricingPagesInterface,
@@ -271,6 +272,72 @@ pub struct PlanVersion {
     pub billing_cycles: Option<i32>,
     /// The version's rows, canonical.
     pub entitlements: Vec<Entitlement>,
+    /// What usage priced in each credit unit its prices refer to does once the customer's credit
+    /// in it runs out. Read only.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub credit_rules: Vec<CreditRule>,
+}
+
+/// What usage priced in a credit unit does once the customer's credit in it runs out, in the
+/// words of a feature's `at_limit`.
+#[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AtZero {
+    /// Refused at zero.
+    DenyNew,
+    /// Invoiced past zero at its overage price per credit, up to `cap` when one is set.
+    AllowAndBill,
+}
+
+/// The rule in effect for usage priced in one credit unit: the version's own, or the one a feature
+/// counted from the unit sets with its `at_limit` (`allow_and_bill` keeps the version's cap on
+/// the unit). A customer's wallet can override it.
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
+pub struct CreditRule {
+    /// The credit unit, by code.
+    pub credit_unit: String,
+    /// What the usage does once the credit runs out.
+    pub at_zero: AtZero,
+    /// `allow_and_bill` only: credits invoiced past zero per billing period, then refused;
+    /// absent: no cap.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        with = "rust_decimal::serde::str_option"
+    )]
+    #[schema(value_type = Option<String>, format = "decimal", example = "300")]
+    pub cap: Option<rust_decimal::Decimal>,
+    /// The feature counted from the unit that sets the rule, by code; absent: the version's own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub set_by: Option<String>,
+}
+
+fn credit_rule(
+    rule: &meteroid_domain::credit_grants::CreditUnitRule,
+    features: &HashMap<FeatureId, String>,
+) -> CreditRule {
+    use meteroid_domain::credit_exhausted::CreditExhaustedRule as Rule;
+    let (at_zero, cap) = match &rule.rule {
+        Rule::Invoice => (AtZero::AllowAndBill, None),
+        Rule::Pause => (AtZero::DenyNew, None),
+        Rule::InvoiceUpTo { .. } => match rule.rule.allowance(&rule.unit_code) {
+            Some(cap) if cap > 0 => (
+                AtZero::AllowAndBill,
+                Some(rust_decimal::Decimal::new(cap, u32::from(rule.precision)).normalize()),
+            ),
+            _ => (AtZero::DenyNew, None),
+        },
+    };
+    CreditRule {
+        credit_unit: rule.unit_code.clone(),
+        at_zero,
+        cap,
+        set_by: rule.set_by.as_ref().map(|setter| {
+            features
+                .get(&setter.feature_id)
+                .cloned()
+                .unwrap_or_else(|| setter.feature_id.to_string())
+        }),
+    }
 }
 
 /// The full desired state of a draft.
@@ -330,6 +397,10 @@ pub struct VersionInput {
         }
     ])))]
     pub entitlements: Option<Vec<EntitlementInput>>,
+    /// Read-only: taken and ignored, so a version read is written back as is.
+    #[serde(default)]
+    #[schema(read_only, value_type = Option<Vec<CreditRule>>)]
+    pub credit_rules: Option<serde_json::Value>,
 }
 
 /// How the plan reads on its product family's pricing page and self-serve ladder. Live, never
@@ -715,6 +786,29 @@ async fn render_version(
 
     let entitlements =
         crate::v2::entitlements::render(state, tenant_id, fp.version.entitlements.clone()).await?;
+    let rules = state
+        .store()
+        .plan_version_credit_rules_of(tenant_id, fp.version.id, &fp.price_components)
+        .await?;
+    let setters: Vec<FeatureId> = rules
+        .iter()
+        .filter_map(|rule| rule.set_by.as_ref().map(|setter| setter.feature_id))
+        .collect();
+    let feature_codes: HashMap<FeatureId, String> = if setters.is_empty() {
+        HashMap::new()
+    } else {
+        state
+            .store()
+            .list_features_by_ids(&setters, tenant_id)
+            .await?
+            .into_iter()
+            .map(|feature| (feature.id, feature.code))
+            .collect()
+    };
+    let credit_rules = rules
+        .iter()
+        .map(|rule| credit_rule(rule, &feature_codes))
+        .collect();
 
     Ok(PlanVersion {
         number: fp.version.version,
@@ -739,6 +833,7 @@ async fn render_version(
         tax_inclusive: fp.version.tax_inclusive,
         billing_cycles: fp.version.billing_cycles,
         entitlements,
+        credit_rules,
     })
 }
 
@@ -1081,7 +1176,11 @@ pub(crate) async fn full_plan(
 /// as the active version publishes nothing. A row's id and history are its version's own, so
 /// rows compare by what they grant.
 fn same_sheet(a: &PlanVersion, b: &PlanVersion) -> bool {
-    const ROW_IDENTITY: [&str; 7] = [
+    // The rules in effect also follow the features and a draft's rule settled at publish.
+    const READ_ONLY: [&str; 1] = ["credit_rules"];
+    // `credits` derives from the charges, compared, and reads the version's status.
+    const ROW_IDENTITY: [&str; 8] = [
+        "credits",
         "id",
         "owner",
         "created_by",
@@ -1096,6 +1195,11 @@ fn same_sheet(a: &PlanVersion, b: &PlanVersion) -> bool {
         version.status = VersionStatus::Draft;
         version.charges.sort_by(|x, y| x.name.cmp(&y.name));
         let mut value = serde_json::to_value(&version).unwrap_or_default();
+        if let Some(fields) = value.as_object_mut() {
+            for key in READ_ONLY {
+                fields.remove(key);
+            }
+        }
         if let Some(rows) = value
             .get_mut("entitlements")
             .and_then(serde_json::Value::as_array_mut)
@@ -1926,6 +2030,7 @@ pub async fn put_draft(
         (status = 200, description = "The plan with its active version", body = Plan, example = json!(crate::v2::examples::response("publish_plan_draft"))),
         (status = 404, description = "Not found", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The plan has no draft", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "`credit_overage_unpriced`: usage priced in a credit unit would be invoiced past zero at no money", body = Problem, content_type = "application/problem+json"),
     ),
     security(("bearer_auth" = []))
 )]

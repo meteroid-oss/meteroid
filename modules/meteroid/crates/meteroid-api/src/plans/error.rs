@@ -24,7 +24,9 @@ impl From<Report<StoreError>> for PlanApiError {
     fn from(value: Report<StoreError>) -> Self {
         match value.current_context() {
             StoreError::InvalidArgument(message) => {
-                return PlanApiError::InvalidArgument(message.clone());
+                return PlanApiError::InvalidArgument(meteroid_grpc_mapping::errors::coded(
+                    &value, message,
+                ));
             }
             // A version a plan doesn't have (a draft already published, an active one not yet).
             StoreError::ValueNotFound(message) => return PlanApiError::NotFound(message.clone()),

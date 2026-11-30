@@ -44,6 +44,8 @@ message ListUsageLimitsRequest {}
 
 message ListUsageLimitsResponse {
   repeated UsageLimitStatus limits = 1;
+  // The limits counted from a credit balance the customer may draw on.
+  repeated CreditLimitStatus credit_limits = 2;
 }
 
 service PortalCustomerService {

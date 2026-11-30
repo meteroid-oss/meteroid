@@ -840,7 +840,7 @@ function PackagePricingFields({
 }
 
 const SUMMED_AMOUNT =
-  'The metric must sum an amount in major units of the price currency, such as each payment\'s amount: 12.34, not 1234 cents.'
+  "The metric must sum an amount in major units of the price currency, such as each payment's amount: 12.34, not 1234 cents."
 
 /** A share of the amount the metric sums. A free tier is a credit the plan grants. */
 export function PercentagePricingFields({ control }: { control: Control<FieldValues> }) {
@@ -1173,7 +1173,7 @@ function CreditPricingFields({
   const once = useWatch({ control, name: 'once' }) ?? false
   const canRollOver = included && expiryUnit !== 'NONE' && !once
   const rolloverUnavailableReason = !included
-    ? 'Rollover is available for included (free) packs only.'
+    ? 'Rollover is available for included credits only.'
     : once
       ? 'Credit granted once at start cannot roll over.'
       : expiryUnit === 'NONE'

@@ -6,6 +6,7 @@ import { type ReactNode } from 'react'
 import { toast } from 'sonner'
 
 import { useCreditUnits } from '@/features/pricing/CreditUnitPriceFields'
+import { creditChargeName } from '@/features/pricing/creditCharge'
 import { SubscriptionMinimumCommitment } from '@/features/subscriptions/SubscriptionMinimumCommitment'
 import { SubscriptionSectionCard } from '@/features/subscriptions/SubscriptionSectionCard'
 import {
@@ -78,7 +79,7 @@ const feeTypeLabel = (fee: SubscriptionFee | undefined) => {
     case 'usage':
       return 'Usage'
     case 'credit':
-      return fee.fee.value.once ? 'Credit' : 'Credit pack'
+      return creditChargeName(fee.fee.value.rate, fee.fee.value.once)
     default:
       return ''
   }

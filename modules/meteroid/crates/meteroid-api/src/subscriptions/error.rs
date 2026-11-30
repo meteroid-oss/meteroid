@@ -36,11 +36,12 @@ pub enum SubscriptionApiError {
 impl From<Report<StoreError>> for SubscriptionApiError {
     fn from(value: Report<StoreError>) -> Self {
         let err = value.current_context();
+        let coded = |msg: &String| meteroid_grpc_mapping::errors::coded(&value, msg);
 
         match err {
-            StoreError::InvalidArgument(msg) => Self::InvalidArgument(msg.clone()),
+            StoreError::InvalidArgument(msg) => Self::InvalidArgument(coded(msg)),
             StoreError::ValueNotFound(msg) => Self::InvalidArgument(msg.clone()),
-            StoreError::FailedPrecondition(msg) => Self::FailedPrecondition(msg.clone()),
+            StoreError::FailedPrecondition(msg) => Self::FailedPrecondition(coded(msg)),
             StoreError::DuplicateValue { entity, key } => {
                 let msg = match key {
                     Some(k) => format!("{} with key '{}' already exists", entity, k),

@@ -127,7 +127,7 @@ export const KindPicker = ({
   unavailable?: ChargeKind[]
   /** Not offered at all here, e.g. "Included" outside a plan. */
   hidden?: ChargeKind[]
-  /** Offered here beside the menu, e.g. "Credit pack" for an add-on. */
+  /** Offered here beside the menu, e.g. "Credits" for an add-on. */
   extra?: ChargeKind[]
   onPick: (kind: ChargeKind) => void
 }) => {

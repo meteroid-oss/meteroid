@@ -2,7 +2,7 @@
 //! can override for its customer.
 use std::collections::BTreeMap;
 
-use common_domain::ids::SubscriptionId;
+use common_domain::ids::{FeatureId, SubscriptionId};
 use diesel_models::enums::{CreditExhaustedRuleEnum, UsageAtZeroEnum};
 
 use crate::errors::StoreError;
@@ -124,12 +124,32 @@ impl UsageAtZero {
     }
 }
 
-/// The plan rule one active subscription of the customer applies to a wallet's denomination.
+/// The feature counted from a credit unit whose `at_limit` sets the unit's rule (ADR 0011 §3.15).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuleSetter {
+    pub feature_id: FeatureId,
+    pub feature_name: String,
+}
+
+impl RuleSetter {
+    /// `feature_name` is never empty: the rules query names a feature without a name by its
+    /// code (`credit_rules::CREDIT_FEATURE_RULES`).
+    pub fn of(feature_id: Option<FeatureId>, feature_name: Option<String>) -> Option<Self> {
+        Some(Self {
+            feature_id: feature_id?,
+            feature_name: feature_name?,
+        })
+    }
+}
+
+/// The rule in effect one active subscription of the customer applies to a wallet's denomination.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WalletPlanRule {
     pub subscription_id: SubscriptionId,
     pub plan_name: String,
     pub rule: CreditExhaustedRule,
+    /// Set when a feature counted from the wallet's credit unit decides the rule.
+    pub set_by: Option<RuleSetter>,
 }
 
 /// The plan rules of `rows` by denomination, then by subscription.
@@ -149,6 +169,7 @@ pub fn wallet_plan_rules(
                     row.credit_exhausted_rule,
                     &row.credit_exhausted_caps,
                 ),
+                set_by: RuleSetter::of(row.set_by_feature_id, row.set_by_feature_name),
             });
     }
     rules
@@ -255,6 +276,7 @@ mod tests {
             subscription_id: SubscriptionId::new(),
             plan_name: "Studio".to_owned(),
             rule,
+            set_by: None,
         };
         let plans = [
             plan(CreditExhaustedRule::Invoice),

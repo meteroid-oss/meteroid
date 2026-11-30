@@ -45,6 +45,9 @@ export function grantValueLabel(
 ): string {
   const value = valueLabel(e.value, f)
   const effect = effectOf(e)
+  // An on/off value has no amount to add or raise: the row reads as its value.
+  if (effect !== EntitlementEffect.SET && e.value?.value.case === 'booleanValue')
+    return capitalize(value)
   switch (effect) {
     case EntitlementEffect.ADD:
       return `+${value}`

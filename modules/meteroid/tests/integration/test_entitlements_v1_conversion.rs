@@ -9,7 +9,7 @@ use meteroid::migrations;
 use meteroid_domain::entitlement_checks::{ResolvedCustomer, ResolvedLevel};
 use meteroid_domain::entitlement_fold::{GrantValue, LimitValue};
 use meteroid_domain::entitlement_levels::LevelValue;
-use meteroid_domain::entitlement_policy::{AtLimit, FeaturePolicy, Resets};
+use meteroid_domain::entitlement_policy::{AtLimit, FeaturePolicy, LimitCounting, Resets};
 use meteroid_store::store::{PgConfig, diesel_make_pg_pool};
 use meteroid_store::usage_controls_support::entitlements::resolve_customer;
 use meteroid_testkit::release::{AtV233, at_v2_3_3, server};
@@ -286,7 +286,7 @@ async fn v2_3_3_entitlements_resolve_as_before_after_the_upgrade() -> TestResult
         (policy.resets, policy.grace_pct, policy.thresholds.clone()),
         (Resets::Sliding, 10, vec![])
     );
-    policy.validate(false)?;
+    policy.validate(LimitCounting::Events)?;
 
     // The subscription converted from its usage filter answers a check naming no resource.
     let resolved = resolve_customer(

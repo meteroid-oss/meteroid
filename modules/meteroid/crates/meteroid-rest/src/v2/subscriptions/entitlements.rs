@@ -76,6 +76,14 @@ pub struct SubscriptionEntitlement {
     )]
     #[schema(value_type = Option<String>, format = "decimal")]
     pub used: Option<Decimal>,
+    /// A limit counted from credits that is `on`: the credit in its unit the deciding
+    /// subscription can spend, never below 0.
+    #[serde(
+        with = "rust_decimal::serde::str_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<String>, format = "decimal")]
+    pub remaining: Option<Decimal>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window: Option<UsageWindow>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -130,6 +138,7 @@ fn entitlement(read: SubscriptionEntitlementLevel, codes: &Codes) -> Subscriptio
         },
         policy: limit.then(|| (&level.policy).into()),
         used: level.used.filter(|_| limit).map(|used| used.normalize()),
+        remaining: level.remaining.map(|remaining| remaining.normalize()),
         window: level
             .window
             .as_ref()

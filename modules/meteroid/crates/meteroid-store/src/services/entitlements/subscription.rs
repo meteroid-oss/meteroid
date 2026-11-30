@@ -263,6 +263,7 @@ impl Store {
                         deciding_subscription: level.deciding_subscription,
                         window: level.window,
                         used: used.used(),
+                        remaining: used.remaining(),
                         usage_unavailable: used == LevelUsage::Unavailable,
                         origin,
                     },

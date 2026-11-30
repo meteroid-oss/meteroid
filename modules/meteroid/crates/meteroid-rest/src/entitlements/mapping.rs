@@ -2,8 +2,9 @@ use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, EntitlementEntityId, ResourceTypeId};
 use meteroid_domain::entitlement_checks::{
     AppCountExplain as DomainAppCountExplain, CheckLevel, CheckLevelExplain, CheckResponse,
-    DecidingCandidate as DomainCandidate, LevelValue, Snapshot, SnapshotFeature,
-    SnapshotLevel as DomainSnapshotLevel, UsageSource as DomainUsageSource,
+    CreditBalance as DomainCreditBalance, DecidingCandidate as DomainCandidate, LevelValue,
+    Snapshot, SnapshotFeature, SnapshotLevel as DomainSnapshotLevel,
+    UsageSource as DomainUsageSource,
 };
 use meteroid_domain::entitlement_fold::{
     Condition, Contribution, EvalLevel, GrantValue, LimitValue, RowLevel,
@@ -66,15 +67,19 @@ fn kind_to_rest(
             (FeatureKind::Value, Some(spec), None)
         }
         domain::FeatureKind::Limit(counted_by) => {
-            let (counted_by, metric_id) = match counted_by {
+            let (counted_by, metric_id, credit_unit_id) = match counted_by {
                 domain::LimitCountedBy::Events(metric_id) => {
-                    (LimitCountedBy::Events, Some(metric_id))
+                    (LimitCountedBy::Events, Some(metric_id), None)
                 }
-                domain::LimitCountedBy::App => (LimitCountedBy::App, None),
+                domain::LimitCountedBy::App => (LimitCountedBy::App, None, None),
+                domain::LimitCountedBy::Credits(unit_id) => {
+                    (LimitCountedBy::Credits, None, Some(unit_id))
+                }
             };
             let spec = FeatureLimitSpec {
                 counted_by,
                 metric_id,
+                credit_unit_id,
             };
             (FeatureKind::Limit, None, Some(spec))
         }
@@ -101,14 +106,18 @@ pub fn kind_to_domain(
             FeatureValueType::Json => V::Json,
         }),
         (FeatureKind::Limit, _, Some(l)) => {
-            domain::FeatureKind::Limit(match (l.counted_by, l.metric_id) {
-                (LimitCountedBy::Events, Some(metric_id)) => {
+            domain::FeatureKind::Limit(match (l.counted_by, l.metric_id, l.credit_unit_id) {
+                (LimitCountedBy::Events, Some(metric_id), None) => {
                     domain::LimitCountedBy::Events(metric_id)
                 }
-                (LimitCountedBy::App, None) => domain::LimitCountedBy::App,
+                (LimitCountedBy::App, None, None) => domain::LimitCountedBy::App,
+                (LimitCountedBy::Credits, None, Some(unit_id)) => {
+                    domain::LimitCountedBy::Credits(unit_id)
+                }
                 _ => {
                     return Err(
-                        "a limit counted by EVENTS takes a metric_id, one counted by APP none"
+                        "a limit counted by EVENTS takes a metric_id, one counted by CREDITS a \
+                         credit_unit_id, one counted by APP neither"
                             .into(),
                     );
                 }
@@ -277,7 +286,9 @@ fn feature_type_of(kind: &domain::FeatureKind) -> Option<FeatureType> {
                 metric_id: *metric_id,
             })
         }
-        domain::FeatureKind::Limit(domain::LimitCountedBy::App) => return None,
+        domain::FeatureKind::Limit(
+            domain::LimitCountedBy::App | domain::LimitCountedBy::Credits(_),
+        ) => return None,
         domain::FeatureKind::Value(V::Number { .. }) => config(ConfigValueType::Number, &[]),
         domain::FeatureKind::Value(V::Text) => config(ConfigValueType::Text, &[]),
         domain::FeatureKind::Value(V::Select { options, .. }) => {
@@ -531,6 +542,16 @@ fn level_explain_to_rest(e: CheckLevelExplain) -> LevelExplain {
             .into_iter()
             .map(app_count_explain_to_rest)
             .collect(),
+        credit_balance: e.credit_balance.map(credit_balance_to_rest),
+    }
+}
+
+fn credit_balance_to_rest(c: DomainCreditBalance) -> CreditBalanceExplain {
+    CreditBalanceExplain {
+        wallet_id: c.wallet_id,
+        balance: c.balance,
+        as_of: c.as_of.into(),
+        live: c.live,
     }
 }
 
@@ -551,6 +572,7 @@ pub fn level_to_rest(l: CheckLevel, codes: &TypeCodes) -> EntitlementLevelState 
         value: l.value.map(grant_value_to_rest),
         used: l.used,
         limit: l.limit,
+        remaining: l.remaining,
         near_limit: l.near_limit,
         in_overage: l.in_overage,
         reset_at: l.reset_at.map(Into::into),
@@ -571,6 +593,9 @@ pub fn check_to_rest(c: CheckResponse, codes: &TypeCodes) -> EntitlementCheck {
         .or(c.levels.first());
     let used = primary.and_then(|l| l.used);
     let limit = primary.and_then(|l| l.limit);
+    let remaining = primary
+        .and_then(|l| l.remaining)
+        .or_else(|| limit.map(|l| (l - used.unwrap_or_default()).max(Decimal::ZERO)));
     let period = primary
         .filter(|l| l.limit.is_some())
         .and_then(|l| l.window.as_ref())
@@ -599,7 +624,7 @@ pub fn check_to_rest(c: CheckResponse, codes: &TypeCodes) -> EntitlementCheck {
         has_access: c.allowed,
         reason,
         reason_type: c.reason_type.map(Into::into),
-        remaining: limit.map(|l| (l - used.unwrap_or_default()).max(Decimal::ZERO)),
+        remaining,
         used,
         limit,
         period,
@@ -637,6 +662,7 @@ fn snapshot_level_to_rest(l: DomainSnapshotLevel, codes: &TypeCodes) -> Snapshot
         reason,
         policy: l.policy.into(),
         used: l.used,
+        remaining: l.remaining,
         reset_at: l.window.and_then(|w| w.end).map(Into::into),
         deciding_subscription_id: l.deciding_subscription,
         origin: l.origin.map(contribution_to_rest),
@@ -647,6 +673,12 @@ fn snapshot_level_to_rest(l: DomainSnapshotLevel, codes: &TypeCodes) -> Snapshot
 /// What the earlier shapes can't hold: an app-counted limit, or no value at all.
 fn absent_value(f: &SnapshotFeature) -> EffectiveEntitlementValue {
     match (&f.feature.kind, &f.value) {
+        (domain::FeatureKind::Limit(domain::LimitCountedBy::Credits(_)), value) => {
+            EffectiveEntitlementValue::CreditBalance(CreditBalanceEffectiveEntitlementValue {
+                enabled: *value == Some(GrantValue::Boolean(true)),
+                remaining: f.levels.first().and_then(|l| l.remaining),
+            })
+        }
         (domain::FeatureKind::Limit(_), value) => {
             EffectiveEntitlementValue::AppCounted(AppCountedEffectiveEntitlementValue {
                 enabled: value
@@ -861,6 +893,12 @@ fn effective_value_to_rest(v: domain::EffectiveEntitlementValue) -> EffectiveEnt
         domain::EffectiveEntitlementValue::Config { value } => {
             EffectiveEntitlementValue::Config(ConfigEffectiveEntitlementValue {
                 value: value.into(),
+            })
+        }
+        domain::EffectiveEntitlementValue::CreditBalance { enabled, remaining } => {
+            EffectiveEntitlementValue::CreditBalance(CreditBalanceEffectiveEntitlementValue {
+                enabled,
+                remaining,
             })
         }
     }

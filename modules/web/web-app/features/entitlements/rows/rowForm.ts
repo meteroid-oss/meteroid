@@ -1,6 +1,7 @@
 import { addMonths, startOfDay } from 'date-fns'
 import { z } from 'zod'
 
+import { CREDIT_FIELD, CREDIT_NEW_FIELD } from '@/features/entitlements/creditGrants'
 import {
   clausesOf,
   conditionOf,
@@ -11,7 +12,9 @@ import {
   policyFromForm,
   policySchema,
   policyToForm,
-  isAppCounted,
+  countingOf,
+  hasLimitAmount,
+  isOnOff,
 } from '@/features/entitlements/model'
 import {
   EntitlementEffect,
@@ -63,6 +66,14 @@ export const rowSchema = z
     reason: z.string().optional(),
     overridePolicy: z.boolean(),
     policy: policySchema,
+    // A credit limit on a plan version or an add-on: the credits its charges grant, saved apart from
+    // the row; each period reading credits has its field, a period without any takes the new amount.
+    creditsCycle: z.string().optional(),
+    creditsOnce: z.string().optional(),
+    creditsNew: z.string().optional(),
+    creditPeriod: z.enum(['cycle', 'once']).optional(),
+    // The cadence a new amount every period is granted on; unset, each option's own.
+    creditCadence: z.enum(['MONTHLY', 'QUARTERLY', 'SEMIANNUAL', 'ANNUAL']).optional(),
   })
   .superRefine((d, ctx) => {
     if (d.applies === 'when' && !conditionOf(d.clauses))
@@ -84,7 +95,7 @@ const isNumber = (s: string | undefined) => !!s?.trim() && Number.isFinite(Numbe
 
 /** The value field's error for this feature, if any. */
 export function valueIssue(f: Feature, d: RowForm): string | undefined {
-  if (f.kind === FeatureKind.LIMIT)
+  if (hasLimitAmount(f))
     return d.mode === 'amount' && !isNumber(d.amount) ? 'Enter a number' : undefined
   if (f.kind !== FeatureKind.VALUE) return undefined
   if (f.value?.type === FeatureValueType.NUMBER && !isNumber(d.amount)) return 'Enter a number'
@@ -103,8 +114,7 @@ export function valueFromForm(
   f: Feature,
   d: RowForm
 ): MessageInitShape<typeof EntitlementValueSchema> {
-  if (f.kind === FeatureKind.BOOLEAN)
-    return { value: { case: 'booleanValue', value: { enabled: d.mode !== 'off' } } }
+  if (isOnOff(f)) return { value: { case: 'booleanValue', value: { enabled: d.mode !== 'off' } } }
   if (f.kind === FeatureKind.LIMIT)
     return {
       value: {
@@ -168,7 +178,7 @@ export const rowToForm = (
     effect: EntitlementEffect[e ? effectOf(e) : defaults.effect],
     ...(e
       ? valueToForm(e.value)
-      : f?.kind === FeatureKind.LIMIT
+      : hasLimitAmount(f)
         ? { mode: 'amount' as const, amount: '' }
         : {
             mode: 'on' as const,
@@ -181,17 +191,33 @@ export const rowToForm = (
     validUntil: dayOf(e?.validUntil),
     reason: e?.reason ?? '',
     overridePolicy: !!e?.policyOverride,
-    policy: policyToForm(e?.policyOverride ?? f?.policy, isAppCounted(f)),
+    policy: policyToForm(e?.policyOverride ?? f?.policy, countingOf(f)),
+    creditsCycle: '',
+    creditsOnce: '',
+    creditsNew: '',
+    creditPeriod: undefined,
+    creditCadence: undefined,
   }
 }
+
+const CREDIT_FIELDS: readonly string[] = [
+  ...Object.values(CREDIT_FIELD),
+  CREDIT_NEW_FIELD,
+  'creditPeriod',
+  'creditCadence',
+]
+
+/** A field of the row itself changed, the credits aside. */
+export const rowFieldsDirty = (dirtyFields: Partial<Record<string, unknown>>) =>
+  Object.entries(dirtyFields).some(([field, dirty]) => !CREDIT_FIELDS.includes(field) && !!dirty)
 
 export const effectFromForm = (d: Pick<RowForm, 'effect'>) =>
   EntitlementEffect[d.effect as keyof typeof EntitlementEffect]
 
-/** The policy override, only on Set to rows of a limit. */
+/** The policy override, only on Set to rows of a limit with an amount. */
 const overrideFromForm = (f: Feature, d: RowForm) =>
-  f.kind === FeatureKind.LIMIT && d.overridePolicy && effectFromForm(d) === EntitlementEffect.SET
-    ? policyFromForm(d.policy, isAppCounted(f))
+  hasLimitAmount(f) && d.overridePolicy && effectFromForm(d) === EntitlementEffect.SET
+    ? policyFromForm(d.policy, countingOf(f))
     : undefined
 
 export const conditionFromForm = (d: Pick<RowForm, 'applies' | 'clauses'>) =>

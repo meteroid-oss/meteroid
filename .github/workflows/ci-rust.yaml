@@ -66,6 +66,8 @@ jobs:
           --health-retries 10
     env:
       METEROID_TEST_PG_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+      # Debug builds of the async paths overflow libtest's default 2 MiB test thread stack.
+      RUST_MIN_STACK: 8388608
       DOCKER_HUB_USERNAME: ${{ secrets.DOCKER_HUB_USERNAME }}
     steps:
       # GitHub's runners (the public repository) keep ~14 GB free: drop toolchains the build does not use.

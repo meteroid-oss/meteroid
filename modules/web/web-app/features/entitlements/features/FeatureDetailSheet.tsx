@@ -34,8 +34,16 @@ import {
   FeatureActionDialog,
   PendingFeatureAction,
 } from '@/features/entitlements/features/statusActions'
-import { appliesPerLabel, isAppCounted, kindLabel, policyLabel } from '@/features/entitlements/model'
+import {
+  appliesPerLabel,
+  countingOf,
+  isAppCounted,
+  isCreditCounted,
+  kindLabel,
+  policyLabel,
+} from '@/features/entitlements/model'
 import { EntitlementRowsEditor } from '@/features/entitlements/rows/EntitlementRowsEditor'
+import { useCreditUnit } from '@/features/entitlements/useCreditUnit'
 import { useResourceTypes } from '@/features/resources/hooks'
 import { useBasePath } from '@/hooks/useBasePath'
 import { usePermissions } from '@/hooks/usePermissions'
@@ -74,7 +82,10 @@ const FeatureDetails = ({ feature, readOnly }: { feature: Feature; readOnly: boo
   const KindIcon = KIND_ICON[kind]
   const isLimit = feature.kind === FeatureKind.LIMIT
   const isValue = feature.kind === FeatureKind.VALUE
-  const options = isValue && feature.value?.type === FeatureValueType.SELECT ? feature.value.options : []
+  const credits = isCreditCounted(feature)
+  const creditUnit = useCreditUnit(feature)
+  const options =
+    isValue && feature.value?.type === FeatureValueType.SELECT ? feature.value.options : []
 
   return (
     <div className="flex flex-col gap-3">
@@ -99,13 +110,17 @@ const FeatureDetails = ({ feature, readOnly }: { feature: Feature; readOnly: boo
           </div>
         </DetailRow>
       )}
-      {(isLimit || isValue) && <DetailRow label="Unit">{feature.unit || '—'}</DetailRow>}
+      {((isLimit && !credits) || isValue) && (
+        <DetailRow label="Unit">{feature.unit || '—'}</DetailRow>
+      )}
       {isLimit && (
         <DetailRow label="Counted by">
           {feature.limit?.metricId ? (
             <MetricLink metricId={feature.limit.metricId} />
           ) : isAppCounted(feature) ? (
             'Your app'
+          ) : credits ? (
+            `Credits${creditUnit ? ` · ${creditUnit.pluralName}` : ''}`
           ) : (
             '—'
           )}
@@ -113,9 +128,11 @@ const FeatureDetails = ({ feature, readOnly }: { feature: Feature; readOnly: boo
       )}
       {hasTypes && <DetailRow label="Applies per">{appliesPerLabel(feature, typesById)}</DetailRow>}
       {isLimit && (
-        <DetailRow label="Policy">{capitalize(policyLabel(feature.policy, isAppCounted(feature)))}</DetailRow>
+        <DetailRow label="Policy">
+          {capitalize(policyLabel(feature.policy, countingOf(feature)))}
+        </DetailRow>
       )}
-      {isLimit && env.entitlementsEnabled && (
+      {isLimit && !credits && env.entitlementsEnabled && (
         <FeatureLimitQuantity featureId={feature.id} readOnly={readOnly} Row={DetailRow} />
       )}
       <DetailRow label="Product">{feature.product?.name ?? '—'}</DetailRow>
@@ -168,7 +185,9 @@ export const FeatureDetailSheet = () => {
                           size="icon"
                           title="Restore"
                           aria-label="Restore"
-                          onClick={() => setPendingAction({ feature, target: FeatureStatus.ACTIVE })}
+                          onClick={() =>
+                            setPendingAction({ feature, target: FeatureStatus.ACTIVE })
+                          }
                         >
                           <ArchiveRestoreIcon size={16} />
                         </Button>
@@ -187,7 +206,9 @@ export const FeatureDetailSheet = () => {
                             variant="ghost"
                             size="icon"
                             title={feature.status === FeatureStatus.ACTIVE ? 'Disable' : 'Enable'}
-                            aria-label={feature.status === FeatureStatus.ACTIVE ? 'Disable' : 'Enable'}
+                            aria-label={
+                              feature.status === FeatureStatus.ACTIVE ? 'Disable' : 'Enable'
+                            }
                             onClick={() =>
                               setPendingAction({
                                 feature,
@@ -205,7 +226,9 @@ export const FeatureDetailSheet = () => {
                             size="icon"
                             title="Archive"
                             aria-label="Archive"
-                            onClick={() => setPendingAction({ feature, target: FeatureStatus.ARCHIVED })}
+                            onClick={() =>
+                              setPendingAction({ feature, target: FeatureStatus.ARCHIVED })
+                            }
                           >
                             <ArchiveIcon size={16} />
                           </Button>
@@ -280,7 +303,9 @@ export const FeatureDetailSheet = () => {
         </SheetContent>
       </Sheet>
 
-      {evaluating && feature && <ExplainDialog feature={feature} onClose={() => setEvaluating(false)} />}
+      {evaluating && feature && (
+        <ExplainDialog feature={feature} onClose={() => setEvaluating(false)} />
+      )}
 
       <FeatureActionDialog
         pending={pendingAction}

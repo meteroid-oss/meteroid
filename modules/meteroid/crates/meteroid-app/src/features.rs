@@ -721,6 +721,24 @@ pub async fn ensure_credit_pricing_allowed(
     .await
 }
 
+pub const CREDIT_LIMITS_NOT_IN_PLAN: &str = "Limits counted from a credit balance read credit units, which are not enabled for this organization.";
+
+/// A limit counted from a credit balance needs the credit units the credit pricing gate opens.
+pub async fn ensure_credit_limits_allowed(
+    resolver: &dyn Entitlements,
+    org_id: OrganizationId,
+    introduces: bool,
+) -> Result<(), tonic::Status> {
+    ensure_change_allowed(
+        resolver,
+        org_id,
+        gates::CREDIT_PRICING,
+        introduces,
+        CREDIT_LIMITS_NOT_IN_PLAN,
+    )
+    .await
+}
+
 pub async fn ensure_portal_self_service(
     resolver: &dyn Entitlements,
     store: &Store,

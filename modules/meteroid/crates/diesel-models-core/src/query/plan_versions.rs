@@ -479,31 +479,6 @@ impl PlanVersionRow {
         .into_db_result()?;
         Ok(())
     }
-
-    /// Whether a price of the version is in a credit unit without a rate for the credits beyond
-    /// the balance.
-    pub async fn has_unrated_credit_price(
-        conn: &mut PgConn,
-        tenant_id: TenantId,
-        id: PlanVersionId,
-    ) -> DbResult<bool> {
-        use crate::schema::{plan_component_price as pcp, price, price_component as pc};
-        use diesel_async::RunQueryDsl;
-
-        diesel::select(diesel::dsl::exists(
-            pc::table
-                .inner_join(pcp::table.on(pcp::plan_component_id.eq(pc::id)))
-                .inner_join(price::table.on(price::id.eq(pcp::price_id)))
-                .filter(pc::plan_version_id.eq(id))
-                .filter(price::tenant_id.eq(tenant_id))
-                .filter(price::credit_unit_id.is_not_null())
-                .filter(price::credit_unit_rate.eq(rust_decimal::Decimal::ZERO)),
-        ))
-        .get_result(conn)
-        .await
-        .attach("Error while checking the credit rates of a plan version")
-        .into_db_result()
-    }
 }
 
 impl PlanVersionRow {

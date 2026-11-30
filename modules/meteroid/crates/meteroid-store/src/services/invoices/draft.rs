@@ -1021,6 +1021,13 @@ impl Services {
         )
         .await
         .map_err(Into::<Report<StoreError>>::into)?;
+        crate::repositories::credit_overage::ensure_subscription_overage_priced_tx(
+            conn,
+            tenant_id,
+            None,
+            rows.iter().map(|row| (row.subscription_id, row.price_id)),
+        )
+        .await?;
         // Settled days after it was priced, the purchase may date its rows before what another
         // subscription of the customer invoiced since.
         crate::repositories::subscriptions::usage_attribution::settle_late_change(

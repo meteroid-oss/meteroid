@@ -345,6 +345,7 @@ async fn test_entitlements_crud() {
                         meteroid_grpc::meteroid::api::entitlements::v1::LimitCountedBy::Events
                             .into(),
                     metric_id: Some(ids::METRIC_BANDWIDTH.as_proto()),
+                    credit_unit_id: None,
                 },
             ),
             entitlement: None,
@@ -539,6 +540,7 @@ async fn test_get_effective_entitlements() {
                         meteroid_grpc::meteroid::api::entitlements::v1::LimitCountedBy::Events
                             .into(),
                     metric_id: Some(ids::METRIC_BANDWIDTH.as_proto()),
+                    credit_unit_id: None,
                 },
             ),
             entitlement: None,
@@ -1294,6 +1296,7 @@ async fn test_subscription_override_beats_plan_grant() {
                         meteroid_grpc::meteroid::api::entitlements::v1::LimitCountedBy::Events
                             .into(),
                     metric_id: Some(ids::METRIC_BANDWIDTH.as_proto()),
+                    credit_unit_id: None,
                 },
             ),
             entitlement: None,
@@ -1598,6 +1601,7 @@ async fn test_value_variant_must_match_feature_type() {
                         meteroid_grpc::meteroid::api::entitlements::v1::LimitCountedBy::Events
                             .into(),
                     metric_id: Some(ids::METRIC_BANDWIDTH.as_proto()),
+                    credit_unit_id: None,
                 },
             ),
             entitlement: None,
@@ -1815,6 +1819,7 @@ async fn test_disabled_entitlement_resolved_and_overrideable() {
                         meteroid_grpc::meteroid::api::entitlements::v1::LimitCountedBy::Events
                             .into(),
                     metric_id: Some(ids::METRIC_BANDWIDTH.as_proto()),
+                    credit_unit_id: None,
                 },
             ),
             entitlement: None,
@@ -2327,6 +2332,7 @@ async fn test_resolved_entitlements_for_addon_includes_product_features() {
                         meteroid_grpc::meteroid::api::entitlements::v1::LimitCountedBy::Events
                             .into(),
                     metric_id: Some(ids::METRIC_BANDWIDTH.as_proto()),
+                    credit_unit_id: None,
                 },
             ),
             entitlement: None,
@@ -2896,6 +2902,7 @@ async fn test_plan_version_overrides_addon_entitlement() {
                         meteroid_grpc::meteroid::api::entitlements::v1::LimitCountedBy::Events
                             .into(),
                     metric_id: Some(ids::METRIC_BANDWIDTH.as_proto()),
+                    credit_unit_id: None,
                 },
             ),
             entitlement: None,
@@ -3064,6 +3071,7 @@ async fn test_same_priority_addons_take_permissive_max() {
                         meteroid_grpc::meteroid::api::entitlements::v1::LimitCountedBy::Events
                             .into(),
                     metric_id: Some(ids::METRIC_BANDWIDTH.as_proto()),
+                    credit_unit_id: None,
                 },
             ),
             entitlement: None,
@@ -3233,6 +3241,7 @@ async fn test_plan_version_target_excludes_linked_add_on_entitlements() {
                         meteroid_grpc::meteroid::api::entitlements::v1::LimitCountedBy::Events
                             .into(),
                     metric_id: Some(ids::METRIC_BANDWIDTH.as_proto()),
+                    credit_unit_id: None,
                 },
             ),
             entitlement: None,

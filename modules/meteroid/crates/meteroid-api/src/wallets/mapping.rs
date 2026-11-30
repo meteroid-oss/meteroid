@@ -354,6 +354,8 @@ pub fn wallet(
                 rule: Some(
                     crate::plans::mapping::plans::credit_exhausted_rule_to_proto(&plan.rule),
                 ),
+                set_by_feature_id: plan.set_by.as_ref().map(|by| by.feature_id.as_proto()),
+                set_by_feature_name: plan.set_by.as_ref().map(|by| by.feature_name.clone()),
             })
             .collect(),
         pauses_at_zero: wallet.pauses_at_zero(),

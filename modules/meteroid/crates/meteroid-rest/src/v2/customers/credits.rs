@@ -52,23 +52,23 @@ use utoipa::{IntoParams, ToSchema};
 
 // ── Wallets ─────────────────────────────────────────────────────────
 
-/// What a customer's usage does once the credit it can use runs out: what each subscription's
-/// plan says, or always or never stop, for this customer. `follow_plan`: as each plan says;
-/// `always_pause`: usage stops; `never_pause`: usage goes on, billed.
+/// What a customer's usage does once the credit it can use runs out, in the words of a feature's
+/// `at_limit`: what each subscription's plan says, or for this customer always refused at zero or
+/// always invoiced past it.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum UsageAtZero {
     FollowPlan,
-    AlwaysPause,
-    NeverPause,
+    DenyNew,
+    AllowAndBill,
 }
 
 impl From<v1::UsageAtZero> for UsageAtZero {
     fn from(value: v1::UsageAtZero) -> Self {
         match value {
             v1::UsageAtZero::FollowPlan => UsageAtZero::FollowPlan,
-            v1::UsageAtZero::AlwaysPause => UsageAtZero::AlwaysPause,
-            v1::UsageAtZero::NeverPause => UsageAtZero::NeverPause,
+            v1::UsageAtZero::AlwaysPause => UsageAtZero::DenyNew,
+            v1::UsageAtZero::NeverPause => UsageAtZero::AllowAndBill,
         }
     }
 }
@@ -77,8 +77,8 @@ impl From<UsageAtZero> for v1::UsageAtZero {
     fn from(value: UsageAtZero) -> Self {
         match value {
             UsageAtZero::FollowPlan => v1::UsageAtZero::FollowPlan,
-            UsageAtZero::AlwaysPause => v1::UsageAtZero::AlwaysPause,
-            UsageAtZero::NeverPause => v1::UsageAtZero::NeverPause,
+            UsageAtZero::DenyNew => v1::UsageAtZero::AlwaysPause,
+            UsageAtZero::AllowAndBill => v1::UsageAtZero::NeverPause,
         }
     }
 }
@@ -257,8 +257,8 @@ pub struct Wallet {
     pub low_balance_thresholds: Vec<i64>,
     /// What the customer's usage does once the credit runs out, as set for this customer.
     pub usage_at_zero: UsageAtZero,
-    /// Usage stops once the credit is used up, for one active subscription at least.
-    pub pauses_at_zero: bool,
+    /// Usage is refused once the credit is used up, for one active subscription at least.
+    pub denies_at_zero: bool,
     /// Its automatic top-up; absent when none is set.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_top_up: Option<AutoTopUp>,
@@ -307,7 +307,7 @@ impl Wallet {
             as_of: wallet.as_of,
             low_balance_thresholds: wallet.low_balance_thresholds,
             usage_at_zero: wallet.usage_at_zero.into(),
-            pauses_at_zero: wallet.pauses_at_zero,
+            denies_at_zero: wallet.pauses_at_zero,
             auto_top_up: wallet.auto_top_up.map(Into::into),
             unit_price: wallet.unit_price.zip(wallet.unit_price_currency).map(
                 |(price, currency)| UnitPrice {
@@ -701,7 +701,16 @@ pub async fn update_wallet(
             actor_id: actor_user(&auth),
             consent_attested_by: attested.then(|| auth.as_actor()),
         })
-        .await?;
+        .await
+        .map_err(|error| {
+            if meteroid_domain::errors::EntitlementRefusal::of(&error)
+                == Some(meteroid_domain::errors::EntitlementRefusal::CreditOverageUnpriced)
+            {
+                Problem::at("/usage_at_zero", error)
+            } else {
+                Problem::from(error)
+            }
+        })?;
     // Configured: what it answers from here is what it did, whatever is read back.
     let known = serde_json::json!({
         "currency": denomination.currency.as_ref().map(ToString::to_string),

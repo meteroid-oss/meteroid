@@ -5,6 +5,8 @@ use common_domain::ids::{
     ResourceTypeId, SubscriptionId,
 };
 use common_grpc::middleware::server::auth::RequestExt;
+use meteroid_app::features::ensure_credit_limits_allowed;
+use meteroid_app::features::ensure_credit_pricing_allowed;
 use meteroid_domain::entitlement_checks::effective_usage_warnings;
 use meteroid_domain::enums::FeatureStatusEnum;
 use meteroid_domain::resources::ResourceInput;
@@ -24,9 +26,10 @@ use meteroid_grpc::meteroid::api::entitlements::v1::{
     ListEntitlementHistoryResponse, ListEntitlementsByEntityRequest,
     ListEntitlementsByEntityResponse, ListEntitlementsByFeatureRequest,
     ListEntitlementsByFeatureResponse, ListFeaturesRequest, ListFeaturesResponse,
-    ReportEntitlementUsageRequest, ReportEntitlementUsageResponse, SetFeatureStatusRequest,
-    SetFeatureStatusResponse, UpdateEntitlementRequest, UpdateEntitlementResponse,
-    UpdateFeatureRequest, UpdateFeatureResponse, entitlements_service_server::EntitlementsService,
+    ReportEntitlementUsageRequest, ReportEntitlementUsageResponse, SetCreditGrantAmountRequest,
+    SetCreditGrantAmountResponse, SetFeatureStatusRequest, SetFeatureStatusResponse,
+    UpdateEntitlementRequest, UpdateEntitlementResponse, UpdateFeatureRequest,
+    UpdateFeatureResponse, entitlements_service_server::EntitlementsService,
 };
 use meteroid_grpc_mapping::utils::PaginationExt;
 use meteroid_store::repositories::EntitlementsInterface;
@@ -43,10 +46,17 @@ impl EntitlementsService for EntitlementsComponents {
         request: Request<CreateFeatureRequest>,
     ) -> Result<Response<CreateFeatureResponse>, Status> {
         let tenant_id = request.tenant()?;
+        let organization = request.organization()?;
         let actor = request.actor_typed()?;
         let inner = request.into_inner();
 
         let kind = mapping::kind_from_proto(inner.kind, inner.value, inner.limit)?;
+        ensure_credit_limits_allowed(
+            self.feature_resolver.as_ref(),
+            organization,
+            kind.credit_unit_id().is_some(),
+        )
+        .await?;
         let product_id = mapping::product_id_from_proto(inner.product_id)?;
 
         let code = validate_feature_code(&inner.code)?;
@@ -340,9 +350,15 @@ impl EntitlementsService for EntitlementsComponents {
             .list_entitlements_by_entity(entity, tenant_id)
             .await
             .map_err(EntitlementApiError::from)?;
+        let credit_grants = self
+            .store
+            .credit_grants_of_owner(tenant_id, entity)
+            .await
+            .map_err(EntitlementApiError::from)?;
         let feature_ids: Vec<FeatureId> = entitlements
             .iter()
             .map(|e| e.feature_id)
+            .chain(credit_grants.iter().map(|g| g.feature_id))
             .collect::<std::collections::HashSet<_>>()
             .into_iter()
             .collect();
@@ -360,6 +376,10 @@ impl EntitlementsService for EntitlementsComponents {
             features: features
                 .into_iter()
                 .map(mapping::feature_to_proto)
+                .collect(),
+            credit_grants: credit_grants
+                .into_iter()
+                .map(mapping::credit_grant_to_proto)
                 .collect(),
         }))
     }
@@ -379,12 +399,54 @@ impl EntitlementsService for EntitlementsComponents {
             .list_entitlements_by_feature(feature_id, tenant_id)
             .await
             .map_err(EntitlementApiError::from)?;
+        let credit_grants = self
+            .store
+            .credit_grants_of_feature(tenant_id, feature_id)
+            .await
+            .map_err(EntitlementApiError::from)?;
 
         Ok(Response::new(ListEntitlementsByFeatureResponse {
             entitlements: entitlements
                 .into_iter()
                 .map(mapping::entitlement_to_proto)
                 .collect(),
+            credit_grants: credit_grants
+                .into_iter()
+                .map(mapping::credit_grant_to_proto)
+                .collect(),
+        }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn set_credit_grant_amount(
+        &self,
+        request: Request<SetCreditGrantAmountRequest>,
+    ) -> Result<Response<SetCreditGrantAmountResponse>, Status> {
+        let tenant_id = request.tenant()?;
+        let organization = request.organization()?;
+        let actor = request.actor_typed()?;
+        let inner = request.into_inner();
+
+        // Setting credits writes credit charges.
+        ensure_credit_pricing_allowed(self.feature_resolver.as_ref(), organization, true).await?;
+        let owner = mapping::entity_from_proto(inner.owner.as_ref())?;
+        let feature_id = FeatureId::from_proto(&inner.feature_id)?;
+        let period = mapping::credit_grant_period_from_proto(inner.period)?;
+        let amount = mapping::credit_amount_from_proto(inner.amount)?;
+        let cadence = mapping::credit_grant_cadence_from_proto(inner.cadence)?;
+
+        let written = self
+            .store
+            .set_credit_grant_amount(
+                &actor, tenant_id, owner, feature_id, period, amount, cadence,
+            )
+            .await
+            .map_err(EntitlementApiError::from)?;
+
+        Ok(Response::new(SetCreditGrantAmountResponse {
+            grant: Some(mapping::credit_grant_to_proto(written.grant)),
+            entitlement: written.written.map(mapping::entitlement_to_proto),
+            feature_off: written.feature_off,
         }))
     }
 

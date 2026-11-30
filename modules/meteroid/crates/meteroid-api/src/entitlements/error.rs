@@ -5,7 +5,7 @@ use thiserror::Error;
 
 use common_grpc_error_as_tonic_macros_impl::ErrorAsTonic;
 use meteroid_domain::errors::{EntitlementRefusal, StoreError};
-use meteroid_store::repositories::resources::ResourceRefusal;
+use meteroid_grpc_mapping::errors::coded;
 
 #[derive(Debug, Error, ErrorAsTonic)]
 pub enum EntitlementApiError {
@@ -28,19 +28,17 @@ pub enum EntitlementApiError {
 
 impl From<Report<StoreError>> for EntitlementApiError {
     fn from(err: Report<StoreError>) -> Self {
-        let code = EntitlementRefusal::of(&err)
-            .map(EntitlementRefusal::code)
-            .or_else(|| ResourceRefusal::of(&err).map(ResourceRefusal::code));
         // A coded refusal reads `<CODE>: <message>`, as the resources service's.
-        let coded = |message: &String| match code {
-            Some(code) => format!("{code}: {message}"),
-            None => message.clone(),
-        };
         match err.current_context() {
-            StoreError::InvalidArgument(msg) => Self::InvalidArgument(coded(msg)),
-            StoreError::ValueNotFound(msg) => Self::NotFound(msg.clone()),
+            StoreError::InvalidArgument(msg) => Self::InvalidArgument(coded(&err, msg)),
+            StoreError::ValueNotFound(msg) => Self::NotFound(coded(&err, msg)),
             StoreError::FailedPrecondition(msg) | StoreError::Conflict(msg) => {
-                Self::FailedPrecondition(coded(msg))
+                Self::FailedPrecondition(coded(&err, msg))
+            }
+            StoreError::DuplicateValue {
+                key: Some(message), ..
+            } if EntitlementRefusal::of(&err) == Some(EntitlementRefusal::FeatureCodeTaken) => {
+                Self::InvalidArgument(coded(&err, message))
             }
             StoreError::DuplicateValue { entity, key } => Self::InvalidArgument(format!(
                 "{entity} already exists{}",

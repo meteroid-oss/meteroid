@@ -7,8 +7,9 @@ use crate::enums::{
     FeatureStatusEnum, FeatureTypeEnum, FeatureValueTypeEnum,
 };
 use common_domain::ids::{
-    AddOnId, BillableMetricId, CustomerId, EntitlementEntityId, EntitlementId, FeatureId, PlanId,
-    PlanVersionId, ProductId, QuoteId, ResourceId, ResourceTypeId, SubscriptionId, TenantId,
+    AddOnId, BillableMetricId, CreditUnitId, CustomerId, EntitlementEntityId, EntitlementId,
+    FeatureId, PlanId, PlanVersionId, ProductId, QuoteId, ResourceId, ResourceTypeId,
+    SubscriptionId, TenantId,
 };
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 
@@ -65,6 +66,8 @@ pub struct FeatureRow {
     pub level_resource_type_id: Option<ResourceTypeId>,
     /// `{resets, period?: {unit, interval}, at_limit, grace_pct, thresholds}`; limits only.
     pub policy: Option<serde_json::Value>,
+    /// Set iff the limit is counted from a credit balance.
+    pub credit_unit_id: Option<CreditUnitId>,
 }
 
 #[derive(Debug, Clone, Insertable)]
@@ -91,6 +94,7 @@ pub struct FeatureRowNew {
     pub limit_counted_by: Option<FeatureLimitCountedByEnum>,
     pub level_resource_type_id: Option<ResourceTypeId>,
     pub policy: Option<serde_json::Value>,
+    pub credit_unit_id: Option<CreditUnitId>,
 }
 
 #[derive(Debug, Clone, AsChangeset)]

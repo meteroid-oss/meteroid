@@ -1,5 +1,6 @@
 import { compactNumber, decimalStr } from '../format'
 import {
+  creditLimitReading,
   groupLabel,
   limitNoun,
   limitOverGroups,
@@ -11,7 +12,7 @@ import {
 import { Card, Eyebrow, Meter, Mono } from '../primitives'
 import { boundaryDay, boundaryMonth, dayTime } from '../walletFormat'
 
-import type { UsageLimitStatus } from '@/rpc/portal/customer/v1/models_pb'
+import type { CreditLimitStatus, UsageLimitStatus } from '@/rpc/portal/customer/v1/models_pb'
 
 const Resets = ({ limit }: { limit: UsageLimitStatus }) =>
   limit.resetsAt ? (
@@ -31,42 +32,70 @@ const LimitRows = ({ limit }: { limit: UsageLimitStatus }) => {
   const over = limitOverGroups(limit)
   if (limit.usageUnavailable) return <Unavailable limit={limit} />
   return (
-  <>
-    {limit.groups.map(usage => {
-      const label = groupLabel(usage, limit.name)
-      const pct = limitPct(usage.used, limit.limit)
-      const reached = over.includes(usage)
-      return (
-        <div
-          key={label}
-          style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 13 }}>
-            <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
-            <Mono style={{ whiteSpace: 'nowrap' }}>
-              {compactNumber(usage.used)} / {compactNumber(limit.limit)}
-            </Mono>
+    <>
+      {limit.groups.map(usage => {
+        const label = groupLabel(usage, limit.name)
+        const pct = limitPct(usage.used, limit.limit)
+        const reached = over.includes(usage)
+        return (
+          <div key={label} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div
+              style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 13 }}
+            >
+              <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {label}
+              </span>
+              <Mono style={{ whiteSpace: 'nowrap' }}>
+                {compactNumber(usage.used)} / {compactNumber(limit.limit)}
+              </Mono>
+            </div>
+            <Meter
+              pct={pct}
+              height={6}
+              tone={reached ? 'danger' : 'default'}
+              label={`${label} at ${pct}%`}
+            />
           </div>
-          <Meter
-            pct={pct}
-            height={6}
-            tone={reached ? 'danger' : 'default'}
-            label={`${label} at ${pct}%`}
-          />
-        </div>
-      )
-    })}
-  </>
+        )
+      })}
+    </>
   )
 }
 
-/** The usage caps on the account, per group (e.g. per API key) when they are split. */
-export const LimitsCard = ({ limits }: { limits: UsageLimitStatus[] }) => {
-  if (limits.length === 0) return null
-  const single = limits.length === 1 ? limits[0] : undefined
+const CREDIT_TONE_COLOR = {
+  danger: 'var(--mtp-danger)',
+  warn: 'var(--mtp-warn-text)',
+  default: undefined,
+} as const
+
+/** A feature drawing on a credit balance: what is left, styled as a limit near or at its cap. */
+const CreditLimitRow = ({ limit }: { limit: CreditLimitStatus }) => {
+  const { text, tone } = creditLimitReading(limit)
+  return (
+    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 13 }}>
+      <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+        {limit.name}
+      </span>
+      <Mono style={{ whiteSpace: 'nowrap', color: CREDIT_TONE_COLOR[tone] }}>{text}</Mono>
+    </div>
+  )
+}
+
+/** The account's usage caps, per group (e.g. per API key) when split, then its credit-counted limits. */
+export const LimitsCard = ({
+  limits,
+  creditLimits = [],
+}: {
+  limits: UsageLimitStatus[]
+  creditLimits?: CreditLimitStatus[]
+}) => {
+  if (limits.length === 0 && creditLimits.length === 0) return null
+  const single = limits.length === 1 && creditLimits.length === 0 ? limits[0] : undefined
   return (
     <Card style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+      <div
+        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}
+      >
         <Eyebrow>{single ? `Limits · ${limitSubject(single)}` : 'Limits'}</Eyebrow>
         {single && <Resets limit={single} />}
       </div>
@@ -82,7 +111,14 @@ export const LimitsCard = ({ limits }: { limits: UsageLimitStatus[] }) => {
             )}
             {section.limits.map(limit => (
               <div key={limit.id} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'baseline',
+                    gap: 8,
+                  }}
+                >
                   <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--mtp-text-2)' }}>
                     {limitSubject(limit)}
                   </span>
@@ -94,6 +130,9 @@ export const LimitsCard = ({ limits }: { limits: UsageLimitStatus[] }) => {
           </div>
         ))
       )}
+      {creditLimits.map(limit => (
+        <CreditLimitRow key={limit.id} limit={limit} />
+      ))}
     </Card>
   )
 }
@@ -105,7 +144,9 @@ export const PlanLimitCard = ({ limit }: { limit: UsageLimitStatus }) => {
   const month = limitWindow(limit) === 'Monthly' ? boundaryMonth(limit.windowStart) : ''
   return (
     <Card style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+      <div
+        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}
+      >
         <Eyebrow>
           {limit.name}
           {month ? ` · ${month}` : ''}
@@ -131,18 +172,36 @@ export const PlanLimitCard = ({ limit }: { limit: UsageLimitStatus }) => {
         </>
       )}
       {(limit.breakdown.length > 0 || limit.reached) && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, color: 'var(--mtp-text-2)' }}>
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+            fontSize: 13,
+            color: 'var(--mtp-text-2)',
+          }}
+        >
           {limit.breakdown.map(row => {
             const label = groupLabel(row, limit.name)
             return (
-              <div key={label} style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+              <div
+                key={label}
+                style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}
+              >
                 <span>{label}</span>
                 <Mono>{decimalStr(row.used)}</Mono>
               </div>
             )
           })}
           {limit.reached && (
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, color: 'var(--mtp-warn-text)' }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                gap: 12,
+                color: 'var(--mtp-warn-text)',
+              }}
+            >
               <span>Limit reached</span>
               {limit.reachedAt && <span>{dayTime(limit.reachedAt)}</span>}
             </div>

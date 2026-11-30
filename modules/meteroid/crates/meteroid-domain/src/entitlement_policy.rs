@@ -25,6 +25,20 @@ pub enum AtLimit {
     DenyNew,
 }
 
+impl AtLimit {
+    pub fn allows_overage(self) -> bool {
+        self == Self::AllowAndBill
+    }
+}
+
+/// How a limit is counted, which bounds the policy it takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LimitCounting {
+    Events,
+    App,
+    Credits,
+}
+
 /// The length of a calendar, fixed or sliding window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Period {
@@ -69,6 +83,10 @@ pub enum PolicyError {
     Period,
     #[error("a limit counted by the app never resets and is DENY_NEW at its limit")]
     AppCounted,
+    #[error(
+        "A limit counted from credits never resets, has Deny access or Allow overage at its limit, and takes no grace or alert thresholds: the wallet's low-balance alerts warn instead"
+    )]
+    CreditCounted,
     #[error("DENY_NEW is for limits counted by the app")]
     DenyNewOnEvents,
     #[error("grace_pct applies to DENY only, and a sliding window takes no thresholds")]
@@ -131,7 +149,7 @@ impl FeaturePolicy {
         policy
     }
 
-    pub fn validate(&self, counted_by_app: bool) -> Result<(), PolicyError> {
+    pub fn validate(&self, counting: LimitCounting) -> Result<(), PolicyError> {
         validate_thresholds(&self.thresholds).map_err(|_| PolicyError::Thresholds)?;
         if self.grace_pct > MAX_GRACE_PCT {
             return Err(PolicyError::Grace);
@@ -143,11 +161,16 @@ impl FeaturePolicy {
         if windowed != self.period.is_some_and(|p| p.interval > 0) {
             return Err(PolicyError::Period);
         }
-        match (counted_by_app, self.at_limit) {
-            (true, AtLimit::DenyNew) if self.resets == Resets::Never => {}
-            (true, _) => return Err(PolicyError::AppCounted),
-            (false, AtLimit::DenyNew) => return Err(PolicyError::DenyNewOnEvents),
-            (false, _) => {}
+        match (counting, self.at_limit) {
+            (LimitCounting::App, AtLimit::DenyNew) if self.resets == Resets::Never => {}
+            (LimitCounting::App, _) => return Err(PolicyError::AppCounted),
+            (LimitCounting::Credits, AtLimit::DenyNew | AtLimit::AllowAndBill)
+                if self.resets == Resets::Never
+                    && self.thresholds.is_empty()
+                    && self.grace_pct == 0 => {}
+            (LimitCounting::Credits, _) => return Err(PolicyError::CreditCounted),
+            (LimitCounting::Events, AtLimit::DenyNew) => return Err(PolicyError::DenyNewOnEvents),
+            (LimitCounting::Events, _) => {}
         }
         let sliding_thresholds = self.resets == Resets::Sliding && !self.thresholds.is_empty();
         if (self.grace_pct > 0 && self.at_limit != AtLimit::Deny) || sliding_thresholds {
@@ -229,26 +252,27 @@ mod tests {
             f(&mut p);
             p
         };
-        let cases: Vec<(FeaturePolicy, bool, Result<(), PolicyError>)> = vec![
-            (FeaturePolicy::default(), false, Ok(())),
+        use LimitCounting::{App, Credits, Events};
+        let cases: Vec<(FeaturePolicy, LimitCounting, Result<(), PolicyError>)> = vec![
+            (FeaturePolicy::default(), Events, Ok(())),
             (
                 policy(Resets::Fixed, every(PeriodUnit::Day, 30), AtLimit::Deny),
-                false,
+                Events,
                 Ok(()),
             ),
             (
                 policy(Resets::Calendar, every(PeriodUnit::Year, 1), AtLimit::Deny),
-                false,
+                Events,
                 Ok(()),
             ),
             (
                 policy(Resets::Fixed, None, AtLimit::Deny),
-                false,
+                Events,
                 Err(PolicyError::Period),
             ),
             (
                 policy(Resets::Calendar, every(PeriodUnit::Week, 0), AtLimit::Deny),
-                false,
+                Events,
                 Err(PolicyError::Period),
             ),
             (
@@ -257,33 +281,33 @@ mod tests {
                     every(PeriodUnit::Day, 3),
                     AtLimit::Deny,
                 ),
-                false,
+                Events,
                 Err(PolicyError::Period),
             ),
-            (policy(Resets::Never, None, AtLimit::DenyNew), true, Ok(())),
+            (policy(Resets::Never, None, AtLimit::DenyNew), App, Ok(())),
             (
                 policy(Resets::BillingCycle, None, AtLimit::DenyNew),
-                true,
+                App,
                 Err(PolicyError::AppCounted),
             ),
             (
                 policy(Resets::Never, None, AtLimit::Deny),
-                true,
+                App,
                 Err(PolicyError::AppCounted),
             ),
             (
                 policy(Resets::Never, None, AtLimit::DenyNew),
-                false,
+                Events,
                 Err(PolicyError::DenyNewOnEvents),
             ),
             (
                 with(|p| p.thresholds = vec![100, 80]),
-                false,
+                Events,
                 Err(PolicyError::Thresholds),
             ),
             (
                 with(|p| p.grace_pct = MAX_GRACE_PCT + 1),
-                false,
+                Events,
                 Err(PolicyError::Grace),
             ),
             (
@@ -291,7 +315,7 @@ mod tests {
                     p.grace_pct = 10;
                     p.at_limit = AtLimit::AllowAndBill
                 }),
-                false,
+                Events,
                 Err(PolicyError::Inert),
             ),
             (
@@ -299,12 +323,48 @@ mod tests {
                     thresholds: vec![80],
                     ..policy(Resets::Sliding, every(PeriodUnit::Day, 1), AtLimit::Deny)
                 },
-                false,
+                Events,
                 Err(PolicyError::Inert),
             ),
+            (
+                policy(Resets::Never, None, AtLimit::DenyNew),
+                Credits,
+                Ok(()),
+            ),
+            (
+                policy(Resets::Never, None, AtLimit::AllowAndBill),
+                Credits,
+                Ok(()),
+            ),
+            (
+                policy(Resets::Never, None, AtLimit::Deny),
+                Credits,
+                Err(PolicyError::CreditCounted),
+            ),
+            (
+                FeaturePolicy {
+                    thresholds: vec![80],
+                    ..policy(Resets::Never, None, AtLimit::AllowAndBill)
+                },
+                Credits,
+                Err(PolicyError::CreditCounted),
+            ),
+            (
+                FeaturePolicy {
+                    thresholds: vec![80],
+                    ..policy(Resets::Never, None, AtLimit::DenyNew)
+                },
+                Credits,
+                Err(PolicyError::CreditCounted),
+            ),
+            (
+                policy(Resets::BillingCycle, None, AtLimit::DenyNew),
+                Credits,
+                Err(PolicyError::CreditCounted),
+            ),
         ];
-        for (p, app, expected) in cases {
-            assert_eq!(p.validate(app), expected, "{p:?} app={app}");
+        for (p, counting, expected) in cases {
+            assert_eq!(p.validate(counting), expected, "{p:?} {counting:?}");
         }
     }
 

@@ -3,6 +3,7 @@ syntax = "proto3";
 package meteroid.api.entitlements.v1;
 
 import "api/entitlements/v1/models.proto";
+import "api/shared/v1/shared.proto";
 import "common/v1/pagination.proto";
 
 message CreateFeatureRequest {
@@ -129,6 +130,8 @@ message ListEntitlementsByFeatureRequest {
 
 message ListEntitlementsByFeatureResponse {
   repeated Entitlement entitlements = 1;
+  // A limit counted from credits: its grant on each plan version and add-on holding a row of it.
+  repeated CreditGrant credit_grants = 2;
 }
 
 message ListEntitlementsByEntityRequest {
@@ -137,8 +140,34 @@ message ListEntitlementsByEntityRequest {
 
 message ListEntitlementsByEntityResponse {
   repeated Entitlement entitlements = 1;
-  // The feature of each listed entitlement, once per feature.
+  // The feature of each listed entitlement and credit grant, once per feature.
   repeated Feature features = 2;
+  // A plan version's or an add-on's: each live limit counted from credits with a row there or
+  // whose unit its credit charges grant, read from those charges.
+  repeated CreditGrant credit_grants = 3;
+}
+
+// Sets what a draft plan version or an add-on grants of a limit counted from credits, through its
+// credit charges: the period's one charge, or a new included (zero-price) charge on a draft
+// without one; an owner without a row of the feature gets its `on` row.
+message SetCreditGrantAmountRequest {
+  EntitlementEntity owner = 1;
+  string feature_id = 2;
+  CreditGrantPeriod period = 3;
+  // Credits, a decimal; unset removes the period's included credit (a sold pack is refused).
+  optional string amount = 4;
+  // CYCLE only: the cadence of the included charge a grant creates (unset: the option's); an
+  // existing charge keeps its own and any other is refused. Ignored when removing.
+  optional meteroid.api.shared.v1.BillingPeriod cadence = 5;
+}
+
+message SetCreditGrantAmountResponse {
+  CreditGrant grant = 1;
+  // The `on` row written when the owner had none.
+  optional Entitlement entitlement = 2;
+  // The owner's rows of the feature are off, and stay off: the charges grant the credits, and
+  // the feature refuses until a row turns it on.
+  bool feature_off = 3;
 }
 
 // Edits are append-only: the open row is revoked and a successor carrying the changes is inserted.
@@ -359,6 +388,7 @@ service EntitlementsService {
   rpc GetResolvedEntitlementsForQuote(GetResolvedForQuoteRequest) returns (GetResolvedResponse);
   rpc GetResolvedEntitlementsForSelection(GetResolvedForSelectionRequest) returns (GetResolvedResponse);
   rpc BatchCreateEntitlements(BatchCreateEntitlementsRequest) returns (BatchCreateEntitlementsResponse);
+  rpc SetCreditGrantAmount(SetCreditGrantAmountRequest) returns (SetCreditGrantAmountResponse);
 
   rpc ListEntitlementHistory(ListEntitlementHistoryRequest) returns (ListEntitlementHistoryResponse);
   rpc CheckEntitlement(CheckEntitlementRequest) returns (CheckEntitlementResponse);

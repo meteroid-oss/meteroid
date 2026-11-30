@@ -18,13 +18,14 @@ use axum::Json;
 use axum::extract::{RawQuery, State};
 use common_domain::actor::Actor;
 use common_domain::ids::{
-    ApiTokenId, CustomerId, EntitlementId, FeatureId, SubscriptionId, TenantId,
+    ApiTokenId, CustomerId, EntitlementId, FeatureId, SubscriptionId, TenantId, WalletId,
 };
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use meteroid_domain::entitlement_checks::{
     AppCountExplain as DomainAppCount, CheckHint as DomainHint, CheckLevel as DomainLevel,
     CheckLevelExplain, CheckReason as DomainReason, CheckRequest, CheckResponse,
-    DecidingCandidate as DomainCandidate, ReasonType, UsageSource as DomainSource,
+    CreditBalance as DomainCreditBalance, DecidingCandidate as DomainCandidate, ReasonType,
+    UsageSource as DomainSource,
 };
 use meteroid_domain::entitlement_fold::{Contribution as DomainContribution, Discarded, Tier};
 use meteroid_domain::entitlements::Feature;
@@ -56,7 +57,8 @@ pub enum CheckReason {
     LimitReached,
     /// A hard budget covering the feature's usage is spent (a plan feature).
     BudgetExceeded,
-    /// The usage is paid from prepaid credit and none is left (a plan feature).
+    /// No credit is left for the request: a limit counted from credits past its balance, or
+    /// usage paid from prepaid credit when none is left (a plan feature).
     CreditExhausted,
 }
 
@@ -99,7 +101,8 @@ pub enum CheckHint {
 }
 
 /// Where the usage came from: `read` when checking, or `live`: kept up to date as usage events
-/// arrive (a plan feature).
+/// arrive (a plan feature). A credit balance read is the balance as invoiced, before the usage
+/// not invoiced yet; a live one takes that usage out.
 #[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum UsageSource {
@@ -284,13 +287,47 @@ impl From<DomainAppCount> for AppCountExplain {
     }
 }
 
-/// How a level's value was made: each row's part, the subscriptions that could decide it, and
-/// the counts your app reported.
+/// A limit counted from credits: the credit in its unit the deciding subscription can spend, as
+/// the check read it.
+#[derive(Serialize, ToSchema, Debug, Clone)]
+pub struct CreditBalanceExplain {
+    /// Absent without a wallet in the unit, which reads 0.
+    #[serde(
+        serialize_with = "common_domain::ids::string_serde_opt::serialize",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<String>)]
+    pub wallet: Option<WalletId>,
+    /// Below 0 once the subscription's usage not invoiced yet exceeds its credit (`live` only);
+    /// the level's `remaining` never reads below 0.
+    #[serde(with = "rust_decimal::serde::str")]
+    #[schema(value_type = String, format = "decimal")]
+    pub balance: Decimal,
+    pub as_of: ApiDateTime,
+    /// The usage not invoiced yet is taken out (Enterprise); else the balance as invoiced.
+    pub live: bool,
+}
+
+impl From<DomainCreditBalance> for CreditBalanceExplain {
+    fn from(c: DomainCreditBalance) -> Self {
+        CreditBalanceExplain {
+            wallet: c.wallet_id,
+            balance: c.balance.normalize(),
+            as_of: c.as_of.into(),
+            live: c.live,
+        }
+    }
+}
+
+/// How a level's value was made: each row's part, the subscriptions that could decide it, the
+/// counts your app reported, and a limit counted from credits' balance.
 #[derive(Serialize, ToSchema, Debug, Clone)]
 pub struct LevelExplain {
     pub contributions: Vec<Contribution>,
     pub candidates: Vec<DecidingCandidate>,
     pub app_counts: Vec<AppCountExplain>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credit_balance: Option<CreditBalanceExplain>,
 }
 
 fn explained(e: CheckLevelExplain, codes: &Codes) -> LevelExplain {
@@ -302,6 +339,7 @@ fn explained(e: CheckLevelExplain, codes: &Codes) -> LevelExplain {
             .map(|c| candidate(c, codes))
             .collect(),
         app_counts: e.app_counts.into_iter().map(Into::into).collect(),
+        credit_balance: e.credit_balance.map(Into::into),
     }
 }
 
@@ -332,6 +370,15 @@ pub struct CheckLevel {
     )]
     #[schema(value_type = Option<String>, format = "decimal")]
     pub limit: Option<Decimal>,
+    /// A limit counted from credits: the credit in its unit the deciding subscription can spend
+    /// (its own and credit of no subscription, restricted to no product or to the feature's),
+    /// never below 0.
+    #[serde(
+        with = "rust_decimal::serde::str_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<String>, format = "decimal")]
+    pub remaining: Option<Decimal>,
     pub near_limit: bool,
     /// Past the limit of a level that allows usage past it and bills it.
     pub in_overage: bool,
@@ -374,7 +421,8 @@ pub struct EntitlementCheck {
     )]
     #[schema(value_type = Option<String>, format = "decimal")]
     pub limit: Option<Decimal>,
-    /// Left before the limit, not counting its grace.
+    /// Left before the limit, not counting its grace; on a limit counted from credits, the
+    /// balance `requested` (in credits) is weighed against.
     #[serde(
         with = "rust_decimal::serde::str_option",
         skip_serializing_if = "Option::is_none"
@@ -415,6 +463,7 @@ fn level(l: DomainLevel, primary: bool, codes: &Codes) -> CheckLevel {
         value: l.value.as_ref().map(Into::into),
         used: l.used.map(|used| used.normalize()),
         limit: l.limit.map(|limit| limit.normalize()),
+        remaining: l.remaining.map(|remaining| remaining.normalize()),
         near_limit: l.near_limit,
         in_overage: l.in_overage,
         reset_at: l.reset_at.map(Into::into),
@@ -433,6 +482,9 @@ pub(crate) fn check_of(answer: CheckResponse, codes: &Codes) -> EntitlementCheck
         .or(answer.levels.first());
     let used = primary.and_then(|l| l.used);
     let limit = primary.and_then(|l| l.limit);
+    let remaining = primary
+        .and_then(|l| l.remaining)
+        .or_else(|| limit.map(|l| (l - used.unwrap_or_default()).max(Decimal::ZERO)));
     EntitlementCheck {
         feature: FeatureRef {
             id: answer.feature.id,
@@ -446,11 +498,7 @@ pub(crate) fn check_of(answer: CheckResponse, codes: &Codes) -> EntitlementCheck
             ReasonType::Unavailable => CheckReasonType::Unavailable,
         }),
         value: answer.value.as_ref().map(Into::into),
-        remaining: limit.map(|l| {
-            (l - used.unwrap_or_default())
-                .max(Decimal::ZERO)
-                .normalize()
-        }),
+        remaining: remaining.map(|remaining| remaining.normalize()),
         used: used.map(|u| u.normalize()),
         limit: limit.map(|l| l.normalize()),
         near_limit: answer.near_limit,
@@ -489,7 +537,9 @@ pub struct CheckEntitlement {
     /// `condition`; a stored resource's own values win.
     #[serde(default)]
     pub attributes: BTreeMap<String, String>,
-    /// The units about to be used; 1 by default.
+    /// The units about to be used; 1 by default. `0` asks whether the customer is still within
+    /// the limit: refused once usage is already past a limit that refuses, as a credit balance
+    /// below 0 is.
     #[serde(default, with = "rust_decimal::serde::str_option")]
     #[schema(value_type = Option<String>, format = "decimal")]
     pub requested: Option<Decimal>,
@@ -507,7 +557,9 @@ pub struct CheckEntitlement {
 #[derive(Deserialize, IntoParams, Debug, Clone, Default)]
 #[into_params(parameter_in = Query)]
 pub struct CheckQuery {
-    /// The units about to be used, a decimal string; 1 by default.
+    /// The units about to be used, a decimal string; 1 by default. `0` asks whether the customer
+    /// is still within the limit: refused once usage is already past a limit that refuses, as a
+    /// credit balance below 0 is.
     pub requested: Option<String>,
     /// A limit counted by your app: the count to check, instead of the last one reported.
     pub current_count: Option<String>,

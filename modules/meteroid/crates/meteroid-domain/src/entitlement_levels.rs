@@ -2,8 +2,9 @@
 use crate::entitlement_fold::{EvalLevel, GrantValue, LimitValue, ValueOrder};
 use crate::entitlement_policy::{AtLimit, FeaturePolicy};
 
+use crate::credit_exhausted::UsageAtZero;
 use chrono::{DateTime, Duration, Utc};
-use common_domain::ids::ResourceTypeId;
+use common_domain::ids::{ResourceTypeId, WalletId};
 use rust_decimal::Decimal;
 use std::cmp::Ordering;
 
@@ -74,6 +75,43 @@ impl Uncountable {
     }
 }
 
+/// The customer's balance in a credit limit's unit (§3.15), signed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CreditBalance {
+    /// `None` without a wallet in the unit, which reads 0.
+    pub wallet_id: Option<WalletId>,
+    pub balance: Decimal,
+    /// At zero, or below one of the wallet's low-balance thresholds.
+    pub low: bool,
+    pub as_of: DateTime<Utc>,
+    /// The usage not invoiced yet is taken out (the live engine's); else the ledger's.
+    pub live: bool,
+    /// The wallet's override of what happens at zero; following the plan without a wallet.
+    pub usage_at_zero: UsageAtZero,
+    /// Usage can stop at the balance: the usage controls run. Without them nothing refuses usage
+    /// on a balance the ledger reads, which leaves out the usage not invoiced yet.
+    pub can_pause: bool,
+}
+
+impl CreditBalance {
+    pub fn remaining(&self) -> Decimal {
+        self.balance.max(Decimal::ZERO)
+    }
+
+    /// Whether usage stops at the balance: the wallet's override, else the feature's `at_limit`;
+    /// never where usage cannot stop at it.
+    pub fn pauses(&self, at_limit: AtLimit) -> bool {
+        if !self.can_pause {
+            return false;
+        }
+        match self.usage_at_zero {
+            UsageAtZero::AlwaysPause => true,
+            UsageAtZero::NeverPause => false,
+            UsageAtZero::FollowPlan => at_limit != AtLimit::AllowAndBill,
+        }
+    }
+}
+
 /// A level's usage as a check, a snapshot or a readout reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LevelUsage {
@@ -82,13 +120,29 @@ pub enum LevelUsage {
     /// Metering failed or did not answer in time.
     Unavailable,
     Uncountable(Uncountable),
+    /// A limit counted from a credit balance.
+    Balance(CreditBalance),
 }
 
 impl LevelUsage {
     pub fn used(self) -> Option<Decimal> {
         match self {
             LevelUsage::Read(used) => used,
-            LevelUsage::Unavailable | LevelUsage::Uncountable(_) => None,
+            LevelUsage::Unavailable | LevelUsage::Uncountable(_) | LevelUsage::Balance(_) => None,
+        }
+    }
+
+    pub fn remaining(self) -> Option<Decimal> {
+        match self {
+            LevelUsage::Balance(credit) => Some(credit.remaining()),
+            _ => None,
+        }
+    }
+
+    pub fn balance(self) -> Option<CreditBalance> {
+        match self {
+            LevelUsage::Balance(credit) => Some(credit),
+            _ => None,
         }
     }
 }
@@ -154,6 +208,16 @@ impl LevelOutcome {
                 return denied(CheckReason::NotEntitled);
             }
             LevelValue::Value(GrantValue::Limit(LimitValue::Amount(limit))) => *limit,
+            LevelValue::Value(GrantValue::Boolean(true)) => {
+                let LevelUsage::Balance(credit) = self.usage else {
+                    return allowed;
+                };
+                let refused = credit.pauses(self.policy.at_limit) && requested > credit.balance;
+                return Assessment {
+                    denial: refused.then_some(CheckReason::CreditExhausted),
+                    near_limit: credit.low,
+                };
+            }
             _ => return allowed,
         };
         let ceiling = match self.policy.at_limit {
@@ -164,7 +228,7 @@ impl LevelOutcome {
         let used = match self.usage {
             LevelUsage::Read(Some(used)) => used,
             LevelUsage::Uncountable(cause) => return denied(cause.reason()),
-            LevelUsage::Read(None) | LevelUsage::Unavailable => {
+            LevelUsage::Read(None) | LevelUsage::Unavailable | LevelUsage::Balance(_) => {
                 return denied(CheckReason::UsageUnavailable);
             }
         };
@@ -175,6 +239,26 @@ impl LevelOutcome {
         Assessment {
             denial: (!fits).then_some(CheckReason::LimitReached),
             near_limit: ceiling.checked_sub(used).is_none_or(|room| room <= margin),
+        }
+    }
+}
+
+impl LevelOutcome {
+    /// Whether the level allows `requested` past its limit, billing it: an allow-and-bill limit
+    /// exceeded, or a credit balance exceeded where usage does not stop at it.
+    pub fn in_overage(&self, requested: Decimal) -> bool {
+        match (&self.value, self.usage) {
+            (LevelValue::Value(GrantValue::Boolean(true)), LevelUsage::Balance(credit)) => {
+                !credit.pauses(self.policy.at_limit) && requested > credit.balance
+            }
+            (LevelValue::Value(GrantValue::Limit(LimitValue::Amount(limit))), usage) => {
+                self.policy.at_limit == AtLimit::AllowAndBill
+                    && usage.used().is_some_and(|used| {
+                        used.checked_add(requested)
+                            .is_none_or(|total| total > *limit)
+                    })
+            }
+            _ => false,
         }
     }
 }
@@ -301,6 +385,167 @@ mod tests {
         l.policy.at_limit = at_limit;
         l.policy.grace_pct = grace_pct;
         l
+    }
+
+    fn balance(balance: Decimal, low: bool) -> LevelOutcome {
+        LevelOutcome {
+            policy: FeaturePolicy {
+                resets: crate::entitlement_policy::Resets::Never,
+                at_limit: AtLimit::DenyNew,
+                ..FeaturePolicy::default()
+            },
+            usage: LevelUsage::Balance(CreditBalance {
+                wallet_id: None,
+                balance,
+                low,
+                as_of: at(0),
+                live: false,
+                usage_at_zero: UsageAtZero::FollowPlan,
+                can_pause: true,
+            }),
+            ..level(
+                EvalLevel::Customer,
+                true,
+                LevelValue::Value(GrantValue::Boolean(true)),
+            )
+        }
+    }
+
+    #[test]
+    fn a_credit_limit_allows_up_to_the_balance() {
+        let cases = [
+            (balance(dec!(600), false), dec!(1), None, false),
+            (balance(dec!(600), false), dec!(600), None, false),
+            (
+                balance(dec!(600), false),
+                dec!(601),
+                Some(CheckReason::CreditExhausted),
+                false,
+            ),
+            (balance(dec!(5), true), dec!(1), None, true),
+            (balance(dec!(0), true), dec!(0), None, true),
+            (
+                balance(dec!(0), true),
+                dec!(1),
+                Some(CheckReason::CreditExhausted),
+                true,
+            ),
+            (
+                balance(dec!(-20), true),
+                dec!(0),
+                Some(CheckReason::CreditExhausted),
+                true,
+            ),
+        ];
+        for (outcome, requested, denial, near_limit) in cases {
+            assert_eq!(
+                outcome.assess(requested),
+                Assessment { denial, near_limit },
+                "{outcome:?} requested {requested}"
+            );
+        }
+        let off = LevelOutcome {
+            value: LevelValue::Value(GrantValue::Boolean(false)),
+            ..balance(dec!(600), false)
+        };
+        assert_eq!(off.assess(dec!(1)).denial, Some(CheckReason::NotEntitled));
+        let decision = decide(&[balance(dec!(0), true)], dec!(1), at(0));
+        assert_eq!(decision.reason, Some(CheckReason::CreditExhausted));
+        assert_eq!(decision.retry_after, None);
+        assert_eq!(
+            LevelUsage::Balance(CreditBalance {
+                wallet_id: None,
+                balance: dec!(-3),
+                low: true,
+                as_of: at(0),
+                live: true,
+                usage_at_zero: UsageAtZero::FollowPlan,
+                can_pause: true,
+            })
+            .remaining(),
+            Some(Decimal::ZERO)
+        );
+    }
+
+    fn with_usage_at_zero(mut outcome: LevelOutcome, usage_at_zero: UsageAtZero) -> LevelOutcome {
+        if let LevelUsage::Balance(credit) = &mut outcome.usage {
+            credit.usage_at_zero = usage_at_zero;
+        }
+        outcome
+    }
+
+    #[test]
+    fn a_credit_limit_allowing_overage_allows_past_the_balance_and_bills_it() {
+        let allowing = |balance_of| LevelOutcome {
+            policy: FeaturePolicy {
+                at_limit: AtLimit::AllowAndBill,
+                ..balance(balance_of, false).policy
+            },
+            ..balance(balance_of, false)
+        };
+        let within = allowing(dec!(600));
+        assert_eq!(within.assess(dec!(600)).denial, None);
+        assert!(!within.in_overage(dec!(600)));
+        assert_eq!(within.assess(dec!(601)).denial, None);
+        assert!(within.in_overage(dec!(601)));
+        let empty = LevelOutcome {
+            usage: LevelUsage::Balance(CreditBalance {
+                low: true,
+                ..allowing(dec!(0)).usage.balance().unwrap()
+            }),
+            ..allowing(dec!(0))
+        };
+        let assessed = empty.assess(dec!(1));
+        assert_eq!(
+            assessed,
+            Assessment {
+                denial: None,
+                near_limit: true
+            }
+        );
+        assert!(empty.in_overage(dec!(1)));
+
+        // The wallet's override wins over the feature, both ways.
+        let paused = with_usage_at_zero(allowing(dec!(10)), UsageAtZero::AlwaysPause);
+        assert_eq!(
+            paused.assess(dec!(11)).denial,
+            Some(CheckReason::CreditExhausted)
+        );
+        assert!(!paused.in_overage(dec!(11)));
+        let never = with_usage_at_zero(balance(dec!(10), false), UsageAtZero::NeverPause);
+        assert_eq!(never.assess(dec!(11)).denial, None);
+        assert!(never.in_overage(dec!(11)));
+        let denying = balance(dec!(10), false);
+        assert_eq!(
+            denying.assess(dec!(11)).denial,
+            Some(CheckReason::CreditExhausted)
+        );
+        assert!(!denying.in_overage(dec!(11)));
+    }
+
+    #[test]
+    fn without_the_usage_controls_a_credit_limit_never_refuses_on_the_balance() {
+        let ledger_only = |mut outcome: LevelOutcome| {
+            if let LevelUsage::Balance(credit) = &mut outcome.usage {
+                credit.can_pause = false;
+            }
+            outcome
+        };
+        // A Deny access stored before the edition changed, and a wallet that always pauses.
+        for outcome in [
+            ledger_only(balance(dec!(10), false)),
+            ledger_only(with_usage_at_zero(
+                balance(dec!(10), false),
+                UsageAtZero::AlwaysPause,
+            )),
+            ledger_only(balance(dec!(-5), true)),
+        ] {
+            assert_eq!(outcome.assess(dec!(11)).denial, None, "{outcome:?}");
+            assert!(outcome.in_overage(dec!(11)), "{outcome:?}");
+        }
+        let within = ledger_only(balance(dec!(10), false));
+        assert!(!within.in_overage(dec!(10)));
+        assert_eq!(within.usage.remaining(), Some(dec!(10)));
     }
 
     #[test]

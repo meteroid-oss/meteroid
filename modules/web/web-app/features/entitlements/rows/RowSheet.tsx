@@ -1,5 +1,5 @@
 import { create } from '@bufbuild/protobuf'
-import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query'
+import { createConnectQueryKey, skipToken, useMutation } from '@connectrpc/connect-query'
 import {
   Alert,
   AlertDescription,
@@ -31,13 +31,32 @@ import {
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, PlusIcon } from 'lucide-react'
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useFormContext, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 
 import ConfirmationModal from '@/components/ConfirmationModal'
 import { AdvancedSection, ChoiceCards, useHasFieldErrors } from '@/components/form'
 import { PolicyFields } from '@/features/entitlements/PolicyFields'
+import {
+  CREDIT_FIELD,
+  CREDIT_NEW_FIELD,
+  CREDIT_PERIOD,
+  CREDIT_PERIODS,
+  CREDITS_OFF_STATUS,
+  type CreditChange,
+  creditChanges,
+  creditFieldOf,
+  creditGrantOf,
+  creditInputOf,
+  creditInputs,
+  creditSection,
+  defaultNewPeriod,
+  grantsCredits,
+  hasAnyCredits,
+  noCreditsGrant,
+  periodAmount,
+} from '@/features/entitlements/creditGrants'
 import { FeatureCreateSheet } from '@/features/entitlements/features/FeatureCreateSheet'
 import {
   EFFECT,
@@ -47,8 +66,11 @@ import {
   allowedEffects,
   defaultEffect,
   effectOf,
-  isAppCounted,
+  countingOf,
+  hasLimitAmount,
+  isCreditCounted,
   isLimit,
+  isOnOff,
   isOrdered,
   levelFields,
   levelOptions,
@@ -58,6 +80,7 @@ import {
   sourceOf,
 } from '@/features/entitlements/model'
 import { productSections } from '@/features/entitlements/productGroups'
+import { CreditGrantFields } from '@/features/entitlements/rows/CreditGrantFields'
 import { OverridePreview } from '@/features/entitlements/rows/OverridePreview'
 import { RowConsequence, hasConsequence } from '@/features/entitlements/rows/RowConsequence'
 import { isOverrideSource } from '@/features/entitlements/rows/grantDisplay'
@@ -67,6 +90,7 @@ import {
   type RowForm,
   conditionFromForm,
   effectFromForm,
+  rowFieldsDirty,
   rowSchema,
   rowToForm,
   specFromForm,
@@ -75,17 +99,24 @@ import {
   valueIssue,
   withoutWindow,
 } from '@/features/entitlements/rows/rowForm'
+import { planRowSave, runRowSave, savedFeatureOff } from '@/features/entitlements/rows/rowSave'
+import { useCreditUnit } from '@/features/entitlements/useCreditUnit'
 import { humanize, lower, useResourceTypes } from '@/features/resources/hooks'
 import { useDebounceValue } from '@/hooks/useDebounce'
 import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
+import { rpcErrorMessage } from '@/lib/rpcError'
+import { getAddOn } from '@/rpc/api/addons/v1/addons-AddOnsService_connectquery'
 import {
   createEntitlement,
+  listEntitlementsByEntity,
   listFeatures,
+  setCreditGrantAmount,
   updateEntitlement,
 } from '@/rpc/api/entitlements/v1/entitlements-EntitlementsService_connectquery'
 import { FeatureOrder } from '@/rpc/api/entitlements/v1/entitlements_pb'
 import {
+  type CreditGrant,
   type Entitlement,
   EntitlementEffect,
   EntitlementSpecSchema,
@@ -94,6 +125,10 @@ import {
   FeatureStatus,
   FeatureValueType,
 } from '@/rpc/api/entitlements/v1/models_pb'
+import { getPlanVersionCreditRules } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
+import { listPriceComponents } from '@/rpc/api/pricecomponents/v1/pricecomponents-PriceComponentsService_connectquery'
+import { listProducts } from '@/rpc/api/products/v1/products-ProductsService_connectquery'
+import { BillingPeriod } from '@/rpc/api/shared/v1/shared_pb'
 
 import type { ResourceType } from '@/rpc/api/resources/v1/models_pb'
 
@@ -107,6 +142,8 @@ export type RowScope = {
   multiInstance?: boolean
   /** The owner as the preview names it: "Each site on Growth". */
   ownerName?: string
+  /** A draft plan version, whose credits a credit limit's grant writes. */
+  isDraftVersion?: boolean
 }
 
 /** A grant collected before its owner exists, returned through `onDraft`. */
@@ -174,29 +211,123 @@ export const RowSheet = (props: RowSheetProps) => {
   }
   const form = useZodForm({ schema: rowSchema, defaultValues: initial(feature, existing) })
   const d = useWatch({ control: form.control }) as RowForm
-  const isDirty = form.formState.isDirty
+  const { isDirty, dirtyFields } = form.formState
   const advancedErrors = useHasFieldErrors(form.control, ['validFrom', 'reason'])
+  const creditsFor = useRef<string | undefined>(undefined)
+  // The grant as the last credit write returned it, until the listing catches up.
+  const [savedGrant, setSavedGrant] = useState<CreditGrant>()
 
   // A fresh pick is the new baseline: the form is clean until the user edits it.
   const pick = (f: Feature | undefined) => {
     setPicked(f)
     form.reset(initial(f))
+    creditsFor.current = undefined
+    setSavedGrant(undefined)
+    setFeatureOff(false)
   }
 
   const requestClose = () => (isDirty ? setConfirmingClose(true) : onClose())
+
+  // A credit limit on a plan version or an add-on: its credits are the owner's credit charges.
+  const creditOwner =
+    !isDraft(props) && isCreditCounted(feature) && grantsCredits(props.owner)
+      ? props.owner
+      : undefined
+  const grantsQuery = useQuery(
+    listEntitlementsByEntity,
+    creditOwner ? { entity: { EntityId: creditOwner } } : skipToken
+  )
+  const creditUnit = useCreditUnit(feature)
+  const creditGrant =
+    creditOwner && feature && grantsQuery.data
+      ? savedGrant?.featureId === feature.id
+        ? savedGrant
+        : (creditGrantOf(grantsQuery.data.creditGrants, feature.id, creditOwner) ??
+          noCreditsGrant(feature.id, creditOwner, !isDraft(props) && !!props.isDraftVersion))
+      : undefined
+  // The credit inputs start from the grant once per picked feature, then from each saved amount.
+  useEffect(() => {
+    if (!creditGrant || creditsFor.current === creditGrant.featureId) return
+    creditsFor.current = creditGrant.featureId
+    for (const period of CREDIT_PERIODS)
+      form.resetField(CREDIT_FIELD[period], {
+        defaultValue: creditInputOf(periodAmount(creditGrant, period)),
+      })
+    form.resetField(CREDIT_NEW_FIELD, { defaultValue: '' })
+    form.resetField('creditPeriod', {
+      defaultValue: defaultNewPeriod(creditSection(creditGrant), creditGrant),
+    })
+    form.resetField('creditCadence', { defaultValue: undefined })
+  }, [creditGrant, form, picked])
 
   const invalidate = () =>
     queryClient.invalidateQueries({
       queryKey: createConnectQueryKey({ schema: listFeatures.parent, cardinality: undefined }),
     })
-  const done = {
-    onSuccess: () => invalidate().then(onClose),
-    onError: (err: Error) => toast.error(err.message),
-  }
-  const createMutation = useMutation(createEntitlement, done)
-  const updateMutation = useMutation(updateEntitlement, done)
+  // Credits are written on the owner's credit charges, which its pricing lists.
+  const invalidateCredits = () =>
+    Promise.all([
+      invalidate(),
+      queryClient.invalidateQueries({
+        queryKey: createConnectQueryKey({
+          schema: listPriceComponents.parent,
+          cardinality: undefined,
+        }),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: createConnectQueryKey({ schema: getAddOn.parent, cardinality: undefined }),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: createConnectQueryKey({ schema: listProducts.parent, cardinality: undefined }),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: createConnectQueryKey({
+          schema: getPlanVersionCreditRules,
+          cardinality: undefined,
+        }),
+      }),
+    ])
+  const createMutation = useMutation(createEntitlement)
+  const updateMutation = useMutation(updateEntitlement)
+  const creditsMutation = useMutation(setCreditGrantAmount)
+  // The row a save wrote (with its credits, or before a refusal): saving again edits it.
+  const [savedRow, setSavedRow] = useState<Entitlement>()
+  // The server's word on the last credit write: every row of the feature here is off.
+  const [featureOff, setFeatureOff] = useState(false)
+  const [saving, setSaving] = useState(false)
 
-  const onSubmit = form.handleSubmit(submitted => {
+  // Writes one period's credits; a new period's amount then reads in that period's own field.
+  const saveCredits = async (
+    owner: Owner,
+    f: Feature,
+    grant: CreditGrant,
+    change: CreditChange,
+    cadence: RowForm['creditCadence']
+  ) => {
+    const wasNew = creditFieldOf(creditSection(grant), change.period) === CREDIT_NEW_FIELD
+    const response = await creditsMutation.mutateAsync({
+      owner: { EntityId: owner },
+      featureId: f.id,
+      period: CREDIT_PERIOD[change.period],
+      amount: change.amount,
+      // A new amount every period creates its charge, on the cadence picked or each option's own.
+      cadence: wasNew && change.period === 'cycle' && cadence ? BillingPeriod[cadence] : undefined,
+    })
+    const next = response.grant ?? grant
+    setSavedGrant(next)
+    setFeatureOff(response.featureOff)
+    form.resetField(CREDIT_FIELD[change.period], {
+      defaultValue: creditInputOf(periodAmount(next, change.period)),
+    })
+    if (wasNew) {
+      form.resetField(CREDIT_NEW_FIELD, { defaultValue: '' })
+      form.resetField('creditPeriod', { defaultValue: defaultNewPeriod(creditSection(next), next) })
+      form.resetField('creditCadence', { defaultValue: undefined })
+    }
+    return { grant: next, entitlement: response.entitlement, featureOff: response.featureOff }
+  }
+
+  const onSubmit = form.handleSubmit(async submitted => {
     if (!feature) return
     const data = showWindow ? submitted : withoutWindow(submitted)
     const issue = valueIssue(feature, data)
@@ -212,13 +343,74 @@ export const RowSheet = (props: RowSheetProps) => {
       props.onDraft({ feature, spec: create(EntitlementSpecSchema, { ...spec, effect }) })
       return onClose()
     }
-    if (props.existing) updateMutation.mutate(updateFromForm(feature, props.existing, data))
-    else
-      createMutation.mutate({
-        entity: { EntityId: props.owner },
-        spec: specFromForm(feature, data),
-        resourceId: props.resource?.id,
+    let changes: CreditChange[] = []
+    if (creditOwner && creditGrant) {
+      const section = creditSection(creditGrant)
+      const read = creditChanges(creditGrant, creditInputs(section, data), creditUnit?.precision)
+      if (read.error)
+        return form.setError(creditFieldOf(section, read.error.period), {
+          message: read.error.message,
+        })
+      changes = read.changes
+    }
+    const { owner, existing: listed } = props
+    const resourceId = props.resource?.id
+    let row = listed ?? savedRow
+    const plan = planRowSave({
+      hasRow: !!row,
+      rowDirty: rowFieldsDirty(dirtyFields),
+      credits: changes,
+      creditsWriteRow: !!creditOwner,
+    })
+    let grant = creditGrant
+    let creditsWritten = false
+    let creditsFeatureOff: boolean | undefined
+    setSaving(true)
+    const result = await runRowSave(plan, {
+      writeCredits: async change => {
+        if (!creditOwner || !grant) return
+        const written = await saveCredits(creditOwner, feature, grant, change, data.creditCadence)
+        grant = written.grant
+        creditsWritten = true
+        creditsFeatureOff = written.featureOff
+        if (written.entitlement) {
+          row = written.entitlement
+          setSavedRow(written.entitlement)
+        }
+      },
+      writeRow: async write => {
+        if (write === 'create' || !row) {
+          const created = await createMutation.mutateAsync({
+            entity: { EntityId: owner },
+            spec: specFromForm(feature, data),
+            resourceId,
+          })
+          row = created.entitlement
+          setSavedRow(created.entitlement)
+        } else {
+          const updated = await updateMutation.mutateAsync(updateFromForm(feature, row, data))
+          row = updated.entitlement
+          if (!listed) setSavedRow(updated.entitlement)
+        }
+        form.reset(form.getValues())
+      },
+    })
+    if (!result.ok && result.step === 'row')
+      toast.error(rpcErrorMessage(result.error, 'The entitlement could not be saved'))
+    if (!result.ok && result.step === 'credits' && grant)
+      form.setError(creditFieldOf(creditSection(grant), result.period), {
+        message: rpcErrorMessage(result.error, 'The credits could not be saved'),
       })
+    await (creditsWritten ? invalidateCredits() : invalidate())
+    setSaving(false)
+    if (!result.ok) return
+    const off = savedFeatureOff({
+      creditsFeatureOff,
+      rowWritten: plan.row !== 'none',
+      rowOff: data.mode === 'off',
+    })
+    if (creditOwner && off && hasAnyCredits(grant)) toast.warning(CREDITS_OFF_STATUS)
+    onClose()
   })
 
   const effects = feature ? allowedEffects(source, isOrdered(feature)) : []
@@ -290,6 +482,7 @@ export const RowSheet = (props: RowSheetProps) => {
                       onPick={pick}
                       onCreate={() => setCreatingFeature(true)}
                       exclude={isDraft(props) ? props.excludeFeatureIds : undefined}
+                      onResource={source === 'resource'}
                     />
                   )}
 
@@ -316,6 +509,16 @@ export const RowSheet = (props: RowSheetProps) => {
                       )}
 
                       <ValueField feature={feature} />
+
+                      {creditGrant && (
+                        <CreditGrantFields
+                          key={creditGrant.featureId}
+                          grant={creditGrant}
+                          feature={feature}
+                          off={d.mode === 'off' || (featureOff && !rowFieldsDirty(dirtyFields))}
+                          onLeave={onClose}
+                        />
+                      )}
 
                       {levels.length > 1 && !existing && (
                         <GenericFormField
@@ -350,7 +553,7 @@ export const RowSheet = (props: RowSheetProps) => {
                         <AppliesField type={conditionType} />
                       )}
 
-                      {isLimit(feature) && source !== 'default' && (
+                      {hasLimitAmount(feature) && source !== 'default' && (
                         <PolicySection
                           feature={feature}
                           canOverride={effect === EntitlementEffect.SET}
@@ -453,10 +656,7 @@ export const RowSheet = (props: RowSheetProps) => {
                 <Button type="button" variant="outline" onClick={requestClose}>
                   Cancel
                 </Button>
-                <Button
-                  type="submit"
-                  disabled={!feature || createMutation.isPending || updateMutation.isPending}
-                >
+                <Button type="submit" disabled={!feature || saving}>
                   {submitLabel}
                 </Button>
               </SheetFooter>
@@ -481,7 +681,7 @@ export const RowSheet = (props: RowSheetProps) => {
         <FeatureCreateSheet
           onClose={(created?: Feature) => {
             setCreatingFeature(false)
-            if (created) pick(created)
+            if (created && !(source === 'resource' && isCreditCounted(created))) pick(created)
           }}
         />
       )}
@@ -493,10 +693,13 @@ export const FeaturePicker = ({
   onPick,
   onCreate,
   exclude,
+  onResource = false,
 }: {
   onPick: (f: Feature | undefined) => void
   onCreate: () => void
   exclude?: ReadonlySet<string>
+  /** A resource override: a credit balance is customer-wide, so its features are left out. */
+  onResource?: boolean
 }) => {
   const { control } = useFormContext<RowForm>()
   const [search, setSearch] = useState('')
@@ -508,12 +711,16 @@ export const FeaturePicker = ({
     order: FeatureOrder.PRODUCT,
   })
   const features = useMemo(
-    () => (query.data?.features ?? []).filter(f => !exclude?.has(f.id)),
-    [query.data, exclude]
+    () =>
+      (query.data?.features ?? []).filter(
+        f => !exclude?.has(f.id) && !(onResource && isCreditCounted(f))
+      ),
+    [query.data, exclude, onResource]
   )
-  const groups: { name?: string; items: Feature[] }[] = productSections(features, f => f.product) ?? [
-    { items: features },
-  ]
+  const groups: { name?: string; items: Feature[] }[] = productSections(
+    features,
+    f => f.product
+  ) ?? [{ items: features }]
   const featureId = useWatch({ control, name: 'featureId' })
   useEffect(() => {
     const f = features.find(x => x.id === featureId)
@@ -568,7 +775,7 @@ export const ValueField = ({ feature }: { feature: Feature }) => {
   const id = useId()
   const unit = feature.unit || undefined
 
-  if (feature.kind === FeatureKind.BOOLEAN)
+  if (isOnOff(feature))
     return (
       <GenericFormField
         control={control}
@@ -740,9 +947,9 @@ const AppliesField = ({ type }: { type: ResourceType }) => {
 const PolicySection = ({ feature, canOverride }: { feature: Feature; canOverride: boolean }) => {
   const { control } = useFormContext<RowForm>()
   const overridePolicy = useWatch({ control, name: 'overridePolicy' })
-  const appCounted = isAppCounted(feature)
+  const counting = countingOf(feature)
   const overriding = canOverride && overridePolicy
-  const label = policyLabel(feature.policy, appCounted)
+  const label = policyLabel(feature.policy, counting)
   return (
     <div className="space-y-2">
       <Label className="text-xs font-normal dark:text-muted-foreground">Policy</Label>
@@ -762,7 +969,7 @@ const PolicySection = ({ feature, canOverride }: { feature: Feature; canOverride
           containerClassName="py-1"
         />
       )}
-      {overriding && <PolicyFields name="policy" appCounted={appCounted} />}
+      {overriding && <PolicyFields name="policy" counting={counting} />}
     </div>
   )
 }

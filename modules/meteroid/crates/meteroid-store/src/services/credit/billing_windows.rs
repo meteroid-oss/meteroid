@@ -360,7 +360,7 @@ async fn resolve_overage_rates(
     let unit_ids: Vec<CreditUnitId> = credit_priced.iter().map(|(_, id, ..)| *id).collect();
     let plan_version_ids: Vec<PlanVersionId> =
         credit_priced.iter().map(|(.., version)| *version).collect();
-    let mut rates = OverageRates::load(
+    let rates = OverageRates::load(
         conn,
         subscription.tenant_id,
         subscription.customer_id,
@@ -371,7 +371,8 @@ async fn resolve_overage_rates(
     .await?;
     for (index, unit_id, code, plan_version_id) in credit_priced {
         if let Some(overage) = planned[index].overage.as_mut() {
-            overage.rate = rates.rate(unit_id, &code, plan_version_id, overage.rate);
+            // A projection: whether its usage passes zero is the invoice's to tell.
+            overage.rate = rates.rate(unit_id, &code, plan_version_id, overage.rate, false)?;
         }
     }
     Ok(())

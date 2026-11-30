@@ -60,7 +60,18 @@ export const useCurrency = () => {
   return version?.currency ?? 'USD'
 }
 
-export const COMMON_CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'CHF', 'JPY', 'INR', 'BRL', 'MXN']
+export const COMMON_CURRENCIES = [
+  'USD',
+  'EUR',
+  'GBP',
+  'CAD',
+  'AUD',
+  'CHF',
+  'JPY',
+  'INR',
+  'BRL',
+  'MXN',
+]
 
 export const mapCadence = (
   cadence: 'ANNUAL' | 'SEMIANNUAL' | 'QUARTERLY' | 'MONTHLY' | 'COMMITTED'
@@ -74,9 +85,7 @@ export const mapCadence = (
     .exhaustive()
 }
 
-export const feeTypeToHuman = (
-  type: ComponentFeeType
-) => {
+export const feeTypeToHuman = (type: ComponentFeeType) => {
   return match(type)
     .with('rate', () => 'Flat fee')
     .with('slot', () => 'Per seat')
@@ -84,28 +93,39 @@ export const feeTypeToHuman = (
     .with('usage', () => 'Usage')
     .with('oneTime', () => 'One-time')
     .with('extraRecurring', () => 'Recurring by quantity')
-    .with('credit', () => 'Credit pack')
+    .with('credit', () => 'Credits')
     .exhaustive()
 }
 
 export function feeTypeIcon(type: ComponentFeeType): LucideIcon {
   switch (type) {
-    case 'rate': return UngroupIcon
-    case 'slot': return ArmchairIcon
-    case 'capacity': return ParkingMeterIcon
-    case 'usage': return ActivityIcon
-    case 'oneTime': return ArrowDownIcon
-    case 'extraRecurring': return Clock4Icon
-    case 'credit': return CoinsIcon
+    case 'rate':
+      return UngroupIcon
+    case 'slot':
+      return ArmchairIcon
+    case 'capacity':
+      return ParkingMeterIcon
+    case 'usage':
+      return ActivityIcon
+    case 'oneTime':
+      return ArrowDownIcon
+    case 'extraRecurring':
+      return Clock4Icon
+    case 'credit':
+      return CoinsIcon
   }
 }
 
 function cadenceShortLabel(cadence: BillingPeriod): string {
   switch (cadence) {
-    case BillingPeriod.MONTHLY: return 'mo'
-    case BillingPeriod.QUARTERLY: return 'qtr'
-    case BillingPeriod.SEMIANNUAL: return '6mo'
-    case BillingPeriod.ANNUAL: return 'yr'
+    case BillingPeriod.MONTHLY:
+      return 'mo'
+    case BillingPeriod.QUARTERLY:
+      return 'qtr'
+    case BillingPeriod.SEMIANNUAL:
+      return '6mo'
+    case BillingPeriod.ANNUAL:
+      return 'yr'
   }
 }
 

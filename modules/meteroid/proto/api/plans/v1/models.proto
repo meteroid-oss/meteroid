@@ -177,6 +177,16 @@ message CreditCap {
   int64 amount = 2;
 }
 
+// The rule in effect for usage charged in one credit unit on a plan version: the version's, or the
+// one a live feature counted from the unit sets with its "When the limit is reached".
+message CreditUnitRule {
+  string credit_unit_id = 1;
+  string credit_unit_code = 2;
+  CreditExhaustedRule rule = 3;
+  optional string set_by_feature_id = 4;
+  optional string set_by_feature_name = 5;
+}
+
 // Plan-level period minimum (true-up floor).
 // `amount_subunit` is in the currency's minor unit (matches LineItem amounts in invoices).
 // At invoice time on a Recurring invoice, the sum of lines (post-discount) for the period

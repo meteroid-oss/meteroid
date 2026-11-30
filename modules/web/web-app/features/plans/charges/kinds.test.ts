@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
+import { MODEL_LABELS, PRESETS } from './compile'
 import {
+  KIND_LABELS,
   addLevel,
   allowanceRows,
   chargeSentence,
@@ -66,6 +68,13 @@ describe('kinds', () => {
     expect(shapeForKind('fixed')?.recurrence).toBe('recurring')
   })
 
+  it('names the credit charge by what it grants, its price naming it later', () => {
+    // A plan's free credits are picked here too: never as a "Credit pack".
+    expect(KIND_LABELS.credit).toBe('Credits')
+    expect(MODEL_LABELS.credit_pack).toBe('Credits')
+    expect(PRESETS.find(p => p.id === 'credit')?.label).toBe('Credits')
+  })
+
   it('never makes a fixed fee of a credit product', () => {
     expect(kindOffered('fixed', { feeType: 'credit' })).toBe(false)
     expect(shapeForKind('credit', { feeType: 'credit' })?.model).toBe('credit_pack')
@@ -75,7 +84,12 @@ describe('kinds', () => {
     const usage = { feeType: 'usage' as const }
     const perUnit = shapeForKind('usage', usage) as ChargeShape
     expect(perUnit.model).toBe('per_unit')
-    const values = valuesForKind('usage', usageTiers, { metricId: 'm', unitPrice: '0.002' }, perUnit)
+    const values = valuesForKind(
+      'usage',
+      usageTiers,
+      { metricId: 'm', unitPrice: '0.002' },
+      perUnit
+    )
     expect(values.metricId).toBe('m')
     expect(Array.isArray(values.rows)).toBe(true)
   })
@@ -195,9 +209,9 @@ describe('chargeSentence', () => {
     const perUnit = shapeForKind('usage') as ChargeShape
     const price = formatMoney('0.03', 'EUR')
     const ctx = { currency: 'EUR', term: 'MONTHLY' as const, metricName: 'AI Assist Actions' }
-    expect(chargeSentence(perUnit, { unitPrice: '0.03' }, { ...ctx, unitSingular: 'AI Assist Action' })).toBe(
-      `${price} per AI Assist Action, billed monthly in arrears.`
-    )
+    expect(
+      chargeSentence(perUnit, { unitPrice: '0.03' }, { ...ctx, unitSingular: 'AI Assist Action' })
+    ).toBe(`${price} per AI Assist Action, billed monthly in arrears.`)
     expect(chargeSentence(perUnit, { unitPrice: '0.03' }, ctx)).toBe(
       `${price} per unit of AI Assist Actions, billed monthly in arrears.`
     )
@@ -265,8 +279,14 @@ describe('levels', () => {
     expect(overageVaries(plans)).toBe(false)
     expect(overageVaries([plans[0]])).toBe(false)
     expect(overageVaries([plans[0], { ...plans[1], overageRate: '0.0050' }])).toBe(false)
-    const sentence = chargeSentence(levels, { thresholds: plans }, { currency: 'EUR', term: 'MONTHLY' })
-    expect(sentence).toContain(`, as the customer picks, then ${formatMoney('0.005', 'EUR')} per unit above it.`)
+    const sentence = chargeSentence(
+      levels,
+      { thresholds: plans },
+      { currency: 'EUR', term: 'MONTHLY' }
+    )
+    expect(sentence).toContain(
+      `, as the customer picks, then ${formatMoney('0.005', 'EUR')} per unit above it.`
+    )
     expect(sentence).not.toContain('(then')
   })
 
@@ -277,7 +297,7 @@ describe('levels', () => {
     expect(addLevel([{ included: 0, rate: '0', overageRate: '0' }])[1].included).toBe(1000)
   })
 
-  it("starts a new level on the overage of the level before it, each kept its own", () => {
+  it('starts a new level on the overage of the level before it, each kept its own', () => {
     const own = [
       { included: 50_000, rate: '479', overageRate: '0.006' },
       { included: 125_000, rate: '899', overageRate: '0.004' },

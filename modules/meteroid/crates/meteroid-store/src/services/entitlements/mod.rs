@@ -1,5 +1,6 @@
 pub mod app_counts;
 pub(crate) mod check;
+pub(crate) mod credit_grants;
 pub(crate) mod limits;
 pub(crate) mod reads;
 pub(crate) mod resolve;
@@ -8,7 +9,7 @@ pub mod subscription;
 pub(crate) mod tiers;
 
 use crate::hooks::ExpectedMonitor;
-use crate::repositories::entitlements::with_origin_names;
+use crate::repositories::entitlements::{with_named_origins, with_origin_names};
 use crate::repositories::subscriptions::SubscriptionInterface;
 use crate::repositories::subscriptions::usage_attribution::usage_scopes_of;
 use crate::services::Services;
@@ -376,13 +377,13 @@ impl Services {
         let (included, readouts): (Vec<_>, Vec<_>) = included
             .into_iter()
             .filter_map(|i| {
-                let readout = readout_at(&i.feature.feature, &i.level)?;
+                let readout = effective_readout_at(&i.feature.feature, &i.level)?;
                 Some((i, readout))
             })
             .unzip();
         let named = {
             let mut conn = self.store.get_conn().await?;
-            with_origin_names(&mut conn, tenant_id, readouts).await?
+            with_named_origins(&mut conn, tenant_id, readouts).await?
         };
         let reads: Vec<LevelRead> = included
             .iter()
@@ -393,15 +394,21 @@ impl Services {
             .read_usages(tenant_id, customer_id, &reads, now, UsageReading::readout())
             .await?;
         let mut result = Vec::with_capacity(named.len());
-        for ((included, ent), usage) in included.into_iter().zip(named).zip(usages) {
-            let value = match ent.value {
-                ResolvedEntitlementValue::Boolean { enabled } => {
+        for ((included, ((feature, readout), origin)), usage) in
+            included.into_iter().zip(named).zip(usages)
+        {
+            let value = match readout {
+                LevelReadout::Credit { enabled } => EffectiveEntitlementValue::CreditBalance {
+                    enabled,
+                    remaining: usage.remaining(),
+                },
+                LevelReadout::Legacy(ResolvedEntitlementValue::Boolean { enabled }) => {
                     EffectiveEntitlementValue::Boolean { enabled }
                 }
-                ResolvedEntitlementValue::Config { value } => {
+                LevelReadout::Legacy(ResolvedEntitlementValue::Config { value }) => {
                     EffectiveEntitlementValue::Config { value }
                 }
-                ResolvedEntitlementValue::Metered {
+                LevelReadout::Legacy(ResolvedEntitlementValue::Metered {
                     metric_id,
                     limit,
                     reset_period,
@@ -409,11 +416,11 @@ impl Services {
                     thresholds,
                     enabled,
                     group_by,
-                } => {
+                }) => {
                     let window = included.level.window.as_ref();
                     let meta = MeteredMeta {
-                        feature: ent.feature,
-                        origin: ent.origin,
+                        feature,
+                        origin,
                         metric_id,
                         limit,
                         reset_at: window
@@ -441,9 +448,9 @@ impl Services {
                 }
             };
             result.push(EffectiveEntitlement {
-                feature: ent.feature,
+                feature,
                 value,
-                origin: ent.origin,
+                origin,
                 own_grant: included.own_grant,
             });
         }
@@ -553,9 +560,34 @@ pub(crate) fn readout_at(
         &level.policy,
         level.deciding_subscription.is_some(),
     )?;
-    let origin =
-        winning(&level.explain).map_or(EntitlementEntityId::Feature(feature.id), |c| c.source);
-    Some((feature.to_ref(), readout, origin))
+    Some((feature.to_ref(), readout, origin_at(feature, level)))
+}
+
+/// A level's value as an effective readout shows it: the legacy readout's, or a credit limit's
+/// switch, whose `remaining` is the balance read with the usages.
+enum LevelReadout {
+    Legacy(ResolvedEntitlementValue),
+    Credit { enabled: bool },
+}
+
+fn effective_readout_at(
+    feature: &Feature,
+    level: &ResolvedLevel,
+) -> Option<((FeatureRef, LevelReadout), EntitlementEntityId)> {
+    if let FeatureKind::Limit(LimitCountedBy::Credits(_)) = feature.kind {
+        let LevelValue::Value(value) = &level.value else {
+            return None;
+        };
+        let enabled = *value == GrantValue::Boolean(true);
+        let readout = LevelReadout::Credit { enabled };
+        return Some(((feature.to_ref(), readout), origin_at(feature, level)));
+    }
+    let (feature, readout, origin) = readout_at(feature, level)?;
+    Some(((feature, LevelReadout::Legacy(readout)), origin))
+}
+
+fn origin_at(feature: &Feature, level: &ResolvedLevel) -> EntitlementEntityId {
+    winning(&level.explain).map_or(EntitlementEntityId::Feature(feature.id), |c| c.source)
 }
 
 /// The row that set a level's value: its last applied one.

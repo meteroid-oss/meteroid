@@ -1,13 +1,13 @@
 use chrono::{DateTime, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::{
-    AddOnId, AliasOr, BillableMetricId, CustomerId, EntitlementEntityId, FeatureId, PlanId,
-    PlanVersionId, ProductId, QuoteId, ResourceTypeId, SubscriptionId,
+    AddOnId, AliasOr, BillableMetricId, CreditUnitId, CustomerId, EntitlementEntityId, FeatureId,
+    PlanId, PlanVersionId, ProductId, QuoteId, ResourceTypeId, SubscriptionId,
 };
 use meteroid_domain::entitlement_checks::{
-    AppCountExplain, CheckLevel, CheckLevelExplain, CheckRequest, CheckResponse, DecidingCandidate,
-    FeatureScope, LevelValue, ResourceSnapshot, Snapshot, SnapshotFeature, SnapshotLevel,
-    SnapshotRead, UsageSource,
+    AppCountExplain, CheckLevel, CheckLevelExplain, CheckRequest, CheckResponse, CreditBalance,
+    DecidingCandidate, FeatureScope, LevelValue, ResourceSnapshot, Snapshot, SnapshotFeature,
+    SnapshotLevel, SnapshotRead, UsageSource,
 };
 use meteroid_domain::entitlement_fold::{Condition, Contribution, Discarded, RowLevel, Tier};
 use meteroid_domain::entitlement_levels::{CheckReason, ReasonType};
@@ -204,15 +204,23 @@ fn kind_to_proto(kind: FeatureKind) -> KindProto {
             (proto::FeatureKind::Value, Some(spec), None)
         }
         FeatureKind::Limit(counted_by) => {
-            let (counted_by, metric_id) = match counted_by {
-                LimitCountedBy::Events(metric_id) => {
-                    (proto::LimitCountedBy::Events, Some(metric_id.as_proto()))
-                }
-                LimitCountedBy::App => (proto::LimitCountedBy::App, None),
+            let (counted_by, metric_id, credit_unit_id) = match counted_by {
+                LimitCountedBy::Events(metric_id) => (
+                    proto::LimitCountedBy::Events,
+                    Some(metric_id.as_proto()),
+                    None,
+                ),
+                LimitCountedBy::App => (proto::LimitCountedBy::App, None, None),
+                LimitCountedBy::Credits(unit_id) => (
+                    proto::LimitCountedBy::Credits,
+                    None,
+                    Some(unit_id.as_proto()),
+                ),
             };
             let spec = proto::FeatureLimitSpec {
                 counted_by: counted_by as i32,
                 metric_id,
+                credit_unit_id,
             };
             (proto::FeatureKind::Limit, None, Some(spec))
         }
@@ -243,13 +251,23 @@ pub fn kind_from_proto(
         }
         (Ok(proto::FeatureKind::Limit), None, Some(l)) => Ok(FeatureKind::Limit(
             match proto::LimitCountedBy::try_from(l.counted_by) {
-                Ok(proto::LimitCountedBy::Events) => {
+                Ok(proto::LimitCountedBy::Events) if l.credit_unit_id.is_none() => {
                     LimitCountedBy::Events(BillableMetricId::from_proto(
                         l.metric_id
                             .ok_or_else(|| invalid("limit: EVENTS requires metric_id"))?,
                     )?)
                 }
-                Ok(proto::LimitCountedBy::App) if l.metric_id.is_none() => LimitCountedBy::App,
+                Ok(proto::LimitCountedBy::App)
+                    if l.metric_id.is_none() && l.credit_unit_id.is_none() =>
+                {
+                    LimitCountedBy::App
+                }
+                Ok(proto::LimitCountedBy::Credits) if l.metric_id.is_none() => {
+                    LimitCountedBy::Credits(CreditUnitId::from_proto(
+                        l.credit_unit_id
+                            .ok_or_else(|| invalid("limit: CREDITS requires credit_unit_id"))?,
+                    )?)
+                }
                 _ => return Err(invalid("limit.counted_by")),
             },
         )),
@@ -465,6 +483,16 @@ fn level_explain_to_proto(e: CheckLevelExplain) -> proto::LevelExplain {
             .into_iter()
             .map(app_count_explain_to_proto)
             .collect(),
+        credit_balance: e.credit_balance.map(credit_balance_to_proto),
+    }
+}
+
+fn credit_balance_to_proto(c: CreditBalance) -> proto::CreditBalanceExplain {
+    proto::CreditBalanceExplain {
+        wallet_id: c.wallet_id.map(|id| id.as_proto()),
+        balance: c.balance.as_proto(),
+        as_of: c.as_of.as_proto(),
+        live: c.live,
     }
 }
 
@@ -482,6 +510,7 @@ pub fn level_to_proto(l: CheckLevel) -> proto::EntitlementLevelState {
         reason: l.denial.map(reason_to_proto),
         explain: l.explain.map(level_explain_to_proto),
         in_overage: l.in_overage,
+        remaining: l.remaining.map(|d| d.as_proto()),
     }
 }
 
@@ -530,6 +559,7 @@ fn snapshot_level_to_proto(l: SnapshotLevel) -> proto::SnapshotLevel {
         deciding_subscription_id: l.deciding_subscription.map(|id| id.as_proto()),
         origin: l.origin.map(contribution_to_proto),
         usage_unavailable: l.usage_unavailable,
+        remaining: l.remaining.map(|d| d.as_proto()),
     }
 }
 
@@ -714,7 +744,7 @@ fn feature_type_to_proto(kind: &FeatureKind) -> Option<proto::FeatureType> {
         FeatureKind::Limit(LimitCountedBy::Events(metric_id)) => Inner::Metered(MeteredFeature {
             metric_id: metric_id.as_proto(),
         }),
-        FeatureKind::Limit(LimitCountedBy::App) => return None,
+        FeatureKind::Limit(LimitCountedBy::App | LimitCountedBy::Credits(_)) => return None,
         FeatureKind::Value(ValueType::Number { .. }) => config(C::Number, &[]),
         FeatureKind::Value(ValueType::Text) => config(C::Text, &[]),
         FeatureKind::Value(ValueType::Select { options, .. }) => config(C::Select, options),
@@ -830,6 +860,12 @@ pub fn effective_entitlement_to_proto(r: EffectiveEntitlement) -> proto::Effecti
                 value: Some(config_value_to_proto(value)),
             })
         }
+        EffectiveEntitlementValue::CreditBalance { enabled, remaining } => {
+            Value::CreditBalance(proto::effective_entitlement::CreditBalanceEntitlement {
+                enabled,
+                remaining: remaining.map(|d| d.to_string()),
+            })
+        }
     };
     proto::EffectiveEntitlement {
         feature: Some(feature_ref_to_proto(r.feature)),
@@ -879,4 +915,152 @@ pub fn resolved_entitlement_to_proto(r: ResolvedEntitlement) -> proto::ResolvedE
 
 pub fn product_id_from_proto(s: Option<String>) -> Result<Option<ProductId>, tonic::Status> {
     s.map(|p| ProductId::from_proto(&p)).transpose()
+}
+
+fn credit_amount_to_proto(
+    amount: &meteroid_domain::credit_grants::CreditAmount,
+) -> proto::CreditGrantAmount {
+    use meteroid_domain::credit_grants::{Agreed, NotEditable};
+    proto::CreditGrantAmount {
+        amount: amount.amount().map(|a| a.normalize().to_string()),
+        cadence: amount
+            .cadence
+            .and_then(Agreed::one)
+            .map(|cadence| crate::domain_mapping::billing_period::to_proto(cadence).into()),
+        cadence_varies: amount.cadence == Some(Agreed::Varies),
+        expiry: amount
+            .expiry
+            .and_then(Agreed::one)
+            .flatten()
+            .map(crate::prices::mapping::prices::credit_expiry_to_proto),
+        expiry_varies: amount.expiry == Some(Agreed::Varies),
+        varies: amount.varies(),
+        paid: amount.paid,
+        charges: u32::try_from(amount.charges.len()).unwrap_or(u32::MAX),
+        editable: amount.editable(),
+        lock: match amount.not_editable {
+            None => proto::CreditGrantLock::Unspecified,
+            Some(NotEditable::Published) => proto::CreditGrantLock::Published,
+            Some(NotEditable::SeveralCharges) => proto::CreditGrantLock::SeveralCharges,
+            Some(NotEditable::Varies) => proto::CreditGrantLock::Varies,
+            Some(NotEditable::AddOn) => proto::CreditGrantLock::AddOn,
+        }
+        .into(),
+    }
+}
+
+pub fn credit_grant_to_proto(
+    grant: meteroid_domain::credit_grants::CreditGrant,
+) -> proto::CreditGrant {
+    proto::CreditGrant {
+        feature_id: grant.feature_id.as_proto(),
+        owner: Some(entity_to_proto(grant.owner)),
+        credit_unit_id: grant.amounts.unit_id.as_proto(),
+        credit_unit_code: grant.unit_code,
+        per_cycle: Some(credit_amount_to_proto(&grant.amounts.per_cycle)),
+        once: Some(credit_amount_to_proto(&grant.amounts.once)),
+        overage_prices: grant
+            .overage_prices
+            .into_iter()
+            .map(|price| proto::CreditOveragePrice {
+                currency: price.currency,
+                price: price.price.map(|p| p.normalize().to_string()),
+                varies: price.varies,
+            })
+            .collect(),
+    }
+}
+
+pub fn credit_grant_period_from_proto(
+    period: i32,
+) -> Result<meteroid_domain::credit_grants::CreditPeriod, Status> {
+    use meteroid_domain::credit_grants::CreditPeriod;
+    match proto::CreditGrantPeriod::try_from(period) {
+        Ok(proto::CreditGrantPeriod::Cycle) => Ok(CreditPeriod::Cycle),
+        Ok(proto::CreditGrantPeriod::Once) => Ok(CreditPeriod::Once),
+        Ok(proto::CreditGrantPeriod::Unspecified) | Err(_) => Err(invalid("period")),
+    }
+}
+
+pub fn credit_amount_from_proto(amount: Option<String>) -> Result<Option<Decimal>, Status> {
+    decimal(amount)
+}
+
+pub fn credit_grant_cadence_from_proto(
+    cadence: Option<i32>,
+) -> Result<Option<meteroid_domain::enums::BillingPeriodEnum>, Status> {
+    cadence
+        .map(|cadence| {
+            meteroid_grpc::meteroid::api::shared::v1::BillingPeriod::try_from(cadence)
+                .map(crate::domain_mapping::billing_period::from_proto)
+                .map_err(|_| invalid("cadence"))
+        })
+        .transpose()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use common_domain::ids::BaseId;
+
+    fn limit(
+        counted_by: proto::LimitCountedBy,
+        metric_id: Option<String>,
+        credit_unit_id: Option<String>,
+    ) -> Result<FeatureKind, Status> {
+        kind_from_proto(
+            proto::FeatureKind::Limit.into(),
+            None,
+            Some(proto::FeatureLimitSpec {
+                counted_by: counted_by.into(),
+                metric_id,
+                credit_unit_id,
+            }),
+        )
+    }
+
+    #[test]
+    fn a_limit_names_only_what_it_is_counted_from() {
+        let metric = Some(BillableMetricId::new().as_proto());
+        let unit = Some(CreditUnitId::new().as_proto());
+        for (counted_by, metric_id, credit_unit_id) in [
+            (proto::LimitCountedBy::Events, metric.clone(), unit.clone()),
+            (proto::LimitCountedBy::App, None, unit.clone()),
+            (proto::LimitCountedBy::Credits, metric.clone(), unit.clone()),
+            (proto::LimitCountedBy::Credits, None, None),
+            (proto::LimitCountedBy::Unspecified, None, None),
+        ] {
+            let refused = limit(counted_by, metric_id, credit_unit_id).expect_err("refused");
+            assert_eq!(
+                refused.code(),
+                tonic::Code::InvalidArgument,
+                "{counted_by:?}"
+            );
+        }
+        assert!(matches!(
+            limit(proto::LimitCountedBy::Events, metric, None),
+            Ok(FeatureKind::Limit(LimitCountedBy::Events(_)))
+        ));
+        assert!(matches!(
+            limit(proto::LimitCountedBy::Credits, None, unit),
+            Ok(FeatureKind::Limit(LimitCountedBy::Credits(_)))
+        ));
+    }
+
+    #[test]
+    fn a_credit_grant_names_its_period() {
+        use meteroid_domain::credit_grants::CreditPeriod;
+        let refused = credit_grant_period_from_proto(proto::CreditGrantPeriod::Unspecified.into())
+            .expect_err("an unspecified period is refused");
+        assert_eq!(refused.code(), tonic::Code::InvalidArgument);
+        assert_eq!(
+            credit_grant_period_from_proto(proto::CreditGrantPeriod::Cycle.into()).unwrap(),
+            CreditPeriod::Cycle
+        );
+        assert_eq!(
+            credit_grant_period_from_proto(proto::CreditGrantPeriod::Once.into()).unwrap(),
+            CreditPeriod::Once
+        );
+        assert!(credit_grant_period_from_proto(7).is_err());
+    }
 }

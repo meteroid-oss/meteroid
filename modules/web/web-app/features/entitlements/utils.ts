@@ -49,7 +49,10 @@ function formatConfigJson(raw: string): string {
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return raw
   const entries = Object.entries(parsed)
   if (entries.length === 0) return '{ }'
-  const shown = entries.slice(0, 3).map(([k, val]) => `${k}: ${val}`).join(', ')
+  const shown = entries
+    .slice(0, 3)
+    .map(([k, val]) => `${k}: ${val}`)
+    .join(', ')
   return entries.length > 3 ? `{ ${shown}, +${entries.length - 3} }` : `{ ${shown} }`
 }
 
@@ -68,9 +71,13 @@ export function configValueLabel(cv: ConfigValue | undefined): string {
   }
 }
 
-/** "5,150,000 / 20,000,000", the limit alone, or "Enabled": an effective entitlement's value. */
+/**
+ * "5,150,000 / 20,000,000", the limit alone, or "Enabled": an effective entitlement's value. A credit
+ * balance reads its switch; its credit left takes the unit's name (`CreditsLeft`).
+ */
 export function effectiveValueLabel(value: EffectiveEntitlement['value']): string {
-  if (value.case === 'boolean') return value.value.enabled ? 'Enabled' : 'Disabled'
+  if (value.case === 'boolean' || value.case === 'creditBalance')
+    return value.value.enabled ? 'Enabled' : 'Disabled'
   if (value.case !== 'metered') return '—'
   const consumed = value.value.consumed ? Number(value.value.consumed) : undefined
   const limit = value.value.limit ? Number(value.value.limit) : undefined
@@ -211,7 +218,7 @@ export const limitGroupLabel = (t: LimitTerms): string | undefined =>
 export function configuredEnabled(
   value: ResolvedEntitlement['value'] | EffectiveEntitlement['value']
 ): boolean {
-  if (value.case === 'boolean') return value.value.enabled
+  if (value.case === 'boolean' || value.case === 'creditBalance') return value.value.enabled
   if (value.case === 'metered') {
     const m = value.value
     return m.enabled || ('limitReached' in m && m.limitReached)

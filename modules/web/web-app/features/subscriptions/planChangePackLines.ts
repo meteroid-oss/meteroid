@@ -48,7 +48,7 @@ export const packLineView = (
   switch (line.kind) {
     case PlanChangePackLine_Kind.CHARGE:
       return line.amountCents === 0n
-        ? { label: 'Included credit granted', detail: undefined, value: `+${credit}` }
+        ? { label: 'Included credits granted', detail: undefined, value: `+${credit}` }
         : {
             label: 'Credit pack billed now',
             detail: `${credit} granted`,
@@ -62,7 +62,7 @@ export const packLineView = (
       }
     case PlanChangePackLine_Kind.FEE_CREDIT:
       return {
-        label: 'Unused pack fee credited',
+        label: 'Unused credit pack fee credited',
         detail: undefined,
         value: signedMoney(line.amountCents, currency),
       }

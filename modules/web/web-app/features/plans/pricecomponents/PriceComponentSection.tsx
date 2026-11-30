@@ -18,6 +18,7 @@ import { useSearchParams } from 'react-router'
 
 import { SectionEmptyState } from '@/components/empty-state/SectionEmptyState'
 import { DetailSection } from '@/components/layouts/DetailLayout'
+import { useNotGrantedLabel } from '@/features/entitlements/useUngrantedCredits'
 import { ChargeRow } from '@/features/plans/canvas/ChargeRow'
 import { OptionBar } from '@/features/plans/canvas/PlanOptions'
 import { ProductBlock, groupByProduct } from '@/features/plans/canvas/ProductBlock'
@@ -92,6 +93,9 @@ export const PriceComponentSection = () => {
     getResolvedEntitlementsForPlanVersion,
     versionId && env.entitlementsEnabled ? { planVersionId: versionId } : skipToken
   ).data?.entitlements
+  const notGranted = useNotGrantedLabel(
+    versionId ? { case: 'planVersionId', value: versionId } : undefined
+  )
 
   const [adding, setAdding] = useState(false)
   // The charge just added, or sent to from the selling gaps banner: scrolled to, lit a moment.
@@ -398,6 +402,7 @@ export const PriceComponentSection = () => {
                                 editCell(component, cellCurrency, cell)
                               }
                               onRemove={() => removeCharge(component)}
+                              notGranted={notGranted(component.prices)}
                             />
                           )}
                         </div>

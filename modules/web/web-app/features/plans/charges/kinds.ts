@@ -17,10 +17,10 @@ export const KIND_LABELS: Record<ChargeKind, string> = {
   usage: 'Usage',
   levels: 'Usage levels',
   included: 'Included, no charge',
-  credit: 'Credit pack',
+  credit: 'Credits',
 }
 
-/** The kinds offered by "What it charges for"; a credit pack keeps its own editor. */
+/** The kinds offered by "What it charges for"; a credit charge keeps its own editor. */
 export const MENU_KINDS: ChargeKind[] = ['fixed', 'seat', 'usage', 'levels', 'included']
 
 export interface TierRowLike {
@@ -192,7 +192,10 @@ export function withIncludedUsage(
   if (amount <= BigInt(0)) {
     return { shape: { ...s, model: 'per_unit' }, values: { ...values, unitPrice: rate } }
   }
-  return { shape: { ...s, model: 'tiered' }, values: { ...values, rows: allowanceRows(amount, rate) } }
+  return {
+    shape: { ...s, model: 'tiered' },
+    values: { ...values, rows: allowanceRows(amount, rate) },
+  }
 }
 
 // --- Levels: a fee for each amount of usage the customer may pick, overage above it ---
@@ -276,8 +279,7 @@ export function unitIsCurrency(
 }
 
 /** A rate per unit of money as a share of it: 0.005 is "0.5%". */
-export const percentOf = (rate: unknown) =>
-  `${dec(rate).mul(100).toDecimalPlaces(6).toString()}%`
+export const percentOf = (rate: unknown) => `${dec(rate).mul(100).toDecimalPlaces(6).toString()}%`
 
 export interface SentenceContext {
   currency: string
@@ -361,7 +363,9 @@ export function chargeSentence(
 ): string {
   const s = normalizeShape(shape)
   const repeats =
-    !!ctx.metricName && !!ctx.unitSingular && singular(ctx.metricName) === singular(ctx.unitSingular)
+    !!ctx.metricName &&
+    !!ctx.unitSingular &&
+    singular(ctx.metricName) === singular(ctx.unitSingular)
   const counted = ctx.metricName && !repeats ? ` Counted by the ${ctx.metricName} meter.` : ''
   if (s.source === 'metered' && s.model === 'included') {
     const levels = (values.thresholds as LevelRow[] | undefined) ?? []

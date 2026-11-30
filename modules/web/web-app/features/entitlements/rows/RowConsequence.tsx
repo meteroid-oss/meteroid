@@ -9,6 +9,7 @@ import {
   addOnOutcome,
   clausesOf,
   conditionLabel,
+  isCreditCounted,
   levelKeyOf,
   levelSubject,
   resolvedEntitlementValue,
@@ -29,7 +30,8 @@ type Row = Pick<Entitlement, 'effect' | 'value' | 'condition' | 'level' | 'level
 
 const MAX_PLANS = 5
 
-export const hasConsequence = (source: Source) => source === 'plan' || source === 'default' || source === 'addOn'
+export const hasConsequence = (source: Source) =>
+  source === 'plan' || source === 'default' || source === 'addOn'
 
 /** What the drawer's row yields where it lands: on its plan, as a default, or over each plan offering the add-on. */
 export const RowConsequence = ({
@@ -51,7 +53,12 @@ export const RowConsequence = ({
   multiInstance: boolean
 }) =>
   source === 'addOn' && owner.case === 'addOnId' ? (
-    <AddOnConsequence feature={feature} addOnId={owner.value} row={row} multiInstance={multiInstance} />
+    <AddOnConsequence
+      feature={feature}
+      addOnId={owner.value}
+      row={row}
+      multiInstance={multiInstance}
+    />
   ) : (
     <OwnerConsequence
       feature={feature}
@@ -79,10 +86,13 @@ const OwnerConsequence = ({
   row: Row | undefined
 }) => {
   const { byId: types } = useResourceTypes()
-  const listed = useQuery(listEntitlementsByEntity, source === 'default' ? skipToken : { entity: { EntityId: owner } })
-  const siblings = (source === 'default' ? feature.defaults : (listed.data?.entitlements ?? [])).filter(
-    e => e.featureId === feature.id && !e.resourceId && !e.revokedAt && e.id !== existingId
+  const listed = useQuery(
+    listEntitlementsByEntity,
+    source === 'default' ? skipToken : { entity: { EntityId: owner } }
   )
+  const siblings = (
+    source === 'default' ? feature.defaults : (listed.data?.entitlements ?? [])
+  ).filter(e => e.featureId === feature.id && !e.resourceId && !e.revokedAt && e.id !== existingId)
   if (source !== 'default' && listed.isLoading) return <Skeleton className="h-9 w-full" />
   const rows: Row[] = row ? [...siblings, row] : siblings
   return <Lines lines={rowsLines(rows, feature, types, ownerName)} />
@@ -105,16 +115,26 @@ const AddOnConsequence = ({
   const live = (plansQuery.data?.plans ?? []).filter(p => p.activeVersion)
   const offers = useQueries({
     queries: live.map(p =>
-      createQueryOptions(listPlanVersionAddOns, { planVersionId: p.activeVersion!.id }, { transport })
+      createQueryOptions(
+        listPlanVersionAddOns,
+        { planVersionId: p.activeVersion!.id },
+        { transport }
+      )
     ),
   })
-  const offering = live.filter((_, i) => offers[i]?.data?.planVersionAddOns.some(link => link.addOnId === addOnId))
+  const offering = live.filter((_, i) =>
+    offers[i]?.data?.planVersionAddOns.some(link => link.addOnId === addOnId)
+  )
   const shown = offering.slice(0, MAX_PLANS)
-  // The plan's own-level value: the base an add-on row folds over.
-  const ownLevel = !!row && levelKeyOf(row) === 'feature'
+  // The plan's own-level value: the base an add-on row folds over. Plan readouts leave credit limits out.
+  const ownLevel = !!row && levelKeyOf(row) === 'feature' && !isCreditCounted(feature)
   const bases = useQueries({
     queries: (ownLevel ? shown : []).map(p =>
-      createQueryOptions(getResolvedEntitlementsForPlanVersion, { planVersionId: p.activeVersion!.id }, { transport })
+      createQueryOptions(
+        getResolvedEntitlementsForPlanVersion,
+        { planVersionId: p.activeVersion!.id },
+        { transport }
+      )
     ),
   })
 
@@ -130,7 +150,9 @@ const AddOnConsequence = ({
         label: `${subject} on ${p.name}${when}`,
         value: ownLevel
           ? addOnOutcome(
-              resolvedEntitlementValue(bases[i]?.data?.entitlements.find(e => e.feature?.id === feature.id)),
+              resolvedEntitlementValue(
+                bases[i]?.data?.entitlements.find(e => e.feature?.id === feature.id)
+              ),
               row,
               feature,
               multiInstance

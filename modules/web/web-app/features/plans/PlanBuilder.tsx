@@ -19,7 +19,7 @@ import {
   UserCheckIcon,
   Waypoints,
 } from 'lucide-react'
-import { ReactNode, useState } from 'react'
+import { ReactNode, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 
 import { InlineLoading } from '@/components/Loading'
@@ -384,6 +384,16 @@ const PlanBody = () => {
   const plan = planData.plan
   const current = planData.version
   const extras = usePlanExtras()
+  const location = useLocation()
+  const loaded = !!planData.plan && !!planData.version
+
+  // "Edit in pricing" links here from a credit limit's grant, "Not granted to …" to the grants.
+  useEffect(() => {
+    if (loaded && (location.hash === '#pricing' || location.hash === '#entitlements'))
+      document
+        .getElementById(location.hash.slice(1))
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [loaded, location.hash, location.key])
 
   if (planData.isLoading) {
     return <InlineLoading />
@@ -399,16 +409,13 @@ const PlanBody = () => {
       {priced && <SellingGapsBanner />}
       {/* Sections 32px apart with a divider halfway, as on the customer page. */}
       <DetailSections>
-        {priced && !isDraft && <LockedPrices />}
-        {priced && isDraft && (
-          <div id="pricing">
-            <PriceComponentSection />
-          </div>
-        )}
+        {priced && <div id="pricing">{isDraft ? <PriceComponentSection /> : <LockedPrices />}</div>}
         {priced && <Slot name="planDetail.pricing" planId={plan.id} planVersionId={current.id} />}
 
         {env.entitlementsEnabled && (
-          <PlanEntitlementsSection plan={plan} planVersionId={current.id} isDraft={isDraft} />
+          <div id="entitlements">
+            <PlanEntitlementsSection plan={plan} planVersionId={current.id} isDraft={isDraft} />
+          </div>
         )}
 
         <MoreForPlan extras={extras} />

@@ -1,4 +1,4 @@
-import { type FoldRow, foldRows, sameValue } from '@/features/entitlements/model'
+import { type FoldRow, foldRows, isCreditCounted, sameValue } from '@/features/entitlements/model'
 import { ladderOf } from '@/features/plans/ladder/ladderOrder'
 import {
   type Condition,
@@ -11,7 +11,11 @@ import {
 } from '@/rpc/api/entitlements/v1/models_pb'
 import { type PlanOverview, PlanStatus } from '@/rpc/api/plans/v1/models_pb'
 
-export type OverrideRow = { effect: EntitlementEffect; value?: EntitlementValue; condition?: Condition }
+export type OverrideRow = {
+  effect: EntitlementEffect
+  value?: EntitlementValue
+  condition?: Condition
+}
 
 export type OverrideColumn = {
   label: string
@@ -71,7 +75,14 @@ export function overrideOutcomes({
   if (!sameValue(foldRows(all, feature, ownLevel).value, serverValue, feature)) return undefined
 
   const others = all.filter(r => r.key !== existingId)
-  const mine: FoldRow = { key: NEW_ROW, tier, effect: row.effect, value: row.value, condition: row.condition, quantity: 1 }
+  const mine: FoldRow = {
+    key: NEW_ROW,
+    tier,
+    effect: row.effect,
+    value: row.value,
+    condition: row.condition,
+    quantity: 1,
+  }
   const column = (label: string, rows: FoldRow[]): OverrideColumn => {
     const without = foldRows(rows, feature, ownLevel)
     const withIt = foldRows([...rows, mine], feature, ownLevel)
@@ -80,17 +91,30 @@ export function overrideOutcomes({
       label,
       without: without.value,
       with: withIt.value,
-      addOnsDropped: without.applied.filter(k => addOns.has(k) && !withIt.applied.includes(k)).length,
+      addOnsDropped: without.applied.filter(k => addOns.has(k) && !withIt.applied.includes(k))
+        .length,
     }
   }
 
-  const overrides = others.filter(r => r.tier === Tier.CUSTOMER || r.tier === Tier.RESOURCE_OVERRIDE)
+  const overrides = others.filter(
+    r => r.tier === Tier.CUSTOMER || r.tier === Tier.RESOURCE_OVERRIDE
+  )
+  // Plans resolve no credit limit: only its current on/off value is known.
+  const otherPlans = isCreditCounted(feature) ? [] : plans
   return [
     column('Now', others),
-    ...plans.map(p =>
+    ...otherPlans.map(p =>
       column(p.label, [
         ...(p.value
-          ? [{ key: 'plan', tier: Tier.PLAN_VERSION, effect: EntitlementEffect.SET, value: p.value, quantity: 1 }]
+          ? [
+              {
+                key: 'plan',
+                tier: Tier.PLAN_VERSION,
+                effect: EntitlementEffect.SET,
+                value: p.value,
+                quantity: 1,
+              },
+            ]
           : []),
         ...overrides,
       ])
@@ -107,7 +131,9 @@ export function planNeighbours(
 ): { upgrade?: PlanOverview; downgrade?: PlanOverview } {
   const current = plans.find(p => p.id === planId)
   if (!current) return {}
-  const ladder = ladderOf(plans.filter(p => p.productFamilyLocalId === current.productFamilyLocalId))
+  const ladder = ladderOf(
+    plans.filter(p => p.productFamilyLocalId === current.productFamilyLocalId)
+  )
   const at = ladder.findIndex(p => p.id === planId)
   if (at < 0) return {}
   return {

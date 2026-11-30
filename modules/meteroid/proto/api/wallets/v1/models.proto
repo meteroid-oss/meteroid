@@ -271,7 +271,10 @@ enum UsageAtZero {
 message WalletPlanRule {
   string subscription_id = 1;
   string plan_name = 2;
+  // The rule in effect: the plan's, or the one a feature counted from the wallet's unit sets.
   meteroid.api.plans.v1.CreditExhaustedRule rule = 3;
+  optional string set_by_feature_id = 4;
+  optional string set_by_feature_name = 5;
 }
 
 message AgreedUnitPrice {

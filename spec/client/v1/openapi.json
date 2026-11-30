@@ -1312,6 +1312,14 @@
               }
             ]
           },
+          "remaining": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "decimal",
+            "description": "A limit counted from credits: the credit in its unit the deciding subscription can spend\n(its own and credit of no subscription, restricted to no product or to the feature's),\nnever below 0."
+          },
           "reset_at": {
             "type": [
               "string",
@@ -1846,6 +1854,64 @@
         },
         "additionalProperties": false
       },
+      "CreditBalanceEffectiveEntitlementValue": {
+        "type": "object",
+        "description": "A limit counted from a credit balance: whether it may draw on the balance, and what is left.",
+        "required": [
+          "enabled",
+          "type"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "remaining": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "decimal",
+            "description": "The credit in the feature's unit the deciding subscription can spend, never below 0."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "CREDIT_BALANCE"
+            ]
+          }
+        }
+      },
+      "CreditBalanceExplain": {
+        "type": "object",
+        "description": "A limit counted from credits: the credit in its unit the deciding subscription can spend, as\nthe check read it.",
+        "required": [
+          "balance",
+          "as_of",
+          "live"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "balance": {
+            "type": "string",
+            "format": "decimal",
+            "description": "Below 0 once the subscription's usage not invoiced yet exceeds its credit (`live` only);\nthe level's `remaining` never reads below 0."
+          },
+          "live": {
+            "type": "boolean",
+            "description": "The usage not invoiced yet is taken out (Enterprise); else the balance as invoiced."
+          },
+          "wallet": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absent without a wallet in the unit, which reads 0."
+          }
+        }
+      },
       "CurrentPeriod": {
         "type": "object",
         "description": "The billing period the subscription is in.",
@@ -2091,6 +2157,9 @@
             "$ref": "#/components/schemas/AppCountedEffectiveEntitlementValue"
           },
           {
+            "$ref": "#/components/schemas/CreditBalanceEffectiveEntitlementValue"
+          },
+          {
             "$ref": "#/components/schemas/NotEntitledEffectiveEntitlementValue"
           }
         ],
@@ -2101,6 +2170,7 @@
             "APP_COUNTED": "#/components/schemas/AppCountedEffectiveEntitlementValue",
             "BOOLEAN": "#/components/schemas/BooleanEffectiveEntitlementValue",
             "CONFIG": "#/components/schemas/ConfigEffectiveEntitlementValue",
+            "CREDIT_BALANCE": "#/components/schemas/CreditBalanceEffectiveEntitlementValue",
             "METERED": "#/components/schemas/MeteredEffectiveEntitlementValue",
             "NOT_ENTITLED": "#/components/schemas/NotEntitledEffectiveEntitlementValue"
           }
@@ -2198,7 +2268,7 @@
               "null"
             ],
             "format": "decimal",
-            "description": "Left before the limit, not counting its grace."
+            "description": "Left before the limit, not counting its grace; on a limit counted from credits, the\nbalance `requested` (in credits) is weighed against."
           },
           "retry_at": {
             "type": [
@@ -2528,6 +2598,14 @@
               }
             ]
           },
+          "remaining": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "decimal",
+            "description": "A limit counted from credits that is `on`: the credit in its unit the deciding\nsubscription can spend, never below 0."
+          },
           "resource": {
             "oneOf": [
               {
@@ -2644,6 +2722,14 @@
                 "type": "null"
               }
             ]
+          },
+          "remaining": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "decimal",
+            "description": "A limit counted from a credit balance: the balance, never below 0."
           },
           "reset_at": {
             "type": [
@@ -2803,7 +2889,7 @@
             "$ref": "#/components/schemas/JsonValue"
           }
         ],
-        "description": "The value a row gives, of the feature's type. A boolean takes `on` or `off`. A limit takes\n`limit`, `unlimited` or `off`: `off` means not entitled at all, while a limit of 0 is\nentitled to none. A value feature takes `number`, `text` (also a select's option) or `json`.",
+        "description": "The value a row gives, of the feature's type. A boolean takes `on` or `off`. A limit takes\n`limit`, `unlimited` or `off`: `off` means not entitled at all, while a limit of 0 is\nentitled to none. A limit counted from credits takes `on` or `off`: its amount is the\ncustomer's balance. A value feature takes `number`, `text` (also a select's option) or `json`.",
         "discriminator": {
           "propertyName": "type",
           "mapping": {
@@ -3078,7 +3164,7 @@
       },
       "LevelExplain": {
         "type": "object",
-        "description": "How a level's value was made: each row's part, the subscriptions that could decide it, and\nthe counts your app reported.",
+        "description": "How a level's value was made: each row's part, the subscriptions that could decide it, the\ncounts your app reported, and a limit counted from credits' balance.",
         "required": [
           "contributions",
           "candidates",
@@ -3102,6 +3188,16 @@
             "items": {
               "$ref": "#/components/schemas/Contribution"
             }
+          },
+          "credit_balance": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CreditBalanceExplain"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -3912,6 +4008,9 @@
           "stale_set",
           "key_taken",
           "resource_limit_reached",
+          "credit_rule_disagreement",
+          "credit_overage_unpriced",
+          "credit_deny_needs_enterprise",
           "when_refused",
           "payment_declined",
           "idempotency_key_reused",
@@ -4649,7 +4748,7 @@
       },
       "UsageSource": {
         "type": "string",
-        "description": "Where the usage came from: `read` when checking, or `live`: kept up to date as usage events\narrive (a plan feature).",
+        "description": "Where the usage came from: `read` when checking, or `live`: kept up to date as usage events\narrive (a plan feature). A credit balance read is the balance as invoiced, before the usage\nnot invoiced yet; a live one takes that usage out.",
         "enum": [
           "read",
           "live"
@@ -4727,6 +4826,37 @@
           },
           "path": {
             "type": "string"
+          }
+        }
+      },
+      "V1CreditBalanceExplain": {
+        "type": "object",
+        "description": "A limit counted from a credit balance: the credit in its unit the deciding subscription can\nspend, as the check read it.",
+        "required": [
+          "balance",
+          "as_of",
+          "live"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "balance": {
+            "type": "string",
+            "format": "decimal",
+            "description": "Below 0 once the subscription's usage not invoiced yet exceeds its credit (`live` only);\nthe level's `remaining` never reads below 0."
+          },
+          "live": {
+            "type": "boolean",
+            "description": "The usage not invoiced yet is taken out (Enterprise); else the balance as invoiced."
+          },
+          "wallet_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absent without a wallet in the unit, which reads 0."
           }
         }
       },
@@ -4886,7 +5016,7 @@
               "null"
             ],
             "format": "decimal",
-            "description": "Units left before the limit, grace excluded."
+            "description": "Units left before the limit, grace excluded; for a limit counted from a credit balance, the\nbalance (`requested` is in credits)."
           },
           "retry_after_ms": {
             "type": [
@@ -5024,12 +5154,22 @@
             "items": {
               "$ref": "#/components/schemas/EntitlementContribution"
             }
+          },
+          "credit_balance": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/V1CreditBalanceExplain"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
       "V1UsageSource": {
         "type": "string",
-        "description": "Where the usage came from: `read` when checking, else `live`, kept up to date as usage arrives.",
+        "description": "Where the usage came from: `read` when checking, else `live`, kept up to date as usage arrives.\nA credit balance read is the balance as invoiced, before the usage not invoiced yet; a live one\ntakes that usage out.",
         "enum": [
           "read",
           "live"

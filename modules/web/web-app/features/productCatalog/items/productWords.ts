@@ -48,7 +48,7 @@ export function chargesForWords(
     case 'oneTime':
       return ['One-time fee']
     case 'credit':
-      return ['Credit pack', 'funds invoice credit once paid']
+      return ['Credits']
     default:
       return []
   }

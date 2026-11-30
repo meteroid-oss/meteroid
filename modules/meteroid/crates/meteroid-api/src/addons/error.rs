@@ -24,7 +24,7 @@ pub enum AddOnApiError {
 impl From<Report<StoreError>> for AddOnApiError {
     fn from(value: Report<StoreError>) -> Self {
         if let StoreError::InvalidArgument(msg) = value.current_context() {
-            return Self::InvalidArgument(msg.clone());
+            return Self::InvalidArgument(meteroid_grpc_mapping::errors::coded(&value, msg));
         }
         let err = Box::new(value.into_error());
         Self::StoreError("Error in api add-on service".to_string(), err)

@@ -2757,7 +2757,8 @@
             "$ref": "#/components/responses/NotFoundWithKey"
           },
           "409": {
-            "$ref": "#/components/responses/IdempotencyConflict"
+            "$ref": "#/components/responses/ConflictWithKey",
+            "description": "A live feature counts from the unit: archive it first. Also `idempotency_request_in_progress`, `idempotency_response_lost`: see the `Idempotency-Key` header."
           },
           "422": {
             "$ref": "#/components/responses/IdempotencyKeyReused"
@@ -5262,7 +5263,7 @@
           {
             "name": "requested",
             "in": "query",
-            "description": "The units about to be used, a decimal string; 1 by default.",
+            "description": "The units about to be used, a decimal string; 1 by default. `0` asks whether the customer\nis still within the limit: refused once usage is already past a limit that refuses, as a\ncredit balance below 0 is.",
             "required": false,
             "schema": {
               "type": "string"
@@ -7923,6 +7924,15 @@
             }
           },
           {
+            "name": "counted_by",
+            "in": "query",
+            "description": "Only the limits counted this way: `events`, `app` or `credits`.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/LimitCountedBy"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "description": "How many items, 1 to 100; 20 by default.",
@@ -8034,6 +8044,27 @@
                     "applies_per": "site"
                   }
                 },
+                "credits": {
+                  "summary": "A limit counted from a credit balance",
+                  "value": {
+                    "code": "emails",
+                    "name": "Emails",
+                    "type": {
+                      "type": "limit",
+                      "counted_by": "credits",
+                      "credit_unit": "EMAIL_CREDITS"
+                    },
+                    "unit": "emails",
+                    "defaults": [
+                      {
+                        "feature": "emails",
+                        "value": {
+                          "type": "on"
+                        }
+                      }
+                    ]
+                  }
+                },
                 "events": {
                   "summary": "A limit counted from a metric's events",
                   "value": {
@@ -8106,6 +8137,53 @@
                         "code": "site"
                       },
                       "defaults": [],
+                      "created_at": "2026-11-26T10:15:00.000Z",
+                      "updated_at": "2026-11-26T10:15:00.000Z"
+                    }
+                  },
+                  "credits": {
+                    "summary": "A limit counted from a credit balance",
+                    "value": {
+                      "id": "feat_9pQ2wE4rT6yU8iO1aS3dF5",
+                      "code": "emails",
+                      "name": "Emails",
+                      "status": "active",
+                      "archived": false,
+                      "type": {
+                        "type": "limit",
+                        "counted_by": "credits",
+                        "credit_unit": "EMAIL_CREDITS",
+                        "policy": {
+                          "resets": {
+                            "type": "never"
+                          },
+                          "at_limit": "deny_new",
+                          "grace_percent": "0",
+                          "threshold_percents": []
+                        }
+                      },
+                      "unit": "emails",
+                      "defaults": [
+                        {
+                          "id": "ent_3kL5zX7cV9bN2mQ4wE6rT8",
+                          "feature": "emails",
+                          "value": {
+                            "type": "on"
+                          },
+                          "effect": "set",
+                          "level": "customer",
+                          "owner": {
+                            "type": "feature",
+                            "id": "feat_9pQ2wE4rT6yU8iO1aS3dF5"
+                          },
+                          "created_by": {
+                            "type": "api_key",
+                            "id": "tkn_2aS4dF6gH8jK1lZ3xC5vB7"
+                          },
+                          "created_at": "2026-11-26T10:15:00.000Z",
+                          "updated_at": "2026-11-26T10:15:00.000Z"
+                        }
+                      ],
                       "created_at": "2026-11-26T10:15:00.000Z",
                       "updated_at": "2026-11-26T10:15:00.000Z"
                     }
@@ -8183,6 +8261,10 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenWithKey",
+            "description": "A limit counted from credits, where credit units are not enabled"
           },
           "409": {
             "$ref": "#/components/responses/ConflictWithKey"
@@ -14279,7 +14361,8 @@
             "description": "The plan has no draft. Also `idempotency_request_in_progress`, `idempotency_response_lost`: see the `Idempotency-Key` header."
           },
           "422": {
-            "$ref": "#/components/responses/IdempotencyKeyReused"
+            "$ref": "#/components/responses/UnprocessableContentWithKey",
+            "description": "`credit_overage_unpriced`: usage priced in a credit unit would be invoiced past zero at no money. Also `idempotency_key_reused`: see the `Idempotency-Key` header."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -26467,6 +26550,18 @@
           "deny_new"
         ]
       },
+      "AtZero": {
+        "type": "string",
+        "description": "What usage priced in a credit unit does once the customer's credit in it runs out, in the\nwords of a feature's `at_limit`.",
+        "enum": [
+          "deny_new",
+          "allow_and_bill"
+        ],
+        "x-extensible-enum": [
+          "deny_new",
+          "allow_and_bill"
+        ]
+      },
       "AttributedTo": {
         "oneOf": [
           {
@@ -27674,7 +27769,7 @@
               "null"
             ],
             "format": "decimal",
-            "description": "The units about to be used; 1 by default."
+            "description": "The units about to be used; 1 by default. `0` asks whether the customer is still within\nthe limit: refused once usage is already past a limit that refuses, as a credit balance\nbelow 0 is."
           },
           "resource": {
             "oneOf": [
@@ -27738,6 +27833,11 @@
           },
           "reason": {
             "$ref": "#/components/schemas/CheckReason"
+          },
+          "remaining": {
+            "type": "string",
+            "format": "decimal",
+            "description": "A limit counted from credits: the credit in its unit the deciding subscription can spend\n(its own and credit of no subscription, restricted to no product or to the feature's),\nnever below 0."
           },
           "reset_at": {
             "type": "string",
@@ -30852,6 +30952,34 @@
         ],
         "description": "The endpoint created, with its signing secret: read it again with `GET …/secret`."
       },
+      "CreditBalanceExplain": {
+        "type": "object",
+        "description": "A limit counted from credits: the credit in its unit the deciding subscription can spend, as\nthe check read it.",
+        "required": [
+          "balance",
+          "as_of",
+          "live"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "balance": {
+            "type": "string",
+            "format": "decimal",
+            "description": "Below 0 once the subscription's usage not invoiced yet exceeds its credit (`live` only);\nthe level's `remaining` never reads below 0."
+          },
+          "live": {
+            "type": "boolean",
+            "description": "The usage not invoiced yet is taken out (Enterprise); else the balance as invoiced."
+          },
+          "wallet": {
+            "type": "string",
+            "description": "Absent without a wallet in the unit, which reads 0."
+          }
+        }
+      },
       "CreditDiscount": {
         "type": "object",
         "description": "Credit added to the customer's balance when the subscription it is redeemed on starts; never\nan invoice discount. Redeemed once per customer, its code matched whatever the case.",
@@ -31473,6 +31601,63 @@
           }
         }
       },
+      "CreditOveragePrice": {
+        "type": "object",
+        "description": "The overage price per credit in one currency: the usage charges' own, else the credit\nunit's value there.",
+        "required": [
+          "currency",
+          "varies"
+        ],
+        "properties": {
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "decimal",
+            "description": "Absent when none applies (credits past zero are then billed at nothing), or when it\nvaries.",
+            "example": "0.002"
+          },
+          "varies": {
+            "type": "boolean",
+            "description": "The usage charges priced in the unit bill different prices."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreditRule": {
+        "type": "object",
+        "description": "The rule in effect for usage priced in one credit unit: the version's own, or the one a feature\ncounted from the unit sets with its `at_limit` (`allow_and_bill` keeps the version's cap on\nthe unit). A customer's wallet can override it.",
+        "required": [
+          "credit_unit",
+          "at_zero"
+        ],
+        "properties": {
+          "at_zero": {
+            "$ref": "#/components/schemas/AtZero",
+            "description": "What the usage does once the credit runs out."
+          },
+          "cap": {
+            "type": "string",
+            "format": "decimal",
+            "description": "`allow_and_bill` only: credits invoiced past zero per billing period, then refused;\nabsent: no cap.",
+            "example": "300"
+          },
+          "credit_unit": {
+            "type": "string",
+            "description": "The credit unit, by code."
+          },
+          "set_by": {
+            "type": "string",
+            "description": "The feature counted from the unit that sets the rule, by code; absent: the version's own."
+          }
+        },
+        "additionalProperties": false
+      },
       "CreditScope": {
         "type": "string",
         "description": "Which subscriptions promotional credit pays: any of the `customer`'s, or only the\n`subscription` it is given on, ending with it.",
@@ -31666,6 +31851,22 @@
           }
         },
         "additionalProperties": false
+      },
+      "CreditsLocked": {
+        "type": "string",
+        "description": "Why the dashboard does not edit a grant's credits from the grant: they are edited on the\ncredit charges.",
+        "enum": [
+          "published",
+          "several_charges",
+          "varies",
+          "add_on"
+        ],
+        "x-extensible-enum": [
+          "published",
+          "several_charges",
+          "varies",
+          "add_on"
+        ]
       },
       "CurrentPeriod": {
         "type": "object",
@@ -33356,6 +33557,10 @@
             "description": "Who wrote this version; absent when it was not recorded.",
             "$ref": "#/components/schemas/ChangeActor"
           },
+          "credits": {
+            "description": "A limit counted from credits, in a plan version's or an add-on's list: the credits its\ncredit charges grant of the unit.",
+            "$ref": "#/components/schemas/GrantedCredits"
+          },
           "effect": {
             "$ref": "#/components/schemas/EntitlementEffect",
             "description": "How the value combines with the rows before it."
@@ -33487,7 +33692,7 @@
           "remaining": {
             "type": "string",
             "format": "decimal",
-            "description": "Left before the limit, not counting its grace."
+            "description": "Left before the limit, not counting its grace; on a limit counted from credits, the\nbalance `requested` (in credits) is weighed against."
           },
           "retry_at": {
             "type": "string",
@@ -33612,6 +33817,18 @@
             ],
             "readOnly": true,
             "description": "Read-only: ignored."
+          },
+          "credits": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GrantedCredits"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "readOnly": true,
+            "description": "Read-only: ignored. Credits are set on the credit charges."
           },
           "effect": {
             "oneOf": [
@@ -33767,6 +33984,11 @@
           "reason": {
             "description": "`resource_required` or `not_subscribed`.",
             "$ref": "#/components/schemas/CheckReason"
+          },
+          "remaining": {
+            "type": "string",
+            "format": "decimal",
+            "description": "A limit counted from credits that is `on`: the credit in its unit the deciding\nsubscription can spend, never below 0."
           },
           "resource": {
             "description": "With `level: resource_type`: the resource this level is for.",
@@ -34004,7 +34226,7 @@
             "$ref": "#/components/schemas/JsonValue"
           }
         ],
-        "description": "The value a row gives, of the feature's type. A boolean takes `on` or `off`. A limit takes\n`limit`, `unlimited` or `off`: `off` means not entitled at all, while a limit of 0 is\nentitled to none. A value feature takes `number`, `text` (also a select's option) or `json`.",
+        "description": "The value a row gives, of the feature's type. A boolean takes `on` or `off`. A limit takes\n`limit`, `unlimited` or `off`: `off` means not entitled at all, while a limit of 0 is\nentitled to none. A limit counted from credits takes `on` or `off`: its amount is the\ncustomer's balance. A value feature takes `number`, `text` (also a select's option) or `json`.",
         "discriminator": {
           "propertyName": "type",
           "mapping": {
@@ -34533,7 +34755,7 @@
             "$ref": "#/components/schemas/LimitFeature"
           }
         ],
-        "description": "What a feature is. Its type, `value_type`, `counted_by` and `metric` are fixed once created.",
+        "description": "What a feature is. Its type, `value_type`, `counted_by`, `metric` and `credit_unit` are fixed\nonce created.",
         "discriminator": {
           "propertyName": "type",
           "mapping": {
@@ -34951,6 +35173,118 @@
           "paid",
           "promotional"
         ]
+      },
+      "GrantedCreditAmount": {
+        "type": "object",
+        "description": "What the owner's credit charges of one kind grant of the unit.",
+        "required": [
+          "varies",
+          "paid",
+          "cadence_varies",
+          "expiry_varies"
+        ],
+        "properties": {
+          "amount": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "decimal",
+            "description": "Credits, the charges' sum; absent when it varies.",
+            "example": "1000"
+          },
+          "cadence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cadence"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How often they are granted, as every price granting them bills; absent for those granted\nonce, or when the prices differ (`cadence_varies`)."
+          },
+          "cadence_varies": {
+            "type": "boolean"
+          },
+          "expires_after": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Expiry"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When they expire, as every price granting them says; absent when they never expire, or\nwhen the prices differ (`expiry_varies`)."
+          },
+          "expiry_varies": {
+            "type": "boolean"
+          },
+          "locked": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CreditsLocked"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the dashboard does not edit them from the grant; absent, it does. Through the API,\nedit the charge."
+          },
+          "paid": {
+            "type": "boolean",
+            "description": "A price of the charges is not zero: a credit pack, rather than included credits."
+          },
+          "varies": {
+            "type": "boolean",
+            "description": "The credits differ between the charge's prices: no single amount."
+          }
+        },
+        "additionalProperties": false
+      },
+      "GrantedCredits": {
+        "type": "object",
+        "description": "What a plan version's or an add-on's credit charges grant of a limit's credit unit. Read\nonly: the credits are written on the charges.",
+        "required": [
+          "unit"
+        ],
+        "properties": {
+          "once": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GrantedCreditAmount"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Those granted once, on the subscription's first invoice; absent without one."
+          },
+          "overage_prices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreditOveragePrice"
+            },
+            "description": "A plan version's, when the feature allows overage: one per currency its usage in the\nunit is priced in."
+          },
+          "per_cycle": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GrantedCreditAmount"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Included credits and credit packs granted every billing period; absent without one."
+          },
+          "unit": {
+            "type": "string",
+            "description": "The credit unit, by code."
+          }
+        },
+        "additionalProperties": false
       },
       "Granularity": {
         "type": "string",
@@ -36506,7 +36840,7 @@
       },
       "LevelExplain": {
         "type": "object",
-        "description": "How a level's value was made: each row's part, the subscriptions that could decide it, and\nthe counts your app reported.",
+        "description": "How a level's value was made: each row's part, the subscriptions that could decide it, the\ncounts your app reported, and a limit counted from credits' balance.",
         "required": [
           "contributions",
           "candidates",
@@ -36530,6 +36864,9 @@
             "items": {
               "$ref": "#/components/schemas/Contribution"
             }
+          },
+          "credit_balance": {
+            "$ref": "#/components/schemas/CreditBalanceExplain"
           }
         }
       },
@@ -36607,11 +36944,13 @@
         "description": "What counts a limit's usage.",
         "enum": [
           "events",
-          "app"
+          "app",
+          "credits"
         ],
         "x-extensible-enum": [
           "events",
-          "app"
+          "app",
+          "credits"
         ]
       },
       "LimitFeature": {
@@ -36625,6 +36964,10 @@
           "counted_by": {
             "$ref": "#/components/schemas/LimitCountedBy"
           },
+          "credit_unit": {
+            "type": "string",
+            "description": "`credits` only: the credit unit whose balance is the limit, by code (id or code on input)."
+          },
           "metric": {
             "type": "string",
             "description": "`events` only: the metric counted, by code (id or code on input)."
@@ -36634,7 +36977,7 @@
             "description": "A managed quantity, by code (id or code on input): the limit is then per unit a\nsubscription holds (\"5 projects per seat\"), as an add-on's rows count per instance."
           },
           "policy": {
-            "description": "Always read; on create, left out: `{resets: billing_cycle, at_limit: deny}` from events,\n`{resets: never, at_limit: deny_new}` by the app.",
+            "description": "Always read; on create, left out: `{resets: billing_cycle, at_limit: deny}` from events,\n`{resets: never, at_limit: deny_new}` by the app and from credits (`allow_and_bill` from\ncredits outside the Enterprise edition). From credits, `at_limit` is `deny_new` (deny\naccess at zero, Enterprise edition: `credit_deny_needs_enterprise` otherwise) or\n`allow_and_bill` (allow overage: usage priced in the unit is invoiced past zero); the\nfeatures counted from one credit unit make the same choice (`credit_rule_disagreement`\notherwise).",
             "$ref": "#/components/schemas/Policy"
           },
           "type": {
@@ -39920,6 +40263,17 @@
             "description": "What the version bills, 100 charges at most. Each price names an option by alias, or\n`*` for every one.",
             "maxItems": 100
           },
+          "credit_rules": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CreditRule",
+              "readOnly": true
+            },
+            "description": "Read-only: taken and ignored, so a version read is written back as is."
+          },
           "currency": {
             "type": [
               "string",
@@ -40306,6 +40660,13 @@
               "$ref": "#/components/schemas/Charge"
             },
             "description": "What the version bills, in the order written, each charge in its canonical composition."
+          },
+          "credit_rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreditRule"
+            },
+            "description": "What usage priced in each credit unit its prices refer to does once the customer's credit\nin it runs out. Read only."
           },
           "currency": {
             "type": "string",
@@ -40807,7 +41168,7 @@
       },
       "ProblemCode": {
         "type": "string",
-        "description": "What went wrong. New codes may be added without a new `Meteroid-Version`: read a code you do\nnot know by its HTTP status.\n\n- `invalid_request`: 400. The request could not be read: malformed JSON, a wrong type, an unknown parameter value.\n- `validation_failed`: 422. The request was read but a field or parameter is refused: see `errors`.\n- `not_expressible`: 422. The model cannot express what was asked (a flat price on seats, arrears seats…); `errors` names the field.\n- `not_found`: 404. The resource, or one the request names, does not exist.\n- `code_taken`: 409. The `code` or `external_id` is used by another resource of the same kind.\n- `already_exists`: 409. The resource already exists.\n- `conflict`: 409. The resource's state refuses the change: read `detail`.\n- `invoice_not_draft`: 409. Only a draft takes this; the invoice is issued, paid, void or written off. Correct an issued invoice with a credit note.\n- `invoice_not_finalized`: 409. Only an issued invoice takes this: finalize the draft first.\n- `customer_has_live_subscriptions`: 409. The customer has an active, trialing or pending subscription: cancel it before archiving the customer.\n- `subscription_ended`: 409. The subscription is cancelled, completed or aborted: it takes no more changes.\n- `subscription_change_pending`: 409. A change is already scheduled, or a plan change awaits payment: revoke it, or let its checkout complete or expire.\n- `plan_not_published`: 409. The plan has no published version, or the version asked is its draft: publish it (`POST /api/v2/plans/{id_or_code}/draft/publish`).\n- `no_draft`: 409. The plan has no draft.\n- `resource_required`: 422. The feature applies per resource and the request names none.\n- `stale_set`: 409. The count `set` is older than the operations kept: later adds are unknown.\n- `key_taken`: 409. A resource type's key is held by another type.\n- `resource_limit_reached`: 409. The customer holds as many stored resources of the type as allowed.\n- `when_refused`: 422. The change cannot take effect at `when`: an immediate downgrade, a date where only now or the period's end are allowed…\n- `payment_declined`: 402. The provider declined the charge; nothing was charged. `detail` says why, fit to show the customer. The same payment method fails again: ask for another.\n- `idempotency_key_reused`: 422. The `Idempotency-Key` was used with another request: use a new key.\n- `idempotency_request_in_progress`: 409. The first request with this `Idempotency-Key` is still running: retry shortly.\n- `idempotency_response_lost`: 409. The first request with this `Idempotency-Key` was applied but its response was lost. Read the resource for its result.\n- `idempotency_key_required`: 400. The operation moves money and requires an `Idempotency-Key`.\n- `unsupported_version`: 400. `Meteroid-Version` is not a date from the first version to the latest.\n- `unauthorized`: 401. The API key is missing, unknown or revoked.\n- `token_expired`: 401. The client API's customer token is genuine but expired: mint another.\n- `forbidden`: 403. The credentials may not do this: a scope, delegated access, an express organization.\n- `feature_not_available`: 403. The feature is not in the organization's plan or edition, or is turned off.\n- `rate_limited`: 429. Too many requests: retry after `Retry-After`.\n- `payload_too_large`: 413. The request body is too large.\n- `method_not_allowed`: 405. The path does not take this method.\n- `unsupported_media_type`: 415. The body's `Content-Type` is not one the operation takes.\n- `unavailable`: 503. A service the request needs is unavailable: retry later.\n- `not_implemented`: 501. Not implemented in this deployment.\n- `internal_error`: 500. Something failed on Meteroid's side: quote the `request_id` to support.",
+        "description": "What went wrong. New codes may be added without a new `Meteroid-Version`: read a code you do\nnot know by its HTTP status.\n\n- `invalid_request`: 400. The request could not be read: malformed JSON, a wrong type, an unknown parameter value.\n- `validation_failed`: 422. The request was read but a field or parameter is refused: see `errors`.\n- `not_expressible`: 422. The model cannot express what was asked (a flat price on seats, arrears seats…); `errors` names the field.\n- `not_found`: 404. The resource, or one the request names, does not exist.\n- `code_taken`: 409. The `code` or `external_id` is used by another resource of the same kind.\n- `already_exists`: 409. The resource already exists.\n- `conflict`: 409. The resource's state refuses the change: read `detail`.\n- `invoice_not_draft`: 409. Only a draft takes this; the invoice is issued, paid, void or written off. Correct an issued invoice with a credit note.\n- `invoice_not_finalized`: 409. Only an issued invoice takes this: finalize the draft first.\n- `customer_has_live_subscriptions`: 409. The customer has an active, trialing or pending subscription: cancel it before archiving the customer.\n- `subscription_ended`: 409. The subscription is cancelled, completed or aborted: it takes no more changes.\n- `subscription_change_pending`: 409. A change is already scheduled, or a plan change awaits payment: revoke it, or let its checkout complete or expire.\n- `plan_not_published`: 409. The plan has no published version, or the version asked is its draft: publish it (`POST /api/v2/plans/{id_or_code}/draft/publish`).\n- `no_draft`: 409. The plan has no draft.\n- `resource_required`: 422. The feature applies per resource and the request names none.\n- `stale_set`: 409. The count `set` is older than the operations kept: later adds are unknown.\n- `key_taken`: 409. A resource type's key is held by another type.\n- `resource_limit_reached`: 409. The customer holds as many stored resources of the type as allowed.\n- `credit_rule_disagreement`: 422. Features counted from one credit unit choose alike what usage past zero in the unit does: the request's choice is not another feature's.\n- `credit_overage_unpriced`: 422. Usage past zero in a credit unit would be invoiced at no money: it has no overage price and the credit unit no value in its currency. Set either, or deny access at zero.\n- `credit_deny_needs_enterprise`: 422. Deny access at zero on a limit counted from credits needs the Enterprise edition.\n- `when_refused`: 422. The change cannot take effect at `when`: an immediate downgrade, a date where only now or the period's end are allowed…\n- `payment_declined`: 402. The provider declined the charge; nothing was charged. `detail` says why, fit to show the customer. The same payment method fails again: ask for another.\n- `idempotency_key_reused`: 422. The `Idempotency-Key` was used with another request: use a new key.\n- `idempotency_request_in_progress`: 409. The first request with this `Idempotency-Key` is still running: retry shortly.\n- `idempotency_response_lost`: 409. The first request with this `Idempotency-Key` was applied but its response was lost. Read the resource for its result.\n- `idempotency_key_required`: 400. The operation moves money and requires an `Idempotency-Key`.\n- `unsupported_version`: 400. `Meteroid-Version` is not a date from the first version to the latest.\n- `unauthorized`: 401. The API key is missing, unknown or revoked.\n- `token_expired`: 401. The client API's customer token is genuine but expired: mint another.\n- `forbidden`: 403. The credentials may not do this: a scope, delegated access, an express organization.\n- `feature_not_available`: 403. The feature is not in the organization's plan or edition, or is turned off.\n- `rate_limited`: 429. Too many requests: retry after `Retry-After`.\n- `payload_too_large`: 413. The request body is too large.\n- `method_not_allowed`: 405. The path does not take this method.\n- `unsupported_media_type`: 415. The body's `Content-Type` is not one the operation takes.\n- `unavailable`: 503. A service the request needs is unavailable: retry later.\n- `not_implemented`: 501. Not implemented in this deployment.\n- `internal_error`: 500. Something failed on Meteroid's side: quote the `request_id` to support.",
         "enum": [
           "invalid_request",
           "validation_failed",
@@ -40827,6 +41188,9 @@
           "stale_set",
           "key_taken",
           "resource_limit_reached",
+          "credit_rule_disagreement",
+          "credit_overage_unpriced",
+          "credit_deny_needs_enterprise",
           "when_refused",
           "payment_declined",
           "idempotency_key_reused",
@@ -40865,6 +41229,9 @@
           "stale_set",
           "key_taken",
           "resource_limit_reached",
+          "credit_rule_disagreement",
+          "credit_overage_unpriced",
+          "credit_deny_needs_enterprise",
           "when_refused",
           "payment_declined",
           "idempotency_key_reused",
@@ -40903,6 +41270,9 @@
           "409. The count `set` is older than the operations kept: later adds are unknown.",
           "409. A resource type's key is held by another type.",
           "409. The customer holds as many stored resources of the type as allowed.",
+          "422. Features counted from one credit unit choose alike what usage past zero in the unit does: the request's choice is not another feature's.",
+          "422. Usage past zero in a credit unit would be invoiced at no money: it has no overage price and the credit unit no value in its currency. Set either, or deny access at zero.",
+          "422. Deny access at zero on a limit counted from credits needs the Enterprise edition.",
           "422. The change cannot take effect at `when`: an immediate downgrade, a date where only now or the period's end are allowed…",
           "402. The provider declined the charge; nothing was charged. `detail` says why, fit to show the customer. The same payment method fails again: ask for another.",
           "422. The `Idempotency-Key` was used with another request: use a new key.",
@@ -44478,6 +44848,11 @@
             "description": "The product the feature belongs to; none for a feature of the whole catalog.",
             "$ref": "#/components/schemas/ProductRef"
           },
+          "remaining": {
+            "type": "string",
+            "format": "decimal",
+            "description": "A limit counted from credits that is `on`: the credit in its unit the deciding\nsubscription can spend, never below 0."
+          },
           "resource": {
             "description": "With `level: resource_type`: the resource the subscription is for.",
             "$ref": "#/components/schemas/LevelResource"
@@ -46553,6 +46928,13 @@
             ],
             "description": "Fixed."
           },
+          "credit_unit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Fixed."
+          },
           "higher_is_better": {
             "type": [
               "boolean",
@@ -47199,16 +47581,16 @@
       },
       "UsageAtZero": {
         "type": "string",
-        "description": "What a customer's usage does once the credit it can use runs out: what each subscription's\nplan says, or always or never stop, for this customer. `follow_plan`: as each plan says;\n`always_pause`: usage stops; `never_pause`: usage goes on, billed.",
+        "description": "What a customer's usage does once the credit it can use runs out, in the words of a feature's\n`at_limit`: what each subscription's plan says, or for this customer always refused at zero or\nalways invoiced past it.",
         "enum": [
           "follow_plan",
-          "always_pause",
-          "never_pause"
+          "deny_new",
+          "allow_and_bill"
         ],
         "x-extensible-enum": [
           "follow_plan",
-          "always_pause",
-          "never_pause"
+          "deny_new",
+          "allow_and_bill"
         ]
       },
       "UsageCosts": {
@@ -47432,7 +47814,7 @@
       },
       "UsageSource": {
         "type": "string",
-        "description": "Where the usage came from: `read` when checking, or `live`: kept up to date as usage events\narrive (a plan feature).",
+        "description": "Where the usage came from: `read` when checking, or `live`: kept up to date as usage events\narrive (a plan feature). A credit balance read is the balance as invoiced, before the usage\nnot invoiced yet; a live one takes that usage out.",
         "enum": [
           "read",
           "live"
@@ -47585,7 +47967,7 @@
           "upcoming_credit",
           "low_balance_thresholds",
           "usage_at_zero",
-          "pauses_at_zero"
+          "denies_at_zero"
         ],
         "properties": {
           "as_of": {
@@ -47622,6 +48004,10 @@
             "description": "Absent for a credit unit wallet.",
             "pattern": "^[A-Z]{3}$"
           },
+          "denies_at_zero": {
+            "type": "boolean",
+            "description": "Usage is refused once the credit is used up, for one active subscription at least."
+          },
           "low_balance_thresholds": {
             "type": "array",
             "items": {
@@ -47629,10 +48015,6 @@
               "format": "int64"
             },
             "description": "Balances sending `wallet.balance_low` once crossed downward; ascending, at most 5."
-          },
-          "pauses_at_zero": {
-            "type": "boolean",
-            "description": "Usage stops once the credit is used up, for one active subscription at least."
           },
           "subscription_credit": {
             "type": "array",

@@ -36,9 +36,13 @@ pub enum PriceComponentApiError {
 impl From<Report<StoreError>> for PriceComponentApiError {
     fn from(value: Report<StoreError>) -> Self {
         match value.current_context() {
-            StoreError::FailedPrecondition(msg) => return Self::FailedPrecondition(msg.clone()),
+            StoreError::FailedPrecondition(msg) => {
+                return Self::FailedPrecondition(meteroid_grpc_mapping::errors::coded(&value, msg));
+            }
             StoreError::ValueNotFound(msg) => return Self::NotFound(msg.clone()),
-            StoreError::InvalidArgument(msg) => return Self::InvalidArgument(msg.clone()),
+            StoreError::InvalidArgument(msg) => {
+                return Self::InvalidArgument(meteroid_grpc_mapping::errors::coded(&value, msg));
+            }
             _ => {}
         }
         let err = Box::new(value.into_error());

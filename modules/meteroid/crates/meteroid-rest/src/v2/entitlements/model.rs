@@ -3,6 +3,7 @@
 use crate::AppState;
 use crate::v2::Reader;
 use crate::v2::bounds;
+use crate::v2::charges::{Cadence, Expiry, ExpiryUnit};
 use crate::v2::customers::resources::resource_refs;
 use crate::v2::ids;
 use crate::v2::problem::{Problem, ProblemCode};
@@ -15,6 +16,7 @@ use common_domain::ids::{
     BaseId, EntitlementEntityId, EntitlementId, FeatureId, ResourceId, ResourceTypeId,
     SubscriptionId, TenantId,
 };
+use meteroid_domain::credit_grants as grants;
 use meteroid_domain::entitlement_checks::LevelWindow;
 use meteroid_domain::entitlement_fold::{
     Condition, Contribution, Effect, EvalLevel, GrantValue, LimitValue as DomainLimit,
@@ -25,9 +27,10 @@ use meteroid_domain::entitlement_policy::{
 };
 use meteroid_domain::entitlements::{
     Entitlement as DomainEntitlement, EntitlementSpec, Feature, FeatureKind as DomainKind,
-    PeriodUnit, ValueType,
+    LimitCountedBy, PeriodUnit, ValueType,
 };
 use meteroid_domain::enums::FeatureStatusEnum;
+use meteroid_domain::price_components::CreditExpiry;
 use meteroid_domain::resources::{ResourceType, split_path};
 use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::repositories::ResourcesInterface;
@@ -41,7 +44,8 @@ use utoipa::ToSchema;
 
 /// The value a row gives, of the feature's type. A boolean takes `on` or `off`. A limit takes
 /// `limit`, `unlimited` or `off`: `off` means not entitled at all, while a limit of 0 is
-/// entitled to none. A value feature takes `number`, `text` (also a select's option) or `json`.
+/// entitled to none. A limit counted from credits takes `on` or `off`: its amount is the
+/// customer's balance. A value feature takes `number`, `text` (also a select's option) or `json`.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum EntitlementValue {
@@ -128,6 +132,11 @@ impl From<&GrantValue> for EntitlementValue {
 fn takes(kind: &DomainKind) -> &'static str {
     match kind {
         DomainKind::Boolean => "a boolean feature takes `on` or `off`",
+        DomainKind::Limit(LimitCountedBy::Credits(_)) => {
+            "a limit counted from credits takes `on` or `off`: its amount is the customer's \
+             balance, granted by credit charges. Set the credits on the plan's or the add-on's \
+             credit charges (included credits or a credit pack)"
+        }
         DomainKind::Limit(_) => "a limit takes `limit`, `unlimited` or `off`",
         DomainKind::Value(ValueType::Number { .. }) => "a number takes `number`",
         DomainKind::Value(ValueType::Text) => "a text takes `text`",
@@ -142,6 +151,13 @@ pub fn grant_value(value: &EntitlementValue, kind: &DomainKind) -> Result<GrantV
     let granted = match (value, kind) {
         (EntitlementValue::On(_), DomainKind::Boolean) => GrantValue::Boolean(true),
         (EntitlementValue::Off(_), DomainKind::Boolean) => GrantValue::Boolean(false),
+        (EntitlementValue::On(_), DomainKind::Limit(LimitCountedBy::Credits(_))) => {
+            GrantValue::Boolean(true)
+        }
+        (EntitlementValue::Off(_), DomainKind::Limit(LimitCountedBy::Credits(_))) => {
+            GrantValue::Boolean(false)
+        }
+        (_, DomainKind::Limit(LimitCountedBy::Credits(_))) => return Err(takes(kind).to_owned()),
         (EntitlementValue::Off(_), DomainKind::Limit(_)) => GrantValue::Limit(DomainLimit::Off),
         (EntitlementValue::Limit(LimitValue { limit }), DomainKind::Limit(_)) => {
             GrantValue::Limit(DomainLimit::Amount(*limit))
@@ -176,9 +192,13 @@ pub fn grant_value(value: &EntitlementValue, kind: &DomainKind) -> Result<GrantV
 pub enum AtLimit {
     /// Checks past the limit (plus `grace_percent`) are refused; nothing else stops the usage.
     Deny,
-    /// Checks are never refused; only a price on the same metric bills the overage.
+    /// Checks are never refused; only a price on the same metric bills the overage. On a limit
+    /// counted from credits: usage goes on past the balance, and the usage priced in the credit
+    /// unit is invoiced past zero, at its overage price per credit.
     AllowAndBill,
-    /// For a limit your app counts: what exists stays, nothing new is allowed.
+    /// For a limit your app counts: what exists stays, nothing new is allowed. On a limit
+    /// counted from credits: refused past the balance, and the usage priced in the credit unit
+    /// stops at zero.
     DenyNew,
 }
 
@@ -299,16 +319,16 @@ pub fn checked_policy(
     kind: &DomainKind,
     pointer: &str,
 ) -> Result<FeaturePolicy, Problem> {
-    if !matches!(kind, DomainKind::Limit(_)) {
+    let Some(counting) = kind.limit_counting() else {
         return Err(Problem::field(
             pointer,
             "invalid",
             "Only a limit has a policy",
         ));
-    }
+    };
     let policy = FeaturePolicy::from(policy);
     policy
-        .validate(kind.counted_by_app())
+        .validate(counting)
         .map_err(|error| Problem::field(pointer, "invalid", error.to_string()))?;
     Ok(policy)
 }
@@ -572,6 +592,148 @@ pub struct FeatureFacts {
     pub applies_per: Option<ResourceTypeRef>,
 }
 
+// ── Credits a row's owner grants ────────────────────────────────────
+
+/// Why the dashboard does not edit a grant's credits from the grant: they are edited on the
+/// credit charges.
+#[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CreditsLocked {
+    /// A published version's: edit its draft.
+    Published,
+    /// Several credit charges grant them.
+    SeveralCharges,
+    /// They differ between the charge's prices (currencies, terms, options).
+    Varies,
+    /// An add-on is one charge, which does not grant them.
+    AddOn,
+}
+
+/// What the owner's credit charges of one kind grant of the unit.
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
+pub struct GrantedCreditAmount {
+    /// Credits, the charges' sum; absent when it varies.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        with = "rust_decimal::serde::str_option"
+    )]
+    #[schema(value_type = Option<String>, format = "decimal", example = "1000")]
+    pub amount: Option<Decimal>,
+    /// The credits differ between the charge's prices: no single amount.
+    pub varies: bool,
+    /// A price of the charges is not zero: a credit pack, rather than included credits.
+    pub paid: bool,
+    /// Why the dashboard does not edit them from the grant; absent, it does. Through the API,
+    /// edit the charge.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locked: Option<CreditsLocked>,
+    /// How often they are granted, as every price granting them bills; absent for those granted
+    /// once, or when the prices differ (`cadence_varies`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cadence: Option<Cadence>,
+    pub cadence_varies: bool,
+    /// When they expire, as every price granting them says; absent when they never expire, or
+    /// when the prices differ (`expiry_varies`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expires_after: Option<Expiry>,
+    pub expiry_varies: bool,
+}
+
+/// The overage price per credit in one currency: the usage charges' own, else the credit
+/// unit's value there.
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
+pub struct CreditOveragePrice {
+    pub currency: String,
+    /// Absent when none applies (credits past zero are then billed at nothing), or when it
+    /// varies.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        with = "rust_decimal::serde::str_option"
+    )]
+    #[schema(value_type = Option<String>, format = "decimal", example = "0.002")]
+    pub price: Option<Decimal>,
+    /// The usage charges priced in the unit bill different prices.
+    pub varies: bool,
+}
+
+/// What a plan version's or an add-on's credit charges grant of a limit's credit unit. Read
+/// only: the credits are written on the charges.
+#[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
+pub struct GrantedCredits {
+    /// The credit unit, by code.
+    pub unit: String,
+    /// Included credits and credit packs granted every billing period; absent without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub per_cycle: Option<GrantedCreditAmount>,
+    /// Those granted once, on the subscription's first invoice; absent without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub once: Option<GrantedCreditAmount>,
+    /// A plan version's, when the feature allows overage: one per currency its usage in the
+    /// unit is priced in.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub overage_prices: Vec<CreditOveragePrice>,
+}
+
+fn credit_expiry(expiry: CreditExpiry) -> Expiry {
+    match expiry {
+        CreditExpiry::Day(days) => Expiry {
+            unit: ExpiryUnit::Days,
+            value: Some(days),
+        },
+        CreditExpiry::Month(months) => Expiry {
+            unit: ExpiryUnit::Months,
+            value: Some(months),
+        },
+        CreditExpiry::BillingPeriod => Expiry {
+            unit: ExpiryUnit::BillingPeriod,
+            value: None,
+        },
+    }
+}
+
+fn credit_amount(amount: &grants::CreditAmount) -> Option<GrantedCreditAmount> {
+    use grants::{Agreed, NotEditable};
+    amount.granted?;
+    Some(GrantedCreditAmount {
+        cadence: amount.cadence.and_then(Agreed::one).map(Cadence::from),
+        cadence_varies: amount.cadence == Some(Agreed::Varies),
+        expires_after: amount
+            .expiry
+            .and_then(Agreed::one)
+            .flatten()
+            .map(credit_expiry),
+        expiry_varies: amount.expiry == Some(Agreed::Varies),
+        amount: amount.amount().map(|a| a.normalize()),
+        varies: amount.varies(),
+        paid: amount.paid,
+        locked: amount.not_editable.map(|reason| match reason {
+            NotEditable::Published => CreditsLocked::Published,
+            NotEditable::SeveralCharges => CreditsLocked::SeveralCharges,
+            NotEditable::Varies => CreditsLocked::Varies,
+            NotEditable::AddOn => CreditsLocked::AddOn,
+        }),
+    })
+}
+
+impl From<&grants::CreditGrant> for GrantedCredits {
+    fn from(grant: &grants::CreditGrant) -> Self {
+        GrantedCredits {
+            unit: grant.unit_code.clone(),
+            per_cycle: credit_amount(&grant.amounts.per_cycle),
+            once: credit_amount(&grant.amounts.once),
+            overage_prices: grant
+                .overage_prices
+                .iter()
+                .map(|price| CreditOveragePrice {
+                    currency: price.currency.clone(),
+                    price: price.price.map(|p| p.normalize()),
+                    varies: price.varies,
+                })
+                .collect(),
+        }
+    }
+}
+
 // ── Rows ────────────────────────────────────────────────────────────
 
 /// A value given to a feature by its owner (a plan version, an add-on, a subscription, a
@@ -613,6 +775,10 @@ pub struct Entitlement {
     /// A `set` row's own policy for its limit, in place of the feature's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub policy: Option<Policy>,
+    /// A limit counted from credits, in a plan version's or an add-on's list: the credits its
+    /// credit charges grant of the unit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credits: Option<GrantedCredits>,
     /// What the row belongs to.
     pub owner: EntitlementOwner,
     /// Who wrote this version; absent when it was not recorded.
@@ -675,6 +841,10 @@ pub struct EntitlementInput {
     #[serde(default)]
     #[schema(read_only, value_type = Option<EntitlementOwner>)]
     pub owner: Option<serde_json::Value>,
+    /// Read-only: ignored. Credits are set on the credit charges.
+    #[serde(default)]
+    #[schema(read_only, value_type = Option<GrantedCredits>)]
+    pub credits: Option<serde_json::Value>,
     /// Read-only: ignored.
     #[serde(default)]
     #[schema(read_only, value_type = Option<ChangeActor>)]
@@ -715,6 +885,8 @@ pub fn change_actor(actor: &Actor) -> ChangeActor {
 pub struct FeatureKey {
     pub code: String,
     pub applies_per: Option<ResourceTypeId>,
+    /// A limit counted from credits: its owners' credit charges grant its amounts.
+    pub counted_from_credits: bool,
 }
 
 impl From<&Feature> for FeatureKey {
@@ -722,6 +894,7 @@ impl From<&Feature> for FeatureKey {
         FeatureKey {
             code: feature.code.clone(),
             applies_per: feature.level_type_id,
+            counted_from_credits: feature.kind.credit_unit_id().is_some(),
         }
     }
 }
@@ -734,6 +907,8 @@ pub struct Codes {
     pub types: HashMap<ResourceTypeId, String>,
     pub resources: HashMap<ResourceId, ResourceRef>,
     pub refs: Refs,
+    /// The credits owners' charges grant, by owner and feature counted from credits.
+    pub credits: HashMap<(EntitlementEntityId, FeatureId), GrantedCredits>,
 }
 
 impl Codes {
@@ -856,6 +1031,7 @@ impl Codes {
             valid_until: row.valid_until.map(Into::into),
             reason: row.reason,
             policy: row.policy_override.as_ref().map(Into::into),
+            credits: self.credits.get(&(row.entity, row.feature_id)).cloned(),
             owner: owner_of(&row.entity, None),
             created_by: row.created_by.as_ref().map(change_actor),
             created_at: row.lineage_created_at.into(),

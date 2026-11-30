@@ -1821,23 +1821,36 @@ impl CustomerCreditStatementRow {
 }
 
 /// Per active subscription of `customers` (a subquery), each denomination it charges usage in,
-/// upper-cased, with what its plan version does once the credit runs out. A component without a
-/// price (a legacy one) counts in the subscription currency.
+/// upper-cased, with the rule in effect once its credit runs out (`credit_rules::effective_rule`).
+/// A component without a price (a legacy one) counts in the subscription currency.
 fn plan_credit_rules(customers: &str) -> String {
+    let rule = crate::query::credit_rules::effective_rule(
+        "c.credit_exhausted_rule",
+        "c.credit_exhausted_caps",
+        "c.denomination",
+        "cf.allows",
+    );
     format!(
-        "SELECT DISTINCT s.customer_id, s.id AS subscription_id, p.name AS plan_name,
-                upper(btrim(COALESCE(cu.code, s.currency))) AS denomination,
-                COALESCE(pv.credit_exhausted_rule, 'INVOICE') AS credit_exhausted_rule,
-                pv.credit_exhausted_caps
-         FROM subscription s
-         JOIN plan_version pv ON pv.id = s.plan_version_id AND pv.tenant_id = s.tenant_id
-         JOIN plan p ON p.id = pv.plan_id
-         JOIN subscription_component sc ON sc.subscription_id = s.id
-         LEFT JOIN price pr ON pr.id = sc.price_id
-         LEFT JOIN credit_unit cu ON cu.id = pr.credit_unit_id
-         WHERE s.tenant_id = $1 AND s.customer_id IN ({customers})
-           AND s.status IN ('ACTIVE', 'TRIAL_ACTIVE')
-           AND (pr.id IS NULL OR pr.pricing->>'type' IN ('Usage', 'Capacity'))"
+        "SELECT c.customer_id, c.subscription_id, c.plan_name, c.denomination,
+                {rule} AS credit_exhausted_rule, c.credit_exhausted_caps,
+                cf.feature_id AS set_by_feature_id, cf.feature_name AS set_by_feature_name
+         FROM (
+             SELECT DISTINCT s.customer_id, s.id AS subscription_id, p.name AS plan_name,
+                    upper(btrim(COALESCE(cu.code, s.currency))) AS denomination,
+                    cu.id AS credit_unit_id,
+                    pv.credit_exhausted_rule, pv.credit_exhausted_caps
+             FROM subscription s
+             JOIN plan_version pv ON pv.id = s.plan_version_id AND pv.tenant_id = s.tenant_id
+             JOIN plan p ON p.id = pv.plan_id
+             JOIN subscription_component sc ON sc.subscription_id = s.id
+             LEFT JOIN price pr ON pr.id = sc.price_id
+             LEFT JOIN credit_unit cu ON cu.id = pr.credit_unit_id
+             WHERE s.tenant_id = $1 AND s.customer_id IN ({customers})
+               AND s.status IN ('ACTIVE', 'TRIAL_ACTIVE')
+               AND (pr.id IS NULL OR pr.pricing->>'type' IN ('Usage', 'Capacity'))
+         ) c
+         LEFT JOIN ({features}) cf ON cf.credit_unit_id = c.credit_unit_id",
+        features = crate::query::credit_rules::CREDIT_FEATURE_RULES,
     )
 }
 

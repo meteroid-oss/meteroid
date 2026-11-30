@@ -2,6 +2,9 @@ syntax = "proto3";
 
 package meteroid.api.entitlements.v1;
 
+import "api/prices/v1/models.proto";
+import "api/shared/v1/shared.proto";
+
 enum CalendarUnit {
   HOUR = 0;
   DAY = 1;
@@ -234,6 +237,7 @@ message EffectiveEntitlement {
     BooleanEntitlement boolean = 2;
     MeteredEntitlement metered = 3;
     ConfigEntitlement config = 4;
+    CreditBalanceEntitlement credit_balance = 7;
   }
   // Highest-priority entity that contributed to the final value, with its human-readable name.
   ResolvedOrigin origin = 5;
@@ -242,6 +246,12 @@ message EffectiveEntitlement {
 
   message BooleanEntitlement {
     bool enabled = 1;
+  }
+  // A limit counted from a credit balance.
+  message CreditBalanceEntitlement {
+    bool enabled = 1;
+    // The customer's balance in the feature's credit unit, never below 0; unset when off.
+    optional string remaining = 2;
   }
   message ConfigEntitlement {
     ConfigValue value = 1;
@@ -340,12 +350,16 @@ enum LimitCountedBy {
   LIMIT_COUNTED_BY_UNSPECIFIED = 0;
   LIMIT_COUNTED_BY_EVENTS = 1;
   LIMIT_COUNTED_BY_APP = 2;
+  // The customer's balance in a credit unit: rows are on or off, the balance is the amount.
+  LIMIT_COUNTED_BY_CREDITS = 3;
 }
 
 message FeatureLimitSpec {
   LimitCountedBy counted_by = 1;
   // EVENTS only.
   optional string metric_id = 2;
+  // CREDITS only.
+  optional string credit_unit_id = 3;
 }
 
 enum PolicyResets {
@@ -505,10 +519,21 @@ message DecidingCandidate {
   optional EntitlementValue value = 3;
 }
 
+// A limit counted from a credit balance: the customer's wallet in its unit, as the check read it.
+message CreditBalanceExplain {
+  // Unset without a wallet in the unit, which reads 0.
+  optional string wallet_id = 1;
+  string balance = 2;
+  string as_of = 3;
+  // The usage not invoiced yet is taken out; else the ledger's balance.
+  bool live = 4;
+}
+
 message LevelExplain {
   repeated Contribution contributions = 1;
   repeated DecidingCandidate candidates = 2;
   repeated AppCountExplain app_counts = 3;
+  optional CreditBalanceExplain credit_balance = 4;
 }
 
 // A feature at one level of the path: the customer, or its resource.
@@ -529,6 +554,8 @@ message EntitlementLevelState {
   optional LevelExplain explain = 12;
   // Past the limit of a level that allows and bills.
   bool in_overage = 13;
+  // A limit counted from a credit balance: the balance, never below 0.
+  optional string remaining = 14;
 }
 
 // A feature at one level, as the snapshot reads it: no request, so no decision.
@@ -548,6 +575,8 @@ message SnapshotLevel {
   optional Contribution origin = 9;
   // Metering could not answer for `used`, which is unset.
   bool usage_unavailable = 10;
+  // A limit counted from a credit balance: the balance, never below 0.
+  optional string remaining = 11;
 }
 
 message SnapshotFeature {
@@ -561,4 +590,65 @@ message SnapshotFeature {
 message CheckedFeature {
   string id = 1;
   string code = 2;
+}
+
+// Which credit charges a grant amount reads: those granted every billing period, or once (on the
+// subscription's first invoice).
+enum CreditGrantPeriod {
+  CREDIT_GRANT_PERIOD_UNSPECIFIED = 0;
+  CREDIT_GRANT_PERIOD_CYCLE = 1;
+  CREDIT_GRANT_PERIOD_ONCE = 2;
+}
+
+// Why a grant amount is not edited from the grant: it is edited in pricing.
+enum CreditGrantLock {
+  CREDIT_GRANT_LOCK_UNSPECIFIED = 0;
+  // A published version's: edit its draft.
+  CREDIT_GRANT_LOCK_PUBLISHED = 1;
+  CREDIT_GRANT_LOCK_SEVERAL_CHARGES = 2;
+  // The credits differ between the charge's prices (currencies, terms, options).
+  CREDIT_GRANT_LOCK_VARIES = 3;
+  // An add-on is one charge, which does not grant this period.
+  CREDIT_GRANT_LOCK_ADD_ON = 4;
+}
+
+// What an owner's credit charges of one period grant of the unit.
+message CreditGrantAmount {
+  // Credits, a decimal; unset without a charge, or when it varies.
+  optional string amount = 1;
+  bool varies = 2;
+  // A price of the charges is not zero: a credit pack, whose price a grant edit never changes.
+  bool paid = 3;
+  uint32 charges = 4;
+  // Set from the grant with SetCreditGrantAmount; else see `lock`.
+  bool editable = 5;
+  CreditGrantLock lock = 6;
+  // How often the credits are granted, as every price granting them bills; unset for once,
+  // without a charge, or when the prices differ (`cadence_varies`).
+  optional meteroid.api.shared.v1.BillingPeriod cadence = 7;
+  bool cadence_varies = 8;
+  // When the credits expire, as every price granting them says; unset when they never expire,
+  // without a charge, or when the prices differ (`expiry_varies`).
+  optional meteroid.api.prices.v1.CreditPackExpiry expiry = 9;
+  bool expiry_varies = 10;
+}
+
+// The overage price per credit in one currency: the components' own, else the unit's value.
+message CreditOveragePrice {
+  string currency = 1;
+  // Major units of `currency` per credit; unset when none applies or it varies.
+  optional string price = 2;
+  bool varies = 3;
+}
+
+// A limit counted from credits on a plan version or an add-on, read from its credit charges.
+message CreditGrant {
+  string feature_id = 1;
+  EntitlementEntity owner = 2;
+  string credit_unit_id = 3;
+  string credit_unit_code = 4;
+  CreditGrantAmount per_cycle = 5;
+  CreditGrantAmount once = 6;
+  // A plan version's, under allow overage: per currency its usage in the unit is priced in.
+  repeated CreditOveragePrice overage_prices = 7;
 }

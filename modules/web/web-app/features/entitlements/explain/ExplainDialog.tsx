@@ -1,5 +1,13 @@
 import { toJsonString } from '@bufbuild/protobuf'
-import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, Skeleton } from '@md/ui'
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Skeleton,
+} from '@md/ui'
 import { toast } from 'sonner'
 
 import { CustomerSelect } from '@/features/customers/CustomerSelect'
@@ -12,7 +20,12 @@ import {
 } from '@/features/entitlements/explain/CheckForm'
 import { ComputationTrace } from '@/features/entitlements/explain/ComputationTrace'
 import { EvaluateFor } from '@/features/entitlements/explain/EvaluateFor'
-import { type Target, curlPost, isTargetReady, restCheckBody } from '@/features/entitlements/explain/checkRequest'
+import {
+  type Target,
+  curlPost,
+  isTargetReady,
+  restCheckBody,
+} from '@/features/entitlements/explain/checkRequest'
 import { useExplain } from '@/features/entitlements/explain/useExplain'
 import { env } from '@/lib/env'
 import { copyToClipboard } from '@/lib/helpers'
@@ -27,18 +40,24 @@ type Props = {
   onClose: () => void
 }
 
-export const ExplainDialog = ({ customer: fixed, feature: preset, target: initial, onClose }: Props) => {
+export const ExplainDialog = ({
+  customer: fixed,
+  feature: preset,
+  target: initial,
+  onClose,
+}: Props) => {
   const subject = useCheckSubject({ customer: fixed, feature: preset, target: initial })
   const { customerId, customerName, feature, target } = subject
-  const { methods, amounts, withRequested, withCount } = useCheckAmounts(feature)
+  const { methods, amounts, withRequested, withCount, requestedUnit } = useCheckAmounts(feature)
 
   const check = useExplain(customerId ?? '', feature?.code, target, !!amounts, amounts)
   const data = customerId ? check.data : undefined
 
   const copyRequest = () => {
     if (!feature || !customerId) return
-    copyToClipboard(curlPost(env.meteroidRestApiUri, customerId, restCheckBody(feature.code, target, amounts)), () =>
-      toast.success('Copied')
+    copyToClipboard(
+      curlPost(env.meteroidRestApiUri, customerId, restCheckBody(feature.code, target, amounts)),
+      () => toast.success('Copied')
     )
   }
 
@@ -85,13 +104,18 @@ export const ExplainDialog = ({ customer: fixed, feature: preset, target: initia
           <CheckAmountsFields
             methods={methods}
             withCount={withCount}
+            requestedUnit={requestedUnit}
             className="max-w-md"
             inputClassName="h-8 text-[13px]"
           />
         )}
 
-        {feature && customerId && isTargetReady(target) && check.isLoading && <Skeleton className="h-32 w-full" />}
-        {customerId && check.error && <p className="text-sm text-destructive">{check.error.rawMessage}</p>}
+        {feature && customerId && isTargetReady(target) && check.isLoading && (
+          <Skeleton className="h-32 w-full" />
+        )}
+        {customerId && check.error && (
+          <p className="text-sm text-destructive">{check.error.rawMessage}</p>
+        )}
         {data && feature && customerId && (
           <ComputationTrace
             data={data}
@@ -111,8 +135,9 @@ export const ExplainDialog = ({ customer: fixed, feature: preset, target: initia
               size="sm"
               variant="outline"
               onClick={() =>
-                copyToClipboard(toJsonString(CheckEntitlementResponseSchema, data, { prettySpaces: 2 }), () =>
-                  toast.success('Copied')
+                copyToClipboard(
+                  toJsonString(CheckEntitlementResponseSchema, data, { prettySpaces: 2 }),
+                  () => toast.success('Copied')
                 )
               }
             >

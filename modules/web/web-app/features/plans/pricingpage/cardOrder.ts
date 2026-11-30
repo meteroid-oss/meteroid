@@ -30,7 +30,7 @@ const KIND_READING: Record<PricingCharge_Kind, string> = {
   [PricingCharge_Kind.SEATS]: 'Per seat',
   [PricingCharge_Kind.USAGE]: 'Usage',
   [PricingCharge_Kind.ONE_TIME]: 'One-time fee',
-  [PricingCharge_Kind.CREDIT_PACK]: 'Credit pack',
+  [PricingCharge_Kind.CREDIT_PACK]: 'Credits',
 }
 
 /** The rows of `card` (the server's reading with the draft's order), in its order; without one
@@ -55,20 +55,18 @@ export const orderRows = (
       lead: false,
     }))
   }
-  const rows = price.extras.map(
-    (item, index): OrderRow => ({
-      id: item.productIds.join(',') || `item-${index}`,
-      productIds: item.productIds,
-      name:
-        item.kind === CardExtra_Kind.BASE
-          ? 'Base price'
-          : item.name || charge(item.productIds[0])?.name || 'Charge',
-      reading: extraLabel(item, currency, locale, price.period).replace(/^\+ /, ''),
-      hideable: !item.lead && item.productIds.length > 0,
-      hidden: false,
-      lead: item.lead,
-    })
-  )
+  const rows = price.extras.map((item, index): OrderRow => ({
+    id: item.productIds.join(',') || `item-${index}`,
+    productIds: item.productIds,
+    name:
+      item.kind === CardExtra_Kind.BASE
+        ? 'Base price'
+        : item.name || charge(item.productIds[0])?.name || 'Charge',
+    reading: extraLabel(item, currency, locale, price.period).replace(/^\+ /, ''),
+    hideable: !item.lead && item.productIds.length > 0,
+    hidden: false,
+    lead: item.lead,
+  }))
   // Left off, a charge is not on the card: its row stays, to be put back.
   const shown = new Set(price.extras.flatMap(item => item.productIds))
   const left = hidden

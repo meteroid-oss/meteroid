@@ -4,7 +4,12 @@ import { useQueries } from '@tanstack/react-query'
 
 import { type Target } from '@/features/entitlements/explain/checkRequest'
 import { useExplain } from '@/features/entitlements/explain/useExplain'
-import { clausesOf, resolvedEntitlementValue, valueRank } from '@/features/entitlements/model'
+import {
+  clausesOf,
+  isCreditCounted,
+  resolvedEntitlementValue,
+  valueRank,
+} from '@/features/entitlements/model'
 import { plainValue } from '@/features/entitlements/rows/grantDisplay'
 import {
   type OverrideColumn,
@@ -41,25 +46,38 @@ export function OverridePreview({
 }) {
   const transport = useTransport()
   const target: Target = resource
-    ? { kind: 'adhoc', type: resource.type, keyValue: resource.selector[resource.type.keys[0]] ?? '', attributes: {} }
+    ? {
+        kind: 'adhoc',
+        type: resource.type,
+        keyValue: resource.selector[resource.type.keys[0]] ?? '',
+        attributes: {},
+      }
     : { kind: 'customer' }
   const check = useExplain(customerId, feature.code, target)
   const level = check.data?.levels.find(l => (l.resourceTypeId ?? undefined) === typeId)
   const ownLevel = typeId === (feature.levelResourceTypeId || undefined)
 
   const subscriptions = useResourceSubscriptions(customerId)
-  const deciding = level?.decidingSubscriptionId ? subscriptions.byId.get(level.decidingSubscriptionId) : undefined
-  // A plan's resolved value is its own level's: other levels show now only.
+  const deciding = level?.decidingSubscriptionId
+    ? subscriptions.byId.get(level.decidingSubscriptionId)
+    : undefined
+  // A plan's resolved value is its own level's, and never a credit limit's: those show now only.
   const plansQuery = useQuery(
     listPlans,
-    deciding && ownLevel ? { pagination: { page: 0, perPage: LADDER_PAGE_SIZE } } : skipToken
+    deciding && ownLevel && !isCreditCounted(feature)
+      ? { pagination: { page: 0, perPage: LADDER_PAGE_SIZE } }
+      : skipToken
   )
   const { upgrade, downgrade }: ReturnType<typeof planNeighbours> =
     deciding && plansQuery.data ? planNeighbours(plansQuery.data.plans, deciding.planId) : {}
   const neighbours = [upgrade, downgrade].flatMap(p => (p ? [p] : []))
   const resolved = useQueries({
     queries: neighbours.map(p =>
-      createQueryOptions(getResolvedEntitlementsForPlanVersion, { planVersionId: p.activeVersion!.id }, { transport })
+      createQueryOptions(
+        getResolvedEntitlementsForPlanVersion,
+        { planVersionId: p.activeVersion!.id },
+        { transport }
+      )
     ),
   })
 
@@ -78,7 +96,9 @@ export function OverridePreview({
     tier: resource ? Tier.RESOURCE_OVERRIDE : Tier.CUSTOMER,
     plans: neighbours.map((p, i) => ({
       label: `On ${p.name}`,
-      value: resolvedEntitlementValue(resolved[i]?.data?.entitlements.find(e => e.feature?.id === feature.id)),
+      value: resolvedEntitlementValue(
+        resolved[i]?.data?.entitlements.find(e => e.feature?.id === feature.id)
+      ),
     })),
   })
   if (!columns) return null
@@ -114,12 +134,17 @@ export function OverridePreview({
               {columns.map((c, i) => (
                 <td
                   key={c.label}
-                  className={cn('px-3 py-2 font-medium tabular-nums', i > 0 && isLoss(c, feature) && 'text-warning')}
+                  className={cn(
+                    'px-3 py-2 font-medium tabular-nums',
+                    i > 0 && isLoss(c, feature) && 'text-warning'
+                  )}
                 >
                   {display(c.with, feature)}
                   {c.addOnsDropped > 0 && (
                     <div className="text-xs font-normal text-muted-foreground">
-                      {c.addOnsDropped === 1 ? 'add-on not counted' : `${c.addOnsDropped} add-ons not counted`}
+                      {c.addOnsDropped === 1
+                        ? 'add-on not counted'
+                        : `${c.addOnsDropped} add-ons not counted`}
                     </div>
                   )}
                 </td>

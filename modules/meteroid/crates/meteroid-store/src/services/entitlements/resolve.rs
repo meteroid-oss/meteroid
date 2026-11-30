@@ -1,6 +1,8 @@
 //! Resolution (ADR 0011 §3.2, §3.3, §3.7): every level on the check's path, each decided by one
 //! subscription and folded alone. One batched query set loads the customer's rows.
 use crate::Store;
+use crate::hooks::CreditControlHooks;
+use crate::hooks::CreditSpender;
 use crate::repositories::resources::load_for_check;
 use crate::services::entitlements::limits::load_metrics;
 use crate::services::entitlements::limits::rules::{BillingCyclePeriod, compute_usage_period};
@@ -8,10 +10,12 @@ use crate::services::subscriptions::effective_plan::effective_plan_versions;
 use crate::store::PgConn;
 use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::ids::{
-    AddOnId, AliasOr, BillableMetricId, CustomerId, EntitlementEntityId, FeatureId,
+    AddOnId, AliasOr, BillableMetricId, CreditUnitId, CustomerId, EntitlementEntityId, FeatureId,
     ManagedQuantityId, PlanId, PlanVersionId, ProductId, ResourceId, ResourceTypeId,
     SubscriptionId, TenantId,
 };
+use diesel_models::credit_units::CreditUnitRow;
+use diesel_models::customer_credit::CustomerCreditAccountRow;
 use diesel_models::customers::CustomerRow;
 use diesel_models::entitlement_app_counts::EntitlementAppCountRow;
 use diesel_models::entitlements::{EntitlementRow, FeatureRow};
@@ -33,12 +37,15 @@ use itertools::Itertools;
 use meteroid_domain::BillableMetric;
 use meteroid_domain::StoreResult;
 use meteroid_domain::UsagePeriod;
+use meteroid_domain::credit::WalletStatus;
 use meteroid_domain::deciding_subscription::{Candidate, Deciding, deciding};
+use meteroid_domain::entitlement_checks::CreditBalance;
 use meteroid_domain::entitlement_checks::{
     DecidingCandidate, FeatureScope, LevelUsage, LevelValue, LevelWindow, ResolvedCustomer,
     ResolvedFeature, ResolvedLevel, Uncountable,
 };
 use meteroid_domain::entitlement_etag::next_change;
+use meteroid_domain::entitlement_fold::GrantValue;
 use meteroid_domain::entitlement_fold::{EvalLevel, FoldRow, Folded, fold};
 use meteroid_domain::entitlement_levels::{levels_on_path, resource_required};
 use meteroid_domain::entitlements::{Entitlement, Feature, FeatureKind, LimitCountedBy};
@@ -817,7 +824,7 @@ impl Store {
             .await?
         {
             Counting::Known(used) => Ok(used),
-            Counting::Uncountable(_) => Ok(None),
+            Counting::Uncountable(_) | Counting::Balance(_) => Ok(None),
             Counting::Metered { metric, period } => self
                 .usage_client
                 .fetch_total_usage(&tenant_id, &customer_id, &metric, period)
@@ -854,6 +861,7 @@ impl Store {
         {
             Counting::Known(used) => return Ok(LevelUsage::Read(used)),
             Counting::Uncountable(cause) => return Ok(LevelUsage::Uncountable(cause)),
+            Counting::Balance(credit) => return Ok(LevelUsage::Balance(credit)),
             Counting::Metered { metric, period } => (metric, period),
         };
         if reading.metering_down.load(Ordering::Relaxed) {
@@ -893,8 +901,9 @@ impl Store {
         }
     }
 
-    /// What a level's usage takes: an exact app count, nothing, or a metering read of the
-    /// metric's events reaching its resource over its window; or why it cannot be counted.
+    /// What a level's usage takes: an exact app count, a credit balance, nothing, or a metering
+    /// read of the metric's events reaching its resource over its window; or why it cannot be
+    /// counted.
     #[allow(clippy::too_many_arguments)]
     async fn level_counting(
         &self,
@@ -933,6 +942,23 @@ impl Store {
                     .map_or(Decimal::ZERO, |row| row.count),
                 };
                 return Ok(Counting::Known(Some(count.max(Decimal::ZERO))));
+            }
+            FeatureKind::Limit(LimitCountedBy::Credits(unit_id)) => {
+                if level.value != LevelValue::Value(GrantValue::Boolean(true)) {
+                    return Ok(Counting::Known(None));
+                }
+                let mut conn = self.get_conn().await?;
+                return credit_balance(
+                    &mut conn,
+                    self.hooks.credit.as_ref(),
+                    tenant_id,
+                    customer_id,
+                    unit_id,
+                    credit_spender(feature, level),
+                    now,
+                )
+                .await
+                .map(Counting::Balance);
             }
             FeatureKind::Limit(LimitCountedBy::Events(metric_id)) => metric_id,
             _ => return Ok(Counting::Known(None)),
@@ -984,10 +1010,75 @@ pub const CHECK_USAGE_DEADLINE: std::time::Duration = std::time::Duration::from_
 enum Counting {
     Known(Option<Decimal>),
     Uncountable(Uncountable),
+    Balance(CreditBalance),
     Metered {
         metric: Box<BillableMetric>,
         period: UsagePeriod,
     },
+}
+
+/// Whose usage a credit limit's level reads the balance for: the subscription deciding it, and the
+/// feature's product.
+pub(crate) fn credit_spender(feature: &Feature, level: &ResolvedLevel) -> CreditSpender {
+    CreditSpender {
+        subscription_id: level.deciding_subscription,
+        product_id: feature.product.as_ref().map(|product| product.id),
+    }
+}
+
+/// What `spender` can spend of the customer's wallet in a credit unit (§3.15): the ledger's, or the
+/// live engine's through `hooks`. No wallet reads 0.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn credit_balance(
+    conn: &mut PgConn,
+    hooks: &dyn CreditControlHooks,
+    tenant_id: TenantId,
+    customer_id: CustomerId,
+    unit_id: CreditUnitId,
+    spender: CreditSpender,
+    now: DateTime<Utc>,
+) -> StoreResult<CreditBalance> {
+    let can_pause = hooks.available();
+    let unit = CreditUnitRow::find_by_id(conn, tenant_id, unit_id)
+        .await?
+        .ok_or_else(|| Report::new(StoreError::ValueNotFound(format!("credit unit {unit_id}"))))?;
+    let Some(wallet) =
+        CustomerCreditAccountRow::find_by_currency(conn, tenant_id, customer_id, &unit.code)
+            .await?
+    else {
+        return Ok(CreditBalance {
+            wallet_id: None,
+            balance: Decimal::ZERO,
+            low: true,
+            as_of: now,
+            live: false,
+            usage_at_zero: meteroid_domain::credit_exhausted::UsageAtZero::FollowPlan,
+            can_pause,
+        });
+    };
+    let read = hooks.wallet_balance(conn, &wallet, spender, now).await?;
+    let scale = u32::try_from(unit.precision).map_err(|_| {
+        Report::new(StoreError::BillingInvariantViolated(format!(
+            "credit unit {} has precision {}",
+            unit.id, unit.precision
+        )))
+    })?;
+    let status = WalletStatus::classify(
+        read.balance_minor,
+        &wallet.low_balance_thresholds_minor,
+        None,
+        read.balance_minor,
+        false,
+    );
+    Ok(CreditBalance {
+        wallet_id: Some(wallet.id),
+        balance: Decimal::new(read.balance_minor, scale),
+        low: status != WalletStatus::Healthy,
+        as_of: read.as_of,
+        live: read.live,
+        usage_at_zero: wallet.usage_at_zero.into(),
+        can_pause,
+    })
 }
 
 /// The reads of one check, snapshot or readout: once metering fails, the others answer

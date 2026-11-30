@@ -6,7 +6,11 @@ import { LimitOrigin } from '@/rpc/portal/customer/v1/models_pb'
 import { clampPct, decimalStr } from './format'
 import { boundaryDay, boundaryMonth } from './walletFormat'
 
-import type { LimitGroupUsage, UsageLimitStatus } from '@/rpc/portal/customer/v1/models_pb'
+import type {
+  CreditLimitStatus,
+  LimitGroupUsage,
+  UsageLimitStatus,
+} from '@/rpc/portal/customer/v1/models_pb'
 
 type Window = 'Daily' | 'Weekly' | 'Monthly' | 'Yearly'
 
@@ -90,4 +94,45 @@ export const limitReachedCopy = (limit: UsageLimitStatus, freePlan: boolean) => 
     ? `${subject} has used all ${amount}${span}.${resumes ? ` Full access for it returns on ${resumes}.` : ''}`
     : `You've used all ${amount}${span}.${resumes ? ` Full access returns on ${resumes}.` : ''}`
   return { title, text }
+}
+
+/** The unit's name for this many credits: "1 Email credit", "600 Email credits". */
+const creditUnitNoun = (limit: CreditLimitStatus) =>
+  Math.abs(Number(limit.remaining)) === 1
+    ? limit.unitName || 'credit'
+    : limit.unitPluralName || 'credits'
+
+/** "600 Email credits left". */
+export const creditsLeft = (limit: CreditLimitStatus) =>
+  `${decimalStr(limit.remaining)} ${creditUnitNoun(limit)} left`
+
+/** Nothing left, and usage goes on billed past zero (allow overage) rather than refused. */
+export const billedPastBalance = (limit: CreditLimitStatus) =>
+  limit.billedPastZero && !limit.exhausted && !(Number(limit.remaining) > 0)
+
+export type CreditLimitTone = 'danger' | 'warn' | 'default'
+
+/**
+ * What the limit card reads: once used up under allow overage, "Overage billed", or "Overage billed
+ * up to a limit" when a plan caps it (refused past the cap); else the credits left.
+ */
+export const creditLimitReading = (
+  limit: CreditLimitStatus
+): { text: string; tone: CreditLimitTone } =>
+  limit.exhausted
+    ? { text: creditsLeft(limit), tone: 'danger' }
+    : billedPastBalance(limit)
+      ? {
+          text: limit.overageCapped ? 'Overage billed up to a limit' : 'Overage billed',
+          tone: 'warn',
+        }
+      : { text: creditsLeft(limit), tone: limit.warning ? 'warn' : 'default' }
+
+/** The banner copy for a feature its credit balance no longer covers. */
+export const creditExhaustedCopy = (limit: CreditLimitStatus) => {
+  const plural = limit.unitPluralName || 'credits'
+  return {
+    title: `No ${plural} left`,
+    text: `${limit.name} is unavailable until you add ${plural}.`,
+  }
 }

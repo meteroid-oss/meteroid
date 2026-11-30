@@ -8,6 +8,8 @@ export type ChoiceCardOption<T extends string = string> = {
   label: string
   hint?: string
   icon?: ReactNode
+  /** Beside the label, e.g. the upgrade chip of a locked option. */
+  badge?: ReactNode
   disabled?: boolean
 }
 
@@ -52,8 +54,9 @@ export const ChoiceCards = <T extends string>({
       >
         {option.icon && <span className="mt-choice-icon [&_svg]:size-3.5">{option.icon}</span>}
         <span className={cn('flex min-w-0 flex-col gap-0.5', option.icon && 'pr-6')}>
-          <span className="text-[13px] font-medium leading-[18px] text-foreground">
+          <span className="flex items-center gap-1.5 text-[13px] font-medium leading-[18px] text-foreground">
             {option.label}
+            {option.badge}
           </span>
           {option.hint && (
             <span className="text-xs leading-[16px] text-muted-foreground">{option.hint}</span>

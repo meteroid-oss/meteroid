@@ -1,6 +1,6 @@
 use common_domain::ids::{
-    AliasOr, BillableMetricId, EntitlementId, FeatureId, ProductId, ResourceId, ResourceTypeId,
-    SubscriptionId, UsageLimitId, string_serde, string_serde_opt,
+    AliasOr, BillableMetricId, CreditUnitId, EntitlementId, FeatureId, ProductId, ResourceId,
+    ResourceTypeId, SubscriptionId, UsageLimitId, WalletId, string_serde, string_serde_opt,
 };
 use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_rest_common::model::{PaginatedRequest, PaginationResponse};
@@ -344,6 +344,16 @@ pub struct AppCountedEffectiveEntitlementValue {
     pub used: Option<Decimal>,
 }
 
+/// A limit counted from a credit balance: whether it may draw on the balance, and what is left.
+#[derive(Serialize, Debug, Clone, ToSchema)]
+pub struct CreditBalanceEffectiveEntitlementValue {
+    pub enabled: bool,
+    /// The credit in the feature's unit the deciding subscription can spend, never below 0.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>, format = "decimal")]
+    pub remaining: Option<Decimal>,
+}
+
 /// A value feature the customer isn't entitled to, or one read without the resource it needs.
 #[derive(Serialize, Debug, Clone, ToSchema)]
 pub struct NotEntitledEffectiveEntitlementValue {}
@@ -356,6 +366,7 @@ pub enum EffectiveEntitlementValue {
     Metered(MeteredEffectiveEntitlementValue),
     Config(ConfigEffectiveEntitlementValue),
     AppCounted(AppCountedEffectiveEntitlementValue),
+    CreditBalance(CreditBalanceEffectiveEntitlementValue),
     NotEntitled(NotEntitledEffectiveEntitlementValue),
 }
 
@@ -445,6 +456,12 @@ pub enum LimitCountedBy {
     Events,
     /// Your app reports the count, with `POST /customers/{id}/entitlements/{feature}/usage`.
     App,
+    /// The customer's balance in the credit unit `credit_unit_id`: rows are `BOOLEAN` (may draw
+    /// on the balance or not), the balance is the amount, granted by the credit charges of plans
+    /// and add-ons (included credits, credit packs) and by top-ups. Applies to the whole
+    /// customer. Its policy's `at_limit` is `DENY_NEW` (deny access at zero) or `ALLOW_AND_BILL`
+    /// (allow overage: usage priced in the unit is invoiced past zero).
+    Credits,
 }
 
 /// How a `LIMIT` feature is counted.
@@ -458,6 +475,14 @@ pub struct FeatureLimitSpec {
     )]
     #[schema(value_type = Option<String>)]
     pub metric_id: Option<BillableMetricId>,
+    /// `CREDITS` only.
+    #[serde(
+        default,
+        with = "string_serde_opt",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<String>)]
+    pub credit_unit_id: Option<CreditUnitId>,
 }
 
 #[derive(o2o, Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, ToSchema)]
@@ -542,8 +567,8 @@ pub struct Feature {
     pub level: Option<ResourceTypeId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub policy: Option<FeaturePolicy>,
-    /// Deprecated: read `kind`; absent for a limit counted by your app. Removed once every client
-    /// reads `kind`.
+    /// Deprecated: read `kind`; absent for a limit counted by your app or from a credit balance.
+    /// Removed once every client reads `kind`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub feature_type: Option<FeatureType>,
     pub status: FeatureStatus,
@@ -970,7 +995,9 @@ pub struct CustomerFeaturePath {
 #[derive(Debug, Clone, Deserialize, Validate, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct EntitlementCheckQuery {
-    /// Units about to be consumed. Defaults to 1.
+    /// Units about to be consumed. Defaults to 1. `0` asks whether the customer is still within
+    /// the limit: refused once usage is already past a limit that refuses, as a credit balance
+    /// below 0 is.
     #[param(value_type = Option<String>, format = "decimal")]
     pub requested: Option<Decimal>,
     /// Limits counted by your app: replaces the stored count for this request. Server key only.
@@ -998,7 +1025,9 @@ pub struct EntitlementCheckRequest {
     /// Asserted attributes, `{"site.environment": "staging"}`. A stored resource's own win.
     #[serde(default)]
     pub attributes: BTreeMap<String, String>,
-    /// Units about to be consumed. Defaults to 1.
+    /// Units about to be consumed. Defaults to 1. `0` asks whether the customer is still within
+    /// the limit: refused once usage is already past a limit that refuses, as a credit balance
+    /// below 0 is.
     #[schema(value_type = Option<String>, format = "decimal")]
     pub requested: Option<Decimal>,
     /// Limits counted by your app: replaces the stored count for this request. Server key only.
@@ -1113,6 +1142,8 @@ pub enum EntitlementCheckReasonType {
 }
 
 /// Where the usage came from: `read` when checking, else `live`, kept up to date as usage arrives.
+/// A credit balance read is the balance as invoiced, before the usage not invoiced yet; a live one
+/// takes that usage out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum UsageSource {
@@ -1223,11 +1254,33 @@ pub struct DecidingCandidate {
     pub value: Option<EntitlementValue>,
 }
 
+/// A limit counted from a credit balance: the credit in its unit the deciding subscription can
+/// spend, as the check read it.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct CreditBalanceExplain {
+    /// Absent without a wallet in the unit, which reads 0.
+    #[serde(
+        serialize_with = "string_serde_opt::serialize",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<String>)]
+    pub wallet_id: Option<WalletId>,
+    /// Below 0 once the subscription's usage not invoiced yet exceeds its credit (`live` only);
+    /// the level's `remaining` never reads below 0.
+    #[schema(value_type = String, format = "decimal")]
+    pub balance: Decimal,
+    pub as_of: ApiDateTime,
+    /// The usage not invoiced yet is taken out (Enterprise); else the balance as invoiced.
+    pub live: bool,
+}
+
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct LevelExplain {
     pub contributions: Vec<EntitlementContribution>,
     pub candidates: Vec<DecidingCandidate>,
     pub app_counts: Vec<AppCountExplain>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credit_balance: Option<CreditBalanceExplain>,
 }
 
 /// A feature at one level of the path: the customer, or the resource the request names.
@@ -1246,6 +1299,10 @@ pub struct EntitlementLevelState {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>, format = "decimal")]
     pub limit: Option<Decimal>,
+    /// A limit counted from a credit balance: the balance, never below 0.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>, format = "decimal")]
+    pub remaining: Option<Decimal>,
     pub near_limit: bool,
     /// Past the limit of a level that allows and bills.
     pub in_overage: bool,
@@ -1289,7 +1346,8 @@ pub struct EntitlementCheck {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>, format = "decimal")]
     pub limit: Option<Decimal>,
-    /// Units left before the limit, grace excluded.
+    /// Units left before the limit, grace excluded; for a limit counted from a credit balance, the
+    /// balance (`requested` is in credits).
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>, format = "decimal")]
     pub remaining: Option<Decimal>,
@@ -1347,6 +1405,10 @@ pub struct SnapshotLevel {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>, format = "decimal")]
     pub used: Option<Decimal>,
+    /// A limit counted from a credit balance: the balance, never below 0.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>, format = "decimal")]
+    pub remaining: Option<Decimal>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reset_at: Option<ApiDateTime>,
     #[serde(

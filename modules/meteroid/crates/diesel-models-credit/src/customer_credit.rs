@@ -488,10 +488,15 @@ pub struct PlanCreditRuleRow {
     /// Upper-case currency or credit unit code.
     #[diesel(sql_type = diesel::sql_types::Text)]
     pub denomination: String,
+    /// The rule in effect: the version's, or the one a live feature counted from the unit sets.
     #[diesel(sql_type = crate::schema::sql_types::CreditExhaustedRuleEnum)]
     pub credit_exhausted_rule: crate::enums::CreditExhaustedRuleEnum,
     #[diesel(sql_type = diesel::sql_types::Jsonb)]
     pub credit_exhausted_caps: serde_json::Value,
+    #[diesel(sql_type = diesel::sql_types::Nullable<diesel::sql_types::Uuid>)]
+    pub set_by_feature_id: Option<common_domain::ids::FeatureId>,
+    #[diesel(sql_type = diesel::sql_types::Nullable<diesel::sql_types::Text>)]
+    pub set_by_feature_name: Option<String>,
 }
 
 /// The source of the entries giving a usage settlement's credit back, apart from its draws'.

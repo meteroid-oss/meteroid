@@ -358,7 +358,7 @@ export const StepConfirm = () => {
                   </div>
                   {preview.proration.packChanges.length > 0 && (
                     <div className="border-t border-border mt-3 pt-3 space-y-2">
-                      <div className="text-xs font-medium text-muted-foreground">Credit packs</div>
+                      <div className="text-xs font-medium text-muted-foreground">Credits</div>
                       {preview.proration.packChanges.map((line, idx) => (
                         <PackChangeRow
                           key={`${line.kind}-${line.name}-${idx}`}

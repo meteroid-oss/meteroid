@@ -760,7 +760,7 @@ async fn component_with_prices(
 
 /// What a cell write does to the prices a cell held.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum CellWrite {
+pub(crate) enum CellWrite {
     /// One price replaces the cell; a capacity price only the level of its commitment.
     Level,
     /// The prices written are the whole cell.
@@ -818,6 +818,35 @@ async fn write_component_cell(
     prices: Vec<PriceInput>,
     write: CellWrite,
 ) -> StoreResult<PriceComponent> {
+    store
+        .transaction(|conn| {
+            async move {
+                write_component_cell_tx(
+                    store,
+                    conn,
+                    tenant_id,
+                    component_id,
+                    options,
+                    prices,
+                    write,
+                )
+                .await
+            }
+            .scope_boxed()
+        })
+        .await
+}
+
+/// [`write_component_cell`] on the caller's transaction.
+pub(crate) async fn write_component_cell_tx(
+    store: &Store,
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    component_id: PriceComponentId,
+    options: Vec<PlanOptionId>,
+    prices: Vec<PriceInput>,
+    write: CellWrite,
+) -> StoreResult<PriceComponent> {
     let Some(first) = prices.first() else {
         return Err(Report::new(StoreError::InvalidArgument(
             "a price is required".to_owned(),
@@ -846,116 +875,200 @@ async fn write_component_cell(
         pricing_jsons.push(pricing_json);
     }
 
-    store
-        .transaction(|conn| {
-            async move {
-                let (plan_version_id, component) =
-                    lock_draft_component(store, conn, tenant_id, component_id).await?;
-                let product_id = component.product_id.ok_or_else(|| {
-                    Report::new(StoreError::InvalidArgument(
-                        "A charge without a product cannot be priced by currency".to_string(),
-                    ))
-                })?;
+    let (plan_version_id, component) =
+        lock_draft_component(store, conn, tenant_id, component_id).await?;
+    let product_id = component.product_id.ok_or_else(|| {
+        Report::new(StoreError::InvalidArgument(
+            "A charge without a product cannot be priced by currency".to_string(),
+        ))
+    })?;
 
-                let structure = component.fee_structure.as_ref().ok_or_else(|| {
-                    Report::new(StoreError::FailedPrecondition(format!(
-                        "{} includes its product with no charge: it takes no price",
-                        component.name
-                    )))
-                })?;
-                ensure_prices_fit_charge(
-                    conn,
-                    tenant_id,
-                    structure,
-                    prices.iter().map(|price| &price.pricing),
-                )
-                .await?;
-                // `check_cell_prices` made the prices written all of one kind.
-                let kind = std::mem::discriminant(&prices[0].pricing);
-                if component
-                    .prices
-                    .iter()
-                    .any(|other| std::mem::discriminant(&other.pricing) != kind)
-                {
-                    return Err(Report::new(StoreError::InvalidArgument(
-                        "A charge's prices are all of one pricing kind".to_string(),
-                    )));
-                }
-                ensure_credit_units_usable(
-                    conn,
-                    tenant_id,
-                    prices
-                        .iter()
-                        .filter_map(|price| price.credit_unit.as_ref().map(|unit| unit.unit_id)),
-                )
-                .await?;
-                crate::services::credit::unit_wallets::ensure_credit_packs_usable(
-                    conn,
-                    tenant_id,
-                    &currency,
-                    prices.iter().map(|price| &price.pricing),
-                )
-                .await?;
-                ensure_dimension_rates_add_up(
-                    conn,
-                    tenant_id,
-                    structure,
-                    prices.iter().map(|price| &price.pricing),
-                )
-                .await?;
+    let structure = component.fee_structure.as_ref().ok_or_else(|| {
+        Report::new(StoreError::FailedPrecondition(format!(
+            "{} includes its product with no charge: it takes no price",
+            component.name
+        )))
+    })?;
+    ensure_prices_fit_charge(
+        conn,
+        tenant_id,
+        structure,
+        prices.iter().map(|price| &price.pricing),
+    )
+    .await?;
+    // `check_cell_prices` made the prices written all of one kind.
+    let kind = std::mem::discriminant(&prices[0].pricing);
+    if component
+        .prices
+        .iter()
+        .any(|other| std::mem::discriminant(&other.pricing) != kind)
+    {
+        return Err(Report::new(StoreError::InvalidArgument(
+            "A charge's prices are all of one pricing kind".to_string(),
+        )));
+    }
+    ensure_credit_units_usable(
+        conn,
+        tenant_id,
+        prices
+            .iter()
+            .filter_map(|price| price.credit_unit.as_ref().map(|unit| unit.unit_id)),
+    )
+    .await?;
+    crate::services::credit::unit_wallets::ensure_credit_packs_usable(
+        conn,
+        tenant_id,
+        &currency,
+        prices.iter().map(|price| &price.pricing),
+    )
+    .await?;
+    ensure_dimension_rates_add_up(
+        conn,
+        tenant_id,
+        structure,
+        prices.iter().map(|price| &price.pricing),
+    )
+    .await?;
 
-                // The prices written replace each cell; one capacity price only the level of its
-                // commitment, else it adds a level.
-                let options = named_options(conn, tenant_id, plan_version_id, options).await?;
-                for option in &options {
-                    let replaced: Vec<PriceId> = option_cell(&component, *option, &currency)
-                        .into_iter()
-                        .filter(|old| match (write, &prices[0].pricing, &old.pricing) {
-                            (
-                                CellWrite::Level,
-                                Pricing::Capacity { included, .. },
-                                Pricing::Capacity {
-                                    included: level, ..
-                                },
-                            ) => included == level,
-                            _ => true,
-                        })
-                        .map(|old| old.id)
-                        .collect();
-                    PlanComponentPriceRow::delete_by_component_option_and_prices(
-                        conn,
-                        component_id,
-                        *option,
-                        &replaced,
-                    )
-                    .await?;
-                }
+    // The prices written replace each cell; one capacity price only the level of its
+    // commitment, else it adds a level.
+    let options = named_options(conn, tenant_id, plan_version_id, options).await?;
+    for option in &options {
+        let replaced: Vec<PriceId> = option_cell(&component, *option, &currency)
+            .into_iter()
+            .filter(|old| match (write, &prices[0].pricing, &old.pricing) {
+                (
+                    CellWrite::Level,
+                    Pricing::Capacity { included, .. },
+                    Pricing::Capacity {
+                        included: level, ..
+                    },
+                ) => included == level,
+                _ => true,
+            })
+            .map(|old| old.id)
+            .collect();
+        PlanComponentPriceRow::delete_by_component_option_and_prices(
+            conn,
+            component_id,
+            *option,
+            &replaced,
+        )
+        .await?;
+    }
 
-                let mut inserted_ids = Vec::with_capacity(prices.len());
-                for (price, pricing_json) in prices.iter().zip(pricing_jsons) {
-                    let inserted = PriceRowNew {
-                        id: PriceId::new(),
-                        product_id,
-                        cadence: price.cadence.into(),
-                        currency: currency.clone(),
-                        pricing: pricing_json,
-                        tenant_id,
-                        catalog: true,
-                        credit_unit_id: price.credit_unit.as_ref().map(|unit| unit.unit_id),
-                        credit_unit_rate: price.credit_unit.as_ref().map(|unit| unit.rate),
-                    }
-                    .insert(conn)
-                    .await
-                    .map_err(Into::<Report<StoreError>>::into)?;
-                    inserted_ids.push(inserted.id);
-                }
-                link_prices(conn, component_id, &inserted_ids, &options).await?;
-
-                component_with_prices(store, conn, tenant_id, plan_version_id, component_id).await
-            }
-            .scope_boxed()
-        })
+    let mut inserted_ids = Vec::with_capacity(prices.len());
+    for (price, pricing_json) in prices.iter().zip(pricing_jsons) {
+        let inserted = PriceRowNew {
+            id: PriceId::new(),
+            product_id,
+            cadence: price.cadence.into(),
+            currency: currency.clone(),
+            pricing: pricing_json,
+            tenant_id,
+            catalog: true,
+            credit_unit_id: price.credit_unit.as_ref().map(|unit| unit.unit_id),
+            credit_unit_rate: price.credit_unit.as_ref().map(|unit| unit.rate),
+        }
+        .insert(conn)
         .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+        inserted_ids.push(inserted.id);
+    }
+    link_prices(conn, component_id, &inserted_ids, &options).await?;
+
+    component_with_prices(store, conn, tenant_id, plan_version_id, component_id).await
+}
+
+/// Removes a draft version's charge, on the caller's transaction.
+pub(crate) async fn delete_component_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    component_id: PriceComponentId,
+) -> StoreResult<()> {
+    let component = PriceComponentRow::get_by_id(conn, tenant_id, component_id).await?;
+    // The delete cascades to the subscription components priced by it: only a draft has none.
+    lock_draft_version_tx(conn, component.plan_version_id, tenant_id).await?;
+    PriceComponentRow::delete_by_id_and_tenant(conn, component_id, tenant_id).await?;
+    Ok(())
+}
+
+/// A new charge of a draft version, billing a product named `name` as `structure` says, each
+/// price of `cells` linked in its options; validated as `create_charge_from_ref`, on the caller's
+/// transaction. A credit charge bills the family's live credit product of that name when it has
+/// one, so removing and adding it again leaves one product in the catalog.
+pub(crate) async fn create_charge_in_cells_tx(
+    store: &Store,
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    plan_version_id: PlanVersionId,
+    name: String,
+    structure: FeeStructure,
+    cells: Vec<(PriceInput, Vec<PlanOptionId>)>,
+) -> StoreResult<PriceComponent> {
+    lock_draft_version_tx(conn, plan_version_id, tenant_id).await?;
+    let product_family_id = PlanVersionRow::get_product_family_id(conn, plan_version_id, tenant_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+    let reused = if structure.is_credit() {
+        ProductRow::find_credit_product_by_name(conn, tenant_id, product_family_id, &name).await?
+    } else {
+        None
+    };
+    let mut product_ref = match reused {
+        Some(product) => ProductRef::Existing(product.id),
+        None => ProductRef::New {
+            name: name.clone(),
+            fee_type: structure.fee_type(),
+            fee_structure: structure.clone(),
+        },
+    };
+    let mut product_id = None;
+    let mut fee_structure = None;
+    let mut linked = Vec::with_capacity(cells.len());
+    for (input, options) in cells {
+        let currency = input.currency.clone();
+        let internal = PriceComponentNewInternal {
+            name: name.clone(),
+            product_ref: product_ref.clone(),
+            fee_structure: Some(structure.clone()),
+            prices: vec![PriceEntry::New(input)],
+        };
+        let charge = resolve_component_internal(
+            conn,
+            &internal,
+            tenant_id,
+            product_family_id,
+            &currency,
+            true,
+        )
+        .await?;
+        product_ref = ProductRef::Existing(charge.product_id);
+        product_id = Some(charge.product_id);
+        fee_structure = charge.fee_structure;
+        linked.push((charge.price_ids, options));
+    }
+    let product_id = product_id.ok_or_else(|| {
+        Report::new(StoreError::InvalidArgument(
+            "a charge needs a price".to_owned(),
+        ))
+    })?;
+    let inserted = PriceComponentRowNew {
+        id: PriceComponentId::new(),
+        name,
+        legacy_fee: None,
+        plan_version_id,
+        product_id: Some(product_id),
+        billable_metric_id: None,
+        fee_structure: meteroid_domain::price_components::structure_json(fee_structure.as_ref())?,
+    }
+    .insert(conn)
+    .await
+    .map_err(Into::<Report<StoreError>>::into)?;
+    for (price_ids, options) in linked {
+        link_prices(conn, inserted.id, &price_ids, &options).await?;
+    }
+    component_with_prices(store, conn, tenant_id, plan_version_id, inserted.id).await
 }
 
 #[async_trait::async_trait]
@@ -1166,15 +1279,7 @@ impl PriceComponentInterface for Store {
         tenant_id: TenantId,
     ) -> StoreResult<()> {
         self.transaction_bumping_tenant(tenant_id, |conn| {
-            async move {
-                let component = PriceComponentRow::get_by_id(conn, tenant_id, component_id).await?;
-                // The delete cascades to the subscription components priced by it: only a draft
-                // has none.
-                lock_draft_version_tx(conn, component.plan_version_id, tenant_id).await?;
-                PriceComponentRow::delete_by_id_and_tenant(conn, component_id, tenant_id).await?;
-                Ok(())
-            }
-            .scope_boxed()
+            async move { delete_component_tx(conn, tenant_id, component_id).await }.scope_boxed()
         })
         .await
     }

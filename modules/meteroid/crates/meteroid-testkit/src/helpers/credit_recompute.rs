@@ -427,6 +427,44 @@ async fn subscribe_with(
     start: chrono::NaiveDate,
     resource_id: Option<common_domain::ids::ResourceId>,
 ) -> SubscriptionId {
+    try_subscribe_with(
+        setup,
+        customer_id,
+        plan_version_id,
+        components,
+        start,
+        resource_id,
+    )
+    .await
+    .expect("a metered subscription")
+}
+
+/// `subscribe_from`, answering a refusal rather than failing on it.
+pub async fn try_subscribe_from(
+    setup: &MeteroidSetup,
+    customer_id: CustomerId,
+    components: Vec<ExtraComponent>,
+    start: chrono::NaiveDate,
+) -> StoreResult<SubscriptionId> {
+    try_subscribe_with(
+        setup,
+        customer_id,
+        PLAN_VERSION_1_LEETCODE_ID,
+        components,
+        start,
+        None,
+    )
+    .await
+}
+
+async fn try_subscribe_with(
+    setup: &MeteroidSetup,
+    customer_id: CustomerId,
+    plan_version_id: PlanVersionId,
+    components: Vec<ExtraComponent>,
+    start: chrono::NaiveDate,
+    resource_id: Option<common_domain::ids::ResourceId>,
+) -> StoreResult<SubscriptionId> {
     setup
         .services
         .insert_subscription(
@@ -473,8 +511,7 @@ async fn subscribe_with(
             TENANT_ID,
         )
         .await
-        .expect("a metered subscription")
-        .id
+        .map(|created| created.id)
 }
 
 pub struct Fixture {

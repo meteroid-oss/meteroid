@@ -9,23 +9,79 @@ import {
 import { InfoIcon } from 'lucide-react'
 import { useFormContext, useWatch } from 'react-hook-form'
 
-import { PERIOD_UNITS, RESETS_OPTIONS } from '@/features/entitlements/model'
+import {
+  AT_LIMIT_OPTIONS,
+  CREDIT_AT_LIMIT_OPTIONS,
+  type LimitCounting,
+  PERIOD_UNITS,
+  RESETS_OPTIONS,
+} from '@/features/entitlements/model'
+import { PlanLockChip } from '@/features/settings/components/PlanLockChip'
 
 const InfoTooltip = ({ children }: { children: React.ReactNode }) => (
   <Tooltip>
     <TooltipTrigger asChild>
       <InfoIcon className="h-3.5 w-3.5 cursor-help text-muted-foreground" />
     </TooltipTrigger>
-    <TooltipContent multiline className="max-w-72">{children}</TooltipContent>
+    <TooltipContent multiline className="max-w-72">
+      {children}
+    </TooltipContent>
   </Tooltip>
 )
 
-/** Resets, behavior at the limit and alerts of a limit, under `name` (`policy`, `policyOverride`). */
-export const PolicyFields = ({ name, appCounted }: { name: string; appCounted: boolean }) => {
+/**
+ * Resets, behavior at the limit and alerts of a limit, under `name` (`policy`, `policyOverride`).
+ * `creditDenyLocked`: a credit limit cannot deny access in this edition.
+ */
+export const PolicyFields = ({
+  name,
+  counting,
+  creditDenyLocked = false,
+}: {
+  name: string
+  counting: LimitCounting
+  creditDenyLocked?: boolean
+}) => {
   const { control } = useFormContext()
   const [resets, atLimit] = useWatch({ control, name: [`${name}.resets`, `${name}.atLimit`] })
 
-  if (appCounted)
+  if (counting === 'credits')
+    return (
+      <SelectFormField
+        name={`${name}.atLimit`}
+        label="When the limit is reached"
+        control={control}
+        containerClassName="sm:max-w-xs"
+        labelTooltip={
+          <InfoTooltip>
+            <p>
+              <strong>Deny access:</strong> checks return no access once the balance is used up.
+            </p>
+            <p className="mt-2">
+              <strong>Allow overage:</strong> checks keep granting access; usage past zero is
+              invoiced.
+            </p>
+          </InfoTooltip>
+        }
+      >
+        {CREDIT_AT_LIMIT_OPTIONS.map(([value, label]) =>
+          value === 'DENY_NEW' && creditDenyLocked ? (
+            <SelectItem key={value} value={value} disabled>
+              <span className="flex items-center gap-2">
+                {label}
+                <PlanLockChip />
+              </span>
+            </SelectItem>
+          ) : (
+            <SelectItem key={value} value={value}>
+              {label}
+            </SelectItem>
+          )
+        )}
+      </SelectFormField>
+    )
+
+  if (counting === 'app')
     return (
       <InputFormField
         name={`${name}.thresholds`}
@@ -92,8 +148,11 @@ export const PolicyFields = ({ name, appCounted }: { name: string; appCounted: b
           </InfoTooltip>
         }
       >
-        <SelectItem value="DENY">Deny access</SelectItem>
-        <SelectItem value="ALLOW_AND_BILL">Allow overage</SelectItem>
+        {AT_LIMIT_OPTIONS.map(([value, label]) => (
+          <SelectItem key={value} value={value}>
+            {label}
+          </SelectItem>
+        ))}
       </SelectFormField>
       {atLimit === 'DENY' && (
         <InputFormField
@@ -113,7 +172,9 @@ export const PolicyFields = ({ name, appCounted }: { name: string; appCounted: b
         control={control}
         placeholder="80, 100"
         containerClassName="sm:col-span-2"
-        labelTooltip={<InfoTooltip>Usage alerts fire at these percentages of the limit.</InfoTooltip>}
+        labelTooltip={
+          <InfoTooltip>Usage alerts fire at these percentages of the limit.</InfoTooltip>
+        }
       />
     </div>
   )

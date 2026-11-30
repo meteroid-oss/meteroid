@@ -1908,6 +1908,15 @@ impl Services {
             prepared.is_trial() && prepared.is_free_trial(),
         )
         .await?;
+        crate::repositories::credit_overage::ensure_subscription_overage_priced_tx(
+            conn,
+            tenant_id,
+            Some(new_plan_version_id),
+            components_to_insert
+                .iter()
+                .map(|row| (row.subscription_id, row.price_id)),
+        )
+        .await?;
         crate::repositories::subscriptions::usage_attribution::settle_late_change(
             conn,
             tenant_id,

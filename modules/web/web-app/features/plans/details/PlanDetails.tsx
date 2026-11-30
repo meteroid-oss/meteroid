@@ -4,11 +4,12 @@ import { Link } from 'react-router'
 import { Fact, FactStrip } from '@/components/FactStrip'
 import { LocalId } from '@/components/LocalId'
 import {
-  creditRuleSummary,
+  creditRuleLines,
   usageDenominations,
   versionChargesUsage,
 } from '@/features/plans/creditRule'
 import { orderCurrencies, pricedCurrencies } from '@/features/plans/currencies/priceCells'
+import { CreditRuleLines } from '@/features/plans/details/CreditRuleLines'
 import { usePlanOverview } from '@/features/plans/hooks/usePlan'
 import { formatPrice } from '@/features/plans/pricecomponents/utils'
 import { useCreditUnit, useCreditUnits } from '@/features/pricing/CreditUnitPriceFields'
@@ -17,6 +18,7 @@ import { useBasePath } from '@/hooks/useBasePath'
 import { entitlementCodes, useEntitlement } from '@/hooks/useEntitlement'
 import { useQuery } from '@/lib/connectrpc'
 import { Plan, PlanType, PlanVersion } from '@/rpc/api/plans/v1/models_pb'
+import { getPlanVersionCreditRules } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 import { listPriceComponents } from '@/rpc/api/pricecomponents/v1/pricecomponents-PriceComponentsService_connectquery'
 import { parseAndFormatDate } from '@/utils/date'
 
@@ -58,6 +60,10 @@ export const PlanFacts: React.FC<{ plan: Plan; version: PlanVersion }> = ({ plan
   const creditUnitRef = isFree ? undefined : planCreditUnit(components)
   const creditUnit = useCreditUnit(creditUnitRef?.id)
   const units = useCreditUnits()
+  const chargesUsage = !isFree && versionChargesUsage(components)
+  const unitRules =
+    useQuery(getPlanVersionCreditRules, { planVersionId: version.id }, { enabled: chargesUsage })
+      .data?.rules ?? []
 
   const overview = usePlanOverview()
   const subscriptionCount = overview?.subscriptionCount
@@ -96,13 +102,19 @@ export const PlanFacts: React.FC<{ plan: Plan; version: PlanVersion }> = ({ plan
       },
       { label: 'Prices', value: version.taxInclusive ? 'Tax included' : 'Tax excluded' }
     )
-    if (versionChargesUsage(components)) {
+    if (chargesUsage) {
       settings.push({
         label: 'When credit runs out',
-        value: creditRuleSummary(
-          version.creditExhaustedRule,
-          components,
-          usageDenominations(components, version.currency, units)
+        value: (
+          <CreditRuleLines
+            lines={creditRuleLines(
+              version.creditExhaustedRule,
+              components,
+              usageDenominations(components, version.currency, units),
+              unitRules,
+              units
+            )}
+          />
         ),
       })
     }

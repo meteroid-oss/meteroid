@@ -7,6 +7,7 @@ import {
   cn,
 } from '@md/ui'
 import { MoreHorizontalIcon, Trash2Icon } from 'lucide-react'
+import { Link, useLocation } from 'react-router'
 
 import { metricUnitFromProto } from '@/features/billing/metrics/units'
 import { optionCell, sameInEveryOption } from '@/features/plans/currencies/priceCells'
@@ -46,6 +47,8 @@ type Props = {
   /** Opens the editor on a missing cell of another currency or option. */
   onEditElsewhere: (currency: string, option: OptionLike) => void
   onRemove: () => void
+  /** "Not granted to Emails": a credit charge no feature on the version lets the customer use. */
+  notGranted?: string
 }
 
 /** "EUR, Annual" where a plan has options; just "EUR" otherwise. */
@@ -64,8 +67,10 @@ export const ChargeRow = ({
   onEdit,
   onEditElsewhere,
   onRemove,
+  notGranted,
 }: Props) => {
   const ctx = useChargeContext(component)
+  const location = useLocation()
   const included = component.prices.length === 0
   const merged = sameInEveryOption(component, options, currency)
   const shown = sideBySide && !merged ? options : [selected]
@@ -101,6 +106,14 @@ export const ChargeRow = ({
         <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
           <span className="truncate text-sm font-semibold text-foreground">{component.name}</span>
           <span className="text-xs text-muted-foreground">{description}</span>
+          {notGranted && (
+            <Link
+              to={{ pathname: location.pathname, search: location.search, hash: 'entitlements' }}
+              className="text-xs font-medium text-warning hover:underline"
+            >
+              {notGranted}
+            </Link>
+          )}
         </div>
         {isDraft && (
           <div className="flex shrink-0 items-center gap-0.5">
