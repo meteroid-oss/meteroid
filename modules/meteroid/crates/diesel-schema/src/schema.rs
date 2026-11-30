@@ -3970,6 +3970,23 @@ diesel::table! {
 }
 
 diesel::table! {
+    rate_card_sync (rate_card_id) {
+        rate_card_id -> Uuid,
+        tenant_id -> Uuid,
+        source -> Text,
+        markup -> Numeric,
+        currencies -> Jsonb,
+        scope -> Array<Nullable<Text>>,
+        overrides -> Jsonb,
+        paused -> Bool,
+        synced_at -> Nullable<Timestamptz>,
+        source_version -> Nullable<Text>,
+        created_at -> Timestamptz,
+        updated_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
     renewal_settings (tenant_id) {
         tenant_id -> Uuid,
         checkpoints -> Array<Nullable<Int4>>,

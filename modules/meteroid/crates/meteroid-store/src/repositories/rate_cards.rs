@@ -470,6 +470,14 @@ impl RateCardsInterface for Store {
                         .into_iter()
                         .map(Into::into)
                         .collect();
+                let hand_set: Vec<Vec<String>> = set
+                    .rates
+                    .iter()
+                    .map(|rate| rate.key.clone())
+                    .chain(set.remove.iter().map(|removal| removal.key.clone()))
+                    .collect();
+                super::rate_card_sync::pin_hand_set_keys(conn, actor, tenant_id, id, &hand_set)
+                    .await?;
                 let effective_from = set.effective_from.unwrap_or(today);
                 let inputs = set.inputs(&card, today)?;
                 let (inserts, replaced, summary) = plan_upsert(&card, &existing, &inputs, today)?;

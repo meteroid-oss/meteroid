@@ -289,3 +289,178 @@ impl RateCardEntryRow {
             .into_db_result()
     }
 }
+
+impl crate::rate_cards::RateCardSyncRow {
+    pub async fn find(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        rate_card_id: RateCardId,
+    ) -> DbResult<Option<Self>> {
+        use crate::schema::rate_card_sync::dsl as s;
+
+        s::rate_card_sync
+            .filter(s::tenant_id.eq(tenant_id))
+            .filter(s::rate_card_id.eq(rate_card_id))
+            .select(Self::as_select())
+            .first(conn)
+            .await
+            .optional()
+            .attach("Error while reading rate card sync")
+            .into_db_result()
+    }
+
+    pub async fn find_for_update(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        rate_card_id: RateCardId,
+    ) -> DbResult<Option<Self>> {
+        use crate::schema::rate_card_sync::dsl as s;
+
+        s::rate_card_sync
+            .filter(s::tenant_id.eq(tenant_id))
+            .filter(s::rate_card_id.eq(rate_card_id))
+            .select(Self::as_select())
+            .for_update()
+            .first(conn)
+            .await
+            .optional()
+            .attach("Error while locking rate card sync")
+            .into_db_result()
+    }
+
+    pub async fn list_by_tenant(conn: &mut PgConn, tenant_id: TenantId) -> DbResult<Vec<Self>> {
+        use crate::schema::rate_card_sync::dsl as s;
+
+        s::rate_card_sync
+            .filter(s::tenant_id.eq(tenant_id))
+            .select(Self::as_select())
+            .load(conn)
+            .await
+            .attach("Error while listing rate card syncs")
+            .into_db_result()
+    }
+
+    /// Every tenant's unpaused syncs of `source`, on live cards.
+    pub async fn list_live_of_source(conn: &mut PgConn, source: &str) -> DbResult<Vec<Self>> {
+        use crate::schema::rate_card::dsl as c;
+        use crate::schema::rate_card_sync::dsl as s;
+
+        s::rate_card_sync
+            .filter(s::source.eq(source))
+            .filter(s::paused.eq(false))
+            .filter(
+                s::rate_card_id.eq_any(c::rate_card.filter(c::archived_at.is_null()).select(c::id)),
+            )
+            .select(Self::as_select())
+            .load(conn)
+            .await
+            .attach("Error while listing rate card syncs of a source")
+            .into_db_result()
+    }
+
+    pub async fn upsert(&self, conn: &mut PgConn) -> DbResult<Self> {
+        use crate::schema::rate_card_sync::dsl as s;
+
+        let query = diesel::insert_into(s::rate_card_sync)
+            .values(self)
+            .on_conflict(s::rate_card_id)
+            .do_update()
+            .set((
+                s::source.eq(&self.source),
+                s::markup.eq(self.markup),
+                s::currencies.eq(&self.currencies),
+                s::scope.eq(&self.scope),
+                s::overrides.eq(&self.overrides),
+                s::paused.eq(self.paused),
+                s::updated_at.eq(self.updated_at),
+            ))
+            .returning(Self::as_returning());
+        crate::debug_sql(&query);
+        query
+            .get_result(conn)
+            .await
+            .attach("Error while writing rate card sync")
+            .into_db_result()
+    }
+
+    pub async fn set_overrides(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        rate_card_id: RateCardId,
+        overrides: &serde_json::Value,
+    ) -> DbResult<()> {
+        use crate::schema::rate_card_sync::dsl as s;
+
+        diesel::update(s::rate_card_sync)
+            .filter(s::tenant_id.eq(tenant_id))
+            .filter(s::rate_card_id.eq(rate_card_id))
+            .set((
+                s::overrides.eq(overrides),
+                s::updated_at.eq(common_clock::now()),
+            ))
+            .execute(conn)
+            .await
+            .attach("Error while pinning rate card sync keys")
+            .into_db_result()
+            .map(|_| ())
+    }
+
+    pub async fn set_currencies(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        rate_card_id: RateCardId,
+        currencies: &serde_json::Value,
+    ) -> DbResult<()> {
+        use crate::schema::rate_card_sync::dsl as s;
+
+        diesel::update(s::rate_card_sync)
+            .filter(s::tenant_id.eq(tenant_id))
+            .filter(s::rate_card_id.eq(rate_card_id))
+            .set(s::currencies.eq(currencies))
+            .execute(conn)
+            .await
+            .attach("Error while anchoring rate card sync currencies")
+            .into_db_result()
+            .map(|_| ())
+    }
+
+    pub async fn mark_synced(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        rate_card_id: RateCardId,
+        source_version: &str,
+        at: chrono::DateTime<chrono::Utc>,
+    ) -> DbResult<()> {
+        use crate::schema::rate_card_sync::dsl as s;
+
+        diesel::update(s::rate_card_sync)
+            .filter(s::tenant_id.eq(tenant_id))
+            .filter(s::rate_card_id.eq(rate_card_id))
+            .set((
+                s::synced_at.eq(Some(at)),
+                s::source_version.eq(Some(source_version)),
+            ))
+            .execute(conn)
+            .await
+            .attach("Error while marking rate card synced")
+            .into_db_result()
+            .map(|_| ())
+    }
+
+    pub async fn delete(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        rate_card_id: RateCardId,
+    ) -> DbResult<bool> {
+        use crate::schema::rate_card_sync::dsl as s;
+
+        diesel::delete(s::rate_card_sync)
+            .filter(s::tenant_id.eq(tenant_id))
+            .filter(s::rate_card_id.eq(rate_card_id))
+            .execute(conn)
+            .await
+            .attach("Error while deleting rate card sync")
+            .into_db_result()
+            .map(|n| n > 0)
+    }
+}

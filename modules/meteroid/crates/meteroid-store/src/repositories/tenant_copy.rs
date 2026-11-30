@@ -80,6 +80,11 @@ const CATALOG: &[CopiedTable] = &[
         ..table("rate_card_entry", OF_TENANT)
     },
     CopiedTable {
+        mapped: &["rate_card_id"],
+        set: &[("synced_at", "NULL"), ("source_version", "NULL")],
+        ..table("rate_card_sync", OF_TENANT)
+    },
+    CopiedTable {
         mapped: &["product_id", "credit_unit_id", "supersedes"],
         ..table("price", OF_TENANT)
     },

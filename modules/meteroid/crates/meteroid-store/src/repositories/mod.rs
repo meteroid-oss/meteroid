@@ -27,6 +27,7 @@ pub use product_families::ProductFamilyInterface;
 pub use product_family_journeys::ProductFamilyJourneysInterface;
 pub use purchase_links::PurchaseLinksInterface;
 pub use quotes::QuotesInterface;
+pub use rate_card_sync::RateCardSyncInterface;
 pub use rate_cards::RateCardsInterface;
 pub use resources::ResourcesInterface;
 pub use roles::RolesInterface;
@@ -73,6 +74,7 @@ pub mod custom_properties;
 pub mod managed_quantities;
 pub mod pricing_pages;
 pub mod product_family_journeys;
+pub mod rate_card_sync;
 pub mod rate_cards;
 
 pub mod customer_connection;

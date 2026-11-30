@@ -55,3 +55,21 @@ pub struct RateCardEntryRow {
     pub created_at: DateTime<Utc>,
     pub currency: Option<String>,
 }
+
+#[derive(Debug, Clone, Queryable, Selectable, Insertable)]
+#[diesel(table_name = crate::schema::rate_card_sync)]
+#[diesel(check_for_backend(diesel::pg::Pg))]
+pub struct RateCardSyncRow {
+    pub rate_card_id: RateCardId,
+    pub tenant_id: TenantId,
+    pub source: String,
+    pub markup: Decimal,
+    pub currencies: serde_json::Value,
+    pub scope: Vec<Option<String>>,
+    pub overrides: serde_json::Value,
+    pub paused: bool,
+    pub synced_at: Option<DateTime<Utc>>,
+    pub source_version: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
