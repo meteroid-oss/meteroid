@@ -25,8 +25,24 @@ runs:
       if: inputs.install-deps == 'true'
       shell: bash
       run: |
-        sudo apt-get update
-        sudo apt-get install -y clang unzip
+        # The CI linker is /usr/bin/clang. The image ships a versioned clang: link it rather than
+        # reach the Ubuntu mirrors, whose outages failed every job here.
+        versioned=$(ls /usr/bin/clang-[0-9]* 2>/dev/null | sort -V | tail -n 1)
+        if [ ! -x /usr/bin/clang ] && [ -n "$versioned" ]; then
+          sudo ln -s "$versioned" /usr/bin/clang
+        fi
+        missing=()
+        [ -x /usr/bin/clang ] || missing+=(clang)
+        command -v unzip > /dev/null || missing+=(unzip)
+        if [ ${#missing[@]} -gt 0 ]; then
+          for attempt in 1 2 3; do
+            sudo apt-get update -o Acquire::Retries=3 || true
+            sudo apt-get install -y -o Acquire::Retries=3 "${missing[@]}" && break
+            [ "$attempt" = 3 ] && exit 1
+            sleep $((attempt * 15))
+          done
+        fi
+        /usr/bin/clang --version | head -n 1
         wget -q https://github.com/protocolbuffers/protobuf/releases/download/v21.8/protoc-21.8-linux-x86_64.zip
         unzip -q protoc*.zip
         sudo mv bin/protoc /usr/local/bin
