@@ -6,6 +6,7 @@ use diesel_models::entity_list_views::EntityListViewDefaultRow;
 use diesel_models::enums::OrganizationUserRole;
 use diesel_models::organization_invites::OrganizationInviteRow;
 use diesel_models::organization_members::OrganizationMemberRow;
+use diesel_models::passkeys::UserPasskeyRow;
 use diesel_models::users::UserRow;
 use error_stack::Report;
 use meteroid_domain::StoreResult;
@@ -69,6 +70,10 @@ impl UserDeletionInterface for Store {
                             "User is already deleted".to_string(),
                         )));
                     }
+
+                    UserPasskeyRow::delete_all_for_user(conn, user_id)
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
 
                     let memberships = OrganizationMemberRow::list_by_user_for_update(conn, user_id)
                         .await

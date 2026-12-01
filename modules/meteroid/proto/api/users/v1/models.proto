@@ -15,7 +15,9 @@ message User {
   optional string last_name = 4;
   optional string department = 5;
   bool onboarded = 6;
+  // An authenticator app or a passkey stands as a second factor.
   bool mfa_enabled = 7;
+  bool totp_enabled = 9;
   // Opaque per-user preferences, serialized as a JSON object. Shaped and owned
   // by the frontend (e.g. changelog seen watermark, table column ordering).
   string preferences = 8;

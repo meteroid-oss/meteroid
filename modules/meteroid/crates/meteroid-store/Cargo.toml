@@ -50,6 +50,7 @@ sha2 = { workspace = true }
 signature = { workspace = true }
 jsonwebtoken = { workspace = true }
 totp-rs = { workspace = true }
+webauthn-rs = { workspace = true }
 futures = { workspace = true }
 rustls = { workspace = true, features = ["ring"] }
 rust_iso3166 = { workspace = true }

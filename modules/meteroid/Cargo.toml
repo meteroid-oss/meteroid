@@ -95,6 +95,9 @@ meteroid-mailer = { workspace = true }
 meteroid-store = { workspace = true }
 meteroid-middleware = { workspace = true, features = ["server"] }
 insta = { workspace = true, features = ["json"] }
+p256 = { workspace = true }
+sha2 = { workspace = true }
+url = { workspace = true }
 
 [build-dependencies]
 utoipa-config.workspace = true

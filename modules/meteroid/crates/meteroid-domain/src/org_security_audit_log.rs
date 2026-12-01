@@ -22,6 +22,12 @@ pub enum SecurityEventType {
     #[strum(serialize = "auth.oauth.login.succeeded")]
     #[serde(rename = "auth.oauth.login.succeeded")]
     AuthOauthLoginSucceeded,
+    #[strum(serialize = "auth.passkey.login.succeeded")]
+    #[serde(rename = "auth.passkey.login.succeeded")]
+    AuthPasskeyLoginSucceeded,
+    #[strum(serialize = "auth.passkey.login.failed")]
+    #[serde(rename = "auth.passkey.login.failed")]
+    AuthPasskeyLoginFailed,
     #[strum(serialize = "auth.mfa.challenge.succeeded")]
     #[serde(rename = "auth.mfa.challenge.succeeded")]
     AuthMfaChallengeSucceeded,
@@ -48,6 +54,14 @@ pub enum SecurityEventType {
     #[strum(serialize = "user.mfa.recovery_codes.regenerated")]
     #[serde(rename = "user.mfa.recovery_codes.regenerated")]
     UserMfaRecoveryCodesRegenerated,
+
+    // -- Passkeys (per-user) --
+    #[strum(serialize = "user.passkey.added")]
+    #[serde(rename = "user.passkey.added")]
+    UserPasskeyAdded,
+    #[strum(serialize = "user.passkey.removed")]
+    #[serde(rename = "user.passkey.removed")]
+    UserPasskeyRemoved,
 
     // -- Org-wide policy --
     #[strum(serialize = "organization.mfa_required.enabled")]

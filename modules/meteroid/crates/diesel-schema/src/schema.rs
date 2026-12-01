@@ -5084,6 +5084,18 @@ diesel::table! {
 }
 
 diesel::table! {
+    user_passkey (id) {
+        id -> Uuid,
+        user_id -> Uuid,
+        name -> Text,
+        credential_id -> Bytea,
+        credential -> Jsonb,
+        created_at -> Timestamptz,
+        last_used_at -> Nullable<Timestamptz>,
+    }
+}
+
+diesel::table! {
     use diesel::sql_types::*;
     use super::sql_types::BillingPeriodEnum;
 
@@ -5154,6 +5166,16 @@ diesel::table! {
         quote_id -> Uuid,
         tenant_id -> Uuid,
         agreement_id -> Uuid,
+    }
+}
+
+diesel::table! {
+    webauthn_challenge (id) {
+        id -> Uuid,
+        user_id -> Nullable<Uuid>,
+        kind -> Text,
+        state -> Jsonb,
+        expires_at -> Timestamptz,
     }
 }
 
@@ -5916,6 +5938,7 @@ diesel::joinable!(usage_fold -> billable_metric (billable_metric_id));
 diesel::joinable!(usage_fold -> customer (customer_id));
 diesel::joinable!(usage_fold -> tenant (tenant_id));
 diesel::joinable!(usage_monitor_state -> tenant (tenant_id));
+diesel::joinable!(user_passkey -> user (user_id));
 diesel::joinable!(volume_agreement -> customer (owner_customer_id));
 diesel::joinable!(volume_agreement -> tenant (tenant_id));
 diesel::joinable!(volume_agreement_basis -> billable_metric (billable_metric_id));
@@ -5928,6 +5951,7 @@ diesel::joinable!(volume_agreement_metric -> billable_metric (billable_metric_id
 diesel::joinable!(volume_agreement_metric -> volume_agreement (agreement_id));
 diesel::joinable!(volume_agreement_quote -> quote (quote_id));
 diesel::joinable!(volume_agreement_quote -> volume_agreement (agreement_id));
+diesel::joinable!(webauthn_challenge -> user (user_id));
 diesel::joinable!(webhook_in_event -> connector (provider_config_id));
 diesel::joinable!(webhook_out_attempt -> webhook_out_delivery (delivery_id));
 diesel::joinable!(webhook_out_delivery -> tenant (tenant_id));

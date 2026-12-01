@@ -262,6 +262,8 @@ typst-svg = { version = "0.15.1" }
 typst-as-lib = { version = "0.18.0", features = [] }
 unic-langid = "0.9"
 url = "2.5"
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "sha256"] }
+webauthn-rs = { version = "0.6.2", features = ["danger-allow-state-serialisation", "conditional-ui"] }
 urlencoding = "2.1"
 uuid = "1.18"
 # meteroid-oss fork of utoipa, published to crates.io as `meteroid-utoipa*` and aliased

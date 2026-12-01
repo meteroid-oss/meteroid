@@ -2,7 +2,14 @@ use chrono::NaiveDateTime;
 
 use crate::enums::OrganizationUserRole;
 use common_domain::ids::{RoleId, UserId};
-use diesel::{AsChangeset, Insertable, Queryable, Selectable};
+use diesel::{AsChangeset, ExpressionMethods, Insertable, QueryDsl, Queryable, Selectable};
+
+type HasPasskey = diesel::dsl::exists<
+    diesel::dsl::Filter<
+        crate::schema::user_passkey::table,
+        diesel::dsl::Eq<crate::schema::user_passkey::user_id, crate::schema::user::id>,
+    >,
+>;
 
 #[derive(Queryable, Debug, Selectable)]
 #[diesel(table_name = crate::schema::user)]
@@ -23,6 +30,12 @@ pub struct UserRow {
     pub totp_enrolled_at: Option<NaiveDateTime>,
     pub preferences: serde_json::Value,
     pub session_epoch: i32,
+    #[diesel(select_expression = diesel::dsl::exists(
+        crate::schema::user_passkey::table
+            .filter(crate::schema::user_passkey::user_id.eq(crate::schema::user::id))
+    ))]
+    #[diesel(select_expression_type = HasPasskey)]
+    pub has_passkey: bool,
 }
 
 #[derive(Queryable, Debug, Selectable)]
@@ -45,6 +58,12 @@ pub struct UserWithRoleRow {
     pub last_name: Option<String>,
     pub department: Option<String>,
     pub totp_enabled: bool,
+    #[diesel(select_expression = diesel::dsl::exists(
+        crate::schema::user_passkey::table
+            .filter(crate::schema::user_passkey::user_id.eq(crate::schema::user::id))
+    ))]
+    #[diesel(select_expression_type = HasPasskey)]
+    pub has_passkey: bool,
 }
 
 #[derive(Debug, Insertable)]

@@ -19,9 +19,18 @@ use meteroid_grpc::meteroid::api::users::v1::{
     UpdateUserPreferencesResponse, VerifyMfaRequest, VerifyMfaResponse,
     users_service_server::UsersService,
 };
+use meteroid_grpc::meteroid::api::users::v1::{
+    DeletePasskeyRequest, DeletePasskeyResponse, FinishPasskeyLoginRequest,
+    FinishPasskeyLoginResponse, FinishPasskeyRegistrationRequest,
+    FinishPasskeyRegistrationResponse, ListPasskeysRequest, ListPasskeysResponse,
+    RenamePasskeyRequest, RenamePasskeyResponse, StartMfaChallengeRequest,
+    StartMfaChallengeResponse, StartPasskeyLoginRequest, StartPasskeyLoginResponse,
+    StartPasskeyRegistrationRequest, StartPasskeyRegistrationResponse,
+};
 use meteroid_middleware::server::auth::strategies::jwt_strategy::invalidate_member_access_cache;
 use meteroid_middleware::server::auth::strategies::jwt_strategy::invalidate_user_active_cache;
 use meteroid_store::repositories::organizations::OrganizationsInterface;
+use meteroid_store::repositories::passkeys::PasskeyInterface;
 use meteroid_store::repositories::users::UserInterface;
 use secrecy::{ExposeSecret, SecretString};
 use tonic::{Request, Response, Status};
@@ -196,15 +205,25 @@ impl UsersService for UsersServiceComponents {
             .check_verify_mfa(&request_context, &challenge_fingerprint)
             .await?;
 
-        let resp = self
-            .store
-            .verify_mfa_login(
-                SecretString::from(req.mfa_challenge_token),
-                &req.code,
-                request_context,
-            )
-            .await
-            .map_err(Into::<UserApiError>::into)?;
+        let challenge_token = SecretString::from(req.mfa_challenge_token);
+        let resp = match (req.passkey_challenge_id, req.passkey_credential_json) {
+            (Some(challenge_id), Some(credential_json)) => {
+                self.store
+                    .verify_mfa_with_passkey(
+                        challenge_token,
+                        uuid::Uuid::from_proto(challenge_id)?,
+                        &credential_json,
+                        request_context,
+                    )
+                    .await
+            }
+            _ => {
+                self.store
+                    .verify_mfa_login(challenge_token, &req.code, request_context)
+                    .await
+            }
+        }
+        .map_err(Into::<UserApiError>::into)?;
 
         match resp {
             LoginUserResponse::Authenticated { token, user } => {
@@ -291,6 +310,191 @@ impl UsersService for UsersServiceComponents {
         Ok(Response::new(RegenerateMfaRecoveryCodesResponse {
             recovery_codes: activated.recovery_codes,
         }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn start_mfa_challenge(
+        &self,
+        request: Request<StartMfaChallengeRequest>,
+    ) -> Result<Response<StartMfaChallengeResponse>, Status> {
+        let request_context = security_context::from_request(&request);
+        self.auth_throttle
+            .check_passkey_login(&request_context)
+            .await?;
+        let req = request.into_inner();
+
+        let methods = self
+            .store
+            .start_mfa_challenge(SecretString::from(req.mfa_challenge_token))
+            .await
+            .map_err(Into::<UserApiError>::into)?;
+
+        Ok(Response::new(StartMfaChallengeResponse {
+            totp_enabled: methods.totp_enabled,
+            passkey_challenge_id: methods
+                .passkey
+                .as_ref()
+                .map(|ceremony| ceremony.challenge_id.as_proto()),
+            passkey_options_json: methods.passkey.map(|ceremony| ceremony.options_json),
+        }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn start_passkey_login(
+        &self,
+        request: Request<StartPasskeyLoginRequest>,
+    ) -> Result<Response<StartPasskeyLoginResponse>, Status> {
+        let request_context = security_context::from_request(&request);
+        self.auth_throttle
+            .check_passkey_login(&request_context)
+            .await?;
+
+        let ceremony = self
+            .store
+            .start_passkey_login()
+            .await
+            .map_err(Into::<UserApiError>::into)?;
+
+        Ok(Response::new(StartPasskeyLoginResponse {
+            challenge_id: ceremony.challenge_id.as_proto(),
+            options_json: ceremony.options_json,
+        }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn finish_passkey_login(
+        &self,
+        request: Request<FinishPasskeyLoginRequest>,
+    ) -> Result<Response<FinishPasskeyLoginResponse>, Status> {
+        let request_context = security_context::from_request(&request);
+        self.auth_throttle
+            .check_passkey_login(&request_context)
+            .await?;
+        let req = request.into_inner();
+
+        let resp = self
+            .store
+            .finish_passkey_login(
+                uuid::Uuid::from_proto(req.challenge_id)?,
+                &req.credential_json,
+                request_context,
+            )
+            .await
+            .map_err(Into::<UserApiError>::into)?;
+
+        match resp {
+            LoginUserResponse::Authenticated { token, user } => {
+                Ok(Response::new(FinishPasskeyLoginResponse {
+                    token: token.expose_secret().to_string(),
+                    user: Some(mapping::user::domain_to_proto(user)),
+                }))
+            }
+            LoginUserResponse::MfaChallenge { .. } => Err(UserApiError::AuthenticationError(
+                "passkey sign-in did not produce a session".to_string(),
+            )
+            .into()),
+        }
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn list_passkeys(
+        &self,
+        request: Request<ListPasskeysRequest>,
+    ) -> Result<Response<ListPasskeysResponse>, Status> {
+        let actor = request.actor_user()?;
+
+        let passkeys = self
+            .store
+            .list_passkeys(actor)
+            .await
+            .map_err(Into::<UserApiError>::into)?;
+
+        Ok(Response::new(ListPasskeysResponse {
+            passkeys: passkeys
+                .into_iter()
+                .map(mapping::passkey::domain_to_proto)
+                .collect(),
+        }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn start_passkey_registration(
+        &self,
+        request: Request<StartPasskeyRegistrationRequest>,
+    ) -> Result<Response<StartPasskeyRegistrationResponse>, Status> {
+        let actor = request.actor_user()?;
+        let req = request.into_inner();
+
+        let ceremony = self
+            .store
+            .start_passkey_registration(actor, SecretString::from(req.password))
+            .await
+            .map_err(Into::<UserApiError>::into)?;
+
+        Ok(Response::new(StartPasskeyRegistrationResponse {
+            challenge_id: ceremony.challenge_id.as_proto(),
+            options_json: ceremony.options_json,
+        }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn finish_passkey_registration(
+        &self,
+        request: Request<FinishPasskeyRegistrationRequest>,
+    ) -> Result<Response<FinishPasskeyRegistrationResponse>, Status> {
+        let actor = request.actor_user()?;
+        let req = request.into_inner();
+
+        let registered = self
+            .store
+            .finish_passkey_registration(
+                actor,
+                uuid::Uuid::from_proto(req.challenge_id)?,
+                &req.credential_json,
+                &req.name,
+            )
+            .await
+            .map_err(Into::<UserApiError>::into)?;
+
+        Ok(Response::new(FinishPasskeyRegistrationResponse {
+            passkey: Some(mapping::passkey::domain_to_proto(registered.passkey)),
+            recovery_codes: registered.recovery_codes,
+        }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn rename_passkey(
+        &self,
+        request: Request<RenamePasskeyRequest>,
+    ) -> Result<Response<RenamePasskeyResponse>, Status> {
+        let actor = request.actor_user()?;
+        let req = request.into_inner();
+
+        let passkey = self
+            .store
+            .rename_passkey(actor, uuid::Uuid::from_proto(req.id)?, &req.name)
+            .await
+            .map_err(Into::<UserApiError>::into)?;
+
+        Ok(Response::new(RenamePasskeyResponse {
+            passkey: Some(mapping::passkey::domain_to_proto(passkey)),
+        }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn delete_passkey(
+        &self,
+        request: Request<DeletePasskeyRequest>,
+    ) -> Result<Response<DeletePasskeyResponse>, Status> {
+        let actor = request.actor_user()?;
+        let req = request.into_inner();
+
+        self.store
+            .delete_passkey(actor, uuid::Uuid::from_proto(req.id)?)
+            .await
+            .map_err(Into::<UserApiError>::into)?;
+
+        Ok(Response::new(DeletePasskeyResponse {}))
     }
 
     #[tracing::instrument(skip_all)]

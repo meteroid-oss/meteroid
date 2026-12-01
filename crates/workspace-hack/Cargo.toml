@@ -17,25 +17,32 @@ publish = false
 
 ### BEGIN HAKARI SECTION
 [dependencies]
+aead = { version = "0.6", default-features = false, features = ["alloc", "getrandom"] }
+aes-gcm = { version = "0.11" }
 ahash = { version = "0.8" }
 anstream = { version = "1" }
 arrayvec = { version = "0.7" }
 axum = { version = "0.8", features = ["http2", "macros"] }
 axum-core = { version = "0.5", default-features = false, features = ["tracing"] }
 bitflags = { version = "2", default-features = false, features = ["serde"] }
+block-buffer = { version = "0.12", default-features = false, features = ["zeroize"] }
 bytemuck = { version = "1", default-features = false, features = ["aarch64_simd", "derive", "extern_crate_alloc", "min_const_generics"] }
 bytes = { version = "1", features = ["serde"] }
 chrono = { version = "0.4", features = ["serde", "unstable-locales"] }
+cipher = { version = "0.5", default-features = false, features = ["alloc", "block-padding", "stream-wrapper"] }
+const-oid = { version = "0.10", default-features = false, features = ["db"] }
 crossbeam-epoch = { version = "0.9" }
-crypto-common-6f8ce4dd05d13bba = { package = "crypto-common", version = "0.2", default-features = false, features = ["rand_core"] }
+crypto-common-6f8ce4dd05d13bba = { package = "crypto-common", version = "0.2", default-features = false, features = ["getrandom"] }
 crypto-common-c65f7effa3be6d31 = { package = "crypto-common", version = "0.1", default-features = false, features = ["getrandom", "std"] }
+ctutils = { version = "0.4", default-features = false, features = ["subtle"] }
 deadpool-runtime = { version = "0.3", default-features = false, features = ["tokio_1"] }
+der = { version = "0.8", default-features = false, features = ["derive", "flagset", "oid", "pem", "std"] }
 deranged = { version = "0.5", features = ["serde"] }
 diesel = { version = "2", features = ["64-column-tables", "chrono", "i-implement-a-third-party-backend-and-opt-into-breaking-changes", "numeric", "postgres", "serde_json", "uuid"] }
 diesel-async = { version = "0.9", features = ["deadpool", "migrations", "postgres"] }
 diesel_migrations = { version = "2", features = ["postgres"] }
 digest-93f6ce9d446188ac = { package = "digest", version = "0.10", features = ["mac", "std"] }
-digest-a6292c17cd707f01 = { package = "digest", version = "0.11", features = ["alloc", "mac", "oid", "rand_core"] }
+digest-a6292c17cd707f01 = { package = "digest", version = "0.11", features = ["alloc", "mac", "oid", "rand_core", "zeroize"] }
 either = { version = "1", features = ["use_std"] }
 enum-ordinalize = { version = "4" }
 fastrand = { version = "2" }
@@ -53,6 +60,8 @@ getrandom-468e82937335b1c9 = { package = "getrandom", version = "0.3", default-f
 getrandom-6f8ce4dd05d13bba = { package = "getrandom", version = "0.2", default-features = false, features = ["std"] }
 half = { version = "2", features = ["num-traits"] }
 hashbrown = { version = "0.17" }
+hmac = { version = "0.13", default-features = false, features = ["zeroize"] }
+hybrid-array = { version = "0.4", default-features = false, features = ["alloc", "serde", "subtle", "zeroize"] }
 hyper = { version = "1", features = ["full"] }
 hyper-util = { version = "0.1", features = ["client-legacy", "server-auto", "service"] }
 icu_collections = { version = "2", default-features = false, features = ["serde"] }
@@ -79,6 +88,7 @@ percent-encoding = { version = "2" }
 phf = { version = "0.13", features = ["macros"] }
 phf_shared-594e8ee84c453af0 = { package = "phf_shared", version = "0.13", default-features = false, features = ["std"] }
 phf_shared-a6292c17cd707f01 = { package = "phf_shared", version = "0.11", default-features = false, features = ["std"] }
+pkcs8 = { version = "0.11", default-features = false, features = ["encryption", "pem", "std"] }
 portable-atomic = { version = "1", features = ["require-cas"] }
 potential_utf = { version = "0.1", default-features = false, features = ["alloc", "serde", "zerovec"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
@@ -104,13 +114,16 @@ serde = { version = "1", features = ["alloc", "derive"] }
 serde_core = { version = "1", features = ["alloc"] }
 serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
 serde_spanned = { version = "1", default-features = false, features = ["serde", "std"] }
-sha2 = { version = "0.11" }
+serde_with = { version = "3", features = ["base64"] }
+sha2 = { version = "0.11", features = ["zeroize"] }
+signature = { version = "3", default-features = false, features = ["alloc", "digest", "rand_core"] }
 slab = { version = "0.4" }
 smallvec = { version = "1", default-features = false, features = ["const_new", "union", "write"] }
 socket2 = { version = "0.6", default-features = false, features = ["all"] }
+spki = { version = "0.8", default-features = false, features = ["fingerprint", "pem", "std"] }
 stable_deref_trait = { version = "1", default-features = false, features = ["alloc"] }
 strum = { version = "0.28", default-features = false, features = ["derive", "std"] }
-subtle = { version = "2", default-features = false, features = ["const-generics"] }
+subtle = { version = "2", features = ["const-generics"] }
 syn-f595c2ba2a3f28df = { package = "syn", version = "2", features = ["extra-traits", "fold", "full", "visit", "visit-mut"] }
 sync_wrapper = { version = "1", default-features = false, features = ["futures"] }
 tempfile = { version = "3" }
@@ -143,31 +156,39 @@ writeable = { version = "0.6", default-features = false, features = ["alloc"] }
 yoke = { version = "0.8", features = ["derive", "serde"] }
 zerocopy = { version = "0.8", default-features = false, features = ["derive", "simd"] }
 zerofrom = { version = "0.1", default-features = false, features = ["alloc", "derive"] }
-zeroize = { version = "1", features = ["derive"] }
+zeroize = { version = "1", features = ["derive", "serde"] }
 zerotrie = { version = "0.2", default-features = false, features = ["serde", "yoke", "zerofrom", "zerovec"] }
 zerovec = { version = "0.11", default-features = false, features = ["alloc", "derive", "serde", "yoke"] }
 
 [build-dependencies]
+aead = { version = "0.6", default-features = false, features = ["alloc", "getrandom"] }
+aes-gcm = { version = "0.11" }
 ahash = { version = "0.8" }
 anstream = { version = "1" }
 arrayvec = { version = "0.7" }
 axum = { version = "0.8", features = ["http2", "macros"] }
 axum-core = { version = "0.5", default-features = false, features = ["tracing"] }
 bitflags = { version = "2", default-features = false, features = ["serde"] }
+block-buffer = { version = "0.12", default-features = false, features = ["zeroize"] }
 bytemuck = { version = "1", default-features = false, features = ["aarch64_simd", "derive", "extern_crate_alloc", "min_const_generics"] }
 bytes = { version = "1", features = ["serde"] }
 chrono = { version = "0.4", features = ["serde", "unstable-locales"] }
+cipher = { version = "0.5", default-features = false, features = ["alloc", "block-padding", "stream-wrapper"] }
+const-oid = { version = "0.10", default-features = false, features = ["db"] }
 crossbeam-epoch = { version = "0.9" }
-crypto-common-6f8ce4dd05d13bba = { package = "crypto-common", version = "0.2", default-features = false, features = ["rand_core"] }
+crypto-common-6f8ce4dd05d13bba = { package = "crypto-common", version = "0.2", default-features = false, features = ["getrandom"] }
 crypto-common-c65f7effa3be6d31 = { package = "crypto-common", version = "0.1", default-features = false, features = ["getrandom", "std"] }
+ctutils = { version = "0.4", default-features = false, features = ["subtle"] }
 deadpool-runtime = { version = "0.3", default-features = false, features = ["tokio_1"] }
+der = { version = "0.8", default-features = false, features = ["derive", "flagset", "oid", "pem", "std"] }
 deranged = { version = "0.5", features = ["serde"] }
 diesel = { version = "2", features = ["64-column-tables", "chrono", "i-implement-a-third-party-backend-and-opt-into-breaking-changes", "numeric", "postgres", "serde_json", "uuid"] }
 diesel-async = { version = "0.9", features = ["deadpool", "migrations", "postgres"] }
 diesel_derives = { version = "2", features = ["64-column-tables", "chrono", "numeric", "postgres", "with-deprecated"] }
 diesel_migrations = { version = "2", features = ["postgres"] }
 digest-93f6ce9d446188ac = { package = "digest", version = "0.10", features = ["mac", "std"] }
-digest-a6292c17cd707f01 = { package = "digest", version = "0.11", features = ["alloc", "mac", "oid", "rand_core"] }
+digest-a6292c17cd707f01 = { package = "digest", version = "0.11", features = ["alloc", "mac", "oid", "rand_core", "zeroize"] }
+displaydoc = { version = "0.2" }
 either = { version = "1", features = ["use_std"] }
 enum-ordinalize = { version = "4" }
 enum-ordinalize-derive = { version = "4", default-features = false, features = ["traits"] }
@@ -186,6 +207,8 @@ getrandom-468e82937335b1c9 = { package = "getrandom", version = "0.3", default-f
 getrandom-6f8ce4dd05d13bba = { package = "getrandom", version = "0.2", default-features = false, features = ["std"] }
 half = { version = "2", features = ["num-traits"] }
 hashbrown = { version = "0.17" }
+hmac = { version = "0.13", default-features = false, features = ["zeroize"] }
+hybrid-array = { version = "0.4", default-features = false, features = ["alloc", "serde", "subtle", "zeroize"] }
 hyper = { version = "1", features = ["full"] }
 hyper-util = { version = "0.1", features = ["client-legacy", "server-auto", "service"] }
 icu_collections = { version = "2", default-features = false, features = ["serde"] }
@@ -212,6 +235,7 @@ percent-encoding = { version = "2" }
 phf = { version = "0.13", features = ["macros"] }
 phf_shared-594e8ee84c453af0 = { package = "phf_shared", version = "0.13", default-features = false, features = ["std"] }
 phf_shared-a6292c17cd707f01 = { package = "phf_shared", version = "0.11", default-features = false, features = ["std"] }
+pkcs8 = { version = "0.11", default-features = false, features = ["encryption", "pem", "std"] }
 portable-atomic = { version = "1", features = ["require-cas"] }
 potential_utf = { version = "0.1", default-features = false, features = ["alloc", "serde", "zerovec"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
@@ -238,13 +262,16 @@ serde = { version = "1", features = ["alloc", "derive"] }
 serde_core = { version = "1", features = ["alloc"] }
 serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
 serde_spanned = { version = "1", default-features = false, features = ["serde", "std"] }
-sha2 = { version = "0.11" }
+serde_with = { version = "3", features = ["base64"] }
+sha2 = { version = "0.11", features = ["zeroize"] }
+signature = { version = "3", default-features = false, features = ["alloc", "digest", "rand_core"] }
 slab = { version = "0.4" }
 smallvec = { version = "1", default-features = false, features = ["const_new", "union", "write"] }
 socket2 = { version = "0.6", default-features = false, features = ["all"] }
+spki = { version = "0.8", default-features = false, features = ["fingerprint", "pem", "std"] }
 stable_deref_trait = { version = "1", default-features = false, features = ["alloc"] }
 strum = { version = "0.28", default-features = false, features = ["derive", "std"] }
-subtle = { version = "2", default-features = false, features = ["const-generics"] }
+subtle = { version = "2", features = ["const-generics"] }
 syn-7b89eefb6aaa9bf3 = { package = "syn", version = "3", features = ["extra-traits", "fold", "full", "visit", "visit-mut"] }
 syn-f595c2ba2a3f28df = { package = "syn", version = "2", features = ["extra-traits", "fold", "full", "visit", "visit-mut"] }
 sync_wrapper = { version = "1", default-features = false, features = ["futures"] }
@@ -279,7 +306,7 @@ writeable = { version = "0.6", default-features = false, features = ["alloc"] }
 yoke = { version = "0.8", features = ["derive", "serde"] }
 zerocopy = { version = "0.8", default-features = false, features = ["derive", "simd"] }
 zerofrom = { version = "0.1", default-features = false, features = ["alloc", "derive"] }
-zeroize = { version = "1", features = ["derive"] }
+zeroize = { version = "1", features = ["derive", "serde"] }
 zerotrie = { version = "0.2", default-features = false, features = ["serde", "yoke", "zerofrom", "zerovec"] }
 zerovec = { version = "0.11", default-features = false, features = ["alloc", "derive", "serde", "yoke"] }
 

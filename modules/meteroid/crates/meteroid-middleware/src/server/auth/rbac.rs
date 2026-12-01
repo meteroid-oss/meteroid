@@ -383,7 +383,10 @@ pub fn method_auth(sm: &GrpcServiceMethod) -> Option<RouteAuth> {
             | "InitResetPassword"
             | "ResetPassword"
             | "Login"
-            | "VerifyMfa" => RouteAuth::Public,
+            | "VerifyMfa"
+            | "StartMfaChallenge"
+            | "StartPasskeyLogin"
+            | "FinishPasskeyLogin" => RouteAuth::Public,
             // authenticated, user-global or pre-org
             "Me"
             | "AcceptInvite"
@@ -393,6 +396,11 @@ pub fn method_auth(sm: &GrpcServiceMethod) -> Option<RouteAuth> {
             | "ConfirmMfaEnrollment"
             | "DisableMfa"
             | "RegenerateMfaRecoveryCodes"
+            | "ListPasskeys"
+            | "StartPasskeyRegistration"
+            | "FinishPasskeyRegistration"
+            | "RenamePasskey"
+            | "DeletePasskey"
             | "GetUserById"
             | "ListUsers"
             | "LeaveOrganization" => RouteAuth::Authenticated,

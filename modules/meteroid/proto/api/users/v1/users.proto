@@ -27,6 +27,9 @@ message MeResponse {
   // True when one of the user's organizations enforces MFA but the user has
   // not enrolled. The UI should gate the entire app behind enrollment.
   bool mfa_enrollment_required = 4;
+  // True when one of the user's organizations makes them sign in through SSO:
+  // password and passkey sign-in are refused, so passkeys can't be added.
+  bool sso_required = 5;
 }
 
 message LoginRequest {
@@ -80,6 +83,20 @@ message VerifyMfaRequest {
   string mfa_challenge_token = 1;
   // Either the 6-digit TOTP code, or one of the user's recovery codes.
   string code = 2;
+  // Answers the challenge with a passkey instead of a code (see StartMfaChallenge).
+  optional string passkey_challenge_id = 3;
+  optional string passkey_credential_json = 4;
+}
+
+message StartMfaChallengeRequest {
+  string mfa_challenge_token = 1;
+}
+
+message StartMfaChallengeResponse {
+  bool totp_enabled = 1;
+  // Present when the user has a passkey: PublicKeyCredentialRequestOptionsJSON.
+  optional string passkey_challenge_id = 2;
+  optional string passkey_options_json = 3;
 }
 
 message VerifyMfaResponse {
@@ -87,6 +104,77 @@ message VerifyMfaResponse {
   User user = 2;
 }
 
+
+message Passkey {
+  string id = 1;
+  string name = 2;
+  string created_at = 3;
+  optional string last_used_at = 4;
+}
+
+message ListPasskeysRequest {}
+
+message ListPasskeysResponse {
+  repeated Passkey passkeys = 1;
+}
+
+message StartPasskeyRegistrationRequest {
+  // Adding a sign-in method requires the account password.
+  string password = 1;
+}
+
+message StartPasskeyRegistrationResponse {
+  string challenge_id = 1;
+  // PublicKeyCredentialCreationOptionsJSON, to hand to navigator.credentials.create.
+  string options_json = 2;
+}
+
+message FinishPasskeyRegistrationRequest {
+  string challenge_id = 1;
+  // RegistrationResponseJSON returned by the browser.
+  string credential_json = 2;
+  string name = 3;
+}
+
+message FinishPasskeyRegistrationResponse {
+  Passkey passkey = 1;
+  // Issued with the account's first second factor. Shown ONCE.
+  repeated string recovery_codes = 2;
+}
+
+message RenamePasskeyRequest {
+  string id = 1;
+  string name = 2;
+}
+
+message RenamePasskeyResponse {
+  Passkey passkey = 1;
+}
+
+message DeletePasskeyRequest {
+  string id = 1;
+}
+
+message DeletePasskeyResponse {}
+
+message StartPasskeyLoginRequest {}
+
+message StartPasskeyLoginResponse {
+  string challenge_id = 1;
+  // PublicKeyCredentialRequestOptionsJSON, to hand to navigator.credentials.get.
+  string options_json = 2;
+}
+
+message FinishPasskeyLoginRequest {
+  string challenge_id = 1;
+  // AuthenticationResponseJSON returned by the browser.
+  string credential_json = 2;
+}
+
+message FinishPasskeyLoginResponse {
+  string token = 1;
+  User user = 2;
+}
 
 message InitRegistrationRequest {
   string email = 1;
@@ -212,11 +300,21 @@ service UsersService {
 
   rpc Login(LoginRequest) returns (LoginResponse) {}
   rpc VerifyMfa(VerifyMfaRequest) returns (VerifyMfaResponse) {}
+  rpc StartMfaChallenge(StartMfaChallengeRequest) returns (StartMfaChallengeResponse) {}
 
   rpc InitMfaEnrollment(InitMfaEnrollmentRequest) returns (InitMfaEnrollmentResponse) {}
   rpc ConfirmMfaEnrollment(ConfirmMfaEnrollmentRequest) returns (ConfirmMfaEnrollmentResponse) {}
   rpc DisableMfa(DisableMfaRequest) returns (DisableMfaResponse) {}
   rpc RegenerateMfaRecoveryCodes(RegenerateMfaRecoveryCodesRequest) returns (RegenerateMfaRecoveryCodesResponse) {}
+
+  rpc StartPasskeyLogin(StartPasskeyLoginRequest) returns (StartPasskeyLoginResponse) {}
+  rpc FinishPasskeyLogin(FinishPasskeyLoginRequest) returns (FinishPasskeyLoginResponse) {}
+
+  rpc ListPasskeys(ListPasskeysRequest) returns (ListPasskeysResponse) {}
+  rpc StartPasskeyRegistration(StartPasskeyRegistrationRequest) returns (StartPasskeyRegistrationResponse) {}
+  rpc FinishPasskeyRegistration(FinishPasskeyRegistrationRequest) returns (FinishPasskeyRegistrationResponse) {}
+  rpc RenamePasskey(RenamePasskeyRequest) returns (RenamePasskeyResponse) {}
+  rpc DeletePasskey(DeletePasskeyRequest) returns (DeletePasskeyResponse) {}
 
   rpc InitRegistration(InitRegistrationRequest) returns (InitRegistrationResponse) {}
   rpc CompleteRegistration(CompleteRegistrationRequest) returns (CompleteRegistrationResponse) {}

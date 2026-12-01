@@ -2,6 +2,7 @@ import { Button } from '@md/ui'
 import { Link } from 'react-router'
 
 import { MfaSettings } from '@/features/profile/MfaSettings'
+import { PasskeySettings } from '@/features/profile/PasskeySettings'
 
 /// Full-screen blocker shown when the user's org requires MFA but the user
 /// has not yet enrolled. No navigation is possible — the only escape is to
@@ -15,8 +16,8 @@ export const ForcedEnrollmentGate = () => {
           <div>
             <h1 className="text-2xl font-semibold">Two-factor authentication required</h1>
             <p className="mt-2 text-sm text-muted-foreground">
-              Your organization requires every member to enable two-factor authentication. Finish
-              setup to continue using Meteroid.
+              Your organization requires every member to enable two-factor authentication. Set up
+              an authenticator app or add a passkey to continue using Meteroid.
             </p>
           </div>
           <Button variant="secondary" asChild>
@@ -24,6 +25,7 @@ export const ForcedEnrollmentGate = () => {
           </Button>
         </div>
         <MfaSettings />
+        <PasskeySettings />
       </div>
     </div>
   )

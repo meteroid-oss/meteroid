@@ -1,5 +1,5 @@
 //! Auth-flow rate limiting (per-IP and per-email/per-user) for the
-//! unauthenticated gRPC endpoints — Login, VerifyMfa, InitResetPassword,
+//! unauthenticated gRPC endpoints — Login, VerifyMfa, passkey sign-in, InitResetPassword,
 //! InitRegistration, CompleteRegistration.
 //!
 //! ## Two layers, both backed by the same token-bucket limiter
@@ -30,6 +30,7 @@ pub struct AuthThrottle {
     login_email: RateLimiter,
     verify_mfa_ip: RateLimiter,
     verify_mfa_user: RateLimiter,
+    passkey_login_ip: RateLimiter,
     init_reset_ip: RateLimiter,
     init_reset_email: RateLimiter,
     init_reg_ip: RateLimiter,
@@ -57,6 +58,7 @@ impl AuthThrottle {
             login_email: base.with_config(bucket("auth:login:email", 5.0, 20.0, 900)),
             verify_mfa_ip: base.with_config(bucket("auth:verify_mfa:ip", 30.0, 100.0, 900)),
             verify_mfa_user: base.with_config(bucket("auth:verify_mfa:user", 5.0, 20.0, 900)),
+            passkey_login_ip: base.with_config(bucket("auth:passkey_login:ip", 30.0, 100.0, 900)),
             init_reset_ip: base.with_config(bucket("auth:reset:ip", 3.0, 5.0, 3600)),
             init_reset_email: base.with_config(bucket("auth:reset:email", 2.0, 5.0, 3600)),
             init_reg_ip: base.with_config(bucket("auth:register_init:ip", 3.0, 10.0, 3600)),
@@ -90,6 +92,18 @@ impl AuthThrottle {
             &self.verify_mfa_user,
             ctx,
             Some(user_id_for_key),
+        )
+        .await
+    }
+
+    /// Per IP only: a passkey assertion can't be guessed, so there is no target to protect.
+    pub async fn check_passkey_login(&self, ctx: &SecurityRequestContext) -> Result<(), Status> {
+        check_pair(
+            "passkey_login",
+            &self.passkey_login_ip,
+            &self.passkey_login_ip,
+            ctx,
+            None,
         )
         .await
     }

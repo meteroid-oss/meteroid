@@ -168,7 +168,7 @@ impl<S> Layer<S> for ApiAuthLayer {
 }
 
 // services that don't require authentication
-const ANONYMOUS_SERVICES: [&str; 12] = [
+const ANONYMOUS_SERVICES: [&str; 15] = [
     "/meteroid.api.instance.v1.InstanceService/GetInstance",
     "/meteroid.api.instance.v1.InstanceService/GetInviteDetails",
     "/meteroid.api.instance.v1.InstanceService/GetCountries",
@@ -178,6 +178,9 @@ const ANONYMOUS_SERVICES: [&str; 12] = [
     "/meteroid.api.users.v1.UsersService/ResetPassword",
     "/meteroid.api.users.v1.UsersService/Login",
     "/meteroid.api.users.v1.UsersService/VerifyMfa",
+    "/meteroid.api.users.v1.UsersService/StartMfaChallenge",
+    "/meteroid.api.users.v1.UsersService/StartPasskeyLogin",
+    "/meteroid.api.users.v1.UsersService/FinishPasskeyLogin",
     "/meteroid.api.connect.v1.ConnectClientService/GetOnboardingInfo",
     // Purchase links: callers hold a link token only. Rate-limited per client IP.
     "/meteroid.portal.purchase.v1.PurchaseService/GetPurchaseOffer",
@@ -188,7 +191,7 @@ const ANONYMOUS_SERVICES: [&str; 12] = [
 // MFA enrollment/management is user-global and must work before the user holds
 // an active tenant context (e.g. an invited user gated on forced enrollment).
 // Preferences are keyed by user id alone, so they belong here for the same reason.
-const UNAUTHORIZED_SERVICES: [&str; 14] = [
+const UNAUTHORIZED_SERVICES: [&str; 19] = [
     "/meteroid.api.organizations.v1.OrganizationsService/ListOrganizations",
     "/meteroid.api.organizations.v1.OrganizationsService/CreateOrganization",
     "/meteroid.api.users.v1.UsersService/Me",
@@ -198,6 +201,11 @@ const UNAUTHORIZED_SERVICES: [&str; 14] = [
     "/meteroid.api.users.v1.UsersService/InitMfaEnrollment",
     "/meteroid.api.users.v1.UsersService/ConfirmMfaEnrollment",
     "/meteroid.api.users.v1.UsersService/DisableMfa",
+    "/meteroid.api.users.v1.UsersService/ListPasskeys",
+    "/meteroid.api.users.v1.UsersService/StartPasskeyRegistration",
+    "/meteroid.api.users.v1.UsersService/FinishPasskeyRegistration",
+    "/meteroid.api.users.v1.UsersService/RenamePasskey",
+    "/meteroid.api.users.v1.UsersService/DeletePasskey",
     "/meteroid.api.users.v1.UsersService/RegenerateMfaRecoveryCodes",
     "/meteroid.api.connect.v1.ConnectClientService/CompleteOnboarding",
     "/meteroid.api.connect.v1.ConnectClientService/GetAuthorizationRequest",

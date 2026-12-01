@@ -36,8 +36,8 @@ pub use diesel_models_org::{
     api_idempotency, api_tokens, bank_accounts, connector_sync_issues, connectors,
     customer_connection, instance_telemetry, invoicing_entities, invoicing_entity_email_settings,
     oauth_verifiers, org_security_audit_log, organization_invites, organization_members,
-    organizations, password_reset_tokens, portal_tokens, roles, sandbox_seed, sso, stored_object,
-    tenant_modules, tenants, users, webhooks, webhooks_out,
+    organizations, passkeys, password_reset_tokens, portal_tokens, roles, sandbox_seed, sso,
+    stored_object, tenant_modules, tenants, users, webhooks, webhooks_out,
 };
 pub use diesel_models_quotes::{
     checkout_sessions, purchase_links, quote_add_ons, quote_adjustments, quote_approvals,
@@ -85,7 +85,7 @@ pub mod query {
         api_idempotency, api_tokens, bank_accounts, connector_sync_issues, connectors,
         customer_connections, instance_telemetry, invoicing_entities,
         invoicing_entity_email_settings, oauth_verifiers, org_security_audit_log,
-        organization_invites, organization_members, organizations, password_reset_tokens,
+        organization_invites, organization_members, organizations, passkeys, password_reset_tokens,
         portal_tokens, roles, sandbox_seed, sso, stored_object, tenant_copy, tenant_modules,
         tenants, users, webhooks, webhooks_out,
     };

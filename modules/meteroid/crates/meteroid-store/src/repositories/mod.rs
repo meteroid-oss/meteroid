@@ -19,6 +19,7 @@ pub use entity_list_views::EntityListViewsInterface;
 pub use invoices::InvoiceInterface;
 pub use managed_quantities::ManagedQuantitiesInterface;
 pub use organizations::OrganizationsInterface;
+pub use passkeys::PasskeyInterface;
 pub use payment_reminders::PaymentRemindersInterface;
 pub use plan_drafts::PlanDraftsInterface;
 pub use plan_options::PlanOptionInterface;
@@ -128,6 +129,7 @@ pub mod subscriptions;
 
 pub mod customer_payment_methods;
 pub mod oauth;
+pub mod passkeys;
 pub mod sso;
 pub mod user_deletion;
 pub mod users;

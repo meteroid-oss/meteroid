@@ -13,7 +13,9 @@ pub struct User {
     pub first_name: Option<String>,
     pub last_name: Option<String>,
     pub department: Option<String>,
+    /// An authenticator app or a passkey stands as a second factor.
     pub mfa_enabled: bool,
+    pub totp_enabled: bool,
     /// Opaque per-user preferences bag, owned and shaped by the frontend.
     pub preferences: serde_json::Value,
 }
@@ -27,7 +29,8 @@ impl From<UserRow> for User {
             first_name: row.first_name,
             last_name: row.last_name,
             department: row.department,
-            mfa_enabled: row.totp_enabled,
+            mfa_enabled: row.totp_enabled || row.has_passkey,
+            totp_enabled: row.totp_enabled,
             preferences: row.preferences,
         }
     }
@@ -43,6 +46,7 @@ pub struct UserWithRole {
     pub last_name: Option<String>,
     pub department: Option<String>,
     pub mfa_enabled: bool,
+    pub totp_enabled: bool,
     pub custom_role_id: Option<RoleId>,
 }
 
@@ -56,7 +60,8 @@ impl From<UserWithRoleRow> for UserWithRole {
             first_name: row.first_name,
             last_name: row.last_name,
             department: row.department,
-            mfa_enabled: row.totp_enabled,
+            mfa_enabled: row.totp_enabled || row.has_passkey,
+            totp_enabled: row.totp_enabled,
             custom_role_id: row.role_id,
         }
     }
@@ -72,6 +77,7 @@ impl From<UserWithRole> for User {
             last_name: val.last_name,
             department: val.department,
             mfa_enabled: val.mfa_enabled,
+            totp_enabled: val.totp_enabled,
             // UserWithRole (admin/list views) doesn't carry preferences.
             preferences: serde_json::json!({}),
         }
@@ -85,6 +91,9 @@ pub struct Me {
     /// MFA but they have not yet enrolled. The frontend should gate the UI to
     /// force enrollment before any further action.
     pub mfa_enrollment_required: bool,
+    /// One of the user's organizations makes them sign in through its SSO: passwords and
+    /// passkeys are refused.
+    pub sso_required: bool,
 }
 
 #[derive(Clone, Debug)]

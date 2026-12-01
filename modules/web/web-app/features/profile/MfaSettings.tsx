@@ -2,17 +2,13 @@ import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query'
 import {
   Badge,
   Button,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
   Form,
   InputFormField,
   Label,
   Modal,
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
-import { ChevronDownIcon, ShieldCheckIcon } from 'lucide-react'
+import { ShieldCheckIcon } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { useState } from 'react'
 import { toast } from 'sonner'
@@ -53,6 +49,7 @@ export const MfaSettings = () => {
   const [stage, setStage] = useState<Stage>({ kind: 'idle' })
   const [actionModal, setActionModal] = useState<'regen' | 'disable' | null>(null)
 
+  const totpEnabled = meQuery.data?.user?.totpEnabled ?? false
   const mfaEnabled = meQuery.data?.user?.mfaEnabled ?? false
   const enrollmentRequired = meQuery.data?.mfaEnrollmentRequired ?? false
 
@@ -197,7 +194,7 @@ export const MfaSettings = () => {
     <SettingsSection
       divided={false}
       title="Two-factor authentication"
-      description="Add an extra layer of security to your account by requiring a one-time code at sign-in."
+      description="Require a second step after your password: a code from an authenticator app, or one of your passkeys."
       className="max-w-3xl"
     >
       <SettingsRowGroup>
@@ -205,7 +202,7 @@ export const MfaSettings = () => {
           title={
             <span className="flex items-center gap-2">
               Authenticator app
-              {mfaEnabled && (
+              {totpEnabled && (
                 <Badge variant="success" size="sm" className="gap-1">
                   <ShieldCheckIcon size={12} />
                   Enabled
@@ -214,33 +211,17 @@ export const MfaSettings = () => {
             </span>
           }
           description={
-            mfaEnabled
+            totpEnabled
               ? 'You will be asked for a code each time you sign in.'
               : enrollmentRequired
-                ? 'Your organization requires two-factor authentication. Please enroll to continue.'
+                ? 'Your organization requires two-factor authentication. Set up an authenticator app or add a passkey to continue.'
                 : 'Use an app like 1Password, Authy or Google Authenticator.'
           }
         >
-          {mfaEnabled ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="secondary" size="sm" hasIcon>
-                  Actions
-                  <ChevronDownIcon size={16} />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => setActionModal('regen')}>
-                  Regenerate recovery codes
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  className="text-destructive focus:text-destructive"
-                  onClick={() => setActionModal('disable')}
-                >
-                  Disable two-factor authentication
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+          {totpEnabled ? (
+            <Button variant="secondary" size="sm" onClick={() => setActionModal('disable')}>
+              Disable
+            </Button>
           ) : (
             <Button
               variant="primary"
@@ -256,6 +237,16 @@ export const MfaSettings = () => {
             </Button>
           )}
         </SettingsRow>
+        {mfaEnabled && (
+          <SettingsRow
+            title="Recovery codes"
+            description="One-time codes to sign in if you lose your authenticator or passkeys."
+          >
+            <Button variant="secondary" size="sm" onClick={() => setActionModal('regen')}>
+              Regenerate
+            </Button>
+          </SettingsRow>
+        )}
       </SettingsRowGroup>
 
       <Modal
@@ -303,7 +294,7 @@ export const MfaSettings = () => {
       <Modal
         visible={actionModal === 'disable'}
         size="small"
-        header="Disable two-factor authentication"
+        header="Disable the authenticator app"
         confirmText="Disable"
         loading={disableMut.isPending}
         onCancel={() => {
@@ -328,7 +319,7 @@ export const MfaSettings = () => {
             )}
           >
             <p className="text-sm text-muted-foreground">
-              Your account will no longer be protected by two-factor authentication. Confirm your
+              Sign-in will no longer ask for a code from your authenticator app. Confirm your
               password to continue.
             </p>
             <InputFormField

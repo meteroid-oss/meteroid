@@ -304,22 +304,53 @@ impl UserRow {
             .into_db_result()
     }
 
+    /// Recovery codes are kept while a passkey still stands as a second factor.
     pub async fn disable_totp(conn: &mut PgConn, user_id: UserId) -> DbResult<()> {
         use crate::schema::user::dsl as u_dsl;
+        use crate::schema::user_passkey::dsl as p_dsl;
         use diesel_models_core::run::RunQueryDsl;
 
+        let has_passkey =
+            diesel::dsl::exists(p_dsl::user_passkey.filter(p_dsl::user_id.eq(u_dsl::id)));
         diesel::update(u_dsl::user)
             .filter(u_dsl::id.eq(user_id))
             .set((
                 u_dsl::totp_secret.eq::<Option<String>>(None),
                 u_dsl::totp_enabled.eq(false),
-                u_dsl::totp_recovery_codes.eq::<Vec<String>>(vec![]),
+                u_dsl::totp_recovery_codes.eq(diesel::dsl::case_when(
+                    has_passkey,
+                    u_dsl::totp_recovery_codes,
+                )
+                .otherwise(Vec::<String>::new())),
                 u_dsl::totp_enrolled_at.eq::<Option<chrono::NaiveDateTime>>(None),
             ))
             .execute(conn)
             .await
             .map(|_| ())
             .attach("Error while disabling TOTP")
+            .into_db_result()
+    }
+
+    /// Drops the recovery codes once no second factor is left.
+    pub async fn clear_recovery_codes_without_mfa(
+        conn: &mut PgConn,
+        user_id: UserId,
+    ) -> DbResult<()> {
+        use crate::schema::user::dsl as u_dsl;
+        use crate::schema::user_passkey::dsl as p_dsl;
+        use diesel_models_core::run::RunQueryDsl;
+
+        diesel::update(u_dsl::user)
+            .filter(u_dsl::id.eq(user_id))
+            .filter(u_dsl::totp_enabled.eq(false))
+            .filter(diesel::dsl::not(diesel::dsl::exists(
+                p_dsl::user_passkey.filter(p_dsl::user_id.eq(u_dsl::id)),
+            )))
+            .set(u_dsl::totp_recovery_codes.eq(Vec::<String>::new()))
+            .execute(conn)
+            .await
+            .map(|_| ())
+            .attach("Error while clearing recovery codes")
             .into_db_result()
     }
 
@@ -333,7 +364,6 @@ impl UserRow {
 
         diesel::update(u_dsl::user)
             .filter(u_dsl::id.eq(user_id))
-            .filter(u_dsl::totp_enabled.eq(true))
             .set(u_dsl::totp_recovery_codes.eq(recovery_code_hashes))
             .execute(conn)
             .await
@@ -352,7 +382,6 @@ impl UserRow {
 
         diesel::update(u_dsl::user)
             .filter(u_dsl::id.eq(user_id))
-            .filter(u_dsl::totp_enabled.eq(true))
             .set(u_dsl::totp_recovery_codes.eq(remaining_hashes))
             .execute(conn)
             .await

@@ -139,6 +139,7 @@ pub mod offers;
 pub mod org_security_audit_log;
 pub mod organizations;
 pub mod outbox_event;
+pub mod passkeys;
 pub mod payment_reminders;
 pub mod payment_transactions;
 pub mod pgmq;

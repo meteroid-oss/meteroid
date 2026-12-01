@@ -49,6 +49,7 @@ mod test_metering_query_parity;
 mod test_metering_raw_events;
 mod test_migration_bridge;
 mod test_organization;
+mod test_passkeys;
 mod test_pgmq_store;
 mod test_pool_of_one;
 mod test_portal_links;

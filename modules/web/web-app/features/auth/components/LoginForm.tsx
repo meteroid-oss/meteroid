@@ -1,16 +1,31 @@
+import { create } from '@bufbuild/protobuf'
 import { useMutation } from '@connectrpc/connect-query'
 import { Button, Form, InputFormField } from '@md/ui'
-import { useState } from 'react'
+import { KeyRoundIcon } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { z } from 'zod'
 
 import { INVITE_TOKEN_KEY } from '@/features/auth/invite'
+import {
+  WebAuthnAbortService,
+  getPasskey,
+  isPasskeyCancelled,
+  passkeyAutofillSupported,
+  passkeyErrorMessage,
+  passkeysSupported,
+} from '@/features/auth/passkey'
 import { useSession } from '@/features/auth/session'
 import { SsoDiscovery, discoverSso, startSso } from '@/features/auth/sso'
 import { useZodForm } from '@/hooks/useZodForm'
 import { schemas } from '@/lib/schemas'
 import { sameOriginPath } from '@/lib/utils/url'
-import { login } from '@/rpc/api/users/v1/users-UsersService_connectquery'
+import {
+  finishPasskeyLogin,
+  login,
+  startPasskeyLogin,
+} from '@/rpc/api/users/v1/users-UsersService_connectquery'
+import { LoginResponse, LoginResponseSchema } from '@/rpc/api/users/v1/users_pb'
 
 export const LoginForm = () => {
   const navigate = useNavigate()
@@ -44,23 +59,65 @@ export const LoginForm = () => {
         return
       }
 
-      setSession(data)
-
-      // Check if there's a pending invite token
-      const pendingInvite = sessionStorage.getItem(INVITE_TOKEN_KEY)
-
-      // Small delay to ensure session is persisted before navigation
-      setTimeout(() => {
-        if (pendingInvite) {
-          navigate(`/invite-authenticated?token=${pendingInvite}`)
-        } else if (returnUrl) {
-          navigate(returnUrl)
-        } else {
-          navigate('/')
-        }
-      }, 50)
+      onAuthenticated(data)
     },
   })
+
+  const onAuthenticated = (session: LoginResponse) => {
+    setSession(session)
+
+    // Check if there's a pending invite token
+    const pendingInvite = sessionStorage.getItem(INVITE_TOKEN_KEY)
+
+    // Small delay to ensure session is persisted before navigation
+    setTimeout(() => {
+      if (pendingInvite) {
+        navigate(`/invite-authenticated?token=${pendingInvite}`)
+      } else if (returnUrl) {
+        navigate(returnUrl)
+      } else {
+        navigate('/')
+      }
+    }, 50)
+  }
+
+  const startPasskeyMut = useMutation(startPasskeyLogin)
+  const finishPasskeyMut = useMutation(finishPasskeyLogin)
+  const [passkeyPending, setPasskeyPending] = useState(false)
+
+  const signInWithPasskey = async (autofill: boolean) => {
+    setError(undefined)
+    // An autofill ceremony is aborted by the button's: only the one that shows progress clears it.
+    let showsPending = !autofill
+    if (showsPending) setPasskeyPending(true)
+    try {
+      const { challengeId, optionsJson } = await startPasskeyMut.mutateAsync({})
+      const credentialJson = await getPasskey(optionsJson, autofill)
+      showsPending = true
+      setPasskeyPending(true)
+      const res = await finishPasskeyMut.mutateAsync({ challengeId, credentialJson })
+      onAuthenticated(create(LoginResponseSchema, { token: res.token, user: res.user }))
+    } catch (err) {
+      if (!isPasskeyCancelled(err)) {
+        setError(passkeyErrorMessage(err, 'Unable to sign in with this passkey.'))
+      }
+    } finally {
+      if (showsPending) setPasskeyPending(false)
+    }
+  }
+
+  // Offer saved passkeys in the email field's autofill, until the page is left.
+  useEffect(() => {
+    let active = true
+    void passkeyAutofillSupported().then(supported => {
+      if (supported && active) void signInWithPasskey(true)
+    })
+    return () => {
+      active = false
+      WebAuthnAbortService.cancelCeremony()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const pendingInvite = () => sessionStorage.getItem(INVITE_TOKEN_KEY)
 
@@ -115,7 +172,7 @@ export const LoginForm = () => {
             control={methods.control}
             placeholder="you@company.com"
             id="login-email"
-            autoComplete="username"
+            autoComplete="username webauthn"
             autoFocus
             // Locked once revealed: changing the domain must re-run discovery
             // (via "Use a different email"), so an SSO-enforced address can't be
@@ -160,9 +217,24 @@ export const LoginForm = () => {
           </div>
 
           {stage === 'email' ? (
-            <Button variant="primary" type="submit" className="mt-3" disabled={checking}>
-              {checking ? 'Checking…' : 'Continue'}
-            </Button>
+            <>
+              <Button variant="primary" type="submit" className="mt-3" disabled={checking}>
+                {checking ? 'Checking…' : 'Continue'}
+              </Button>
+              {passkeysSupported() && (
+                <Button
+                  variant="secondary"
+                  type="button"
+                  className="mt-1"
+                  hasIcon
+                  disabled={passkeyPending}
+                  onClick={() => void signInWithPasskey(false)}
+                >
+                  <KeyRoundIcon size={16} />
+                  {passkeyPending ? 'Signing in…' : 'Sign in with a passkey'}
+                </Button>
+              )}
+            </>
           ) : (
             <>
               <Button

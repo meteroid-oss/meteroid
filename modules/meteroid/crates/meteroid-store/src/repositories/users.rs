@@ -323,11 +323,13 @@ impl UserInterface for Store {
             .map(Into::into)?;
 
         let mfa_enrollment_required = any_org_requires_mfa && !user.mfa_enabled;
+        let sso_required = sso_enforced_for(self, &user.email).await;
 
         Ok(Me {
             user,
             organizations,
             mfa_enrollment_required,
+            sso_required,
         })
     }
 
@@ -925,7 +927,7 @@ impl UserInterface for Store {
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
 
-        if !user.totp_enabled {
+        if !user.totp_enabled && !user.has_passkey {
             bail!(StoreError::InvalidArgument(
                 "MFA is not enabled for this user".into()
             ));
@@ -960,119 +962,125 @@ impl UserInterface for Store {
         code: &str,
         request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<LoginUserResponse> {
-        let mut validation = Validation::default();
-        validation.set_audience(&[Audience::MfaChallenge.as_str()]);
+        let user = decode_mfa_challenge(self, &challenge_token).await?;
 
-        let token_data = meteroid_domain::jwt::decode::<JwtClaims>(
-            challenge_token.expose_secret(),
-            &DecodingKey::from_secret(self.settings.jwt_secret.expose_secret().as_bytes()),
-            &validation,
-        )
-        .map_err(|_| StoreError::LoginError("invalid or expired MFA challenge".into()))?;
-
-        let user_uuid = Uuid::parse_str(token_data.claims.sub.as_str())
-            .map(UserId::from)
-            .map_err(|_| StoreError::LoginError("invalid MFA challenge".into()))?;
-
-        let mut conn = self.get_conn().await?;
-        let user = UserRow::find_by_id(&mut conn, user_uuid)
-            .await
-            .map_err(Into::<Report<StoreError>>::into)?;
-
-        if user.archived_at.is_some() {
-            bail!(StoreError::LoginError("account is deleted".into()));
-        }
-        if !user.totp_enabled {
-            bail!(StoreError::LoginError("MFA not enrolled".into()));
-        }
-        if token_data.claims.session_epoch.unwrap_or(0) != user.session_epoch {
-            bail!(StoreError::LoginError("invalid MFA challenge".into()));
+        if user.totp_enabled {
+            let secret_b32 = user
+                .totp_secret
+                .clone()
+                .ok_or(StoreError::LoginError("MFA misconfigured".into()))?;
+            let totp = build_totp(&secret_b32, &user.email, &self.settings.mfa_issuer)?;
+            if verify_totp_code(&totp, code) {
+                return complete_mfa_login(self, user, None, request_context).await;
+            }
         }
 
-        let secret_b32 = user
-            .totp_secret
-            .clone()
-            .ok_or(StoreError::LoginError("MFA misconfigured".into()))?;
-        let totp = build_totp(&secret_b32, &user.email, &self.settings.mfa_issuer)?;
-
-        let user_email = user.email.clone();
-        let user_id_typed = user.id;
-
-        if verify_totp_code(&totp, code) {
-            crate::repositories::org_security_audit_log::record_auth_event_for_user_orgs(
-                self,
-                user_id_typed,
-                &user_email,
-                meteroid_domain::org_security_audit_log::SecurityEventType::AuthMfaChallengeSucceeded,
-                None,
-                request_context.clone(),
-            )
-            .await;
-            crate::repositories::org_security_audit_log::record_auth_event_for_user_orgs(
-                self,
-                user_id_typed,
-                &user_email,
-                meteroid_domain::org_security_audit_log::SecurityEventType::AuthLoginSucceeded,
-                None,
-                request_context,
-            )
-            .await;
-            return Ok(LoginUserResponse::Authenticated {
-                token: generate_auth_jwt_token(
-                    &user.id,
-                    user.session_epoch,
-                    &self.settings.jwt_secret,
-                )?,
-                user: user.into(),
-            });
-        }
-
-        // Otherwise try to consume a recovery code.
         let stored_recovery_codes: Vec<String> =
             user.totp_recovery_codes.iter().flatten().cloned().collect();
         if let Some(remaining) = try_consume_recovery_code(&stored_recovery_codes, code) {
+            let mut conn = self.get_conn().await?;
             UserRow::consume_recovery_code(&mut conn, user.id, &remaining)
                 .await
                 .map_err(Into::<Report<StoreError>>::into)?;
             crate::repositories::org_security_audit_log::record_auth_event_for_user_orgs(
                 self,
-                user_id_typed,
-                &user_email,
+                user.id,
+                &user.email,
                 meteroid_domain::org_security_audit_log::SecurityEventType::AuthMfaRecoveryCodeConsumed,
                 Some(serde_json::json!({"remaining": remaining.len()})),
                 request_context.clone(),
             )
             .await;
-            crate::repositories::org_security_audit_log::record_auth_event_for_user_orgs(
-                self,
-                user_id_typed,
-                &user_email,
-                meteroid_domain::org_security_audit_log::SecurityEventType::AuthLoginSucceeded,
-                None,
-                request_context,
-            )
-            .await;
-            return Ok(LoginUserResponse::Authenticated {
-                token: generate_auth_jwt_token(
-                    &user.id,
-                    user.session_epoch,
-                    &self.settings.jwt_secret,
-                )?,
-                user: user.into(),
-            });
+            return complete_mfa_login(self, user, Some("recovery_code"), request_context).await;
         }
 
-        crate::repositories::org_security_audit_log::record_auth_event_for_user_orgs(
-            self,
-            user_id_typed,
-            &user_email,
-            meteroid_domain::org_security_audit_log::SecurityEventType::AuthMfaChallengeFailed,
-            None,
-            request_context,
-        )
-        .await;
+        record_mfa_challenge_failed(self, &user, None, request_context).await;
         bail!(StoreError::LoginError("invalid authenticator code".into()));
     }
+}
+
+/// The user a pending MFA challenge was issued to, if the challenge still holds.
+pub(crate) async fn decode_mfa_challenge(
+    store: &Store,
+    challenge_token: &SecretString,
+) -> StoreResult<UserRow> {
+    let mut validation = Validation::default();
+    validation.set_audience(&[Audience::MfaChallenge.as_str()]);
+
+    let token_data = meteroid_domain::jwt::decode::<JwtClaims>(
+        challenge_token.expose_secret(),
+        &DecodingKey::from_secret(store.settings.jwt_secret.expose_secret().as_bytes()),
+        &validation,
+    )
+    .map_err(|_| StoreError::LoginError("invalid or expired MFA challenge".into()))?;
+
+    let user_id = Uuid::parse_str(token_data.claims.sub.as_str())
+        .map(UserId::from)
+        .map_err(|_| StoreError::LoginError("invalid MFA challenge".into()))?;
+
+    let mut conn = store.get_conn().await?;
+    let user = UserRow::find_by_id(&mut conn, user_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+
+    if user.archived_at.is_some() {
+        bail!(StoreError::LoginError("account is deleted".into()));
+    }
+    if !user.totp_enabled && !user.has_passkey {
+        bail!(StoreError::LoginError("MFA not enrolled".into()));
+    }
+    if token_data.claims.session_epoch.unwrap_or(0) != user.session_epoch {
+        bail!(StoreError::LoginError("invalid MFA challenge".into()));
+    }
+    Ok(user)
+}
+
+/// `method` names a second factor other than the authenticator app in the audit trail.
+pub(crate) async fn complete_mfa_login(
+    store: &Store,
+    user: UserRow,
+    method: Option<&str>,
+    request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
+) -> StoreResult<LoginUserResponse> {
+    crate::repositories::org_security_audit_log::record_auth_event_for_user_orgs(
+        store,
+        user.id,
+        &user.email,
+        meteroid_domain::org_security_audit_log::SecurityEventType::AuthMfaChallengeSucceeded,
+        method.map(|method| serde_json::json!({"method": method})),
+        request_context.clone(),
+    )
+    .await;
+    crate::repositories::org_security_audit_log::record_auth_event_for_user_orgs(
+        store,
+        user.id,
+        &user.email,
+        meteroid_domain::org_security_audit_log::SecurityEventType::AuthLoginSucceeded,
+        None,
+        request_context,
+    )
+    .await;
+    Ok(LoginUserResponse::Authenticated {
+        token: generate_auth_jwt_token(&user.id, user.session_epoch, &store.settings.jwt_secret)?,
+        user: user.into(),
+    })
+}
+
+pub(crate) async fn record_mfa_challenge_failed(
+    store: &Store,
+    user: &UserRow,
+    method: Option<&str>,
+    request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
+) {
+    crate::repositories::org_security_audit_log::record_auth_event_for_user_orgs(
+        store,
+        user.id,
+        &user.email,
+        meteroid_domain::org_security_audit_log::SecurityEventType::AuthMfaChallengeFailed,
+        method.map(|method| serde_json::json!({"method": method})),
+        request_context,
+    )
+    .await;
 }
 
 fn generate_jwt_token(
@@ -1141,7 +1149,7 @@ async fn issue_password_reset_token(
     Ok(SecretString::from(token))
 }
 
-fn generate_auth_jwt_token(
+pub(crate) fn generate_auth_jwt_token(
     user_id: &UserId,
     session_epoch: i32,
     secret: &SecretString,
@@ -1165,7 +1173,7 @@ fn hash_password(password: &str) -> StoreResult<String> {
     Ok(hash.to_string())
 }
 
-fn verify_user_password(user: &UserRow, password: &SecretString) -> StoreResult<()> {
+pub(crate) fn verify_user_password(user: &UserRow, password: &SecretString) -> StoreResult<()> {
     let password_hash = user.password_hash.clone().ok_or(StoreError::LoginError(
         "Password is not set. Cannot verify.".into(),
     ))?;
@@ -1203,7 +1211,7 @@ fn verify_totp_code(totp: &totp_rs::TOTP, code: &str) -> bool {
 
 /// Generates 10 random base32-style recovery codes (e.g. "4HKQ-9XPM-7RFD")
 /// and returns (plaintext, argon2-hashes).
-fn generate_recovery_codes() -> StoreResult<(Vec<String>, Vec<String>)> {
+pub(crate) fn generate_recovery_codes() -> StoreResult<(Vec<String>, Vec<String>)> {
     use rand::RngExt;
     const ALPHABET: &[u8] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
     let mut rng = rand::rng();
@@ -1259,7 +1267,7 @@ pub(crate) async fn finalize_login(
     if user.archived_at.is_some() {
         bail!(StoreError::LoginError("account is deleted".into()));
     }
-    if user.totp_enabled {
+    if user.totp_enabled || user.has_passkey {
         return Ok(LoginUserResponse::MfaChallenge {
             challenge_token: generate_mfa_challenge_token(
                 &user.id,
@@ -1458,25 +1466,28 @@ pub(crate) async fn register_user_internal(
 /// one org can't lock outsiders out of their own orgs by claiming a domain.
 /// Fails open on lookup errors: an unreachable SSO / membership table must not
 /// hard-block logins.
-async fn ensure_not_sso_enforced(store: &Store, email: &str) -> StoreResult<()> {
-    let connection = match store.find_sso_connection_for_email(email).await {
-        Ok(Some(conn)) if conn.enforced => conn,
-        Ok(_) => return Ok(()),
-        Err(err) => {
-            tracing::warn!(
-                ?err,
-                "SSO enforcement lookup failed; allowing password login"
-            );
-            return Ok(());
-        }
-    };
-
-    if user_is_org_member(store, email, connection.organization_id).await {
+pub(crate) async fn ensure_not_sso_enforced(store: &Store, email: &str) -> StoreResult<()> {
+    if sso_enforced_for(store, email).await {
         bail!(StoreError::LoginError(
             "Your organization requires Single Sign-On. Please sign in via SSO.".into()
         ));
     }
     Ok(())
+}
+
+pub(crate) async fn sso_enforced_for(store: &Store, email: &str) -> bool {
+    let connection = match store.find_sso_connection_for_email(email).await {
+        Ok(Some(conn)) if conn.enforced => conn,
+        Ok(_) => return false,
+        Err(err) => {
+            tracing::warn!(
+                ?err,
+                "SSO enforcement lookup failed; allowing password login"
+            );
+            return false;
+        }
+    };
+    user_is_org_member(store, email, connection.organization_id).await
 }
 
 /// Whether the account for `email` is a member of `organization_id`. Best-effort:

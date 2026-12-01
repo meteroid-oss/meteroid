@@ -19,6 +19,7 @@ pub mod org_security_audit_log;
 pub mod organization_invites;
 pub mod organization_members;
 pub mod organizations;
+pub mod passkeys;
 pub mod password_reset_tokens;
 pub mod portal_tokens;
 pub mod query;
