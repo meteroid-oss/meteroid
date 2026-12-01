@@ -64,6 +64,7 @@ impl BillableMetricsService for BillableMetricsComponents {
         ensure_usage_breakdown_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
+            tenant_id,
             inner.usage_breakdown_key.as_deref(),
             None,
         )
@@ -248,6 +249,7 @@ impl BillableMetricsService for BillableMetricsComponents {
             ensure_usage_breakdown_allowed(
                 self.feature_resolver.as_ref(),
                 organization_id,
+                tenant_id,
                 inner.usage_breakdown_key.as_deref(),
                 stored.usage_breakdown_key.as_deref(),
             )

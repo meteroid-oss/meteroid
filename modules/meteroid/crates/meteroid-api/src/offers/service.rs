@@ -42,9 +42,16 @@ impl OfferServiceComponents {
     async fn ensure_entitled(
         &self,
         organization_id: OrganizationId,
+        tenant_id: TenantId,
         changes: bool,
     ) -> Result<(), Status> {
-        ensure_offers_allowed(self.feature_resolver.as_ref(), organization_id, changes).await
+        ensure_offers_allowed(
+            self.feature_resolver.as_ref(),
+            organization_id,
+            tenant_id,
+            changes,
+        )
+        .await
     }
 
     async fn offers_to_proto(
@@ -169,6 +176,7 @@ impl OfferServiceComponents {
                 let current = self.start_offer(tenant_id, plan_id).await?;
                 self.ensure_entitled(
                     organization_id,
+                    tenant_id,
                     current.is_none_or(|start| start.offer.id != *offer_id),
                 )
                 .await
@@ -183,7 +191,7 @@ impl OfferServiceComponents {
                     let had = current.map_or(TrialEligibility::ProductFamily, |start| {
                         start.offer.eligibility
                     });
-                    self.ensure_entitled(organization_id, *eligibility != had)
+                    self.ensure_entitled(organization_id, tenant_id, *eligibility != had)
                         .await?;
                 }
                 let add_ons: Vec<&OfferGrantNew> = grants
@@ -201,8 +209,12 @@ impl OfferServiceComponents {
                             })
                         })
                     };
-                    self.ensure_entitled(organization_id, !add_ons.iter().all(|grant| kept(grant)))
-                        .await?;
+                    self.ensure_entitled(
+                        organization_id,
+                        tenant_id,
+                        !add_ons.iter().all(|grant| kept(grant)),
+                    )
+                    .await?;
                 }
                 if let Keep::Set(Some(terms)) = trial {
                     let switches_to_paid = self
@@ -214,7 +226,8 @@ impl OfferServiceComponents {
                     meteroid_app::features::ensure_change_allowed(
                         self.feature_resolver.as_ref(),
                         organization_id,
-                        meteroid_app::features::gates::SUBSCRIPTION_PHASES,
+                        tenant_id,
+                        meteroid_app::features::gates::OFFERS,
                         switches_to_paid,
                         meteroid_app::features::TRIAL_PAID_SWITCH_NOT_IN_PLAN,
                     )
@@ -276,7 +289,8 @@ impl OffersService for OfferServiceComponents {
         &self,
         request: Request<proto::CreateOfferRequest>,
     ) -> Result<Response<proto::CreateOfferResponse>, Status> {
-        self.ensure_entitled(request.organization()?, true).await?;
+        self.ensure_entitled(request.organization()?, request.tenant()?, true)
+            .await?;
         let tenant_id = request.tenant()?;
         let req = request.into_inner();
         let offer = OfferNew {
@@ -305,7 +319,8 @@ impl OffersService for OfferServiceComponents {
         &self,
         request: Request<proto::UpdateOfferRequest>,
     ) -> Result<Response<proto::UpdateOfferResponse>, Status> {
-        self.ensure_entitled(request.organization()?, true).await?;
+        self.ensure_entitled(request.organization()?, request.tenant()?, true)
+            .await?;
         let tenant_id = request.tenant()?;
         let req = request.into_inner();
         let id = OfferId::from_proto(&req.id)?;
@@ -341,7 +356,8 @@ impl OffersService for OfferServiceComponents {
         &self,
         request: Request<proto::ArchiveOfferRequest>,
     ) -> Result<Response<proto::ArchiveOfferResponse>, Status> {
-        self.ensure_entitled(request.organization()?, true).await?;
+        self.ensure_entitled(request.organization()?, request.tenant()?, true)
+            .await?;
         let tenant_id = request.tenant()?;
         let id = OfferId::from_proto(request.into_inner().id)?;
         let plans = self
@@ -359,7 +375,8 @@ impl OffersService for OfferServiceComponents {
         &self,
         request: Request<proto::UnarchiveOfferRequest>,
     ) -> Result<Response<proto::UnarchiveOfferResponse>, Status> {
-        self.ensure_entitled(request.organization()?, true).await?;
+        self.ensure_entitled(request.organization()?, request.tenant()?, true)
+            .await?;
         let tenant_id = request.tenant()?;
         let id = OfferId::from_proto(request.into_inner().id)?;
         let offer = self
@@ -443,6 +460,7 @@ impl OffersService for OfferServiceComponents {
         ensure_gate(
             self.feature_resolver.as_ref(),
             request.organization()?,
+            request.tenant()?,
             true,
             RUNNING_OFFERS_NOT_IN_PLAN,
         )
@@ -475,6 +493,7 @@ impl OffersService for OfferServiceComponents {
         ensure_gate(
             self.feature_resolver.as_ref(),
             request.organization()?,
+            request.tenant()?,
             true,
             RUNNING_OFFERS_NOT_IN_PLAN,
         )

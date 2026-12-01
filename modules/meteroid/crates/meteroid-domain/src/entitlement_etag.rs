@@ -32,6 +32,7 @@ pub struct FeatureFingerprint {
     pub unit: Option<String>,
     pub product: Option<(ProductId, String)>,
     pub scope: FeatureScope,
+    pub custom_properties: serde_json::Value,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
@@ -102,6 +103,7 @@ mod tests {
                 unit: None,
                 product: None,
                 scope: FeatureScope::Customer,
+                custom_properties: serde_json::json!({}),
             }],
             levels: vec![
                 level(api_calls, EvalLevel::Customer, 1000),

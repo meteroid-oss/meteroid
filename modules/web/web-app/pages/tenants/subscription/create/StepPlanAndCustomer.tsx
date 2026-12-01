@@ -11,7 +11,8 @@ import { AddOnsTable, CouponsList } from '@/features/addons/AddOnCouponSelector'
 import { CustomerSelect } from '@/features/customers/CustomerSelect'
 import { SelectionGrantsEditor } from '@/features/entitlements/rows/DraftGrantsEditor'
 import { SubscribablePlanVersionSelect } from '@/features/plans/SubscribablePlanVersionSelect'
-import { TypeFilter } from '@/features/resources/TypeSelect'
+import { useResourceTypes } from '@/features/resources/hooks'
+import { SubscribedFor } from '@/features/subscriptions/SubscribedFor'
 import { CreateSubscriptionPriceComponents } from '@/features/subscriptions/pricecomponents/CreateSubscriptionPriceComponents'
 import { OptionSelect } from '@/features/subscriptions/pricecomponents/OptionSelect'
 import { pricingTransitions } from '@/features/subscriptions/pricecomponents/PriceComponentsLogic'
@@ -42,6 +43,7 @@ export const StepPlanAndCustomer = () => {
 
   const customerIdFromUrl = searchParams.get('customerId')
   const planVersionIdFromUrl = searchParams.get('planVersionId')
+  const resourceIdFromUrl = searchParams.get('resourceId')
 
   const methods = useZodForm({
     schema: schema,
@@ -52,7 +54,6 @@ export const StepPlanAndCustomer = () => {
   })
 
   const [customerId, planVersionId] = methods.watch(['customerId', 'planVersionId'])
-  const [soldFor, setSoldFor] = useState<string>()
   const [entitlementActions, setEntitlementActions] = useState<HTMLDivElement | null>(null)
 
   // Picking a customer or a plan starts the subscription: leaving then asks first.
@@ -60,6 +61,20 @@ export const StepPlanAndCustomer = () => {
   useEffect(() => {
     if (customerId || planVersionId) setStarted(true)
   }, [customerId, planVersionId, setStarted])
+
+  const { hasTypes } = useResourceTypes()
+  const [resourceId, setResourceId] = useState(() =>
+    customerId ? resourceFor(customerId, state, customerIdFromUrl, resourceIdFromUrl) : undefined
+  )
+  const [awaitingResource, setAwaitingResource] = useState(false)
+  const prevCustomerId = useRef(customerId)
+  useEffect(() => {
+    if (customerId === prevCustomerId.current) return
+    prevCustomerId.current = customerId
+    setResourceId(
+      customerId ? resourceFor(customerId, state, customerIdFromUrl, resourceIdFromUrl) : undefined
+    )
+  }, [customerId, state, customerIdFromUrl, resourceIdFromUrl])
 
   // Reset component configs when switching plans to avoid stale component IDs
   const prevPlanVersionId = useRef(planVersionId)
@@ -103,7 +118,9 @@ export const StepPlanAndCustomer = () => {
   )
   const sale = useSubscriptionSale({ planVersionId, customerId, option: state.option })
 
-  const selectedPlanId = planQuery.data?.plan?.plan?.id
+  const selectedPlan = planQuery.data?.plan?.plan
+  const selectedPlanId = selectedPlan?.id
+  const asksSubscribedFor = !!customerId && !!selectedPlan && hasTypes
 
   const availableAddOns = addOnsQuery.data?.addOns || []
   const availableCoupons = couponsQuery.data?.coupons || []
@@ -142,20 +159,9 @@ export const StepPlanAndCustomer = () => {
   }, [state.components.removed, planComponents])
 
   const onSubmit = async (data: z.infer<typeof schema>) => {
-    setState({
-      ...state,
-      ...data,
-      resourceId: resourceFor(
-        data.customerId,
-        state,
-        customerIdFromUrl,
-        searchParams.get('resourceId')
-      ),
-    })
+    setState({ ...state, ...data, resourceId })
     nextStep()
   }
-
-  // console.log([customerId, planVersionId])
 
   return (
     <Form {...methods}>
@@ -188,19 +194,13 @@ export const StepPlanAndCustomer = () => {
                 name="planVersionId"
                 description={sale.currency ? `Priced in ${sale.currency}` : undefined}
                 render={({ field }) => (
-                  <div className="flex items-center gap-2">
-                    <div className="min-w-0 flex-1">
-                      <SubscribablePlanVersionSelect
-                        value={field.value}
-                        onChange={field.onChange}
-                        soldFor={soldFor}
-                        triggerClassName="w-full"
-                        placeholder="Select a plan…"
-                        createPlanHref={`${basePath}/plans/add-plan`}
-                      />
-                    </div>
-                    <TypeFilter value={soldFor} onChange={setSoldFor} anyLabel="Sold for: any" />
-                  </div>
+                  <SubscribablePlanVersionSelect
+                    value={field.value}
+                    onChange={field.onChange}
+                    triggerClassName="w-full"
+                    placeholder="Select a plan…"
+                    createPlanHref={`${basePath}/plans/add-plan`}
+                  />
                 )}
               />
               {planVersionId && sale.options.length > 1 && (
@@ -213,6 +213,21 @@ export const StepPlanAndCustomer = () => {
                       setState(prev => pricingTransitions.changeOption(prev, handle))
                     }
                     className="w-full"
+                  />
+                </div>
+              )}
+              {customerId && selectedPlan && hasTypes && (
+                <div className="space-y-1">
+                  <Label className={FIELD_LABEL}>Subscribed for</Label>
+                  <SubscribedFor
+                    // Its mode starts from the plan's "Sold for": a new plan or customer resets it.
+                    key={`${customerId}:${selectedPlan.soldForResourceTypeId ?? ''}`}
+                    customerId={customerId}
+                    planName={selectedPlan.name}
+                    soldForTypeId={selectedPlan.soldForResourceTypeId}
+                    value={resourceId}
+                    onChange={setResourceId}
+                    onAwaitingResourceChange={setAwaitingResource}
                   />
                 </div>
               )}
@@ -319,7 +334,9 @@ export const StepPlanAndCustomer = () => {
             type="submit"
             variant="primary"
             size="sm"
-            disabled={!planVersionId || !customerId || !isValid}
+            disabled={
+              !planVersionId || !customerId || !isValid || (asksSubscribedFor && awaitingResource)
+            }
             title={!isValid ? validationErrors.join(', ') : undefined}
           >
             Next

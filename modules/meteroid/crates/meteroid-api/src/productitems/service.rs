@@ -57,6 +57,7 @@ impl ProductsService for ProductServiceComponents {
         ensure_credit_pricing_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
+            tenant_id,
             declares_credit(req.fee_structure.as_ref()),
         )
         .await?;
@@ -109,6 +110,7 @@ impl ProductsService for ProductServiceComponents {
             ensure_credit_pricing_allowed(
                 self.feature_resolver.as_ref(),
                 organization_id,
+                tenant_id,
                 !sells_credit,
             )
             .await?;

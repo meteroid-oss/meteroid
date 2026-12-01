@@ -28,7 +28,7 @@ const triggerLabel = (t: Target) =>
     ? 'Whole customer'
     : t.kind === 'stored'
       ? `${t.type.name} · ${t.resource.name || t.resource.keyValue}`
-      : `New ${lower(t.type.name)}`
+      : `${t.type.name} · ${Object.values(t.attributes).filter(Boolean).join(', ') || 'any'}`
 
 export const EvaluateFor = ({
   customerId,
@@ -113,11 +113,15 @@ export const EvaluateFor = ({
                       })}
                     <Option
                       value={`adhoc:${type.id}`}
-                      keywords={[`new ${type.name}`]}
+                      keywords={[`${type.name} by attributes`, ...Object.keys(type.attributes)]}
                       selected={isSelected(adhoc)}
                       onSelect={() => pick(value.kind === 'adhoc' && value.type.id === type.id ? value : adhoc)}
                     >
-                      <span className="truncate text-muted-foreground">New {lower(type.name)}…</span>
+                      <span className="truncate text-muted-foreground">
+                        {Object.keys(type.attributes).length
+                          ? `A ${lower(type.name)} by ${Object.keys(type.attributes).map(humanize).map(lower).join(', ')}…`
+                          : `Another ${lower(type.name)}…`}
+                      </span>
                     </Option>
                   </CommandGroup>
                 )
@@ -130,7 +134,7 @@ export const EvaluateFor = ({
         <>
           <Input
             className="h-8 w-36 text-[13px]"
-            placeholder={keyLabel(value.type)}
+            placeholder={`${keyLabel(value.type)} (optional)`}
             aria-label={keyLabel(value.type)}
             value={value.keyValue}
             onChange={e => onChange({ ...value, keyValue: e.target.value })}

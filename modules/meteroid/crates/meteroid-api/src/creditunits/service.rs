@@ -88,7 +88,8 @@ impl CreditUnitsService for CreditUnitsServiceComponents {
         let tenant = request.tenant()?;
         let organization = request.organization()?;
         let new = mapping::create_req_to_domain(tenant, request.into_inner())?;
-        ensure_credit_pricing_allowed(self.feature_resolver.as_ref(), organization, true).await?;
+        ensure_credit_pricing_allowed(self.feature_resolver.as_ref(), organization, tenant, true)
+            .await?;
 
         let unit = self
             .store
@@ -112,6 +113,7 @@ impl CreditUnitsService for CreditUnitsServiceComponents {
         ensure_credit_pricing_allowed(
             self.feature_resolver.as_ref(),
             organization,
+            tenant,
             patch.archived == Some(false),
         )
         .await?;

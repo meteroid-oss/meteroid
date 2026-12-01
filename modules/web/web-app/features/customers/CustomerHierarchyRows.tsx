@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import { DetailRow } from '@/components/layouts/DetailLayout'
 import { Slot, hasSlot } from '@/edition'
 import { useBasePath } from '@/hooks/useBasePath'
+import { entitlementCodes, useListed } from '@/hooks/useEntitlement'
 import { useQuery } from '@/lib/connectrpc'
 import { getCustomerHierarchy } from '@/rpc/api/customers/v1/customers-CustomersService_connectquery'
 
@@ -13,7 +14,8 @@ export const CustomerHierarchyRows = ({ customerId }: { customerId: string }) =>
   const query = useQuery(getCustomerHierarchy, { customerId })
   const ancestors = query.data?.hierarchy?.ancestors ?? []
   const children = query.data?.hierarchy?.children ?? []
-  const editable = hasSlot('customerDetail.parentActions')
+  const listed = useListed(entitlementCodes.ACCOUNT_HIERARCHY)
+  const editable = hasSlot('customerDetail.parentActions') && listed
 
   const link = (c: { id: string; name: string }) => (
     <Link to={`${basePath}/customers/${c.id}`} className="text-brand hover:underline">

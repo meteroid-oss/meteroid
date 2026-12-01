@@ -186,6 +186,7 @@ pub async fn create_plan(
     ensure_credit_pricing_allowed(
         app_state.feature_resolver.as_ref(),
         authorized_state.organization_id,
+        authorized_state.tenant_id,
         components
             .iter()
             .any(|c| c.structure().is_some_and(|fs| fs.is_credit())),
@@ -372,6 +373,7 @@ pub async fn replace_plan(
     ensure_credit_pricing_allowed(
         app_state.feature_resolver.as_ref(),
         authorized_state.organization_id,
+        authorized_state.tenant_id,
         components
             .iter()
             .any(|c| c.structure().is_some_and(|fs| fs.is_credit())),
@@ -435,6 +437,7 @@ pub async fn replace_plan(
         && !minimum_commitments_open(
             app_state.feature_resolver.as_ref(),
             authorized_state.organization_id,
+            authorized_state.tenant_id,
         )
         .await
     {
@@ -1006,6 +1009,7 @@ pub async fn set_plan_minimum(
     if !minimum_commitments_open(
         app_state.feature_resolver.as_ref(),
         authorized_state.organization_id,
+        authorized_state.tenant_id,
     )
     .await
     {

@@ -25,7 +25,36 @@ impl OrganizationRowNew {
     }
 }
 
+#[derive(diesel::QueryableByName)]
+struct CreatedCount {
+    #[diesel(sql_type = diesel::sql_types::BigInt)]
+    n: i64,
+}
+
 impl OrganizationRow {
+    /// The live organizations `user_id` created, counted with the user's row locked until the
+    /// transaction ends: two creations can't both pass on one count.
+    pub async fn lock_and_count_created_by(conn: &mut PgConn, user_id: UserId) -> DbResult<i64> {
+        use common_domain::ids::BaseId;
+        use diesel_models_core::run::RunQueryDsl;
+
+        diesel::sql_query(r#"SELECT 1 FROM "user" WHERE id = $1 FOR NO KEY UPDATE"#)
+            .bind::<diesel::sql_types::Uuid, _>(user_id.as_uuid())
+            .execute(conn)
+            .await
+            .attach("Error while locking the user")
+            .into_db_result()?;
+        diesel::sql_query(
+            "SELECT count(*) AS n FROM organization WHERE created_by = $1 AND archived_at IS NULL",
+        )
+        .bind::<diesel::sql_types::Uuid, _>(user_id.as_uuid())
+        .get_result::<CreatedCount>(conn)
+        .await
+        .map(|row| row.n)
+        .attach("Error while counting the organizations a user created")
+        .into_db_result()
+    }
+
     pub async fn exists(conn: &mut PgConn) -> DbResult<bool> {
         use crate::schema::organization::dsl as o_dsl;
         use diesel_models_core::run::RunQueryDsl;

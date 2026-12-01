@@ -54,6 +54,7 @@ impl Env {
             .create_feature(
                 Actor::System,
                 FeatureNew {
+                    group: None,
                     tenant_id: TENANT_ID,
                     product_id: product,
                     name: code.into(),
@@ -64,6 +65,7 @@ impl Env {
                     level_type_id: None,
                     policy: None,
                     default: None,
+                    custom_properties: serde_json::Value::Null,
                 },
             )
             .await

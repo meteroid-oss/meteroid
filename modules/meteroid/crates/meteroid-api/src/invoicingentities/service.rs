@@ -3,7 +3,7 @@ use common_domain::ids::{BankAccountId, ConnectorId, InvoicingEntityId};
 use common_grpc::middleware::server::auth::RequestExt;
 use image::ImageFormat;
 use meteroid_app::features::{
-    MINIMUM_COMMITMENTS_NOT_IN_PLAN, PORTAL_THEMING_NOT_IN_PLAN, ensure_change_allowed, gates,
+    BRANDED_EXPERIENCE_NOT_IN_PLAN, MINIMUM_COMMITMENTS_NOT_IN_PLAN, ensure_change_allowed, gates,
 };
 use meteroid_domain::{InvoicingEntityPatch, InvoicingEntityProvidersPatch};
 use meteroid_grpc::meteroid::api::invoicingentities::v1::{
@@ -107,9 +107,10 @@ impl InvoicingEntitiesService for InvoicingEntitiesServiceComponents {
             ensure_change_allowed(
                 self.feature_resolver.as_ref(),
                 organization,
-                gates::PORTAL_THEMING,
+                tenant,
+                gates::BRANDED_EXPERIENCE,
                 changes_theme,
-                PORTAL_THEMING_NOT_IN_PLAN,
+                BRANDED_EXPERIENCE_NOT_IN_PLAN,
             )
             .await?;
         }
@@ -124,6 +125,7 @@ impl InvoicingEntitiesService for InvoicingEntitiesServiceComponents {
             ensure_change_allowed(
                 self.feature_resolver.as_ref(),
                 organization,
+                tenant,
                 gates::MINIMUM_COMMITMENTS,
                 stored.min_charge_amount != Some(minimum),
                 MINIMUM_COMMITMENTS_NOT_IN_PLAN,

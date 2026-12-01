@@ -1938,6 +1938,8 @@ diesel::table! {
         level_resource_type_id -> Nullable<Uuid>,
         policy -> Nullable<Jsonb>,
         credit_unit_id -> Nullable<Uuid>,
+        custom_properties -> Jsonb,
+        group_name -> Nullable<Text>,
     }
 }
 
@@ -2867,6 +2869,7 @@ diesel::table! {
         default_country -> Text,
         is_express -> Bool,
         mfa_required -> Bool,
+        created_by -> Nullable<Uuid>,
     }
 }
 

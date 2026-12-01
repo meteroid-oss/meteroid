@@ -54,9 +54,21 @@ const NavItemIcon = ({
 const subPaths = (subItem: { url?: To; also?: string[] }) =>
   [(subItem.url as string) ?? '', ...(subItem.also ?? [])].filter(path => path !== '')
 
+/** How long the item's longest path in the current one is; 0 when none is in it. */
+const matchLength = (pathname: string, item: { url?: To; also?: string[] }) =>
+  Math.max(
+    0,
+    ...subPaths(item)
+      .filter(path => path !== '.' && pathname.includes(path))
+      .map(path => path.length)
+  )
+
 function Tree({
   item,
+  best,
 }: {
+  /** The longest match of the whole nav: only an entry matching that long is selected. */
+  best: number
   item: {
     title: string
     url?: To
@@ -98,7 +110,7 @@ function Tree({
   const isActive = isHome
     ? isHomeActive
     : item.url
-      ? subPaths(item).some(path => pathname.includes(path))
+      ? matchLength(pathname, item) === best && best > 0
       : false
   const currentSub = item.items
     ?.flatMap(subItem =>
@@ -106,7 +118,8 @@ function Tree({
         .filter(path => pathname.includes(path))
         .map(path => ({ subItem, length: path.length }))
     )
-    .sort((a, b) => b.length - a.length)[0]?.subItem
+    .sort((a, b) => b.length - a.length)
+    .find(match => match.length === best)?.subItem
   const isSubActive = currentSub !== undefined
 
   const handCollapsibleClick = () => {
@@ -294,11 +307,20 @@ export function NavMain({
     }[]
   }[]
 }) {
+  const { pathname } = useLocation()
+  // Entries of two sections can both match (`analytics` and `analytics/unit-economics`).
+  const best = Math.max(
+    0,
+    ...items.flatMap(item => [
+      matchLength(pathname, item),
+      ...(item.items ?? []).map(sub => matchLength(pathname, sub)),
+    ])
+  )
   return (
     <SidebarGroup>
       <SidebarMenu>
         {items.map((item, index) => (
-          <Tree key={index} item={item} />
+          <Tree key={index} item={item} best={best} />
         ))}
       </SidebarMenu>
     </SidebarGroup>

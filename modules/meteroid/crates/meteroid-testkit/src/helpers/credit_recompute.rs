@@ -687,6 +687,7 @@ pub async fn add_limit_feature(
         .create_feature(
             Actor::System,
             FeatureNew {
+                group: None,
                 tenant_id: TENANT_ID,
                 product_id: None,
                 name: code.to_owned(),
@@ -697,6 +698,7 @@ pub async fn add_limit_feature(
                 level_type_id: None,
                 policy: Some(policy),
                 default: Some(limit_value(limit)),
+                custom_properties: serde_json::Value::Null,
             },
         )
         .await?;

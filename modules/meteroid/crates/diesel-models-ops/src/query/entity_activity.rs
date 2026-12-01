@@ -200,6 +200,33 @@ impl EntityActivityRow {
             .into_db_result()
     }
 
+    /// The sum of the `count` in `metadata` (1 when absent) of the activities of `activity_types`
+    /// on the tenant itself, since `since`.
+    pub async fn sum_tenant_counts_since(
+        conn: &mut PgConn,
+        param_tenant_id: TenantId,
+        tenant_entity_type: &str,
+        activity_types: &[&str],
+        since: NaiveDateTime,
+    ) -> DbResult<i64> {
+        use crate::schema::entity_activity::dsl as ea;
+        use diesel_async::RunQueryDsl;
+
+        ea::entity_activity
+            .filter(ea::tenant_id.eq(param_tenant_id))
+            .filter(ea::entity_type.eq(tenant_entity_type))
+            .filter(ea::entity_id.eq(*param_tenant_id))
+            .filter(ea::activity_type.eq_any(activity_types))
+            .filter(ea::occurred_at.ge(since))
+            .select(diesel::dsl::sql::<diesel::sql_types::BigInt>(
+                "COALESCE(SUM(COALESCE((metadata->>'count')::bigint, 1)), 0)::bigint",
+            ))
+            .get_result(conn)
+            .await
+            .attach("Error while summing entity activity counts")
+            .into_db_result()
+    }
+
     pub async fn list_by_entity_and_type(
         conn: &mut PgConn,
         param_tenant_id: TenantId,

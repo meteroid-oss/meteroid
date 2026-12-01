@@ -21,7 +21,7 @@ interface PlanOption {
 /** The plans a trial can give the features of, and switch to at its end (free ones in Core). */
 export const useTrialPlans = (currentPlanId?: string) => {
   const plans = useQuery(listPlans, {}).data?.plans ?? []
-  const paidSwitch = useEntitlement(entitlementCodes.SUBSCRIPTION_PHASES)
+  const paidSwitch = useEntitlement(entitlementCodes.OFFERS)
   const planName: PlanNamer = id =>
     id ? plans.find(p => p.id === id || p.activeVersion?.id === id)?.name : undefined
   const others = plans.filter(p => p.id !== currentPlanId)

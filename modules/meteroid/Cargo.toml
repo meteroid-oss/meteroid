@@ -76,6 +76,7 @@ common-grpc-error-as-tonic-macros = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../crates/workspace-hack" }
 
 [dev-dependencies]
+catalog-sync = { workspace = true }
 meteroid-app = { workspace = true }
 http-client-tracing = { workspace = true }
 meteroid-testkit.workspace = true

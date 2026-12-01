@@ -5,8 +5,7 @@ use common_domain::ids::TenantId;
 use common_grpc::middleware::server::auth::RequestExt;
 use meteroid_app::conversions::ProtoConv;
 use meteroid_app::features::{
-    Entitlements, QUOTE_PURCHASE_ORDERS_NOT_IN_PLAN, QUOTES_FULL_NOT_IN_PLAN, gates,
-    portal_gate_open,
+    CPQ_NOT_IN_PLAN, Entitlements, QUOTE_PURCHASE_ORDERS_NOT_IN_PLAN, gates, portal_gate_open,
 };
 use meteroid_app::mapping::quote_comments::comment_to_proto;
 use meteroid_domain::enums::{QuoteSignerRoleEnum, QuoteStatusEnum};
@@ -277,7 +276,7 @@ impl PortalQuoteService for PortalQuoteServiceComponents {
         let quote_id = request.portal_resource()?.quote()?;
         let email = request.portal_resource()?.quote_recipient_email()?;
         if !self.quotes_full_open(tenant).await? {
-            return Err(Status::permission_denied(QUOTES_FULL_NOT_IN_PLAN));
+            return Err(Status::permission_denied(CPQ_NOT_IN_PLAN));
         }
         let origin = origin_of(&request);
         let inner = request.into_inner();
@@ -489,7 +488,7 @@ pub(crate) async fn quote_portal_details(
         .await
         .map_err(Into::<PortalQuoteApiError>::into)?;
 
-    let full_open = portal_gate_open(features, store, tenant, gates::QUOTES_FULL)
+    let full_open = portal_gate_open(features, store, tenant, gates::CPQ)
         .await
         .map_err(Into::<PortalQuoteApiError>::into)?;
     let customer_on_pending = current_signer_role == QuoteSignerRoleEnum::Customer
@@ -554,7 +553,7 @@ impl PortalQuoteServiceComponents {
             self.feature_resolver.as_ref(),
             &self.store,
             tenant,
-            gates::QUOTES_FULL,
+            gates::CPQ,
         )
         .await
         .map_err(|e| Into::<PortalQuoteApiError>::into(e).into())

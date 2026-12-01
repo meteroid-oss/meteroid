@@ -96,6 +96,7 @@ impl PriceComponentsService for PriceComponentServiceComponents {
         ensure_credit_pricing_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
+            tenant_id,
             fee_structure
                 .as_ref()
                 .or_else(|| product_ref.new_product_structure())
@@ -183,6 +184,7 @@ impl PriceComponentsService for PriceComponentServiceComponents {
                     ensure_credit_pricing_allowed(
                         self.feature_resolver.as_ref(),
                         organization_id,
+                        tenant_id,
                         structure.is_credit()
                             && !stored.as_ref().is_some_and(FeeStructure::is_credit),
                     )

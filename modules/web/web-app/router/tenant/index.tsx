@@ -28,7 +28,7 @@ export const tenantRoutes: RouteObject = {
   path: ':tenantSlug',
   element: (
     // `--env-banner-height`: room for the environment bar while it shows (EnvironmentBanner).
-    <SidebarProvider className="mt-canvas [--env-banner-height:0px] has-[[data-env-banner=bar]]:[--env-banner-height:42px] has-[[data-env-banner=slim]]:[--env-banner-height:30px]">
+    <SidebarProvider className="mt-canvas [--env-banner-height:0px] has-[[data-env-banner]]:[--env-banner-height:30px]">
       <TenantLayoutOutlet />
     </SidebarProvider>
   ),
@@ -97,7 +97,7 @@ export const tenantRoutes: RouteObject = {
     productCatalogRoutes,
     {
       path: 'finance',
-      children: [{ index: true, element: <SectionLanding name="finance.tabs" /> }],
+      children: [{ index: true, element: <SectionLanding section="Finance" /> }],
     },
     {
       path: 'developers',

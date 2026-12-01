@@ -288,7 +288,7 @@ async fn test_rest_v2_quote_written_with_its_schedule_read_and_sent() {
     assert_eq!(replaced.body["term"]["renewal_months"], 24);
 }
 
-/// Rules: ADR-0022 §7 (phases with `subscription_phases`, a term with `contract_terms`)
+/// Rules: ADR-0022 §7 (phases with `multiple_phases`, a term with `contract_terms`)
 #[tokio::test]
 async fn test_rest_v2_quote_schedule_needs_subscription_phases() {
     let f = fixture().await;

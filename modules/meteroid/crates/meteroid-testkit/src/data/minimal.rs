@@ -30,6 +30,7 @@ pub async fn run_minimal_seed(pool: &PgPool) {
             slug: "TESTORG".to_string(),
             default_country: CountryCode::from_str("FR").expect("failed to parse country code"),
             is_express: false,
+            created_by: None,
         }.insert(tx).await?;
 
         // create user

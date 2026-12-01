@@ -665,7 +665,7 @@ pub async fn update_wallet(
     let auto_top_up = if auto_top_up.sets_terms()
         && !state
             .feature_resolver
-            .resolve(auth.organization_id)
+            .resolve_tenant(auth.organization_id, auth.tenant_id)
             .await
             .is_enabled(gates::AUTO_TOP_UPS)
     {
@@ -1453,7 +1453,7 @@ pub async fn create_credit_grant(
     if scoped
         && !state
             .feature_resolver
-            .resolve(auth.organization_id)
+            .resolve_tenant(auth.organization_id, auth.tenant_id)
             .await
             .is_enabled(gates::SCOPED_CREDIT)
     {

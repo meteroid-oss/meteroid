@@ -57,6 +57,7 @@ const groupOf = (owner: Owner): Group | undefined => {
     case 'customerId':
       return 'override'
     case 'featureId':
+    case 'featureEveryoneId':
       return undefined
   }
 }

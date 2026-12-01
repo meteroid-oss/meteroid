@@ -1,6 +1,6 @@
 //! Offers (ADR 0019): reads, a plan's own start offer and the plan's or no offer at creation are
 //! Core; the catalog, a catalog offer anywhere, add-on grants and mid-life application are behind
-//! `subscription_phases`.
+//! `offers`.
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -39,22 +39,32 @@ pub fn service(
 pub(crate) async fn ensure_offers_allowed(
     resolver: &dyn Entitlements,
     organization_id: OrganizationId,
+    tenant_id: TenantId,
     changes: bool,
 ) -> Result<(), Status> {
-    ensure_gate(resolver, organization_id, changes, OFFERS_NOT_IN_PLAN).await
+    ensure_gate(
+        resolver,
+        organization_id,
+        tenant_id,
+        changes,
+        OFFERS_NOT_IN_PLAN,
+    )
+    .await
 }
 
-/// `subscription_phases` with the words naming what it refuses.
+/// `offers` with the words naming what it refuses.
 pub(crate) async fn ensure_gate(
     resolver: &dyn Entitlements,
     organization_id: OrganizationId,
+    tenant_id: TenantId,
     changes: bool,
     refusal: &'static str,
 ) -> Result<(), Status> {
     meteroid_app::features::ensure_change_allowed(
         resolver,
         organization_id,
-        gates::SUBSCRIPTION_PHASES,
+        tenant_id,
+        gates::OFFERS,
         changes,
         refusal,
     )

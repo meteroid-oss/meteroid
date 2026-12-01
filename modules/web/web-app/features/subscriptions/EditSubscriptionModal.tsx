@@ -221,7 +221,7 @@ export const EditSubscriptionModal = ({
                     <TooltipTrigger asChild>
                       <InfoIcon className="h-4 w-4 text-muted-foreground cursor-help" />
                     </TooltipTrigger>
-                    <TooltipContent multiline className="max-w-80">
+                    <TooltipContent className="max-w-80">
                       Online: Use card and/or direct debit payments.
                       <br />
                       Bank Transfer: Invoice with bank transfer instructions.
@@ -296,7 +296,6 @@ export const EditSubscriptionModal = ({
                 <h4 className="text-sm font-medium">Subscribed for</h4>
                 <SubscribedFor
                   customerId={subscription.customerId}
-                  customerName={subscription.customerName}
                   planName={subscription.planName}
                   value={resourceId}
                   onChange={setResourceId}

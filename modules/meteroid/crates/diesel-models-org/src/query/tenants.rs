@@ -778,6 +778,38 @@ impl TenantRow {
         .into_db_result()
     }
 
+    /// As [`Self::lock_and_count_production`], for the development, QA, staging and demo tenants.
+    pub async fn lock_and_count_workspace(
+        conn: &mut PgConn,
+        organization_id: OrganizationId,
+        except: Option<TenantId>,
+    ) -> DbResult<i64> {
+        use common_domain::ids::BaseId;
+        use diesel_models_core::run::RunQueryDsl;
+
+        diesel::sql_query("SELECT 1 FROM organization WHERE id = $1 FOR NO KEY UPDATE")
+            .bind::<diesel::sql_types::Uuid, _>(organization_id.as_uuid())
+            .execute(conn)
+            .await
+            .attach("Error while locking the organization")
+            .into_db_result()?;
+        diesel::sql_query(
+            "SELECT count(*) AS n FROM tenant \
+             WHERE organization_id = $1 AND archived_at IS NULL \
+               AND environment IN ('DEVELOPMENT', 'QA', 'STAGING', 'DEMO') \
+               AND id IS DISTINCT FROM $2",
+        )
+        .bind::<diesel::sql_types::Uuid, _>(organization_id.as_uuid())
+        .bind::<diesel::sql_types::Nullable<diesel::sql_types::Uuid>, _>(
+            except.map(|id| id.as_uuid()),
+        )
+        .get_result::<CountRow>(conn)
+        .await
+        .map(|row| row.n)
+        .attach("Error while counting workspace tenants")
+        .into_db_result()
+    }
+
     /// An invoicing entity of `tenant_id` issuing for the same seller (VAT number, else legal
     /// name) with the same invoice number pattern as one of another tenant of its organization
     /// issuing real documents: both would issue the same numbers. Same VAT number first.

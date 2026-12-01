@@ -182,6 +182,7 @@ async fn test_a_resource_marks_its_customer_and_keeps_its_overrides() {
         .create_feature(
             Actor::System,
             FeatureNew {
+                group: None,
                 tenant_id: TENANT_ID,
                 product_id: None,
                 name: "pages".into(),
@@ -192,6 +193,7 @@ async fn test_a_resource_marks_its_customer_and_keeps_its_overrides() {
                 level_type_id: Some(site.id),
                 policy: None,
                 default: None,
+                custom_properties: serde_json::Value::Null,
             },
         )
         .await

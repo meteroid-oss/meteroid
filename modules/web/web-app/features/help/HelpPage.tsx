@@ -16,6 +16,8 @@ import { ListPageHeader } from '@/components/layouts/ListPageLayout'
 import { slotItems } from '@/edition'
 import { DashboardCard, DashboardCardTitle } from '@/features/dashboard/cards/DashboardCard'
 import { IdConverter } from '@/features/help/IdConverter'
+import { TrialRequest } from '@/features/help/TrialRequest'
+import { TRIAL_TOPIC } from '@/features/help/topics'
 import { useIsCloud } from '@/hooks/useIsCloud'
 import { useTenant } from '@/hooks/useTenant'
 import { useQuery } from '@/lib/connectrpc'
@@ -102,7 +104,10 @@ export const HelpPage: FunctionComponent = () => {
   const organization = currentOrganization?.organization
   const [searchParams] = useSearchParams()
   const topicId = searchParams.get('topic')
-  const topic = slotItems('help.topics').find(item => item.id === topicId)
+  const Notice =
+    topicId === TRIAL_TOPIC
+      ? TrialRequest
+      : slotItems('help.topics').find(item => item.id === topicId)?.Notice
   const prefill = useCallback((text: string) => setFeedback(current => current || text), [])
 
   const isLocalhost = ['localhost', '127.0.0.1'].includes(window.location.hostname)
@@ -120,7 +125,7 @@ export const HelpPage: FunctionComponent = () => {
 
       {/* One centred column, at most 800px wide (px-6 inside it, so the content is 752px). */}
       <div className="mx-auto flex w-full max-w-[800px] flex-col gap-4 px-6 pb-10 pt-8">
-        {topic && <topic.Notice key={topic.id} prefill={prefill} />}
+        {Notice && <Notice key={topicId} prefill={prefill} />}
 
         {/* Four resources, each on its own card, two by two. */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

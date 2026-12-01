@@ -49,7 +49,7 @@ import {
   toByLocale,
   visibleFooterLocales,
 } from '@/features/settings/utils/footerTranslations'
-import { entitlementCodes, useEntitlement } from '@/hooks/useEntitlement'
+import { entitlementCodes, useGate } from '@/hooks/useEntitlement'
 import { useZodForm } from '@/hooks/useZodForm'
 import { majorToMinorUnit, minorToMajorUnit } from '@/lib/utils/numbers'
 import {
@@ -124,10 +124,13 @@ export const InvoiceTab = () => {
   })
 
   const minChargeEnabled = useWatch({ control: methods.control, name: 'minChargeEnabled' })
-  const minChargeEntitled = useEntitlement(entitlementCodes.MINIMUM_COMMITMENTS)
+  const minChargeGate = useGate(entitlementCodes.MINIMUM_COMMITMENTS)
+  const minChargeEntitled = minChargeGate === 'open'
   // Shipped with the commitments module; elsewhere shown only to clear a stored minimum.
   const commitmentsShipped = useModule('commitments') !== undefined
-  const minChargeShown = commitmentsShipped || currentEntity?.minChargeAmount !== undefined
+  const minChargeShown =
+    (commitmentsShipped && minChargeGate !== 'hidden') ||
+    currentEntity?.minChargeAmount !== undefined
 
   const einvoicingFormat = useWatch({ control: methods.control, name: 'einvoicingFormat' })
   // Every language edits `footerTranslations[locale]`, so no text sits in a slot
@@ -370,7 +373,7 @@ export const InvoiceTab = () => {
                     title={
                       <>
                         Minimum charge
-                        {commitmentsShipped && !minChargeEntitled && <PlanLockChip />}
+                        {commitmentsShipped && minChargeGate === 'locked' && <PlanLockChip />}
                       </>
                     }
                     description="Amounts due below it are carried to the customer's next invoice instead of being charged. Payment provider minimums always apply."

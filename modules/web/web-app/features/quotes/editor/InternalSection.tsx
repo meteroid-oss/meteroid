@@ -10,12 +10,13 @@ import { CustomPropertyEntityType } from '@/rpc/api/customproperties/v1/models_p
 
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
 import type { QuoteV2State } from '@/features/quotes/editor/quoteV2'
+import type { GateState } from '@/hooks/useEntitlement'
 import type { Dispatch, SetStateAction } from 'react'
 
 interface InternalSectionProps {
   hubspotDealId: string
   setV2: Dispatch<SetStateAction<QuoteV2State>>
-  allowHubspot: boolean
+  allowHubspot: GateState
 }
 
 export const InternalSection = ({ hubspotDealId, setV2, allowHubspot }: InternalSectionProps) => {
@@ -34,19 +35,21 @@ export const InternalSection = ({ hubspotDealId, setV2, allowHubspot }: Internal
         </span>
       }
     >
-      <div className="flex flex-col gap-1 @lg:max-w-[50%]">
-        <Label htmlFor="quoteHubspotDeal" className={cn(FIELD_LABEL, 'flex items-center gap-2')}>
-          HubSpot deal ID or link
-          {!allowHubspot && <PlanLockChip />}
-        </Label>
-        <Input
-          id="quoteHubspotDeal"
-          value={hubspotDealId}
-          disabled={!allowHubspot}
-          onChange={e => setV2(prev => ({ ...prev, hubspotDealId: e.target.value }))}
-          placeholder="https://app.hubspot.com/contacts/…/record/0-3/…"
-        />
-      </div>
+      {allowHubspot !== 'hidden' && (
+        <div className="flex flex-col gap-1 @lg:max-w-[50%]">
+          <Label htmlFor="quoteHubspotDeal" className={cn(FIELD_LABEL, 'flex items-center gap-2')}>
+            HubSpot deal ID or link
+            {allowHubspot === 'locked' && <PlanLockChip />}
+          </Label>
+          <Input
+            id="quoteHubspotDeal"
+            value={hubspotDealId}
+            disabled={allowHubspot !== 'open'}
+            onChange={e => setV2(prev => ({ ...prev, hubspotDealId: e.target.value }))}
+            placeholder="https://app.hubspot.com/contacts/…/record/0-3/…"
+          />
+        </div>
+      )}
       <TextareaFormField
         name="internal_notes"
         label="Internal notes"

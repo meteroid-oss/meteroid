@@ -23,7 +23,7 @@ const InfoTooltip = ({ children }: { children: React.ReactNode }) => (
     <TooltipTrigger asChild>
       <InfoIcon className="h-3.5 w-3.5 cursor-help text-muted-foreground" />
     </TooltipTrigger>
-    <TooltipContent multiline className="max-w-72">
+    <TooltipContent className="max-w-72">
       {children}
     </TooltipContent>
   </Tooltip>

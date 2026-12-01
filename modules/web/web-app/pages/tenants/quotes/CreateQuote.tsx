@@ -69,7 +69,7 @@ import {
   optionHandle,
 } from '@/features/subscriptions/pricecomponents/planOption'
 import { useBasePath } from '@/hooks/useBasePath'
-import { entitlementCodes, useEntitlement } from '@/hooks/useEntitlement'
+import { entitlementCodes, useGate, useListed } from '@/hooks/useEntitlement'
 import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
 import { env } from '@/lib/env'
@@ -261,7 +261,8 @@ export const CreateQuote = ({
     },
   })
 
-  const multipleSigners = useEntitlement(entitlementCodes.QUOTES_FULL)
+  const multipleSigners = useGate(entitlementCodes.CPQ)
+  const minimumListed = useListed(entitlementCodes.MINIMUM_COMMITMENTS)
   const [customerId, planVersionId] = methods.watch(['customer_id', 'plan_version_id'])
 
   // Component customizations reference the plan's components, so they don't survive a plan change.
@@ -811,6 +812,7 @@ export const CreateQuote = ({
     planVersionId &&
     (customerId || isTemplate) &&
     planCurrency &&
+    minimumListed &&
     hasSlot('quoteCreate.minimumCommitment') ? (
       <Slot
         name="quoteCreate.minimumCommitment"
@@ -1025,7 +1027,6 @@ export const CreateQuote = ({
                         {planVersionId && customerId && !isEdit && hasTypes && (
                           <SubscribedForBlock
                             customerId={customerId}
-                            customerName={customerName ?? 'The customer'}
                             planName={planName}
                             soldForTypeId={planQuery.data?.plan?.plan?.soldForResourceTypeId}
                             value={resourceId}

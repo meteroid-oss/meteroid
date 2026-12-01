@@ -33,10 +33,19 @@ pub struct Tenant {
     pub email_test_recipients: Vec<String>,
     /// A re-sent event id replaces the earlier copy instead of being dropped.
     pub keep_last_events: bool,
-    /// Where the customer portal may be framed even without the `portal_embedding` gate.
+    /// Where the customer portal may be framed even without the `branded_experience` gate.
     pub portal_embed_origins: Vec<String>,
     /// Kept at the upgrade on the previous document behaviour: no test mark, live keys allowed.
     pub documents_as_production: bool,
+}
+
+/// The tenants an organization's plan lets it hold, each counted when one is added; `None` is
+/// unlimited.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TenantLimits {
+    pub production: Option<u32>,
+    /// Development, QA, staging and demo tenants; sandboxes don't count.
+    pub workspace: Option<u32>,
 }
 
 #[derive(Clone, Debug)]

@@ -463,6 +463,7 @@ impl WalletsService for WalletServiceComponents {
         ensure_change_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
+            tenant_id,
             gates::SCOPED_CREDIT,
             scope.is_scoped(),
             SCOPED_CREDIT_NOT_IN_PLAN,
@@ -683,11 +684,13 @@ impl WalletsService for WalletServiceComponents {
         // Without the module, core's own refusal of any change answers instead.
         let auto_top_up = if auto_top_up.sets_terms()
             && self.store.hooks.credit.available()
-            && !self
-                .feature_resolver
-                .resolve(organization_id?)
-                .await
-                .is_enabled(gates::AUTO_TOP_UPS)
+            && !meteroid_app::features::tenant_gate_open(
+                self.feature_resolver.as_ref(),
+                organization_id?,
+                tenant_id,
+                gates::AUTO_TOP_UPS,
+            )
+            .await
         {
             auto_top_up.resend_only()
         } else {

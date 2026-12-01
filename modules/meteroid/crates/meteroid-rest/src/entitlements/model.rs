@@ -1168,9 +1168,8 @@ pub struct EntitlementCheckFeature {
     pub code: String,
 }
 
-#[derive(o2o, Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-#[from_owned(meteroid_domain::entitlement_fold::Tier)]
 pub enum EntitlementTier {
     Default,
     Plan,
@@ -1181,9 +1180,24 @@ pub enum EntitlementTier {
     ResourceOverride,
 }
 
-#[derive(o2o, Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+/// v1 is frozen: a default for everyone reads as the feature's own tier, `DEFAULT`.
+impl From<meteroid_domain::entitlement_fold::Tier> for EntitlementTier {
+    fn from(tier: meteroid_domain::entitlement_fold::Tier) -> Self {
+        use meteroid_domain::entitlement_fold::Tier as T;
+        match tier {
+            T::Everyone | T::Default => Self::Default,
+            T::Plan => Self::Plan,
+            T::PlanVersion => Self::PlanVersion,
+            T::Subscription => Self::Subscription,
+            T::AddOn => Self::AddOn,
+            T::Customer => Self::Customer,
+            T::ResourceOverride => Self::ResourceOverride,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-#[from_owned(meteroid_domain::entitlement_fold::Discarded)]
 pub enum DiscardReason {
     ReplacedByHigherTier,
     LostWithinTier,
@@ -1193,6 +1207,22 @@ pub enum DiscardReason {
     EffectNotAllowed,
     ConditionNotMet,
     NotInEffect,
+}
+
+/// v1 is frozen: a rule a plan or deal row set aside reads as a condition not met.
+impl From<meteroid_domain::entitlement_fold::Discarded> for DiscardReason {
+    fn from(discarded: meteroid_domain::entitlement_fold::Discarded) -> Self {
+        use meteroid_domain::entitlement_fold::Discarded as D;
+        match discarded {
+            D::ReplacedByHigherTier => Self::ReplacedByHigherTier,
+            D::LostWithinTier => Self::LostWithinTier,
+            D::NoEffect => Self::NoEffect,
+            D::NoBaseOnLevel => Self::NoBaseOnLevel,
+            D::EffectNotAllowed => Self::EffectNotAllowed,
+            D::ConditionNotMet => Self::ConditionNotMet,
+            D::NotInEffect => Self::NotInEffect,
+        }
+    }
 }
 
 /// One row's part in a level's value.

@@ -1969,6 +1969,7 @@ async fn test_rest_archived_feature_drops_out_and_comes_back() {
                 "{:?}",
                 ec().get_resolved_entitlements_for_plan_version(GetResolvedForPlanVersionRequest {
                     plan_version_id: PLAN_VERSION_1_LEETCODE_ID.as_proto(),
+                    attributes: Default::default(),
                 })
                 .await
                 .unwrap()

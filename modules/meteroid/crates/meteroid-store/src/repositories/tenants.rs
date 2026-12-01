@@ -1,8 +1,8 @@
 use cached::{Cached, TimedSizedCache};
 use error_stack::Report;
 use meteroid_domain::{
-    InvoicingEntityNew, OrganizationWithTenants, Tenant, TenantEnvironmentEnum, TenantNew,
-    TenantUpdate, TenantWithOrganization,
+    InvoicingEntityNew, OrganizationWithTenants, Tenant, TenantEnvironmentEnum, TenantLimits,
+    TenantNew, TenantUpdate, TenantWithOrganization,
 };
 use scoped_futures::ScopedFutureExt;
 use std::collections::HashMap;
@@ -67,13 +67,12 @@ pub trait TenantInterface {
         tenant: TenantNew,
         organization_id: OrganizationId,
     ) -> StoreResult<Tenant>;
-    /// `production_limit`: the production tenants the organization may hold, counted in the
-    /// transaction; `None` when unlimited.
+    /// `limits`: the tenants the organization may hold, counted in the transaction.
     async fn insert_tenant_within_quota(
         &self,
         tenant: TenantNew,
         organization_id: OrganizationId,
-        production_limit: Option<u32>,
+        limits: TenantLimits,
     ) -> StoreResult<Tenant>;
     async fn update_tenant(
         &self,
@@ -88,7 +87,7 @@ pub trait TenantInterface {
         tenant: TenantUpdate,
         organization_id: OrganizationId,
         tenant_id: TenantId,
-        production_limit: Option<u32>,
+        limits: TenantLimits,
     ) -> StoreResult<Tenant>;
     async fn find_tenant_by_id_and_organization(
         &self,
@@ -257,6 +256,27 @@ pub(crate) async fn refuse_production_quota_exceeded(
     Ok(())
 }
 
+pub(crate) async fn refuse_workspace_quota_exceeded(
+    conn: &mut PgConn,
+    organization_id: OrganizationId,
+    except: Option<TenantId>,
+    workspace_limit: Option<u32>,
+) -> StoreResult<()> {
+    let Some(limit) = workspace_limit else {
+        return Ok(());
+    };
+    let count = TenantRow::lock_and_count_workspace(conn, organization_id, except)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+    if count >= i64::from(limit) {
+        return Err(Report::new(StoreError::FailedPrecondition(format!(
+            "This organization can hold up to {limit} development, QA and staging tenant(s): \
+             delete one to add another"
+        ))));
+    }
+    Ok(())
+}
+
 /// Two tenants issuing for one seller with one number pattern would issue the same invoice
 /// numbers (EU VAT art. 226): refused when both carry the same VAT number. Entities matching by
 /// legal name only (left at their defaults) may be different sellers: logged.
@@ -353,7 +373,7 @@ impl TenantInterface for Store {
         tenant: TenantNew,
         organization_id: OrganizationId,
     ) -> StoreResult<Tenant> {
-        self.insert_tenant_within_quota(tenant, organization_id, None)
+        self.insert_tenant_within_quota(tenant, organization_id, TenantLimits::default())
             .await
     }
 
@@ -361,7 +381,7 @@ impl TenantInterface for Store {
         &self,
         tenant: TenantNew,
         organization_id: OrganizationId,
-        production_limit: Option<u32>,
+        limits: TenantLimits,
     ) -> StoreResult<Tenant> {
         let OrganizationWithTenants { organization, .. } = self
             .get_organizations_with_tenants_by_id(organization_id)
@@ -375,11 +395,21 @@ impl TenantInterface for Store {
 
         let invoicing_entity = tenant.invoicing_entity.clone().unwrap_or_default();
         let production = tenant.environment == TenantEnvironmentEnum::Production;
+        let workspace = tenant.environment.counts_as_workspace();
 
         self.transaction(|conn| {
             async move {
                 if production {
-                    refuse_production_quota_exceeded(conn, organization_id, None, production_limit)
+                    refuse_production_quota_exceeded(
+                        conn,
+                        organization_id,
+                        None,
+                        limits.production,
+                    )
+                    .await?;
+                }
+                if workspace {
+                    refuse_workspace_quota_exceeded(conn, organization_id, None, limits.workspace)
                         .await?;
                 }
                 let created = self
@@ -410,8 +440,14 @@ impl TenantInterface for Store {
         organization_id: OrganizationId,
         tenant_id: TenantId,
     ) -> StoreResult<Tenant> {
-        self.update_tenant_within_quota(actor, tenant, organization_id, tenant_id, None)
-            .await
+        self.update_tenant_within_quota(
+            actor,
+            tenant,
+            organization_id,
+            tenant_id,
+            TenantLimits::default(),
+        )
+        .await
     }
 
     async fn update_tenant_within_quota(
@@ -420,7 +456,7 @@ impl TenantInterface for Store {
         tenant: TenantUpdate,
         organization_id: OrganizationId,
         tenant_id: TenantId,
-        production_limit: Option<u32>,
+        limits: TenantLimits,
     ) -> StoreResult<Tenant> {
         if tenant.environment == Some(domain::enums::TenantEnvironmentEnum::Production)
             && self.find_tenant_by_id(tenant_id).await?.tenant.environment
@@ -462,10 +498,25 @@ impl TenantInterface for Store {
                             conn,
                             organization_id,
                             Some(tenant_id),
-                            production_limit,
+                            limits.production,
                         )
                         .await?;
                         refuse_shared_numbering(conn, tenant_id).await?;
+                    }
+                    // Out of Production into development, QA or staging: one more of those.
+                    if before.environment == diesel_models::enums::TenantEnvironmentEnum::Production
+                        && tenant
+                            .environment
+                            .as_ref()
+                            .is_some_and(|env| env.counts_as_workspace())
+                    {
+                        refuse_workspace_quota_exceeded(
+                            conn,
+                            organization_id,
+                            Some(tenant_id),
+                            limits.workspace,
+                        )
+                        .await?;
                     }
                     if before.environment == diesel_models::enums::TenantEnvironmentEnum::Production
                         && tenant.environment.as_ref().is_some_and(|env| {

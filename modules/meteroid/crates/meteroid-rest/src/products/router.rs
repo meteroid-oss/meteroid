@@ -180,6 +180,7 @@ pub async fn create_product(
     ensure_credit_pricing_allowed(
         app_state.feature_resolver.as_ref(),
         authorized_state.organization_id,
+        authorized_state.tenant_id,
         matches!(payload.fee_structure, Some(ProductFeeStructure::Credit(_))),
     )
     .await?;
@@ -248,6 +249,7 @@ pub async fn update_product(
         ensure_credit_pricing_allowed(
             app_state.feature_resolver.as_ref(),
             authorized_state.organization_id,
+            authorized_state.tenant_id,
             !sells_credit,
         )
         .await?;

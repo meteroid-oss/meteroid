@@ -1,10 +1,10 @@
-//! The parts of a quote the `quotes_full` gate covers: line presentation and discounts,
+//! The parts of a quote the `cpq` gate covers: line presentation and discounts,
 //! countersigners, signature level, CRM link, restricted customer actions, attached files. Core
 //! applies them; writes that introduce or change them need the gate, writes that keep the stored
 //! values do not.
 
 use common_domain::ids::{AddOnId, PriceComponentId};
-use meteroid_app::features::{Entitlements, QUOTES_FULL_NOT_IN_PLAN, gates};
+use meteroid_app::features::{CPQ_NOT_IN_PLAN, Entitlements, gates};
 use meteroid_domain::constants::Currencies;
 use meteroid_domain::quote_document::{discount_fee, takes_discount};
 use meteroid_domain::quotes::{DetailedQuote, QuoteAddOnNew, QuoteNew, QuotePriceComponentNew};
@@ -14,7 +14,7 @@ use meteroid_store::services::quote_lines::changes_quotes_full;
 use rust_decimal::Decimal;
 use tonic::Status;
 
-use common_domain::ids::OrganizationId;
+use common_domain::ids::{OrganizationId, TenantId};
 
 pub(crate) fn parse_discount(value: &str) -> Result<Decimal, Status> {
     let discount: Decimal = value
@@ -116,11 +116,12 @@ pub(crate) fn apply_line_details(
     Ok(())
 }
 
-/// Refuses a write that introduces or changes a v2 value without `quotes_full`. `stored` is the
-/// quote being edited, `None` on creation; keeping the stored values stays open.
+/// Refuses a write that introduces or changes a v2 value without `cpq`. `stored` is the quote
+/// being edited, `None` on creation; keeping the stored values stays open.
 pub(crate) async fn ensure_v2_allowed(
     resolver: &dyn Entitlements,
     org: OrganizationId,
+    tenant: TenantId,
     quote: &QuoteNew,
     components: &[QuotePriceComponentNew],
     add_ons: &[QuoteAddOnNew],
@@ -129,9 +130,10 @@ pub(crate) async fn ensure_v2_allowed(
     meteroid_app::features::ensure_change_allowed(
         resolver,
         org,
-        gates::QUOTES_FULL,
+        tenant,
+        gates::CPQ,
         changes_quotes_full(quote, components, add_ons, stored),
-        QUOTES_FULL_NOT_IN_PLAN,
+        CPQ_NOT_IN_PLAN,
     )
     .await
 }

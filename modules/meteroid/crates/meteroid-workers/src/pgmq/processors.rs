@@ -13,7 +13,7 @@ use crate::pgmq::webhook_in::WebhookIn;
 use crate::pgmq::webhook_out::WebhookOut;
 use common_domain::pgmq::{MessageReadQty, MessageReadVtSec, ReadCt};
 use hubspot_client::client::HubspotClient;
-use meteroid_app::features::{NoWhitelabel, WhitelabelResolver};
+use meteroid_app::features::{Entitlements, NoWhitelabel, WhitelabelResolver};
 use meteroid_app::services::credit_note_rendering::CreditNotePdfRenderingService;
 use meteroid_app::services::invoice_rendering::PdfRenderingService;
 use meteroid_app::services::storage::ObjectStoreService;
@@ -84,8 +84,12 @@ pub async fn run_once_credit_note_pdf_render(
 }
 
 /// Turns outbox events into stored webhook messages and pending deliveries.
-pub async fn run_webhook_out(store: Arc<Store>, services: Arc<Services>) {
-    let processor = Arc::new(WebhookOut::new(store.clone(), services));
+pub async fn run_webhook_out(
+    store: Arc<Store>,
+    services: Arc<Services>,
+    entitlements: Arc<dyn Entitlements>,
+) {
+    let processor = Arc::new(WebhookOut::new(store.clone(), services, entitlements));
 
     run(ProcessorConfig {
         name: processor_name("WebhookOut"),
@@ -102,8 +106,12 @@ pub async fn run_webhook_out(store: Arc<Store>, services: Arc<Services>) {
 }
 
 // Used in tests
-pub async fn run_once_webhook_out(store: Arc<Store>, services: Arc<Services>) {
-    let processor = Arc::new(WebhookOut::new(store.clone(), services));
+pub async fn run_once_webhook_out(
+    store: Arc<Store>,
+    services: Arc<Services>,
+    entitlements: Arc<dyn Entitlements>,
+) {
+    let processor = Arc::new(WebhookOut::new(store.clone(), services, entitlements));
     let _ = crate::pgmq::processor::run_once(
         PgmqQueue::WebhookOut,
         processor,

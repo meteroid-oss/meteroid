@@ -1,8 +1,9 @@
 import { BetaBadge, Tabs, TabsList, TabsTrigger } from '@md/ui'
 import { Link, Navigate, useLocation } from 'react-router'
 
-import { placeAfter, slotItems, useVisibleItems } from '@/edition'
+import { placeAfter, slotItems, useNavMainSections, useVisibleItems } from '@/edition'
 import { useBasePath } from '@/hooks/useBasePath'
+import { useFeaturesQuery } from '@/hooks/useEntitlement'
 import { usePermissions } from '@/hooks/usePermissions'
 
 import type { SectionTab } from '@/edition/types'
@@ -69,17 +70,18 @@ export const SlotSectionTabs = ({
   return <SectionTabs tabs={placeChained(own, slotItems(name))} />
 }
 
-type SectionSlot = 'analytics.tabs' | 'retention.tabs' | 'finance.tabs' | 'customers.tabs'
+type SectionSlot = 'analytics.tabs' | 'retention.tabs' | 'customers.tabs'
 
-/** A section's bare path: opens its first tab the caller sees. */
-export const SectionLanding = ({ name }: { name: SectionSlot }) => {
+/** A nav section's bare path: opens its first entry the caller sees, else its overview. */
+export const SectionLanding = ({ section }: { section: string }) => {
   const basePath = useBasePath()
   const permissions = usePermissions()
-  const tabs = placeChained([], slotItems(name))
-  const visible = useVisibleItems(
-    tabs.map(tab => ({ ...tab, useVisible: tab.useVisible ?? alwaysVisible })),
-    undefined
+  const features = useFeaturesQuery()
+  const found = useNavMainSections().find(s => s.title === section)
+  if (permissions.isLoading || features.isLoading) return null
+  const entry = found?.items.find(
+    item => !item.permission || [item.permission].flat().some(permissions.has)
   )
-  if (permissions.isLoading) return null
-  return <Navigate to={visible[0] ? `${basePath}/${visible[0].path}` : basePath} replace />
+  const target = entry?.url ?? (found?.locked ? found.overview : undefined)
+  return <Navigate to={target ? `${basePath}/${target}` : basePath} replace />
 }

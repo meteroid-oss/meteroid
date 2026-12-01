@@ -102,6 +102,14 @@ pub struct Config {
     #[envconfig(from = "ORGANIZATION_INVITE_TTL_DAYS", default = "7")]
     pub invite_ttl_days: u32,
 
+    /// The organizations a user may create (invitations to others aside); unset: no limit.
+    #[envconfig(from = "ORGANIZATIONS_PER_USER")]
+    pub organizations_per_user: Option<u32>,
+
+    /// Email domains whose users the organization limit doesn't apply to, comma separated.
+    #[envconfig(from = "ORGANIZATION_LIMIT_EXEMPT_DOMAINS")]
+    pub organization_limit_exempt_domains: Option<DomainWhitelist>,
+
     /// After this date, portal links still carried as non-expiring JWTs stop working.
     #[envconfig(from = "PORTAL_LEGACY_TOKENS_ACCEPTED_UNTIL")]
     pub portal_legacy_tokens_until: Option<chrono::NaiveDate>,
@@ -198,6 +206,17 @@ impl Config {
 
     pub fn mailer_enabled(&self) -> bool {
         self.mailer.smtp_enabled()
+    }
+
+    pub fn organization_limits(&self) -> meteroid_store::store::OrganizationLimits {
+        meteroid_store::store::OrganizationLimits {
+            per_user: self.organizations_per_user,
+            exempt_domains: self
+                .organization_limit_exempt_domains
+                .clone()
+                .map(|DomainWhitelist(domains)| domains)
+                .unwrap_or_default(),
+        }
     }
 
     pub fn domains_whitelist(&self) -> Vec<String> {

@@ -217,6 +217,7 @@ async fn fan_out(env: &TestEnv) {
     processors::run_once_webhook_out(
         Arc::new(env.store().clone()),
         Arc::new(env.services().clone()),
+        Arc::new(meteroid_testkit::editions::OpenEntitlements),
     )
     .await;
 }

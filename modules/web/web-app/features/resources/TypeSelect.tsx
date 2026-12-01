@@ -53,35 +53,3 @@ export const TypeSelect = ({
     </>
   )
 }
-
-const ANY = '__any__'
-
-/** A list filter: any level (undefined), the customer (''), or one type. Hidden without types. */
-export const TypeFilter = ({
-  value,
-  onChange,
-  anyLabel,
-}: {
-  value: string | undefined
-  onChange: (typeId: string | undefined) => void
-  anyLabel: string
-}) => {
-  const { all, hasTypes } = useResourceTypes()
-  if (!hasTypes) return null
-  return (
-    <Select value={value === undefined ? ANY : value || CUSTOMER} onValueChange={v => onChange(v === ANY ? undefined : v === CUSTOMER ? '' : v)}>
-      <SelectTrigger className="h-8 w-40 text-sm">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value={ANY}>{anyLabel}</SelectItem>
-        <SelectItem value={CUSTOMER}>Customer</SelectItem>
-        {all.map(t => (
-          <SelectItem key={t.id} value={t.id}>
-            {t.name}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  )
-}

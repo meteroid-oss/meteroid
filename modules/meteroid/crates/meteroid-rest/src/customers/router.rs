@@ -172,7 +172,7 @@ pub async fn create_customer(
     let signup_offer = if signup {
         if !app_state
             .feature_resolver
-            .resolve(authorized_state.organization_id)
+            .resolve_tenant(authorized_state.organization_id, authorized_state.tenant_id)
             .await
             .is_enabled(meteroid_app::features::gates::PORTAL_SELF_SERVICE)
         {

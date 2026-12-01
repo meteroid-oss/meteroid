@@ -25,6 +25,19 @@ message FeatureEntitlement {
   optional string remaining = 4;
   // Unspecified when the feature is disabled.
   EntitlementGrant granted_by = 5;
+  // Hidden while closed, instead of shown as locked: our catalog lists the feature as unlisted.
+  bool unlisted = 6;
+  // The product of our catalog that opens the feature; unset where none is known (a license).
+  FeatureProduct product = 7;
+  // As our catalog names and describes the feature; unset where none is known.
+  optional string name = 8;
+  optional string description = 9;
+}
+
+message FeatureProduct {
+  string code = 1;
+  string name = 2;
+  optional string description = 3;
 }
 
 message GetFeaturesResponse {

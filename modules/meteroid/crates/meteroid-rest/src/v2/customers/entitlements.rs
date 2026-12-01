@@ -144,6 +144,9 @@ pub struct CustomerEntitlement {
     pub value: Option<EntitlementValue>,
     /// The primary level first.
     pub levels: Vec<EntitlementLevel>,
+    /// The feature's values of the tenant's feature properties, by key.
+    #[schema(value_type = HashMap<String, Value>)]
+    pub custom_properties: serde_json::Value,
 }
 
 /// One feature as the customer may use it, read alone.
@@ -237,6 +240,11 @@ pub(crate) fn customer_entitlement(feature: SnapshotFeature, codes: &Codes) -> C
             .into_iter()
             .map(|level| level_of(&feature, level, codes))
             .collect(),
+        custom_properties: if feature.custom_properties.is_object() {
+            feature.custom_properties
+        } else {
+            serde_json::Value::Object(serde_json::Map::new())
+        },
     }
 }
 
@@ -360,7 +368,8 @@ fn snapshot_example() -> serde_json::Value {
                     "primary": true,
                     "value": {"type": "on"},
                     "deciding_subscription": subscription
-                }]
+                }],
+                "custom_properties": {}
             },
             {
                 "feature": {"id": "feat_6hJ3kL8nP2qR5sT9vX1zB4", "code": "projects"},
@@ -389,7 +398,8 @@ fn snapshot_example() -> serde_json::Value {
                         "used": "32",
                         "deciding_subscription": subscription
                     }
-                ]
+                ],
+                "custom_properties": {}
             }
         ],
         "attributes_ignored": [],

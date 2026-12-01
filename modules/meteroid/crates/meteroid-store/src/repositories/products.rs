@@ -17,7 +17,7 @@ use diesel_models::products::{ProductRow, ProductRowNew, ProductRowPatch};
 use diesel_models::tax_categories::TaxCategoryRow;
 use error_stack::Report;
 use meteroid_domain::StoreResult;
-use meteroid_domain::entitlements::EntitlementSpec;
+use meteroid_domain::entitlements::DefaultSpec;
 use meteroid_domain::entity_activity::Actor;
 use meteroid_domain::enums::FeeTypeEnum;
 use meteroid_domain::errors::StoreError;
@@ -258,7 +258,7 @@ pub trait ProductInterface {
         &self,
         actor: Actor,
         update: ProductUpdate,
-        feature_defaults: Option<Vec<EntitlementSpec>>,
+        feature_defaults: Option<Vec<DefaultSpec>>,
     ) -> StoreResult<Product>;
     async fn find_product_by_id(
         &self,
@@ -369,7 +369,7 @@ impl ProductInterface for Store {
         &self,
         actor: Actor,
         update: ProductUpdate,
-        feature_defaults: Option<Vec<EntitlementSpec>>,
+        feature_defaults: Option<Vec<DefaultSpec>>,
     ) -> StoreResult<Product> {
         let tenant_id = update.tenant_id;
 

@@ -9,7 +9,7 @@ import { ListPageLayout, RefreshButton } from '@/components/layouts'
 import { StandardTable } from '@/components/table/StandardTable'
 import { Slot, hasSlot } from '@/edition'
 import { PlanLockChip } from '@/features/settings/components/PlanLockChip'
-import { entitlementCodes, useEntitlement } from '@/hooks/useEntitlement'
+import { entitlementCodes, useGate } from '@/hooks/useEntitlement'
 import { useQueryState } from '@/hooks/useQueryState'
 import { useListPagination, useResetPageOnChange } from '@/hooks/useTablePreferences'
 import { useQuery } from '@/lib/connectrpc'
@@ -33,7 +33,8 @@ export const OffersPage = () => {
   const [view, setView] = useQueryState<string>('view', 'active')
   const [pagination, setPagination] = useListPagination()
   useResetPageOnChange(setPagination, [view])
-  const entitled = useEntitlement(entitlementCodes.SUBSCRIPTION_PHASES)
+  const gate = useGate(entitlementCodes.OFFERS)
+  const entitled = gate === 'open'
   const editable = hasSlot('offers.editor')
 
   const offersQuery = useQuery(listOffers, { includeArchived: view === 'all' })
@@ -124,7 +125,7 @@ export const OffersPage = () => {
         title="Offers"
         tabs={<OffersTabs active="offers" />}
         actions={
-          editable ? (
+          gate === 'hidden' ? undefined : editable ? (
             <Gate perm="catalog:manage">
               <span className="flex items-center gap-2">
                 {!entitled && <PlanLockChip />}

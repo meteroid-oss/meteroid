@@ -69,6 +69,7 @@ import {
   countingOf,
   hasLimitAmount,
   isCreditCounted,
+  isDefaultSource,
   isLimit,
   isOnOff,
   isOrdered,
@@ -430,7 +431,7 @@ export const RowSheet = (props: RowSheetProps) => {
         : temporary
           ? 'Add temporary override'
           : 'Add override'
-      : source === 'default'
+      : isDefaultSource(source)
         ? existing
           ? 'Edit default'
           : 'Add default'
@@ -441,7 +442,7 @@ export const RowSheet = (props: RowSheetProps) => {
     ? 'Save'
     : override
       ? 'Add override'
-      : source === 'default'
+      : isDefaultSource(source)
         ? 'Add default'
         : 'Add entitlement'
 
@@ -553,7 +554,7 @@ export const RowSheet = (props: RowSheetProps) => {
                         <AppliesField type={conditionType} />
                       )}
 
-                      {hasLimitAmount(feature) && source !== 'default' && (
+                      {hasLimitAmount(feature) && !isDefaultSource(source) && (
                         <PolicySection
                           feature={feature}
                           canOverride={effect === EntitlementEffect.SET}

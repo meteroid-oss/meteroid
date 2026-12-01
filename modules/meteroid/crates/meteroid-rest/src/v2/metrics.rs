@@ -760,6 +760,7 @@ pub async fn create_metric(
     ensure_usage_breakdown_allowed(
         state.feature_resolver.as_ref(),
         auth.organization_id,
+        auth.tenant_id,
         body.breakdown_by.as_deref(),
         None,
     )
@@ -912,6 +913,7 @@ pub async fn update_metric(
         ensure_usage_breakdown_allowed(
             state.feature_resolver.as_ref(),
             auth.organization_id,
+            auth.tenant_id,
             Some(requested),
             stored.usage_breakdown_key.as_deref(),
         )

@@ -68,6 +68,8 @@ pub struct FeatureRow {
     pub policy: Option<serde_json::Value>,
     /// Set iff the limit is counted from a credit balance.
     pub credit_unit_id: Option<CreditUnitId>,
+    pub custom_properties: serde_json::Value,
+    pub group_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Insertable)]
@@ -95,6 +97,8 @@ pub struct FeatureRowNew {
     pub level_resource_type_id: Option<ResourceTypeId>,
     pub policy: Option<serde_json::Value>,
     pub credit_unit_id: Option<CreditUnitId>,
+    pub custom_properties: serde_json::Value,
+    pub group_name: Option<String>,
 }
 
 #[derive(Debug, Clone, AsChangeset)]
@@ -114,6 +118,8 @@ pub struct FeatureRowPatch {
     pub select_ordered: Option<bool>,
     pub level_resource_type_id: Option<Option<ResourceTypeId>>,
     pub policy: Option<Option<serde_json::Value>>,
+    pub custom_properties: Option<serde_json::Value>,
+    pub group_name: Option<Option<String>>,
 }
 
 #[derive(Debug, Identifiable, Queryable, Selectable)]
@@ -187,6 +193,9 @@ impl From<&EntitlementRow> for EntitlementEntityId {
         match value.entity_type {
             EntitlementEntityTypeEnum::Feature => {
                 EntitlementEntityId::Feature(FeatureId::from_const(value.entity_id))
+            }
+            EntitlementEntityTypeEnum::FeatureEveryone => {
+                EntitlementEntityId::FeatureEveryone(FeatureId::from_const(value.entity_id))
             }
             EntitlementEntityTypeEnum::Customer => {
                 EntitlementEntityId::Customer(CustomerId::from_const(value.entity_id))

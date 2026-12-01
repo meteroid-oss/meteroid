@@ -48,10 +48,13 @@ pub async fn signup_production_tenant(
         email_delivery_mode: None,
         invoicing_entity,
     };
-    let production_limit =
-        meteroid_app::features::production_tenant_limit(entitlements, organization_id).await;
+    let limits = meteroid_domain::TenantLimits {
+        production: meteroid_app::features::production_tenant_limit(entitlements, organization_id)
+            .await,
+        workspace: None,
+    };
     match store
-        .insert_tenant_within_quota(tenant, organization_id, production_limit)
+        .insert_tenant_within_quota(tenant, organization_id, limits)
         .await
     {
         Ok(tenant) => Some(tenant),

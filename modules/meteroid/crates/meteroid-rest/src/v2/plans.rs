@@ -1004,7 +1004,8 @@ async fn start_offer_change(
         meteroid_app::features::ensure_change_allowed(
             state.feature_resolver.as_ref(),
             auth.organization_id,
-            meteroid_app::features::gates::SUBSCRIPTION_PHASES,
+            auth.tenant_id,
+            meteroid_app::features::gates::OFFERS,
             switches_to_paid,
             PAID_TRIAL_SWITCH_NOT_IN_PLAN,
         )
@@ -1540,8 +1541,12 @@ async fn draft_of(
                 *amount == minimum.amount && stored.same_as(&scope)
             });
             if !kept
-                && !minimum_commitments_open(state.feature_resolver.as_ref(), auth.organization_id)
-                    .await
+                && !minimum_commitments_open(
+                    state.feature_resolver.as_ref(),
+                    auth.organization_id,
+                    auth.tenant_id,
+                )
+                .await
             {
                 return Err(Problem::feature_not_available(
                     "Minimum commitments are not in your plan: a version may only keep the \

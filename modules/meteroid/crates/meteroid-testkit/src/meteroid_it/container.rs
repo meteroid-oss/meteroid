@@ -558,6 +558,7 @@ async fn start_meteroid_from_config(
         admin_organization_id: config.admin_organization_id,
         usage_client: usage_client.clone(),
         invite_ttl_days: 7,
+        organization_limits: Default::default(),
         mfa_issuer: "Meteroid".to_string(),
         portal_legacy_tokens_until: None,
     })

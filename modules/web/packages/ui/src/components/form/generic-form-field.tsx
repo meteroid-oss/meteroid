@@ -13,6 +13,7 @@ import {
 import { Flex } from '@ui/components/ui'
 import { cn } from '@ui/lib'
 
+import { Hint } from '../ui/hint'
 import { Label } from '../ui/label'
 
 import { FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from './form'
@@ -144,7 +145,7 @@ export const FieldLabel = ({
         ) : (
           <Label {...labelProps}>{content}</Label>
         )}
-        {tooltip}
+        {typeof tooltip === 'string' ? <Hint>{tooltip}</Hint> : tooltip}
       </div>
       {rightLabel}
     </Flex>

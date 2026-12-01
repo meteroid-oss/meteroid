@@ -43,6 +43,7 @@ pub fn fingerprint(
         unit: f.feature.unit.clone(),
         product: f.feature.product.as_ref().map(|p| (p.id, p.name.clone())),
         scope: f.scope,
+        custom_properties: f.feature.custom_properties.clone(),
     });
     let levels = resolved.features.iter().flat_map(|f| {
         f.levels.iter().map(|l| LevelFingerprint {
@@ -556,6 +557,8 @@ mod tests {
             created_at: common_clock::now(),
             updated_at: common_clock::now(),
             defaults: vec![],
+            custom_properties: serde_json::json!({}),
+            group: None,
         }
     }
 

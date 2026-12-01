@@ -8,7 +8,7 @@ use super::read::render;
 use super::resources::resource_input;
 use crate::AppState;
 use crate::auth::DelegatedCredentials;
-use crate::v2::extract::{Body, Path};
+use crate::v2::extract::{Body, Path, merge_patch};
 use crate::v2::idempotency::{committed_write, holds_secret};
 use crate::v2::ids;
 use crate::v2::problem::{FieldError, Problem, ProblemCode};
@@ -259,29 +259,6 @@ pub async fn create_customer(
         .await
         .map_err(external_id_taken(written.external_id))?;
     Ok(self::written(&state, auth.tenant_id, StatusCode::CREATED, created).await)
-}
-
-/// Applies a JSON merge patch (RFC 7396) to `target`.
-fn merge_patch(target: &mut serde_json::Value, patch: &serde_json::Value) {
-    let serde_json::Value::Object(patch) = patch else {
-        *target = patch.clone();
-        return;
-    };
-    if !target.is_object() {
-        *target = serde_json::Value::Object(serde_json::Map::new());
-    }
-    if let serde_json::Value::Object(target) = target {
-        for (key, value) in patch {
-            if value.is_null() {
-                target.remove(key);
-            } else {
-                merge_patch(
-                    target.entry(key.clone()).or_insert(serde_json::Value::Null),
-                    value,
-                );
-            }
-        }
-    }
 }
 
 /// Update a customer

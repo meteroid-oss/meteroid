@@ -98,9 +98,10 @@ pub async fn spawn_workers(
         {
             let store = store.clone();
             let services = services.clone();
+            let entitlements = entitlements.clone();
             consumed.push(PgmqQueue::WebhookOut);
             join_set.spawn(async move {
-                processors::run_webhook_out(store, services).await;
+                processors::run_webhook_out(store, services, entitlements).await;
             });
         }
 

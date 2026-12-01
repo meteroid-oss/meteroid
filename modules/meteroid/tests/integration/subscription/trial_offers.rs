@@ -986,6 +986,7 @@ async fn a_reverse_trial_gives_the_offers_plan_and_only_it(#[future] test_env: T
         .create_feature(
             Actor::System,
             FeatureNew {
+                group: None,
                 tenant_id: TENANT_ID,
                 product_id: None,
                 name: "Audit log".into(),
@@ -996,6 +997,7 @@ async fn a_reverse_trial_gives_the_offers_plan_and_only_it(#[future] test_env: T
                 level_type_id: None,
                 policy: None,
                 default: None,
+                custom_properties: serde_json::Value::Null,
             },
         )
         .await

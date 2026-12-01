@@ -1,6 +1,6 @@
 import { skipToken } from '@connectrpc/connect-query'
 
-import { type CheckAmounts, type Target, isTargetReady, targetRequest } from '@/features/entitlements/explain/checkRequest'
+import { type CheckAmounts, type Target, targetRequest } from '@/features/entitlements/explain/checkRequest'
 import { useQuery } from '@/lib/connectrpc'
 import { checkEntitlement } from '@/rpc/api/entitlements/v1/entitlements-EntitlementsService_connectquery'
 
@@ -24,7 +24,7 @@ export const useExplain = (
 ) =>
   useQuery(
     checkEntitlement,
-    enabled && customerId && featureCode && isTargetReady(target)
+    enabled && customerId && featureCode
       ? { customerId, ...explainBody(featureCode, target, amounts) }
       : skipToken
   )

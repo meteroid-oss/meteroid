@@ -32,8 +32,8 @@ export interface PlanExtra {
   opens: 'popover' | 'panel' | 'sheet'
   /** The sheet's width; a grid needs `xlarge`. Default `medium`. */
   sheetSize?: 'medium' | 'large' | 'xlarge'
-  /** Not set up yet: the card starts it right away, nothing to open first. */
-  onAdd?: () => void
+  /** Not set up yet: the card opens this creation form (with its own sheet) instead. */
+  create?: (close: () => void) => ReactNode
   /** Shown, not edited here (a published version's): the card reads "View". */
   readOnly?: boolean
   content: ReactNode | ((close: () => void) => ReactNode)
@@ -45,6 +45,7 @@ export const MoreForPlan = ({ extras }: { extras: PlanExtra[] }) => {
   const [params, setParams] = useSearchParams()
   const asked = params.get('more') ?? undefined
   const [openId, setOpenId] = useState<string | undefined>(asked)
+  const [creatingId, setCreatingId] = useState<string | undefined>()
   useEffect(() => {
     if (!asked) return
     setOpenId(asked)
@@ -59,6 +60,7 @@ export const MoreForPlan = ({ extras }: { extras: PlanExtra[] }) => {
   const titleId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
   const open = extras.find(extra => extra.id === openId)
+  const creating = extras.find(extra => extra.id === creatingId)
   const close = () => setOpenId(undefined)
 
   useEffect(() => {
@@ -89,8 +91,8 @@ export const MoreForPlan = ({ extras }: { extras: PlanExtra[] }) => {
                 extra.opens === 'popover'
                   ? undefined
                   : () =>
-                      !extra.configured && extra.onAdd
-                        ? extra.onAdd()
+                      !extra.configured && extra.create
+                        ? setCreatingId(extra.id)
                         : setOpenId(isOpen ? undefined : extra.id)
               }
             />
@@ -141,6 +143,8 @@ export const MoreForPlan = ({ extras }: { extras: PlanExtra[] }) => {
           )}
         </SheetContent>
       </Sheet>
+
+      {creating?.create?.(() => setCreatingId(undefined))}
     </section>
   )
 }

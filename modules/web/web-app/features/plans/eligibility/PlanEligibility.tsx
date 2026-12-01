@@ -16,7 +16,7 @@ import {
 
 import type { Eligibility } from '@/rpc/api/eligibility/v1/models_pb'
 
-/** Who can get the plan. Live: saving never makes a version, and never moves a price. */
+/** Who can get the plan; saving applies to every version, never to a subscription. */
 export const PlanEligibility = ({
   planId,
   eligibility,

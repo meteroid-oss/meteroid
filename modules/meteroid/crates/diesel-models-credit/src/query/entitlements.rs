@@ -511,14 +511,15 @@ impl FeatureRow {
             .into_db_result()
     }
 
-    /// Find non-archived features for a tenant, scoped to the given product_ids
-    /// (or features with NULL product_id when `include_global` is true).
+    /// Find non-archived features for a tenant, scoped to the given product_ids (and, when
+    /// `include_global` is true, those with NULL product_id or an open default reaching everyone).
     pub async fn find_active_for_products(
         conn: &mut PgConn,
         param_tenant_id: TenantId,
         product_ids: &[ProductId],
         include_global: bool,
     ) -> DbResult<Vec<FeatureWithProductRow>> {
+        use crate::schema::entitlement::dsl as e_dsl;
         use crate::schema::feature::dsl as f_dsl;
         use crate::schema::product;
         use diesel_models_core::run::RunQueryDsl;
@@ -527,6 +528,20 @@ impl FeatureRow {
             // No product scope and no global — empty result without round-tripping the DB.
             return Ok(vec![]);
         }
+        let reaching_everyone: Vec<Uuid> = if include_global {
+            e_dsl::entitlement
+                .filter(e_dsl::tenant_id.eq(param_tenant_id))
+                .filter(e_dsl::entity_type.eq(EntitlementEntityTypeEnum::FeatureEveryone))
+                .filter(e_dsl::revoked_at.is_null())
+                .select(e_dsl::entity_id)
+                .distinct()
+                .get_results(conn)
+                .await
+                .attach("Error while listing the features with a default reaching everyone")
+                .into_db_result()?
+        } else {
+            vec![]
+        };
 
         let mut query = f_dsl::feature
             .left_join(
@@ -543,12 +558,17 @@ impl FeatureRow {
             .into_boxed();
 
         if product_ids.is_empty() {
-            query = query.filter(f_dsl::product_id.is_null());
+            query = query.filter(
+                f_dsl::product_id
+                    .is_null()
+                    .or(f_dsl::id.eq_any(reaching_everyone)),
+            );
         } else if include_global {
             query = query.filter(
                 f_dsl::product_id
                     .is_null()
-                    .or(f_dsl::product_id.eq_any(product_ids)),
+                    .or(f_dsl::product_id.eq_any(product_ids))
+                    .or(f_dsl::id.eq_any(reaching_everyone)),
             );
         } else {
             query = query.filter(f_dsl::product_id.eq_any(product_ids));
@@ -1061,7 +1081,10 @@ impl EntitlementRow {
 
         let mut query = entitlement
             .filter(tenant_id.eq(param_tenant_id))
-            .filter(entity_type.eq(EntitlementEntityTypeEnum::Feature))
+            .filter(entity_type.eq_any([
+                EntitlementEntityTypeEnum::Feature,
+                EntitlementEntityTypeEnum::FeatureEveryone,
+            ]))
             .filter(revoked_at.is_null())
             .into_boxed();
 

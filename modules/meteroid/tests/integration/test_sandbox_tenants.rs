@@ -151,7 +151,19 @@ async fn the_currencies_and_coupons_preset_prices_three_currencies_and_applies_c
 
     helpers::init::logging();
     let database = meteroid_it::container::create_seeded_test_database(SeedLevel::MINIMAL).await;
-    let setup = meteroid_it::container::start_meteroid(database, SeedLevel::MINIMAL).await;
+    // Examples beyond the default one need `admin_sandboxes`: every gate open here.
+    let modules = Modules {
+        edition: Arc::new(meteroid_testkit::editions::OpenEdition),
+        ..Modules::core()
+    };
+    let instance = modules.edition.instance();
+    let setup = meteroid_it::container::start_meteroid_with_modules(
+        database,
+        SeedLevel::MINIMAL,
+        instance,
+        modules,
+    )
+    .await;
     let auth = meteroid_it::svc_auth::login(setup.channel.clone()).await;
     let clients = meteroid_it::clients::AllClients::from_channel(
         setup.channel.clone(),
@@ -172,7 +184,7 @@ async fn the_currencies_and_coupons_preset_prices_three_currencies_and_applies_c
             sandbox_template: None,
         })
         .await
-        .expect("open to every tenant")
+        .expect("with admin_sandboxes")
         .into_inner()
         .tenant
         .unwrap();

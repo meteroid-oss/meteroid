@@ -461,7 +461,8 @@ pub(crate) async fn trial_request(
     meteroid_app::features::ensure_change_allowed(
         state.feature_resolver.as_ref(),
         auth.organization_id,
-        meteroid_app::features::gates::SUBSCRIPTION_PHASES,
+        auth.tenant_id,
+        meteroid_app::features::gates::OFFERS,
         switches_to_paid,
         crate::v2::offers::PAID_TRIAL_SWITCH_NOT_IN_PLAN,
     )
@@ -781,6 +782,7 @@ pub(crate) async fn resolve_purchase(
     ensure_credit_pricing_allowed(
         state.feature_resolver.as_ref(),
         auth.organization_id,
+        auth.tenant_id,
         introduces_credit,
     )
     .await
@@ -896,13 +898,13 @@ pub(crate) fn bought_period(cells: &[meteroid_domain::PriceComponent]) -> Billin
         .unwrap_or(BillingPeriodEnum::Monthly)
 }
 
-/// A creation's own phases need the `subscription_phases` feature.
+/// A creation's own phases need the `multiple_phases` feature.
 async fn phases_allowed(state: &AppState, auth: &AuthorizedAsTenant) -> Result<(), Problem> {
     if state
         .feature_resolver
-        .resolve(auth.organization_id)
+        .resolve_tenant(auth.organization_id, auth.tenant_id)
         .await
-        .is_enabled(gates::SUBSCRIPTION_PHASES)
+        .is_enabled(gates::MULTIPLE_PHASES)
     {
         Ok(())
     } else {

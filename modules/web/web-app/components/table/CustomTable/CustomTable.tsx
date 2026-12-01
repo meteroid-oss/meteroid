@@ -42,7 +42,7 @@ interface CustomTableProps<A> {
   sorting?: SortingState
   onSortingChange?: OnChangeFn<SortingState>
   emptyMessage?: string | ReactNode
-  rowRenderer: (row: Row<A>, index: number, rows: Row<A>[]) => JSX.Element
+  rowRenderer: (row: Row<A>, index: number, rows: Row<A>[]) => JSX.Element | null
   optionsOveride?: Partial<TableOptions<A>>
   totalCount: number
   pagination: PaginationState

@@ -22,6 +22,9 @@ message CreateFeatureRequest {
   optional string unit = 10;
   optional string level_resource_type_id = 11;
   optional FeaturePolicy policy = 12;
+  // A JSON object keyed by definition key, checked against the tenant's feature definitions.
+  optional string custom_properties = 13;
+  optional string group = 14;
 }
 
 message CreateFeatureResponse {
@@ -79,6 +82,10 @@ message UpdateFeatureRequest {
   optional FeaturePolicy policy = 12;
   optional bool higher_is_better = 13;
   optional bool select_ordered = 14;
+  // Replaces the whole bag (a JSON object keyed by definition key); unset leaves it unchanged.
+  optional string custom_properties = 15;
+  // Empty clears it.
+  optional string group = 16;
 }
 
 message UpdateFeatureResponse {
@@ -344,13 +351,20 @@ message CreditPayer {
 
 message GetResolvedForProductRequest      {string product_id = 1;}
 message GetResolvedForAddOnRequest        {string add_on_id = 1;}
-message GetResolvedForPlanVersionRequest  {string plan_version_id = 1;}
+message GetResolvedForPlanVersionRequest {
+  string plan_version_id = 1;
+  // A preview for a resource holding these attributes ("tenant.environment" to "sandbox"):
+  // conditioned rows read them.
+  map<string, string> attributes = 2;
+}
 message GetResolvedForSubscriptionRequest {string subscription_id = 1;}
 message GetResolvedForQuoteRequest        {string quote_id = 1;}
 message GetResolvedForSelectionRequest {
   string plan_version_id = 1;
   repeated string add_on_ids = 2;
   repeated string extra_product_ids = 3;
+  // A preview for a resource holding these attributes, as on the plan version's.
+  map<string, string> attributes = 4;
 }
 message GetResolvedResponse {
   repeated ResolvedEntitlement entitlements = 1;

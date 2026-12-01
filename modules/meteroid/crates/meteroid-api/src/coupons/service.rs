@@ -56,11 +56,13 @@ impl CouponsServiceComponents {
     async fn ensure_offer_coupons_allowed(
         &self,
         organization_id: OrganizationId,
+        tenant_id: TenantId,
         changes: bool,
     ) -> Result<(), Status> {
         ensure_gate(
             self.feature_resolver.as_ref(),
             organization_id,
+            tenant_id,
             changes,
             OFFER_COUPONS_NOT_IN_PLAN,
         )
@@ -189,8 +191,12 @@ impl CouponsService for CouponsServiceComponents {
                 ));
             }
         };
-        self.ensure_offer_coupons_allowed(organization_id, matches!(terms, CouponTerms::Offer(_)))
-            .await?;
+        self.ensure_offer_coupons_allowed(
+            organization_id,
+            tenant_id,
+            matches!(terms, CouponTerms::Offer(_)),
+        )
+        .await?;
 
         let plan_ids = req
             .plan_ids
@@ -314,8 +320,12 @@ impl CouponsService for CouponsServiceComponents {
                 .get_listed_coupon(tenant_id, coupon_id)
                 .await
                 .map_err(Into::<CouponApiError>::into)?;
-            self.ensure_offer_coupons_allowed(organization_id, current.offer_id != Some(offer_id))
-                .await?;
+            self.ensure_offer_coupons_allowed(
+                organization_id,
+                tenant_id,
+                current.offer_id != Some(offer_id),
+            )
+            .await?;
         }
         let updated = self
             .store

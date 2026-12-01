@@ -15,6 +15,7 @@ use common_domain::ids::{
 use diesel_models::add_ons::AddOnRow;
 use diesel_models::billable_metrics::BillableMetricRow;
 use diesel_models::credit_units::CreditUnitRow;
+use diesel_models::custom_property_definitions::CustomPropertyDefinitionRow;
 use diesel_models::customer_credit::CreditRecomputeMarkRow;
 use diesel_models::entitlement_app_counts::EntitlementAppCountRow;
 use diesel_models::entitlements::{
@@ -47,6 +48,9 @@ use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
 use itertools::Itertools;
 use meteroid_domain::StoreResult;
+use meteroid_domain::custom_property_definitions::{
+    CustomPropertyDefinition, validate_and_normalize_keeping_held,
+};
 use meteroid_domain::entitlement_checks::ResolvedCustomer;
 use meteroid_domain::entitlement_fold::{
     Condition, Contribution, Effect, EvalLevel, GrantValue, RowLevel, Tier, fold,
@@ -55,11 +59,11 @@ use meteroid_domain::entitlement_policy::AtLimit;
 use meteroid_domain::entitlement_policy::FeaturePolicy;
 use meteroid_domain::entitlement_policy::LimitCounting;
 use meteroid_domain::entitlements::{
-    EntitlementSpec, FeatureKind, FeatureRef, ResolvedEntitlement, ResolvedEntitlementValue,
-    ResolvedOrigin, ValueType, from_json, to_json,
+    DefaultReach, DefaultSpec, EntitlementSpec, FeatureKind, FeatureRef, ResolvedEntitlement,
+    ResolvedEntitlementValue, ResolvedOrigin, ValueType, feature_group, from_json, to_json,
 };
 use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
-use meteroid_domain::enums::{FeatureStatusEnum, SubscriptionStatusEnum};
+use meteroid_domain::enums::{CustomPropertyEntityType, FeatureStatusEnum, SubscriptionStatusEnum};
 use meteroid_domain::errors::EntitlementRefusal;
 use meteroid_domain::errors::StoreError;
 use meteroid_domain::prices::FeeStructure;
@@ -128,14 +132,14 @@ pub trait EntitlementsInterface {
 
     /// `create_feature` under the id the caller chose, with the managed quantity its limit counts
     /// per unit of (R-133) and its default rows (`defaults`, each of this feature), in one
-    /// transaction. `feature.default` is one more default row.
+    /// transaction. `feature.default` is one more default row, where held.
     async fn create_feature_with_defaults(
         &self,
         actor: &Actor,
         id: FeatureId,
         feature: FeatureNew,
         per_unit_of: Option<ManagedQuantityId>,
-        defaults: Vec<EntitlementSpec>,
+        defaults: Vec<DefaultSpec>,
     ) -> StoreResult<Feature>;
 
     /// `update_feature` when `update` is set, the managed quantity its limit counts per unit of
@@ -150,7 +154,7 @@ pub trait EntitlementsInterface {
         tenant_id: TenantId,
         update: Option<FeatureUpdate>,
         per_unit_of: Option<Option<ManagedQuantityId>>,
-        defaults: Option<Vec<EntitlementSpec>>,
+        defaults: Option<Vec<DefaultSpec>>,
     ) -> StoreResult<Feature>;
 
     /// Only Active features resolve. Archiving releases the code and hides the rows; restoring
@@ -262,6 +266,19 @@ pub trait EntitlementsInterface {
         conn: &mut PgConn,
         tenant_id: TenantId,
         target: ResolveTarget,
+    ) -> StoreResult<Vec<ResolvedEntitlement>> {
+        self.resolve_entitlements_for_entity_in(conn, tenant_id, target, &Attributes::new())
+            .await
+    }
+
+    /// [`Self::resolve_entitlements_for_entity`] for a resource holding `attributes`
+    /// (`tenant.environment`), which conditioned rows read: a preview.
+    async fn resolve_entitlements_for_entity_in(
+        &self,
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        target: ResolveTarget,
+        attributes: &Attributes,
     ) -> StoreResult<Vec<ResolvedEntitlement>>;
 
     /// The tenant's features of `filter` after the feature `after` in the filter's order, at
@@ -298,7 +315,7 @@ pub trait EntitlementsInterface {
         actor: &Actor,
         tenant_id: TenantId,
         product_id: ProductId,
-        specs: Vec<EntitlementSpec>,
+        specs: Vec<DefaultSpec>,
     ) -> StoreResult<()>;
 }
 
@@ -812,6 +829,7 @@ impl CheckedOwner {
                     .map_err(not_found_as_invalid)?;
             }
             EntitlementEntityId::Feature(_)
+            | EntitlementEntityId::FeatureEveryone(_)
             | EntitlementEntityId::Customer(_)
             | EntitlementEntityId::Subscription(_) => {}
         }
@@ -822,6 +840,9 @@ impl CheckedOwner {
 fn owner_label(entity: &EntitlementEntityId) -> String {
     match entity {
         EntitlementEntityId::Feature(id) => format!("feature {id}"),
+        EntitlementEntityId::FeatureEveryone(id) => {
+            format!("the defaults for everyone of feature {id}")
+        }
         EntitlementEntityId::Customer(id) => format!("customer {id}"),
         EntitlementEntityId::Plan(id) => format!("plan {id}"),
         EntitlementEntityId::PlanVersion(id) => format!("plan version {id}"),
@@ -876,7 +897,9 @@ async fn new_row(
     lineage: Option<EntitlementId>,
 ) -> StoreResult<EntitlementRowNew> {
     let entity = owner.0;
-    if matches!(entity, EntitlementEntityId::Feature(id) if id != feature.id) {
+    if let EntitlementEntityId::Feature(id) | EntitlementEntityId::FeatureEveryone(id) = entity
+        && id != feature.id
+    {
         return Err(invalid("a feature's default must be for that feature"));
     }
     ensure_editable(feature)?;
@@ -1047,7 +1070,10 @@ async fn with_defaults(
             .push(entitlement);
     }
     for feature in &mut features {
-        feature.defaults = defaults.remove(&feature.id).unwrap_or_default();
+        let mut own = defaults.remove(&feature.id).unwrap_or_default();
+        // Where held first: the legacy single `default` reads the first.
+        own.sort_by_key(|e| DefaultReach::of(&e.entity) == Some(DefaultReach::Everyone));
+        feature.defaults = own;
     }
     Ok(features)
 }
@@ -1243,13 +1269,19 @@ impl EntitlementsInterface for Store {
             .kind
             .credit_unit_id()
             .map(|unit_id| (unit_id, feature.at_limit()));
-        let row: FeatureRowNew = feature.into();
+        // As sent: left out (`Null`), the bag stays empty rather than taking the defaults.
+        let provided = feature.custom_properties.clone();
+        let mut row: FeatureRowNew = feature.into();
+        row.group_name = feature_group(row.group_name.take()).map_err(invalid)?;
         self.transaction_bumping_tenants(|conn| {
             let actor = &actor;
             async move {
                 if let Some((unit_id, at_limit)) = credit_say {
                     ensure_credit_say_tx(conn, tenant_id, None, unit_id, Some(at_limit)).await?;
                 }
+                let mut row = row;
+                row.custom_properties =
+                    feature_properties(conn, tenant_id, &provided, &serde_json::json!({})).await?;
                 let code = row.code.clone();
                 let inserted = row
                     .insert(conn)
@@ -1382,14 +1414,14 @@ impl EntitlementsInterface for Store {
         id: FeatureId,
         feature: FeatureNew,
         per_unit_of: Option<ManagedQuantityId>,
-        mut defaults: Vec<EntitlementSpec>,
+        mut defaults: Vec<DefaultSpec>,
     ) -> StoreResult<Feature> {
         let mut feature = feature;
         feature.policy =
             credit_policy_in_edition(self.hooks.credit.available(), &feature.kind, feature.policy)?;
         let tenant_id = feature.tenant_id;
         if let Some(value) = feature.default.clone() {
-            defaults.push(EntitlementSpec::new(id, value));
+            defaults.push(EntitlementSpec::new(id, value).into());
         }
         self.transaction_bumping_tenants(|conn| {
             async move {
@@ -1408,8 +1440,12 @@ impl EntitlementsInterface for Store {
                     ensure_credit_say_tx(conn, tenant_id, Some(id), unit_id, Some(at_limit))
                         .await?;
                 }
+                let provided = feature.custom_properties.clone();
                 let mut row: FeatureRowNew = feature.into();
                 row.id = id;
+                row.group_name = feature_group(row.group_name.take()).map_err(invalid)?;
+                row.custom_properties =
+                    feature_properties(conn, tenant_id, &provided, &serde_json::json!({})).await?;
                 row.insert(conn)
                     .await
                     .map_err(|error| feature_insert_refused(error, &row.code))?;
@@ -1420,14 +1456,7 @@ impl EntitlementsInterface for Store {
                     set_limit_quantity_tx(conn, tenant_id, &created, per_unit_of).await?;
                 }
                 if !defaults.is_empty() {
-                    replace_entitlements_tx(
-                        conn,
-                        Some(actor),
-                        tenant_id,
-                        EntitlementEntityId::Feature(id),
-                        defaults,
-                    )
-                    .await?;
+                    replace_feature_defaults_tx(conn, Some(actor), tenant_id, id, defaults).await?;
                 }
                 let activity = Activity::new(
                     ActivityType::FeatureCreated,
@@ -1453,7 +1482,7 @@ impl EntitlementsInterface for Store {
         tenant_id: TenantId,
         update: Option<FeatureUpdate>,
         per_unit_of: Option<Option<ManagedQuantityId>>,
-        defaults: Option<Vec<EntitlementSpec>>,
+        defaults: Option<Vec<DefaultSpec>>,
     ) -> StoreResult<Feature> {
         self.transaction_bumping_tenant(tenant_id, |conn| {
             async move {
@@ -1468,14 +1497,7 @@ impl EntitlementsInterface for Store {
                     set_limit_quantity_tx(conn, tenant_id, &feature, quantity).await?;
                 }
                 if let Some(specs) = defaults {
-                    replace_entitlements_tx(
-                        conn,
-                        Some(actor),
-                        tenant_id,
-                        EntitlementEntityId::Feature(id),
-                        specs,
-                    )
-                    .await?;
+                    replace_feature_defaults_tx(conn, Some(actor), tenant_id, id, specs).await?;
                 }
                 one_with_defaults(conn, tenant_id, feature).await
             }
@@ -1869,11 +1891,12 @@ impl EntitlementsInterface for Store {
         .await
     }
 
-    async fn resolve_entitlements_for_entity(
+    async fn resolve_entitlements_for_entity_in(
         &self,
         conn: &mut PgConn,
         tenant_id: TenantId,
         target: ResolveTarget,
+        attributes: &Attributes,
     ) -> StoreResult<Vec<ResolvedEntitlement>> {
         let now = common_clock::now();
         let (subscription, add_ons) = match &target {
@@ -1949,7 +1972,6 @@ impl EntitlementsInterface for Store {
             }
             None => Default::default(),
         };
-        let no_attributes = Attributes::new();
         let items = features
             .iter()
             .filter_map(|feature| {
@@ -1957,19 +1979,26 @@ impl EntitlementsInterface for Store {
                 let units = subscription
                     .zip(per_unit.get(&feature.id))
                     .map(|(s, quantity)| held.get(&(s, *quantity)).copied().unwrap_or(0));
+                // A feature listed only for its defaults reaching everyone: those where held don't.
+                let product_held = feature
+                    .product
+                    .as_ref()
+                    .is_none_or(|p| scope.product_ids.contains(&p.id));
                 let fold_rows: Vec<_> = rows
                     .iter()
                     .filter(|e| {
                         e.feature_id == feature.id
                             && e.resource_id.is_none()
                             && e.level.eval(feature.level_type_id) == own
+                            && (product_held
+                                || !matches!(e.entity, EntitlementEntityId::Feature(_)))
                     })
                     .filter_map(|e| {
                         let quantity = match (e.entity, subscription) {
                             (EntitlementEntityId::AddOn(id), Some(_)) => *quantities.get(&id)?,
                             _ => 1,
                         };
-                        Some(e.fold_row(quantity, units, &no_attributes))
+                        Some(e.fold_row(quantity, units, attributes))
                     })
                     .collect();
                 let policy = feature.policy_or_default();
@@ -2055,7 +2084,7 @@ impl EntitlementsInterface for Store {
         actor: &Actor,
         tenant_id: TenantId,
         product_id: ProductId,
-        specs: Vec<EntitlementSpec>,
+        specs: Vec<DefaultSpec>,
     ) -> StoreResult<()> {
         self.transaction_bumping_tenant(tenant_id, |conn| {
             async move {
@@ -2102,6 +2131,34 @@ async fn set_limit_quantity_tx(
     Ok(())
 }
 
+/// `provided` checked against the tenant's live feature definitions, read uncached: a definition
+/// written a moment ago on another replica checks this write too. `Null` keeps `existing`.
+async fn feature_properties(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    provided: &serde_json::Value,
+    existing: &serde_json::Value,
+) -> StoreResult<serde_json::Value> {
+    if provided.is_null() {
+        return Ok(existing.clone());
+    }
+    let definitions = CustomPropertyDefinitionRow::list_active_for_entity(
+        conn,
+        tenant_id,
+        CustomPropertyEntityType::Feature.into(),
+    )
+    .await
+    .map_err(|err| StoreError::DatabaseError(err.error))?
+    .into_iter()
+    .map(TryInto::try_into)
+    .collect::<StoreResult<Vec<CustomPropertyDefinition>>>()?;
+    Ok(validate_and_normalize_keeping_held(
+        &definitions,
+        provided,
+        existing,
+    )?)
+}
+
 /// A feature's edit on the caller's transaction: its checks, then its row. `controls`: the
 /// edition runs the usage controls.
 async fn update_feature_tx(
@@ -2117,6 +2174,12 @@ async fn update_feature_tx(
     }
     ensure_editable(&current)?;
     ensure_product_in_tenant(conn, tenant_id, update.product_id.flatten()).await?;
+    let custom_properties = match &update.custom_properties {
+        Some(provided) => {
+            Some(feature_properties(conn, tenant_id, provided, &current.custom_properties).await?)
+        }
+        None => None,
+    };
 
     let mut kind = current.kind.clone();
     match (&mut kind, update.number_higher_is_better) {
@@ -2214,6 +2277,12 @@ async fn update_feature_tx(
         select_ordered: update.select_ordered,
         level_resource_type_id: update.level_type_id,
         policy: update.policy.as_ref().map(|p| Some(to_json(p))),
+        custom_properties,
+        group_name: update
+            .group
+            .map(feature_group)
+            .transpose()
+            .map_err(invalid)?,
     };
     FeatureRow::update(conn, id, tenant_id, patch)
         .await?
@@ -2237,7 +2306,7 @@ async fn replaced_by_deletion(
                     .is_some_and(|version| version.is_draft_version),
             )
         }
-        EntitlementEntityId::Feature(id) => {
+        EntitlementEntityId::Feature(id) | EntitlementEntityId::FeatureEveryone(id) => {
             feature_of(conn, *id, tenant_id).await?;
             Ok(false)
         }
@@ -2364,6 +2433,28 @@ pub(crate) async fn replace_entitlements_tx(
         .collect()
 }
 
+/// A feature's default rows made exactly `specs`: those where held and those for everyone, each
+/// replaced whole. The caller bumps the tenant's inputs.
+pub(crate) async fn replace_feature_defaults_tx(
+    conn: &mut PgConn,
+    actor: Option<&Actor>,
+    tenant_id: TenantId,
+    feature_id: FeatureId,
+    specs: Vec<DefaultSpec>,
+) -> StoreResult<()> {
+    let (everyone, held): (Vec<DefaultSpec>, Vec<DefaultSpec>) = specs
+        .into_iter()
+        .partition(|d| d.reach == DefaultReach::Everyone);
+    for (reach, specs) in [
+        (DefaultReach::Held, held),
+        (DefaultReach::Everyone, everyone),
+    ] {
+        let specs = specs.into_iter().map(|d| d.spec).collect();
+        replace_entitlements_tx(conn, actor, tenant_id, reach.owner(feature_id), specs).await?;
+    }
+    Ok(())
+}
+
 /// `set_product_feature_defaults` on the caller's transaction. The caller bumps the tenant's
 /// inputs.
 pub(crate) async fn set_product_feature_defaults_tx(
@@ -2371,26 +2462,26 @@ pub(crate) async fn set_product_feature_defaults_tx(
     actor: Option<&Actor>,
     tenant_id: TenantId,
     product_id: ProductId,
-    specs: Vec<EntitlementSpec>,
+    specs: Vec<DefaultSpec>,
 ) -> StoreResult<()> {
     ProductRow::find_by_id_and_tenant_id(conn, product_id, tenant_id).await?;
     let features = FeatureRow::list_live_by_product(conn, tenant_id, product_id).await?;
     if let Some(stranger) = specs
         .iter()
-        .find(|spec| !features.iter().any(|f| f.id == spec.feature_id))
+        .find(|d| !features.iter().any(|f| f.id == d.spec.feature_id))
     {
         return Err(invalid(format!(
             "feature {} is not a live feature of product {product_id}",
-            stranger.feature_id
+            stranger.spec.feature_id
         )));
     }
-    let mut by_feature = specs.into_iter().into_group_map_by(|spec| spec.feature_id);
+    let mut by_feature = specs.into_iter().into_group_map_by(|d| d.spec.feature_id);
     for feature in &features {
-        replace_entitlements_tx(
+        replace_feature_defaults_tx(
             conn,
             actor,
             tenant_id,
-            EntitlementEntityId::Feature(feature.id),
+            feature.id,
             by_feature.remove(&feature.id).unwrap_or_default(),
         )
         .await?;
@@ -2455,7 +2546,9 @@ impl SourceNames {
         let mut ids = EntitlementSourceIds::default();
         for entity in entities.into_iter().unique() {
             match entity {
-                EntitlementEntityId::Feature(id) => ids.features.push(*id),
+                EntitlementEntityId::Feature(id) | EntitlementEntityId::FeatureEveryone(id) => {
+                    ids.features.push(*id)
+                }
                 EntitlementEntityId::Plan(id) => ids.plans.push(*id),
                 EntitlementEntityId::PlanVersion(id) => ids.plan_versions.push(*id),
                 EntitlementEntityId::AddOn(id) => ids.add_ons.push(*id),
@@ -2479,7 +2572,7 @@ impl SourceNames {
             .filter(|c| {
                 !matches!(
                     c.tier,
-                    Tier::Default | Tier::Customer | Tier::ResourceOverride
+                    Tier::Everyone | Tier::Default | Tier::Customer | Tier::ResourceOverride
                 )
             })
             .map(|c| c.source)
@@ -2491,7 +2584,9 @@ impl SourceNames {
     pub(crate) fn entity(&self, entity: &EntitlementEntityId) -> Option<String> {
         let names = &self.0;
         match entity {
-            EntitlementEntityId::Feature(id) => names.features.get(&**id),
+            EntitlementEntityId::Feature(id) | EntitlementEntityId::FeatureEveryone(id) => {
+                names.features.get(&**id)
+            }
             EntitlementEntityId::Plan(id) => names.plans.get(&**id),
             EntitlementEntityId::PlanVersion(id) => names.plan_versions.get(&**id),
             EntitlementEntityId::AddOn(id) => names.add_ons.get(&**id),
@@ -2509,6 +2604,7 @@ impl SourceNames {
         resource: Option<ResourceId>,
     ) -> Option<String> {
         match (c.tier, c.source) {
+            (Tier::Everyone, _) => Some("Default for everyone".to_owned()),
             (Tier::Default, _) => Some("Default".to_owned()),
             (Tier::Customer, _) => Some("Customer override".to_owned()),
             (Tier::ResourceOverride, _) => {

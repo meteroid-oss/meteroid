@@ -28,7 +28,7 @@ export const Hint = ({
         <InfoIcon className="h-3.5 w-3.5" />
       </button>
     </TooltipTrigger>
-    <TooltipContent multiline className="max-w-xs">
+    <TooltipContent className="max-w-xs">
       {children}
     </TooltipContent>
   </Tooltip>

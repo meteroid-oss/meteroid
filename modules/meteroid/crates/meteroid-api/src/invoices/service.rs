@@ -42,19 +42,22 @@ use meteroid_store::services::{
 use tonic::{Request, Response, Status};
 
 impl InvoiceServiceComponents {
-    /// Gates the invoice-annex surface behind the per-organization entitlement, matching
+    /// Gates the invoice-annex surface behind the tenant's entitlement, matching
     /// `AnnexTemplatesService`. Reads stay open — an invoice issued while entitled keeps
     /// rendering its appendix; only editing and regenerating are gated.
     async fn ensure_annexes_entitled<T>(&self, request: &Request<T>) -> Result<(), Status> {
         let organization_id = request.organization()?;
-        if !self
-            .feature_resolver
-            .resolve(organization_id)
-            .await
-            .is_enabled(gates::INVOICE_ANNEXES)
+        let tenant_id = request.tenant()?;
+        if !meteroid_app::features::tenant_gate_open(
+            self.feature_resolver.as_ref(),
+            organization_id,
+            tenant_id,
+            gates::INVOICE_ANNEXES,
+        )
+        .await
         {
             return Err(Status::permission_denied(
-                "Invoice annexes are not enabled for this organization.",
+                meteroid_app::features::INVOICE_ANNEXES_NOT_IN_PLAN,
             ));
         }
         Ok(())

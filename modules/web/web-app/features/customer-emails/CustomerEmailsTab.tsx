@@ -31,7 +31,7 @@ export const CustomerEmailsTab = () => {
     v => v.value
   )
   const view = tabList.some(v => v.value === requestedView) ? requestedView : 'emails'
-  const customization = useEntitlement(entitlementCodes.EMAIL_CUSTOMIZATION)
+  const customization = useEntitlement(entitlementCodes.BRANDED_EXPERIENCE)
 
   const views = (
     <Tabs value={view} onValueChange={setView} className="w-full">

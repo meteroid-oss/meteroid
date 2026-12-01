@@ -1,4 +1,4 @@
-import { TableCell, TableRow } from '@md/ui'
+import { TableCell, TableRow, cn } from '@md/ui'
 import {
   ColumnDef,
   OnChangeFn,
@@ -8,11 +8,11 @@ import {
   SortingState,
   flexRender,
 } from '@tanstack/react-table'
-import { Fragment, ReactNode, useRef } from 'react'
+import { Fragment, ReactNode, useRef, useState } from 'react'
 import { Link } from 'react-router'
 
 import { CustomTable } from '@/components/table/CustomTable'
-import { GroupHeaderRow } from '@/components/table/GroupHeaderRow'
+import { GroupHeaderRow, SubGroupRow } from '@/components/table/GroupHeaderRow'
 import { SELECT_COLUMN_ID, columnClassName } from '@/components/table/actionColumn'
 import { useTableDensity, useTablePreferences } from '@/hooks/useTablePreferences'
 
@@ -47,7 +47,14 @@ interface StandardTableProps<A> {
   columnState?: ColumnState
   /** Inserts a full-width header row wherever the key changes between consecutive rows. */
   groupBy?: (row: A) => RowGroup
+  /** Folds consecutive rows sharing a key into one row, closed until clicked. */
+  subGroupBy?: (row: A) => RowGroup | undefined
 }
+
+/** A grouped row's first cell sits one step in from its group's header. */
+const GROUPED_ROW = '[&>td:first-child]:!pl-10'
+/** A folded row's, one step further. */
+const SUB_GROUPED_ROW = '[&>td:first-child]:!pl-16'
 
 export interface RowGroup {
   key: string
@@ -82,7 +89,16 @@ export const StandardTable = <A extends object>({
   chart,
   columnState,
   groupBy,
+  subGroupBy,
 }: StandardTableProps<A>) => {
+  const [openSubGroups, setOpenSubGroups] = useState<Set<string>>(new Set())
+  const toggleSubGroup = (key: string) =>
+    setOpenSubGroups(prev => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
   const enabled = !!tableKey
   const { columnVisibility, setColumnVisibility, showChart, setShowChart, reset } =
     useTablePreferences(tableKey ?? '', {
@@ -102,14 +118,38 @@ export const StandardTable = <A extends object>({
       totalCount={totalCount}
       emptyMessage={emptyMessage}
       rowRenderer={(row, index, rows) => {
-        const rendered = standardRowRenderer(row, rowLink, rowClassName, onRowIntent)
-        if (!groupBy) return rendered
-        const group = groupBy(row.original)
-        if (index > 0 && groupBy(rows[index - 1].original).key === group.key) return rendered
+        const sub = subGroupBy?.(row.original)
+        const rendered = standardRowRenderer(
+          row,
+          rowLink,
+          sub
+            ? r => cn(SUB_GROUPED_ROW, rowClassName?.(r))
+            : groupBy
+              ? r => cn(GROUPED_ROW, rowClassName?.(r))
+              : rowClassName,
+          onRowIntent
+        )
+        const colSpan = row.getVisibleCells().length
+        const group = groupBy?.(row.original)
+        const startsGroup =
+          !!group && (index === 0 || groupBy?.(rows[index - 1].original).key !== group.key)
+        const startsSub =
+          !!sub &&
+          (startsGroup || index === 0 || subGroupBy?.(rows[index - 1].original)?.key !== sub.key)
+        if (!startsGroup && !startsSub) return sub && !openSubGroups.has(sub.key) ? null : rendered
         return (
           <Fragment key={row.id}>
-            <GroupHeaderRow colSpan={row.getVisibleCells().length}>{group.label}</GroupHeaderRow>
-            {rendered}
+            {startsGroup && <GroupHeaderRow colSpan={colSpan}>{group.label}</GroupHeaderRow>}
+            {sub && startsSub && (
+              <SubGroupRow
+                colSpan={colSpan}
+                open={openSubGroups.has(sub.key)}
+                onToggle={() => toggleSubGroup(sub.key)}
+              >
+                {sub.label}
+              </SubGroupRow>
+            )}
+            {(!sub || openSubGroups.has(sub.key)) && rendered}
           </Fragment>
         )
       }}

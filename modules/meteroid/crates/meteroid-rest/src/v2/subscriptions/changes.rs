@@ -258,6 +258,7 @@ async fn ensure_credit_allowed(
     ensure_credit_pricing_allowed(
         state.feature_resolver.as_ref(),
         auth.organization_id,
+        auth.tenant_id,
         introduces,
     )
     .await

@@ -562,7 +562,9 @@ impl PlansService for PlanServiceComponents {
         let (amount_subunit, scope) =
             minimum_commitment_from_proto(proto_min).map_err(Status::invalid_argument)?;
 
-        if !minimum_commitments_open(self.feature_resolver.as_ref(), organization_id).await {
+        if !minimum_commitments_open(self.feature_resolver.as_ref(), organization_id, tenant_id)
+            .await
+        {
             let kept = self
                 .store
                 .get_plan_minimum(plan_version_id, tenant_id)

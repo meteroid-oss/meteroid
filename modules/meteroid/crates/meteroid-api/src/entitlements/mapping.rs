@@ -298,7 +298,29 @@ pub fn feature_to_proto(f: Feature) -> proto::Feature {
         unit: f.unit,
         level_resource_type_id: f.level_type_id.map(|id| id.as_proto()),
         policy: f.policy.map(policy_to_proto),
+        custom_properties: if f.custom_properties.is_object() {
+            f.custom_properties.to_string()
+        } else {
+            "{}".to_owned()
+        },
+        group: f.group,
     }
+}
+
+/// A JSON object by definition key; unset when the caller leaves the bag as it is.
+pub fn custom_properties_from_proto(
+    raw: Option<&str>,
+) -> Result<Option<serde_json::Value>, Status> {
+    raw.map(|raw| match serde_json::from_str::<serde_json::Value>(raw) {
+        Ok(value) if value.is_object() => Ok(value),
+        Ok(_) => Err(Status::invalid_argument(
+            "custom_properties must be a JSON object",
+        )),
+        Err(e) => Err(Status::invalid_argument(format!(
+            "Invalid custom_properties JSON: {e}"
+        ))),
+    })
+    .transpose()
 }
 
 pub fn entitlement_to_proto(e: Entitlement) -> proto::Entitlement {
@@ -408,6 +430,7 @@ fn reason_type_to_proto(reason_type: ReasonType) -> i32 {
 fn tier_to_proto(tier: Tier) -> i32 {
     use proto::Tier as T;
     (match tier {
+        Tier::Everyone => T::Everyone,
         Tier::Default => T::Default,
         Tier::Plan => T::Plan,
         Tier::PlanVersion => T::PlanVersion,
@@ -765,6 +788,7 @@ pub fn entity_to_proto(entity: EntitlementEntityId) -> proto::EntitlementEntity 
     proto::EntitlementEntity {
         entity_id: Some(match entity {
             EntitlementEntityId::Feature(id) => EntityId::FeatureId(id.as_proto()),
+            EntitlementEntityId::FeatureEveryone(id) => EntityId::FeatureEveryoneId(id.as_proto()),
             EntitlementEntityId::Customer(id) => EntityId::CustomerId(id.as_proto()),
             EntitlementEntityId::Plan(id) => EntityId::PlanId(id.as_proto()),
             EntitlementEntityId::PlanVersion(id) => EntityId::PlanVersionId(id.as_proto()),
@@ -783,6 +807,9 @@ pub fn entity_from_proto(
         Some(EntityId::FeatureId(id)) => {
             Ok(EntitlementEntityId::Feature(FeatureId::from_proto(id)?))
         }
+        Some(EntityId::FeatureEveryoneId(id)) => Ok(EntitlementEntityId::FeatureEveryone(
+            FeatureId::from_proto(id)?,
+        )),
         Some(EntityId::CustomerId(id)) => {
             Ok(EntitlementEntityId::Customer(CustomerId::from_proto(id)?))
         }

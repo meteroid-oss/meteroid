@@ -108,6 +108,14 @@ spec:
             - name: ENABLE_MULTI_ORGANIZATION
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.api.config.organizationsPerUser }}
+            - name: ORGANIZATIONS_PER_USER
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.api.config.organizationLimitExemptDomains }}
+            - name: ORGANIZATION_LIMIT_EXEMPT_DOMAINS
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.global.adminOrganizationId }}
             - name: ADMIN_ORGANIZATION_ID
               value: {{ . }}

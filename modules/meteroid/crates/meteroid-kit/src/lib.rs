@@ -535,10 +535,11 @@ impl Modules {
         )
     }
 
-    /// The gates the modules declare, each code once, in module order.
+    /// Core's gates, then the gates the modules declare, each code once, in module order.
     pub fn feature_gates(&self) -> Vec<FeatureGate> {
         let mut gates: Vec<FeatureGate> = Vec::new();
-        for gate in self.api.iter().flat_map(|module| module.feature_gates()) {
+        let modules = self.api.iter().flat_map(|module| module.feature_gates());
+        for gate in meteroid_app::features::CORE_GATES.iter().chain(modules) {
             if !gates.iter().any(|g| g.code == gate.code) {
                 gates.push(*gate);
             }

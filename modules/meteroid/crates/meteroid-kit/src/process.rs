@@ -48,6 +48,7 @@ pub fn build_store(
         admin_organization_id: config.admin_organization_id,
         usage_client: Arc::new(usage_client.clone()),
         invite_ttl_days: config.invite_ttl_days,
+        organization_limits: config.organization_limits(),
         mfa_issuer: config.mfa_issuer.clone(),
         portal_legacy_tokens_until: config.portal_legacy_tokens_until,
     })

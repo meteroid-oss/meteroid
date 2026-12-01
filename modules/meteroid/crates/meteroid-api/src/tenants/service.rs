@@ -3,8 +3,8 @@ use common_domain::ids::TenantId;
 use common_grpc::middleware::server::auth::RequestExt;
 use meteroid_app::conversions::ProtoConv;
 use meteroid_app::features::{
-    PORTAL_EMBEDDING_NOT_IN_PLAN, ResolvedEntitlements, ensure_change_allowed,
-    ensure_production_tenant_allowed, gates, production_tenant_limit,
+    BRANDED_EXPERIENCE_NOT_IN_PLAN, ResolvedEntitlements, ensure_change_allowed,
+    ensure_production_tenant_allowed, gates, tenant_limits,
 };
 use meteroid_domain::TenantEnvironmentEnum;
 use meteroid_domain::sandbox_seeds::SandboxSeedStatus;
@@ -33,22 +33,45 @@ use super::{TenantServiceComponents, mapping};
 const SEEDING_GRACE: chrono::Duration = chrono::Duration::minutes(3);
 const SEEDING_MAX_DURATION: chrono::Duration = chrono::Duration::minutes(30);
 
-fn ensure_sandbox_preset_entitled(
-    preset: SandboxPreset,
+/// The environments a plan lets an organization create: a sandbox needs `admin_sandboxes` (but
+/// for [`ensure_sandbox_entitled`]'s), QA and staging `staging_environments`.
+fn ensure_environment_entitled(
+    environment: &TenantEnvironmentEnum,
     resolved: &ResolvedEntitlements,
 ) -> Result<(), Status> {
-    match preset {
-        SandboxPreset::Default | SandboxPreset::CurrenciesAndCoupons => Ok(()),
-        SandboxPreset::AiCredits => ensure_admin_sandboxes(resolved),
+    let (gate, refusal) = match environment {
+        TenantEnvironmentEnum::Sandbox => (
+            gates::ADMIN_SANDBOXES,
+            "Creating sandboxes is not enabled for this organization.",
+        ),
+        TenantEnvironmentEnum::Qa | TenantEnvironmentEnum::Staging => (
+            gates::STAGING_ENVIRONMENTS,
+            "QA and staging tenants are not in this organization's plan.",
+        ),
+        _ => return Ok(()),
+    };
+    if resolved.is_enabled(gate) {
+        Ok(())
+    } else {
+        Err(Status::permission_denied(refusal))
     }
 }
 
-fn ensure_admin_sandboxes(resolved: &ResolvedEntitlements) -> Result<(), Status> {
-    if resolved.is_enabled(gates::ADMIN_SANDBOXES) {
+/// Without `admin_sandboxes`, an organization holds one sandbox of the default example: the
+/// signup's or onboarding's, or one made again after deleting it.
+fn ensure_sandbox_entitled(
+    resolved: &ResolvedEntitlements,
+    holds_a_sandbox: bool,
+    preset: SandboxPreset,
+    template: Option<&str>,
+) -> Result<(), Status> {
+    if resolved.is_enabled(gates::ADMIN_SANDBOXES)
+        || (!holds_a_sandbox && preset == SandboxPreset::Default && template.is_none())
+    {
         Ok(())
     } else {
         Err(Status::permission_denied(
-            "This sandbox example is not enabled for this organization.",
+            "This organization holds one sandbox of the default example: delete it to create another.",
         ))
     }
 }
@@ -87,6 +110,10 @@ impl TenantsService for TenantServiceComponents {
                 .map_err(Into::<TenantApiError>::into)?;
             if current.tenant.environment != *environment {
                 admin?;
+                ensure_environment_entitled(
+                    environment,
+                    &self.feature_resolver.resolve(organization_id).await,
+                )?;
                 if *environment == TenantEnvironmentEnum::Production {
                     ensure_production_tenant_allowed(
                         self.feature_resolver.as_ref(),
@@ -122,9 +149,10 @@ impl TenantsService for TenantServiceComponents {
             ensure_change_allowed(
                 self.feature_resolver.as_ref(),
                 organization_id,
-                gates::PORTAL_EMBEDDING,
+                tenant_id,
+                gates::BRANDED_EXPERIENCE,
                 adds,
-                PORTAL_EMBEDDING_NOT_IN_PLAN,
+                BRANDED_EXPERIENCE_NOT_IN_PLAN,
             )
             .await?;
         }
@@ -135,11 +163,10 @@ impl TenantsService for TenantServiceComponents {
             .await
             .map_err(Into::<TenantApiError>::into)?;
 
-        let production_limit =
-            production_tenant_limit(self.feature_resolver.as_ref(), organization_id).await;
+        let limits = tenant_limits(self.feature_resolver.as_ref(), organization_id).await;
         let res = self
             .store
-            .update_tenant_within_quota(actor, req, organization_id, tenant_id, production_limit)
+            .update_tenant_within_quota(actor, req, organization_id, tenant_id, limits)
             .await
             .map(mapping::tenants::domain_to_server)
             .map_err(Into::<TenantApiError>::into)?;
@@ -337,6 +364,22 @@ impl TenantsService for TenantServiceComponents {
             ));
         }
         let req = mapping::tenants::create_req_to_domain(request)?;
+        let resolved = self.feature_resolver.resolve(organization_id).await;
+        if req.environment == TenantEnvironmentEnum::Sandbox {
+            let holds_a_sandbox = self
+                .store
+                .get_organizations_with_tenants_by_id(organization_id)
+                .await
+                .map_err(Into::<TenantApiError>::into)?
+                .tenants
+                .iter()
+                .any(|t| {
+                    t.environment == TenantEnvironmentEnum::Sandbox && t.archived_at.is_none()
+                });
+            ensure_sandbox_entitled(&resolved, holds_a_sandbox, preset, template.as_deref())?;
+        } else {
+            ensure_environment_entitled(&req.environment, &resolved)?;
+        }
 
         if req.environment == TenantEnvironmentEnum::Production {
             admin?;
@@ -348,13 +391,10 @@ impl TenantsService for TenantServiceComponents {
             .await?;
         }
 
-        let production_limit =
-            production_tenant_limit(self.feature_resolver.as_ref(), organization_id).await;
+        let limits = tenant_limits(self.feature_resolver.as_ref(), organization_id).await;
         let res = if req.environment == TenantEnvironmentEnum::Sandbox {
-            let resolved = self.feature_resolver.resolve(organization_id).await;
             match template {
                 Some(template) => {
-                    ensure_admin_sandboxes(&resolved)?;
                     self.sandboxes
                         .create_template(
                             organization_id,
@@ -365,7 +405,6 @@ impl TenantsService for TenantServiceComponents {
                         .await
                 }
                 None => {
-                    ensure_sandbox_preset_entitled(preset, &resolved)?;
                     self.sandboxes
                         .create(organization_id, req.name, req.email_delivery_mode, preset)
                         .await
@@ -374,7 +413,7 @@ impl TenantsService for TenantServiceComponents {
             .map_err(Into::<TenantApiError>::into)?
         } else {
             self.store
-                .insert_tenant_within_quota(req, organization_id, production_limit)
+                .insert_tenant_within_quota(req, organization_id, limits)
                 .await
                 .map_err(Into::<TenantApiError>::into)?
         };
@@ -527,28 +566,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn exploratory_sandboxes_need_the_gate() {
-        let unflagged = ResolvedEntitlements::with_enabled(&[]);
-        assert!(ensure_sandbox_preset_entitled(SandboxPreset::Default, &unflagged).is_ok());
-        assert!(
-            ensure_sandbox_preset_entitled(SandboxPreset::CurrenciesAndCoupons, &unflagged).is_ok()
-        );
-        assert!(ensure_sandbox_preset_entitled(SandboxPreset::AiCredits, &unflagged).is_err());
-        assert!(
-            ensure_sandbox_preset_entitled(
-                SandboxPreset::AiCredits,
-                &ResolvedEntitlements::outage()
-            )
-            .is_err()
-        );
-        let flagged = ResolvedEntitlements::with_enabled(&[gates::ADMIN_SANDBOXES]);
-        assert!(ensure_sandbox_preset_entitled(SandboxPreset::AiCredits, &flagged).is_ok());
+    fn a_sandbox_needs_its_gate_and_qa_or_staging_theirs() {
+        let none = ResolvedEntitlements::with_enabled(&[]);
+        assert!(ensure_environment_entitled(&TenantEnvironmentEnum::Development, &none).is_ok());
+        assert!(ensure_environment_entitled(&TenantEnvironmentEnum::Production, &none).is_ok());
+        for environment in [
+            TenantEnvironmentEnum::Sandbox,
+            TenantEnvironmentEnum::Qa,
+            TenantEnvironmentEnum::Staging,
+        ] {
+            assert!(ensure_environment_entitled(&environment, &none).is_err());
+            assert!(
+                ensure_environment_entitled(&environment, &ResolvedEntitlements::outage()).is_err()
+            );
+        }
+        let sandboxes = ResolvedEntitlements::with_enabled(&[gates::ADMIN_SANDBOXES]);
+        assert!(ensure_environment_entitled(&TenantEnvironmentEnum::Sandbox, &sandboxes).is_ok());
+        assert!(ensure_environment_entitled(&TenantEnvironmentEnum::Qa, &sandboxes).is_err());
+        let staging = ResolvedEntitlements::with_enabled(&[gates::STAGING_ENVIRONMENTS]);
+        assert!(ensure_environment_entitled(&TenantEnvironmentEnum::Staging, &staging).is_ok());
+        assert!(ensure_environment_entitled(&TenantEnvironmentEnum::Qa, &staging).is_ok());
     }
 
     #[test]
-    fn an_edition_template_is_an_admin_sandbox() {
-        assert!(ensure_admin_sandboxes(&ResolvedEntitlements::with_enabled(&[])).is_err());
+    fn one_default_sandbox_is_everyones_and_more_need_the_gate() {
+        let none = ResolvedEntitlements::with_enabled(&[]);
+        assert!(ensure_sandbox_entitled(&none, false, SandboxPreset::Default, None).is_ok());
+        assert!(ensure_sandbox_entitled(&none, true, SandboxPreset::Default, None).is_err());
+        assert!(ensure_sandbox_entitled(&none, false, SandboxPreset::AiCredits, None).is_err());
+        assert!(
+            ensure_sandbox_entitled(&none, false, SandboxPreset::Default, Some("saas")).is_err()
+        );
         let flagged = ResolvedEntitlements::with_enabled(&[gates::ADMIN_SANDBOXES]);
-        assert!(ensure_admin_sandboxes(&flagged).is_ok());
+        assert!(ensure_sandbox_entitled(&flagged, true, SandboxPreset::AiCredits, None).is_ok());
     }
 }

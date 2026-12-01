@@ -308,8 +308,12 @@ pub struct Feature {
     pub status: FeatureStatusEnum,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
-    /// The open rows of the feature's default tier.
+    /// The open rows of the feature's default tiers: where held, then for everyone.
     pub defaults: Vec<Entitlement>,
+    /// Values by custom property definition key; an object, empty when none.
+    pub custom_properties: serde_json::Value,
+    /// Features of one product sharing a group are listed together, as one row.
+    pub group: Option<String>,
 }
 
 impl Feature {
@@ -410,8 +414,25 @@ impl TryFrom<FeatureWithProductRow> for Feature {
             created_at: feature.created_at,
             updated_at: feature.updated_at,
             defaults: vec![],
+            custom_properties: feature.custom_properties,
+            group: feature.group_name,
         })
     }
+}
+
+pub const MAX_FEATURE_GROUP: usize = 64;
+
+/// A feature's group as stored: trimmed, `None` when blank.
+pub fn feature_group(group: Option<String>) -> Result<Option<String>, String> {
+    let Some(group) = group.map(|g| g.trim().to_owned()).filter(|g| !g.is_empty()) else {
+        return Ok(None);
+    };
+    if group.chars().count() > MAX_FEATURE_GROUP {
+        return Err(format!(
+            "A group has at most {MAX_FEATURE_GROUP} characters"
+        ));
+    }
+    Ok(Some(group))
 }
 
 #[derive(Clone, Debug)]
@@ -428,6 +449,10 @@ pub struct FeatureNew {
     pub policy: Option<FeaturePolicy>,
     /// A Set to row on the default tier, at the feature's own level.
     pub default: Option<GrantValue>,
+    /// Checked against the tenant's feature definitions; `Null` when the caller doesn't manage
+    /// them (stored empty).
+    pub custom_properties: serde_json::Value,
+    pub group: Option<String>,
 }
 
 impl FeatureNew {
@@ -471,6 +496,12 @@ impl From<FeatureNew> for FeatureRowNew {
                 .policy
                 .or_else(|| f.kind.default_policy())
                 .map(|p| to_json(&p)),
+            custom_properties: if f.custom_properties.is_null() {
+                serde_json::json!({})
+            } else {
+                f.custom_properties
+            },
+            group_name: f.group,
         }
     }
 }
@@ -490,6 +521,9 @@ pub struct FeatureUpdate {
     pub level_type_id: Option<Option<ResourceTypeId>>,
     /// Limits only.
     pub policy: Option<FeaturePolicy>,
+    /// The whole bag, replacing the current one once checked against the feature definitions.
+    pub custom_properties: Option<serde_json::Value>,
+    pub group: Option<Option<String>>,
 }
 
 /// A row (§3.2), addressed by its lineage. Edits revoke it and insert a successor.
@@ -673,6 +707,56 @@ impl EntitlementSpec {
             valid_until: None,
             reason: None,
             policy_override: None,
+        }
+    }
+}
+
+/// Who a feature's default row reaches.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum DefaultReach {
+    /// The customers holding the feature's product; every customer for a feature without one.
+    #[default]
+    Held,
+    Everyone,
+}
+
+impl DefaultReach {
+    pub fn owner(self, feature_id: FeatureId) -> EntitlementEntityId {
+        match self {
+            DefaultReach::Held => EntitlementEntityId::Feature(feature_id),
+            DefaultReach::Everyone => EntitlementEntityId::FeatureEveryone(feature_id),
+        }
+    }
+
+    /// `None` for a row that is not a feature's default.
+    pub fn of(entity: &EntitlementEntityId) -> Option<Self> {
+        match entity {
+            EntitlementEntityId::Feature(_) => Some(DefaultReach::Held),
+            EntitlementEntityId::FeatureEveryone(_) => Some(DefaultReach::Everyone),
+            _ => None,
+        }
+    }
+
+    pub fn tier(self) -> Tier {
+        match self {
+            DefaultReach::Held => Tier::Default,
+            DefaultReach::Everyone => Tier::Everyone,
+        }
+    }
+}
+
+/// A feature's default row to write, with who it reaches.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DefaultSpec {
+    pub reach: DefaultReach,
+    pub spec: EntitlementSpec,
+}
+
+impl From<EntitlementSpec> for DefaultSpec {
+    fn from(spec: EntitlementSpec) -> Self {
+        Self {
+            reach: DefaultReach::Held,
+            spec,
         }
     }
 }

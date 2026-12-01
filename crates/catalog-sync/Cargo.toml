@@ -1,0 +1,27 @@
+[package]
+name = "catalog-sync"
+version = "0.1.0"
+rust-version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "catalog-sync"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+chrono = { workspace = true, features = ["alloc"] }
+clap = { workspace = true, features = ["derive", "env"] }
+http-client-tracing = { workspace = true }
+reqwest = { workspace = true, features = ["json"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+toml = { workspace = true }
+url = { workspace = true }
+validator = { workspace = true }
+workspace-hack = { version = "0.1", path = "../workspace-hack" }

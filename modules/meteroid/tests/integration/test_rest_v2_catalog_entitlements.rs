@@ -437,6 +437,33 @@ async fn test_rest_v2_features_of_each_type() {
 }
 
 /// Rules: ADR-0013 §25 (`PATCH /features/{…}`)
+/// A feature's group is trimmed, at most 64 characters, replaced by a patch and removed by `null`.
+#[tokio::test]
+async fn test_rest_v2_feature_group() {
+    let f = fixture().await;
+    let created = created(
+        &f,
+        "/api/v2/features",
+        json!({"code": "sql-rows", "name": "SQL rows", "group": "  SQL limits ",
+               "type": {"type": "value", "value_type": "number"}}),
+    )
+    .await;
+    assert_eq!(created["group"], "SQL limits", "{created:#}");
+    let path = "/api/v2/features/sql-rows";
+
+    let renamed = ok(f.patch(path, json!({"group": "Query limits"})).await);
+    assert_eq!(renamed["group"], "Query limits");
+    let unchanged = ok(f.patch(path, json!({"name": "SQL rows read"})).await);
+    assert_eq!(unchanged["group"], "Query limits");
+    refused(
+        &f.patch(path, json!({"group": "x".repeat(65)})).await,
+        "/group",
+        "invalid",
+    );
+    let removed = ok(f.patch(path, json!({"group": null})).await);
+    assert!(removed.get("group").is_none(), "{removed:#}");
+}
+
 #[tokio::test]
 async fn test_rest_v2_feature_patch() {
     let f = fixture().await;
@@ -1615,5 +1642,191 @@ async fn test_rest_v2_metric_attribution() {
     assert_eq!(
         ok(f.get("/api/v2/metrics/plain_events").await)["attributed_to"],
         json!({"type": "customer"})
+    );
+}
+
+/// Rules: ADR-0013 §18, §25 (a feature's custom properties, checked as a customer's)
+#[tokio::test]
+async fn test_rest_v2_feature_custom_properties() {
+    use meteroid_domain::custom_property_definitions::{
+        CustomPropertyDefinitionNew, PropertyConfig, SelectOption,
+    };
+    use meteroid_domain::enums::{CustomPropertyEntityType, CustomPropertyType};
+    use meteroid_testkit::custom_properties::{
+        archive_custom_property_definition, create_custom_property_definition,
+    };
+
+    let f = fixture().await;
+    let option = |value: &str| SelectOption {
+        value: value.to_owned(),
+        label: None,
+    };
+    create_custom_property_definition(
+        &f.setup.store,
+        CustomPropertyDefinitionNew {
+            tenant_id: crate::data::ids::TENANT_ID,
+            entity_type: CustomPropertyEntityType::Feature,
+            key: "visibility".to_owned(),
+            name: "Visibility".to_owned(),
+            description: None,
+            property_type: CustomPropertyType::SingleSelect,
+            config: PropertyConfig {
+                options: Some(vec![option("public"), option("unlisted")]),
+                ..PropertyConfig::default()
+            },
+            required: false,
+            default_value: Some(json!("public")),
+            display_order: 0,
+        },
+    )
+    .await;
+    let boolean = |code: &str| {
+        json!({"code": code, "name": code, "type": {"type": "boolean"},
+               "defaults": [{"feature": code, "value": {"type": "on"}, "reach": "everyone"}]})
+    };
+
+    // Left out, the bag is empty; sent, it is checked and its defaults filled.
+    let plain = created(&f, "/api/v2/features", boolean("plain")).await;
+    assert_eq!(plain["custom_properties"], json!({}), "{plain:#}");
+    let mut body = boolean("beta");
+    body["custom_properties"] = json!({"visibility": "unlisted"});
+    let beta = created(&f, "/api/v2/features", body).await;
+    assert_eq!(beta["custom_properties"], json!({"visibility": "unlisted"}));
+    let mut body = boolean("sent-empty");
+    body["custom_properties"] = json!({});
+    let sent_empty = created(&f, "/api/v2/features", body).await;
+    assert_eq!(
+        sent_empty["custom_properties"],
+        json!({"visibility": "public"})
+    );
+    for bag in [
+        json!({"visibility": "hidden"}),
+        json!({"tier": "gold"}),
+        json!({"visibility": 1}),
+        json!(["unlisted"]),
+    ] {
+        let mut body = boolean("refused");
+        body["custom_properties"] = bag;
+        refused(
+            &f.post("/api/v2/features", body).await,
+            "/custom_properties",
+            "invalid",
+        );
+    }
+    assert_eq!(
+        ok(f.get("/api/v2/features/beta").await)["custom_properties"],
+        json!({"visibility": "unlisted"})
+    );
+
+    // The snapshot carries them, and its etag changes with them.
+    let snapshot = ok(f.get("/api/v2/customers/spotify/entitlements").await);
+    let entry = |snapshot: &Value, code: &str| {
+        snapshot["entitlements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["feature"]["code"] == code)
+            .cloned()
+            .unwrap_or_else(|| panic!("{code} in {snapshot:#}"))
+    };
+    assert_eq!(
+        entry(&snapshot, "beta")["custom_properties"],
+        json!({"visibility": "unlisted"})
+    );
+    assert_eq!(entry(&snapshot, "plain")["custom_properties"], json!({}));
+
+    // A patch merges by key; `null` clears one, which its default fills again.
+    refused(
+        &f.patch(
+            "/api/v2/features/beta",
+            json!({"custom_properties": {"visibility": "hidden"}}),
+        )
+        .await,
+        "/custom_properties",
+        "invalid",
+    );
+    let public = ok(f
+        .patch(
+            "/api/v2/features/beta",
+            json!({"custom_properties": {"visibility": "public"}}),
+        )
+        .await);
+    assert_eq!(public["custom_properties"], json!({"visibility": "public"}));
+    let renamed = ok(f
+        .patch("/api/v2/features/beta", json!({"name": "Beta"}))
+        .await);
+    assert_eq!(
+        renamed["custom_properties"],
+        json!({"visibility": "public"})
+    );
+    let unlisted = ok(f
+        .patch(
+            "/api/v2/features/plain",
+            json!({"custom_properties": {"visibility": "unlisted"}}),
+        )
+        .await);
+    assert_eq!(
+        unlisted["custom_properties"],
+        json!({"visibility": "unlisted"})
+    );
+    let cleared = ok(f
+        .patch(
+            "/api/v2/features/plain",
+            json!({"custom_properties": {"visibility": null}}),
+        )
+        .await);
+    assert_eq!(
+        cleared["custom_properties"],
+        json!({"visibility": "public"})
+    );
+
+    let again = ok(f.get("/api/v2/customers/spotify/entitlements").await);
+    assert_ne!(again["etag"], snapshot["etag"]);
+    assert_eq!(
+        entry(&again, "beta")["custom_properties"],
+        json!({"visibility": "public"})
+    );
+
+    // A value held under an archived definition is kept by later patches, never changed.
+    let owner = create_custom_property_definition(
+        &f.setup.store,
+        CustomPropertyDefinitionNew {
+            tenant_id: crate::data::ids::TENANT_ID,
+            entity_type: CustomPropertyEntityType::Feature,
+            key: "owner".to_owned(),
+            name: "Owner".to_owned(),
+            description: None,
+            property_type: CustomPropertyType::Text,
+            config: PropertyConfig::default(),
+            required: false,
+            default_value: None,
+            display_order: 1,
+        },
+    )
+    .await;
+    ok(f.patch(
+        "/api/v2/features/beta",
+        json!({"custom_properties": {"owner": "growth"}}),
+    )
+    .await);
+    archive_custom_property_definition(&f.setup.store, crate::data::ids::TENANT_ID, owner.id).await;
+    let kept = ok(f
+        .patch(
+            "/api/v2/features/beta",
+            json!({"custom_properties": {"visibility": "unlisted"}}),
+        )
+        .await);
+    assert_eq!(
+        kept["custom_properties"],
+        json!({"visibility": "unlisted", "owner": "growth"})
+    );
+    refused(
+        &f.patch(
+            "/api/v2/features/beta",
+            json!({"custom_properties": {"owner": "core"}}),
+        )
+        .await,
+        "/custom_properties",
+        "invalid",
     );
 }

@@ -100,6 +100,7 @@ async fn feature(
         .create_feature(
             Actor::System,
             FeatureNew {
+                group: None,
                 tenant_id: TENANT_ID,
                 product_id: None,
                 name: code.into(),
@@ -110,6 +111,7 @@ async fn feature(
                 level_type_id,
                 policy: None,
                 default: None::<GrantValue>,
+                custom_properties: serde_json::Value::Null,
             },
         )
         .await

@@ -277,7 +277,8 @@ impl CustomerEmailsService for CustomerEmailsServiceComponents {
         request: Request<UpdateEmailSettingsRequest>,
     ) -> Result<Response<UpdateEmailSettingsResponse>, Status> {
         let tenant_id = request.tenant()?;
-        self.ensure_customization(request.organization()?).await?;
+        self.ensure_customization(request.organization()?, tenant_id)
+            .await?;
         let actor = request.actor_typed()?;
         let req = request.into_inner();
         let entity_id = mapping::entity_id_from_proto(&req.invoicing_entity_id)?;
@@ -302,7 +303,8 @@ impl CustomerEmailsService for CustomerEmailsServiceComponents {
         request: Request<SetEmailKindEnabledRequest>,
     ) -> Result<Response<SetEmailKindEnabledResponse>, Status> {
         let tenant_id = request.tenant()?;
-        self.ensure_customization(request.organization()?).await?;
+        self.ensure_customization(request.organization()?, tenant_id)
+            .await?;
         let actor = request.actor_typed()?;
         let req = request.into_inner();
         let entity_id = mapping::entity_id_from_proto(&req.invoicing_entity_id)?;
@@ -400,7 +402,8 @@ impl CustomerEmailsService for CustomerEmailsServiceComponents {
         request: Request<SetEmailKindAudienceRequest>,
     ) -> Result<Response<SetEmailKindAudienceResponse>, Status> {
         let tenant_id = request.tenant()?;
-        self.ensure_customization(request.organization()?).await?;
+        self.ensure_customization(request.organization()?, tenant_id)
+            .await?;
         let actor = request.actor_typed()?;
         let req = request.into_inner();
         let entity_id = mapping::entity_id_from_proto(&req.invoicing_entity_id)?;
@@ -625,7 +628,8 @@ impl CustomerEmailsService for CustomerEmailsServiceComponents {
         request: Request<SendTestEmailRequest>,
     ) -> Result<Response<SendTestEmailResponse>, Status> {
         let tenant_id = request.tenant()?;
-        self.ensure_customization(request.organization()?).await?;
+        self.ensure_customization(request.organization()?, tenant_id)
+            .await?;
         let Actor::User { id: user_id } = request.actor_typed()? else {
             return Err(Status::failed_precondition(
                 "Test emails need a user session",
@@ -892,13 +896,15 @@ impl CustomerEmailsServiceComponents {
     async fn ensure_customization(
         &self,
         organization_id: common_domain::ids::OrganizationId,
+        tenant_id: common_domain::ids::TenantId,
     ) -> Result<(), Status> {
         meteroid_app::features::ensure_change_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
-            meteroid_app::features::gates::EMAIL_CUSTOMIZATION,
+            tenant_id,
+            meteroid_app::features::gates::BRANDED_EXPERIENCE,
             true,
-            meteroid_app::features::EMAIL_CUSTOMIZATION_NOT_IN_PLAN,
+            meteroid_app::features::BRANDED_EXPERIENCE_NOT_IN_PLAN,
         )
         .await
     }

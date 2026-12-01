@@ -67,6 +67,7 @@ pub async fn resolve_type_sites(
     let conditioned = data
         .defaults
         .iter()
+        .chain(&data.everyone)
         .chain(&data.customer)
         .chain(data.subscriptions.iter().flat_map(|s| &s.rows))
         .any(|e| e.condition.is_some());

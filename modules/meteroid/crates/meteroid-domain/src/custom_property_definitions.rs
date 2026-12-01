@@ -249,6 +249,37 @@ pub fn validate_and_normalize(
     }
 }
 
+/// [`CustomPropertyMode::Replace`], keeping what `existing` holds under a key no live definition
+/// has (an archived definition's) when `provided` holds it unchanged: such values are kept.
+pub fn validate_and_normalize_keeping_held(
+    definitions: &[CustomPropertyDefinition],
+    provided: &serde_json::Value,
+    existing: &serde_json::Value,
+) -> Result<serde_json::Value, CustomPropertyValidationError> {
+    let mut provided = as_object(provided)?;
+    let existing = as_object(existing)?;
+    let mut held = serde_json::Map::new();
+    provided.retain(|key, value| {
+        let undefined = !definitions.iter().any(|d| &d.key == key);
+        if undefined && existing.get(key) == Some(value) {
+            held.insert(key.clone(), value.clone());
+            false
+        } else {
+            true
+        }
+    });
+    let mut out = validate_and_normalize(
+        definitions,
+        &serde_json::Value::Object(provided),
+        &serde_json::Value::Null,
+        CustomPropertyMode::Replace,
+    )?;
+    if let serde_json::Value::Object(out) = &mut out {
+        out.extend(held);
+    }
+    Ok(out)
+}
+
 fn validate_value(
     def: &CustomPropertyDefinition,
     value: &serde_json::Value,
@@ -563,6 +594,29 @@ mod tests {
         )
         .unwrap();
         assert_eq!(merged2, json!({ "a": 5, "b": "keep" }));
+    }
+
+    #[test]
+    fn a_held_value_of_an_archived_definition_is_kept_unchanged_only() {
+        let defs = vec![def("a", CustomPropertyType::Number)];
+        let existing = json!({ "a": 1, "gone": "kept" });
+        assert_eq!(
+            validate_and_normalize_keeping_held(
+                &defs,
+                &json!({ "a": 2, "gone": "kept" }),
+                &existing
+            )
+            .unwrap(),
+            json!({ "a": 2, "gone": "kept" })
+        );
+        assert_eq!(
+            validate_and_normalize_keeping_held(&defs, &json!({ "a": 2 }), &existing).unwrap(),
+            json!({ "a": 2 })
+        );
+        assert_eq!(
+            validate_and_normalize_keeping_held(&defs, &json!({ "gone": "changed" }), &existing),
+            Err(CustomPropertyValidationError::UnknownKey("gone".into()))
+        );
     }
 
     #[test]

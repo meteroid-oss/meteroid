@@ -3292,6 +3292,7 @@ async fn test_plan_version_target_excludes_linked_add_on_entitlements() {
         .clone()
         .get_resolved_entitlements_for_plan_version(GetResolvedForPlanVersionRequest {
             plan_version_id: (*ids::PLAN_VERSION_NOTION_ID).to_string(),
+            attributes: Default::default(),
         })
         .await
         .unwrap()
@@ -4330,6 +4331,7 @@ mod owner_validation {
             .create_feature(
                 Actor::System,
                 FeatureNew {
+                    group: None,
                     tenant_id,
                     product_id: None,
                     name: code.into(),
@@ -4340,6 +4342,7 @@ mod owner_validation {
                     level_type_id: None,
                     policy: None,
                     default,
+                    custom_properties: serde_json::Value::Null,
                 },
             )
             .await

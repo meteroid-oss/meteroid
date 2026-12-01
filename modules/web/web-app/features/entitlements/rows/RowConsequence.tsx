@@ -10,6 +10,7 @@ import {
   clausesOf,
   conditionLabel,
   isCreditCounted,
+  isDefaultSource,
   levelKeyOf,
   levelSubject,
   resolvedEntitlementValue,
@@ -31,7 +32,7 @@ type Row = Pick<Entitlement, 'effect' | 'value' | 'condition' | 'level' | 'level
 const MAX_PLANS = 5
 
 export const hasConsequence = (source: Source) =>
-  source === 'plan' || source === 'default' || source === 'addOn'
+  source === 'plan' || isDefaultSource(source) || source === 'addOn'
 
 /** What the drawer's row yields where it lands: on its plan, as a default, or over each plan offering the add-on. */
 export const RowConsequence = ({
@@ -86,14 +87,17 @@ const OwnerConsequence = ({
   row: Row | undefined
 }) => {
   const { byId: types } = useResourceTypes()
+  const isDefault = isDefaultSource(source)
   const listed = useQuery(
     listEntitlementsByEntity,
-    source === 'default' ? skipToken : { entity: { EntityId: owner } }
+    isDefault ? skipToken : { entity: { EntityId: owner } }
   )
   const siblings = (
-    source === 'default' ? feature.defaults : (listed.data?.entitlements ?? [])
+    isDefault
+      ? feature.defaults.filter(e => e.entity?.EntityId.case === owner.case)
+      : (listed.data?.entitlements ?? [])
   ).filter(e => e.featureId === feature.id && !e.resourceId && !e.revokedAt && e.id !== existingId)
-  if (source !== 'default' && listed.isLoading) return <Skeleton className="h-9 w-full" />
+  if (!isDefault && listed.isLoading) return <Skeleton className="h-9 w-full" />
   const rows: Row[] = row ? [...siblings, row] : siblings
   return <Lines lines={rowsLines(rows, feature, types, ownerName)} />
 }

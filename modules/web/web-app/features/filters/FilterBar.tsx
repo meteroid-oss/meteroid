@@ -65,15 +65,18 @@ export const FilterBar = ({
   const query = useFilterFieldsQuery(entityType)
   const isLoaded = query.isLoaded
   const localKeys = new Set(local.map(l => l.field.field))
+  // `local` is rebuilt each render; its fields and their options, which may load later, are what matter.
+  const localSignature = local
+    .map(l => [l.field.field, ...(l.field.options ?? []).map(o => `${o.value}=${o.label}`)].join())
+    .join('\u0000')
   const fields = useMemo(
     () => [
       ...local.map(l => l.field),
       ...(localFields ?? []),
       ...(entityGroup ? query.fields.map(f => ({ ...f, group: entityGroup })) : query.fields),
     ],
-    // `local` is rebuilt each render; its fields are what matter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [local.map(l => l.field.field).join(), localFields, entityGroup, query.fields]
+    [localSignature, localFields, entityGroup, query.fields]
   )
   const fieldByKey = new Map(fields.map(f => [f.field, f]))
 

@@ -98,7 +98,7 @@ export const EventTypesSummary = ({
             {summary}
           </span>
         </TooltipTrigger>
-        <TooltipContent multiline className="max-w-[320px]">
+        <TooltipContent className="max-w-[320px]">
           <ul className="space-y-0.5 font-mono text-xs">
             {[...eventTypes].sort().map(eventType => (
               <li key={eventType}>{eventType}</li>

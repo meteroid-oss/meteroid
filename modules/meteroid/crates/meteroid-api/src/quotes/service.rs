@@ -71,6 +71,7 @@ impl QuotesService for QuoteServiceComponents {
         ensure_quote_offer_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
+            tenant_id,
             prepared.quote_new.offer,
             None,
         )
@@ -78,6 +79,7 @@ impl QuotesService for QuoteServiceComponents {
         super::v2::ensure_v2_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
+            tenant_id,
             &prepared.quote_new,
             &prepared.components,
             &prepared.add_ons,
@@ -85,17 +87,24 @@ impl QuotesService for QuoteServiceComponents {
         )
         .await?;
         if prepared.minimum.is_some()
-            && !minimum_commitments_open(self.feature_resolver.as_ref(), organization_id).await
+            && !minimum_commitments_open(self.feature_resolver.as_ref(), organization_id, tenant_id)
+                .await
         {
             return Err(minimum_commitments_refused());
         }
-        self.ensure_signers_allowed(organization_id, prepared.quote_new.recipients.len(), 1)
-            .await?;
-        self.ensure_schedule_allowed(organization_id, &prepared)
+        self.ensure_signers_allowed(
+            organization_id,
+            tenant_id,
+            prepared.quote_new.recipients.len(),
+            1,
+        )
+        .await?;
+        self.ensure_schedule_allowed(organization_id, tenant_id, &prepared)
             .await?;
         ensure_credit_pricing_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
+            tenant_id,
             prepared.creates_credit_product,
         )
         .await?;
@@ -198,7 +207,7 @@ impl QuotesService for QuoteServiceComponents {
                 None
             }
         };
-        if self.gate_open(organization_id, gates::QUOTES_FULL).await {
+        if self.gate_open(organization_id, tenant_id, gates::CPQ).await {
             let engagement = self
                 .store
                 .list_quote_recipient_engagement(tenant_id, quote_id)
@@ -408,6 +417,7 @@ impl QuotesService for QuoteServiceComponents {
         meteroid_app::features::ensure_schedule_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
+            tenant_id,
             Some(&copy.schedule),
         )
         .await?;
@@ -491,6 +501,7 @@ impl QuotesService for QuoteServiceComponents {
         ensure_quote_offer_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
+            tenant_id,
             prepared.quote_new.offer,
             stored.offer.as_ref().map(|offer| offer.ask),
         )
@@ -498,15 +509,17 @@ impl QuotesService for QuoteServiceComponents {
         super::v2::ensure_v2_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
+            tenant_id,
             &prepared.quote_new,
             &prepared.components,
             &prepared.add_ons,
             Some(&stored),
         )
         .await?;
-        let revisions = self.gate_open(organization_id, gates::QUOTES_FULL).await;
+        let revisions = self.gate_open(organization_id, tenant_id, gates::CPQ).await;
         if let Some((amount_subunit, scope)) = &prepared.minimum
-            && !minimum_commitments_open(self.feature_resolver.as_ref(), organization_id).await
+            && !minimum_commitments_open(self.feature_resolver.as_ref(), organization_id, tenant_id)
+                .await
         {
             let kept = self
                 .store
@@ -522,15 +535,17 @@ impl QuotesService for QuoteServiceComponents {
         }
         self.ensure_signers_allowed(
             organization_id,
+            tenant_id,
             prepared.quote_new.recipients.len(),
             existing.recipients.len(),
         )
         .await?;
-        self.ensure_schedule_allowed(organization_id, &prepared)
+        self.ensure_schedule_allowed(organization_id, tenant_id, &prepared)
             .await?;
         ensure_credit_pricing_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
+            tenant_id,
             prepared.creates_credit_product,
         )
         .await?;
@@ -1115,12 +1130,13 @@ impl QuotesService for QuoteServiceComponents {
 async fn ensure_quote_offer_allowed(
     resolver: &dyn meteroid_app::features::Entitlements,
     organization_id: common_domain::ids::OrganizationId,
+    tenant_id: common_domain::ids::TenantId,
     asked: Option<meteroid_domain::quotes::QuoteOfferAsk>,
     stored: Option<meteroid_domain::quotes::QuoteOfferAsk>,
 ) -> Result<(), Status> {
     use meteroid_domain::quotes::QuoteOfferAsk;
     let changes = matches!(asked, Some(QuoteOfferAsk::Offer(_))) && asked != stored;
-    crate::offers::ensure_offers_allowed(resolver, organization_id, changes).await
+    crate::offers::ensure_offers_allowed(resolver, organization_id, tenant_id, changes).await
 }
 
 fn parse_quote_datetime(s: &str) -> Option<chrono::NaiveDateTime> {
@@ -1148,12 +1164,16 @@ impl QuoteServiceComponents {
     async fn gate_open(
         &self,
         organization_id: common_domain::ids::OrganizationId,
+        tenant_id: common_domain::ids::TenantId,
         code: meteroid_app::features::FeatureCode,
     ) -> bool {
-        self.feature_resolver
-            .resolve(organization_id)
-            .await
-            .is_enabled(code)
+        meteroid_app::features::tenant_gate_open(
+            self.feature_resolver.as_ref(),
+            organization_id,
+            tenant_id,
+            code,
+        )
+        .await
     }
 
     async fn resolve_attachments(
@@ -1191,7 +1211,7 @@ impl QuoteServiceComponents {
         quote_id: QuoteId,
         actor: &common_domain::actor::Actor,
     ) -> Result<(), Status> {
-        let revisions = self.gate_open(organization_id, gates::QUOTES_FULL).await;
+        let revisions = self.gate_open(organization_id, tenant_id, gates::CPQ).await;
         self.services
             .after_quote_publish(tenant_id, quote_id, revisions, actor)
             .await
@@ -1220,13 +1240,15 @@ impl QuoteServiceComponents {
     async fn ensure_signers_allowed(
         &self,
         organization_id: common_domain::ids::OrganizationId,
+        tenant_id: common_domain::ids::TenantId,
         signers: usize,
         stored: usize,
     ) -> Result<(), Status> {
         ensure_change_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
-            gates::QUOTES_FULL,
+            tenant_id,
+            gates::CPQ,
             signers > stored.max(1),
             QUOTE_MULTIPLE_SIGNERS_NOT_IN_PLAN,
         )
@@ -1537,11 +1559,13 @@ impl QuoteServiceComponents {
     async fn ensure_schedule_allowed(
         &self,
         organization_id: common_domain::ids::OrganizationId,
+        tenant_id: common_domain::ids::TenantId,
         prepared: &PreparedQuote,
     ) -> Result<(), Status> {
         meteroid_app::features::ensure_schedule_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
+            tenant_id,
             prepared.schedule.as_ref(),
         )
         .await

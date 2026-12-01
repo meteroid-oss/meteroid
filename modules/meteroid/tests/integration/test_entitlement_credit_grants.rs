@@ -89,6 +89,7 @@ impl Env {
             .create_feature(
                 Actor::System,
                 FeatureNew {
+                    group: None,
                     tenant_id: TENANT_ID,
                     product_id: None,
                     name: "Emails".into(),
@@ -103,6 +104,7 @@ impl Env {
                         ..FeaturePolicy::default()
                     }),
                     default: None,
+                    custom_properties: serde_json::Value::Null,
                 },
             )
             .await

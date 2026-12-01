@@ -71,6 +71,7 @@ members = [
   "crates/egress-guard",
   "crates/egress-http",
   "crates/http-client-tracing",
+  "crates/catalog-sync",
   "crates/secrecy",
   # enterprise
   "crates/license-protocol",
@@ -234,6 +235,7 @@ strum = { version = "0.28", default-features = false }
 tap = "1.0.1"
 testcontainers = { version = "0.28.0", features = ["watchdog"] }
 thiserror = "2.0.3"
+toml = "0.9.12"
 time = "0.3.47"
 tokio = { version = "1.33.0", default-features = false }
 tokio-postgres = { version = "0.7.7", default-features = false }
@@ -291,6 +293,7 @@ egress-guard = { path = "crates/egress-guard" }
 egress-http = { path = "crates/egress-http" }
 license-protocol = { path = "crates/license-protocol" }
 http-client-tracing = { path = "crates/http-client-tracing" }
+catalog-sync = { path = "crates/catalog-sync" }
 world-tax = { path = "crates/world-tax" }
 meteroid-money = { path = "crates/meteroid-money" }
 kafka = { path = "crates/kafka" }

@@ -127,6 +127,7 @@ pub async fn create_credit_grant(
     ensure_change_allowed(
         state.feature_resolver.as_ref(),
         auth.organization_id,
+        auth.tenant_id,
         gates::SCOPED_CREDIT,
         request.subscription_id.is_some()
             || matches!(application, CreditApplication::Usage)
@@ -470,7 +471,7 @@ pub async fn patch_wallet(
     let auto_top_up = if auto_top_up.sets_terms()
         && !state
             .feature_resolver
-            .resolve(auth.organization_id)
+            .resolve_tenant(auth.organization_id, auth.tenant_id)
             .await
             .is_enabled(gates::AUTO_TOP_UPS)
     {

@@ -85,6 +85,7 @@ impl Env {
             .create_feature(
                 Actor::System,
                 FeatureNew {
+                    group: None,
                     tenant_id: TENANT_ID,
                     product_id: None,
                     name: code.into(),
@@ -95,6 +96,7 @@ impl Env {
                     level_type_id: level.map(|t| t.id),
                     policy: None,
                     default,
+                    custom_properties: serde_json::Value::Null,
                 },
             )
             .await
@@ -504,6 +506,7 @@ async fn a_default_across_all_sites_caps_a_feature_held_through_its_product() {
         .create_feature(
             Actor::System,
             FeatureNew {
+                group: None,
                 tenant_id: TENANT_ID,
                 product_id: Some(product),
                 name: "projects".into(),
@@ -514,6 +517,7 @@ async fn a_default_across_all_sites_caps_a_feature_held_through_its_product() {
                 level_type_id: Some(site.id),
                 policy: None,
                 default: Some(limit(5)),
+                custom_properties: serde_json::Value::Null,
             },
         )
         .await
@@ -744,6 +748,7 @@ async fn without_an_activation_a_window_starts_at_the_row() {
             .create_feature(
                 Actor::System,
                 FeatureNew {
+                    group: None,
                     tenant_id: TENANT_ID,
                     product_id: None,
                     name: code.into(),
@@ -758,6 +763,7 @@ async fn without_an_activation_a_window_starts_at_the_row() {
                         ..FeaturePolicy::default()
                     }),
                     default: None,
+                    custom_properties: serde_json::Value::Null,
                 },
             )
             .await
@@ -797,6 +803,7 @@ async fn an_edit_keeps_the_window_start() {
         .create_feature(
             Actor::System,
             FeatureNew {
+                group: None,
                 tenant_id: TENANT_ID,
                 product_id: None,
                 name: "edited_calls".into(),
@@ -810,6 +817,7 @@ async fn an_edit_keeps_the_window_start() {
                     ..FeaturePolicy::default()
                 }),
                 default: None,
+                custom_properties: serde_json::Value::Null,
             },
         )
         .await
@@ -887,6 +895,7 @@ async fn without_an_activation_a_window_starts_at_the_business_dates() {
     use meteroid_domain::entitlement_policy::Resets;
     let env = Env::new().await;
     let lifetime = |code: &str| FeatureNew {
+        group: None,
         tenant_id: TENANT_ID,
         product_id: None,
         name: code.into(),
@@ -900,6 +909,7 @@ async fn without_an_activation_a_window_starts_at_the_business_dates() {
             ..FeaturePolicy::default()
         }),
         default: None,
+        custom_properties: serde_json::Value::Null,
     };
     let window_start = |feature: Feature| {
         let env = &env;
@@ -983,6 +993,7 @@ async fn write_guardrails() {
         .create_feature(
             Actor::System,
             FeatureNew {
+                group: None,
                 tenant_id: TENANT_ID,
                 product_id: None,
                 name: "api_calls".into(),
@@ -993,6 +1004,7 @@ async fn write_guardrails() {
                 level_type_id: Some(site.id),
                 policy: None,
                 default: None,
+                custom_properties: serde_json::Value::Null,
             },
         )
         .await;
@@ -1145,6 +1157,7 @@ async fn test_a_full_entitlement_refuses_and_negative_requests_are_invalid() {
         .create_feature(
             Actor::System,
             FeatureNew {
+                group: None,
                 tenant_id: TENANT_ID,
                 product_id: None,
                 name: "seats".into(),
@@ -1159,6 +1172,7 @@ async fn test_a_full_entitlement_refuses_and_negative_requests_are_invalid() {
                     ..FeaturePolicy::default()
                 }),
                 default: Some(limit(2)),
+                custom_properties: serde_json::Value::Null,
             },
         )
         .await
@@ -1645,6 +1659,7 @@ async fn components_are_read_on_the_resolutions_day() {
         .create_feature(
             Actor::System,
             FeatureNew {
+                group: None,
                 tenant_id: TENANT_ID,
                 product_id: Some(product),
                 name: "reports".into(),
@@ -1655,6 +1670,7 @@ async fn components_are_read_on_the_resolutions_day() {
                 level_type_id: None,
                 policy: None,
                 default: Some(GrantValue::Boolean(true)),
+                custom_properties: serde_json::Value::Null,
             },
         )
         .await
@@ -1912,4 +1928,197 @@ async fn a_batch_locks_its_keys_in_order() {
 
     holder.batch_execute("ROLLBACK").await.unwrap();
     assert_eq!(batch.await.unwrap().unwrap().len(), 2);
+}
+
+/// A plan row scoped to production leaves the other environments to the defaults, the more
+/// specific of which wins there; a plan row without a condition reaches every environment.
+#[tokio::test]
+async fn a_plan_row_scoped_to_production_leaves_staging_to_its_default() {
+    let env = Env::new().await;
+    let site = env.site_type().await;
+    let queries = env
+        .feature(
+            "queries",
+            FeatureKind::Limit(LimitCountedBy::App),
+            Some(&site),
+            Some(limit(300)),
+        )
+        .await;
+    let plan = EntitlementEntityId::Plan(PLAN_LEETCODE_ID);
+    let environment =
+        |name: &str| Condition([("site.environment".to_string(), vec![name.to_string()])].into());
+    env.subscribe(CUST_UBER_ID, PLAN_VERSION_1_LEETCODE_ID, day(1), None)
+        .await;
+    env.row(
+        EntitlementEntityId::Feature(queries.id),
+        None,
+        EntitlementSpec {
+            condition: Some(environment("staging")),
+            ..spec(&queries, limit(60))
+        },
+    )
+    .await
+    .unwrap();
+    env.row(
+        plan,
+        None,
+        EntitlementSpec {
+            condition: Some(environment("production")),
+            ..spec(&queries, limit(1000))
+        },
+    )
+    .await
+    .unwrap();
+
+    let at = |environment: &'static str| {
+        let env = &env;
+        let queries = &queries;
+        async move {
+            env.check(
+                CUST_UBER_ID,
+                queries,
+                &[("site_id", "s1")],
+                &[("site.environment", environment)],
+                Some(0),
+            )
+            .await
+            .value
+        }
+    };
+    assert_eq!(at("production").await, Some(limit(1000)));
+    assert_eq!(at("staging").await, Some(limit(60)), "the staging default");
+    let unconditioned = env
+        .check(CUST_UBER_ID, &queries, &[("site_id", "s1")], &[], Some(0))
+        .await
+        .value;
+    assert_eq!(
+        unconditioned,
+        Some(limit(300)),
+        "without an environment, the default without a condition"
+    );
+
+    env.row(plan, None, spec(&queries, limit(500)))
+        .await
+        .unwrap();
+    assert_eq!(
+        at("staging").await,
+        Some(limit(500)),
+        "a plan row without a condition reaches every environment"
+    );
+    assert_eq!(at("production").await, Some(limit(1000)));
+}
+
+/// A default for everyone reaches a customer without a subscription and one whose subscription
+/// lacks the feature's product; the default where held wins for a holder. Previews follow.
+#[tokio::test]
+async fn a_default_for_everyone_reaches_every_customer_and_the_held_one_wins() {
+    use meteroid_domain::entitlements::{
+        ConfigValue, DefaultReach, DefaultSpec, ResolvedEntitlementValue, ValueType,
+    };
+    use meteroid_store::repositories::entitlements::ResolveTarget;
+    let env = Env::new().await;
+    let product = crate::data::ids::PRODUCT_SEATS_ID;
+    let number = |n: i64| GrantValue::Number(Decimal::from(n));
+    let exports = env
+        .store()
+        .create_feature(
+            Actor::System,
+            FeatureNew {
+                group: None,
+                tenant_id: TENANT_ID,
+                product_id: Some(product),
+                name: "exports".into(),
+                code: "exports".into(),
+                description: None,
+                kind: FeatureKind::Value(ValueType::Number {
+                    higher_is_better: true,
+                }),
+                unit: None,
+                level_type_id: None,
+                policy: None,
+                default: None,
+                custom_properties: serde_json::Value::Null,
+            },
+        )
+        .await
+        .unwrap();
+    let written = env
+        .store()
+        .update_feature_with_defaults(
+            &Actor::User { id: USER_ID },
+            exports.id,
+            TENANT_ID,
+            None,
+            None,
+            Some(vec![
+                DefaultSpec {
+                    reach: DefaultReach::Everyone,
+                    spec: spec(&exports, number(5)),
+                },
+                spec(&exports, number(20)).into(),
+            ]),
+        )
+        .await
+        .unwrap();
+    let owners: Vec<_> = written.defaults.iter().map(|e| e.entity).collect();
+    assert_eq!(
+        owners,
+        vec![
+            EntitlementEntityId::Feature(exports.id),
+            EntitlementEntityId::FeatureEveryone(exports.id),
+        ],
+        "where held first"
+    );
+
+    let holder = env
+        .subscribe(CUST_UBER_ID, PLAN_VERSION_1_LEETCODE_ID, day(1), None)
+        .await;
+    diesel::sql_query(
+        "INSERT INTO subscription_component (id, name, subscription_id, product_id, period)
+         VALUES (gen_random_uuid(), 'Seats', $1, $2, 'MONTHLY')",
+    )
+    .bind::<diesel::sql_types::Uuid, _>(holder.as_uuid())
+    .bind::<diesel::sql_types::Uuid, _>(product.as_uuid())
+    .execute(&mut env.store().get_conn().await.unwrap())
+    .await
+    .unwrap();
+    env.subscribe(CUST_SPOTIFY_ID, PLAN_VERSION_1_LEETCODE_ID, day(1), None)
+        .await;
+
+    for (customer, expected, who) in [
+        (CUST_COMODO_ID, 5, "without a subscription"),
+        (CUST_SPOTIFY_ID, 5, "subscribed without the product"),
+        (CUST_UBER_ID, 20, "holding the product"),
+    ] {
+        let checked = env.check(customer, &exports, &[], &[], None).await;
+        assert_eq!(checked.value, Some(number(expected)), "{who}: {checked:?}");
+    }
+
+    let mut conn = env.store().get_conn().await.unwrap();
+    for (version, expected) in [
+        (PLAN_VERSION_1_LEETCODE_ID, 5),
+        (PLAN_VERSION_NOTION_ID, 20),
+    ] {
+        let readout = env
+            .store()
+            .resolve_entitlements_for_entity(
+                &mut conn,
+                TENANT_ID,
+                ResolveTarget::PlanVersion(version),
+            )
+            .await
+            .unwrap();
+        let entry = readout
+            .iter()
+            .find(|e| e.feature.id == exports.id)
+            .unwrap_or_else(|| panic!("{version} lists exports: {readout:?}"));
+        assert!(
+            matches!(
+                &entry.value,
+                ResolvedEntitlementValue::Config { value: ConfigValue::Number(n) }
+                    if *n == Decimal::from(expected)
+            ),
+            "{version}: {entry:?}"
+        );
+    }
 }

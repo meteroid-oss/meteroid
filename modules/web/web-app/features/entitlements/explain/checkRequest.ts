@@ -8,6 +8,11 @@ export type Target =
   | { kind: 'stored'; type: ResourceType; resource: Resource }
   | { kind: 'adhoc'; type: ResourceType; keyValue: string; attributes: Record<string, string> }
 
+/** The key an ad-hoc target left without one is checked under: rows match its attributes. */
+export const ADHOC_KEY = 'preview'
+
+const adhocKey = (t: Target & { kind: 'adhoc' }) => t.keyValue.trim() || ADHOC_KEY
+
 /** Decimal strings; unset = the server's own (1 requested, the stored count). */
 export type CheckAmounts = { requested?: string; currentCount?: string }
 
@@ -15,7 +20,7 @@ export const targetRequest = (t: Target) =>
   t.kind === 'customer'
     ? { resources: {}, attributes: {} }
     : {
-        resources: { [t.type.keys[0]]: t.kind === 'stored' ? t.resource.keyValue : t.keyValue },
+        resources: { [t.type.keys[0]]: t.kind === 'stored' ? t.resource.keyValue : adhocKey(t) },
         attributes:
           t.kind === 'adhoc'
             ? Object.fromEntries(
@@ -29,13 +34,10 @@ export const targetRequest = (t: Target) =>
 export const targetLabel = (t: Target, customerName: string) =>
   t.kind === 'customer'
     ? customerName
-    : `${t.type.name.toLowerCase()} ${t.kind === 'stored' ? resourceLabel(t.resource) : t.keyValue || '…'}`
-
-/** An ad-hoc target without its key can't be checked yet. */
-export const isTargetReady = (t: Target) => !(t.kind === 'adhoc' && !t.keyValue)
+    : `${t.type.name.toLowerCase()} ${t.kind === 'stored' ? resourceLabel(t.resource) : Object.values(t.attributes).filter(Boolean).join(', ') || adhocKey(t)}`
 
 const targetResource = (t: Target) =>
-  t.kind === 'customer' ? undefined : { type: t.type.code, key: t.kind === 'stored' ? t.resource.keyValue : t.keyValue }
+  t.kind === 'customer' ? undefined : { type: t.type.code, key: t.kind === 'stored' ? t.resource.keyValue : adhocKey(t) }
 
 /** The same check as `POST /api/v2/customers/{id_or_external_id}/entitlements/check` takes it. */
 export const restCheckBody = (feature: string, t: Target, amounts: CheckAmounts = {}) => {

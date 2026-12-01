@@ -148,6 +148,7 @@ pub async fn create_metric(
     ensure_usage_breakdown_allowed(
         app_state.feature_resolver.as_ref(),
         authorized_state.organization_id,
+        authorized_state.tenant_id,
         payload.usage_breakdown_key.as_deref(),
         None,
     )
@@ -254,6 +255,7 @@ pub async fn update_metric(
         ensure_usage_breakdown_allowed(
             app_state.feature_resolver.as_ref(),
             authorized_state.organization_id,
+            authorized_state.tenant_id,
             Some(requested),
             stored.usage_breakdown_key.as_deref(),
         )

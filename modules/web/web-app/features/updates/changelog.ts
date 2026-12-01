@@ -35,6 +35,6 @@ let entries: ChangelogEntry[] | undefined
 
 export const changelog = (): ChangelogEntry[] =>
   (entries ??= Object.values(modules)
-    .filter(({ frontmatter }) => !frontmatter.editions || frontmatter.editions.includes(editionId))
+    .filter(({ frontmatter }) => !frontmatter.editions || frontmatter.editions.includes(editionId()))
     .map(module => ({ ...module.frontmatter, Body: module.default, cover: module.cover }))
     .sort((a, b) => (a.date < b.date ? 1 : -1)))

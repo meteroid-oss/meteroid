@@ -63,7 +63,7 @@ const Explained = ({ reason, children }: { reason: string; children: ReactNode }
     <TooltipTrigger asChild>
       <span tabIndex={0}>{children}</span>
     </TooltipTrigger>
-    <TooltipContent multiline className="max-w-xs">
+    <TooltipContent className="max-w-xs">
       {reason}
     </TooltipContent>
   </Tooltip>

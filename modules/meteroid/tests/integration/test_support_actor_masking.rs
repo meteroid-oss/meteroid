@@ -65,6 +65,7 @@ fn build_store(conn_str: &str, admin_organization_id: Option<OrganizationId>) ->
         admin_organization_id,
         usage_client: Arc::new(meteroid_store::clients::usage::MockUsageClient::noop()),
         invite_ttl_days: 7,
+        organization_limits: Default::default(),
         mfa_issuer: "Meteroid".to_string(),
         portal_legacy_tokens_until: None,
     })

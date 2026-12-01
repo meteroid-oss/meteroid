@@ -1,4 +1,4 @@
-import { Button, Tabs, TabsList, TabsTrigger } from '@md/ui'
+import { Button } from '@md/ui'
 import { useCallback, useState } from 'react'
 import { useNavigate } from 'react-router'
 
@@ -19,14 +19,16 @@ import { FeatureOrder } from '@/rpc/api/entitlements/v1/entitlements_pb'
 import { type Feature, FeatureStatus } from '@/rpc/api/entitlements/v1/models_pb'
 import { listProducts } from '@/rpc/api/products/v1/products-ProductsService_connectquery'
 
-const STATUS_TABS = {
-  current: { label: 'All', statuses: [FeatureStatus.ACTIVE, FeatureStatus.DISABLED] },
-  active: { label: 'Active', statuses: [FeatureStatus.ACTIVE] },
-  disabled: { label: 'Disabled', statuses: [FeatureStatus.DISABLED] },
-  archived: { label: 'Archived', statuses: [FeatureStatus.ARCHIVED] },
+const STATUSES = {
+  active: { label: 'Active', status: FeatureStatus.ACTIVE },
+  disabled: { label: 'Disabled', status: FeatureStatus.DISABLED },
+  archived: { label: 'Archived', status: FeatureStatus.ARCHIVED },
 } as const
 
-type StatusTab = keyof typeof STATUS_TABS
+type StatusKey = keyof typeof STATUSES
+
+/** Without a status filter, archived features are left out. */
+const CURRENT = [FeatureStatus.ACTIVE, FeatureStatus.DISABLED]
 
 const ALL_STATUSES = [FeatureStatus.ACTIVE, FeatureStatus.DISABLED, FeatureStatus.ARCHIVED]
 const CUSTOMER = '__customer__'
@@ -36,14 +38,16 @@ export const FeaturesPage = () => {
 
   const [search, setSearch] = useQueryState<string | undefined>('q', undefined)
   const debouncedSearch = useDebounceValue(search, 400)
-  const [requestedTab, setTab] = useQueryState<string>('status', 'current')
-  const tab: StatusTab = requestedTab in STATUS_TABS ? (requestedTab as StatusTab) : 'current'
+  const [statusParam, setStatusParam] = useQueryState<string | undefined>('status', undefined)
+  const statusKeys = (statusParam ?? '')
+    .split(',')
+    .filter((key): key is StatusKey => key in STATUSES)
   const [productFilter, setProductFilter] = useQueryState<string | undefined>('product', undefined)
   const [appliesPer, setAppliesPer] = useState<string>()
   const [pagination, setPagination] = useListPagination()
   const [pendingAction, setPendingAction] = useState<PendingFeatureAction | null>(null)
 
-  useResetPageOnChange(setPagination, [debouncedSearch, tab, productFilter, appliesPer])
+  useResetPageOnChange(setPagination, [debouncedSearch, statusParam, productFilter, appliesPer])
   const onAction = useCallback(
     (feature: Feature, target: FeatureStatus) => setPendingAction({ feature, target }),
     []
@@ -56,7 +60,7 @@ export const FeaturesPage = () => {
 
   const query = useQuery(listFeatures, {
     pagination: { page: pagination.pageIndex, perPage: pagination.pageSize },
-    statuses: [...STATUS_TABS[tab].statuses],
+    statuses: statusKeys.length ? statusKeys.map(key => STATUSES[key].status) : CURRENT,
     search: debouncedSearch || undefined,
     productId: productFilter || undefined,
     levelResourceTypeId: appliesPer,
@@ -66,7 +70,7 @@ export const FeaturesPage = () => {
   // No feature at all gets the empty state. The default view hides archived features, so when it
   // is empty one feature of any status is looked for first.
   const isNarrowed =
-    !!debouncedSearch || !!productFilter || appliesPer !== undefined || tab !== 'current'
+    !!debouncedSearch || !!productFilter || appliesPer !== undefined || statusKeys.length > 0
   const defaultViewEmpty =
     !isNarrowed &&
     pagination.pageIndex === 0 &&
@@ -85,17 +89,6 @@ export const FeaturesPage = () => {
   return (
     <ListPageLayout
       title="Features"
-      tabs={
-        <Tabs value={tab} onValueChange={setTab}>
-          <TabsList variant="ghost">
-            {(Object.keys(STATUS_TABS) as StatusTab[]).map(key => (
-              <TabsTrigger key={key} value={key}>
-                {STATUS_TABS[key].label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
-      }
       actions={
         <Gate perm="catalog:manage">
           <Button variant="primary" size="sm" hasIcon onClick={() => navigate('create')}>
@@ -121,6 +114,18 @@ export const FeaturesPage = () => {
                 ),
                 values: productFilter ? [productFilter] : [],
                 set: ([value]) => setProductFilter(value),
+              },
+              {
+                field: optionField(
+                  'status',
+                  'Status',
+                  (Object.keys(STATUSES) as StatusKey[]).map(key => ({
+                    value: key,
+                    label: STATUSES[key].label,
+                  }))
+                ),
+                values: statusKeys,
+                set: values => setStatusParam(values.length ? values.join(',') : undefined),
               },
               ...(hasTypes
                 ? [

@@ -336,6 +336,16 @@ function renderEntry(entry: ActivityEntry): RenderedEntry {
         ),
       }
     }
+    case 'usage_event.voided':
+      return {
+        icon: <CircleX className="h-4 w-4 text-destructive" />,
+        title: <>Usage event voided through the API</>,
+      }
+    case 'usage_event.amended':
+      return {
+        icon: <PencilLine className="h-4 w-4 text-muted-foreground" />,
+        title: <>Usage event amended through the API</>,
+      }
     case 'invoice.voided':
       return {
         icon: <CircleX className="h-4 w-4 text-destructive" />,
@@ -546,7 +556,10 @@ function renderEntry(entry: ActivityEntry): RenderedEntry {
       return {
         icon: <OctagonX className="h-4 w-4 text-warning" />,
         title: <>Checkout payment kept as credit</>,
-        subtitle: [amount !== undefined && currency ? formatCurrency(amount, currency) : undefined, reason]
+        subtitle: [
+          amount !== undefined && currency ? formatCurrency(amount, currency) : undefined,
+          reason,
+        ]
           .filter(Boolean)
           .join(' · '),
       }

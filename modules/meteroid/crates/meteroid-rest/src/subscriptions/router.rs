@@ -305,6 +305,7 @@ pub async fn create_subscription(
     ensure_credit_pricing_allowed(
         app_state.feature_resolver.as_ref(),
         authorized_state.organization_id,
+        authorized_state.tenant_id,
         create.price_components.as_ref().is_some_and(|components| {
             components
                 .extra_components

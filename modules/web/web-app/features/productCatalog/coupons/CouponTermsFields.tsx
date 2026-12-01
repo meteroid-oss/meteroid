@@ -36,7 +36,7 @@ import { couponTermsSummary } from '@/features/productCatalog/coupons/couponTerm
 import { CREDIT_COUPON_HINT } from '@/features/productCatalog/coupons/discountLabel'
 import { PlanLockChip } from '@/features/settings/components/PlanLockChip'
 import { getCountryName } from '@/features/settings/utils'
-import { entitlementCodes, useEntitlement } from '@/hooks/useEntitlement'
+import { entitlementCodes, useEntitlement, useGate } from '@/hooks/useEntitlement'
 import { useQuery } from '@/lib/connectrpc'
 import { listAddOns } from '@/rpc/api/addons/v1/addons-AddOnsService_connectquery'
 import { listOffers } from '@/rpc/api/offers/v1/offers-OffersService_connectquery'
@@ -200,8 +200,7 @@ export const CouponDateField = ({
 
 /** The add-ons the discount applies to, beside the plans; both empty: everything. */
 export const CouponScopeFields = ({ control }: FieldsControl) => {
-  const addOns =
-    useQuery(listAddOns, { pagination: { perPage: 100, page: 0 } }).data?.addOns ?? []
+  const addOns = useQuery(listAddOns, { pagination: { perPage: 100, page: 0 } }).data?.addOns ?? []
   return (
     <MultiSelectFormField
       name="addOnIds"
@@ -221,8 +220,15 @@ export const CouponScopeFields = ({ control }: FieldsControl) => {
 }
 
 /** What the code gives: its own discount, or a catalog offer (Enterprise). `fixed`: a saved coupon's. */
-export const CouponGivesField = ({ control, fixed = false }: FieldsControl & { fixed?: boolean }) => {
-  const entitled = useEntitlement(entitlementCodes.SUBSCRIPTION_PHASES)
+export const CouponGivesField = ({
+  control,
+  fixed = false,
+}: FieldsControl & { fixed?: boolean }) => {
+  const gate = useGate(entitlementCodes.OFFERS)
+  const gives = useWatch({ control, name: 'gives' })
+  // Unlisted, only the discount is left to choose, unless the coupon already gives an offer.
+  if (gate === 'hidden' && gives !== 'offer') return null
+  const entitled = gate === 'open'
   return (
     <GenericFormField
       control={control}
@@ -239,7 +245,7 @@ export const CouponGivesField = ({ control, fixed = false }: FieldsControl & { f
             ]}
             onChange={field.onChange}
           />
-          {!entitled && (!fixed || field.value === 'offer') && <PlanLockChip />}
+          {gate === 'locked' && (!fixed || field.value === 'offer') && <PlanLockChip />}
         </div>
       )}
     />
@@ -248,7 +254,7 @@ export const CouponGivesField = ({ control, fixed = false }: FieldsControl & { f
 
 /** A live catalog offer; `current`, the coupon's, stays listed when it is no longer live. */
 export const CouponOfferField = ({ control, current }: FieldsControl & { current?: OfferRef }) => {
-  const entitled = useEntitlement(entitlementCodes.SUBSCRIPTION_PHASES)
+  const entitled = useEntitlement(entitlementCodes.OFFERS)
   const offers =
     useQuery(listOffers, { includeArchived: false }, { enabled: entitled }).data?.offers ?? []
   const allGrants = useMemo(() => offers.flatMap(offer => grantsFromProto(offer.grants)), [offers])
@@ -391,7 +397,9 @@ export const CouponDurationField = ({
                   name={months.field.name}
                   value={months.field.value ?? ''}
                   onChange={e =>
-                    months.field.onChange(e.target.value === '' ? undefined : Number(e.target.value))
+                    months.field.onChange(
+                      e.target.value === '' ? undefined : Number(e.target.value)
+                    )
                   }
                   onBlur={months.field.onBlur}
                   type="number"
@@ -412,8 +420,8 @@ export const CouponDurationField = ({
           {field.value === 'months' && (
             <p className="text-xs text-muted-foreground">
               Billing periods starting within{' '}
-              {months.field.value === 1 ? '1 month' : `${months.field.value || 'N'} months`} of
-              the first paid period.
+              {months.field.value === 1 ? '1 month' : `${months.field.value || 'N'} months`} of the
+              first paid period.
             </p>
           )}
           {note && <p className="text-xs text-muted-foreground">{note}</p>}

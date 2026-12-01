@@ -23,8 +23,8 @@ use common_domain::ids::{BaseId, CustomerId, ProductId, QuoteId, TenantId};
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::StatusCode;
 use meteroid_app::features::{
-    FeatureCode, QUOTE_MULTIPLE_SIGNERS_NOT_IN_PLAN, QUOTES_FULL_NOT_IN_PLAN,
-    ensure_change_allowed, gates, minimum_commitments_open,
+    CPQ_NOT_IN_PLAN, FeatureCode, QUOTE_MULTIPLE_SIGNERS_NOT_IN_PLAN, ensure_change_allowed, gates,
+    minimum_commitments_open,
 };
 use meteroid_domain::enums::QuoteStatusEnum;
 use meteroid_domain::plan_minimums::CreateMinimumScope;
@@ -67,7 +67,7 @@ fn owner(actor: &Actor) -> Option<common_domain::ids::UserId> {
 async fn gate_open(state: &AppState, auth: &AuthorizedAsTenant, code: FeatureCode) -> bool {
     state
         .feature_resolver
-        .resolve(auth.organization_id)
+        .resolve_tenant(auth.organization_id, auth.tenant_id)
         .await
         .is_enabled(code)
 }
@@ -82,6 +82,7 @@ async fn gated(
     ensure_change_allowed(
         state.feature_resolver.as_ref(),
         auth.organization_id,
+        auth.tenant_id,
         code,
         changes,
         refusal,
@@ -127,7 +128,7 @@ async fn prepare(
     gated(
         state,
         auth,
-        gates::SUBSCRIPTION_PHASES,
+        gates::MULTIPLE_PHASES,
         body.phases
             .as_ref()
             .is_some_and(|phases| !phases.is_empty()),
@@ -433,7 +434,7 @@ async fn prepare(
     })
 }
 
-/// The `quotes_full` and minimum gates on a prepared quote; `stored` the quote replaced.
+/// The `cpq` and minimum gates on a prepared quote; `stored` the quote replaced.
 async fn gates_on(
     state: &AppState,
     auth: &AuthorizedAsTenant,
@@ -443,27 +444,32 @@ async fn gates_on(
     gated(
         state,
         auth,
-        gates::QUOTES_FULL,
+        gates::CPQ,
         changes_quotes_full(
             &prepared.quote,
             &prepared.lines.components,
             &prepared.lines.add_ons,
             stored,
         ),
-        QUOTES_FULL_NOT_IN_PLAN,
+        CPQ_NOT_IN_PLAN,
     )
     .await?;
     let stored_signers = stored.map_or(0, |stored| stored.quote.recipients.len());
     gated(
         state,
         auth,
-        gates::QUOTES_FULL,
+        gates::CPQ,
         prepared.quote.recipients.len() > stored_signers.max(1),
         QUOTE_MULTIPLE_SIGNERS_NOT_IN_PLAN,
     )
     .await?;
     if let Some((amount, scope)) = &prepared.minimum
-        && !minimum_commitments_open(state.feature_resolver.as_ref(), auth.organization_id).await
+        && !minimum_commitments_open(
+            state.feature_resolver.as_ref(),
+            auth.organization_id,
+            auth.tenant_id,
+        )
+        .await
     {
         // A replaced quote may keep the minimum it has.
         let kept = stored
@@ -630,7 +636,7 @@ pub async fn update_quote(
         term.cancellation = stored_term.cancellation;
     }
     gates_on(&state, &auth, &prepared, Some(&stored)).await?;
-    let revisions = gate_open(&state, &auth, gates::QUOTES_FULL).await;
+    let revisions = gate_open(&state, &auth, gates::CPQ).await;
     let actor = auth.as_actor();
     let replaced = state
         .store
@@ -749,7 +755,7 @@ pub async fn send_quote(
             text(&input.message),
         )
         .await?;
-    let revisions = gate_open(&state, &auth, gates::QUOTES_FULL).await;
+    let revisions = gate_open(&state, &auth, gates::CPQ).await;
     if let Err(error) = state
         .services
         .after_quote_publish(tenant_id, quote_id, revisions, &actor)
@@ -881,6 +887,7 @@ pub async fn duplicate_quote(
     meteroid_app::features::ensure_schedule_allowed(
         state.feature_resolver.as_ref(),
         auth.organization_id,
+        auth.tenant_id,
         Some(&copy.schedule),
     )
     .await

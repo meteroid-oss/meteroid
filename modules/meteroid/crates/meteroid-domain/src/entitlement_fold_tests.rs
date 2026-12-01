@@ -16,6 +16,7 @@ fn t0_now() -> DateTime<Utc> {
 
 fn source(tier: Tier) -> EntitlementEntityId {
     match tier {
+        Tier::Everyone => EntitlementEntityId::FeatureEveryone(FeatureId::new()),
         Tier::Default => EntitlementEntityId::Feature(FeatureId::new()),
         Tier::Plan => EntitlementEntityId::Plan(PlanId::new()),
         Tier::PlanVersion => EntitlementEntityId::PlanVersion(PlanVersionId::new()),
@@ -130,7 +131,8 @@ fn cause_of(f: &Folded, row: &FoldRow) -> Option<Discarded> {
         .discarded
 }
 
-const ALL_TIERS: [Tier; 7] = [
+const ALL_TIERS: [Tier; 8] = [
+    Tier::Everyone,
     Tier::Default,
     Tier::Plan,
     Tier::PlanVersion,
@@ -144,7 +146,8 @@ const ALL_EFFECTS: [Effect; 4] = [Effect::Set, Effect::Add, Effect::RaiseTo, Eff
 #[test]
 fn every_tier_and_effect_allowed_and_refused() {
     use Effect::*;
-    let ordered: [(Tier, &[Effect]); 7] = [
+    let ordered: [(Tier, &[Effect]); 8] = [
+        (Tier::Everyone, &[Set]),
         (Tier::Default, &[Set]),
         (Tier::Plan, &[Set]),
         (Tier::PlanVersion, &[Set]),
@@ -178,6 +181,7 @@ fn every_tier_and_effect_allowed_and_refused() {
 fn default_effects() {
     let limit = ValueOrder::Limit;
     let cases = [
+        (Tier::Everyone, false, Effect::Set),
         (Tier::Plan, false, Effect::Set),
         (Tier::Subscription, false, Effect::Set),
         (Tier::AddOn, true, Effect::Add),
@@ -203,6 +207,91 @@ fn tiers_of_sources() {
     assert_eq!(Tier::of(&customer, true), Tier::ResourceOverride);
     let quote = EntitlementEntityId::Quote(common_domain::ids::QuoteId::new());
     assert_eq!(Tier::of(&quote, false), Tier::Subscription);
+    let everyone = EntitlementEntityId::FeatureEveryone(FeatureId::new());
+    assert_eq!(Tier::of(&everyone, false), Tier::Everyone);
+}
+
+#[test]
+fn the_default_where_held_beats_the_one_for_everyone_and_a_plan_beats_both() {
+    let everyone = row(Tier::Everyone, Effect::Set, n(5));
+    assert_eq!(limit_of(std::slice::from_ref(&everyone)), Some(n(5)));
+
+    let held = row(Tier::Default, Effect::Set, n(20));
+    let f = folded(&ValueOrder::Limit, true, &[held.clone(), everyone.clone()]);
+    assert_eq!(f.value, Some(n(20)));
+    assert_eq!(
+        cause_of(&f, &everyone),
+        Some(Discarded::ReplacedByHigherTier)
+    );
+
+    let lower = row(Tier::Default, Effect::Set, n(1));
+    assert_eq!(
+        limit_of(&[lower, everyone.clone()]),
+        Some(n(1)),
+        "the default where held wins even when it grants less"
+    );
+
+    let plan = row(Tier::PlanVersion, Effect::Set, n(300));
+    let f = folded(
+        &ValueOrder::Limit,
+        true,
+        &[everyone.clone(), held.clone(), plan],
+    );
+    assert_eq!(f.value, Some(n(300)));
+    assert_eq!(
+        cause_of(&f, &everyone),
+        Some(Discarded::ReplacedByHigherTier)
+    );
+    assert_eq!(cause_of(&f, &held), Some(Discarded::ReplacedByHigherTier));
+}
+
+#[test]
+fn a_default_for_everyone_never_counts_per_unit() {
+    assert!(!Tier::Everyone.counts_per_unit());
+    assert!(Tier::Default.counts_per_unit());
+}
+
+const SANDBOX: &[(&str, &str)] = &[("tenant.environment", "sandbox")];
+const PRODUCTION: &[(&str, &str)] = &[("tenant.environment", "production")];
+const EXPLORATION: &[(&str, &[&str])] = &[("tenant.environment", &["sandbox", "demo"])];
+
+#[test]
+fn a_plan_row_scoped_to_production_leaves_the_other_environments_to_the_defaults() {
+    const PRODUCTION_ONLY: &[(&str, &[&str])] = &[("tenant.environment", &["production"])];
+    let held = row(Tier::Default, Effect::Set, n(100));
+    let in_sandbox = when(row(Tier::Default, Effect::Set, n(10)), EXPLORATION, SANDBOX);
+    assert_eq!(
+        limit_of(&[held.clone(), in_sandbox.clone()]),
+        Some(n(10)),
+        "the more specific default wins"
+    );
+
+    let plan = row(Tier::PlanVersion, Effect::Set, n(1000));
+    assert_eq!(
+        limit_of(&[held.clone(), in_sandbox.clone(), plan]),
+        Some(n(1000)),
+        "a plan row without a condition reaches every environment"
+    );
+
+    let scoped = when(
+        row(Tier::PlanVersion, Effect::Set, n(1000)),
+        PRODUCTION_ONLY,
+        SANDBOX,
+    );
+    let f = folded(
+        &ValueOrder::Limit,
+        true,
+        &[held.clone(), in_sandbox, scoped.clone()],
+    );
+    assert_eq!(f.value, Some(n(10)));
+    assert_eq!(cause_of(&f, &scoped), Some(Discarded::ConditionNotMet));
+
+    let in_production = when(
+        row(Tier::PlanVersion, Effect::Set, n(1000)),
+        PRODUCTION_ONLY,
+        PRODUCTION,
+    );
+    assert_eq!(limit_of(&[held, in_production]), Some(n(1000)));
 }
 
 #[test]

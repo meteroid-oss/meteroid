@@ -452,6 +452,7 @@ async fn seed_sandbox_data(
             .create_feature(
                 Actor::System,
                 FeatureNew {
+                    group: None,
                     tenant_id: tenant.id,
                     product_id,
                     name: feature.name.clone(),
@@ -462,6 +463,7 @@ async fn seed_sandbox_data(
                     level_type_id: None,
                     policy: None,
                     default,
+                    custom_properties: serde_json::Value::Null,
                 },
             )
             .await?;

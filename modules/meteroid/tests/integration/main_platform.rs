@@ -14,6 +14,7 @@ mod test_auth_hardening;
 mod test_auth_jwt;
 mod test_basic;
 mod test_card_expiry_email;
+mod test_catalog_sync;
 mod test_clock_travel;
 mod test_connector_lifecycle;
 mod test_connector_sync_issues;

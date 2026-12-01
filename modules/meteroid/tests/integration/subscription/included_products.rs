@@ -40,6 +40,7 @@ async fn an_included_product_brings_its_features_and_no_fee() {
         .create_feature(
             Actor::System,
             FeatureNew {
+                group: None,
                 tenant_id: TENANT_ID,
                 product_id: Some(bundle),
                 name: "SSO".to_string(),
@@ -50,6 +51,7 @@ async fn an_included_product_brings_its_features_and_no_fee() {
                 level_type_id: None,
                 policy: None,
                 default: Some(GrantValue::Boolean(true)),
+                custom_properties: serde_json::Value::Null,
             },
         )
         .await
@@ -134,6 +136,7 @@ async fn an_included_product_removed_at_creation_brings_no_features() {
         .create_feature(
             Actor::System,
             FeatureNew {
+                group: None,
                 tenant_id: TENANT_ID,
                 product_id: Some(bundle),
                 name: "SSO".to_string(),
@@ -144,6 +147,7 @@ async fn an_included_product_removed_at_creation_brings_no_features() {
                 level_type_id: None,
                 policy: None,
                 default: Some(GrantValue::Boolean(true)),
+                custom_properties: serde_json::Value::Null,
             },
         )
         .await

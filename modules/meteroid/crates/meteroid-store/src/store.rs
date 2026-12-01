@@ -47,6 +47,45 @@ pub struct Settings {
     pub invite_ttl_days: u32,
     pub mfa_issuer: String,
     pub portal_legacy_tokens_until: Option<chrono::NaiveDate>,
+    pub organization_limits: OrganizationLimits,
+}
+
+/// The organizations one user may create; invitations to others are not counted.
+#[derive(Clone, Debug, Default)]
+pub struct OrganizationLimits {
+    /// `None`: no limit.
+    pub per_user: Option<u32>,
+    /// Lowercase email domains whose users the limit doesn't apply to.
+    pub exempt_domains: Vec<String>,
+}
+
+impl OrganizationLimits {
+    /// The limit `email` is held to; `None` when unlimited.
+    pub fn for_email(&self, email: &str) -> Option<u32> {
+        let domain = email.rsplit_once('@').map(|(_, d)| d.to_lowercase());
+        let exempt = domain.is_some_and(|d| self.exempt_domains.contains(&d));
+        self.per_user.filter(|_| !exempt)
+    }
+}
+
+#[cfg(test)]
+mod organization_limits_tests {
+    use super::OrganizationLimits;
+
+    #[test]
+    fn an_exempt_domain_has_no_limit_and_the_others_the_instance_one() {
+        let limits = OrganizationLimits {
+            per_user: Some(3),
+            exempt_domains: vec!["meteroid.com".to_owned()],
+        };
+        assert_eq!(limits.for_email("ops@Meteroid.com"), None);
+        assert_eq!(limits.for_email("ops@meteroid.com.evil.io"), Some(3));
+        assert_eq!(limits.for_email("someone@acme.io"), Some(3));
+        assert_eq!(
+            OrganizationLimits::default().for_email("someone@acme.io"),
+            None
+        );
+    }
 }
 
 impl Settings {
@@ -147,6 +186,7 @@ pub struct StoreConfig {
     pub invite_ttl_days: u32,
     pub mfa_issuer: String,
     pub portal_legacy_tokens_until: Option<chrono::NaiveDate>,
+    pub organization_limits: OrganizationLimits,
 }
 
 /**
@@ -270,6 +310,7 @@ impl Store {
                 invite_ttl_days: config.invite_ttl_days,
                 mfa_issuer: config.mfa_issuer,
                 portal_legacy_tokens_until: config.portal_legacy_tokens_until,
+                organization_limits: config.organization_limits,
             },
             internal: StoreInternal::default(),
             mailer: config.mailer,

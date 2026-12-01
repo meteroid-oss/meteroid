@@ -136,14 +136,17 @@ export const CreateTenantFields = ({ methods }: { methods: TenantForm }) => {
   const isProduction = Number(environment) === TenantEnvironmentEnum.PRODUCTION
 
   const adminSandboxes = useEntitlement(entitlementCodes.ADMIN_SANDBOXES)
+  const stagingEnvironments = useEntitlement(entitlementCodes.STAGING_ENVIRONMENTS)
+  // Without the gate, one sandbox of the default example: made again once deleted.
+  const holdsASandbox = tenants?.some(t => t.environment === TenantEnvironmentEnum.SANDBOX) ?? true
+  const canCreateSandbox = adminSandboxes || !holdsASandbox
   const templates = useVisibleItems(slotItems('tenantCreate.sandboxTemplates'), undefined)
   const examples = useMemo(() => {
     const editionDefault = templates.find(t => t.isDefault)?.label
     return [
       ...[
         SandboxPreset.DEFAULT,
-        SandboxPreset.CURRENCIES_AND_COUPONS,
-        ...(adminSandboxes ? [SandboxPreset.AI_CREDITS] : []),
+        ...(adminSandboxes ? [SandboxPreset.CURRENCIES_AND_COUPONS, SandboxPreset.AI_CREDITS] : []),
       ].map(preset => ({
         value: `${preset}`,
         label:
@@ -151,7 +154,7 @@ export const CreateTenantFields = ({ methods }: { methods: TenantForm }) => {
             ? editionDefault
             : sandboxPresetLabels[preset],
       })),
-      ...templates
+      ...(adminSandboxes ? templates : [])
         .filter(t => !t.isDefault)
         .map(t => ({ value: `${TEMPLATE}${t.code}`, label: t.label })),
     ]
@@ -188,9 +191,15 @@ export const CreateTenantFields = ({ methods }: { methods: TenantForm }) => {
             <SelectItem value={`${TenantEnvironmentEnum.PRODUCTION}`}>Production</SelectItem>
           )}
           <SelectItem value={`${TenantEnvironmentEnum.DEVELOPMENT}`}>Development</SelectItem>
-          <SelectItem value={`${TenantEnvironmentEnum.SANDBOX}`}>Sandbox (with data)</SelectItem>
-          <SelectItem value={`${TenantEnvironmentEnum.STAGING}`}>Staging</SelectItem>
-          <SelectItem value={`${TenantEnvironmentEnum.QA}`}>QA</SelectItem>
+          {canCreateSandbox && (
+            <SelectItem value={`${TenantEnvironmentEnum.SANDBOX}`}>Sandbox (with data)</SelectItem>
+          )}
+          {stagingEnvironments && (
+            <>
+              <SelectItem value={`${TenantEnvironmentEnum.STAGING}`}>Staging</SelectItem>
+              <SelectItem value={`${TenantEnvironmentEnum.QA}`}>QA</SelectItem>
+            </>
+          )}
         </SelectFormField>
         <p className="text-xs text-muted-foreground">
           {isProduction

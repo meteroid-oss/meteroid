@@ -259,6 +259,7 @@ pub async fn create_entitlement_override(
         valid_until: body.valid_until,
         reason: body.reason,
         policy: body.policy,
+        reach: None,
         id: None,
         owner: None,
         credits: None,

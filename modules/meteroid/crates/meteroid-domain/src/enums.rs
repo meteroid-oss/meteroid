@@ -26,6 +26,7 @@ pub enum CustomPropertyEntityType {
     Invoice,
     CreditNote,
     Quote,
+    Feature,
 }
 
 /// The entity lists that keep saved views.
@@ -666,6 +667,17 @@ impl TenantEnvironmentEnum {
             TenantEnvironmentEnum::Sandbox => "sand".to_string(),
             TenantEnvironmentEnum::Demo => "demo".to_string(),
         }
+    }
+
+    /// Counted by the organization's `tenants` limit: neither Production nor a sandbox.
+    pub fn counts_as_workspace(&self) -> bool {
+        matches!(
+            self,
+            TenantEnvironmentEnum::Staging
+                | TenantEnvironmentEnum::Qa
+                | TenantEnvironmentEnum::Development
+                | TenantEnvironmentEnum::Demo
+        )
     }
 
     /// Base for a tenant's URL slug; de-duplicated per organization with a numeric suffix.

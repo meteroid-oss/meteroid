@@ -54,7 +54,7 @@ WITH crossed AS (
     UNION
     SELECT cu.tenant_id, cu.id FROM crossed c
     JOIN customer cu ON cu.tenant_id = c.tenant_id AND cu.archived_at IS NULL
-    WHERE c.entity_type = 'FEATURE'
+    WHERE c.entity_type IN ('FEATURE', 'FEATURE_EVERYONE')
 )
 INSERT INTO credit_recompute_mark (tenant_id, customer_id)
 SELECT tenant_id, customer_id FROM reached

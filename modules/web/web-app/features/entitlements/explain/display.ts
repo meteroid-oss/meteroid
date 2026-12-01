@@ -40,7 +40,8 @@ export const NOT_APPLIED: Record<DiscardReason, string> = {
 /** "Plan · Growth v3", "Add-on · Extra seats × 2", "Customer override"; the tier alone without a name. */
 export const sourceLabel = (c: Pick<Contribution, 'tier' | 'sourceName' | 'quantity'>) => {
   const tier = TIER_LABEL[c.tier]
-  const prefixed = c.sourceName && c.tier !== Tier.DEFAULT && c.tier !== Tier.CUSTOMER
+  const prefixed =
+    c.sourceName && c.tier !== Tier.EVERYONE && c.tier !== Tier.DEFAULT && c.tier !== Tier.CUSTOMER
   const named = prefixed ? `${tier} · ${c.sourceName}` : (c.sourceName ?? tier)
   return c.quantity > 1 ? `${named} × ${c.quantity}` : named
 }
@@ -52,7 +53,12 @@ export const perUnitAmount = (
   quantityName: string | undefined
 ) => {
   const inner = c.value?.value
-  if (c.units === undefined || inner?.case !== 'meteredValue' || !inner.value.enabled || !inner.value.limit)
+  if (
+    c.units === undefined ||
+    inner?.case !== 'meteredValue' ||
+    !inner.value.enabled ||
+    !inner.value.limit
+  )
     return undefined
   // A quantity's name is its plural unit ("Seats").
   const name = quantityName ?? 'Units'

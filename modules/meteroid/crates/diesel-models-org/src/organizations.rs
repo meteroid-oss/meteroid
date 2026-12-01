@@ -1,7 +1,7 @@
 use chrono::NaiveDateTime;
 
 use common_domain::country::CountryCode;
-use common_domain::ids::OrganizationId;
+use common_domain::ids::{OrganizationId, UserId};
 use diesel::{Identifiable, Insertable, Queryable, Selectable};
 
 #[derive(Debug, Queryable, Identifiable, Selectable)]
@@ -16,6 +16,7 @@ pub struct OrganizationRow {
     pub default_country: CountryCode,
     pub is_express: bool,
     pub mfa_required: bool,
+    pub created_by: Option<UserId>,
 }
 
 #[derive(Debug, Insertable)]
@@ -27,4 +28,5 @@ pub struct OrganizationRowNew {
     pub trade_name: String,
     pub default_country: CountryCode,
     pub is_express: bool,
+    pub created_by: Option<UserId>,
 }

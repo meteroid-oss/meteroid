@@ -1,6 +1,6 @@
 use common_domain::ids::{
     BaseId, BillableMetricId, CustomerId, OrganizationId, PlanId, PlanVersionId, PriceComponentId,
-    SubscriptionId,
+    SubscriptionId, TenantId,
 };
 use common_grpc::middleware::server::auth::RequestExt;
 use meteroid_app::features::{
@@ -129,10 +129,12 @@ impl SubscriptionServiceComponents {
     async fn ensure_minimum_overrides_allowed(
         &self,
         organization_id: OrganizationId,
+        tenant_id: TenantId,
         creates: &[meteroid_domain::CreateSubscription],
     ) -> Result<(), Status> {
         if creates.iter().any(|c| c.minimum_override.is_some())
-            && !minimum_commitments_open(self.feature_resolver.as_ref(), organization_id).await
+            && !minimum_commitments_open(self.feature_resolver.as_ref(), organization_id, tenant_id)
+                .await
         {
             return Err(minimum_commitments_refused());
         }
@@ -147,6 +149,7 @@ impl SubscriptionServiceComponents {
         ensure_credit_pricing_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
+            tenant_id,
             credit_products,
         )
         .await
@@ -156,11 +159,13 @@ impl SubscriptionServiceComponents {
     async fn ensure_offers_allowed(
         &self,
         organization_id: OrganizationId,
+        tenant_id: TenantId,
         creates: &[meteroid_domain::CreateSubscription],
     ) -> Result<(), Status> {
         crate::offers::ensure_offers_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
+            tenant_id,
             creates.iter().any(|c| {
                 matches!(
                     c.subscription.offer,
@@ -171,20 +176,22 @@ impl SubscriptionServiceComponents {
         .await
     }
 
-    /// A creation's own phases are Enterprise's, as setting phases is (`subscription_phases`).
+    /// A creation's own phases are Enterprise's, as setting phases is (`multiple_phases`).
     async fn ensure_phases_allowed(
         &self,
         organization_id: OrganizationId,
+        tenant_id: TenantId,
         creates: &[meteroid_domain::CreateSubscription],
     ) -> Result<(), Status> {
         meteroid_app::features::ensure_change_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
-            meteroid_app::features::gates::SUBSCRIPTION_PHASES,
+            tenant_id,
+            meteroid_app::features::gates::MULTIPLE_PHASES,
             creates
                 .iter()
                 .any(|c| c.phases.as_ref().is_some_and(|phases| !phases.is_empty())),
-            "Subscription phases are not available for your plan",
+            meteroid_app::features::MULTIPLE_PHASES_NOT_IN_PLAN,
         )
         .await
     }
@@ -192,11 +199,13 @@ impl SubscriptionServiceComponents {
     async fn ensure_amendment_allowed(
         &self,
         organization_id: OrganizationId,
+        tenant_id: TenantId,
         amendment: &meteroid_domain::subscription_amendment::SubscriptionAmendment,
     ) -> Result<(), Status> {
         ensure_credit_pricing_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
+            tenant_id,
             amendment.component_changes.added.iter().any(|a| {
                 a.fee_structure.as_ref().is_some_and(|fs| fs.is_credit())
                     || a.product.creates_credit_product()
@@ -225,12 +234,24 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             ))?;
 
         let subscription = mapping::subscriptions::create_proto_to_domain(subscription)?;
-        self.ensure_minimum_overrides_allowed(organization_id, std::slice::from_ref(&subscription))
-            .await?;
-        self.ensure_offers_allowed(organization_id, std::slice::from_ref(&subscription))
-            .await?;
-        self.ensure_phases_allowed(organization_id, std::slice::from_ref(&subscription))
-            .await?;
+        self.ensure_minimum_overrides_allowed(
+            organization_id,
+            tenant_id,
+            std::slice::from_ref(&subscription),
+        )
+        .await?;
+        self.ensure_offers_allowed(
+            organization_id,
+            tenant_id,
+            std::slice::from_ref(&subscription),
+        )
+        .await?;
+        self.ensure_phases_allowed(
+            organization_id,
+            tenant_id,
+            std::slice::from_ref(&subscription),
+        )
+        .await?;
 
         let created = self
             .services
@@ -265,11 +286,11 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             .into_iter()
             .map(mapping::subscriptions::create_proto_to_domain)
             .collect::<Result<Vec<_>, _>>()?;
-        self.ensure_minimum_overrides_allowed(organization_id, &subscriptions)
+        self.ensure_minimum_overrides_allowed(organization_id, tenant_id, &subscriptions)
             .await?;
-        self.ensure_offers_allowed(organization_id, &subscriptions)
+        self.ensure_offers_allowed(organization_id, tenant_id, &subscriptions)
             .await?;
-        self.ensure_phases_allowed(organization_id, &subscriptions)
+        self.ensure_phases_allowed(organization_id, tenant_id, &subscriptions)
             .await?;
 
         let inserted = self
@@ -310,9 +331,13 @@ impl SubscriptionsService for SubscriptionServiceComponents {
 
         let create = mapping::subscriptions::create_proto_to_domain(subscription)?;
         // The preview answers what the create would, refusal included.
-        self.ensure_minimum_overrides_allowed(organization_id, std::slice::from_ref(&create))
-            .await?;
-        self.ensure_offers_allowed(organization_id, std::slice::from_ref(&create))
+        self.ensure_minimum_overrides_allowed(
+            organization_id,
+            tenant_id,
+            std::slice::from_ref(&create),
+        )
+        .await?;
+        self.ensure_offers_allowed(organization_id, tenant_id, std::slice::from_ref(&create))
             .await?;
 
         let (content, details) = self
@@ -1086,7 +1111,7 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             inner.component_changes,
             inner.add_on_changes,
         )?;
-        self.ensure_amendment_allowed(request_organization, &amendment)
+        self.ensure_amendment_allowed(request_organization, tenant_id, &amendment)
             .await?;
 
         let result = self
@@ -1219,7 +1244,7 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             inner.component_changes,
             inner.add_on_changes,
         )?;
-        self.ensure_amendment_allowed(request_organization, &amendment)
+        self.ensure_amendment_allowed(request_organization, tenant_id, &amendment)
             .await?;
 
         match amendment.apply_mode {

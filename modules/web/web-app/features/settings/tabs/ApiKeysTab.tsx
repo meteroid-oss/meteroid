@@ -44,7 +44,14 @@ import {
   cn,
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
-import { ChevronRightIcon, CopyIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from 'lucide-react'
+import {
+  ChevronRightIcon,
+  CopyIcon,
+  ExternalLinkIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  Trash2Icon,
+} from 'lucide-react'
 import { FunctionComponent, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -66,6 +73,7 @@ import {
   parseOrigins,
 } from '@/features/settings/apiKeys/apiKeyForm'
 import { useQuery } from '@/lib/connectrpc'
+import { env } from '@/lib/env'
 import { copyToClipboard } from '@/lib/helpers'
 import {
   createApiToken as createApiTokenMutation,
@@ -277,9 +285,16 @@ export const ApiKeysTab: FunctionComponent = () => {
         breadcrumbs={[DEVELOPERS_CRUMB]}
         tabs={<DeveloperTabs />}
         actions={
-          <Button variant="primary" size="sm" hasIcon onClick={() => setIsCreateDialogOpen(true)}>
-            <PlusIcon size={14} /> Create API key
-          </Button>
+          <>
+            <Button variant="ghost" size="sm" hasIcon asChild>
+              <a href={`${env.meteroidRestApiUri}/scalar`} target="_blank" rel="noreferrer">
+                API docs <ExternalLinkIcon size={14} />
+              </a>
+            </Button>
+            <Button variant="primary" size="sm" hasIcon onClick={() => setIsCreateDialogOpen(true)}>
+              <PlusIcon size={14} /> Create API key
+            </Button>
+          </>
         }
         toolbar={
           <span className="truncate pl-2 text-[13px] text-muted-foreground">

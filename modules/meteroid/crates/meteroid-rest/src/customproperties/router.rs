@@ -50,8 +50,8 @@ pub async fn list_definitions(
             RestApiError::from(e)
         })?;
 
-    let total = defs.len() as u64;
-    let data: Vec<CustomPropertyDefinition> = defs.into_iter().map(domain_to_rest).collect();
+    let data: Vec<CustomPropertyDefinition> = defs.into_iter().filter_map(domain_to_rest).collect();
+    let total = data.len() as u64;
 
     Ok(Json(CustomPropertyDefinitionListResponse {
         data,
@@ -79,10 +79,12 @@ pub async fn get_definition(
     State(app_state): State<AppState>,
     ApiPath(id): ApiPath<CustomPropertyDefinitionId>,
 ) -> Result<impl IntoResponse, RestApiError> {
-    app_state
+    let definition = app_state
         .store
         .get_custom_property_definition(authorized_state.tenant_id, id)
         .await
-        .map_err(RestApiError::from)
-        .map(|d| Json(domain_to_rest(d)))
+        .map_err(RestApiError::from)?;
+    domain_to_rest(definition)
+        .map(Json)
+        .ok_or(RestApiError::NotFound)
 }

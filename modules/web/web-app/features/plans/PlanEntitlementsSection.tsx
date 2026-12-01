@@ -7,8 +7,14 @@ import {
 import { Alert, AlertDescription, Button } from '@md/ui'
 import { useQueries, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle } from 'lucide-react'
+import { useState } from 'react'
 import { toast } from 'sonner'
 
+import {
+  type Preview,
+  ProductEntitlements,
+  useHeldProducts,
+} from '@/features/entitlements/products/ProductEntitlements'
 import { EntitlementRowsEditor } from '@/features/entitlements/rows/EntitlementRowsEditor'
 import { useEditInDraft } from '@/features/plans/PlanActions'
 import { useCreditPaidLabels } from '@/features/plans/creditPaidMetrics'
@@ -18,7 +24,10 @@ import { useIsExpressOrganization } from '@/hooks/useIsExpressOrganization'
 import { usePermissions } from '@/hooks/usePermissions'
 import { useQuery } from '@/lib/connectrpc'
 import { getBillableMetric } from '@/rpc/api/billablemetrics/v1/billablemetrics-BillableMetricsService_connectquery'
-import { listEntitlementsByEntity } from '@/rpc/api/entitlements/v1/entitlements-EntitlementsService_connectquery'
+import {
+  getResolvedEntitlementsForPlanVersion,
+  listEntitlementsByEntity,
+} from '@/rpc/api/entitlements/v1/entitlements-EntitlementsService_connectquery'
 import { setPlanSoldFor } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 import { listPriceComponents } from '@/rpc/api/pricecomponents/v1/pricecomponents-PriceComponentsService_connectquery'
 
@@ -94,6 +103,12 @@ export const PlanEntitlementsSection = ({
   const editInDraft = useEditInDraft()
   const warnings = usePlanSoldForWarnings(plan, planVersionId)
   const creditPaid = useCreditPaidLabels(planVersionId)
+  const held = useHeldProducts(planVersionId)
+  const [preview, setPreview] = useState<Preview>()
+  const resolved = useQuery(getResolvedEntitlementsForPlanVersion, {
+    planVersionId,
+    attributes: preview ? { [preview.key]: preview.value } : {},
+  })
   const soldFor = useMutation(setPlanSoldFor, {
     onSuccess: () =>
       queryClient.invalidateQueries({
@@ -147,6 +162,15 @@ export const PlanEntitlementsSection = ({
             <AlertDescription>{w}</AlertDescription>
           </Alert>
         ))}
+        <ProductEntitlements
+          ownerName={plan.name}
+          held={held}
+          resolved={resolved.data?.entitlements}
+          isResolving={resolved.isFetching}
+          preview={preview}
+          onPreviewChange={setPreview}
+        />
+        <h3 className="pt-2 text-sm font-semibold">Rows written on this plan</h3>
       </EntitlementRowsEditor>
     </section>
   )

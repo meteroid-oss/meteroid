@@ -4761,7 +4761,8 @@
                                 "id": "sub_3zX5cV7bN9mQ1wE3rT5yU7"
                               }
                             }
-                          ]
+                          ],
+                          "custom_properties": {}
                         },
                         {
                           "feature": {
@@ -4829,7 +4830,8 @@
                                 "id": "sub_3zX5cV7bN9mQ1wE3rT5yU7"
                               }
                             }
-                          ]
+                          ],
+                          "custom_properties": {}
                         }
                       ],
                       "attributes_ignored": [],
@@ -8137,6 +8139,7 @@
                         "code": "site"
                       },
                       "defaults": [],
+                      "custom_properties": {},
                       "created_at": "2026-11-26T10:15:00.000Z",
                       "updated_at": "2026-11-26T10:15:00.000Z"
                     }
@@ -8176,6 +8179,7 @@
                             "type": "feature",
                             "id": "feat_9pQ2wE4rT6yU8iO1aS3dF5"
                           },
+                          "reach": "held",
                           "created_by": {
                             "type": "api_key",
                             "id": "tkn_2aS4dF6gH8jK1lZ3xC5vB7"
@@ -8184,6 +8188,7 @@
                           "updated_at": "2026-11-26T10:15:00.000Z"
                         }
                       ],
+                      "custom_properties": {},
                       "created_at": "2026-11-26T10:15:00.000Z",
                       "updated_at": "2026-11-26T10:15:00.000Z"
                     }
@@ -8226,6 +8231,7 @@
                             "type": "feature",
                             "id": "feat_2xK9mQ4rT7vW1yZ3bN5cP8"
                           },
+                          "reach": "held",
                           "created_by": {
                             "type": "api_key",
                             "id": "tkn_2aS4dF6gH8jK1lZ3xC5vB7"
@@ -8234,6 +8240,7 @@
                           "updated_at": "2026-11-26T10:15:00.000Z"
                         }
                       ],
+                      "custom_properties": {},
                       "created_at": "2026-11-26T10:15:00.000Z",
                       "updated_at": "2026-11-26T10:15:00.000Z"
                     }
@@ -29765,12 +29772,23 @@
             "maxLength": 128,
             "pattern": "^[a-z0-9][a-z0-9_-]*$"
           },
+          "custom_properties": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Values of the tenant's feature properties, by key, checked against their definitions\n(`GET /custom-property-definitions`).",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
           "defaults": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/EntitlementInput"
             },
-            "description": "The default rows, each naming this feature (its code): what every customer gets before\nany plan applies.",
+            "description": "The default rows, each naming this feature (its code), before any plan applies: where\nits product is held, or for every customer with `reach: everyone`.",
             "maxItems": 500
           },
           "description": {
@@ -29779,6 +29797,13 @@
               "null"
             ],
             "maxLength": 4096
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Features of one product sharing a group are listed together, as one row; at most 64\ncharacters."
           },
           "name": {
             "type": "string",
@@ -32039,14 +32064,16 @@
           "subscription",
           "invoice",
           "credit_note",
-          "quote"
+          "quote",
+          "feature"
         ],
         "x-extensible-enum": [
           "customer",
           "subscription",
           "invoice",
           "credit_note",
-          "quote"
+          "quote",
+          "feature"
         ]
       },
       "CustomPropertyOption": {
@@ -32512,12 +32539,21 @@
           "name",
           "type",
           "included_by",
-          "levels"
+          "levels",
+          "custom_properties"
         ],
         "properties": {
           "applies_per": {
             "description": "The resource type the feature applies per; none: the customer.",
             "$ref": "#/components/schemas/ResourceTypeRef"
+          },
+          "custom_properties": {
+            "type": "object",
+            "description": "The feature's values of the tenant's feature properties, by key.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "feature": {
             "$ref": "#/components/schemas/FeatureRef"
@@ -32932,6 +32968,18 @@
             "$ref": "#/components/schemas/EntitlementValue"
           }
         }
+      },
+      "DefaultReach": {
+        "type": "string",
+        "description": "Who a feature's default row reaches: `held`, the customers holding the feature's product\n(every customer for a feature without one); `everyone`, every customer, product held or not.\nWhere both reach a customer, the default where held wins.",
+        "enum": [
+          "held",
+          "everyone"
+        ],
+        "x-extensible-enum": [
+          "held",
+          "everyone"
+        ]
       },
       "DeletedInvoice": {
         "type": "object",
@@ -33621,6 +33669,10 @@
             "description": "A `set` row's own policy for its limit, in place of the feature's.",
             "$ref": "#/components/schemas/Policy"
           },
+          "reach": {
+            "description": "A feature's default row: who it reaches.",
+            "$ref": "#/components/schemas/DefaultReach"
+          },
           "reason": {
             "type": "string",
             "description": "Why the row was written, as its writer said."
@@ -33927,6 +33979,17 @@
             ],
             "description": "A limit's `set` row only."
           },
+          "reach": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DefaultReach"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A feature's default row only: who it reaches. Left out, `held`."
+          },
           "reason": {
             "type": [
               "string",
@@ -34218,8 +34281,9 @@
       },
       "EntitlementTier": {
         "type": "string",
-        "description": "Where a row sits in the order rows apply in, first to last: the feature's defaults, the\nplan, the plan version, the subscription, its add-ons, the customer's override, and an\noverride for one resource.",
+        "description": "Where a row sits in the order rows apply in, first to last: the feature's defaults for\neveryone, its defaults where held, the plan, the plan version, the subscription, its add-ons,\nthe customer's override, and an override for one resource.",
         "enum": [
+          "default_for_everyone",
           "default",
           "plan",
           "plan_version",
@@ -34229,6 +34293,7 @@
           "override_for_resource"
         ],
         "x-extensible-enum": [
+          "default_for_everyone",
           "default",
           "plan",
           "plan_version",
@@ -34640,6 +34705,7 @@
           "archived",
           "type",
           "defaults",
+          "custom_properties",
           "created_at",
           "updated_at"
         ],
@@ -34660,15 +34726,27 @@
             "type": "string",
             "format": "date-time"
           },
+          "custom_properties": {
+            "type": "object",
+            "description": "Values of the tenant's feature properties, by key.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
           "defaults": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Entitlement"
             },
-            "description": "The feature's default rows: what every customer gets before any plan applies."
+            "description": "The feature's default rows, before any plan applies: each reaches the customers holding\nits product (`reach: held`) or every customer (`reach: everyone`)."
           },
           "description": {
             "type": "string"
+          },
+          "group": {
+            "type": "string",
+            "description": "Features of one product sharing a group are listed together, as one row."
           },
           "id": {
             "$ref": "#/components/schemas/FeatureId"
@@ -39074,6 +39152,7 @@
         "description": "What a row belongs to, which gives the order rows apply in.",
         "enum": [
           "feature",
+          "feature_everyone",
           "plan",
           "plan_version",
           "add_on",
@@ -39083,6 +39162,7 @@
         ],
         "x-extensible-enum": [
           "feature",
+          "feature_everyone",
           "plan",
           "plan_version",
           "add_on",
@@ -46896,6 +46976,17 @@
             ],
             "description": "`null`: the customer. Refused while the feature has rows, or counts reported by your app."
           },
+          "custom_properties": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Merged by key: `null` removes a property.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
           "defaults": {
             "type": [
               "array",
@@ -46913,6 +47004,13 @@
               "null"
             ],
             "maxLength": 4096
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` removes it."
           },
           "name": {
             "type": [

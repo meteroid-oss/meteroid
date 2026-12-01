@@ -189,7 +189,7 @@ pub async fn rate_limit_eps(
         ),
     };
     let per_second = entitlements
-        .resolve(auth.organization_id)
+        .resolve_tenant(auth.organization_id, auth.tenant_id)
         .await
         .metering_eps_rate_limit();
     let limiter = org_limiter(limiter, bucket, per_second.map(RateLimitConfig::per_second));
@@ -210,7 +210,7 @@ pub async fn rate_limit_eps(
 }
 
 /// Check the per-tenant quota of the usage cost reads, which price live usage: the environment's
-/// default, unless the organization's `usage_costs_rate_limit` entitlement sets its own.
+/// default, unless the tenant's `usage_costs_rate_limit` entitlement sets its own.
 pub async fn rate_limit_usage_costs(
     state: &AppState,
     auth: &AuthorizedAsTenant,
@@ -227,7 +227,7 @@ pub async fn rate_limit_usage_costs(
     };
     let per_minute = state
         .feature_resolver
-        .resolve(auth.organization_id)
+        .resolve_tenant(auth.organization_id, auth.tenant_id)
         .await
         .usage_costs_rate_limit();
     let limiter = org_limiter(limiter, bucket, per_minute.map(RateLimitConfig::per_minute));

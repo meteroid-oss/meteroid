@@ -24,6 +24,7 @@ pub mod definitions {
             P::Invoice => Ok(D::Invoice),
             P::CreditNote => Ok(D::CreditNote),
             P::Quote => Ok(D::Quote),
+            P::Feature => Ok(D::Feature),
             P::Unspecified => Err(invalid("entity_type is required")),
         }
     }
@@ -43,6 +44,7 @@ pub mod definitions {
             D::Invoice => P::Invoice,
             D::CreditNote => P::CreditNote,
             D::Quote => P::Quote,
+            D::Feature => P::Feature,
         };
         p as i32
     }

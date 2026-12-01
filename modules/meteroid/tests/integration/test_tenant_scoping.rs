@@ -331,6 +331,7 @@ async fn test_feature_rejects_product_of_other_tenant(#[future] test_env: TestEn
     let store = env.store();
     let (other, _) = other_tenant(&env).await;
     let feature = |product_id| FeatureNew {
+        group: None,
         tenant_id: other,
         product_id,
         name: "Feature".to_string(),
@@ -341,6 +342,7 @@ async fn test_feature_rejects_product_of_other_tenant(#[future] test_env: TestEn
         level_type_id: None,
         policy: None,
         default: None,
+        custom_properties: serde_json::Value::Null,
     };
 
     let res = store

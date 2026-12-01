@@ -279,10 +279,33 @@ export interface NavMainItem {
   new?: boolean
   /** Read permission the entry requires; of several, any one. */
   permission?: string | string[]
+  /** Whether the entry shows, e.g. not behind a hidden gate; shown when unset. */
+  useVisible?: () => boolean
+  /** The gates opening it, any one: closed, the entry leaves for its section's overview. */
+  gates?: string[]
   /** Title of the entry it follows, in its section (a core one, or another module's of the same title). */
   after?: string
   /** Other paths the entry stays selected on, e.g. a tab of its page that has its own URL. */
   also?: string[]
+}
+
+/** A feature a section's overview offers while closed, filed under the product of its gates. */
+export interface OverviewFeature {
+  label: string
+  /** Any one opens it; the first naming a product files it. */
+  gates: string[]
+}
+
+/** A picture or short video of a product of our catalog, on the overviews that offer it. */
+export interface ProductMedia {
+  /** The product's code in our catalog. */
+  product: string
+  kind: 'image' | 'video'
+  src: string
+  /** What it shows. */
+  alt: string
+  /** A video's still while it loads. */
+  poster?: string
 }
 
 /**
@@ -300,6 +323,21 @@ export interface NavMainSection {
   useCounts?: () => Record<string, number>
   /** Whether the section shows at all, e.g. a module the tenant turned on; shown when unset. */
   useVisible?: () => boolean
+  /**
+   * The page of what is closed in the section: its "More" entry while one of `features` is
+   * locked, its only one when no entry is left open.
+   */
+  overview?: string
+  features?: OverviewFeature[]
+}
+
+/** A section as the sidebar reads it: its open entries, and whether its overview has any. */
+export interface NavMainSectionState extends NavMainSection {
+  counts: Record<string, number>
+  /** One of its overview's features is locked. */
+  locked?: boolean
+  /** The entries left out as closed: the overview's entry stays selected on them. */
+  closedUrls?: string[]
 }
 
 /** A column of the customer list, after the name. */
@@ -519,10 +557,10 @@ export interface QuoteViewAttachmentsContext {
 }
 
 /** A tab of the quotes page, after Quotes. */
-/** A tab of a section page modules contribute to (Analytics, Retention, Finance, Customers, Developers), each its own route. */
+/** A tab of a section page modules contribute to (Analytics, Retention, Customers, Developers), each its own route. */
 export interface SectionTab {
   label: string
-  /** Under the tenant, e.g. `analytics/usage`; also the start of the paths the tab stays active on. */
+  /** Under the tenant, e.g. `analytics/dashboards`; also the start of the paths the tab stays active on. */
   path: string
   /** Label of the tab it follows. */
   after?: string
@@ -557,15 +595,6 @@ export interface QuoteDetailRailContext extends QuoteDetailContext {
 }
 
 /** What the page shows of the discussion inside the document. */
-/**
- * Whether the organization pays for its plan, for the environment banner: a subscribed one sees a
- * quiet tab, the others the bar with Integrate and Go live. Undefined while unknown, or where the
- * edition has no billing (the banner then reads a production tenant as gone live).
- */
-export interface OrganizationSubscription {
-  useSubscribed: () => boolean | undefined
-}
-
 export interface QuoteLineComments {
   useLineComments: (quote: DetailedQuote) => {
     /** Messages per line, keyed by the line's name. */
@@ -790,6 +819,8 @@ export interface SandboxTemplateOption {
 export type Slots = {
   /** Sections of the sidebar's main navigation, each after the core entry it names. */
   'layout.navMain': NavMainSection
+  /** Pictures and short videos of our catalog's products, in the order shown. */
+  'locked.productMedia': ProductMedia
   /** Entries of the sidebar footer, after the core entries. */
   'layout.navSecondary': NavSecondaryItem
   /** Tabs of the settings page, placed in their section. */
@@ -804,8 +835,6 @@ export type Slots = {
   'quoteDetail.tabs': DetailTab<QuoteDetailContext>
   /** Comment counts on the document's lines; the first one is used. */
   'quoteDetail.lineComments': QuoteLineComments
-  /** Whether the organization is subscribed, for the environment banner; the first one is used. */
-  'layout.subscription': OrganizationSubscription
   /** Tabs of the quotes page, after Quotes; without one, the page has no tabs. */
   'quoteList.tabs': QuoteListTab
   /** Tabs of the Offers page, after Offers and Coupons. */
@@ -814,8 +843,6 @@ export type Slots = {
   'analytics.tabs': SectionTab
   /** Tabs of the Retention pages (Billing › Retention). */
   'retention.tabs': SectionTab
-  /** Tabs of the Finance pages (Intelligence › Finance). */
-  'finance.tabs': SectionTab
   /** Tabs of the Customers pages, after Customers and Wallets. */
   'customers.tabs': SectionTab
   /** Tabs of the Developers pages, after Events, Webhooks and API keys. */

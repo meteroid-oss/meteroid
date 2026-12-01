@@ -6,6 +6,7 @@ use chrono::NaiveDateTime;
 use common_domain::ids::{EventId, TenantId};
 use common_domain::pgmq::MessageId;
 use error_stack::{Report, ResultExt};
+use meteroid_app::features::{Entitlements, gates};
 use meteroid_domain::outbox_event::{OutboxEvent, PaymentTransactionEvent};
 use meteroid_domain::pgmq::PgmqMessage;
 use meteroid_domain::webhooks_out::{
@@ -38,6 +39,7 @@ use meteroid_rest::webhooks::out_model::{
 use meteroid_rest_common::api_versions::{self, receives_v2_payloads};
 use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::repositories::WebhookOutInterface;
+use meteroid_store::repositories::tenants::TenantInterface;
 use meteroid_store::{Services, Store};
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -549,15 +551,50 @@ fn payment_message(
 pub(crate) struct WebhookOut {
     store: Arc<Store>,
     renderer: Renderer,
+    entitlements: Arc<dyn Entitlements>,
 }
 
 impl WebhookOut {
-    pub fn new(store: Arc<Store>, services: Arc<Services>) -> Self {
+    pub fn new(
+        store: Arc<Store>,
+        services: Arc<Services>,
+        entitlements: Arc<dyn Entitlements>,
+    ) -> Self {
         let renderer = Renderer {
             store: (*store).clone(),
             services: (*services).clone(),
         };
-        Self { store, renderer }
+        Self {
+            store,
+            renderer,
+            entitlements,
+        }
+    }
+
+    /// Whether each tenant's Customer Signals gate is open. A tenant missing from the answer could
+    /// not be told (lookup failure, entitlement outage): its signal events are retried.
+    async fn customer_signals_open(&self, tenant_ids: &[TenantId]) -> HashMap<TenantId, bool> {
+        if tenant_ids.is_empty() {
+            return HashMap::new();
+        }
+        let tenants = match self.store.find_tenants_by_ids(tenant_ids).await {
+            Ok(tenants) => tenants,
+            Err(e) => {
+                log::warn!("webhook_out: tenant lookup for the signals gate failed: {e:?}");
+                return HashMap::new();
+            }
+        };
+        let mut open = HashMap::with_capacity(tenants.len());
+        for row in tenants {
+            let resolved = self
+                .entitlements
+                .resolve_tenant(row.tenant.organization_id, row.tenant.id)
+                .await;
+            if !resolved.is_outage() {
+                open.insert(row.tenant.id, resolved.is_enabled(gates::CUSTOMER_SIGNALS));
+            }
+        }
+        open
     }
 
     #[tracing::instrument(skip_all, fields(
@@ -723,6 +760,15 @@ fn v2_only_event_type(event: &OutboxEvent) -> Option<WebhookOutEventTypeEnum> {
     }
 }
 
+fn is_customer_signal(event: &OutboxEvent) -> bool {
+    matches!(
+        event,
+        OutboxEvent::CustomerSignalRaised(_)
+            | OutboxEvent::CustomerSignalEscalated(_)
+            | OutboxEvent::CustomerSignalResolved(_)
+    )
+}
+
 pub(crate) fn is_beta_event_type(event_type: &str) -> bool {
     WebhookOutEventTypeEnum::from_str(event_type).is_ok_and(|event| event.group().is_beta())
 }
@@ -773,6 +819,15 @@ impl PgmqHandler for WebhookOut {
                 .push(endpoint);
         }
 
+        let signal_tenants: Vec<TenantId> = msg_id_to_out_evt
+            .iter()
+            .filter(|(_, e)| is_customer_signal(e) && by_tenant.contains_key(&e.tenant_id()))
+            .map(|(_, e)| e.tenant_id())
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        let signals_open = self.customer_signals_open(&signal_tenants).await;
+
         let mut succeeded = Vec::new();
         let mut failed = decoded.failed;
 
@@ -781,6 +836,20 @@ impl PgmqHandler for WebhookOut {
                 .get(&event.tenant_id())
                 .map(Vec::as_slice)
                 .unwrap_or(&[]);
+            // A signal leaves only under Customer Signals: while it is closed the event is dropped.
+            if is_customer_signal(&event) && !endpoints.is_empty() {
+                match signals_open.get(&event.tenant_id()) {
+                    Some(true) => {}
+                    Some(false) => {
+                        succeeded.push(msg_id);
+                        continue;
+                    }
+                    None => {
+                        failed.push((msg_id, "customer signals gate unresolved".to_owned()));
+                        continue;
+                    }
+                }
+            }
             let recorded_at = recorded_at
                 .get(&msg_id.0)
                 .copied()

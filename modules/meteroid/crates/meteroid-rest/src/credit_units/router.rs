@@ -137,8 +137,13 @@ pub async fn create_credit_unit(
     ApiValid(ApiJson(payload)): ApiValid<ApiJson<CreditUnitCreateRequest>>,
 ) -> Result<impl IntoResponse, RestApiError> {
     let new = create_req_to_domain(auth.tenant_id, payload)?;
-    ensure_credit_pricing_allowed(state.feature_resolver.as_ref(), auth.organization_id, true)
-        .await?;
+    ensure_credit_pricing_allowed(
+        state.feature_resolver.as_ref(),
+        auth.organization_id,
+        auth.tenant_id,
+        true,
+    )
+    .await?;
     let created = state
         .store
         .create_credit_unit(new)
@@ -183,6 +188,7 @@ pub async fn update_credit_unit(
     ensure_credit_pricing_allowed(
         state.feature_resolver.as_ref(),
         auth.organization_id,
+        auth.tenant_id,
         patch.archived == Some(false),
     )
     .await?;

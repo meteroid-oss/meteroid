@@ -481,7 +481,9 @@ fn check_reason(reason: CheckReason, value: Option<&GrantValue>) -> EntitlementC
 
 fn entity_ref(entity: EntitlementEntityId) -> String {
     match entity {
-        EntitlementEntityId::Feature(id) => id.to_string(),
+        EntitlementEntityId::Feature(id) | EntitlementEntityId::FeatureEveryone(id) => {
+            id.to_string()
+        }
         EntitlementEntityId::Plan(id) => id.to_string(),
         EntitlementEntityId::PlanVersion(id) => id.to_string(),
         EntitlementEntityId::AddOn(id) => id.to_string(),

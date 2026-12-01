@@ -6,7 +6,7 @@ use crate::v2::entitlements::model::{
     Codes, EntitlementInput, FeatureKey, FeatureKind, Policy, checked_policy,
 };
 use crate::v2::entitlements::{Entitlement, canonical, own_defaults};
-use crate::v2::extract::{Body, Path, Query};
+use crate::v2::extract::{Body, Path, Query, merge_patch};
 use crate::v2::idempotency::committed_write;
 use crate::v2::ids;
 use crate::v2::pagination::{Cursor, ListQuery, Order, keyset};
@@ -23,18 +23,21 @@ use common_domain::ids::{
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::StatusCode;
 use meteroid_app::features::ensure_credit_limits_allowed;
+use meteroid_domain::custom_property_definitions::validate_and_normalize_keeping_held;
 use meteroid_domain::entitlement_policy::FeaturePolicy;
 use meteroid_domain::entitlement_policy::LimitCounting;
 use meteroid_domain::entitlements::{
     self as domain, FeatureKind as DomainKind, FeatureNew, FeatureProductRef, FeatureUpdate,
-    ValueType,
+    ValueType, feature_group,
 };
-use meteroid_domain::enums::FeatureStatusEnum;
+use meteroid_domain::enums::{CustomPropertyEntityType, FeatureStatusEnum};
 use meteroid_domain::errors::StoreError;
 use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 use meteroid_store::repositories::entitlements::{EntitlementsInterface, FeaturePageFilter};
-use meteroid_store::repositories::{CreditUnitsInterface, ManagedQuantitiesInterface};
+use meteroid_store::repositories::{
+    CreditUnitsInterface, CustomPropertyDefinitionsInterface, ManagedQuantitiesInterface,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use utoipa::{IntoParams, ToSchema};
@@ -184,8 +187,15 @@ pub struct Feature {
     /// whole. A customer is entitled only where a row gives a value at this level.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub applies_per: Option<ResourceTypeRef>,
-    /// The feature's default rows: what every customer gets before any plan applies.
+    /// The feature's default rows, before any plan applies: each reaches the customers holding
+    /// its product (`reach: held`) or every customer (`reach: everyone`).
     pub defaults: Vec<Entitlement>,
+    /// Values of the tenant's feature properties, by key.
+    #[schema(value_type = HashMap<String, Value>)]
+    pub custom_properties: serde_json::Value,
+    /// Features of one product sharing a group are listed together, as one row.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
     pub created_at: ApiDateTime,
     pub updated_at: ApiDateTime,
 }
@@ -237,10 +247,19 @@ pub struct CreateFeature {
     /// as a whole.
     #[serde(default)]
     pub applies_per: Option<String>,
-    /// The default rows, each naming this feature (its code): what every customer gets before
-    /// any plan applies.
+    /// The default rows, each naming this feature (its code), before any plan applies: where
+    /// its product is held, or for every customer with `reach: everyone`.
     #[serde(default)]
     pub defaults: Vec<EntitlementInput>,
+    /// Values of the tenant's feature properties, by key, checked against their definitions
+    /// (`GET /custom-property-definitions`).
+    #[serde(default)]
+    #[schema(value_type = Option<HashMap<String, Value>>)]
+    pub custom_properties: Option<serde_json::Value>,
+    /// Features of one product sharing a group are listed together, as one row; at most 64
+    /// characters.
+    #[serde(default)]
+    pub group: Option<String>,
 }
 
 /// A merge patch of the type's fields that change; the others, sent, must read as they are.
@@ -301,6 +320,14 @@ pub struct UpdateFeature {
     /// Replaces the default rows; `[]` removes them.
     #[serde(default)]
     pub defaults: Option<Vec<EntitlementInput>>,
+    /// Merged by key: `null` removes a property.
+    #[serde(default, with = "::serde_with::rust::double_option")]
+    #[schema(value_type = Option<HashMap<String, Value>>)]
+    pub custom_properties: Option<Option<serde_json::Value>>,
+    /// `null` removes it.
+    #[serde(default, with = "::serde_with::rust::double_option")]
+    #[schema(value_type = Option<String>)]
+    pub group: Option<Option<String>>,
 }
 
 // ── Mapping ─────────────────────────────────────────────────────────
@@ -727,8 +754,14 @@ impl FeatureCodes {
             unit: feature.unit,
             applies_per: feature.level_type_id.map(|id| self.codes.type_ref(id)),
             defaults: canonical(&self.codes, feature.defaults),
+            custom_properties: if feature.custom_properties.is_object() {
+                feature.custom_properties
+            } else {
+                serde_json::Value::Object(serde_json::Map::new())
+            },
             created_at: feature.created_at.into(),
             updated_at: feature.updated_at.into(),
+            group: feature.group,
         }
     }
 }
@@ -822,6 +855,31 @@ async fn found(
         }
         Err(problem) => Err(problem),
     }
+}
+
+/// `bag` checked against the tenant's feature definitions, refused at `/custom_properties`; the
+/// store checks it again as it writes.
+async fn check_properties(
+    state: &AppState,
+    tenant_id: TenantId,
+    bag: &serde_json::Value,
+    current: &serde_json::Value,
+) -> Result<(), Problem> {
+    const PATH: &str = "/custom_properties";
+    if !bag.is_object() {
+        return Err(Problem::field(
+            PATH,
+            "invalid",
+            "Custom properties are an object of values by key",
+        ));
+    }
+    let definitions = state
+        .store
+        .list_custom_property_definitions(tenant_id, Some(CustomPropertyEntityType::Feature), false)
+        .await?;
+    validate_and_normalize_keeping_held(&definitions, bag, current)
+        .map(|_| ())
+        .map_err(|error| Problem::field(PATH, "invalid", error.to_string()))
 }
 
 fn archived_conflict(feature: &domain::Feature) -> Problem {
@@ -1028,6 +1086,7 @@ pub async fn create_feature(
     ensure_credit_limits_allowed(
         state.feature_resolver.as_ref(),
         auth.organization_id,
+        tenant_id,
         counted_from_credits,
     )
     .await
@@ -1057,6 +1116,9 @@ pub async fn create_feature(
         Some(raw) => Some(level_of(&state, tenant_id, raw, "/applies_per").await?),
         None => None,
     };
+    if let Some(bag) = &body.custom_properties {
+        check_properties(&state, tenant_id, bag, &serde_json::json!({})).await?;
+    }
     // The defaults are checked against the feature as it is being created, under its own id.
     let now = common_clock::now();
     let id = FeatureId::new();
@@ -1078,7 +1140,11 @@ pub async fn create_feature(
         created_at: now,
         updated_at: now,
         defaults: Vec::new(),
+        custom_properties: serde_json::json!({}),
+        group: None,
     };
+    let group = feature_group(body.group.clone())
+        .map_err(|message| Problem::field("/group", "invalid", message))?;
     let defaults = own_defaults(
         &state,
         tenant_id,
@@ -1093,6 +1159,7 @@ pub async fn create_feature(
             &auth.as_actor(),
             id,
             FeatureNew {
+                group,
                 tenant_id,
                 product_id,
                 name,
@@ -1103,6 +1170,10 @@ pub async fn create_feature(
                 level_type_id,
                 policy,
                 default: None,
+                custom_properties: body
+                    .custom_properties
+                    .clone()
+                    .unwrap_or(serde_json::Value::Null),
             },
             per_unit_of,
             defaults,
@@ -1295,6 +1366,13 @@ pub async fn update_feature(
     };
     update.name = body.name.as_deref().map(|name| name.trim().to_owned());
     update.description = body.description.clone();
+    update.group = match &body.group {
+        None => None,
+        Some(group) => Some(
+            feature_group(group.clone())
+                .map_err(|message| Problem::field("/group", "invalid", message))?,
+        ),
+    };
     update.product_id = match &body.product {
         None => None,
         Some(None) => Some(None),
@@ -1318,6 +1396,26 @@ pub async fn update_feature(
             level_of(&state, tenant_id, raw, "/applies_per").await?,
         )),
     };
+    if let Some(patch) = &body.custom_properties {
+        // The whole bag as patched: a property cleared is gone, and `null` clears them all.
+        let bag = match patch {
+            None => serde_json::Value::Object(serde_json::Map::new()),
+            Some(patch) if patch.is_object() => {
+                let mut bag = current.custom_properties.clone();
+                merge_patch(&mut bag, patch);
+                bag
+            }
+            Some(_) => {
+                return Err(Problem::field(
+                    "/custom_properties",
+                    "invalid",
+                    "Custom properties are an object of values by key",
+                ));
+            }
+        };
+        check_properties(&state, tenant_id, &bag, &current.custom_properties).await?;
+        update.custom_properties = Some(bag);
+    }
     let defaults = match &body.defaults {
         None => None,
         Some(inputs) => Some(
@@ -1348,6 +1446,9 @@ pub async fn update_feature(
     if defaults.is_some() {
         parts.push("/defaults");
     }
+    if update.custom_properties.is_some() {
+        parts.push("/custom_properties");
+    }
     let pointer = match parts.as_slice() {
         [one] => Some(*one),
         _ => None,
@@ -1360,7 +1461,9 @@ pub async fn update_feature(
         || update.select_options.is_some()
         || update.select_ordered.is_some()
         || update.level_type_id.is_some()
-        || update.policy.is_some();
+        || update.policy.is_some()
+        || update.custom_properties.is_some()
+        || update.group.is_some();
     let updated = state
         .store
         .update_feature_with_defaults(
@@ -1590,10 +1693,12 @@ mod examples {
                 "effect": "set",
                 "level": "customer",
                 "owner": {"type": "feature", "id": feature},
+                "reach": "held",
                 "created_by": {"type": "api_key", "id": "tkn_2aS4dF6gH8jK1lZ3xC5vB7"},
                 "created_at": CREATED_AT,
                 "updated_at": CREATED_AT
             }],
+            "custom_properties": {},
             "created_at": CREATED_AT,
             "updated_at": CREATED_AT
         })
@@ -1619,6 +1724,7 @@ mod examples {
             "unit": "projects",
             "applies_per": {"id": "rty_5tY7uI9oP1aS3dF5gH7jK9", "code": "site"},
             "defaults": [],
+            "custom_properties": {},
             "created_at": CREATED_AT,
             "updated_at": CREATED_AT
         })
@@ -1651,10 +1757,12 @@ mod examples {
                 "effect": "set",
                 "level": "customer",
                 "owner": {"type": "feature", "id": feature},
+                "reach": "held",
                 "created_by": {"type": "api_key", "id": "tkn_2aS4dF6gH8jK1lZ3xC5vB7"},
                 "created_at": CREATED_AT,
                 "updated_at": CREATED_AT
             }],
+            "custom_properties": {},
             "created_at": CREATED_AT,
             "updated_at": CREATED_AT
         })

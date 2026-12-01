@@ -8,7 +8,6 @@ import {
   Coins,
   CreditCard,
   FileText,
-  FlaskConical,
   Landmark,
   Layers,
   Mail,
@@ -28,7 +27,6 @@ import { editionId, placeAfter, slotItems, useVisibleItems } from '@/edition'
 import { BatchJobsTab } from '@/features/batch-jobs/BatchJobsTab'
 import { CustomerEmailsTab } from '@/features/customer-emails/CustomerEmailsTab'
 import { DeliveryModeBadge } from '@/features/customer-emails/DeliveryView'
-import { CheckPlayground } from '@/features/entitlements/explain/CheckPlayground'
 import { SecuritySection } from '@/features/settings/SecuritySection'
 import { SettingsSearch } from '@/features/settings/SettingsSearch'
 import { findSettingsText, type SettingsSearchEntry } from '@/features/settings/settingsSearchIndex'
@@ -51,7 +49,6 @@ import {
   useIsExpressOrganization,
 } from '@/hooks/useIsExpressOrganization'
 import { useTenant } from '@/hooks/useTenant'
-import { env } from '@/lib/env'
 import { EmailDeliveryMode, TenantEnvironmentEnum } from '@/rpc/api/tenants/v1/models_pb'
 
 import type { SettingsSectionTitle } from '@/edition/types'
@@ -135,7 +132,7 @@ export const TenantSettings: FunctionComponent = () => {
       title: 'Workspace',
       items: [
         { value: 'general', label: 'General', icon: Settings2, show: !isExpress, content: <GeneralTab /> },
-        { value: 'enterprise', label: 'Enterprise', title: 'Meteroid Enterprise', icon: Briefcase, show: editionId === 'oss', content: <EnterpriseTab /> },
+        { value: 'enterprise', label: 'Enterprise', title: 'Meteroid Enterprise', icon: Briefcase, show: editionId() === 'oss', content: <EnterpriseTab /> },
       ],
     },
     {
@@ -147,7 +144,7 @@ export const TenantSettings: FunctionComponent = () => {
         { value: 'taxes', label: 'Taxes', icon: Landmark, show: true, content: <TaxesTab /> },
         { value: 'payments', label: 'Payment methods', icon: CreditCard, show: true, content: <PaymentMethodsTab /> },
         { value: 'emails', label: 'Customer emails', icon: Mail, show: true, content: <CustomerEmailsTab />, badge: emailsBadge },
-        { value: 'renewals', label: 'Renewals', icon: CalendarClock, show: editionId !== 'oss', content: <RenewalsTab /> },
+        { value: 'renewals', label: 'Renewals', icon: CalendarClock, show: editionId() !== 'oss', content: <RenewalsTab /> },
       ],
     },
     {
@@ -175,7 +172,6 @@ export const TenantSettings: FunctionComponent = () => {
       title: 'Developers',
       items: [
         { value: 'api-docs', label: 'API docs', icon: FileText, show: true, content: <ApiDocsTab /> },
-        { value: 'test-check', label: 'Test a check', icon: FlaskConical, show: !isExpress && env.entitlementsEnabled, content: <CheckPlayground /> },
       ],
     },
   ]

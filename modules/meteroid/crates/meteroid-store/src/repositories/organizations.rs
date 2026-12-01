@@ -239,6 +239,7 @@ impl OrganizationsInterface for Store {
             trade_name: organization.trade_name.clone(),
             default_country: organization.country.clone(),
             is_express: false,
+            created_by: Some(user_id),
         };
 
         // TODO trigger sandbox init ?
@@ -260,6 +261,8 @@ impl OrganizationsInterface for Store {
         let (org_created, tenant_created) = self
             .transaction_with(&mut conn, |conn| {
                 async move {
+                    refuse_organization_limit(conn, &self.settings.organization_limits, user_id)
+                        .await?;
                     let org_created = OrganizationRowNew::insert(&org, conn)
                         .await
                         .map_err(Into::<Report<StoreError>>::into)?;
@@ -972,6 +975,7 @@ impl OrganizationsInterface for Store {
             trade_name: organization.trade_name.clone(),
             default_country: organization.country.clone(),
             is_express: true,
+            created_by: Some(user_id),
         };
 
         let org_member = OrganizationMemberRow {
@@ -991,6 +995,8 @@ impl OrganizationsInterface for Store {
         let (org_created, tenant_created) = self
             .transaction_with(&mut conn, |conn| {
                 async move {
+                    refuse_organization_limit(conn, &self.settings.organization_limits, user_id)
+                        .await?;
                     let org_created = OrganizationRowNew::insert(&org, conn)
                         .await
                         .map_err(Into::<Report<StoreError>>::into)?;
@@ -1208,6 +1214,32 @@ pub async fn require_org_admin(
         error_stack::bail!(StoreError::InvalidArgument(format!(
             "only organization admins can manage {manages}"
         )));
+    }
+    Ok(())
+}
+
+/// Refuses an organization past the ones `user_id` may create, counted with the user locked.
+async fn refuse_organization_limit(
+    conn: &mut PgConn,
+    limits: &crate::store::OrganizationLimits,
+    user_id: UserId,
+) -> StoreResult<()> {
+    if limits.per_user.is_none() {
+        return Ok(());
+    }
+    let user = UserRow::find_by_id(conn, user_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+    let Some(limit) = limits.for_email(&user.email) else {
+        return Ok(());
+    };
+    let created = OrganizationRow::lock_and_count_created_by(conn, user_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+    if created >= i64::from(limit) {
+        return Err(Report::new(StoreError::FailedPrecondition(format!(
+            "You can create up to {limit} organizations; you can still join others by invitation"
+        ))));
     }
     Ok(())
 }

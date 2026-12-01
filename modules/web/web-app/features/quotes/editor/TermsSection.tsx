@@ -31,7 +31,7 @@ import { EditorSection } from '@/features/quotes/editor/EditorSection'
 import { ACTIVATION_LABELS, PAYMENT_SWITCH_LABELS } from '@/features/quotes/editor/quoteLabels'
 import { DECIDE_AT_THE_END } from '@/features/quotes/quoteTrial'
 import { PlanLockChip } from '@/features/settings/components/PlanLockChip'
-import { entitlementCodes, useEntitlement } from '@/hooks/useEntitlement'
+import { entitlementCodes, useGate } from '@/hooks/useEntitlement'
 import { useQuery } from '@/lib/connectrpc'
 import { formatDefaultNetTerms } from '@/lib/mapping/priceToSubscriptionFee'
 import {
@@ -100,8 +100,8 @@ export const TermsSection = ({
   const { control, setValue, formState } = useFormContext<QuoteFormValues>()
   const trialDays = useWatch({ control, name: 'trial_duration' })
   const [offerMode = 'plan', offerId] = useWatch({ control, name: ['offer', 'offer_id'] })
-  const catalogAvailable =
-    useEntitlement(entitlementCodes.SUBSCRIPTION_PHASES) && hasSlot('quoteCreate.offer')
+  const offersGate = useGate(entitlementCodes.OFFERS)
+  const catalogAvailable = offersGate === 'open' && hasSlot('quoteCreate.offer')
   const planStartOffer = useQuery(
     getPlanStartOffer,
     planId && offerMode === 'plan' ? { planId } : skipToken
@@ -286,12 +286,14 @@ export const TermsSection = ({
                 <SelectContent>
                   <SelectItem value="plan">The plan&apos;s</SelectItem>
                   <SelectItem value="none">None</SelectItem>
-                  <SelectItem value="catalog" disabled={!catalogAvailable}>
-                    <span className="flex items-center gap-2">
-                      Catalog offer
-                      {!catalogAvailable && <PlanLockChip />}
-                    </span>
-                  </SelectItem>
+                  {offersGate !== 'hidden' && (
+                    <SelectItem value="catalog" disabled={!catalogAvailable}>
+                      <span className="flex items-center gap-2">
+                        Catalog offer
+                        {!catalogAvailable && <PlanLockChip />}
+                      </span>
+                    </SelectItem>
+                  )}
                 </SelectContent>
               </Select>
             )}

@@ -261,7 +261,7 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
             .map_err(Into::<PortalCustomerApiError>::into)
         };
         let self_service = gate(meteroid_app::features::gates::PORTAL_SELF_SERVICE).await?;
-        let embedding_allowed = gate(meteroid_app::features::gates::PORTAL_EMBEDDING).await?;
+        let embedding_allowed = gate(meteroid_app::features::gates::BRANDED_EXPERIENCE).await?;
         let embed_origins = self
             .store
             .get_portal_embed_origins(tenant)

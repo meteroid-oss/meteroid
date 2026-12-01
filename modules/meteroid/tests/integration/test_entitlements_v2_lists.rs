@@ -45,6 +45,7 @@ fn new_feature(
     default: Option<GrantValue>,
 ) -> FeatureNew {
     FeatureNew {
+        group: None,
         tenant_id: TENANT_ID,
         product_id,
         name: name.into(),
@@ -55,6 +56,7 @@ fn new_feature(
         level_type_id: None,
         policy: None,
         default,
+        custom_properties: serde_json::Value::Null,
     }
 }
 
@@ -322,7 +324,7 @@ async fn a_products_defaults_are_its_own_features(#[future] test_env: TestEnv) {
                     &actor,
                     TENANT_ID,
                     PRODUCT_PLATFORM_FEE_ID,
-                    vec![on(&export), on(stranger)],
+                    vec![on(&export).into(), on(stranger).into()],
                 )
                 .await,
         );
@@ -335,7 +337,7 @@ async fn a_products_defaults_are_its_own_features(#[future] test_env: TestEnv) {
             &actor,
             TENANT_ID,
             PRODUCT_PLATFORM_FEE_ID,
-            vec![on(&export)],
+            vec![on(&export).into()],
         )
         .await
         .expect("the product's defaults");
@@ -386,7 +388,7 @@ async fn a_feature_and_its_defaults_are_written_together(#[future] test_env: Tes
                 TENANT_ID,
                 Some(renamed("Single sign-on")),
                 None,
-                Some(vec![on(&other)]),
+                Some(vec![on(&other).into()]),
             )
             .await,
     );
@@ -402,10 +404,9 @@ async fn a_feature_and_its_defaults_are_written_together(#[future] test_env: Tes
             TENANT_ID,
             Some(renamed("Single sign-on")),
             None,
-            Some(vec![EntitlementSpec::new(
-                sso.id,
-                GrantValue::Boolean(false),
-            )]),
+            Some(vec![
+                EntitlementSpec::new(sso.id, GrantValue::Boolean(false)).into(),
+            ]),
         )
         .await
         .expect("both written");
@@ -471,6 +472,7 @@ async fn features_are_read_in_keyset_pages(#[future] test_env: TestEnv) {
         feature(
             &env,
             FeatureNew {
+                group: None,
                 level_type_id: Some(site.id),
                 ..boolean("pages", None)
             },

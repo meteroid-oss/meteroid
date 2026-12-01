@@ -1,5 +1,5 @@
 //! `/api/v2/custom-property-definitions` (ADR-0013 §18): the properties a tenant defines on its
-//! customers, subscriptions, invoices, credit notes and quotes, which those resources'
+//! customers, subscriptions, invoices, credit notes, quotes and features, which those resources'
 //! `custom_properties` are checked against. Core reads them, as v1 does; creating, changing and
 //! archiving them is the Enterprise `custom-properties` module's (its `RestRoutes::v2`), which
 //! uses the model and the checks here.
@@ -40,6 +40,7 @@ pub enum CustomPropertyEntity {
     Invoice,
     CreditNote,
     Quote,
+    Feature,
 }
 
 impl From<CustomPropertyEntity> for DomainEntity {
@@ -50,6 +51,7 @@ impl From<CustomPropertyEntity> for DomainEntity {
             CustomPropertyEntity::Invoice => DomainEntity::Invoice,
             CustomPropertyEntity::CreditNote => DomainEntity::CreditNote,
             CustomPropertyEntity::Quote => DomainEntity::Quote,
+            CustomPropertyEntity::Feature => DomainEntity::Feature,
         }
     }
 }
@@ -62,6 +64,7 @@ impl From<DomainEntity> for CustomPropertyEntity {
             DomainEntity::Invoice => CustomPropertyEntity::Invoice,
             DomainEntity::CreditNote => CustomPropertyEntity::CreditNote,
             DomainEntity::Quote => CustomPropertyEntity::Quote,
+            DomainEntity::Feature => CustomPropertyEntity::Feature,
         }
     }
 }

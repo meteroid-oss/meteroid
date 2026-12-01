@@ -946,6 +946,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ade8366b8bd5ba243f0a58f036cc0ca8a2f069cff1a2351ef1cac6b083e16fc0"
 
 [[package]]
+name = "catalog-sync"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "clap",
+ "hex",
+ "http-client-tracing",
+ "reqwest 0.13.5",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml 0.9.12+spec-1.1.0",
+ "url",
+ "validator",
+ "workspace-hack",
+]
+
+[[package]]
 name = "cbc"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4963,6 +4984,7 @@ dependencies = [
  "base62",
  "base64 0.22.1",
  "bytes",
+ "catalog-sync",
  "chrono",
  "clickhouse",
  "common-clock",
@@ -9581,10 +9603,12 @@ version = "0.9.12+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf92845e79fc2e2def6a5d828f0801e29a2f8acc037becc5ab08595c7d5e9863"
 dependencies = [
+ "indexmap 2.14.2",
  "serde_core",
  "serde_spanned 1.1.3",
  "toml_datetime 0.7.5+spec-1.1.0",
  "toml_parser",
+ "toml_writer",
  "winnow 0.7.15",
 ]
 
@@ -11336,6 +11360,8 @@ dependencies = [
  "tokio-rustls",
  "tokio-stream",
  "tokio-util",
+ "toml 0.9.12+spec-1.1.0",
+ "toml_datetime 0.7.5+spec-1.1.0",
  "toml_datetime 1.1.3+spec-1.1.0",
  "toml_parser",
  "tonic",
@@ -11350,6 +11376,7 @@ dependencies = [
  "unic-langid-impl",
  "url",
  "uuid",
+ "validator",
  "winnow 0.7.15",
  "winnow 1.0.5",
  "writeable",

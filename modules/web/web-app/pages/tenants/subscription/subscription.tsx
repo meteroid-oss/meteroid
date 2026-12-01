@@ -421,7 +421,7 @@ export const Subscription = () => {
             Automatic · no payment method
           </span>
         </TooltipTrigger>
-        <TooltipContent multiline className="max-w-xs">
+        <TooltipContent className="max-w-xs">
           Invoices are charged automatically, but this customer has no payment method on file, so
           they stay unpaid until one is added.
         </TooltipContent>

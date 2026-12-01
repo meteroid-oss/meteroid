@@ -23,7 +23,6 @@ import { EvaluateFor } from '@/features/entitlements/explain/EvaluateFor'
 import {
   type Target,
   curlPost,
-  isTargetReady,
   restCheckBody,
 } from '@/features/entitlements/explain/checkRequest'
 import { useExplain } from '@/features/entitlements/explain/useExplain'
@@ -110,7 +109,7 @@ export const ExplainDialog = ({
           />
         )}
 
-        {feature && customerId && isTargetReady(target) && check.isLoading && (
+        {feature && customerId && check.isLoading && (
           <Skeleton className="h-32 w-full" />
         )}
         {customerId && check.error && (

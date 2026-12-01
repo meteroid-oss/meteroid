@@ -23,7 +23,6 @@ import { ComputationTrace } from '@/features/entitlements/explain/ComputationTra
 import { EvaluateFor } from '@/features/entitlements/explain/EvaluateFor'
 import {
   type Target,
-  isTargetReady,
   targetRequest,
 } from '@/features/entitlements/explain/checkRequest'
 import {
@@ -73,7 +72,7 @@ export const EffectiveEntitlementsCard = ({ customerId, customerName, creditPaid
   const { types, byId: typesById } = useResourceTypes()
   const [target, setTarget] = useState<Target>({ kind: 'customer' })
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
-  const evaluated: Target = isTargetReady(target) ? target : { kind: 'customer' }
+  const evaluated: Target = target
 
   const snapshot = useQuery(getEntitlementSnapshot, { customerId, ...targetRequest(evaluated) })
   const featuresQuery = useQuery(listFeatures, {

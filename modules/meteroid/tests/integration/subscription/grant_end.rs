@@ -98,6 +98,7 @@ async fn feature(env: &TestEnv, code: &str) -> FeatureId {
         .create_feature(
             Actor::System,
             FeatureNew {
+                group: None,
                 tenant_id: TENANT_ID,
                 product_id: None,
                 name: code.into(),
@@ -108,6 +109,7 @@ async fn feature(env: &TestEnv, code: &str) -> FeatureId {
                 level_type_id: None,
                 policy: None,
                 default: None,
+                custom_properties: serde_json::Value::Null,
             },
         )
         .await

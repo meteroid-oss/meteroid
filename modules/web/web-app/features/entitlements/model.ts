@@ -78,12 +78,18 @@ export const appliesPerLabel = (f: Feature, types: Types) => {
 // ── Sources and effects ───────────────────────────────────────────────────────
 
 export type Owner = Exclude<EntitlementEntity['EntityId'], { case: undefined }>
-export type Source = 'default' | 'plan' | 'subscription' | 'addOn' | 'customer' | 'resource'
+export type Source =
+  'everyone' | 'default' | 'plan' | 'subscription' | 'addOn' | 'customer' | 'resource'
+
+/** A feature's own default rows, where its product is held or for everyone. */
+export const isDefaultSource = (source: Source) => source === 'default' || source === 'everyone'
 
 export const sourceOf = (owner: Owner, resourceId?: string): Source => {
   switch (owner.case) {
     case 'featureId':
       return 'default'
+    case 'featureEveryoneId':
+      return 'everyone'
     case 'planId':
     case 'planVersionId':
       return 'plan'
@@ -450,6 +456,7 @@ export type FoldRow = {
 }
 
 const TIER_SOURCE: Record<Tier, Source> = {
+  [Tier.EVERYONE]: 'everyone',
   [Tier.DEFAULT]: 'default',
   [Tier.PLAN]: 'plan',
   [Tier.PLAN_VERSION]: 'plan',
@@ -458,6 +465,18 @@ const TIER_SOURCE: Record<Tier, Source> = {
   [Tier.CUSTOMER]: 'customer',
   [Tier.RESOURCE_OVERRIDE]: 'resource',
 }
+
+/** The server's tier order, lowest first; `Tier`'s numbers put `EVERYONE` last. */
+const TIER_ORDER: Tier[] = [
+  Tier.EVERYONE,
+  Tier.DEFAULT,
+  Tier.PLAN,
+  Tier.PLAN_VERSION,
+  Tier.SUBSCRIPTION,
+  Tier.ADD_ON,
+  Tier.CUSTOMER,
+  Tier.RESOURCE_OVERRIDE,
+]
 
 // On/off rows (a credit limit's too) carry no amount for units to multiply.
 const granted = (r: FoldRow & { value: EntitlementValue }, f: Feature): EntitlementValue => {
@@ -487,7 +506,9 @@ export function foldRows(
 ): { value: EntitlementValue | undefined; applied: string[] } {
   let acc: Acc = ownLevel ? undefined : 'unconstrained'
   let applied: string[] = []
-  const tiers = [...new Set(rows.map(r => r.tier))].sort((a, b) => a - b)
+  const tiers = [...new Set(rows.map(r => r.tier))].sort(
+    (a, b) => TIER_ORDER.indexOf(a) - TIER_ORDER.indexOf(b)
+  )
   for (const tier of tiers) {
     const allowed = allowedEffects(TIER_SOURCE[tier], isOrdered(f))
     const kept = rows.filter(
@@ -753,6 +774,7 @@ export const policyFromForm = (
 // ── Explain ───────────────────────────────────────────────────────────────────
 
 export const TIER_LABEL: Record<Tier, string> = {
+  [Tier.EVERYONE]: 'Default for everyone',
   [Tier.DEFAULT]: 'Default',
   [Tier.PLAN]: 'Plan',
   [Tier.PLAN_VERSION]: 'Plan version',

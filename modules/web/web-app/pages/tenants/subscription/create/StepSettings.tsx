@@ -37,8 +37,7 @@ import { grantsFromProto } from '@/features/offers/grants'
 import { offerSummary } from '@/features/offers/offers'
 import { useTrialPlans } from '@/features/plans/trial/TrialTermsFields'
 import { THIS_PLAN, toTrialForm, trialChips } from '@/features/plans/trial/trialTerms'
-import { useResourceTypes } from '@/features/resources/hooks'
-import { SubscribedFor } from '@/features/subscriptions/SubscribedFor'
+import { entitlementCodes, useListed } from '@/hooks/useEntitlement'
 import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
 import { mapDatev2 } from '@/lib/mapping'
@@ -133,7 +132,6 @@ export const useDefaultNetTerms = (state: CreateSubscriptionState) => {
 export const StepSettings = () => {
   const { previousStep, nextStep } = useWizard()
   const [state, setState] = useAtom(createSubscriptionAtom)
-  const { hasTypes } = useResourceTypes()
 
   // Fetch customer to get invoicing entity ID
   const customerQuery = useQuery(
@@ -155,11 +153,15 @@ export const StepSettings = () => {
   const planCurrency = planQuery.data?.plan?.version?.currency
   const planId = planQuery.data?.plan?.plan?.id
 
+  const minimumListed = useListed(entitlementCodes.MINIMUM_COMMITMENTS)
+  const offersListed = useListed(entitlementCodes.OFFERS)
+  const phasesListed = useListed(entitlementCodes.MULTIPLE_PHASES)
+  const minimumShown = hasSlot('subscriptionCreate.minimumCommitment') && minimumListed
   // Plan components for the minimum-commitment scope picker (same query key as elsewhere → cache hit).
   const minimumComponentsQuery = useQuery(
     listPriceComponents,
     { planVersionId: state.planVersionId! },
-    { enabled: !!state.planVersionId && hasSlot('subscriptionCreate.minimumCommitment') }
+    { enabled: !!state.planVersionId && minimumShown }
   )
 
   const effectivePrices = useEffectivePrices(state)
@@ -295,7 +297,7 @@ export const StepSettings = () => {
       disabled: startOfferLoaded && !planStartOffer,
     },
     { value: 'none', label: 'None' },
-    ...(hasSlot('subscriptionCreate.offer')
+    ...(hasSlot('subscriptionCreate.offer') && offersListed
       ? [{ value: 'catalog' as const, label: 'Catalog offer', hint: 'In place of the plan’s' }]
       : []),
   ]
@@ -395,18 +397,6 @@ export const StepSettings = () => {
   return (
     <Form {...methods}>
       <form onSubmit={methods.handleSubmit(onSubmit)} className="space-y-6">
-        {hasTypes && state.customerId && (
-          <PageSection className="fadeIn" header={{ title: 'Subscribed for' }}>
-            <SubscribedFor
-              customerId={state.customerId}
-              customerName={customerQuery.data?.customer?.name ?? 'The customer'}
-              planName={planQuery.data?.plan?.plan?.name}
-              soldForTypeId={planQuery.data?.plan?.plan?.soldForResourceTypeId}
-              value={state.resourceId}
-              onChange={resourceId => setState(prev => ({ ...prev, resourceId }))}
-            />
-          </PageSection>
-        )}
         {/* Subscription Timing */}
         <PageSection
           className="fadeIn"
@@ -466,7 +456,7 @@ export const StepSettings = () => {
                           <TooltipTrigger asChild>
                             <InfoIcon className="h-4 w-4 text-muted-foreground cursor-help" />
                           </TooltipTrigger>
-                          <TooltipContent multiline className="max-w-xs">
+                          <TooltipContent className="max-w-xs">
                             <p>
                               {activationCondition !== 'ON_START'
                                 ? 'Requires "On Start Date" activation condition.'
@@ -694,7 +684,7 @@ export const StepSettings = () => {
                           <TooltipTrigger asChild>
                             <InfoIcon className="h-4 w-4 text-muted-foreground cursor-help" />
                           </TooltipTrigger>
-                          <TooltipContent multiline className="max-w-96">
+                          <TooltipContent className="max-w-96">
                             Online: Use card and/or direct debit payments via your payment
                             providers.
                             <br />
@@ -729,7 +719,7 @@ export const StepSettings = () => {
                           <TooltipTrigger asChild>
                             <InfoIcon className="h-4 w-4 text-muted-foreground cursor-help" />
                           </TooltipTrigger>
-                          <TooltipContent multiline>
+                          <TooltipContent>
                             <p className="max-w-xs">
                               Automatically finalize draft invoices when generated. Disable to
                               manually review and finalize invoices.
@@ -763,7 +753,7 @@ export const StepSettings = () => {
                           <TooltipTrigger asChild>
                             <InfoIcon className="h-4 w-4 text-muted-foreground cursor-help" />
                           </TooltipTrigger>
-                          <TooltipContent multiline>
+                          <TooltipContent>
                             <p className="max-w-xs">
                               {!hasOnlinePaymentProvider
                                 ? 'Requires a card or direct debit payment provider to be configured on the invoicing entity.'
@@ -854,7 +844,7 @@ export const StepSettings = () => {
           </div>
         </PageSection>
 
-        {!isFreePlan && planCurrency && hasSlot('subscriptionCreate.minimumCommitment') && (
+        {!isFreePlan && planCurrency && minimumShown && (
           <PageSection
             header={{
               title: 'Contract terms',
@@ -893,6 +883,7 @@ export const StepSettings = () => {
         {!isFreePlan &&
           planCurrency &&
           state.planVersionId &&
+          phasesListed &&
           hasSlot('subscriptionCreate.schedule') && (
             <PageSection
               header={{

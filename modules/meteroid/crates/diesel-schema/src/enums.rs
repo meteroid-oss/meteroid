@@ -56,6 +56,7 @@ pub enum CustomPropertyEntityTypeEnum {
     Invoice,
     CreditNote,
     Quote,
+    Feature,
 }
 
 #[derive(diesel_derive_enum::DbEnum, Debug, Clone, Copy, Eq, PartialEq)]
@@ -869,6 +870,7 @@ pub enum EntitlementEntityTypeEnum {
     Plan,
     Subscription,
     Quote,
+    FeatureEveryone,
 }
 
 impl From<&common_domain::ids::EntitlementEntityId> for EntitlementEntityTypeEnum {
@@ -876,6 +878,9 @@ impl From<&common_domain::ids::EntitlementEntityId> for EntitlementEntityTypeEnu
         match value {
             common_domain::ids::EntitlementEntityId::Feature(_) => {
                 EntitlementEntityTypeEnum::Feature
+            }
+            common_domain::ids::EntitlementEntityId::FeatureEveryone(_) => {
+                EntitlementEntityTypeEnum::FeatureEveryone
             }
             common_domain::ids::EntitlementEntityId::Customer(_) => {
                 EntitlementEntityTypeEnum::Customer

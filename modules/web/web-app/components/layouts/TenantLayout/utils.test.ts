@@ -3,11 +3,9 @@ import { describe, expect, it } from 'vitest'
 
 import { getFilteredSidebarItems } from './utils'
 
-import type { NavMainSection } from '@/edition/types'
+import type { NavMainSectionState } from '@/edition/types'
 
-const section = (
-  overrides: Partial<NavMainSection & { counts: Record<string, number> }>
-): NavMainSection & { counts: Record<string, number> } => ({
+const section = (overrides: Partial<NavMainSectionState>): NavMainSectionState => ({
   title: 'Intelligence',
   icon: Activity,
   after: 'Billing',
@@ -98,6 +96,66 @@ describe('getFilteredSidebarItems', () => {
     const intelligence = mainNav.find(item => item.title === 'Intelligence')
     expect(titles(intelligence && 'items' in intelligence ? (intelligence.items ?? []) : [])).toEqual([
       'Signals',
+    ])
+  })
+
+  it('ends a section with locked features on More, its overview', () => {
+    const { mainNav } = getFilteredSidebarItems(
+      false,
+      () => true,
+      [],
+      [
+        section({
+          items: [{ title: 'Signals', url: 'analytics/signals' }],
+          overview: 'intelligence/more',
+          locked: true,
+          closedUrls: ['analytics/sql'],
+        }),
+      ]
+    )
+
+    const intelligence = mainNav.find(item => item.title === 'Intelligence')
+    const items = intelligence && 'items' in intelligence ? (intelligence.items ?? []) : []
+    expect(titles(items)).toEqual(['Signals', 'More'])
+    expect(items.at(-1)).toMatchObject({ url: 'intelligence/more', also: ['analytics/sql'] })
+  })
+
+  it('makes a section with no open entry left the single link to its overview', () => {
+    const { mainNav } = getFilteredSidebarItems(
+      false,
+      () => true,
+      [],
+      [section({ items: [], overview: 'intelligence/more', locked: true })]
+    )
+
+    expect(mainNav.find(item => item.title === 'Intelligence')).toMatchObject({
+      url: 'intelligence/more',
+    })
+  })
+
+  it('places a section after the module section it names', () => {
+    const { mainNav } = getFilteredSidebarItems(
+      false,
+      () => true,
+      [],
+      [
+        section({
+          title: 'Finance',
+          after: 'Intelligence',
+          items: [{ title: 'Exports', url: 'finance/exports' }],
+        }),
+        section({ items: [{ title: 'Signals', url: 'analytics/signals' }] }),
+      ]
+    )
+
+    expect(titles(mainNav)).toEqual([
+      'Home',
+      'Customers',
+      'Billing',
+      'Intelligence',
+      'Finance',
+      'Catalog',
+      'Developers',
     ])
   })
 })

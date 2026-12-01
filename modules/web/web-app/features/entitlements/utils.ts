@@ -109,6 +109,8 @@ export function originLabel(origin: ResolvedOrigin): string {
   switch (origin.entity?.EntityId?.case) {
     case 'featureId':
       return 'Feature default'
+    case 'featureEveryoneId':
+      return 'Default for everyone'
     case 'planId':
       return 'Plan'
     case 'planVersionId':

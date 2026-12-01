@@ -370,9 +370,10 @@ impl CreditRecomputeMarkRow {
 
     /// Marks, in one statement, the customers an entitlement of the given owner reaches: those
     /// with an active subscription on the plan, plan version or add-on, the owning subscription
-    /// or customer, or, for a feature, those whose subscription carries its product. Quotes reach
-    /// no customer with a subscription. At most `MARK_BATCH` are marked, so an edit never turns
-    /// into a write as large as the tenant; the sweep recomputes the rest within its cadence.
+    /// or customer, or, for a feature, those whose subscription carries its product (every one for
+    /// its rules and its defaults for everyone). Quotes reach no customer with a subscription. At
+    /// most `MARK_BATCH` are marked, so an edit never turns into a write as large as the tenant;
+    /// the sweep recomputes the rest within its cadence.
     pub async fn mark_for_entitlement_owner(
         conn: &mut PgConn,
         tenant_id: TenantId,
@@ -406,6 +407,12 @@ impl CreditRecomputeMarkRow {
                  JOIN subscription_add_on sa ON sa.subscription_id = s.id AND sa.effective_to IS NULL
                  WHERE s.tenant_id = $1 AND sa.add_on_id = $2 AND {ACTIVE}"
             ),
+            // A default for everyone reaches every customer, product held or not.
+            Owner::FeatureEveryone => format!(
+                "FROM subscription s
+                 JOIN feature f ON f.id = $2 AND f.tenant_id = s.tenant_id
+                 WHERE s.tenant_id = $1 AND {ACTIVE}"
+            ),
             Owner::Feature => format!(
                 "FROM subscription s
                  JOIN feature f ON f.id = $2 AND f.tenant_id = s.tenant_id
@@ -416,7 +423,10 @@ impl CreditRecomputeMarkRow {
                      WHERE effective_to IS NULL
                  ) sp ON sp.subscription_id = s.id AND sp.product_id = f.product_id
                  WHERE s.tenant_id = $1 AND {ACTIVE}
-                   AND (f.product_id IS NULL OR sp.product_id IS NOT NULL)"
+                   AND (f.product_id IS NULL OR sp.product_id IS NOT NULL OR EXISTS (
+                       SELECT 1 FROM entitlement e
+                       WHERE e.tenant_id = $1 AND e.feature_id = $2 AND e.revoked_at IS NULL
+                         AND e.entity_type = 'FEATURE_EVERYONE'))"
             ),
         };
         Self::mark_selection(conn, &selection, tenant_id, Some(entity_id)).await

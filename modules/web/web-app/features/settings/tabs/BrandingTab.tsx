@@ -1,13 +1,5 @@
 import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query'
-import {
-  Button,
-  Form,
-  GenericFormField,
-  Input,
-  Label,
-  SelectFormField,
-  SelectItem,
-} from '@md/ui'
+import { Button, Form, GenericFormField, Input, Label, SelectFormField, SelectItem } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { RefreshCwIcon, UploadIcon, XIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -31,7 +23,7 @@ import {
 import { UnsavedChangesBar } from '@/features/settings/components/UnsavedChangesBar'
 import { useInvoicingEntity } from '@/features/settings/hooks/useInvoicingEntity'
 import { localeLabel } from '@/features/settings/utils/localeRecord'
-import { entitlementCodes, useEntitlement } from '@/hooks/useEntitlement'
+import { entitlementCodes, useGate } from '@/hooks/useEntitlement'
 import { useZodForm } from '@/hooks/useZodForm'
 import { env } from '@/lib/env'
 import { rpcErrorMessage } from '@/lib/rpcError'
@@ -160,8 +152,9 @@ export const BrandingTab = () => {
     }
   }, [currentInvoicingEntity])
 
-  const themingShipped = useModule('portal') !== undefined
-  const theming = useEntitlement(entitlementCodes.PORTAL_THEMING)
+  const themingGate = useGate(entitlementCodes.BRANDED_EXPERIENCE)
+  const themingShown = useModule('portal') !== undefined && themingGate !== 'hidden'
+  const theming = themingGate === 'open'
 
   if (isLoading) {
     return <InlineLoading />
@@ -217,7 +210,7 @@ export const BrandingTab = () => {
             </SettingsRowGroup>
 
             <SettingsFieldGrid>
-              {themingShipped && (
+              {themingShown && (
                 <>
                   <SelectFormField
                     name="portalThemeMode"

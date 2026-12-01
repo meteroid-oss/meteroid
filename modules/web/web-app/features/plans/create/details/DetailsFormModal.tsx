@@ -31,7 +31,7 @@ import { useIsDraftVersion, usePlanWithVersion } from '@/features/plans/hooks/us
 import { useCreditUnits } from '@/features/pricing/CreditUnitPriceFields'
 import { PlanLockChip } from '@/features/settings/components/PlanLockChip'
 import { SettingsSection } from '@/features/settings/components/SettingsSection'
-import { entitlementCodes, useEntitlement } from '@/hooks/useEntitlement'
+import { entitlementCodes, useGate } from '@/hooks/useEntitlement'
 import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
 import { editPlanSchema } from '@/lib/schemas/plans'
@@ -88,7 +88,8 @@ const BasicDetailedForm = ({ plan, version }: Props) => {
     ).data?.rules ?? []
   const chosen = version.creditExhaustedRule
   const defaultRule = defaultCreditRule(components)
-  const licensingEnabled = useEntitlement(entitlementCodes.LICENSING)
+  const licensing = useGate(entitlementCodes.LICENSING)
+  const licensingEnabled = licensing === 'open'
   const hasLicenseIssuer = useModule('license-issuer') !== undefined
 
   const methods = useZodForm({
@@ -223,7 +224,7 @@ const BasicDetailedForm = ({ plan, version }: Props) => {
               placeholder="This plan gives access to ..."
             />
             {/* Without the license issuer the switch only lets an existing setting be turned off. */}
-            {!isDraft && (hasLicenseIssuer || plan.issuesLicense) && (
+            {!isDraft && ((hasLicenseIssuer && licensing !== 'hidden') || plan.issuesLicense) && (
               <div className="flex items-start gap-2">
                 <SwitchFormField
                   name="issuesLicense"
@@ -232,7 +233,7 @@ const BasicDetailedForm = ({ plan, version }: Props) => {
                   description="Each subscription to this plan gets a software license, revoked when the subscription ends."
                   disabled={!licensingEnabled && !plan.issuesLicense}
                 />
-                {hasLicenseIssuer && !licensingEnabled && <PlanLockChip className="mt-4" />}
+                {hasLicenseIssuer && licensing === 'locked' && <PlanLockChip className="mt-4" />}
               </div>
             )}
           </div>

@@ -54,6 +54,7 @@ impl EntitlementsService for EntitlementsComponents {
         ensure_credit_limits_allowed(
             self.feature_resolver.as_ref(),
             organization,
+            tenant_id,
             kind.credit_unit_id().is_some(),
         )
         .await?;
@@ -71,6 +72,7 @@ impl EntitlementsService for EntitlementsComponents {
             .create_feature(
                 actor,
                 FeatureNew {
+                    group: inner.group,
                     tenant_id,
                     product_id,
                     name: inner.name,
@@ -81,6 +83,10 @@ impl EntitlementsService for EntitlementsComponents {
                     level_type_id: ResourceTypeId::from_proto_opt(inner.level_resource_type_id)?,
                     policy: inner.policy.map(mapping::policy_from_proto).transpose()?,
                     default,
+                    custom_properties: mapping::custom_properties_from_proto(
+                        inner.custom_properties.as_deref(),
+                    )?
+                    .unwrap_or(serde_json::Value::Null),
                 },
             )
             .await
@@ -228,6 +234,10 @@ impl EntitlementsService for EntitlementsComponents {
                     select_ordered: inner.select_ordered,
                     level_type_id,
                     policy: inner.policy.map(mapping::policy_from_proto).transpose()?,
+                    custom_properties: mapping::custom_properties_from_proto(
+                        inner.custom_properties.as_deref(),
+                    )?,
+                    group: inner.group.map(|g| Some(g).filter(|g| !g.is_empty())),
                 },
             )
             .await
@@ -428,7 +438,13 @@ impl EntitlementsService for EntitlementsComponents {
         let inner = request.into_inner();
 
         // Setting credits writes credit charges.
-        ensure_credit_pricing_allowed(self.feature_resolver.as_ref(), organization, true).await?;
+        ensure_credit_pricing_allowed(
+            self.feature_resolver.as_ref(),
+            organization,
+            tenant_id,
+            true,
+        )
+        .await?;
         let owner = mapping::entity_from_proto(inner.owner.as_ref())?;
         let feature_id = FeatureId::from_proto(&inner.feature_id)?;
         let period = mapping::credit_grant_period_from_proto(inner.period)?;
@@ -618,10 +634,11 @@ impl EntitlementsService for EntitlementsComponents {
             .map_err(EntitlementApiError::from)?;
         let resolved = self
             .store
-            .resolve_entitlements_for_entity(
+            .resolve_entitlements_for_entity_in(
                 &mut conn,
                 tenant_id,
                 ResolveTarget::PlanVersion(plan_version_id),
+                &inner.attributes.into_iter().collect(),
             )
             .await
             .map_err(EntitlementApiError::from)?;
@@ -719,7 +736,7 @@ impl EntitlementsService for EntitlementsComponents {
             .map_err(EntitlementApiError::from)?;
         let resolved = self
             .store
-            .resolve_entitlements_for_entity(
+            .resolve_entitlements_for_entity_in(
                 &mut conn,
                 tenant_id,
                 ResolveTarget::Selection {
@@ -727,6 +744,7 @@ impl EntitlementsService for EntitlementsComponents {
                     add_on_ids,
                     extra_product_ids,
                 },
+                &inner.attributes.into_iter().collect(),
             )
             .await
             .map_err(EntitlementApiError::from)?;

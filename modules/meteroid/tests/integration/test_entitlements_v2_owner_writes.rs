@@ -43,6 +43,7 @@ fn invalid<T: std::fmt::Debug>(result: StoreResult<T>) -> String {
 
 fn new_feature(code: &str, kind: FeatureKind) -> FeatureNew {
     FeatureNew {
+        group: None,
         tenant_id: TENANT_ID,
         product_id: None,
         name: code.into(),
@@ -53,6 +54,7 @@ fn new_feature(code: &str, kind: FeatureKind) -> FeatureNew {
         level_type_id: None,
         policy: None,
         default: None,
+        custom_properties: serde_json::Value::Null,
     }
 }
 
@@ -315,7 +317,13 @@ async fn a_feature_is_created_with_its_quantity_and_defaults_or_not_at_all(
     let id = FeatureId::new();
     let foreign = invalid(
         store
-            .create_feature_with_defaults(&actor, id, projects(), Some(users.id), vec![on(&other)])
+            .create_feature_with_defaults(
+                &actor,
+                id,
+                projects(),
+                Some(users.id),
+                vec![on(&other).into()],
+            )
             .await,
     );
     assert!(foreign.contains("for that feature"), "{foreign}");
@@ -326,7 +334,7 @@ async fn a_feature_is_created_with_its_quantity_and_defaults_or_not_at_all(
                 id,
                 projects(),
                 Some(users.id),
-                vec![EntitlementSpec::new(id, limit(-1))],
+                vec![EntitlementSpec::new(id, limit(-1)).into()],
             )
             .await,
     );
@@ -360,7 +368,7 @@ async fn a_feature_is_created_with_its_quantity_and_defaults_or_not_at_all(
             id,
             projects(),
             Some(users.id),
-            vec![EntitlementSpec::new(id, limit(5))],
+            vec![EntitlementSpec::new(id, limit(5)).into()],
         )
         .await
         .expect("written together");

@@ -294,7 +294,7 @@ impl ServicesEdge {
         self.store.sync_quote_to_hubspot(tenant_id, quote_id).await
     }
 
-    /// What follows a quote's publication: with `revisions` (`quotes_full`), its value and a
+    /// What follows a quote's publication: with `revisions` (`cpq`), its value and a
     /// revision recorded; the linked deal synced.
     pub async fn after_quote_publish(
         &self,
@@ -611,7 +611,7 @@ fn quote_add_ons(
     Ok((lines, pending))
 }
 
-// ── The `quotes_full` gate ───────────────────────────────────────────
+// ── The `cpq` gate ───────────────────────────────────────────
 
 fn line_key(price_component_id: Option<PriceComponentId>, name: &str) -> String {
     price_component_id.map_or_else(|| format!("extra:{name}"), |id| format!("pc:{id}"))
@@ -700,7 +700,7 @@ pub fn adds_attachments(requested: &[QuoteAttachment], stored: &[QuoteAttachment
     !requested.iter().all(|a| kept.any(|id| id == a.id))
 }
 
-/// Whether a write introduces or changes what `quotes_full` covers: line presentation and
+/// Whether a write introduces or changes what `cpq` covers: line presentation and
 /// discounts, countersigners, the verified signature level, the CRM link, attached files, a
 /// template, restricted customer actions. `stored` is the quote edited, none on creation.
 pub fn changes_quotes_full(

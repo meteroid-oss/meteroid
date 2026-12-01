@@ -60,11 +60,13 @@ import { useTrialPlans } from '@/features/plans/trial/TrialTermsFields'
 import { toTrialForm, trialChips } from '@/features/plans/trial/trialTerms'
 import { usePlanCoupons } from '@/features/plans/usePlanCoupons'
 import { CreditRateOptionalContext } from '@/features/pricing/CreditUnitPriceFields'
+import { CouponCreatePanel } from '@/features/productCatalog/coupons/CouponCreatePanel'
 import { couponGivesLine } from '@/features/productCatalog/coupons/couponWords'
 import { PurchaseLinksSection } from '@/features/purchase-links/PurchaseLinksSection'
 import { getCountryName } from '@/features/settings/utils'
 import { SubscriptionsTable } from '@/features/subscriptions'
 import { useBasePath } from '@/hooks/useBasePath'
+import { entitlementCodes, useListed } from '@/hooks/useEntitlement'
 import { useIsExpressOrganization } from '@/hooks/useIsExpressOrganization'
 import { usePermissions } from '@/hooks/usePermissions'
 import { useQueryState } from '@/hooks/useQueryState'
@@ -435,18 +437,21 @@ const couponsSummary = (featured: Coupon | undefined, total: number) => {
   return total > 1 ? `${named} and ${total - 1} more` : named
 }
 
-/** The live coupons that apply to this plan, the most redeemed first, each linking to its page. */
+/**
+ * The live coupons that apply to this plan, the most redeemed first. Their pages open in a new tab
+ * and a new coupon in a sheet: the plan's unsaved changes stay.
+ */
 const PlanCoupons = ({
+  planId,
   coupons,
   total,
-  newCouponPath,
 }: {
+  planId: string
   coupons: Coupon[]
   total: number
-  newCouponPath: string
 }) => {
   const basePath = useBasePath()
-  const navigate = useNavigate()
+  const [creating, setCreating] = useState(false)
   return (
     <div className="space-y-3">
       {coupons.length === 0 ? (
@@ -458,6 +463,8 @@ const PlanCoupons = ({
               <span className="min-w-0">
                 <Link
                   to={`${basePath}/offers/coupons/${coupon.localId}`}
+                  target="_blank"
+                  rel="noreferrer"
                   className="block truncate text-sm font-medium hover:underline"
                 >
                   {coupon.description || coupon.code}
@@ -476,11 +483,13 @@ const PlanCoupons = ({
         </ul>
       )}
       <div className="flex flex-wrap items-center gap-4">
-        <AddRow onClick={() => navigate(newCouponPath)}>
+        <AddRow onClick={() => setCreating(true)}>
           <Plus size={12} /> New coupon for this plan
         </AddRow>
         <Link
           to={`${basePath}/offers/coupons`}
+          target="_blank"
+          rel="noreferrer"
           className="ml-auto text-xs text-muted-foreground hover:text-foreground hover:underline"
         >
           {total > coupons.length
@@ -488,6 +497,7 @@ const PlanCoupons = ({
             : 'All coupons'}
         </Link>
       </div>
+      {creating && <CouponCreatePanel planId={planId} onClose={() => setCreating(false)} />}
     </div>
   )
 }
@@ -496,9 +506,6 @@ const PlanCoupons = ({
 const usePlanExtras = (): PlanExtra[] => {
   const { plan, version, trial } = usePlanWithVersion()
   const isDraft = useIsDraftVersion()
-  const navigate = useNavigate()
-  const basePath = useBasePath()
-  const location = useLocation()
   const isExpress = useIsExpressOrganization()
   const canManage = usePermissions().has('catalog:manage')
   const addOns = useQuery(listAddOns, version ? { planVersionId: version.id } : skipToken).data
@@ -515,6 +522,7 @@ const usePlanExtras = (): PlanExtra[] => {
     ?.startOffer
   const startGrants = grantsFromProto(startOffer?.offer?.grants ?? [])
   const grantNames = useGrantNames(startGrants)
+  const minimumListed = useListed(entitlementCodes.MINIMUM_COMMITMENTS)
   // The modules' sections; the module list is fixed per build, so their hooks keep their order.
   const moduleExtras = slotItems('planDetail.extras').map(item =>
     item.useExtra({ planVersionId: version?.id })
@@ -524,9 +532,6 @@ const usePlanExtras = (): PlanExtra[] => {
   const free = plan.planType === PlanType.FREE
   const trialTerms = startOffer ? startOffer.offer?.trial : trial?.terms
   const highlights = page?.highlights.length ?? 0
-  const newCouponPath = `${basePath}/offers/coupons/add-coupon?planId=${plan.id}&returnTo=${encodeURIComponent(
-    location.pathname
-  )}`
   const extras: PlanExtra[] = [
     {
       id: 'trial',
@@ -577,7 +582,8 @@ const usePlanExtras = (): PlanExtra[] => {
     {
       id: 'eligibility',
       title: 'Who can get it',
-      subtitle: 'Live on every version, saved right away. Prices don’t change.',
+      subtitle:
+        'Applies to every version as soon as you save. Existing subscriptions aren’t affected.',
       icon: UserCheckIcon,
       configured: !isOpen(plan.eligibility),
       summary: eligibilitySummary(plan.eligibility, code => getCountryName(code)),
@@ -612,14 +618,8 @@ const usePlanExtras = (): PlanExtra[] => {
       summary: couponsSummary(coupons.featured, coupons.total),
       pitch: 'Discounts customers can redeem on it',
       opens: 'panel',
-      onAdd: () => navigate(newCouponPath),
-      content: (
-        <PlanCoupons
-          coupons={coupons.coupons}
-          total={coupons.total}
-          newCouponPath={newCouponPath}
-        />
-      ),
+      create: close => <CouponCreatePanel planId={plan.id} onClose={close} />,
+      content: <PlanCoupons planId={plan.id} coupons={coupons.coupons} total={coupons.total} />,
     },
     {
       id: 'pricing-page',
@@ -659,7 +659,10 @@ const usePlanExtras = (): PlanExtra[] => {
       ),
     },
   ]
-  if (!free && (hasSlot('planDetail.minimumCommitment') || version.minimumCommitment)) {
+  if (
+    !free &&
+    ((hasSlot('planDetail.minimumCommitment') && minimumListed) || version.minimumCommitment)
+  ) {
     extras.push({
       id: 'minimum',
       title: 'Minimum commitment',

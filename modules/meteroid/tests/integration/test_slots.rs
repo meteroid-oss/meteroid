@@ -211,6 +211,7 @@ async fn a_feature_limit_counts_per_seat_held() {
         .create_feature(
             common_domain::actor::Actor::System,
             FeatureNew {
+                group: None,
                 tenant_id: TENANT_ID,
                 product_id: Some(PRODUCT_SEATS_ID),
                 name: "API calls".to_string(),
@@ -221,6 +222,7 @@ async fn a_feature_limit_counts_per_seat_held() {
                 level_type_id: None,
                 policy: None,
                 default: Some(GrantValue::Limit(LimitValue::Amount(Decimal::from(1000)))),
+                custom_properties: serde_json::Value::Null,
             },
         )
         .await
@@ -353,6 +355,7 @@ async fn a_limit_counted_by_the_app_counts_per_seat_and_a_switch_does_not() {
     )
     .await;
     let feature = |code: &str, kind, default| FeatureNew {
+        group: None,
         tenant_id: TENANT_ID,
         product_id: Some(PRODUCT_SEATS_ID),
         name: code.to_string(),
@@ -363,6 +366,7 @@ async fn a_limit_counted_by_the_app_counts_per_seat_and_a_switch_does_not() {
         level_type_id: None,
         policy: None,
         default,
+        custom_properties: serde_json::Value::Null,
     };
     let projects = store
         .create_feature(

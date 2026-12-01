@@ -168,6 +168,7 @@ pub async fn create_feature(
     ensure_credit_limits_allowed(
         app_state.feature_resolver.as_ref(),
         authorized_state.organization_id,
+        tenant_id,
         payload
             .limit
             .as_ref()
@@ -218,6 +219,7 @@ pub async fn create_feature(
         .create_feature(
             authorized_state.as_actor(),
             FeatureNew {
+                group: None,
                 tenant_id,
                 product_id: payload.product_id,
                 name: payload.name,
@@ -228,6 +230,7 @@ pub async fn create_feature(
                 level_type_id: payload.level,
                 policy,
                 default: payload.entitlement.map(mapping::value_to_domain),
+                custom_properties: serde_json::Value::Null,
             },
         )
         .await
@@ -287,6 +290,8 @@ pub async fn update_feature(
                 select_ordered: payload.select_ordered,
                 level_type_id: payload.level,
                 policy: payload.policy.map(Into::into),
+                custom_properties: None,
+                group: None,
             },
         )
         .await
@@ -443,7 +448,7 @@ async fn verify_entity_ownership(
                 .await
                 .map_err(RestApiError::from)?;
         }
-        EntitlementEntityId::Feature(id) => {
+        EntitlementEntityId::Feature(id) | EntitlementEntityId::FeatureEveryone(id) => {
             app_state
                 .store
                 .get_feature(*id, tenant_id)

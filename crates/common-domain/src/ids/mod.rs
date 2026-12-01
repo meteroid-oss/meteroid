@@ -191,6 +191,8 @@ pub trait BaseId: Deref<Target = Uuid> {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum EntitlementEntityId {
     Feature(FeatureId),
+    /// A feature's defaults that reach every customer, its product held or not.
+    FeatureEveryone(FeatureId),
     Customer(CustomerId),
     Plan(PlanId),
     PlanVersion(PlanVersionId),
@@ -213,7 +215,7 @@ impl EntitlementEntityId {
     /// of) a subscription. It wins everywhere for that customer, so set it sparingly.
     pub fn priority(&self) -> u8 {
         match self {
-            Self::Feature(_) => 0,
+            Self::FeatureEveryone(_) | Self::Feature(_) => 0,
             Self::Plan(_) => 1,
             Self::AddOn(_) => 2,
             Self::PlanVersion(_) => 3,
@@ -225,7 +227,7 @@ impl EntitlementEntityId {
 
     pub fn as_uuid(&self) -> Uuid {
         match self {
-            Self::Feature(id) => **id,
+            Self::Feature(id) | Self::FeatureEveryone(id) => **id,
             Self::Customer(id) => **id,
             Self::Plan(id) => **id,
             Self::PlanVersion(id) => **id,

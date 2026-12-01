@@ -6,7 +6,7 @@ use meteroid_grpc::meteroid::api::features::v1::features_service_server::{
     FeaturesService, FeaturesServiceServer,
 };
 use meteroid_grpc::meteroid::api::features::v1::{
-    FeatureEntitlement, GetFeaturesRequest, GetFeaturesResponse,
+    FeatureEntitlement, FeatureProduct, GetFeaturesRequest, GetFeaturesResponse,
 };
 use tonic::{Request, Response, Status};
 
@@ -51,6 +51,16 @@ impl FeaturesService for FeaturesServiceComponents {
             .all_entitlements(&self.gates)
             .into_iter()
             .map(|e| FeatureEntitlement {
+                unlisted: resolved.is_unlisted(&e.code),
+                product: resolved.product_of(&e.code).map(|p| FeatureProduct {
+                    code: p.code.clone(),
+                    name: p.name.clone(),
+                    description: p.description.clone(),
+                }),
+                name: resolved.catalog_of(&e.code).map(|f| f.name.clone()),
+                description: resolved
+                    .catalog_of(&e.code)
+                    .and_then(|f| f.description.clone()),
                 code: e.code.to_string(),
                 enabled: e.enabled,
                 limit: e.limit.map(|x| x.to_string()),

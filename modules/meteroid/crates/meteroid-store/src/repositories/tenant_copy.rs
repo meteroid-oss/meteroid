@@ -182,7 +182,8 @@ const CATALOG: &[CopiedTable] = &[
         regenerated: &["lineage_id"],
         ..table(
             "entitlement",
-            "s.tenant_id = $1 AND s.entity_type IN ('FEATURE', 'PLAN', 'PLAN_VERSION', 'ADD_ON') \
+            "s.tenant_id = $1 \
+             AND s.entity_type IN ('FEATURE', 'FEATURE_EVERYONE', 'PLAN', 'PLAN_VERSION', 'ADD_ON') \
              AND s.resource_id IS NULL",
         )
     },
@@ -562,8 +563,8 @@ pub trait TenantCopyInterface {
         scope: TenantCopyScope,
     ) -> StoreResult<TenantCopy>;
 
-    /// As [`Self::insert_tenant_copy`], within the organization's `production_limit`, counted in
-    /// the transaction; `None` when unlimited.
+    /// As [`Self::insert_tenant_copy`], within the organization's `limits`, counted in the
+    /// transaction.
     async fn insert_tenant_copy_within_quota(
         &self,
         actor: Actor,
@@ -571,7 +572,7 @@ pub trait TenantCopyInterface {
         tenant: TenantNew,
         organization_id: OrganizationId,
         scope: TenantCopyScope,
-        production_limit: Option<u32>,
+        limits: meteroid_domain::TenantLimits,
     ) -> StoreResult<TenantCopy>;
 }
 
@@ -591,8 +592,15 @@ impl TenantCopyInterface for Store {
         organization_id: OrganizationId,
         scope: TenantCopyScope,
     ) -> StoreResult<TenantCopy> {
-        self.insert_tenant_copy_within_quota(actor, source, tenant, organization_id, scope, None)
-            .await
+        self.insert_tenant_copy_within_quota(
+            actor,
+            source,
+            tenant,
+            organization_id,
+            scope,
+            meteroid_domain::TenantLimits::default(),
+        )
+        .await
     }
 
     async fn insert_tenant_copy_within_quota(
@@ -602,7 +610,7 @@ impl TenantCopyInterface for Store {
         tenant: TenantNew,
         organization_id: OrganizationId,
         scope: TenantCopyScope,
-        production_limit: Option<u32>,
+        limits: meteroid_domain::TenantLimits,
     ) -> StoreResult<TenantCopy> {
         if tenant.environment == TenantEnvironmentEnum::Sandbox {
             return Err(StoreError::InvalidArgument(
@@ -625,6 +633,7 @@ impl TenantCopyInterface for Store {
         }
         let invoicing_entity = tenant.invoicing_entity.clone().unwrap_or_default();
         let production = tenant.environment == TenantEnvironmentEnum::Production;
+        let workspace = tenant.environment.counts_as_workspace();
 
         self.transaction(|conn| {
             let actor = &actor;
@@ -634,7 +643,16 @@ impl TenantCopyInterface for Store {
                         conn,
                         organization_id,
                         None,
-                        production_limit,
+                        limits.production,
+                    )
+                    .await?;
+                }
+                if workspace {
+                    crate::repositories::tenants::refuse_workspace_quota_exceeded(
+                        conn,
+                        organization_id,
+                        None,
+                        limits.workspace,
                     )
                     .await?;
                 }

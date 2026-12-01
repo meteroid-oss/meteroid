@@ -148,6 +148,7 @@ async fn fan_out(f: &Fixture) {
         processors::run_once_webhook_out(
             Arc::new(f.setup.store.clone()),
             Arc::new(f.setup.services.clone()),
+            Arc::new(meteroid_testkit::editions::OpenEntitlements),
         )
         .await;
     }

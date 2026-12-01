@@ -573,7 +573,10 @@ async fn test_a_second_production_tenant_needs_its_own_numbering() {
             .insert_tenant_within_quota(
                 production(Some("LIVE-{number}"), Some(VAT)),
                 ids::ORGANIZATION_ID,
-                Some(1),
+                meteroid_domain::TenantLimits {
+                    production: Some(1),
+                    workspace: None,
+                },
             )
             .await
     ));
@@ -581,7 +584,10 @@ async fn test_a_second_production_tenant_needs_its_own_numbering() {
         .insert_tenant_within_quota(
             production(Some("LIVE-{number}"), Some(VAT)),
             ids::ORGANIZATION_ID,
-            Some(2),
+            meteroid_domain::TenantLimits {
+                production: Some(2),
+                workspace: None,
+            },
         )
         .await
         .expect("its own pattern, within the quota");

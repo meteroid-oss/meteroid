@@ -21,20 +21,23 @@ import {
   TooltipTrigger,
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
-import { CheckIcon, CopyIcon, InfoIcon } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { InfoIcon } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { useWatch } from 'react-hook-form'
 import { Link, useNavigate } from 'react-router'
 import { z } from 'zod'
 
-import { CodeBlock } from '@/components/CodeBlock'
 import ConfirmationModal from '@/components/ConfirmationModal'
 import { type ChoiceCardOption, ChoiceCardsFormField, ValuesTagInput } from '@/components/form'
 import { useModule } from '@/edition'
+import {
+  CustomPropertiesFields,
+  parseCustomProperties,
+  serializeCustomProperties,
+} from '@/features/customproperties/CustomPropertiesFields'
 import { PolicyFields } from '@/features/entitlements/PolicyFields'
 import { featureErrorField } from '@/features/entitlements/features/featureErrors'
 import { KIND_ICON, KIND_NAME, type KindKey } from '@/features/entitlements/features/featureKind'
-import { featureSnippet } from '@/features/entitlements/features/featureSnippet'
 import {
   type LimitCounting,
   type PolicyDefaults,
@@ -56,14 +59,14 @@ import { useBasePath } from '@/hooks/useBasePath'
 import { entitlementCodes, useEntitlement } from '@/hooks/useEntitlement'
 import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
-import { env } from '@/lib/env'
-import { copyToClipboard } from '@/lib/helpers'
 import { rpcErrorMessage } from '@/lib/rpcError'
 import {
   getBillableMetric,
   listBillableMetrics,
 } from '@/rpc/api/billablemetrics/v1/billablemetrics-BillableMetricsService_connectquery'
 import { listCreditUnits } from '@/rpc/api/creditunits/v1/creditunits-CreditUnitsService_connectquery'
+import { listCustomPropertyDefinitions } from '@/rpc/api/customproperties/v1/customproperties-CustomPropertiesService_connectquery'
+import { CustomPropertyEntityType } from '@/rpc/api/customproperties/v1/models_pb'
 import {
   createFeature,
   listEntitlementsByFeature,
@@ -157,6 +160,7 @@ const schema = z
       .regex(FEATURE_CODE_REGEX, FEATURE_CODE_CHARSET_MESSAGE),
     description: z.string().optional(),
     productId: z.string().optional(),
+    group: z.string().max(64, 'At most 64 characters'),
     kind: z.enum(KINDS),
     valueType: z.enum(VALUE_TYPES),
     higherIsBetter: z.boolean(),
@@ -168,6 +172,7 @@ const schema = z
     unit: z.string().optional(),
     levelTypeId: z.string().optional(),
     policy: policySchema,
+    customProperties: z.record(z.string(), z.unknown()).optional(),
   })
   .refine(d => d.kind !== 'LIMIT' || d.countedBy !== 'EVENTS' || !!d.metricId, {
     message: 'Pick the metric that counts it',
@@ -193,6 +198,7 @@ const toForm = (
   code: f?.code ?? '',
   description: f?.description ?? '',
   productId: f?.product?.id ?? productId ?? '',
+  group: f?.group ?? '',
   kind:
     f && f.kind !== FeatureKind.UNSPECIFIED ? (FeatureKind[f.kind] as FormData['kind']) : 'BOOLEAN',
   valueType:
@@ -208,6 +214,7 @@ const toForm = (
   unit: f?.unit ?? '',
   levelTypeId: f?.levelResourceTypeId,
   policy: policyToForm(f?.policy, COUNTING[countedByOf(f)], defaults),
+  customProperties: parseCustomProperties(f?.customProperties),
 })
 
 // Empty in any form ('' / undefined / null) is the same: a control reporting '' for an untouched
@@ -263,6 +270,11 @@ export const FeatureCreateSheet = ({ feature, initialProductId, onClose }: Props
           ? { ...o, disabled: true, badge: <PlanLockChip /> }
           : o
       )
+  const hasCustomProperties =
+    (useQuery(listCustomPropertyDefinitions, {
+      entityType: CustomPropertyEntityType.FEATURE,
+      includeArchived: false,
+    }).data?.definitions.length ?? 0) > 0
 
   // Errors show from the first save on, then follow each change: an empty field you left is no
   // mistake yet.
@@ -272,7 +284,6 @@ export const FeatureCreateSheet = ({ feature, initialProductId, onClose }: Props
     mode: 'onSubmit',
     reValidateMode: 'onChange',
   })
-  const [copied, setCopied] = useState(false)
   const { isDirty, dirtyFields } = form.formState
   const d = useWatch({ control: form.control }) as FormData
   const credits = isCredits(d)
@@ -315,18 +326,6 @@ export const FeatureCreateSheet = ({ feature, initialProductId, onClose }: Props
   const blockingCount = levelChanged ? (blocking?.length ?? 0) : 0
   const blocked = blockingCount > 0
   const guarded = misattributed || metricPending || blocked || blockingPending
-
-  const snippet = useMemo(
-    () =>
-      featureSnippet({
-        code: d.code,
-        kind: d.kind,
-        countedBy: d.countedBy,
-        type: credits ? undefined : type,
-        baseUrl: env.meteroidRestApiUri,
-      }),
-    [d.code, d.kind, d.countedBy, credits, type]
-  )
 
   const close = (saved?: Feature) => {
     if (onClose) onClose(saved)
@@ -391,6 +390,8 @@ export const FeatureCreateSheet = ({ feature, initialProductId, onClose }: Props
         description: data.description,
         productId,
         clearProductId: !productId && !!feature.product,
+        // Empty clears it.
+        group: data.group.trim() === (feature.group ?? '') ? undefined : data.group.trim(),
         unit,
         clearUnit: !unit && !!feature.unit && !creditCounted,
         levelResourceTypeId: levelTypeId,
@@ -402,12 +403,17 @@ export const FeatureCreateSheet = ({ feature, initialProductId, onClose }: Props
           data.kind === 'VALUE' && data.valueType === 'SELECT' ? data.ordered : undefined,
         configOptions: data.options,
         updateConfigOptions: data.kind === 'VALUE' && data.valueType === 'SELECT',
+        // Replaces the whole bag when set, so it's sent only once edited.
+        customProperties: sameValue(data.customProperties, initialValues.customProperties)
+          ? undefined
+          : (serializeCustomProperties(data.customProperties) ?? '{}'),
       })
     createMutation.mutate({
       name: data.name,
       code: data.code,
       description: data.description,
       productId,
+      group: data.group.trim() || undefined,
       kind: FeatureKind[data.kind],
       value:
         data.kind === 'VALUE'
@@ -429,6 +435,7 @@ export const FeatureCreateSheet = ({ feature, initialProductId, onClose }: Props
       unit,
       levelResourceTypeId: levelTypeId,
       policy,
+      customProperties: serializeCustomProperties(data.customProperties),
     })
   })
 
@@ -437,7 +444,7 @@ export const FeatureCreateSheet = ({ feature, initialProductId, onClose }: Props
   return (
     <>
       <Sheet open onOpenChange={safeClose}>
-        <SheetContent size="xlarge" className="p-0 sm:max-w-[1040px]">
+        <SheetContent size="xlarge" className="p-0 sm:max-w-[700px]">
           <Form {...form}>
             <form onSubmit={onSubmit} className="flex h-full w-full flex-col">
               <SheetHeader className="border-b-[0.5px] border-foreground/[0.102] px-6 pb-4 pt-4">
@@ -489,6 +496,12 @@ export const FeatureCreateSheet = ({ feature, initialProductId, onClose }: Props
                           </SelectItem>
                         ))}
                       </SelectFormField>
+                      <InputFormField
+                        name="group"
+                        label="Group (optional)"
+                        placeholder="e.g. SQL limits"
+                        control={form.control}
+                      />
                     </section>
 
                     <section className="space-y-4 px-6 py-5">
@@ -675,32 +688,19 @@ export const FeatureCreateSheet = ({ feature, initialProductId, onClose }: Props
                         )}
                       </section>
                     )}
+
+                    {hasCustomProperties && (
+                      <section className="space-y-4 px-6 py-5">
+                        <CustomPropertiesFields
+                          control={form.control}
+                          entityType={CustomPropertyEntityType.FEATURE}
+                          titleClassName="text-sm font-semibold"
+                        />
+                      </section>
+                    )}
                   </div>
                 </div>
 
-                <aside className="hidden w-[340px] shrink-0 overflow-y-auto border-l-[0.5px] border-foreground/[0.102] bg-foreground/[0.02] lg:block">
-                  <div className="flex flex-col gap-4 px-5 py-5">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-[13px] font-medium text-foreground">In your code</h3>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
-                        aria-label={copied ? 'Copied' : 'Copy the snippet'}
-                        onClick={() =>
-                          copyToClipboard(snippet, () => {
-                            setCopied(true)
-                            setTimeout(() => setCopied(false), 1500)
-                          })
-                        }
-                      >
-                        {copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
-                      </Button>
-                    </div>
-                    <CodeBlock code={snippet} aria-label="Snippet" />
-                  </div>
-                </aside>
               </div>
 
               {form.formState.errors.root?.message && (
@@ -741,7 +741,7 @@ const InfoTooltip = ({ children }: { children: React.ReactNode }) => (
     <TooltipTrigger asChild>
       <InfoIcon className="h-3.5 w-3.5 cursor-help text-muted-foreground" />
     </TooltipTrigger>
-    <TooltipContent multiline className="max-w-72">
+    <TooltipContent className="max-w-72">
       {children}
     </TooltipContent>
   </Tooltip>

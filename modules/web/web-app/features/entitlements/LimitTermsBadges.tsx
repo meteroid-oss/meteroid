@@ -30,7 +30,7 @@ export const LimitTermsBadges = ({ terms }: { terms?: LimitTerms }) => {
               {behavior}
             </Badge>
           </TooltipTrigger>
-          <TooltipContent multiline className="max-w-56">{limitBehaviorHelp(terms)}</TooltipContent>
+          <TooltipContent className="max-w-56">{limitBehaviorHelp(terms)}</TooltipContent>
         </Tooltip>
       )}
       {group && (

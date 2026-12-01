@@ -15,7 +15,7 @@ import {
   TooltipTrigger,
 } from '@md/ui'
 import { LockIcon, PlusIcon } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { Link } from 'react-router'
 
 import { Combobox } from '@/components/Combobox'
@@ -35,18 +35,26 @@ import type { Subscription } from '@/rpc/api/subscriptions/v1/models_pb'
 
 type Props = {
   customerId: string
-  customerName: string
   planName?: string
   /** The plan's "Sold for": a warning when it differs, never a block. */
   soldForTypeId?: string
   value?: string
   onChange: (resourceId: string | undefined) => void
+  /** Whether a resource is asked for but none picked yet, for a form to wait on. */
+  onAwaitingResourceChange?: (awaiting: boolean) => void
 }
 
 type Mode = 'customer' | 'resource'
 
 /** "Subscribed for": the whole customer, or one of its stored resources. */
-export const SubscribedFor = ({ customerId, planName, soldForTypeId, value, onChange }: Props) => {
+export const SubscribedFor = ({
+  customerId,
+  planName,
+  soldForTypeId,
+  value,
+  onChange,
+  onAwaitingResourceChange,
+}: Props) => {
   const id = useId()
   const { types, byId: typesById, hasTypes } = useResourceTypes()
   const { resources, byId } = useCustomerResources(customerId)
@@ -56,6 +64,10 @@ export const SubscribedFor = ({ customerId, planName, soldForTypeId, value, onCh
   const typeId = chosenType ?? picked?.resourceTypeId ?? soldForTypeId ?? types[0]?.id
   const [mode, setMode] = useState<Mode>(value || soldForTypeId ? 'resource' : 'customer')
   const [adding, setAdding] = useState(false)
+  const awaiting = hasTypes && mode === 'resource' && !value
+  useEffect(() => {
+    onAwaitingResourceChange?.(awaiting)
+  }, [awaiting, onAwaitingResourceChange])
   if (!hasTypes) return null
 
   const type = typeId ? typesById.get(typeId) : undefined

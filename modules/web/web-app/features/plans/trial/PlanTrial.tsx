@@ -12,7 +12,7 @@ import { GrantsField } from '@/features/offers/GrantsField'
 import { grantChip, grantKinds, grantsFromProto } from '@/features/offers/grants'
 import { toStartOfferInline } from '@/features/offers/offers'
 import { ExtraActions } from '@/features/plans/MoreForPlan'
-import { entitlementCodes, useEntitlement } from '@/hooks/useEntitlement'
+import { entitlementCodes, useGate } from '@/hooks/useEntitlement'
 import { useZodForm } from '@/hooks/useZodForm'
 import { env } from '@/lib/env'
 import { rpcErrorMessage } from '@/lib/rpcError'
@@ -152,7 +152,7 @@ const StartOfferForm = (props: StartOfferProps) => {
   const refresh = useRefreshPlanTrial()
   const isFreePlan = planType === PlanType.FREE
   const { planName } = useTrialPlans(currentPlanId)
-  const enterprise = useEntitlement(entitlementCodes.SUBSCRIPTION_PHASES)
+  const offers = useGate(entitlementCodes.OFFERS)
   const terms = termsOf(props)
   const offer = startOffer?.offer
   const methods = useZodForm({
@@ -234,10 +234,11 @@ const StartOfferForm = (props: StartOfferProps) => {
             <GrantsField
               value={grants.field.value}
               onChange={next => grants.field.onChange(next)}
-              kinds={grantKinds({ addOns: true, features: env.entitlementsEnabled }).filter(
-                kind => kind !== 'discount' || !isFreePlan
-              )}
-              lockedKinds={enterprise ? [] : ['addOn']}
+              kinds={grantKinds({
+                addOns: offers !== 'hidden',
+                features: env.entitlementsEnabled,
+              }).filter(kind => kind !== 'discount' || !isFreePlan)}
+              lockedKinds={offers === 'locked' ? ['addOn'] : []}
               defaultCurrency={currency}
             />
           </div>

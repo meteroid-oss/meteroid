@@ -33,6 +33,7 @@ import type {
   CustomerActionsState,
   QuoteV2State,
 } from '@/features/quotes/editor/quoteV2'
+import type { GateState } from '@/hooks/useEntitlement'
 import type { Dispatch, ReactNode, SetStateAction } from 'react'
 
 const LEVEL_HELP: Record<QuoteSignatureLevel, string> = {
@@ -51,10 +52,10 @@ const CUSTOMER_ACTIONS: { key: keyof CustomerActionsState; label: string }[] = [
 interface SignersSectionProps {
   v2: QuoteV2State
   setV2: Dispatch<SetStateAction<QuoteV2State>>
-  allowMultipleRecipients: boolean
-  allowVerified: boolean
-  allowCountersigners: boolean
-  allowCustomerActions: boolean
+  allowMultipleRecipients: GateState
+  allowVerified: GateState
+  allowCountersigners: GateState
+  allowCustomerActions: GateState
   /** Adding or removing a recipient is no field change: the autosave is told directly. */
   onRecipientsChange: () => void
   /** The customer's recipients belong to one deal: a template has none. */
@@ -117,23 +118,25 @@ export const SignersSection = ({
                   />
                 </div>
               ))}
-              <FrameFooter>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  hasIcon
-                  disabled={!allowMultipleRecipients}
-                  onClick={() => {
-                    recipients.append({ name: '', email: '' })
-                    onRecipientsChange()
-                  }}
-                >
-                  <Plus size={14} />
-                  Add recipient
-                </Button>
-                {!allowMultipleRecipients && <PlanLockChip />}
-              </FrameFooter>
+              {allowMultipleRecipients !== 'hidden' && (
+                <FrameFooter>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    hasIcon
+                    disabled={allowMultipleRecipients !== 'open'}
+                    onClick={() => {
+                      recipients.append({ name: '', email: '' })
+                      onRecipientsChange()
+                    }}
+                  >
+                    <Plus size={14} />
+                    Add recipient
+                  </Button>
+                  {allowMultipleRecipients === 'locked' && <PlanLockChip />}
+                </FrameFooter>
+              )}
             </div>
           </SignerGroup>
         )}
@@ -186,25 +189,27 @@ export const SignersSection = ({
                 </label>
               </div>
             ))}
-            <FrameFooter>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                hasIcon
-                disabled={!allowCountersigners}
-                onClick={() =>
-                  setCountersigners(list => [
-                    ...list,
-                    { name: '', email: '', title: '', automatic: false },
-                  ])
-                }
-              >
-                <Plus size={14} />
-                Add countersigner
-              </Button>
-              {!allowCountersigners && <PlanLockChip />}
-            </FrameFooter>
+            {allowCountersigners !== 'hidden' && (
+              <FrameFooter>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  hasIcon
+                  disabled={allowCountersigners !== 'open'}
+                  onClick={() =>
+                    setCountersigners(list => [
+                      ...list,
+                      { name: '', email: '', title: '', automatic: false },
+                    ])
+                  }
+                >
+                  <Plus size={14} />
+                  Add countersigner
+                </Button>
+                {allowCountersigners === 'locked' && <PlanLockChip />}
+              </FrameFooter>
+            )}
           </div>
         </SignerGroup>
 
@@ -213,7 +218,7 @@ export const SignersSection = ({
             <div className="space-y-1">
               <Label className={cn(FIELD_LABEL, 'flex items-center gap-2')}>
                 Level
-                {!allowVerified && <PlanLockChip />}
+                {allowVerified === 'locked' && <PlanLockChip />}
               </Label>
               <div>
                 <Segmented<'simple' | 'verified'>
@@ -230,7 +235,15 @@ export const SignersSection = ({
                   }
                   options={[
                     { value: 'simple', label: 'Simple' },
-                    { value: 'verified', label: 'Verified', disabled: !allowVerified },
+                    ...(allowVerified === 'hidden'
+                      ? []
+                      : [
+                          {
+                            value: 'verified' as const,
+                            label: 'Verified',
+                            disabled: allowVerified !== 'open',
+                          },
+                        ]),
                   ]}
                 />
               </div>
@@ -252,25 +265,30 @@ export const SignersSection = ({
           </div>
         </SignerGroup>
 
-        <SignerGroup title="Customer can" aside={!allowCustomerActions && <PlanLockChip />}>
-          <div className={framedList}>
-            {CUSTOMER_ACTIONS.map(({ key, label }) => (
-              <ToggleRow
-                key={key}
-                id={`quoteCustomerAction-${key}`}
-                label={label}
-                disabled={!allowCustomerActions}
-                checked={v2.customerActions[key]}
-                onCheckedChange={checked =>
-                  setV2(prev => ({
-                    ...prev,
-                    customerActions: { ...prev.customerActions, [key]: checked },
-                  }))
-                }
-              />
-            ))}
-          </div>
-        </SignerGroup>
+        {allowCustomerActions !== 'hidden' && (
+          <SignerGroup
+            title="Customer can"
+            aside={allowCustomerActions === 'locked' && <PlanLockChip />}
+          >
+            <div className={framedList}>
+              {CUSTOMER_ACTIONS.map(({ key, label }) => (
+                <ToggleRow
+                  key={key}
+                  id={`quoteCustomerAction-${key}`}
+                  label={label}
+                  disabled={allowCustomerActions !== 'open'}
+                  checked={v2.customerActions[key]}
+                  onCheckedChange={checked =>
+                    setV2(prev => ({
+                      ...prev,
+                      customerActions: { ...prev.customerActions, [key]: checked },
+                    }))
+                  }
+                />
+              ))}
+            </div>
+          </SignerGroup>
+        )}
       </div>
     </EditorSection>
   )

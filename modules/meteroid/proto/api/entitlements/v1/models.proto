@@ -148,8 +148,13 @@ message Feature {
   optional string level_resource_type_id = 14;
   // Limits only: resets, behavior at the limit and alert thresholds.
   optional FeaturePolicy policy = 15;
-  // Every default row of the feature; `entitlement` is the first.
+  // Every default row of the feature; `entitlement` is the first. A row owned by
+  // `feature_everyone_id` reaches every customer, the others where its product is held.
   repeated Entitlement defaults = 16;
+  // Its custom property values: a JSON object keyed by definition key.
+  string custom_properties = 18;
+  // Features of one product sharing a group are listed together, as one row.
+  optional string group = 19;
 }
 
 message EntitlementEntity {
@@ -161,6 +166,8 @@ message EntitlementEntity {
     string subscription_id = 5;
     string quote_id = 6;
     string customer_id = 7;
+    // A feature's defaults that reach every customer, its product held or not.
+    string feature_everyone_id = 9;
   }
 }
 
@@ -468,6 +475,8 @@ enum Tier {
   TIER_ADD_ON = 4;
   TIER_CUSTOMER = 5;
   TIER_RESOURCE_OVERRIDE = 6;
+  // A feature's defaults that reach every customer, below those where its product is held.
+  TIER_EVERYONE = 8;
 }
 
 enum DiscardReason {

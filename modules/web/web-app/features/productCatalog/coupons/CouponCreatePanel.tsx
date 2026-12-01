@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { InputFormField, MultiSelectFormField, MultiSelectItem } from '@ui/components'
 import { customAlphabet } from 'nanoid'
 import { FunctionComponent, useEffect, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
+import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 
 import { emptyEligibility, fromDraft, isOpen } from '@/features/eligibility/eligibility'
@@ -28,20 +28,19 @@ import type { Control } from 'react-hook-form'
 
 const nanoid = customAlphabet('23456789ABCDEFGHJKLMNPQRSTUVWXYZ')
 
-// An app path only: `//host` (or `/\host`) would leave the app.
-const appPath = (value: string | null) =>
-  value && /^\/(?![/\\])/.test(value) ? value : undefined
+interface CouponCreatePanelProps {
+  /** Prefills the plans. */
+  planId?: string
+  /** Called once saved or closed; without it, the panel is a route and goes back to its parent. */
+  onClose?: () => void
+}
 
-/**
- * `?planId=` prefills the plans; `?returnTo=` (an app path) is where the panel goes once saved
- * or closed, e.g. back to the plan that opened it.
- */
-export const CouponCreatePanel: FunctionComponent = () => {
+export const CouponCreatePanel: FunctionComponent<CouponCreatePanelProps> = ({
+  planId,
+  onClose,
+}) => {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
-  const planId = searchParams.get('planId')
-  const returnTo = appPath(searchParams.get('returnTo'))
 
   const createCouponMut = useMutation(createCoupon, {
     onSuccess: async () => {
@@ -96,7 +95,7 @@ export const CouponCreatePanel: FunctionComponent = () => {
   return (
     <CatalogEditPanel
       visible={true}
-      closePanel={() => navigate(returnTo ?? '..')}
+      closePanel={onClose ?? (() => navigate('..'))}
       title="Create coupon"
       methods={methods}
       onSubmit={a => {

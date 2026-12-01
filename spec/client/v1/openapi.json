@@ -1942,7 +1942,8 @@
           "name",
           "type",
           "included_by",
-          "levels"
+          "levels",
+          "custom_properties"
         ],
         "properties": {
           "applies_per": {
@@ -1955,6 +1956,14 @@
                 "type": "null"
               }
             ]
+          },
+          "custom_properties": {
+            "type": "object",
+            "description": "The feature's values of the tenant's feature properties, by key.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "feature": {
             "$ref": "#/components/schemas/FeatureRef"
@@ -2854,8 +2863,9 @@
       },
       "EntitlementTier": {
         "type": "string",
-        "description": "Where a row sits in the order rows apply in, first to last: the feature's defaults, the\nplan, the plan version, the subscription, its add-ons, the customer's override, and an\noverride for one resource.",
+        "description": "Where a row sits in the order rows apply in, first to last: the feature's defaults for\neveryone, its defaults where held, the plan, the plan version, the subscription, its add-ons,\nthe customer's override, and an override for one resource.",
         "enum": [
+          "default_for_everyone",
           "default",
           "plan",
           "plan_version",
@@ -3663,6 +3673,7 @@
         "description": "What a row belongs to, which gives the order rows apply in.",
         "enum": [
           "feature",
+          "feature_everyone",
           "plan",
           "plan_version",
           "add_on",

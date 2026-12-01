@@ -46,6 +46,7 @@ import type { LinesTableActions } from '@/features/quotes/editor/LinesTable'
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
 import type { EditorLine, QuoteV2State } from '@/features/quotes/editor/quoteV2'
 import type { PriceComponentsState } from '@/features/subscriptions/pricecomponents/PriceComponentsLogic'
+import type { GateState } from '@/hooks/useEntitlement'
 import type { AddOn } from '@/rpc/api/addons/v1/models_pb'
 import type { Coupon } from '@/rpc/api/coupons/v1/models_pb'
 import type { PriceComponent } from '@/rpc/api/pricecomponents/v1/models_pb'
@@ -75,7 +76,7 @@ interface LinesSectionProps {
   exampleAmountByKey: Map<string, string | undefined>
   v2: QuoteV2State
   setV2: Dispatch<SetStateAction<QuoteV2State>>
-  lineEditing: boolean
+  lineEditing: GateState
   /** The quote's minimum commitment, when the edition offers it. */
   minimumCommitment?: ReactNode
   /** A quote prices for a customer; a template does not. */
@@ -222,7 +223,7 @@ export const LinesSection = ({
           exampleAmountByKey={exampleAmountByKey}
           v2={v2}
           setV2={setV2}
-          lineEditing={lineEditing}
+          lineEditing={lineEditing === 'open'}
           discounted={discountedLines(totals.pricedLines)}
           actions={actions}
           // Coupons as rows after the lines, in the table's own columns.
@@ -345,9 +346,9 @@ export const LinesSection = ({
         id="quote-lines"
         title="Line items"
         aside={
-          ready ? (
+          ready && lineEditing !== 'hidden' ? (
             <DisplayMenu
-              disabled={!lineEditing}
+              disabled={lineEditing !== 'open'}
               showListPrice={v2.displayOptions.showListPrice}
               hideZeroLines={v2.displayOptions.hideZeroLines}
               onChange={setDisplay}

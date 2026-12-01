@@ -493,6 +493,7 @@ async fn a_seat_add_on_grants_per_seat_held(#[future] test_env: TestEnv) {
         .create_feature(
             Actor::System,
             FeatureNew {
+                group: None,
                 tenant_id: TENANT_ID,
                 product_id: None,
                 name: "Projects".to_string(),
@@ -503,6 +504,7 @@ async fn a_seat_add_on_grants_per_seat_held(#[future] test_env: TestEnv) {
                 level_type_id: None,
                 policy: None,
                 default: Some(limit(1)),
+                custom_properties: serde_json::Value::Null,
             },
         )
         .await

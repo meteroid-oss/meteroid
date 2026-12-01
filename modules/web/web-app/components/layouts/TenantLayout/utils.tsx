@@ -11,7 +11,7 @@ import {
 import { editionId, placeAfter } from '@/edition'
 import { env } from '@/lib/env'
 
-import type { NavMainItem, NavMainSection, NavSecondaryItem } from '@/edition/types'
+import type { NavMainItem, NavMainSectionState, NavSecondaryItem } from '@/edition/types'
 
 // Read permission a top-level nav section requires. Sections without an entry
 // (Home) are always shown. Sub-items inherit their parent's permission unless
@@ -51,13 +51,13 @@ const developersEntry = (paths: string[]) =>
 
 // The open-source edition lists what Meteroid Enterprise adds on one page, linked last in the nav.
 const enterpriseNav = () =>
-  editionId === 'oss' ? [{ title: 'Enterprise', url: 'settings/enterprise', icon: Briefcase }] : []
+  editionId() === 'oss' ? [{ title: 'Enterprise', url: 'settings/enterprise', icon: Briefcase }] : []
 
 export const getFilteredSidebarItems = (
   isExpress: boolean,
   canView: (permission: string) => boolean = () => true,
   moduleNavSecondary: NavSecondaryItem[] = [],
-  moduleNavMain: (NavMainSection & { counts: Record<string, number> })[] = [],
+  moduleNavMain: NavMainSectionState[] = [],
   developerPaths: string[] = CORE_DEVELOPER_PATHS
 ) => {
   const byPermission = (item: { title: string }) => {
@@ -71,11 +71,32 @@ export const getFilteredSidebarItems = (
   if (!isExpress) {
     const byItemPermission = (item: NavMainItem) =>
       !item.permission || [item.permission].flat().some(canView)
-    const moduleItems = (section: NavMainSection & { counts: Record<string, number> }) =>
+    const moduleItems = (section: NavMainSectionState) =>
       section.items.filter(byItemPermission).map(({ permission: _, ...sub }) => ({
         ...sub,
         count: section.counts[sub.title],
       }))
+    // A section with locked features ends on "More", its overview; with no open entry left, the
+    // section is that one link.
+    const moduleSection = (section: NavMainSectionState) => {
+      const items = moduleItems(section)
+      const head = { title: section.title, icon: section.icon, new: section.new }
+      if (!section.overview || !section.locked) return { ...head, items }
+      const also = section.closedUrls ?? []
+      if (items.length === 0) return { ...head, url: section.overview, also }
+      return { ...head, items: [...items, { title: 'More', url: section.overview, also }] }
+    }
+    // The sections placed after a core entry, then those after each of them.
+    const sectionsAfter = (title: string, placed: Set<string>): NavMainSectionState[] =>
+      moduleNavMain
+        .filter(
+          section =>
+            section.after === title && !coreFolders.has(section.title) && !placed.has(section.title)
+        )
+        .flatMap(section => {
+          placed.add(section.title)
+          return [section, ...sectionsAfter(section.title, placed)]
+        })
     const coreFolders = new Set(
       sidebarItems.mainNav.filter(item => 'items' in item && item.items).map(item => item.title)
     )
@@ -94,18 +115,9 @@ export const getFilteredSidebarItems = (
             }
           : item
       )
+    const placedSections = new Set<string>()
     const mainNav = coreNav
-      .flatMap(item => [
-        item,
-        ...moduleNavMain
-          .filter(section => section.after === item.title && !coreFolders.has(section.title))
-          .map(section => ({
-            title: section.title,
-            icon: section.icon,
-            new: section.new,
-            items: moduleItems(section),
-          })),
-      ])
+      .flatMap(item => [item, ...sectionsAfter(item.title, placedSections).map(moduleSection)])
       // A section whose sub-items are all gated out has nothing to open.
       .filter(item => !('items' in item && item.items) || item.items.length > 0)
     return {

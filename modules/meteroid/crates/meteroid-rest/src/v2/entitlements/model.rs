@@ -26,8 +26,8 @@ use meteroid_domain::entitlement_policy::{
     AtLimit as DomainAtLimit, FeaturePolicy, Period, Resets,
 };
 use meteroid_domain::entitlements::{
-    Entitlement as DomainEntitlement, EntitlementSpec, Feature, FeatureKind as DomainKind,
-    LimitCountedBy, PeriodUnit, ValueType,
+    DefaultReach as DomainReach, Entitlement as DomainEntitlement, EntitlementSpec, Feature,
+    FeatureKind as DomainKind, LimitCountedBy, PeriodUnit, ValueType,
 };
 use meteroid_domain::enums::FeatureStatusEnum;
 use meteroid_domain::price_components::CreditExpiry;
@@ -477,8 +477,11 @@ impl From<EntitlementEffect> for Effect {
 #[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum OwnerType {
-    /// The feature's defaults, which apply to every customer.
+    /// The feature's defaults where its product is held; every customer's for a feature
+    /// without a product.
     Feature,
+    /// The feature's defaults that reach every customer, its product held or not.
+    FeatureEveryone,
     Plan,
     PlanVersion,
     AddOn,
@@ -504,6 +507,7 @@ pub struct EntitlementOwner {
 pub fn owner_of(entity: &EntitlementEntityId, name: Option<String>) -> EntitlementOwner {
     let (kind, id) = match entity {
         EntitlementEntityId::Feature(id) => (OwnerType::Feature, id.to_string()),
+        EntitlementEntityId::FeatureEveryone(id) => (OwnerType::FeatureEveryone, id.to_string()),
         EntitlementEntityId::Plan(id) => (OwnerType::Plan, id.to_string()),
         EntitlementEntityId::PlanVersion(id) => (OwnerType::PlanVersion, id.to_string()),
         EntitlementEntityId::AddOn(id) => (OwnerType::AddOn, id.to_string()),
@@ -512,6 +516,35 @@ pub fn owner_of(entity: &EntitlementEntityId, name: Option<String>) -> Entitleme
         EntitlementEntityId::Customer(id) => (OwnerType::Customer, id.to_string()),
     };
     EntitlementOwner { kind, id, name }
+}
+
+/// Who a feature's default row reaches: `held`, the customers holding the feature's product
+/// (every customer for a feature without one); `everyone`, every customer, product held or not.
+/// Where both reach a customer, the default where held wins.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum DefaultReach {
+    #[default]
+    Held,
+    Everyone,
+}
+
+impl From<DomainReach> for DefaultReach {
+    fn from(reach: DomainReach) -> Self {
+        match reach {
+            DomainReach::Held => DefaultReach::Held,
+            DomainReach::Everyone => DefaultReach::Everyone,
+        }
+    }
+}
+
+impl From<DefaultReach> for DomainReach {
+    fn from(reach: DefaultReach) -> Self {
+        match reach {
+            DefaultReach::Held => DomainReach::Held,
+            DefaultReach::Everyone => DomainReach::Everyone,
+        }
+    }
 }
 
 /// The row the value comes from.
@@ -781,6 +814,9 @@ pub struct Entitlement {
     pub credits: Option<GrantedCredits>,
     /// What the row belongs to.
     pub owner: EntitlementOwner,
+    /// A feature's default row: who it reaches.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reach: Option<DefaultReach>,
     /// Who wrote this version; absent when it was not recorded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created_by: Option<ChangeActor>,
@@ -833,6 +869,9 @@ pub struct EntitlementInput {
     /// A limit's `set` row only.
     #[serde(default)]
     pub policy: Option<Policy>,
+    /// A feature's default row only: who it reaches. Left out, `held`.
+    #[serde(default)]
+    pub reach: Option<DefaultReach>,
     /// Read-only: ignored.
     #[serde(default)]
     #[schema(read_only)]
@@ -865,6 +904,12 @@ pub struct EntitlementInput {
     #[serde(default)]
     #[schema(read_only, value_type = Option<String>)]
     pub revoked_by: Option<serde_json::Value>,
+}
+
+impl EntitlementInput {
+    pub fn default_reach(&self) -> DomainReach {
+        self.reach.map_or(DomainReach::Held, Into::into)
+    }
 }
 
 pub fn change_actor(actor: &Actor) -> ChangeActor {
@@ -1032,6 +1077,7 @@ impl Codes {
             reason: row.reason,
             policy: row.policy_override.as_ref().map(Into::into),
             credits: self.credits.get(&(row.entity, row.feature_id)).cloned(),
+            reach: DomainReach::of(&row.entity).map(Into::into),
             owner: owner_of(&row.entity, None),
             created_by: row.created_by.as_ref().map(change_actor),
             created_at: row.lineage_created_at.into(),
@@ -1081,6 +1127,13 @@ pub fn spec_of(
     let at = |field: &str| format!("{pointer}/{field}");
     let value = grant_value(&input.value, &feature.kind)
         .map_err(|message| Problem::field(at("value"), "invalid", message))?;
+    if input.reach.is_some() && !matches!(tier, Tier::Default | Tier::Everyone) {
+        return Err(Problem::field(
+            at("reach"),
+            "invalid",
+            "Only a feature's default rows take `reach`",
+        ));
+    }
 
     let level = match (input.level, input.resource_type.as_deref()) {
         (Some(LevelKind::ResourceType), Some(raw)) => {

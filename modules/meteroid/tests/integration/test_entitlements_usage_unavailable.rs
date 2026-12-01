@@ -45,6 +45,7 @@ async fn feature(f: &Fixture, code: &str, kind: FeatureKind, at_limit: AtLimit) 
         .create_feature(
             Actor::System,
             FeatureNew {
+                group: None,
                 tenant_id: TENANT_ID,
                 product_id: None,
                 name: code.into(),
@@ -55,6 +56,7 @@ async fn feature(f: &Fixture, code: &str, kind: FeatureKind, at_limit: AtLimit) 
                 level_type_id: None,
                 policy,
                 default: Some(default),
+                custom_properties: serde_json::Value::Null,
             },
         )
         .await

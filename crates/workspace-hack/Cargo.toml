@@ -120,7 +120,9 @@ tokio = { version = "1", features = ["full", "test-util"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["logging", "ring", "tls12"] }
 tokio-stream = { version = "0.1", features = ["net", "sync"] }
 tokio-util = { version = "0.7", features = ["codec", "io"] }
-toml_datetime = { version = "1", features = ["serde"] }
+toml = { version = "0.9" }
+toml_datetime-ca01ad9e24f5d932 = { package = "toml_datetime", version = "0.7", default-features = false, features = ["serde", "std"] }
+toml_datetime-dff4ba8e3ae991db = { package = "toml_datetime", version = "1", features = ["serde"] }
 toml_parser = { version = "1" }
 tonic = { version = "0.14" }
 tower = { version = "0.5", default-features = false, features = ["balance", "buffer", "limit", "load-shed", "log"] }
@@ -134,6 +136,7 @@ unic-langid = { version = "0.9", features = ["macros", "serde"] }
 unic-langid-impl = { version = "0.9", default-features = false, features = ["serde"] }
 url = { version = "2", features = ["serde"] }
 uuid = { version = "1", features = ["serde", "v4", "v5", "v7"] }
+validator = { version = "0.20", default-features = false, features = ["derive"] }
 winnow-ca01ad9e24f5d932 = { package = "winnow", version = "0.7" }
 winnow-dff4ba8e3ae991db = { package = "winnow", version = "1" }
 writeable = { version = "0.6", default-features = false, features = ["alloc"] }
@@ -253,7 +256,9 @@ tokio = { version = "1", features = ["full", "test-util"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["logging", "ring", "tls12"] }
 tokio-stream = { version = "0.1", features = ["net", "sync"] }
 tokio-util = { version = "0.7", features = ["codec", "io"] }
-toml_datetime = { version = "1", features = ["serde"] }
+toml = { version = "0.9" }
+toml_datetime-ca01ad9e24f5d932 = { package = "toml_datetime", version = "0.7", default-features = false, features = ["serde", "std"] }
+toml_datetime-dff4ba8e3ae991db = { package = "toml_datetime", version = "1", features = ["serde"] }
 toml_parser = { version = "1" }
 tonic = { version = "0.14" }
 tower = { version = "0.5", default-features = false, features = ["balance", "buffer", "limit", "load-shed", "log"] }
@@ -267,6 +272,7 @@ unic-langid = { version = "0.9", features = ["macros", "serde"] }
 unic-langid-impl = { version = "0.9", default-features = false, features = ["serde"] }
 url = { version = "2", features = ["serde"] }
 uuid = { version = "1", features = ["serde", "v4", "v5", "v7"] }
+validator = { version = "0.20", default-features = false, features = ["derive"] }
 winnow-ca01ad9e24f5d932 = { package = "winnow", version = "0.7" }
 winnow-dff4ba8e3ae991db = { package = "winnow", version = "1" }
 writeable = { version = "0.6", default-features = false, features = ["alloc"] }

@@ -44,13 +44,13 @@ pub const RUNNING_OFFERS_NOT_IN_PLAN: &str =
 pub const PAID_TRIAL_SWITCH_NOT_IN_PLAN: &str =
     "Switching a trial to a paid plan is not included in your plan";
 
-/// Whether the organization's plan includes offers beyond a plan's own start offer.
+/// Whether the tenant's plan includes offers beyond a plan's own start offer.
 pub async fn offers_included(state: &AppState, auth: &AuthorizedAsTenant) -> bool {
     state
         .feature_resolver
-        .resolve(auth.organization_id)
+        .resolve_tenant(auth.organization_id, auth.tenant_id)
         .await
-        .is_enabled(gates::SUBSCRIPTION_PHASES)
+        .is_enabled(gates::OFFERS)
 }
 
 // ── Naming an offer ─────────────────────────────────────────────────
@@ -1438,10 +1438,7 @@ mod tests {
             PAID_TRIAL_SWITCH_NOT_IN_PLAN,
         ] {
             assert!(text.ends_with("not included in your plan"), "{text}");
-            assert!(
-                !text.contains(gates::SUBSCRIPTION_PHASES.as_str()),
-                "{text}"
-            );
+            assert!(!text.contains(gates::MULTIPLE_PHASES.as_str()), "{text}");
         }
     }
 }

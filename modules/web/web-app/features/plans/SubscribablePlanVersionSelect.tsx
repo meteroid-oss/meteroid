@@ -1,3 +1,4 @@
+import { Badge } from '@md/ui'
 import { A, D, F, pipe } from '@mobily/ts-belt'
 import {
   Select,
@@ -10,6 +11,7 @@ import {
 import { cn } from '@ui/lib'
 import { Plus } from 'lucide-react'
 
+import { useResourceTypes } from '@/features/resources/hooks'
 import { useQuery } from '@/lib/connectrpc'
 import { PlanOverview, PlanStatus, PlanVersion } from '@/rpc/api/plans/v1/models_pb'
 import { listPlans } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
@@ -17,8 +19,6 @@ import { listPlans } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 interface Props {
   value?: PlanVersion['id']
   onChange: (id: PlanVersion['id']) => void
-  /** Only plans sold for this type, or for the customer when `''`. */
-  soldFor?: string
   /** Classes for the trigger, e.g. to fill its field instead of the standalone 180px. */
   triggerClassName?: string
   placeholder?: string
@@ -33,7 +33,6 @@ const CREATE_PLAN = '__create_plan__'
 export const SubscribablePlanVersionSelect = ({
   value,
   onChange,
-  soldFor,
   triggerClassName,
   placeholder = 'Choose one',
   createPlanHref,
@@ -44,12 +43,12 @@ export const SubscribablePlanVersionSelect = ({
       types: [],
     },
   })
+  const { byId: resourceTypes } = useResourceTypes()
 
   const plansByFamily = pipe(
     plansQuery.data?.plans,
     F.defaultTo([] as PlanOverview[]),
     A.filter(p => !!p.activeVersion?.id),
-    A.filter(p => soldFor === undefined || (p.soldForResourceTypeId ?? '') === soldFor),
     A.groupBy(p => p.productFamilyName)
   )
 
@@ -76,11 +75,26 @@ export const SubscribablePlanVersionSelect = ({
           A.map(([family, plans]) => (
             <SelectGroup key={family}>
               {/* <SelectLabel className="SelectLabel">{family}</SelectLabel> */}
-              {plans?.map(p => (
-                <SelectItem key={p.activeVersion?.id} value={p.activeVersion?.id ?? 'none'}>
-                  {p.name}
-                </SelectItem>
-              ))}
+              {plans?.map(p => {
+                const soldFor = p.soldForResourceTypeId
+                  ? resourceTypes.get(p.soldForResourceTypeId)
+                  : undefined
+                return (
+                  <SelectItem
+                    key={p.activeVersion?.id}
+                    value={p.activeVersion?.id ?? 'none'}
+                    badge={
+                      soldFor && (
+                        <Badge variant="secondary" size="sm">
+                          per {soldFor.name}
+                        </Badge>
+                      )
+                    }
+                  >
+                    {p.name}
+                  </SelectItem>
+                )
+              })}
             </SelectGroup>
           ))
         )}

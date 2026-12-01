@@ -43,7 +43,8 @@ impl InputsOwner {
             EntitlementEntityTypeEnum::Plan
             | EntitlementEntityTypeEnum::PlanVersion
             | EntitlementEntityTypeEnum::AddOn
-            | EntitlementEntityTypeEnum::Feature => Ok(Self::Tenant(tenant_id)),
+            | EntitlementEntityTypeEnum::Feature
+            | EntitlementEntityTypeEnum::FeatureEveryone => Ok(Self::Tenant(tenant_id)),
         }
     }
 

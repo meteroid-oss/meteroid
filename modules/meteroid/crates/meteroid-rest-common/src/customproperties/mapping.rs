@@ -20,19 +20,19 @@ pub fn entity_type_to_domain(
     }
 }
 
+/// `None` for the entity types v1 predates (features): their definitions are v2's alone.
 pub fn entity_type_from_domain(
     t: store_enums::CustomPropertyEntityType,
-) -> rest::CustomPropertyEntityType {
+) -> Option<rest::CustomPropertyEntityType> {
+    use rest::CustomPropertyEntityType as R;
+    use store_enums::CustomPropertyEntityType as D;
     match t {
-        store_enums::CustomPropertyEntityType::Customer => rest::CustomPropertyEntityType::Customer,
-        store_enums::CustomPropertyEntityType::Subscription => {
-            rest::CustomPropertyEntityType::Subscription
-        }
-        store_enums::CustomPropertyEntityType::Invoice => rest::CustomPropertyEntityType::Invoice,
-        store_enums::CustomPropertyEntityType::CreditNote => {
-            rest::CustomPropertyEntityType::CreditNote
-        }
-        store_enums::CustomPropertyEntityType::Quote => rest::CustomPropertyEntityType::Quote,
+        D::Customer => Some(R::Customer),
+        D::Subscription => Some(R::Subscription),
+        D::Invoice => Some(R::Invoice),
+        D::CreditNote => Some(R::CreditNote),
+        D::Quote => Some(R::Quote),
+        D::Feature => None,
     }
 }
 
@@ -102,10 +102,13 @@ fn config_from_domain(c: store::PropertyConfig) -> rest::PropertyConfig {
     }
 }
 
-pub fn domain_to_rest(d: domain::CustomPropertyDefinition) -> rest::CustomPropertyDefinition {
-    rest::CustomPropertyDefinition {
+/// `None` for a definition of an entity type v1 predates, which v1 reads as absent.
+pub fn domain_to_rest(
+    d: domain::CustomPropertyDefinition,
+) -> Option<rest::CustomPropertyDefinition> {
+    Some(rest::CustomPropertyDefinition {
         id: d.id,
-        entity_type: entity_type_from_domain(d.entity_type),
+        entity_type: entity_type_from_domain(d.entity_type)?,
         key: d.key,
         name: d.name,
         description: d.description,
@@ -115,7 +118,7 @@ pub fn domain_to_rest(d: domain::CustomPropertyDefinition) -> rest::CustomProper
         default_value: d.default_value,
         display_order: d.display_order,
         archived: d.archived_at.is_some(),
-    }
+    })
 }
 
 pub fn create_req_to_domain(

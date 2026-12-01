@@ -91,6 +91,7 @@ impl AddOnsService for AddOnsServiceComponents {
         ensure_credit_pricing_allowed(
             self.feature_resolver.as_ref(),
             organization_id,
+            tenant_id,
             fee_structure
                 .as_ref()
                 .or_else(|| product_ref.new_product_structure())

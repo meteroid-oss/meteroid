@@ -20,6 +20,8 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { Gate } from '@/components/Gate'
 import { LocalId } from '@/components/LocalId'
 import { PanelEmptyState } from '@/components/empty-state/PanelEmptyState'
+import { CustomPropertyValue } from '@/features/customproperties/CustomPropertyValue'
+import { useCustomPropertyRows } from '@/features/customproperties/useCustomPropertyRows'
 import { ExplainDialog } from '@/features/entitlements/explain/ExplainDialog'
 import { FeatureLimitQuantity } from '@/features/entitlements/features/FeatureLimitQuantity'
 import { FeatureStatusBadge } from '@/features/entitlements/features/FeatureStatusBadge'
@@ -50,6 +52,7 @@ import { usePermissions } from '@/hooks/usePermissions'
 import { useQuery } from '@/lib/connectrpc'
 import { env } from '@/lib/env'
 import { getBillableMetric } from '@/rpc/api/billablemetrics/v1/billablemetrics-BillableMetricsService_connectquery'
+import { CustomPropertyEntityType } from '@/rpc/api/customproperties/v1/models_pb'
 import { getFeature } from '@/rpc/api/entitlements/v1/entitlements-EntitlementsService_connectquery'
 import {
   type Feature,
@@ -78,6 +81,10 @@ const MetricLink = ({ metricId }: { metricId: string }) => {
 
 const FeatureDetails = ({ feature, readOnly }: { feature: Feature; readOnly: boolean }) => {
   const { byId: typesById, hasTypes } = useResourceTypes()
+  const customPropertyRows = useCustomPropertyRows(
+    CustomPropertyEntityType.FEATURE,
+    feature.customProperties
+  )
   const kind = kindKey(feature.kind)
   const KindIcon = KIND_ICON[kind]
   const isLimit = feature.kind === FeatureKind.LIMIT
@@ -136,10 +143,22 @@ const FeatureDetails = ({ feature, readOnly }: { feature: Feature; readOnly: boo
         <FeatureLimitQuantity featureId={feature.id} readOnly={readOnly} Row={DetailRow} />
       )}
       <DetailRow label="Product">{feature.product?.name ?? '—'}</DetailRow>
+      {feature.group && <DetailRow label="Group">{feature.group}</DetailRow>}
       <DetailRow label="Created">{parseAndFormatDate(feature.createdAt)}</DetailRow>
       <DetailRow label="Description">
         <span className="whitespace-pre-wrap">{feature.description || '—'}</span>
       </DetailRow>
+      {customPropertyRows.length > 0 && (
+        <>
+          <Separator className="h-[0.5px]" />
+          <div className="text-sm font-semibold">Custom properties</div>
+          {customPropertyRows.map(row => (
+            <DetailRow key={row.key} label={row.label}>
+              <CustomPropertyValue def={row.def} value={row.raw} />
+            </DetailRow>
+          ))}
+        </>
+      )}
     </div>
   )
 }
@@ -283,14 +302,21 @@ export const FeatureDetailSheet = () => {
                   <TabsContent value="usedBy" className="mt-0">
                     <FeatureUsedBy feature={feature} />
                   </TabsContent>
-                  <TabsContent value="defaults" className="mt-0">
+                  <TabsContent value="defaults" className="mt-0 flex flex-col gap-6">
+                    <EntitlementRowsEditor
+                      owner={{ case: 'featureEveryoneId', value: feature.id }}
+                      feature={feature}
+                      canEdit={!isArchived && has('catalog:manage')}
+                      title="Default for everyone"
+                      emptyText="No default"
+                    />
                     <EntitlementRowsEditor
                       owner={{ case: 'featureId', value: feature.id }}
                       feature={feature}
                       canEdit={!isArchived && has('catalog:manage')}
                       title={
                         feature.product
-                          ? `Default for ${feature.product.name} subscribers`
+                          ? `Default where ${feature.product.name} is held`
                           : 'Default for all customers'
                       }
                       emptyText="No default"

@@ -1095,7 +1095,7 @@ export const InvoiceView: React.FC<Props & { invoiceId: string }> = ({ invoice, 
                     <TooltipTrigger asChild>
                       <span className="text-[13px]">{lastRefreshedLabel ?? 'Not yet'}</span>
                     </TooltipTrigger>
-                    <TooltipContent multiline>
+                    <TooltipContent>
                       {invoice.dataUpdatedAt
                         ? parseAndFormatDateTime(invoice.dataUpdatedAt)
                         : 'This draft still carries the lines it was created with. Usage refreshes hourly.'}

@@ -650,6 +650,7 @@ async fn highlights_render_the_versions_entitlements() {
     ladder(&env, vec![pro]).await;
 
     let feature = |name: &str, code: &str, kind| FeatureNew {
+        group: None,
         tenant_id: TENANT_ID,
         product_id: None,
         name: name.to_owned(),
@@ -660,6 +661,7 @@ async fn highlights_render_the_versions_entitlements() {
         level_type_id: None,
         policy: None,
         default: None,
+        custom_properties: serde_json::Value::Null,
     };
     let store = env.store();
     let create = |new| async move { store.create_feature(Actor::System, new).await };

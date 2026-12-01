@@ -90,7 +90,10 @@ impl SubscriptionRows {
 /// Everything resolution reads, loaded in a constant number of queries.
 pub(crate) struct CustomerRows {
     pub features: Vec<Feature>,
+    /// The defaults where the feature's product is held.
     pub defaults: Vec<Entitlement>,
+    /// The defaults reaching every customer, product held or not.
+    pub everyone: Vec<Entitlement>,
     /// Customer rows, resource overrides included.
     pub customer: Vec<Entitlement>,
     pub subscriptions: Vec<SubscriptionRows>,
@@ -402,9 +405,17 @@ impl CustomerRows {
             })
             .collect();
 
+        let (mut everyone, mut held) = (vec![], vec![]);
+        for e in to_domain(defaults)? {
+            match e.entity {
+                EntitlementEntityId::FeatureEveryone(_) => everyone.push(e),
+                _ => held.push(e),
+            }
+        }
         Ok(Self {
             features,
-            defaults: to_domain(defaults)?,
+            defaults: held,
+            everyone,
             customer,
             subscriptions,
             per_unit,
@@ -497,6 +508,7 @@ pub(super) fn resolve_feature(
         };
         let defaults_reach = product.is_none() || data.subscriptions.iter().any(default_reaches);
         (defaults_reach && rows.at(&data.defaults).next().is_some())
+            || rows.at(&data.everyone).next().is_some()
             || rows.at(customer.iter().copied()).next().is_some()
             || data
                 .subscriptions
@@ -608,7 +620,7 @@ fn resolve_level(
     };
     let order = feature.value_order();
     let policy = feature.policy_or_default();
-    let base = rows.fold_rows(customer.iter().copied(), None);
+    let base = rows.fold_rows(customer.iter().copied().chain(&data.everyone), None);
     let product = product_of(feature);
 
     let mut considered: Vec<FoldRow> = base.clone();

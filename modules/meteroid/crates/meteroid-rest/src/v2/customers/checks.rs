@@ -110,12 +110,14 @@ pub enum UsageSource {
     Live,
 }
 
-/// Where a row sits in the order rows apply in, first to last: the feature's defaults, the
-/// plan, the plan version, the subscription, its add-ons, the customer's override, and an
-/// override for one resource.
+/// Where a row sits in the order rows apply in, first to last: the feature's defaults for
+/// everyone, its defaults where held, the plan, the plan version, the subscription, its add-ons,
+/// the customer's override, and an override for one resource.
 #[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum EntitlementTier {
+    /// A feature's default reaching every customer, its product held or not.
+    DefaultForEveryone,
     Default,
     Plan,
     PlanVersion,
@@ -128,6 +130,7 @@ pub enum EntitlementTier {
 impl From<Tier> for EntitlementTier {
     fn from(tier: Tier) -> Self {
         match tier {
+            Tier::Everyone => EntitlementTier::DefaultForEveryone,
             Tier::Default => EntitlementTier::Default,
             Tier::Plan => EntitlementTier::Plan,
             Tier::PlanVersion => EntitlementTier::PlanVersion,

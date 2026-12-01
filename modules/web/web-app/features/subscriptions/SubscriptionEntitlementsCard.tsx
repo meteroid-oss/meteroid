@@ -66,6 +66,8 @@ function fromLabel(origin: ResolvedOrigin | undefined, subscriptionId: string): 
   switch (entity?.case) {
     case 'featureId':
       return 'Default'
+    case 'featureEveryoneId':
+      return 'Default for everyone'
     case 'planId':
       return named('Plan', origin?.name)
     case 'planVersionId':

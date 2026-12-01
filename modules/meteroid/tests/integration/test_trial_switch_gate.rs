@@ -1,5 +1,5 @@
 //! A plan's trial switching plans in the open-source edition: to a free plan only; a paid plan
-//! needs the Enterprise `subscription_phases` gate.
+//! needs the Enterprise `offers` gate.
 use meteroid::module::Modules;
 use meteroid_grpc::meteroid::api::offers::v1::offers_service_client::OffersServiceClient;
 use meteroid_grpc::meteroid::api::offers::v1::set_plan_start_offer_request::inline::TrialChange;

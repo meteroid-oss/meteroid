@@ -10,7 +10,9 @@ use chrono::{DateTime, Utc};
 use common_domain::ids::EntitlementEntityId;
 use common_domain::ids::{BaseId, FeatureId, ProductId, TenantId};
 use meteroid_domain::entitlement_fold::{Condition, Tier};
-use meteroid_domain::entitlements::{Entitlement as DomainEntitlement, EntitlementSpec, Feature};
+use meteroid_domain::entitlements::{
+    DefaultSpec, Entitlement as DomainEntitlement, EntitlementSpec, Feature,
+};
 use meteroid_domain::enums::FeatureStatusEnum;
 use meteroid_domain::resources::ResourceType;
 use meteroid_store::repositories::ResourcesInterface;
@@ -22,8 +24,8 @@ pub mod model;
 pub(crate) mod rows;
 
 pub use model::{
-    BillingCycleReset, CalendarReset, Codes, Entitlement, EntitlementInput, FixedWindowReset,
-    NeverReset, Reset, SlidingWindowReset, Unit,
+    BillingCycleReset, CalendarReset, Codes, DefaultReach, Entitlement, EntitlementInput,
+    FixedWindowReset, NeverReset, Reset, SlidingWindowReset, Unit,
 };
 pub use rows::routes;
 
@@ -33,6 +35,7 @@ type SortKey<'a> = (
     Option<&'a str>,
     Option<(&'a str, &'a str)>,
     Option<&'a BTreeMap<String, Vec<String>>>,
+    bool,
 );
 
 fn sort_key(row: &Entitlement) -> SortKey<'_> {
@@ -44,6 +47,7 @@ fn sort_key(row: &Entitlement) -> SortKey<'_> {
             .as_ref()
             .map(|r| (r.resource_type.as_str(), r.key.as_str())),
         row.condition.as_ref(),
+        row.reach == Some(DefaultReach::Everyone),
     )
 }
 
@@ -170,16 +174,24 @@ fn same_key(a: &EntitlementSpec, b: &EntitlementSpec) -> bool {
     a.feature_id == b.feature_id && a.level == b.level && hash(&a.condition) == hash(&b.condition)
 }
 
-/// One row asked, checked against `feature` and the owner's `tier` at `at` (the row's pointer);
-/// `earlier` are the rows before it in its list, of which none may share its key over the same
-/// dates.
+/// A row's tier: a default's as its `reach` asks, else the owner's.
+fn row_tier(input: &EntitlementInput, tier: Tier) -> Tier {
+    match tier {
+        Tier::Default => input.default_reach().tier(),
+        tier => tier,
+    }
+}
+
+/// One row asked, checked against `feature` and its `tier` at `at` (the row's pointer);
+/// `earlier` are the rows before it in its list, of which none of its tier may share its key
+/// over the same dates.
 fn checked(
     input: &EntitlementInput,
     feature: &Feature,
     types: &[ResourceType],
     tier: Tier,
     at: &str,
-    earlier: &[&EntitlementSpec],
+    earlier: &[(Tier, &EntitlementSpec)],
 ) -> Result<EntitlementSpec, Problem> {
     if feature.kind.credit_unit_id().is_some() {
         if input.policy.is_some() {
@@ -200,10 +212,9 @@ fn checked(
     }
     // The store gives an add-on its default effect: it knows how the add-on is bought.
     let spec = model::spec_of(input, feature, types, tier, true, at)?;
-    if let Some(first) = earlier
-        .iter()
-        .position(|other| same_key(other, &spec) && validities_meet(other, &spec))
-    {
+    if let Some(first) = earlier.iter().position(|(other_tier, other)| {
+        *other_tier == tier && same_key(other, &spec) && validities_meet(other, &spec)
+    }) {
         return Err(Problem::field(
             format!("{at}/feature"),
             "duplicate",
@@ -244,8 +255,19 @@ pub async fn resolve(
                 feature
             }
         };
-        let earlier: Vec<&EntitlementSpec> = resolved.iter().map(|(_, spec)| spec).collect();
-        let spec = checked(input, &feature, &types, tier, &at, &earlier)?;
+        let earlier: Vec<(Tier, &EntitlementSpec)> = resolved
+            .iter()
+            .zip(inputs)
+            .map(|((_, spec), other)| (row_tier(other, tier), spec))
+            .collect();
+        let spec = checked(
+            input,
+            &feature,
+            &types,
+            row_tier(input, tier),
+            &at,
+            &earlier,
+        )?;
         resolved.push((feature, spec));
     }
     Ok(resolved)
@@ -259,13 +281,37 @@ pub async fn own_defaults(
     feature: &Feature,
     inputs: &[EntitlementInput],
     path: &str,
+) -> Result<Vec<DefaultSpec>, Problem> {
+    let specs = own_rows(state, tenant_id, feature, inputs, path).await?;
+    Ok(with_reach(inputs, specs))
+}
+
+/// Each default spec with the reach its input asks.
+fn with_reach(inputs: &[EntitlementInput], specs: Vec<EntitlementSpec>) -> Vec<DefaultSpec> {
+    inputs
+        .iter()
+        .zip(specs)
+        .map(|(input, spec)| DefaultSpec {
+            reach: input.default_reach(),
+            spec,
+        })
+        .collect()
+}
+
+/// A feature's default rows, each naming the feature.
+async fn own_rows(
+    state: &AppState,
+    tenant_id: TenantId,
+    feature: &Feature,
+    inputs: &[EntitlementInput],
+    path: &str,
 ) -> Result<Vec<EntitlementSpec>, Problem> {
     bounds::count(inputs.len(), bounds::MAX_ENTITLEMENTS, path, "entitlements")?;
     if inputs.is_empty() {
         return Ok(Vec::new());
     }
     let types = state.store.list_resource_types(tenant_id, true).await?;
-    let mut specs: Vec<EntitlementSpec> = Vec::with_capacity(inputs.len());
+    let mut specs: Vec<(Tier, EntitlementSpec)> = Vec::with_capacity(inputs.len());
     for (index, input) in inputs.iter().enumerate() {
         let at = format!("{path}/{index}");
         let raw = input.feature.trim();
@@ -276,20 +322,15 @@ pub async fn own_defaults(
             return Err(Problem::field(
                 format!("{at}/feature"),
                 "invalid",
-                format!("A default of '{}' names that feature", feature.code),
+                format!("A row of '{}' names that feature", feature.code),
             ));
         }
-        let spec = checked(
-            input,
-            feature,
-            &types,
-            Tier::Default,
-            &at,
-            &specs.iter().collect::<Vec<_>>(),
-        )?;
-        specs.push(spec);
+        let row = row_tier(input, Tier::Default);
+        let earlier: Vec<(Tier, &EntitlementSpec)> = specs.iter().map(|(t, s)| (*t, s)).collect();
+        let spec = checked(input, feature, &types, row, &at, &earlier)?;
+        specs.push((row, spec));
     }
-    Ok(specs)
+    Ok(specs.into_iter().map(|(_, spec)| spec).collect())
 }
 
 /// [`resolve`]'s specs.
@@ -315,7 +356,7 @@ pub async fn product_specs(
     product_id: ProductId,
     inputs: &[EntitlementInput],
     path: &str,
-) -> Result<Vec<EntitlementSpec>, Problem> {
+) -> Result<Vec<DefaultSpec>, Problem> {
     let resolved = resolve(state, tenant_id, inputs, Tier::Default, path).await?;
     for (index, (feature, _)) in resolved.iter().enumerate() {
         if feature.product.as_ref().map(|product| product.id) != Some(product_id) {
@@ -330,7 +371,8 @@ pub async fn product_specs(
             ));
         }
     }
-    Ok(resolved.into_iter().map(|(_, spec)| spec).collect())
+    let specs = resolved.into_iter().map(|(_, spec)| spec).collect();
+    Ok(with_reach(inputs, specs))
 }
 
 /// What each of `products` holds: the defaults of its live features, canonical, all read once.

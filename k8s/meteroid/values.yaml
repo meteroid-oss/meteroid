@@ -185,6 +185,10 @@ api:
   config:
     # Connections per pod; keep replicas x pool under Postgres' max_connections
     pgPoolMaxSize: 5
+    # The organizations a user may create (invitations aside); unset: no limit.
+    # organizationsPerUser: 3
+    # Email domains the limit doesn't apply to, comma separated.
+    # organizationLimitExemptDomains: "meteroid.com"
   # Recreate stops every pod before the new ones start (downtime): a release's migrations may
   # drop what the previous release's pods read, see the README's Upgrading. RollingUpdate keeps
   # old pods serving, for a release whose notes say it is safe:

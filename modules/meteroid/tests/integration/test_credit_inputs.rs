@@ -252,6 +252,7 @@ async fn customer_and_tenant_writers_bump_their_tokens() -> TestResult {
         .create_feature(
             Actor::System,
             FeatureNew {
+                group: None,
                 tenant_id: TENANT_ID,
                 product_id: None,
                 name: "Exports".to_owned(),
@@ -262,6 +263,7 @@ async fn customer_and_tenant_writers_bump_their_tokens() -> TestResult {
                 level_type_id: None,
                 policy: None,
                 default: None,
+                custom_properties: serde_json::Value::Null,
             },
         )
         .await

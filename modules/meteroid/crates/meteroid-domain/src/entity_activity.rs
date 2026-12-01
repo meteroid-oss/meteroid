@@ -478,6 +478,13 @@ pub enum ActivityType {
     #[strum(serialize = "usage_events.voided")]
     #[serde(rename = "usage_events.voided")]
     UsageEventsVoided,
+    /// One usage event voided or amended through the API; the tenant is the entity.
+    #[strum(serialize = "usage_event.voided")]
+    #[serde(rename = "usage_event.voided")]
+    UsageEventVoided,
+    #[strum(serialize = "usage_event.amended")]
+    #[serde(rename = "usage_event.amended")]
+    UsageEventAmended,
     /// A module turned on or off for the tenant, the tenant being the entity; `metadata` names
     /// the module.
     #[strum(serialize = "tenant.module_enabled")]

@@ -33,6 +33,8 @@ pub enum Effect {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, strum::IntoStaticStr)]
 #[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
 pub enum Tier {
+    /// A feature's defaults that reach every customer; those where its product is held win.
+    Everyone,
     Default,
     Plan,
     PlanVersion,
@@ -46,6 +48,7 @@ impl Tier {
     /// A customer row on one stored resource is a resource override.
     pub fn of(entity: &EntitlementEntityId, on_resource: bool) -> Self {
         match entity {
+            EntitlementEntityId::FeatureEveryone(_) => Tier::Everyone,
             EntitlementEntityId::Feature(_) => Tier::Default,
             EntitlementEntityId::Plan(_) => Tier::Plan,
             EntitlementEntityId::PlanVersion(_) => Tier::PlanVersion,
@@ -63,7 +66,11 @@ impl Tier {
             return &[Effect::Set];
         }
         match self {
-            Tier::Default | Tier::Plan | Tier::PlanVersion | Tier::Subscription => &[Effect::Set],
+            Tier::Everyone
+            | Tier::Default
+            | Tier::Plan
+            | Tier::PlanVersion
+            | Tier::Subscription => &[Effect::Set],
             Tier::AddOn => &[Effect::Add, Effect::RaiseTo],
             Tier::Customer | Tier::ResourceOverride => {
                 &[Effect::RaiseTo, Effect::Set, Effect::CapAt]
@@ -76,7 +83,11 @@ impl Tier {
             _ if order.is_unordered() => Effect::Set,
             Tier::AddOn if multi_instance => Effect::Add,
             Tier::AddOn | Tier::Customer | Tier::ResourceOverride => Effect::RaiseTo,
-            Tier::Default | Tier::Plan | Tier::PlanVersion | Tier::Subscription => Effect::Set,
+            Tier::Everyone
+            | Tier::Default
+            | Tier::Plan
+            | Tier::PlanVersion
+            | Tier::Subscription => Effect::Set,
         }
     }
 

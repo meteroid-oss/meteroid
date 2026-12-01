@@ -22,7 +22,13 @@ import { type ReactNode, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 import { creditGrantOf, creditsUnusable } from '@/features/entitlements/creditGrants'
-import { type LevelKey, type Source, levelKeyOf, sourceOf } from '@/features/entitlements/model'
+import {
+  type LevelKey,
+  type Source,
+  isDefaultSource,
+  levelKeyOf,
+  sourceOf,
+} from '@/features/entitlements/model'
 import {
   type GrantAction,
   GrantsTable,
@@ -159,7 +165,7 @@ export const EntitlementRowsEditor = ({
               onClick={() => setEditing({ feature: fixedFeature })}
             >
               <PlusIcon size={14} />{' '}
-              {source === 'default'
+              {isDefaultSource(source)
                 ? 'Add default'
                 : isOverrideSource(source)
                   ? 'Add override'
