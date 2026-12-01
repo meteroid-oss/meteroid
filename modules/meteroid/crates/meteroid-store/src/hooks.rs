@@ -123,9 +123,24 @@ pub struct SignalPlans {
     pub heavy_usage: u32,
 }
 
-/// A sandbox template a module adds to, by the code an edition gives it; empty for core's.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SandboxTemplate(pub &'static str);
+/// A sandbox template, by its code, and the version of its data: bumped when the template changes
+/// enough that a sandbox seeded from an older version is offered the new one in its place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SandboxTemplate {
+    pub code: &'static str,
+    pub version: i32,
+}
+
+impl SandboxTemplate {
+    pub const fn new(code: &'static str, version: i32) -> Self {
+        Self { code, version }
+    }
+}
+
+/// Core's templates: Pulse is its default sandbox.
+pub const PULSE_TEMPLATE: SandboxTemplate = SandboxTemplate::new("team_collaboration", 1);
+pub const AI_CREDITS_TEMPLATE: SandboxTemplate = SandboxTemplate::new("ai_credits", 1);
+pub const CURRENCIES_TEMPLATE: SandboxTemplate = SandboxTemplate::new("currencies_and_coupons", 1);
 
 /// The AI operator template's code: the sandboxes module seeds it, Intelligence adds its costs.
 pub const AI_OPERATOR_TEMPLATE: &str = "ai_operator";

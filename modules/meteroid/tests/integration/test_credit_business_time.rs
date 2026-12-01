@@ -883,9 +883,14 @@ async fn a_replay_bills_one_period_at_a_time_at_its_end() -> TestResult {
 /// A sandbox seed in progress keeps the lifecycle worker off the tenant, as during a replay.
 async fn hold_lifecycle(env: &crate::harness::TestEnv) -> TestResult {
     let mut conn = env.conn().await;
-    diesel_models::sandbox_seed::SandboxSeedRow::start(&mut conn, TENANT_ID)
-        .await
-        .map_err(test_error)?;
+    diesel_models::sandbox_seed::SandboxSeedRow::start(
+        &mut conn,
+        TENANT_ID,
+        "team_collaboration",
+        1,
+    )
+    .await
+    .map_err(test_error)?;
     Ok(())
 }
 

@@ -1,6 +1,6 @@
 //! Demo-data writes of Sandbox tenants, kept off the production repository traits.
 
-use common_domain::ids::{BaseId, InvoiceId, PaymentTransactionId, TenantId};
+use common_domain::ids::{BaseId, InvoiceId, OrganizationId, PaymentTransactionId, TenantId};
 use diesel_models::enums::{
     InvoicePaymentStatus, InvoiceStatusEnum, PaymentStatusEnum, PaymentTypeEnum,
     TenantEnvironmentEnum,
@@ -12,6 +12,7 @@ use error_stack::{Report, bail};
 use scoped_futures::ScopedFutureExt;
 
 use crate::Store;
+use crate::hooks::SandboxTemplate;
 use diesel_models::customer_credit::CreditRecomputeMarkRow;
 use diesel_models::sandbox_seed::SandboxSeedRow;
 use meteroid_domain::Invoice;
@@ -38,7 +39,18 @@ pub trait SandboxInterface {
     /// past days would read as if billing never knew anything ahead.
     async fn backdate_sandbox_signatures(&self, tenant_id: TenantId) -> StoreResult<()>;
 
-    async fn start_sandbox_seed(&self, tenant_id: TenantId) -> StoreResult<()>;
+    async fn start_sandbox_seed(
+        &self,
+        tenant_id: TenantId,
+        template: SandboxTemplate,
+    ) -> StoreResult<()>;
+
+    /// Whether an active tenant of the organization was seeded from `template` at its version.
+    async fn organization_has_sandbox_edition(
+        &self,
+        organization_id: OrganizationId,
+        template: SandboxTemplate,
+    ) -> StoreResult<bool>;
 
     /// Completes the running seed, or fails it with a reason shown to the user.
     async fn finish_sandbox_seed(
@@ -57,11 +69,31 @@ pub trait SandboxInterface {
 
 #[async_trait::async_trait]
 impl SandboxInterface for Store {
-    async fn start_sandbox_seed(&self, tenant_id: TenantId) -> StoreResult<()> {
+    async fn start_sandbox_seed(
+        &self,
+        tenant_id: TenantId,
+        template: SandboxTemplate,
+    ) -> StoreResult<()> {
         let mut conn = self.get_conn().await?;
-        SandboxSeedRow::start(&mut conn, tenant_id)
+        SandboxSeedRow::start(&mut conn, tenant_id, template.code, template.version)
             .await
             .map_err(Into::<Report<StoreError>>::into)
+    }
+
+    async fn organization_has_sandbox_edition(
+        &self,
+        organization_id: OrganizationId,
+        template: SandboxTemplate,
+    ) -> StoreResult<bool> {
+        let mut conn = self.get_conn().await?;
+        SandboxSeedRow::organization_has_edition(
+            &mut conn,
+            organization_id,
+            template.code,
+            template.version,
+        )
+        .await
+        .map_err(Into::<Report<StoreError>>::into)
     }
 
     async fn finish_sandbox_seed(

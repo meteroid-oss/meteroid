@@ -540,3 +540,96 @@ async fn the_currencies_and_coupons_preset_prices_three_currencies_and_applies_c
     let options = student.config.options.as_deref().unwrap_or_default();
     assert!(options.iter().any(|o| o.value == "verified"));
 }
+
+/// A sandbox of an older edition is regenerated once: the new one takes its name, the old one is
+/// renamed out of its way and scheduled for deletion, and no other regeneration is offered.
+#[tokio::test]
+async fn a_sandbox_of_an_older_edition_is_regenerated_once() {
+    use api::tenants::v1::{GetSandboxUpgradeRequest, RegenerateSandboxRequest, TenantStatusEnum};
+    use common_domain::ids::BaseId;
+    use diesel_models::run::RunQueryDsl;
+
+    helpers::init::logging();
+    let database = meteroid_it::container::create_seeded_test_database(SeedLevel::MINIMAL).await;
+    let setup = meteroid_it::container::start_meteroid(database, SeedLevel::MINIMAL).await;
+    let auth = meteroid_it::svc_auth::login(setup.channel.clone()).await;
+    let clients = meteroid_it::clients::AllClients::from_channel(
+        setup.channel.clone(),
+        auth.token.as_str(),
+        "TESTORG",
+        "testslug",
+    );
+    let upgrade = |tenant_id: String| {
+        let mut tenants = clients.tenants.clone();
+        async move {
+            tenants
+                .get_sandbox_upgrade(GetSandboxUpgradeRequest { tenant_id })
+                .await
+                .unwrap()
+                .into_inner()
+                .available
+        }
+    };
+    let regenerate = |tenant_id: String| {
+        let mut tenants = clients.tenants.clone();
+        async move {
+            tenants
+                .regenerate_sandbox(RegenerateSandboxRequest { tenant_id })
+                .await
+                .map(|r| r.into_inner())
+        }
+    };
+
+    let old = clients
+        .tenants
+        .clone()
+        .create_tenant(api::tenants::v1::CreateTenantRequest {
+            name: "Demo".to_string(),
+            environment: TenantEnvironmentEnum::Sandbox as i32,
+            disable_emails: None,
+            email_delivery_mode: None,
+            sandbox_preset: SandboxPreset::Default as i32,
+            copy_from: None,
+            sandbox_template: None,
+        })
+        .await
+        .unwrap()
+        .into_inner()
+        .tenant
+        .unwrap();
+    let old_id = TenantId::from_proto(old.id.as_str()).unwrap();
+    await_seeded(&setup, old_id).await;
+    assert!(
+        !upgrade(old.id.clone()).await,
+        "already the current edition"
+    );
+
+    // As seeded before editions were recorded.
+    diesel::sql_query(
+        "UPDATE sandbox_seed SET template = NULL, template_version = NULL WHERE tenant_id = $1",
+    )
+    .bind::<diesel::sql_types::Uuid, _>(old_id.as_uuid())
+    .execute(&mut setup.store.get_conn().await.unwrap())
+    .await
+    .unwrap();
+    assert!(upgrade(old.id.clone()).await);
+
+    let regenerated = regenerate(old.id.clone()).await.unwrap();
+    let new = regenerated.tenant.unwrap();
+    let previous = regenerated.previous.unwrap();
+    assert_eq!(new.name, "Demo");
+    assert_eq!(new.environment(), TenantEnvironmentEnum::Sandbox);
+    assert_eq!(previous.id, old.id);
+    assert_eq!(previous.name, "Demo (previous edition)");
+    assert_eq!(previous.slug, format!("{}-previous", old.slug));
+    assert_eq!(previous.status(), TenantStatusEnum::PendingDeletion);
+
+    await_seeded(&setup, TenantId::from_proto(new.id.as_str()).unwrap()).await;
+    assert!(!upgrade(new.id.clone()).await);
+    assert!(!upgrade(old.id.clone()).await);
+    assert_eq!(
+        regenerate(old.id).await.unwrap_err().code(),
+        tonic::Code::FailedPrecondition,
+        "a sandbox is regenerated once"
+    );
+}

@@ -322,6 +322,23 @@ impl TenantRow {
         .into_db_result()
     }
 
+    pub async fn rename(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        name: &str,
+        slug: &str,
+    ) -> DbResult<usize> {
+        use crate::schema::tenant::dsl as t_dsl;
+        use diesel_models_core::run::RunQueryDsl;
+
+        diesel::update(t_dsl::tenant.filter(t_dsl::id.eq(tenant_id)))
+            .set((t_dsl::name.eq(name), t_dsl::slug.eq(slug)))
+            .execute(conn)
+            .await
+            .attach("Error while renaming tenant")
+            .into_db_result()
+    }
+
     /// Schedules the deletion of a non-production tenant, remembering its status for a restore.
     pub async fn mark_pending_deletion(
         conn: &mut PgConn,

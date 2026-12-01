@@ -17,6 +17,8 @@ pub struct SandboxSeed {
     pub failure_reason: Option<String>,
     pub started_at: NaiveDateTime,
     pub finished_at: Option<NaiveDateTime>,
+    /// The template seeded and its version; `None` for a seed started before they were recorded.
+    pub template: Option<(String, i32)>,
 }
 
 impl From<SandboxSeedRow> for SandboxSeed {
@@ -30,6 +32,7 @@ impl From<SandboxSeedRow> for SandboxSeed {
             failure_reason: row.failure_reason,
             started_at: row.started_at,
             finished_at: row.finished_at,
+            template: row.template.zip(row.template_version),
         }
     }
 }

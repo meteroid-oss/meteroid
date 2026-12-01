@@ -10,7 +10,7 @@ use meteroid_domain::enums::EmailDeliveryMode;
 use meteroid_domain::errors::StoreError;
 use meteroid_grpc::meteroid::api::tenants::v1::SandboxPreset;
 use meteroid_seeder::{presets, warmup};
-use meteroid_store::hooks::AnalyticsHook;
+use meteroid_store::hooks::{AnalyticsHook, PULSE_TEMPLATE, SandboxTemplate};
 use meteroid_store::{Services, Store};
 
 use crate::ApiContext;
@@ -32,6 +32,22 @@ pub trait Sandboxes: Send + Sync {
         email_delivery_mode: Option<EmailDeliveryMode>,
         preset: SandboxPreset,
     ) -> StoreResult<Tenant>;
+
+    /// What a sandbox is seeded from by default. A sandbox of an older version of it, or seeded
+    /// before templates were recorded, can be replaced by a new one.
+    fn default_template(&self) -> SandboxTemplate {
+        PULSE_TEMPLATE
+    }
+
+    /// A new sandbox of the default template.
+    async fn provision_default(
+        &self,
+        organization_id: OrganizationId,
+        name: String,
+    ) -> StoreResult<Tenant> {
+        self.create(organization_id, name, None, SandboxPreset::Default)
+            .await
+    }
 
     /// A sandbox of a template an edition adds, by its code; core adds none.
     async fn create_template(

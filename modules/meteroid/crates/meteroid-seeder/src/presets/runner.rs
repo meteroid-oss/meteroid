@@ -95,7 +95,9 @@ pub async fn run_preset(
     // Seed the catalog, customers, subscriptions, usage, quotes and demo extras in the
     // background so tenant creation returns immediately; the FE shows a loader driven
     // by the seeding-status signal until it completes.
-    store.start_sandbox_seed(tenant.id).await?;
+    store
+        .start_sandbox_seed(tenant.id, scenario.template)
+        .await?;
     let store = store.clone();
     let services = services.clone();
     let seeded_tenant = tenant.clone();
@@ -132,7 +134,9 @@ pub async fn run_preset_at(
     let as_of = credit_traffic::seed_cutoff(as_of);
     let (tenant, invoicing_entity) =
         create_sandbox_tenant(store, &scenario, organization_id, tenant_name, None).await?;
-    store.start_sandbox_seed(tenant.id).await?;
+    store
+        .start_sandbox_seed(tenant.id, scenario.template)
+        .await?;
     seed_and_record(
         store,
         services,

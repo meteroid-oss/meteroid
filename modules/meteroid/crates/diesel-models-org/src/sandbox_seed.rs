@@ -13,4 +13,6 @@ pub struct SandboxSeedRow {
     pub failure_reason: Option<String>,
     pub started_at: NaiveDateTime,
     pub finished_at: Option<NaiveDateTime>,
+    pub template: Option<String>,
+    pub template_version: Option<i32>,
 }

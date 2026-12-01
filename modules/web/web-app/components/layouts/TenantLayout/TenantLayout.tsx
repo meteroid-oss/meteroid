@@ -58,6 +58,7 @@ import { useDeveloperTabs } from '@/features/developers/DeveloperTabs'
 import { LaunchPad } from '@/features/guide/LaunchPad'
 import { useGuidePrefs } from '@/features/guide/useGuidePrefs'
 import { usePrefetchListViews } from '@/features/listviews/useListViews'
+import { SandboxUpgradePrompt } from '@/features/settings/SandboxRegeneration'
 import { useTrackLastVisited } from '@/features/updates/useUserPreferences'
 import { useBasePath } from '@/hooks/useBasePath'
 import { useLogout } from '@/hooks/useLogout'
@@ -518,6 +519,7 @@ export const TenantLayoutOutlet = () => {
             </span>
           </header>
           <SeedingBanner tenantId={tenant?.id} environment={tenant?.environment} />
+          <SandboxUpgradePrompt />
           <div className="pointer-events-none absolute top-0 left-0 right-0 z-30 flex flex-col">
             <Slot name="layout.banners" />
             <TenantStatusBanner tenantId={tenant?.id} status={tenant?.status} />

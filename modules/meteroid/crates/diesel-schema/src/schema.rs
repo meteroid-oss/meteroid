@@ -4344,6 +4344,8 @@ diesel::table! {
         failure_reason -> Nullable<Text>,
         started_at -> Timestamp,
         finished_at -> Nullable<Timestamp>,
+        template -> Nullable<Text>,
+        template_version -> Nullable<Int4>,
     }
 }
 

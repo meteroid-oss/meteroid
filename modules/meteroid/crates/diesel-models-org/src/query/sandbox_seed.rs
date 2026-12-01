@@ -2,20 +2,27 @@ use crate::enums::SandboxSeedStatusEnum;
 use crate::errors::IntoDbResult;
 use crate::sandbox_seed::SandboxSeedRow;
 use crate::{DbResult, PgConn};
-use common_domain::ids::TenantId;
+use common_domain::ids::{OrganizationId, TenantId};
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper};
 use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 
 impl SandboxSeedRow {
-    /// Marks the seed of `tenant_id` started; a re-run starts it over.
-    pub async fn start(conn: &mut PgConn, tenant_id: TenantId) -> DbResult<()> {
+    /// Marks the seed of `tenant_id` from `template` at `version` started; a re-run starts it over.
+    pub async fn start(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        template: &str,
+        version: i32,
+    ) -> DbResult<()> {
         use crate::schema::sandbox_seed::dsl as s;
 
         let query = diesel::insert_into(s::sandbox_seed)
             .values((
                 s::tenant_id.eq(tenant_id),
                 s::status.eq(SandboxSeedStatusEnum::InProgress),
+                s::template.eq(template),
+                s::template_version.eq(version),
             ))
             .on_conflict(s::tenant_id)
             .do_update()
@@ -24,6 +31,8 @@ impl SandboxSeedRow {
                 s::failure_reason.eq(None::<String>),
                 s::started_at.eq(common_clock::wall().naive_utc()),
                 s::finished_at.eq(None::<chrono::NaiveDateTime>),
+                s::template.eq(template),
+                s::template_version.eq(version),
             ));
         let query = crate::debug_sql(query);
         query
@@ -109,6 +118,32 @@ impl SandboxSeedRow {
             .load(conn)
             .await
             .attach("Error while listing seeding sandboxes")
+            .into_db_result()
+    }
+
+    /// Whether an active tenant of the organization was seeded from `template` at `version`.
+    pub async fn organization_has_edition(
+        conn: &mut PgConn,
+        organization_id: OrganizationId,
+        template: &str,
+        version: i32,
+    ) -> DbResult<bool> {
+        use crate::schema::sandbox_seed::dsl as s;
+        use crate::schema::tenant::dsl as t;
+
+        let query = diesel::select(diesel::dsl::exists(
+            s::sandbox_seed
+                .inner_join(t::tenant)
+                .filter(t::organization_id.eq(organization_id))
+                .filter(t::archived_at.is_null())
+                .filter(s::template.eq(template))
+                .filter(s::template_version.eq(version)),
+        ));
+        let query = crate::debug_sql(query);
+        query
+            .get_result(conn)
+            .await
+            .attach("Error while looking for a sandbox edition")
             .into_db_result()
     }
 

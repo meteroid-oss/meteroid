@@ -141,6 +141,8 @@ pub trait TenantInterface {
     /// Mark an inactive non-prod tenant as archived / pending deletion. Guarded
     /// against Production in the query layer.
     async fn archive_tenant(&self, tenant_id: TenantId) -> StoreResult<()>;
+    /// Hands a tenant nobody uses, like a system's own, to the cleanup worker's purge. Unaudited.
+    async fn discard_tenant(&self, tenant_id: TenantId) -> StoreResult<()>;
 
     /// Mark a non-Production tenant `PendingDeletion` for the cleanup worker.
     /// Archives the organization if it was its last active tenant, and returns
@@ -152,6 +154,23 @@ pub trait TenantInterface {
         tenant_id: TenantId,
         request_context: meteroid_domain::org_security_audit_log::SecurityRequestContext,
     ) -> StoreResult<bool>;
+
+    /// Schedules the deletion of an active sandbox about to be replaced, renamed out of the way so
+    /// its replacement takes its name and slug. Locked, so the same sandbox is set aside once.
+    /// Returns its name and slug as they were.
+    async fn set_aside_sandbox(
+        &self,
+        organization_id: OrganizationId,
+        tenant_id: TenantId,
+    ) -> StoreResult<(String, String)>;
+
+    /// Undoes `set_aside_sandbox` when its replacement could not be made.
+    async fn restore_set_aside_sandbox(
+        &self,
+        tenant_id: TenantId,
+        name: String,
+        slug: String,
+    ) -> StoreResult<()>;
 
     /// Tenants of the organization deleted within the restore window, most recent first.
     async fn list_restorable_tenants(
@@ -833,6 +852,15 @@ impl TenantInterface for Store {
         .await
     }
 
+    async fn discard_tenant(&self, tenant_id: TenantId) -> StoreResult<()> {
+        set_tenant_status(
+            self,
+            tenant_id,
+            diesel_models::enums::TenantStatusEnum::PendingDeletion,
+        )
+        .await
+    }
+
     async fn schedule_tenant_deletion(
         &self,
         actor: UserId,
@@ -907,6 +935,77 @@ impl TenantInterface for Store {
         log::info!("Tenant {tenant_id} scheduled for deletion by user {actor}");
 
         Ok(archives_org)
+    }
+
+    async fn set_aside_sandbox(
+        &self,
+        organization_id: OrganizationId,
+        tenant_id: TenantId,
+    ) -> StoreResult<(String, String)> {
+        let now = common_clock::now().naive_utc();
+        let previous = self
+            .transaction_bumping_tenant(tenant_id, |conn| {
+                async move {
+                    let row = TenantRow::find_by_id_for_update(conn, tenant_id)
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
+                    if row.organization_id != organization_id {
+                        return Err(Report::new(StoreError::ValueNotFound(
+                            "tenant not found".to_string(),
+                        )));
+                    }
+                    if row.environment != diesel_models::enums::TenantEnvironmentEnum::Sandbox
+                        || row.archived_at.is_some()
+                    {
+                        return Err(Report::new(StoreError::FailedPrecondition(
+                            "only an active sandbox can be replaced".to_string(),
+                        )));
+                    }
+                    let names = TenantRow::list_names_by_organization_id(conn, organization_id)
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
+                    let slugs = TenantRow::list_slugs_by_organization_id(conn, organization_id)
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
+                    let name =
+                        next_available_name(&format!("{} (previous edition)", row.name), &names);
+                    let slug = next_available_slug(&format!("{}-previous", row.slug), &slugs);
+                    TenantRow::rename(conn, tenant_id, &name, &slug)
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
+                    TenantRow::mark_pending_deletion(conn, tenant_id, now)
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
+                    Ok((row.name, row.slug))
+                }
+                .scope_boxed()
+            })
+            .await?;
+        self.invalidate_tenant_cache(&tenant_id);
+        Ok(previous)
+    }
+
+    async fn restore_set_aside_sandbox(
+        &self,
+        tenant_id: TenantId,
+        name: String,
+        slug: String,
+    ) -> StoreResult<()> {
+        self.transaction_bumping_tenant(tenant_id, |conn| {
+            async move {
+                TenantRow::restore_from_deletion(conn, tenant_id)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                TenantRow::rename(conn, tenant_id, &name, &slug)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                Ok(())
+            }
+            .scope_boxed()
+        })
+        .await?;
+        self.invalidate_tenant_cache(&tenant_id);
+        Ok(())
     }
 
     async fn list_restorable_tenants(

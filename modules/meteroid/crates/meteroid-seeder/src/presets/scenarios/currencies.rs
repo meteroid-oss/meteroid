@@ -587,7 +587,7 @@ pub fn currencies_scenario(now: NaiveDate) -> Scenario {
     acme.tax_resolver = Some(TaxResolverEnum::Manual);
 
     Scenario {
-        template: meteroid_store::hooks::SandboxTemplate::default(),
+        template: meteroid_store::hooks::CURRENCIES_TEMPLATE,
         name: "Acme Analytics".to_string(),
         metrics: vec![events_metric, llm_metric],
         rate_cards: vec![llm_rate_card(rates_from)],

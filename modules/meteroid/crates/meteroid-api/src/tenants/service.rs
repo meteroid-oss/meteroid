@@ -7,22 +7,25 @@ use meteroid_app::features::{
     ensure_production_tenant_allowed, gates, tenant_limits,
 };
 use meteroid_domain::TenantEnvironmentEnum;
-use meteroid_domain::sandbox_seeds::SandboxSeedStatus;
+use meteroid_domain::sandbox_seeds::{SandboxSeed, SandboxSeedStatus};
 use meteroid_domain::tenants::normalize_embed_origins;
 use meteroid_grpc::meteroid::api::tenants::v1::{
     ActiveTenantRequest, ActiveTenantResponse, CancelTenantDeletionRequest,
     CancelTenantDeletionResponse, CreateTenantRequest, CreateTenantResponse, DeleteTenantRequest,
-    DeleteTenantResponse, GetTenantByIdRequest, GetTenantByIdResponse,
-    GetTenantSeedingStatusRequest, GetTenantSeedingStatusResponse,
-    ListPendingDeletionTenantsRequest, ListPendingDeletionTenantsResponse,
-    ListTenantsCurrenciesRequest, ListTenantsCurrenciesResponse,
-    ListTenantsCurrenciesWithCustomerCountRequest, ListTenantsCurrenciesWithCustomerCountResponse,
-    ListTenantsRequest, ListTenantsResponse, PendingDeletionTenant, ResumeTenantRequest,
-    ResumeTenantResponse, SandboxPreset, UpdateTenantAvailableCurrenciesRequest,
-    UpdateTenantAvailableCurrenciesResponse, UpdateTenantRequest, UpdateTenantResponse,
+    DeleteTenantResponse, GetSandboxUpgradeRequest, GetSandboxUpgradeResponse,
+    GetTenantByIdRequest, GetTenantByIdResponse, GetTenantSeedingStatusRequest,
+    GetTenantSeedingStatusResponse, ListPendingDeletionTenantsRequest,
+    ListPendingDeletionTenantsResponse, ListTenantsCurrenciesRequest,
+    ListTenantsCurrenciesResponse, ListTenantsCurrenciesWithCustomerCountRequest,
+    ListTenantsCurrenciesWithCustomerCountResponse, ListTenantsRequest, ListTenantsResponse,
+    PendingDeletionTenant, RegenerateSandboxRequest, RegenerateSandboxResponse,
+    ResumeTenantRequest, ResumeTenantResponse, SandboxPreset,
+    UpdateTenantAvailableCurrenciesRequest, UpdateTenantAvailableCurrenciesResponse,
+    UpdateTenantRequest, UpdateTenantResponse,
     list_tenants_currencies_with_customer_count_response::ListCurrency,
     tenants_service_server::TenantsService,
 };
+use meteroid_store::hooks::SandboxTemplate;
 use meteroid_store::repositories::sandbox::SandboxInterface;
 use meteroid_store::repositories::tenants::TENANT_RESTORE_WINDOW;
 use meteroid_store::repositories::{OrganizationsInterface, TenantInterface};
@@ -76,8 +79,128 @@ fn ensure_sandbox_entitled(
     }
 }
 
+/// Seeded from an older version of `current`, or before templates were recorded.
+fn is_older_edition(seed: Option<&SandboxSeed>, current: SandboxTemplate) -> bool {
+    match seed {
+        Some(seed) if seed.status == SandboxSeedStatus::InProgress => false,
+        Some(SandboxSeed {
+            template: Some((code, version)),
+            ..
+        }) => code == current.code && *version < current.version,
+        _ => true,
+    }
+}
+
+impl TenantServiceComponents {
+    /// Once per edition: none once the organization has a sandbox of the current one.
+    async fn sandbox_upgrade_available(
+        &self,
+        tenant: &meteroid_domain::Tenant,
+    ) -> Result<bool, Status> {
+        if tenant.environment != TenantEnvironmentEnum::Sandbox || tenant.archived_at.is_some() {
+            return Ok(false);
+        }
+        let current = self.sandboxes.default_template();
+        let seed = self
+            .store
+            .get_sandbox_seed(tenant.id)
+            .await
+            .map_err(Into::<TenantApiError>::into)?;
+        if !is_older_edition(seed.as_ref(), current) {
+            return Ok(false);
+        }
+        let has_current = self
+            .store
+            .organization_has_sandbox_edition(tenant.organization_id, current)
+            .await
+            .map_err(Into::<TenantApiError>::into)?;
+        Ok(!has_current)
+    }
+}
+
 #[tonic::async_trait]
 impl TenantsService for TenantServiceComponents {
+    #[tracing::instrument(skip_all)]
+    async fn get_sandbox_upgrade(
+        &self,
+        request: Request<GetSandboxUpgradeRequest>,
+    ) -> Result<Response<GetSandboxUpgradeResponse>, Status> {
+        let organization_id = request.organization()?;
+        let tenant_id = TenantId::from_proto(request.into_inner().tenant_id)?;
+        let tenant = self
+            .store
+            .find_tenant_by_id_and_organization(tenant_id, organization_id)
+            .await
+            .map_err(Into::<TenantApiError>::into)?;
+
+        Ok(Response::new(GetSandboxUpgradeResponse {
+            available: self.sandbox_upgrade_available(&tenant).await?,
+        }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn regenerate_sandbox(
+        &self,
+        request: Request<RegenerateSandboxRequest>,
+    ) -> Result<Response<RegenerateSandboxResponse>, Status> {
+        request.require_admin()?;
+        let actor = request.actor_user()?;
+        let organization_id = request.organization()?;
+        let request_context = meteroid_app::security_context::from_request(&request);
+        let tenant_id = TenantId::from_proto(request.into_inner().tenant_id)?;
+
+        let tenant = self
+            .store
+            .find_tenant_by_id_and_organization(tenant_id, organization_id)
+            .await
+            .map_err(Into::<TenantApiError>::into)?;
+        if !self.sandbox_upgrade_available(&tenant).await? {
+            return Err(Status::failed_precondition(
+                "This sandbox is already on the latest edition, or was already regenerated.",
+            ));
+        }
+
+        let (name, slug) = self
+            .store
+            .set_aside_sandbox(organization_id, tenant_id)
+            .await
+            .map_err(Into::<TenantApiError>::into)?;
+        let created = match self
+            .sandboxes
+            .provision_default(organization_id, name.clone())
+            .await
+        {
+            Ok(created) => created,
+            Err(e) => {
+                if let Err(restore) = self
+                    .store
+                    .restore_set_aside_sandbox(tenant_id, name, slug)
+                    .await
+                {
+                    log::error!(
+                        "restoring sandbox {tenant_id} after a failed regeneration: {restore:?}"
+                    );
+                }
+                return Err(TenantApiError::from(e).into());
+            }
+        };
+        // Already marked: this records the deletion in the security log.
+        self.store
+            .schedule_tenant_deletion(actor, organization_id, tenant_id, request_context)
+            .await
+            .map_err(Into::<TenantApiError>::into)?;
+        let previous = self
+            .store
+            .find_tenant_by_id_and_organization(tenant_id, organization_id)
+            .await
+            .map_err(Into::<TenantApiError>::into)?;
+
+        Ok(Response::new(RegenerateSandboxResponse {
+            tenant: Some(mapping::tenants::domain_to_server(created)),
+            previous: Some(mapping::tenants::domain_to_server(previous)),
+        }))
+    }
+
     #[tracing::instrument(skip_all)]
     async fn update_tenant(
         &self,

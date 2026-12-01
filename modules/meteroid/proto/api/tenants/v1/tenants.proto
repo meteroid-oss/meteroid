@@ -34,6 +34,28 @@ message GetTenantSeedingStatusResponse {
   optional string failure_reason = 4;
 }
 
+message GetSandboxUpgradeRequest {
+  string tenant_id = 1;
+}
+
+message GetSandboxUpgradeResponse {
+  // True when the sandbox was seeded from an older edition of the default sandbox and the
+  // organization has no sandbox of the current edition yet: it can be regenerated, once.
+  bool available = 1;
+}
+
+message RegenerateSandboxRequest {
+  string tenant_id = 1;
+}
+
+message RegenerateSandboxResponse {
+  // The new sandbox, of the current edition, under the previous sandbox's name.
+  Tenant tenant = 1;
+  // The previous sandbox, renamed and scheduled for deletion: it can be restored within the
+  // tenant restore window.
+  Tenant previous = 2;
+}
+
 message ResumeTenantRequest {
   string tenant_id = 1;
 }
@@ -168,6 +190,9 @@ service TenantsService {
   rpc ListTenants(ListTenantsRequest) returns (ListTenantsResponse) {}
   rpc GetTenantById(GetTenantByIdRequest) returns (GetTenantByIdResponse) {}
   rpc GetTenantSeedingStatus(GetTenantSeedingStatusRequest) returns (GetTenantSeedingStatusResponse) {}
+  rpc GetSandboxUpgrade(GetSandboxUpgradeRequest) returns (GetSandboxUpgradeResponse) {}
+  // Replaces a sandbox of an older edition with a new one, and schedules the old one's deletion.
+  rpc RegenerateSandbox(RegenerateSandboxRequest) returns (RegenerateSandboxResponse) {}
   rpc ResumeTenant(ResumeTenantRequest) returns (ResumeTenantResponse) {}
   rpc CreateTenant(CreateTenantRequest) returns (CreateTenantResponse) {}
   // Schedule a non-production tenant and everything under it for hard deletion.

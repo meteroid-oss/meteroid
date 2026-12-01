@@ -11,6 +11,10 @@ import {
   useCancelTenantDeletion,
 } from '@/features/settings/PendingDeletionTenants'
 import {
+  RegenerationWarning,
+  useSandboxRegeneration,
+} from '@/features/settings/SandboxRegeneration'
+import {
   DangerAction,
   DangerZone as DangerZoneSection,
 } from '@/features/settings/components/DangerZone'
@@ -53,6 +57,7 @@ export const DangerZone = () => {
   const isLastTenant = tenants.length <= 1
 
   const cancelDeletionMut = useCancelTenantDeletion({ openOnSuccess: true })
+  const regeneration = useSandboxRegeneration()
 
   const deleteTenantMut = useMutation(deleteTenant, {
     onSuccess: async ({ organizationDeleted }, { tenantId }) => {
@@ -146,10 +151,25 @@ export const DangerZone = () => {
     },
   }
 
+  const regenerate: DangerAction = {
+    title: 'Regenerate sandbox',
+    description:
+      'A new sandbox edition is available. Replace this sandbox with a fresh one, once per edition.',
+    buttonLabel: 'Regenerate sandbox',
+    disabledReason: regeneration.pending ? 'Regenerating…' : null,
+    onConfirm: regeneration.regenerate,
+    confirmation: {
+      header: 'Regenerate sandbox',
+      message: <RegenerationWarning name={currentTenant.name} />,
+      confirmLabel: 'Delete and regenerate',
+    },
+  }
+
   const actions: DangerAction[] = [
     ...(currentIsProduction || currentTenant.environment === TenantEnvironmentEnum.SANDBOX
       ? []
       : [promote]),
+    ...(regeneration.available ? [regenerate] : []),
     {
       title: 'Delete tenant',
       description: `This tenant and all its data will be permanently deleted. It can be restored within ${TENANT_RESTORE_WINDOW_LABEL}.`,
