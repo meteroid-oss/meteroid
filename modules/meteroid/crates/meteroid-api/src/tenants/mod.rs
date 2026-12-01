@@ -3,7 +3,7 @@ use meteroid_store::{Services, Store};
 use std::sync::Arc;
 
 use meteroid_app::features::Entitlements;
-use meteroid_kit::Sandboxes;
+use meteroid_kit::{Sandboxes, TenantCurrenciesListener};
 
 pub use meteroid_grpc_mapping::tenants::{error, mapping};
 mod service;
@@ -13,6 +13,7 @@ pub struct TenantServiceComponents {
     pub services: Services,
     pub feature_resolver: Arc<dyn Entitlements>,
     pub sandboxes: Arc<dyn Sandboxes>,
+    pub currency_listeners: Vec<Arc<dyn TenantCurrenciesListener>>,
 }
 
 pub fn service(
@@ -20,12 +21,14 @@ pub fn service(
     services: Services,
     feature_resolver: Arc<dyn Entitlements>,
     sandboxes: Arc<dyn Sandboxes>,
+    currency_listeners: Vec<Arc<dyn TenantCurrenciesListener>>,
 ) -> TenantsServiceServer<TenantServiceComponents> {
     let inner = TenantServiceComponents {
         store,
         services,
         feature_resolver,
         sandboxes,
+        currency_listeners,
     };
 
     TenantsServiceServer::new(inner)

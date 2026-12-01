@@ -6,8 +6,10 @@ use std::sync::Arc;
 pub mod eventbus;
 pub mod process;
 mod sandboxes;
+mod tenant_currencies;
 
 pub use sandboxes::{Sandboxes, SeededSandboxes};
+pub use tenant_currencies::TenantCurrenciesListener;
 
 /// The edition's environment file, when there is one.
 pub fn load_dotenv() -> Result<(), dotenvy::Error> {
@@ -253,6 +255,14 @@ pub trait ApiModule: Send + Sync {
         None
     }
 
+    /// Told when a tenant changes the currencies it bills in.
+    fn tenant_currencies_listener(
+        &self,
+        _ctx: &ApiContext,
+    ) -> Option<Arc<dyn TenantCurrenciesListener>> {
+        None
+    }
+
     #[cfg(feature = "api")]
     fn rest_auth(&self, _ctx: &ApiContext) -> Option<Arc<dyn RestDelegatedAuth>> {
         None
@@ -441,6 +451,16 @@ impl Modules {
         self.api
             .iter()
             .find_map(|module| module.support_grants(ctx))
+    }
+
+    pub fn tenant_currencies_listeners(
+        &self,
+        ctx: &ApiContext,
+    ) -> Vec<Arc<dyn TenantCurrenciesListener>> {
+        self.api
+            .iter()
+            .filter_map(|module| module.tenant_currencies_listener(ctx))
+            .collect()
     }
 
     pub fn sandboxes(&self, ctx: &ApiContext) -> Arc<dyn Sandboxes> {

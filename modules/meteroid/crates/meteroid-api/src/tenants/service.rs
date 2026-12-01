@@ -510,6 +510,11 @@ impl TenantsService for TenantServiceComponents {
             .update_tenant_available_currencies(tenant, request.into_inner().currencies)
             .await
             .map_err(Into::<TenantApiError>::into)?;
+        for listener in &self.currency_listeners {
+            let listener = listener.clone();
+            let currencies = res.clone();
+            tokio::spawn(async move { listener.currencies_changed(tenant, &currencies).await });
+        }
 
         Ok(Response::new(UpdateTenantAvailableCurrenciesResponse {
             currencies: res,

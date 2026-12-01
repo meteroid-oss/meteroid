@@ -269,6 +269,7 @@ pub async fn start_api_server_with_incoming(
             services.clone(),
             feature_resolver.clone(),
             sandboxes,
+            modules.tenant_currencies_listeners(&module_ctx),
         ))
         .add_service(api::apitokens::service(
             store.clone(),
