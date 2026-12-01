@@ -1,4 +1,5 @@
 pub mod ai_credits;
+pub mod beacon;
 pub mod common;
 pub mod currencies;
 pub mod domain;

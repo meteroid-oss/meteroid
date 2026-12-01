@@ -34,6 +34,55 @@ async fn await_seeded(setup: &MeteroidSetup, tenant_id: TenantId) {
     panic!("the default sandbox seed did not complete");
 }
 
+/// Core's default sandbox, Beacon Core: no credit units nor credit, phases, minimums, spend limits,
+/// quote templates or cost cards.
+async fn assert_seeds_nothing_enterprise_gates(setup: &MeteroidSetup, tenant_id: TenantId) {
+    use common_domain::ids::BaseId;
+    use diesel_models::run::RunQueryDsl;
+
+    #[derive(diesel::QueryableByName)]
+    struct Count {
+        #[diesel(sql_type = diesel::sql_types::BigInt)]
+        count: i64,
+    }
+
+    let tenant_scoped = [
+        "credit_unit",
+        "plan_version_phase",
+        "customer_credit_grant",
+        "spend_limit",
+        "quote_template",
+    ]
+    .map(|table| {
+        (
+            table,
+            format!("SELECT count(*) FROM {table} WHERE tenant_id = $1"),
+        )
+    });
+    let others = [
+        (
+            "plan_version_adjustment",
+            "SELECT count(*) FROM plan_version_adjustment a \
+             JOIN plan_version v ON v.id = a.plan_version_id WHERE v.tenant_id = $1"
+                .to_string(),
+        ),
+        (
+            "cost rate_card",
+            "SELECT count(*) FROM rate_card WHERE tenant_id = $1 AND purpose = 'COST'".to_string(),
+        ),
+    ];
+    let mut conn = setup.store.get_conn().await.unwrap();
+    for (what, query) in tenant_scoped.into_iter().chain(others) {
+        let rows = diesel::sql_query(query)
+            .bind::<diesel::sql_types::Uuid, _>(tenant_id.as_uuid())
+            .get_result::<Count>(&mut conn)
+            .await
+            .unwrap()
+            .count;
+        assert_eq!(rows, 0, "core's default sandbox seeds no {what}");
+    }
+}
+
 #[tokio::test]
 async fn core_seeds_sandbox_tenants_but_none_at_signup() {
     helpers::init::logging();
@@ -87,6 +136,7 @@ async fn core_seeds_sandbox_tenants_but_none_at_signup() {
         !customers.items.is_empty(),
         "the default preset seeds its customers"
     );
+    assert_seeds_nothing_enterprise_gates(&setup, tenant_id).await;
 
     let refused = clients
         .tenants

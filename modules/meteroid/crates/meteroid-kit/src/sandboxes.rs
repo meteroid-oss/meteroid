@@ -10,7 +10,7 @@ use meteroid_domain::enums::EmailDeliveryMode;
 use meteroid_domain::errors::StoreError;
 use meteroid_grpc::meteroid::api::tenants::v1::SandboxPreset;
 use meteroid_seeder::{presets, warmup};
-use meteroid_store::hooks::{AnalyticsHook, PULSE_TEMPLATE, SandboxTemplate};
+use meteroid_store::hooks::{AnalyticsHook, SandboxTemplate};
 use meteroid_store::repositories::sandbox::SandboxInterface;
 use meteroid_store::{Services, Store};
 
@@ -37,7 +37,7 @@ pub trait Sandboxes: Send + Sync {
     /// What a sandbox is seeded from by default. A sandbox of an older version of it, or seeded
     /// before templates were recorded, can be replaced by a new one.
     fn default_template(&self) -> SandboxTemplate {
-        PULSE_TEMPLATE
+        presets::scenarios::beacon::CORE_TEMPLATE
     }
 
     /// A new sandbox of the default template.
@@ -105,7 +105,7 @@ impl Sandboxes for SeededSandboxes {
         preset: SandboxPreset,
     ) -> StoreResult<Tenant> {
         let scenario = match preset {
-            SandboxPreset::Default => presets::default_scenario(),
+            SandboxPreset::Default => presets::beacon_core_scenario(),
             SandboxPreset::AiCredits => presets::ai_credits_scenario(),
             SandboxPreset::CurrenciesAndCoupons => presets::currencies_scenario(),
         };

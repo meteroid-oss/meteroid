@@ -25,10 +25,8 @@ pub const STAGED_USAGE_CUSTOMERS: &[&str] = &[
     "Orbital Bikes",
 ];
 
-/// The single default sandbox business seeded for every new sandbox tenant:
-/// "Pulse", a Slack-style team-collaboration SaaS. Kept as one coherent business
-/// (see `scenarios::pulse`) rather than a set of randomly-picked archetypes, so
-/// demo data stays easy to read and reason about.
+/// "Pulse", a Slack-style team-collaboration SaaS: the default sandbox before Beacon, kept as a
+/// template.
 pub fn default_scenario() -> scenarios::domain::Scenario {
     // Resolve the scenario's relative dates against today, so the demo always spans
     // the trailing 12 months whenever the sandbox is created.
@@ -36,10 +34,16 @@ pub fn default_scenario() -> scenarios::domain::Scenario {
     scenarios::pulse::pulse_scenario(now)
 }
 
+/// Beacon, the hybrid SaaS sandbox, without what Enterprise gates: core's default sandbox.
+pub fn beacon_core_scenario() -> scenarios::domain::Scenario {
+    scenarios::beacon::core_scenario(chrono::Utc::now().naive_utc().date())
+}
+
 /// Core's templates by code, as the seed queue rebuilds them.
 pub fn scenario_by_code(code: &str) -> Option<scenarios::domain::Scenario> {
     use meteroid_store::hooks::{AI_CREDITS_TEMPLATE, CURRENCIES_TEMPLATE, PULSE_TEMPLATE};
     match code {
+        c if c == scenarios::beacon::CORE_TEMPLATE.code => Some(beacon_core_scenario()),
         c if c == PULSE_TEMPLATE.code => Some(default_scenario()),
         c if c == AI_CREDITS_TEMPLATE.code => Some(ai_credits_scenario()),
         c if c == CURRENCIES_TEMPLATE.code => Some(currencies_scenario()),
