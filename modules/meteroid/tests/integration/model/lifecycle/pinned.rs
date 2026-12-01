@@ -1283,8 +1283,8 @@ fn a_coupons_last_use_waits_for_the_oldest_open_draft() {
                 "document:   A seats 2025-01-25..2025-02-25 qty Some(1) x Some(25.00) = 2500",
                 "document: Recurring Finalized dated 2025-03-25 subtotal 104959 total 100000 due 100000",
                 "document:   A seats 2025-02-25..2025-03-25 qty Some(1) x Some(25.00) = 2500",
-                "document:   A fee (2025-01-27 - 2025-02-25) (2025-01-27 - 2025-02-25) (2025-01-27 - 2025-02-25) (2025-01-27 - 2025-02-25) 2025-01-27..2025-02-25 qty Some(1) x Some(467.74) = 46774",
-                "document:   A fee (2025-01-25 - 2025-01-27) (2025-01-25 - 2025-01-27) (2025-01-25 - 2025-01-27) (2025-01-25 - 2025-01-27) 2025-01-25..2025-01-27 qty Some(1) x Some(3.23) = 323",
+                "document:   A fee (2025-01-27 - 2025-02-25) 2025-01-27..2025-02-25 qty Some(1) x Some(467.74) = 46774",
+                "document:   A fee (2025-01-25 - 2025-01-27) 2025-01-25..2025-01-27 qty Some(1) x Some(3.23) = 323",
                 "document:   Minimum commitment 2025-01-25..2025-02-25 qty None x None = 55362",
                 "document: Recurring Finalized dated 2025-03-25 subtotal 97750 total 97750 due 97750",
                 "document:   A fee 2025-02-25..2025-03-25 qty Some(1) x Some(500.00) = 50000",
@@ -1848,8 +1848,8 @@ fn a_yearly_fee_in_arrears_amended_again_now_bills_its_run_at_the_years_end() {
                 "document:   A seats 2025-12-26..2026-01-26 qty Some(1) x Some(5.00) = 500",
                 "document: Recurring Finalized dated 2026-01-26 subtotal 12744 total 12244 due 12244",
                 "document:   A seats 2026-01-26..2026-02-26 qty Some(1) x Some(5.00) = 500",
-                "document:   A fee (2025-02-02 - 2026-01-26) (2025-02-02 - 2026-01-26) 2025-02-02..2026-01-26 qty Some(1) x Some(121.08) = 12108",
-                "document:   A fee (2025-01-29 - 2025-02-02) (2025-01-29 - 2025-02-02) 2025-01-29..2025-02-02 qty Some(1) x Some(1.36) = 136",
+                "document:   A fee (2025-02-02 - 2026-01-26) 2025-02-02..2026-01-26 qty Some(1) x Some(121.08) = 12108",
+                "document:   A fee (2025-01-29 - 2025-02-02) 2025-01-29..2025-02-02 qty Some(1) x Some(1.36) = 136",
             ],
             "{found:#?}"
         );

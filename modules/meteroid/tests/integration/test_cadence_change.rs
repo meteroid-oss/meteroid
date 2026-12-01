@@ -3038,6 +3038,71 @@ async fn an_add_on_kept_from_the_billing_start_grid_bills_its_last_year_up_to_th
 /// Rules: R-079, R-002
 #[tokio::test]
 async fn an_arrears_fee_amended_then_cancelled_bills_each_row_its_tiled_part() {
+    let (env, _) = usage_env().await;
+    let sub_id = an_arrears_fee_amended_then_cancelled(&env).await;
+    env.process_cycles().await;
+
+    assert_eq!(
+        documents(&env, sub_id).await,
+        vec![
+            "Recurring 2025-01-21: Arrears Fee (2025-01-17 - 2025-01-21) 2025-01-17..2025-01-21 128",
+            "Recurring 2025-01-21: Arrears Fee (2025-01-10 - 2025-01-17) 2025-01-10..2025-01-17 2788",
+        ]
+    );
+}
+
+/// The final draft of an arrears fee amended then cancelled names each row's part after its fee
+/// and period once, however many times it is refreshed, and finalizes under those same names.
+/// Rules: R-079
+#[tokio::test]
+async fn refreshing_a_draft_again_keeps_its_split_line_names() {
+    use meteroid_domain::enums::InvoiceStatusEnum;
+
+    let (env, _) = usage_env().await;
+    let sub_id = an_arrears_fee_amended_then_cancelled(&env).await;
+    let draft = env
+        .get_invoices(sub_id)
+        .await
+        .into_iter()
+        .find(|invoice| invoice.status == InvoiceStatusEnum::Draft)
+        .expect("the final draft");
+    let names = |invoice: &Invoice| -> Vec<String> {
+        let mut names: Vec<String> = invoice
+            .line_items
+            .iter()
+            .map(|line| line.name.clone())
+            .collect();
+        names.sort();
+        names
+    };
+    let expected = vec![
+        "Arrears Fee (2025-01-10 - 2025-01-17)".to_owned(),
+        "Arrears Fee (2025-01-17 - 2025-01-21)".to_owned(),
+    ];
+    assert_eq!(names(&draft), expected, "as first computed");
+
+    for refresh in 1..=3 {
+        let refreshed = env
+            .services()
+            .refresh_invoice_data(draft.id, TENANT_ID)
+            .await
+            .expect("the refresh")
+            .invoice;
+        assert_eq!(names(&refreshed), expected, "after refresh {refresh}");
+    }
+
+    let finalized = env
+        .manual_finalize_invoice(draft.id)
+        .await
+        .expect("the finalization")
+        .invoice;
+    assert_eq!(finalized.status, InvoiceStatusEnum::Finalized);
+    assert_eq!(names(&finalized), expected, "once finalized");
+}
+
+/// 123.45 a month in arrears from Jan 10, 2025, amended to 9.99 on Jan 17 and cancelled on Jan 21,
+/// the present being Jan 21: its final invoice stays a draft until the cycles run.
+async fn an_arrears_fee_amended_then_cancelled(env: &TestEnv) -> SubscriptionId {
     use meteroid_domain::BillingPeriodEnum;
     use meteroid_domain::price_components::{PriceEntry, PriceInput};
     use meteroid_domain::prices::Pricing;
@@ -3049,17 +3114,16 @@ async fn an_arrears_fee_amended_then_cancelled_bills_each_row_its_tiled_part() {
         CancellationEffectiveAt, SubscriptionInterfaceAuto,
     };
 
-    let (env, _) = usage_env().await;
     // The cancellation is requested on the day it ends from.
     env.set_now(day(2025, 1, 21).and_hms_opt(9, 0, 0).unwrap().and_utc());
     let monthly = arrears_plan(
-        &env,
+        env,
         "Monthly",
         DieselBillingPeriodEnum::Monthly,
         dec!(123.45),
     )
     .await;
-    let sub_id = start(&env, monthly, day(2025, 1, 10)).await;
+    let sub_id = start(env, monthly, day(2025, 1, 10)).await;
     let fee = env
         .store()
         .get_subscription_details(TENANT_ID, sub_id)
@@ -3101,21 +3165,8 @@ async fn an_arrears_fee_amended_then_cancelled_bills_each_row_its_tiled_part() {
         )
         .await
         .expect("the amendment");
-    cancel(
-        &env,
-        sub_id,
-        CancellationEffectiveAt::Date(day(2025, 1, 21)),
-    )
-    .await;
-    env.process_cycles().await;
-
-    assert_eq!(
-        documents(&env, sub_id).await,
-        vec![
-            "Recurring 2025-01-21: Arrears Fee (2025-01-17 - 2025-01-21) (2025-01-17 - 2025-01-21) 2025-01-17..2025-01-21 128",
-            "Recurring 2025-01-21: Arrears Fee (2025-01-10 - 2025-01-17) (2025-01-10 - 2025-01-17) 2025-01-10..2025-01-17 2788",
-        ]
-    );
+    cancel(env, sub_id, CancellationEffectiveAt::Date(day(2025, 1, 21))).await;
+    sub_id
 }
 
 /// 9.99 a month (A) from Jan 9, 2025, changed to B at 9.99 on Feb 12 (892 for its 25 of 28 days,

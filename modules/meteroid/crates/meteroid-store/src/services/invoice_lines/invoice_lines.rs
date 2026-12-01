@@ -1155,9 +1155,21 @@ pub(crate) fn apply_temporal_date_range_to_names(lines: &mut [LineItem]) {
         if let Some(pc_id) = line.price_component_id
             && split_price_components.contains(&pc_id)
         {
-            line.name = format!("{} ({} - {})", line.name, line.start_date, line.end_date);
+            line.name = with_date_range(&line.name, line.start_date, line.end_date);
         }
     }
+}
+
+/// `name` followed once by the period. A draft keeps its fee lines as it stored them, already
+/// named with their period, and every refresh names them again, so the period is taken off before
+/// it is added. Taking off every repeat also mends drafts stored with the period more than once.
+fn with_date_range(name: &str, start: NaiveDate, end: NaiveDate) -> String {
+    let range = format!(" ({start} - {end})");
+    let mut base = name;
+    while let Some(shorter) = base.strip_suffix(range.as_str()) {
+        base = shorter;
+    }
+    format!("{base}{range}")
 }
 
 #[cfg(test)]
@@ -1223,6 +1235,50 @@ mod tests {
 
     fn date(y: i32, m: u32, d: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    #[test]
+    fn a_split_fee_is_named_with_its_period_once_however_often_named() {
+        use common_domain::ids::BaseId;
+
+        let component = PriceComponentId::new();
+        let part = |name: &str, from: u32, to: u32| {
+            let mut line = priced(1_000, 1_000);
+            line.name = name.to_owned();
+            line.start_date = date(2025, 1, from);
+            line.end_date = date(2025, 1, to);
+            line.price_component_id = Some(component);
+            line.sub_component_id = Some(SubscriptionPriceComponentId::new());
+            line
+        };
+        let expected = vec![
+            "Fee (2025-01-10 - 2025-01-17)".to_owned(),
+            "Fee (2025-01-17 - 2025-01-21)".to_owned(),
+        ];
+        let names = |lines: &[LineItem]| -> Vec<String> {
+            lines.iter().map(|line| line.name.clone()).collect()
+        };
+
+        let mut lines = vec![part("Fee", 10, 17), part("Fee", 17, 21)];
+        for _ in 0..3 {
+            apply_temporal_date_range_to_names(&mut lines);
+            assert_eq!(names(&lines), expected);
+        }
+
+        let mut stored_twice = vec![
+            part(
+                "Fee (2025-01-10 - 2025-01-17) (2025-01-10 - 2025-01-17)",
+                10,
+                17,
+            ),
+            part("Fee (2025-01-17 - 2025-01-21)", 17, 21),
+        ];
+        apply_temporal_date_range_to_names(&mut stored_twice);
+        assert_eq!(names(&stored_twice), expected);
+
+        let mut unsplit = vec![part("Fee", 10, 21)];
+        apply_temporal_date_range_to_names(&mut unsplit);
+        assert_eq!(names(&unsplit), vec!["Fee".to_owned()]);
     }
 
     #[test]
