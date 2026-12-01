@@ -171,6 +171,11 @@ pub fn method_auth(sm: &GrpcServiceMethod) -> Option<RouteAuth> {
         // Starting customers on the sign-up plan subscribes them.
         "SelfServeJourneyService" => match method {
             "StartSignupPlanBackfill" => RouteAuth::Requires(SubscriptionsManage),
+            // What customers may do in the portal is a setting; one customer's, the customer's.
+            "GetPortalPolicy" => RouteAuth::Requires(SettingsRead),
+            "SavePortalPolicy" => RouteAuth::Requires(SettingsManage),
+            "GetCustomerPortalOverride" => RouteAuth::Requires(CustomersRead),
+            "SaveCustomerPortalOverride" => RouteAuth::Requires(CustomersManage),
             // Read by the customer creation form.
             "ListSignupPlans" => RouteAuth::Requires(CustomersRead),
             _ => rw(method, CatalogRead, CatalogManage),
@@ -642,6 +647,14 @@ mod tests {
         assert_eq!(
             method_auth(&gm(service, "ListSignupPlans")),
             Some(RouteAuth::Requires(CustomersRead))
+        );
+        assert_eq!(
+            method_auth(&gm(service, "SavePortalPolicy")),
+            Some(RouteAuth::Requires(SettingsManage))
+        );
+        assert_eq!(
+            method_auth(&gm(service, "SaveCustomerPortalOverride")),
+            Some(RouteAuth::Requires(CustomersManage))
         );
     }
 

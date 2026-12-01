@@ -65,6 +65,18 @@ pub struct ApiContext {
     pub object_store: Arc<dyn ObjectStoreService>,
     pub saved_sql: Option<Arc<dyn SavedSqlQueries>>,
     pub team_channels: Option<Arc<dyn TeamChannels>>,
+    /// What customers may do in the portal; `None`: everything is allowed.
+    pub portal_policies: Option<Arc<dyn PortalPolicies>>,
+}
+
+/// What a customer may do in the customer portal; without one, everything is allowed.
+#[async_trait::async_trait]
+pub trait PortalPolicies: Send + Sync {
+    async fn resolve(
+        &self,
+        tenant_id: TenantId,
+        customer: &meteroid_domain::Customer,
+    ) -> Result<meteroid_domain::portal_policy::PortalPolicy, tonic::Status>;
 }
 
 /// The licenses a customer holds, as the customer portal shows them.
@@ -275,6 +287,11 @@ pub trait ApiModule: Send + Sync {
 
     #[cfg(feature = "api")]
     fn portal_licenses(&self, _ctx: &ApiContext) -> Option<Arc<dyn PortalLicenses>> {
+        None
+    }
+
+    /// What customers may do in the portal; without it, everything is allowed.
+    fn portal_policies(&self, _store: &Store) -> Option<Arc<dyn PortalPolicies>> {
         None
     }
 
@@ -493,6 +510,12 @@ impl Modules {
         self.api
             .iter()
             .find_map(|module| module.portal_licenses(ctx))
+    }
+
+    pub fn portal_policies(&self, store: &Store) -> Option<Arc<dyn PortalPolicies>> {
+        self.api
+            .iter()
+            .find_map(|module| module.portal_policies(store))
     }
 
     pub fn store_hooks(&self) -> StoreHooks {

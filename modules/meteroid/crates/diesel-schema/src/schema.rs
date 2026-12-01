@@ -1685,6 +1685,15 @@ diesel::table! {
 }
 
 diesel::table! {
+    customer_portal_override (customer_id) {
+        customer_id -> Uuid,
+        tenant_id -> Uuid,
+        actions -> Jsonb,
+        updated_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
     datev_debtor (invoicing_entity_id, customer_id) {
         invoicing_entity_id -> Uuid,
         customer_id -> Uuid,
@@ -3314,6 +3323,16 @@ diesel::table! {
         termination_fee_subunit -> Nullable<Int8>,
         termination_fee_percent -> Nullable<Numeric>,
         updated_at -> Timestamp,
+    }
+}
+
+diesel::table! {
+    portal_policy (tenant_id) {
+        tenant_id -> Uuid,
+        actions -> Jsonb,
+        increase_payment -> Text,
+        rules -> Jsonb,
+        updated_at -> Timestamptz,
     }
 }
 
@@ -5505,6 +5524,8 @@ diesel::joinable!(customer_milestone_stamp -> milestone_definition (definition_i
 diesel::joinable!(customer_milestone_stamp -> tenant (tenant_id));
 diesel::joinable!(customer_payment_method -> customer_connection (connection_id));
 diesel::joinable!(customer_payment_method -> tenant (tenant_id));
+diesel::joinable!(customer_portal_override -> customer (customer_id));
+diesel::joinable!(customer_portal_override -> tenant (tenant_id));
 diesel::joinable!(data_pipeline_destination -> tenant (tenant_id));
 diesel::joinable!(data_pipeline_destination -> user (created_by));
 diesel::joinable!(data_pipeline_run -> tenant (tenant_id));
@@ -5684,6 +5705,7 @@ diesel::joinable!(plan_version_phase -> plan_version (plan_version_id));
 diesel::joinable!(plan_version_phase -> tenant (tenant_id));
 diesel::joinable!(plan_version_term -> plan_version (plan_version_id));
 diesel::joinable!(plan_version_term -> tenant (tenant_id));
+diesel::joinable!(portal_policy -> tenant (tenant_id));
 diesel::joinable!(portal_token -> tenant (tenant_id));
 diesel::joinable!(price -> product (product_id));
 diesel::joinable!(price -> tenant (tenant_id));

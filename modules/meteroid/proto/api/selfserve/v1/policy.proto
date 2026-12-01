@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+package meteroid.api.selfserve.v1;
+
+import "api/eligibility/v1/models.proto";
+
+// What a customer may do with an action of the customer portal.
+enum PortalAccess {
+  // Not set here: the access set before applies, allowed when none is.
+  PORTAL_ACCESS_UNSPECIFIED = 0;
+  PORTAL_ACCESS_ALLOWED = 1;
+  // Shown, but the customer is sent to the merchant's team.
+  PORTAL_ACCESS_ASK_TEAM = 2;
+  PORTAL_ACCESS_HIDDEN = 3;
+}
+
+// The access of each action of the customer portal.
+message PortalActions {
+  PortalAccess upgrade = 1;
+  PortalAccess downgrade = 2;
+  // Another option of the plan they are on, e.g. monthly to annual.
+  PortalAccess switch_option = 3;
+  PortalAccess add_seats = 4;
+  PortalAccess remove_seats = 5;
+  // Another level of a usage-levels charge.
+  PortalAccess change_levels = 6;
+  // Buying an add-on, or more of one.
+  PortalAccess buy_add_ons = 7;
+  // Fewer of an add-on, or none.
+  PortalAccess remove_add_ons = 8;
+  PortalAccess cancel = 9;
+  PortalAccess manage_payment_methods = 10;
+  PortalAccess edit_billing_details = 11;
+}
+
+// How an increase made in the portal (an upgrade, an add-on bought) is paid.
+enum IncreasePayment {
+  // At checkout before it applies, when the payment can be taken online; else as INVOICE.
+  INCREASE_PAYMENT_CHECKOUT = 0;
+  // Applied at once and billed on an invoice, charged to the payment method on file if any.
+  INCREASE_PAYMENT_INVOICE = 1;
+}
+
+// The customers the audience admits get the rule's actions over the tenant's.
+message PortalRule {
+  string name = 1;
+  meteroid.api.eligibility.v1.Eligibility audience = 2;
+  PortalActions actions = 3;
+}
+
+message PortalPolicy {
+  PortalActions actions = 1;
+  IncreasePayment increase_payment = 2;
+  // In order: the first that admits the customer applies.
+  repeated PortalRule rules = 3;
+}

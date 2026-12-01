@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { PortalTestModeBanner } from '@/components/PortalTestModeBanner'
 import { useQuery } from '@/lib/connectrpc'
 import { AddPaymentMethodDialog } from '@/pages/portal/customer/AddPaymentMethodDialog'
+import { PortalAccess } from '@/rpc/api/selfserve/v1/policy_pb'
 import { setDefaultPaymentMethod } from '@/rpc/portal/shared/v1/shared-PortalSharedService_connectquery'
 import { getSubscriptionDetails } from '@/rpc/portal/subscription/v1/subscription-PortalSubscriptionService_connectquery'
 import { PendingEventType } from '@/rpc/portal/subscription/v1/subscription_pb'
@@ -13,7 +14,7 @@ import { BrandChip } from '../PaymentMethodChip'
 import { PortalApp } from '../PortalApp'
 import { usePortalConfig } from '../PortalThemeProvider'
 import { date, feeLabel, invoiceBadge, money, pmLabel, pmSubLabel, subStatusBadge } from '../format'
-import { useInvoices, usePortalOverview } from '../hooks'
+import { useInvoices, usePortalAccess, usePortalOverview } from '../hooks'
 import { planPriceShort } from '../planPrice'
 import { Card, CenterState, Eyebrow, Mono, PanelCard, PButton, Pill, Spinner } from '../primitives'
 import { CancelSubscription } from '../screens/CancelSubscription'
@@ -442,7 +443,9 @@ const CancelEmbed = () => {
     reportCancelFlow(outcome, effectiveDate)
   }
   const sub = query.data?.subscription
-  const unavailable = !subscriptionId || !!query.error || (!query.isLoading && !sub)
+  const cancelAllowed = usePortalAccess()('cancel') === PortalAccess.ALLOWED
+  const unavailable =
+    !subscriptionId || !!query.error || (!query.isLoading && !sub) || !cancelAllowed
   useEffect(() => {
     if (unavailable) reportCancelFlow('closed')
   }, [unavailable])
@@ -593,6 +596,7 @@ const PaymentMethodsEmbed = ({
 
   const [addOpen, setAddOpen] = useState(false)
   const setDefaultMut = useMutation(setDefaultPaymentMethod)
+  const canSetDefault = usePortalAccess()('managePaymentMethods') === PortalAccess.ALLOWED
   const [defaultingId, setDefaultingId] = useState<string | null>(null)
 
   const handleSetDefault = async (id: string) => {
@@ -674,7 +678,7 @@ const PaymentMethodsEmbed = ({
             <span style={{ marginLeft: 'auto', flex: '0 0 auto' }}>
               {isDefault ? (
                 <Pill badge={{ label: 'Default', tone: 'ok' }} dot />
-              ) : (
+              ) : !canSetDefault ? null : (
                 <PButton
                   size="sm"
                   variant="ghost"

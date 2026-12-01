@@ -1,5 +1,6 @@
 import { Dialog, DialogContent, DialogTitle, cn } from '@md/ui'
 import {
+  AppWindow,
   Blocks,
   Boxes,
   Briefcase,
@@ -34,6 +35,7 @@ import { ApiDocsTab } from '@/features/settings/tabs/ApiDocsTab'
 import { BrandingTab } from '@/features/settings/tabs/BrandingTab'
 import { CompanyTab } from '@/features/settings/tabs/CompanyTab'
 import { CreditTab } from '@/features/settings/tabs/CreditTab'
+import { CustomerPortalTab } from '@/features/settings/tabs/CustomerPortalTab'
 import { EnterpriseTab } from '@/features/settings/tabs/EnterpriseTab'
 import { GeneralTab } from '@/features/settings/tabs/GeneralTab'
 import { IntegrationsTab } from '@/features/settings/tabs/IntegrationsTab'
@@ -140,6 +142,7 @@ export const TenantSettings: FunctionComponent = () => {
       items: [
         { value: 'merchant', label: 'Merchant', icon: Building2, show: true, content: <CompanyTab /> },
         { value: 'branding', label: 'Branding', icon: Palette, show: true, content: <BrandingTab /> },
+        { value: 'portal', label: 'Customer portal', icon: AppWindow, show: !isExpress, content: <CustomerPortalTab /> },
         { value: 'invoices', label: 'Invoices', icon: ReceiptText, show: true, content: <InvoiceTab /> },
         { value: 'taxes', label: 'Taxes', icon: Landmark, show: true, content: <TaxesTab /> },
         { value: 'payments', label: 'Payment methods', icon: CreditCard, show: true, content: <PaymentMethodsTab /> },

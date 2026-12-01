@@ -1,3 +1,4 @@
+import { usePortalOverview } from './hooks'
 import { contactName } from './screens/creditCopy'
 
 /**
@@ -20,5 +21,15 @@ export const Contact = ({
     <a href={`mailto:${email}`} style={{ color: 'inherit', textDecoration: 'underline' }}>
       {text}
     </a>
+  )
+}
+
+/** An action the merchant's team takes for the customer: "Contact us to …". */
+export const AskTeam = ({ to }: { to: string }) => {
+  const { overview } = usePortalOverview()
+  return (
+    <span style={{ fontSize: 12.5, color: 'var(--mtp-text-2)' }}>
+      <Contact label="Contact us" email={overview?.invoicingEntityContactEmail} /> to {to}
+    </span>
   )
 }

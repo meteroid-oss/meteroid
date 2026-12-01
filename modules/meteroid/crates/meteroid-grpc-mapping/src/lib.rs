@@ -14,6 +14,7 @@ pub mod grants;
 pub mod invoices;
 pub mod invoicingentities;
 pub mod organizations;
+pub mod portal_policy;
 pub mod price_inputs;
 pub mod prices;
 pub mod ratecards;

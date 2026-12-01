@@ -167,6 +167,7 @@ async fn core_seeds_sandbox_tenants_but_none_at_signup() {
         object_store: setup.object_store.clone(),
         saved_sql: None,
         team_channels: None,
+        portal_policies: None,
     };
     let signup = Modules::core()
         .sandboxes(&ctx)

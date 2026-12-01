@@ -8,6 +8,7 @@ import { useDebounceValue } from '@/hooks/useDebounce'
 import { useQuery } from '@/lib/connectrpc'
 import { AddPaymentMethodDialog } from '@/pages/portal/customer/AddPaymentMethodDialog'
 import { FeeType } from '@/rpc/api/prices/v1/models_pb'
+import { PortalAccess } from '@/rpc/api/selfserve/v1/policy_pb'
 import {
   SubscriptionFeeBillingPeriod,
   TrialConfig_Status,
@@ -19,6 +20,7 @@ import {
 } from '@/rpc/portal/subscription/v1/subscription-PortalSubscriptionService_connectquery'
 import { AdjustmentStatus, PendingEventType } from '@/rpc/portal/subscription/v1/subscription_pb'
 
+import { AskTeam } from '../Contact'
 import { UsageChart } from '../UsageChart'
 import { usePortalNav } from '../context'
 import {
@@ -33,7 +35,7 @@ import {
   subStatusBadge,
   unitMinor,
 } from '../format'
-import { useInvalidatePortal, usePortalToken, useSubscription } from '../hooks'
+import { useInvalidatePortal, usePortalAccess, usePortalToken, useSubscription } from '../hooks'
 import {
   Card,
   CenterState,
@@ -100,6 +102,7 @@ export const SubscriptionDetailScreen = ({
 
   const sm = useSubscription(subscriptionId)
   const sub = sm.subscription
+  const cancelAccess = usePortalAccess()('cancel')
 
   if (sm.details.isLoading) {
     return (
@@ -188,10 +191,13 @@ export const SubscriptionDetailScreen = ({
           {sub.canChangePlan && (
             <PButton onClick={() => openChangePlan(subscriptionId)}>Change plan</PButton>
           )}
-          {!isCancelScheduled && (
+          {!isCancelScheduled && cancelAccess === PortalAccess.ALLOWED && (
             <PButton variant="danger" onClick={() => setCancelOpen(true)}>
               Cancel
             </PButton>
+          )}
+          {!isCancelScheduled && cancelAccess === PortalAccess.ASK_TEAM && (
+            <AskTeam to="cancel" />
           )}
         </div>
       </div>
@@ -529,6 +535,19 @@ const OverviewTab = ({
   )
 }
 
+/** What the customer asks the team for about seats, when the policy sends them there. */
+const seatsAskTeam = (add: PortalAccess, remove: PortalAccess) => {
+  const askAdd = add === PortalAccess.ASK_TEAM
+  const askRemove = remove === PortalAccess.ASK_TEAM
+  return askAdd && askRemove
+    ? 'change seats'
+    : askAdd
+      ? 'add seats'
+      : askRemove
+        ? 'remove seats'
+        : undefined
+}
+
 const ManagedNote = ({ children }: { children: React.ReactNode }) => (
   <div
     style={{
@@ -555,6 +574,9 @@ const AddOnsTab = ({
   const [busyId, setBusyId] = useState<string | null>(null)
   const [confirm, setConfirm] = useState<{ a: AvailableAddOn; target: number } | null>(null)
   const canEdit = sm.canSelfServe
+  const access = usePortalAccess()
+  const buy = access('buyAddOns')
+  const remove = access('removeAddOns')
 
   if (addOns.length === 0) {
     return (
@@ -647,17 +669,21 @@ const AddOnsTab = ({
             {a.currentQuantity > 0 ? (
               <Stepper
                 value={a.currentQuantity}
-                min={0}
-                max={a.maxInstances ?? undefined}
+                min={remove === PortalAccess.ALLOWED ? 0 : a.currentQuantity}
+                max={
+                  buy === PortalAccess.ALLOWED ? (a.maxInstances ?? undefined) : a.currentQuantity
+                }
                 disabled={!canEdit}
                 busy={busy}
                 onChange={next => setConfirm({ a, target: next })}
               />
-            ) : (
+            ) : buy === PortalAccess.ALLOWED ? (
               <PButton size="sm" disabled={!canEdit} loading={busy} onClick={() => addAddOn(a)}>
                 Add
               </PButton>
-            )}
+            ) : buy === PortalAccess.ASK_TEAM ? (
+              <AskTeam to="add it" />
+            ) : null}
           </div>
         )
       })}
@@ -708,6 +734,13 @@ const CommitmentsCard = ({
   const [confirm, setConfirm] = useState<{ c: AdjustableComponent; target: number } | null>(null)
   const [levelOf, setLevelOf] = useState<AdjustableComponent | null>(null)
   const components = sm.adjustableComponents
+  const access = usePortalAccess()
+  const addSeats = access('addSeats') === PortalAccess.ALLOWED
+  const removeSeats = access('removeSeats') === PortalAccess.ALLOWED
+  const changeLevels = access('changeLevels')
+  const askSeats = components.some(c => c.kind === 'seats')
+    ? seatsAskTeam(access('addSeats'), access('removeSeats'))
+    : undefined
   if (components.length === 0) return null
 
   const setQty = async (c: AdjustableComponent, target: number) => {
@@ -767,7 +800,9 @@ const CommitmentsCard = ({
                     )}
               </span>
             </div>
-            {!isSeats && c.levels.length > 1 ? (
+            {!isSeats && c.levels.length > 1 && changeLevels === PortalAccess.ASK_TEAM ? (
+              <AskTeam to="change level" />
+            ) : !isSeats && c.levels.length > 1 && changeLevels === PortalAccess.ALLOWED ? (
               <PButton
                 size="sm"
                 variant="secondary"
@@ -780,8 +815,8 @@ const CommitmentsCard = ({
             ) : isSeats ? (
               <Stepper
                 value={current}
-                min={min}
-                max={max}
+                min={removeSeats ? min : current}
+                max={addSeats ? max : current}
                 disabled={!sm.canSelfServe}
                 busy={busyId === seatKey(c)}
                 onChange={next => {
@@ -798,10 +833,16 @@ const CommitmentsCard = ({
           </div>
         )
       })}
-      {!sm.canSelfServe && (
+      {!sm.canSelfServe ? (
         <ManagedNote>
           Managed by your account team — contact them to change seats or commitments.
         </ManagedNote>
+      ) : (
+        askSeats && (
+          <ManagedNote>
+            <AskTeam to={askSeats} />
+          </ManagedNote>
+        )
       )}
       {levelOf && (
         <LevelChangeModal

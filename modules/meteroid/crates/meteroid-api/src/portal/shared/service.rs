@@ -12,6 +12,7 @@ use common_domain::ids::{
 use common_grpc::middleware::server::auth::{AuthorizedAsPortalUser, RequestExt};
 use error_stack::ResultExt;
 use meteroid_domain::errors::StoreError;
+use meteroid_domain::portal_policy::PortalAction;
 use meteroid_domain::{CustomerPatch, CustomerPaymentMethodNew};
 use meteroid_grpc::meteroid::portal::shared::v1::portal_shared_service_server::PortalSharedService;
 use meteroid_grpc::meteroid::portal::shared::v1::*;
@@ -65,6 +66,31 @@ impl PortalSharedServiceComponents {
 
     /// Like [`Self::resolve_customer`], but a checkout token only sets up payment methods
     /// while its checkout can still be paid, and a bounded number of times (card testing).
+    /// From the customer portal, `action` must be one the customer's policy allows; checkout and
+    /// invoice pages take their payment method and address whatever it says.
+    async fn ensure_portal_action(
+        &self,
+        resource: &AuthorizedAsPortalUser,
+        customer_id: CustomerId,
+        action: PortalAction,
+    ) -> Result<(), Status> {
+        if !matches!(
+            resource.resource_access,
+            common_grpc::middleware::server::auth::ResourceAccess::CustomerPortal(_)
+        ) {
+            return Ok(());
+        }
+        let customer = self
+            .store
+            .find_customer_by_id(customer_id, resource.tenant_id)
+            .await
+            .map_err(Into::<PortalSharedApiError>::into)?;
+        self.policies
+            .ensure(resource.tenant_id, &customer, action)
+            .await
+            .map(|_| ())
+    }
+
     async fn resolve_customer_for_payment_setup(
         &self,
         resource: AuthorizedAsPortalUser,
@@ -106,7 +132,14 @@ impl PortalSharedService for PortalSharedServiceComponents {
         request: Request<UpdateCustomerRequest>,
     ) -> Result<Response<UpdateCustomerResponse>, Status> {
         let tenant_id = request.tenant()?;
-        let customer_id = self.resolve_customer(request.portal_resource()?).await?;
+        let portal_resource = request.portal_resource()?;
+        let customer_id = self.resolve_customer(portal_resource.clone()).await?;
+        self.ensure_portal_action(
+            &portal_resource,
+            customer_id,
+            PortalAction::EditBillingDetails,
+        )
+        .await?;
 
         let customer =
             request
@@ -290,10 +323,18 @@ impl PortalSharedService for PortalSharedServiceComponents {
         let portal_resource = request.portal_resource()?;
 
         let customer_id = self
-            .resolve_customer_for_payment_setup(portal_resource, false)
+            .resolve_customer_for_payment_setup(portal_resource.clone(), false)
             .await?;
 
         let inner = request.into_inner();
+        if !inner.for_payment {
+            self.ensure_portal_action(
+                &portal_resource,
+                customer_id,
+                PortalAction::ManagePaymentMethods,
+            )
+            .await?;
+        }
 
         let connection_id = CustomerConnectionId::from_proto(inner.connection_id)?;
         let external_payment_method_id = inner.external_payment_method_id;
@@ -384,7 +425,13 @@ impl PortalSharedService for PortalSharedServiceComponents {
     ) -> Result<Response<SetDefaultPaymentMethodResponse>, Status> {
         let tenant = request.tenant()?;
         let portal_resource = request.portal_resource()?;
-        let customer_id = self.resolve_customer(portal_resource).await?;
+        let customer_id = self.resolve_customer(portal_resource.clone()).await?;
+        self.ensure_portal_action(
+            &portal_resource,
+            customer_id,
+            PortalAction::ManagePaymentMethods,
+        )
+        .await?;
 
         let inner = request.into_inner();
         let payment_method_id = CustomerPaymentMethodId::from_proto(inner.payment_method_id)?;

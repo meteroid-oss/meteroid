@@ -106,10 +106,12 @@ fn generate_grpc_types(root: &Path) -> Result<(), Report<BuildError>> {
         }
     }
     // Models-only packages, compiled through the protos importing them
-    println!(
-        "cargo:rerun-if-changed={}",
-        root.join("proto/api/eligibility/v1/models.proto").display()
-    );
+    for models_only in ["eligibility/v1/models.proto", "selfserve/v1/policy.proto"] {
+        println!(
+            "cargo:rerun-if-changed={}",
+            root.join("proto/api").join(models_only).display()
+        );
+    }
     // Services of a package beside its main file
     proto_files.push(root.join("proto/api/quotes/v1/documents.proto"));
     // Internal service-to-service protos

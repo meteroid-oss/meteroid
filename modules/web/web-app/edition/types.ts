@@ -763,6 +763,8 @@ export interface ComponentSlots {
   'invoiceDetail.sections': InvoiceDetailContext
   /** Sections of the Branding settings form, after the core sections. */
   'brandingSettings.sections': Record<never, never>
+  /** Sections of the Customer portal settings, before its credit section. */
+  'portalSettings.sections': Record<never, never>
   /** Sections of the Security page's two-factor tab, after the member's own settings. */
   'securitySettings.policies': Record<never, never>
   /** Next to the status badge of each wallet's card on the customer's Credit tab. */

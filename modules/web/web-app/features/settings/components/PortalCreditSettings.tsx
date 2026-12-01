@@ -28,7 +28,7 @@ import {
 } from '@/rpc/api/invoicingentities/v1/invoicingentities-InvoicingEntitiesService_connectquery'
 
 /** The invoicing entity's switches for what its customers do with their credit in the portal. */
-export const PortalCreditSettings = () => {
+export const PortalCreditSettings = ({ divided = false }: { divided?: boolean }) => {
   const queryClient = useQueryClient()
   const { currentEntity } = useInvoicingEntity()
   const methods = useZodForm({ schema: portalCreditSchema })
@@ -83,8 +83,8 @@ export const PortalCreditSettings = () => {
     <Form {...methods}>
       <form onSubmit={methods.handleSubmit(onSubmit)}>
         <SettingsSection
-          divided={false}
-          title="Customer portal"
+          divided={divided}
+          title="Credit"
           description="What customers can do with their credit in the portal."
           action={<InvoicingEntitySelect />}
         >

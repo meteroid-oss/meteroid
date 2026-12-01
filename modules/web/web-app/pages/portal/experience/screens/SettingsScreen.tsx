@@ -4,11 +4,14 @@ import { toast } from 'sonner'
 
 import { BillingInfo } from '@/features/checkout/components/BillingInfo'
 import { AddPaymentMethodDialog } from '@/pages/portal/customer/AddPaymentMethodDialog'
+import { PortalAccess } from '@/rpc/api/selfserve/v1/policy_pb'
 import { setDefaultPaymentMethod } from '@/rpc/portal/shared/v1/shared-PortalSharedService_connectquery'
 
+import { AskTeam } from '../Contact'
 import { BrandChip } from '../PaymentMethodChip'
 import { usePortalNav } from '../context'
 import { pmLabel, pmSubLabel } from '../format'
+import { usePortalAccess } from '../hooks'
 import { LinkButton, PanelCard, PButton, Pill } from '../primitives'
 import { customerError } from '../walletFormat'
 
@@ -80,6 +83,9 @@ export const SettingsScreen = () => {
 
   const [addOpen, setAddOpen] = useState(false)
   const [editing, setEditing] = useState(false)
+  const access = usePortalAccess()
+  const methodsAccess = access('managePaymentMethods')
+  const detailsAccess = access('editBillingDetails')
 
   const setDefaultMut = useMutation(setDefaultPaymentMethod)
   const [defaultingId, setDefaultingId] = useState<string | null>(null)
@@ -115,10 +121,15 @@ export const SettingsScreen = () => {
       <PanelCard
         title="Payment methods"
         action={
-          (overview.cardConnectionId || overview.directDebitConnectionId) && (
-            <PButton variant="secondary" size="sm" onClick={() => setAddOpen(true)}>
-              Add payment method
-            </PButton>
+          methodsAccess === PortalAccess.ASK_TEAM ? (
+            <AskTeam to="change them" />
+          ) : (
+            methodsAccess === PortalAccess.ALLOWED &&
+            (overview.cardConnectionId || overview.directDebitConnectionId) && (
+              <PButton variant="secondary" size="sm" onClick={() => setAddOpen(true)}>
+                Add payment method
+              </PButton>
+            )
           )
         }
       >
@@ -150,7 +161,7 @@ export const SettingsScreen = () => {
                 <span style={{ marginLeft: 'auto' }}>
                   {isDefault ? (
                     <Pill badge={{ label: 'Default', tone: 'ok' }} dot />
-                  ) : (
+                  ) : methodsAccess !== PortalAccess.ALLOWED ? null : (
                     <PButton
                       variant="secondary"
                       size="sm"
@@ -170,7 +181,16 @@ export const SettingsScreen = () => {
       {/* 2) Billing details */}
       <PanelCard
         title="Billing details"
-        action={!editing && <LinkButton onClick={() => setEditing(true)}>Edit</LinkButton>}
+        action={
+          detailsAccess === PortalAccess.ASK_TEAM ? (
+            <AskTeam to="change them" />
+          ) : (
+            !editing &&
+            detailsAccess === PortalAccess.ALLOWED && (
+              <LinkButton onClick={() => setEditing(true)}>Edit</LinkButton>
+            )
+          )
+        }
       >
         {editing && customer ? (
           <div style={{ padding: '18px 20px' }}>

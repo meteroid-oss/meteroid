@@ -3,13 +3,14 @@ import { toast } from 'sonner'
 
 import { unitIsCurrency } from '@/features/plans/charges/kinds'
 import { levelWords } from '@/features/subscriptions/capacityLevels'
+import { PortalAccess } from '@/rpc/api/selfserve/v1/policy_pb'
 import { SubscriptionFeeBillingPeriod } from '@/rpc/api/subscriptions/v1/models_pb'
 import { ChangeDirection } from '@/rpc/portal/subscription/v1/subscription_pb'
 
 import { Contact } from '../Contact'
 import { PeriodToggle } from '../PeriodToggle'
 import { appliedMessage, appliesOn, feeLabel, money, packLineView } from '../format'
-import { usePortalOverview, useSubscription } from '../hooks'
+import { usePortalAccess, usePortalOverview, useSubscription } from '../hooks'
 import { planPriceShort } from '../planPrice'
 import { Modal, ModalCloseButton, Mono, PButton, Pill, Spinner } from '../primitives'
 import {
@@ -96,7 +97,18 @@ export const ChangePlanModal = ({
   const levelCharges = offeredLevels.key === selectionKey ? offeredLevels.charges : []
 
   const { overview } = usePortalOverview()
-  const plans = sm.plans.data?.plans ?? []
+  const access = usePortalAccess()
+  const currentRank = sm.plans.data?.plans.find(p => p.isCurrent)?.selfServiceRank
+  // A plan ranked above the current one is an upgrade, below a downgrade, as the policy hides them.
+  const plans = (sm.plans.data?.plans ?? []).filter(
+    p =>
+      p.isCurrent ||
+      currentRank === undefined ||
+      !(
+        (p.selfServiceRank > currentRank && access('upgrade') === PortalAccess.HIDDEN) ||
+        (p.selfServiceRank < currentRank && access('downgrade') === PortalAccess.HIDDEN)
+      )
+  )
   const selfServeDowngrade = sm.plans.data?.selfServeDowngrade ?? false
   const { choices, option, setOption, showToggle } = usePlanOption(
     plans,
@@ -111,11 +123,21 @@ export const ChangePlanModal = ({
     selected?.variant && isPeriodSwitch(selected.plan, selected.variant)
       ? selected.variant
       : undefined
-  const downgradeBlocked =
-    !!preview &&
-    preview.changeDirection === ChangeDirection.DOWNGRADE &&
-    !selfServeDowngrade &&
-    !selected?.plan.isCurrent
+  // Arranged by the merchant's team: the policy's, or the family's downgrades.
+  const arrangedBy = !preview
+    ? undefined
+    : periodSwitch
+      ? access('switchOption') === PortalAccess.ALLOWED
+        ? undefined
+        : 'Option switches'
+      : preview.changeDirection === ChangeDirection.DOWNGRADE
+        ? selfServeDowngrade || selected?.plan.isCurrent
+          ? undefined
+          : 'Downgrades'
+        : access('upgrade') === PortalAccess.ALLOWED
+          ? undefined
+          : 'Upgrades'
+  const teamArranged = !!arrangedBy
 
   const changeOption = (next: string) => {
     setOption(next)
@@ -129,7 +151,7 @@ export const ChangePlanModal = ({
   }
 
   const confirm = async () => {
-    if (!selected || downgradeBlocked) return
+    if (!selected || teamArranged) return
     try {
       const { redirected, res } = await sm.confirmPlan(
         selected.plan.planVersionId,
@@ -390,7 +412,7 @@ export const ChangePlanModal = ({
                 }
               />
             ))}
-            {!downgradeBlocked && proration && (
+            {!teamArranged && proration && (
               <>
                 {proration.daysInPeriod > 0 && dueToday > 0 && (
                   <Line
@@ -435,7 +457,7 @@ export const ChangePlanModal = ({
               borderTop: '1px solid var(--mtp-border)',
             }}
           >
-            {downgradeBlocked ? (
+            {teamArranged ? (
               <span />
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.3 }}>
@@ -451,7 +473,7 @@ export const ChangePlanModal = ({
               <PButton variant="secondary" onClick={onClose}>
                 Cancel
               </PButton>
-              {downgradeBlocked ? (
+              {teamArranged ? (
                 <span
                   role="status"
                   style={{
@@ -461,7 +483,7 @@ export const ChangePlanModal = ({
                     color: 'var(--mtp-text-2)',
                   }}
                 >
-                  Downgrades are arranged by our team: please{' '}
+                  {arrangedBy} are arranged by our team: please{' '}
                   <Contact
                     label="contact us"
                     email={overview?.invoicingEntityContactEmail}

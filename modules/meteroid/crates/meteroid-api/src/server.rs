@@ -139,6 +139,7 @@ pub async fn start_api_server_with_incoming(
         object_store: object_store.clone(),
         saved_sql: modules.saved_sql_queries(&store, &config, feature_resolver.clone()),
         team_channels,
+        portal_policies: modules.portal_policies(&store),
     };
     let mut module_routes = tonic::service::RoutesBuilder::default();
     for module in &modules.api {
@@ -148,6 +149,7 @@ pub async fn start_api_server_with_incoming(
     let sandboxes = modules.sandboxes(&module_ctx);
     let revenue_stats = modules.revenue_stats(&module_ctx);
     let portal_licenses = modules.portal_licenses(&module_ctx);
+    let portal_policies = api::portal::policy::Policies(module_ctx.portal_policies.clone());
 
     // Default max message size is 4 MB, override on per service layer as needed
     Server::builder()
@@ -355,6 +357,7 @@ pub async fn start_api_server_with_incoming(
             config.rest_api_external_url.clone(),
             feature_resolver.clone(),
             portal_licenses,
+            portal_policies.clone(),
         ))
         .add_service(api::portal::invoice::service(
             store.clone(),
@@ -391,6 +394,7 @@ pub async fn start_api_server_with_incoming(
             object_store.clone(),
             config.jwt_secret.clone(),
             &rate_limiter,
+            portal_policies.clone(),
         ))
         .add_service(api::portal::quotes::service(
             store.clone(),
@@ -403,6 +407,7 @@ pub async fn start_api_server_with_incoming(
             store.clone(),
             services.clone(),
             feature_resolver.clone(),
+            portal_policies,
         ))
         .add_service(api::portal::purchase::service(
             store.clone(),

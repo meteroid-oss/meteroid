@@ -116,6 +116,7 @@ pub mod enums;
 pub mod filters;
 pub mod fx;
 pub mod managed_quantities;
+pub mod portal_policy;
 pub mod price_cells;
 pub mod price_change_events;
 pub mod price_headline;

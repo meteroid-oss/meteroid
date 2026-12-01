@@ -1,3 +1,4 @@
+use crate::portal::policy::Policies;
 use meteroid_app::features::Entitlements;
 use meteroid_app::services::storage::ObjectStoreService;
 use meteroid_grpc::meteroid::portal::customer::v1::portal_customer_service_server::PortalCustomerServiceServer;
@@ -18,6 +19,7 @@ pub struct PortalCustomerServiceComponents {
     pub feature_resolver: Arc<dyn Entitlements>,
     /// Absent in an edition without the license issuer: the customer then holds no license.
     pub licenses: Option<Arc<dyn PortalLicenses>>,
+    pub policies: Policies,
 }
 
 pub fn service(
@@ -28,6 +30,7 @@ pub fn service(
     rest_api_external_url: String,
     feature_resolver: Arc<dyn Entitlements>,
     licenses: Option<Arc<dyn PortalLicenses>>,
+    policies: Policies,
 ) -> PortalCustomerServiceServer<PortalCustomerServiceComponents> {
     let inner = PortalCustomerServiceComponents {
         store,
@@ -37,6 +40,7 @@ pub fn service(
         rest_api_external_url,
         feature_resolver,
         licenses,
+        policies,
     };
     PortalCustomerServiceServer::new(inner)
 }

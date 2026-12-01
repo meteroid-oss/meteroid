@@ -970,6 +970,7 @@ async fn setup_intent(
         object_store: env.setup.object_store.clone(),
         jwt_secret: env.setup.config.jwt_secret.clone(),
         checkout_setup_limiter: RateLimiter::default(),
+        policies: Default::default(),
     };
     let mut request = tonic::Request::new(SetupIntentRequest {
         connection_id: Some(CustomerConnectionId::new().as_proto()),

@@ -6,6 +6,7 @@ import { slotItems } from '@/edition'
 import { pagePortalToken } from '@/features/auth/portalToken'
 import { portalCheckoutHref } from '@/features/checkout/utils/checkoutRedirect'
 import { useQuery } from '@/lib/connectrpc'
+import { PortalAccess } from '@/rpc/api/selfserve/v1/policy_pb'
 import {
   getCustomerPortalOverview,
   listInvoices,
@@ -38,9 +39,11 @@ import {
   listLedger,
 } from '@/rpc/portal/wallets/v1/wallets-PortalWalletsService_connectquery'
 
+
 import { PortalNavContext } from './context'
 import { PortalBranding, PortalRoundness, PortalThemeMode } from './theme'
 
+import type { PortalActions } from '@/rpc/api/selfserve/v1/policy_pb'
 import type { CustomerPortalOverview } from '@/rpc/portal/customer/v1/models_pb'
 import type { DescMethodUnary } from '@bufbuild/protobuf'
 
@@ -117,6 +120,20 @@ export const usePortalOverview = () => {
 }
 
 export const useSelfService = () => usePortalOverview().overview?.selfService ?? false
+
+export type PortalAction = Exclude<keyof PortalActions, '$typeName' | '$unknown'>
+
+/** What the customer may do with `action`, as the merchant's portal policy decides. */
+export const usePortalAccess = () => {
+  const permissions = usePortalOverview().overview?.permissions
+  return useCallback(
+    (action: PortalAction): PortalAccess => {
+      const access = permissions?.[action] ?? PortalAccess.UNSPECIFIED
+      return access === PortalAccess.UNSPECIFIED ? PortalAccess.ALLOWED : access
+    },
+    [permissions]
+  )
+}
 
 export const useInvoices = (page: number, perPage = 8) =>
   useQuery(listInvoices, { pagination: { page, perPage } })

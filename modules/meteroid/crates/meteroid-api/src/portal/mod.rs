@@ -2,6 +2,7 @@ pub use meteroid_app::portal::branding;
 pub mod checkout;
 pub mod customer;
 pub mod invoice;
+pub mod policy;
 pub mod pricing;
 pub mod purchase;
 pub mod quotes;

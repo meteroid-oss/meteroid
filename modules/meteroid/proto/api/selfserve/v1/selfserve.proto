@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package meteroid.api.selfserve.v1;
 
+import "api/selfserve/v1/policy.proto";
+
 // How customers move through a product family's self-serve offers.
 message ProductFamilyJourney {
   string product_family_id = 1;
@@ -86,7 +88,43 @@ message StartSignupPlanBackfillResponse {
   uint32 customers = 2;
 }
 
-// The self-serve journey of each product family. Needs the customer portal's self-service.
+message GetPortalPolicyRequest {}
+
+message GetPortalPolicyResponse {
+  PortalPolicy policy = 1;
+}
+
+message SavePortalPolicyRequest {
+  PortalPolicy policy = 1;
+}
+
+message SavePortalPolicyResponse {
+  PortalPolicy policy = 1;
+}
+
+message GetCustomerPortalOverrideRequest {
+  string customer_id = 1;
+}
+
+message GetCustomerPortalOverrideResponse {
+  // Over the tenant's policy and its rules; all unspecified: none.
+  PortalActions actions = 1;
+  // What the customer may do, the override applied.
+  PortalActions effective = 2;
+}
+
+message SaveCustomerPortalOverrideRequest {
+  string customer_id = 1;
+  PortalActions actions = 2;
+}
+
+message SaveCustomerPortalOverrideResponse {
+  PortalActions actions = 1;
+  PortalActions effective = 2;
+}
+
+// The self-serve journey of each product family, and what customers may do in the portal. Needs
+// the customer portal's self-service.
 service SelfServeJourneyService {
   rpc GetProductFamilyJourney(GetProductFamilyJourneyRequest) returns (GetProductFamilyJourneyResponse) {}
   rpc SaveProductFamilyJourney(SaveProductFamilyJourneyRequest) returns (SaveProductFamilyJourneyResponse) {}
@@ -96,4 +134,8 @@ service SelfServeJourneyService {
   rpc ListSignupPlans(ListSignupPlansRequest) returns (ListSignupPlansResponse) {}
   // Starts them, as a batch job, with no email sent.
   rpc StartSignupPlanBackfill(StartSignupPlanBackfillRequest) returns (StartSignupPlanBackfillResponse) {}
+  rpc GetPortalPolicy(GetPortalPolicyRequest) returns (GetPortalPolicyResponse) {}
+  rpc SavePortalPolicy(SavePortalPolicyRequest) returns (SavePortalPolicyResponse) {}
+  rpc GetCustomerPortalOverride(GetCustomerPortalOverrideRequest) returns (GetCustomerPortalOverrideResponse) {}
+  rpc SaveCustomerPortalOverride(SaveCustomerPortalOverrideRequest) returns (SaveCustomerPortalOverrideResponse) {}
 }

@@ -11,6 +11,7 @@ use meteroid_domain::enums::{
 };
 use meteroid_domain::plan_options::{PlanOption, PlanOptionRef};
 use meteroid_domain::plans::FullPlan;
+use meteroid_domain::portal_policy::{IncreasePayment, PortalAccess, PortalAction, PortalPolicy};
 use meteroid_domain::price_cells::{OptionPricing, cadence_free, resolve_option, sold_options};
 use meteroid_domain::prices::Pricing;
 use meteroid_domain::subscription_changes::{
@@ -560,7 +561,15 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             return Err(PortalSubscriptionApiError::Unauthorized.into());
         }
 
-        let can_change_plan = self.can_self_serve(tenant_id, &details).await?;
+        let policy = self.policies.of(tenant_id, &details.customer).await?;
+        let can_change_plan = self.can_self_serve(tenant_id, &details).await?
+            && [
+                PortalAction::Upgrade,
+                PortalAction::Downgrade,
+                PortalAction::SwitchOption,
+            ]
+            .iter()
+            .any(|action| policy.access(*action) != PortalAccess::Hidden);
         let price_changes = meteroid_store::services::rollouts::pending_price_changes(
             &self.store,
             tenant_id,
@@ -825,10 +834,13 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
 
         plans.sort_by_key(|p| p.self_service_rank);
 
+        let policy = self.policies.of(tenant_id, &details.customer).await?;
         Ok(Response::new(ListAvailablePlansResponse {
             plans,
-            period_switch: offer.journey.period_switch,
-            self_serve_downgrade: offer.journey.self_serve_downgrade,
+            period_switch: offer.journey.period_switch
+                && policy.access(PortalAction::SwitchOption) != PortalAccess::Hidden,
+            self_serve_downgrade: offer.journey.self_serve_downgrade
+                && policy.allows(PortalAction::Downgrade),
         }))
     }
 
@@ -1010,6 +1022,18 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
         let direction = preview_result.change_direction;
         // Another option of the plan they are on is never a downgrade to arrange.
         let period_switch = offer.period_switch;
+        // A move that bills no less is governed as an upgrade, a cheaper one as a downgrade.
+        let action = if period_switch {
+            PortalAction::SwitchOption
+        } else if direction == DomainChangeDirection::Downgrade {
+            PortalAction::Downgrade
+        } else {
+            PortalAction::Upgrade
+        };
+        let policy = self
+            .policies
+            .ensure(tenant_id, &details.customer, action)
+            .await?;
         if direction == DomainChangeDirection::Downgrade
             && !period_switch
             && !offer.journey.self_serve_downgrade
@@ -1022,7 +1046,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
 
         match direction {
             DomainChangeDirection::Upgrade if applies_now(&preview_result) => {
-                if self.collects_online(tenant_id, &details).await? {
+                if self.pays_at_checkout(tenant_id, &details, &policy).await? {
                     self.create_plan_change_checkout_response(
                         tenant_id,
                         delegated,
@@ -1148,6 +1172,9 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
         if details.subscription.customer_id != customer_id {
             return Err(PortalSubscriptionApiError::Unauthorized.into());
         }
+        self.policies
+            .ensure(tenant_id, &details.customer, PortalAction::Cancel)
+            .await?;
 
         let effective_at = if inner.at_contract_end {
             let ends_on = self
@@ -1475,8 +1502,14 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
 
         // Checkout only takes an upfront charge it can collect online; otherwise the add-on is
         // attached now and anything owed is billed on an invoice.
+        let policy = self
+            .policies
+            .ensure(tenant_id, &details.customer, PortalAction::BuyAddOns)
+            .await?;
         let resolved = self.resolve_addon_fee(tenant_id, &addon).await?;
-        if !resolved.fee.has_upfront_charge() || !self.collects_online(tenant_id, &details).await? {
+        if !resolved.fee.has_upfront_charge()
+            || !self.pays_at_checkout(tenant_id, &details, &policy).await?
+        {
             use meteroid_domain::subscription_add_ons::{
                 CreateSubscriptionAddOn, SubscriptionAddOnCustomization,
             };
@@ -1827,6 +1860,14 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             })?;
 
         let current: u32 = sub_add_on.quantity.max(0) as u32;
+        let action = if target > current {
+            PortalAction::BuyAddOns
+        } else {
+            PortalAction::RemoveAddOns
+        };
+        self.policies
+            .ensure(tenant_id, &details.customer, action)
+            .await?;
 
         // Bounds: 0 <= target <= max_instances.
         let plan_version_add_ons = self
@@ -2008,6 +2049,14 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             )
             .into());
         }
+        let action = if delta > 0 {
+            PortalAction::AddSeats
+        } else {
+            PortalAction::RemoveSeats
+        };
+        self.policies
+            .ensure(tenant_id, &details.customer, action)
+            .await?;
 
         let delta_i32 = i32::try_from(delta).map_err(|_| {
             PortalSubscriptionApiError::InvalidArgument("Seat delta out of range".to_string())
@@ -2313,6 +2362,9 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             return Err(PortalSubscriptionApiError::Unauthorized.into());
         }
 
+        self.policies
+            .ensure(tenant_id, &details.customer, PortalAction::ChangeLevels)
+            .await?;
         let target = self
             .level_target(tenant_id, &details, &inner.component_id, &inner.price_id)
             .await?;
@@ -2575,6 +2627,18 @@ impl PortalSubscriptionServiceComponents {
     }
 
     /// Whether the subscription has online payment configured.
+    /// Whether an increase is paid at checkout before it applies: the policy asks for it and the
+    /// payment can be taken online now.
+    async fn pays_at_checkout(
+        &self,
+        tenant_id: common_domain::ids::TenantId,
+        details: &meteroid_domain::SubscriptionDetails,
+        policy: &PortalPolicy,
+    ) -> Result<bool, Status> {
+        Ok(policy.increase_payment == IncreasePayment::Checkout
+            && self.collects_online(tenant_id, details).await?)
+    }
+
     /// Whether the subscription's payment can be taken online now: checkout is offered only then.
     async fn collects_online(
         &self,

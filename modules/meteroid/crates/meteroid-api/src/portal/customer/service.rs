@@ -196,6 +196,10 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
             })
             .collect();
 
+        let permissions = meteroid_grpc_mapping::portal_policy::actions_to_proto(
+            self.policies.of(tenant, &customer).await?.actions(),
+        );
+
         // Resolve payment methods based on customer's invoicing entity (None defaults to Online mode)
         let resolved = self
             .services
@@ -293,6 +297,7 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
                 embedding_allowed,
                 embed_origins,
                 test_mode,
+                permissions: Some(permissions),
             }),
         }))
     }
