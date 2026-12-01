@@ -25,7 +25,7 @@ pub enum ApiResource {
     Customers,
     Subscriptions,
     Invoices,
-    /// Payments, top-ups, credit grants, wallets, budgets and credit notes: what moves money.
+    /// Payments, top-ups, credit grants, wallets, spend limits and credit notes: what moves money.
     Payments,
     Catalog,
     /// Event ingestion and usage reads.

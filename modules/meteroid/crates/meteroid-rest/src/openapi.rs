@@ -7,16 +7,17 @@ use crate::webhooks::out_model::{
     WebhookOutAlertTriggeredEventData, WebhookOutAutoTopUpCapReachedEvent,
     WebhookOutAutoTopUpCapReachedEventData, WebhookOutAutoTopUpConsentChangedEvent,
     WebhookOutAutoTopUpConsentChangedEventData, WebhookOutAutoTopUpEvent,
-    WebhookOutAutoTopUpEventData, WebhookOutBudgetAlertEvent, WebhookOutBudgetAlertEventData,
-    WebhookOutCheckoutPaymentKeptAsCreditEvent, WebhookOutCheckoutPaymentKeptAsCreditEventData,
-    WebhookOutCreditGrantExpiredEvent, WebhookOutCreditGrantExpiredEventData,
-    WebhookOutCreditGrantUpdatedEvent, WebhookOutCreditGrantUpdatedEventData,
-    WebhookOutEntitlementAlertEvent, WebhookOutEntitlementAlertEventData,
-    WebhookOutEntitlementAlertLevel, WebhookOutEntitlementAlertResource,
-    WebhookOutOverrideEndingEvent, WebhookOutOverrideEndingEventData, WebhookOutRenewalMode,
-    WebhookOutRenewalSource, WebhookOutRenewalUpcomingEvent, WebhookOutRenewalUpcomingEventData,
+    WebhookOutAutoTopUpEventData, WebhookOutCheckoutPaymentKeptAsCreditEvent,
+    WebhookOutCheckoutPaymentKeptAsCreditEventData, WebhookOutCreditGrantExpiredEvent,
+    WebhookOutCreditGrantExpiredEventData, WebhookOutCreditGrantUpdatedEvent,
+    WebhookOutCreditGrantUpdatedEventData, WebhookOutEntitlementAlertEvent,
+    WebhookOutEntitlementAlertEventData, WebhookOutEntitlementAlertLevel,
+    WebhookOutEntitlementAlertResource, WebhookOutOverrideEndingEvent,
+    WebhookOutOverrideEndingEventData, WebhookOutRenewalMode, WebhookOutRenewalSource,
+    WebhookOutRenewalUpcomingEvent, WebhookOutRenewalUpcomingEventData,
     WebhookOutRetentionOfferKind, WebhookOutRetentionOutcome, WebhookOutRetentionSessionEvent,
-    WebhookOutRetentionSessionEventData, WebhookOutSqlScheduledRunEvent,
+    WebhookOutRetentionSessionEventData, WebhookOutSpendLimitAlertEvent,
+    WebhookOutSpendLimitAlertEventData, WebhookOutSqlScheduledRunEvent,
     WebhookOutSqlScheduledRunEventData, WebhookOutTooManyGroupsEvent,
     WebhookOutTooManyGroupsEventData, WebhookOutTrialEndedEvent, WebhookOutTrialEndedEventData,
     WebhookOutTrialEndingEvent, WebhookOutTrialEndingEventData, WebhookOutTrialOutcome,
@@ -47,9 +48,9 @@ use crate::webhooks::out_model::{
 };
 use crate::{AppState, api_routes};
 use common_domain::ids::{
-    AddOnId, BaseId, BillableMetricId, BudgetId, CouponId, CreditGrantId, CreditNoteId, CustomerId,
-    EventId, FeatureId, InvoiceId, LedgerEntryId, OfferGrantId, OfferId, PaymentTransactionId,
-    PlanId, ProductFamilyId, ProductId, QuoteId, ResourceId, RolloutId, SubscriptionId,
+    AddOnId, BaseId, BillableMetricId, CouponId, CreditGrantId, CreditNoteId, CustomerId, EventId,
+    FeatureId, InvoiceId, LedgerEntryId, OfferGrantId, OfferId, PaymentTransactionId, PlanId,
+    ProductFamilyId, ProductId, QuoteId, ResourceId, RolloutId, SpendLimitId, SubscriptionId,
 };
 use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_rest_common::model::BillingPeriodEnum;
@@ -277,7 +278,7 @@ fn write_if_changed(path: &str, contents: &str) {
         WebhookOutAutoTopUpConsentChangedEvent,
         WebhookOutAutoTopUpCapReachedEvent,
         WebhookOutEntitlementAlertEvent,
-        WebhookOutBudgetAlertEvent,
+        WebhookOutSpendLimitAlertEvent,
         WebhookOutTooManyGroupsEvent,
         WebhookOutCheckoutPaymentKeptAsCreditEvent,
         WebhookOutRetentionSessionEvent,
@@ -385,10 +386,6 @@ impl Modify for ClientSecurityAddon {
 /// so each operation says so and carries `x-beta: true` for SDK generators. Their webhooks stay
 /// out of the spec (`WebhookOutEventGroupEnum::is_beta`).
 const BETA_TAGS: &[(&str, &str)] = &[
-    (
-        "Budgets",
-        "Beta: may change before general availability. Spending limits on a customer's usage, or one subscription's, per currency, with alerts at percentages of the amount.",
-    ),
     (
         "Checks",
         "Beta: may change before general availability. Whether a customer may consume more of a feature right now.",
@@ -1279,7 +1276,7 @@ impl Modify for WebhooksAddon {
                 WebhookOutEventGroupEnum::Wallet | WebhookOutEventGroupEnum::CreditGrant => {
                     wallet_example(event)
                 }
-                WebhookOutEventGroupEnum::Entitlement | WebhookOutEventGroupEnum::Budget => {
+                WebhookOutEventGroupEnum::Entitlement | WebhookOutEventGroupEnum::SpendLimit => {
                     alert_example(event)
                 }
                 WebhookOutEventGroupEnum::Retention => {
@@ -1717,8 +1714,9 @@ fn alert_example(event: WebhookOutEventTypeEnum) -> serde_json::Value {
     let as_of = ApiDateTime::default();
     let reached = matches!(
         event,
-        WebhookOutEventTypeEnum::EntitlementLimitReached | WebhookOutEventTypeEnum::BudgetExceeded
-    );
+        WebhookOutEventTypeEnum::EntitlementLimitReached
+            | WebhookOutEventTypeEnum::SpendLimitReached
+    ) || event == WebhookOutEventTypeEnum::SpendLimitCleared;
     if matches!(
         event,
         WebhookOutEventTypeEnum::EntitlementOverrideEndingSoon
@@ -1794,21 +1792,24 @@ fn alert_example(event: WebhookOutEventTypeEnum) -> serde_json::Value {
                 timestamp: Default::default(),
             })
         }
-        _ => serde_json::to_value(WebhookOutBudgetAlertEvent {
+        _ => serde_json::to_value(WebhookOutSpendLimitAlertEvent {
             id: EventId::default(),
             event_type: event,
-            data: WebhookOutBudgetAlertEventData {
+            data: WebhookOutSpendLimitAlertEventData {
                 customer_id: CustomerId::default(),
                 customer_alias: Some("acme".to_string()),
-                budget_id: BudgetId::default(),
-                subscription_id: None,
-                currency: Some("EUR".to_string()),
-                credit_unit: None,
-                credit_unit_precision: None,
+                spend_limit_id: SpendLimitId::default(),
+                currency: "EUR".to_string(),
                 threshold_pct,
-                used: if reached { 100_000 } else { 80_000 },
+                used: match event {
+                    WebhookOutEventTypeEnum::SpendLimitReached => 100_000,
+                    WebhookOutEventTypeEnum::SpendLimitCleared => 0,
+                    _ => 80_000,
+                },
                 amount: 100_000,
-                period: period(),
+                action: crate::webhooks::out_model::WebhookOutSpendLimitAction::Stop,
+                set_by: crate::webhooks::out_model::WebhookOutSpendLimitSetBy::Customer,
+                resets_at: chrono::NaiveDate::from_ymd_opt(2026, 4, 1),
                 as_of,
                 exact: false,
             },
@@ -2181,12 +2182,8 @@ mod tests {
             subscription["schema"]["$ref"], "#/components/schemas/SubscriptionId",
             "GET {path}"
         );
-        for path in [
-            "/api/v1/customers/{id_or_alias}/wallets/check",
-            "/api/v1/customers/{id_or_alias}/budgets",
-        ] {
-            assert!(paths.get(path).is_none(), "{path} is a module's");
-        }
+        let path = "/api/v1/customers/{id_or_alias}/wallets/check";
+        assert!(paths.get(path).is_none(), "{path} is a module's");
         // The check is core (ADR 0011 §3.14): the module only changes where its usage comes from.
         for (path, method) in [
             ("/api/v1/customers/{id_or_alias}/entitlements/check", "post"),

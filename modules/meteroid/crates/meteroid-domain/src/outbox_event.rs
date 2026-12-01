@@ -19,8 +19,8 @@ pub use crate::retention_events::RetentionSessionEvent;
 pub use crate::sql_query_events::SqlScheduledRunEvent;
 use crate::usage_alert_events::is_limit_pct;
 pub use crate::usage_alert_events::{
-    BudgetAlertEvent, EntitlementAlertEvent, OfferAppliedEvent, OfferGrantEndedEvent,
-    OverrideEndingEvent, TooManyGroupsEvent, TrialEndedEvent, TrialEndingEvent,
+    EntitlementAlertEvent, OfferAppliedEvent, OfferGrantEndedEvent, OverrideEndingEvent,
+    SpendLimitAlertEvent, TooManyGroupsEvent, TrialEndedEvent, TrialEndingEvent,
 };
 pub use crate::wallet_events::{
     CreditGrantExpiredEvent, CreditGrantUpdatedEvent, TopUpCapPeriod,
@@ -125,8 +125,9 @@ pub enum OutboxEvent {
     WalletAutoTopUpCapReached(Box<WalletAutoTopUpCapReachedEvent>),
     EntitlementUsageThresholdReached(Box<EntitlementAlertEvent>),
     EntitlementLimitReached(Box<EntitlementAlertEvent>),
-    BudgetThresholdReached(Box<BudgetAlertEvent>),
-    BudgetExceeded(Box<BudgetAlertEvent>),
+    SpendLimitThresholdReached(Box<SpendLimitAlertEvent>),
+    SpendLimitReached(Box<SpendLimitAlertEvent>),
+    SpendLimitCleared(Box<SpendLimitAlertEvent>),
     EntitlementTooManyGroups(Box<TooManyGroupsEvent>),
     RetentionSessionCompleted(Box<RetentionSessionEvent>),
     SqlScheduledRunCompleted(Box<SqlScheduledRunEvent>),
@@ -221,8 +222,9 @@ pub enum EventType {
     WalletAutoTopUpCapReached,
     EntitlementUsageThresholdReached,
     EntitlementLimitReached,
-    BudgetThresholdReached,
-    BudgetExceeded,
+    SpendLimitThresholdReached,
+    SpendLimitReached,
+    SpendLimitCleared,
     EntitlementTooManyGroups,
     RetentionSessionCompleted,
     SqlScheduledRunCompleted,
@@ -316,9 +318,9 @@ impl OutboxEvent {
             OutboxEvent::WalletAutoTopUpCapReached(event) => event.id,
             OutboxEvent::EntitlementUsageThresholdReached(event)
             | OutboxEvent::EntitlementLimitReached(event) => event.id,
-            OutboxEvent::BudgetThresholdReached(event) | OutboxEvent::BudgetExceeded(event) => {
-                event.id
-            }
+            OutboxEvent::SpendLimitThresholdReached(event)
+            | OutboxEvent::SpendLimitReached(event)
+            | OutboxEvent::SpendLimitCleared(event) => event.id,
             OutboxEvent::EntitlementTooManyGroups(event) => event.id,
             OutboxEvent::RetentionSessionCompleted(event) => event.id,
             OutboxEvent::SqlScheduledRunCompleted(event) => event.id,
@@ -408,9 +410,9 @@ impl OutboxEvent {
             OutboxEvent::WalletAutoTopUpCapReached(event) => event.tenant_id,
             OutboxEvent::EntitlementUsageThresholdReached(event)
             | OutboxEvent::EntitlementLimitReached(event) => event.tenant_id,
-            OutboxEvent::BudgetThresholdReached(event) | OutboxEvent::BudgetExceeded(event) => {
-                event.tenant_id
-            }
+            OutboxEvent::SpendLimitThresholdReached(event)
+            | OutboxEvent::SpendLimitReached(event)
+            | OutboxEvent::SpendLimitCleared(event) => event.tenant_id,
             OutboxEvent::EntitlementTooManyGroups(event) => event.tenant_id,
             OutboxEvent::RetentionSessionCompleted(event) => event.tenant_id,
             OutboxEvent::SqlScheduledRunCompleted(event) => event.tenant_id,
@@ -504,8 +506,9 @@ impl OutboxEvent {
             // Alerts follow the recompute that reports them; none of them changes credit.
             | OutboxEvent::EntitlementUsageThresholdReached(_)
             | OutboxEvent::EntitlementLimitReached(_)
-            | OutboxEvent::BudgetThresholdReached(_)
-            | OutboxEvent::BudgetExceeded(_)
+            | OutboxEvent::SpendLimitThresholdReached(_)
+            | OutboxEvent::SpendLimitReached(_)
+            | OutboxEvent::SpendLimitCleared(_)
             | OutboxEvent::EntitlementTooManyGroups(_)
             // The subscription change an offer makes carries its own event.
             | OutboxEvent::RetentionSessionCompleted(_)
@@ -647,9 +650,9 @@ impl OutboxEvent {
             OutboxEvent::WalletAutoTopUpCapReached(event) => event.wallet_id.as_uuid(),
             OutboxEvent::EntitlementUsageThresholdReached(event)
             | OutboxEvent::EntitlementLimitReached(event) => event.feature_id.as_uuid(),
-            OutboxEvent::BudgetThresholdReached(event) | OutboxEvent::BudgetExceeded(event) => {
-                event.budget_id.as_uuid()
-            }
+            OutboxEvent::SpendLimitThresholdReached(event)
+            | OutboxEvent::SpendLimitReached(event)
+            | OutboxEvent::SpendLimitCleared(event) => event.spend_limit_id.as_uuid(),
             OutboxEvent::EntitlementTooManyGroups(event) => event
                 .feature_id
                 .map_or_else(|| event.customer_id.as_uuid(), |id| id.as_uuid()),
@@ -743,9 +746,9 @@ impl OutboxEvent {
             OutboxEvent::WalletAutoTopUpCapReached(_) => "CreditWallet".to_string(),
             OutboxEvent::EntitlementUsageThresholdReached(_)
             | OutboxEvent::EntitlementLimitReached(_) => "Feature".to_string(),
-            OutboxEvent::BudgetThresholdReached(_) | OutboxEvent::BudgetExceeded(_) => {
-                "Budget".to_string()
-            }
+            OutboxEvent::SpendLimitThresholdReached(_)
+            | OutboxEvent::SpendLimitReached(_)
+            | OutboxEvent::SpendLimitCleared(_) => "SpendLimit".to_string(),
             OutboxEvent::EntitlementTooManyGroups(_) => "Feature".to_string(),
             OutboxEvent::RetentionSessionCompleted(_) => "RetentionSession".to_string(),
             OutboxEvent::SqlScheduledRunCompleted(_) => "SqlSavedQuery".to_string(),
@@ -841,8 +844,9 @@ impl OutboxEvent {
                 EventType::EntitlementUsageThresholdReached
             }
             OutboxEvent::EntitlementLimitReached(_) => EventType::EntitlementLimitReached,
-            OutboxEvent::BudgetThresholdReached(_) => EventType::BudgetThresholdReached,
-            OutboxEvent::BudgetExceeded(_) => EventType::BudgetExceeded,
+            OutboxEvent::SpendLimitThresholdReached(_) => EventType::SpendLimitThresholdReached,
+            OutboxEvent::SpendLimitReached(_) => EventType::SpendLimitReached,
+            OutboxEvent::SpendLimitCleared(_) => EventType::SpendLimitCleared,
             OutboxEvent::EntitlementTooManyGroups(_) => EventType::EntitlementTooManyGroups,
             OutboxEvent::RetentionSessionCompleted(_) => EventType::RetentionSessionCompleted,
             OutboxEvent::SqlScheduledRunCompleted(_) => EventType::SqlScheduledRunCompleted,
@@ -1083,11 +1087,11 @@ impl OutboxEvent {
         }
     }
 
-    pub fn budget_alert(event: BudgetAlertEvent) -> OutboxEvent {
+    pub fn spend_limit_alert(event: SpendLimitAlertEvent) -> OutboxEvent {
         if is_limit_pct(event.threshold_pct) {
-            OutboxEvent::BudgetExceeded(Box::new(event))
+            OutboxEvent::SpendLimitReached(Box::new(event))
         } else {
-            OutboxEvent::BudgetThresholdReached(Box::new(event))
+            OutboxEvent::SpendLimitThresholdReached(Box::new(event))
         }
     }
 
@@ -1941,8 +1945,9 @@ impl EventType {
             | EventType::WalletAutoTopUpCapReached
             | EventType::EntitlementUsageThresholdReached
             | EventType::EntitlementLimitReached
-            | EventType::BudgetThresholdReached
-            | EventType::BudgetExceeded
+            | EventType::SpendLimitThresholdReached
+            | EventType::SpendLimitReached
+            | EventType::SpendLimitCleared
             | EventType::EntitlementTooManyGroups
             | EventType::RetentionSessionCompleted
             | EventType::SqlScheduledRunCompleted
@@ -2041,8 +2046,9 @@ impl EventType {
                 EntitlementAlertEvent::THRESHOLD_ROUTING_KEY
             }
             EventType::EntitlementLimitReached => EntitlementAlertEvent::LIMIT_ROUTING_KEY,
-            EventType::BudgetThresholdReached => BudgetAlertEvent::THRESHOLD_ROUTING_KEY,
-            EventType::BudgetExceeded => BudgetAlertEvent::EXCEEDED_ROUTING_KEY,
+            EventType::SpendLimitThresholdReached => SpendLimitAlertEvent::THRESHOLD_ROUTING_KEY,
+            EventType::SpendLimitReached => SpendLimitAlertEvent::REACHED_ROUTING_KEY,
+            EventType::SpendLimitCleared => SpendLimitAlertEvent::CLEARED_ROUTING_KEY,
             EventType::EntitlementTooManyGroups => TooManyGroupsEvent::ENTITLEMENT_ROUTING_KEY,
             EventType::RetentionSessionCompleted => RetentionSessionEvent::ROUTING_KEY,
             EventType::SqlScheduledRunCompleted => SqlScheduledRunEvent::ROUTING_KEY,
@@ -2311,11 +2317,12 @@ mod credit_inputs_tests {
             "evaluator reaction",
         ),
         (
-            EventType::BudgetThresholdReached,
+            EventType::SpendLimitThresholdReached,
             false,
             "evaluator reaction",
         ),
-        (EventType::BudgetExceeded, false, "evaluator reaction"),
+        (EventType::SpendLimitReached, false, "evaluator reaction"),
+        (EventType::SpendLimitCleared, false, "evaluator reaction"),
         (
             EventType::EntitlementTooManyGroups,
             false,

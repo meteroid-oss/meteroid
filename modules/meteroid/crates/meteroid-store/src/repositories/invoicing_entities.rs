@@ -591,7 +591,8 @@ fn invoicing_entity_changed_fields(
     diff!(brand_color_light);
     diff!(portal_credit_top_up_enabled);
     diff!(portal_auto_top_up_enabled);
-    diff!(portal_budgets_enabled);
+    diff!(portal_spend_limits_enabled);
+    diff!(portal_spend_limit_stops);
     diff!(require_billing_information);
     diff!(min_charge_amount);
     changed
@@ -737,7 +738,10 @@ impl StoreInternal {
             portal_auto_top_up_enabled: invoicing_entity
                 .portal_auto_top_up_enabled
                 .unwrap_or(false),
-            portal_budgets_enabled: invoicing_entity.portal_budgets_enabled.unwrap_or(false),
+            portal_spend_limits_enabled: invoicing_entity
+                .portal_spend_limits_enabled
+                .unwrap_or(false),
+            portal_spend_limit_stops: invoicing_entity.portal_spend_limit_stops.unwrap_or(false),
             require_billing_information: invoicing_entity
                 .require_billing_information
                 .unwrap_or(false),

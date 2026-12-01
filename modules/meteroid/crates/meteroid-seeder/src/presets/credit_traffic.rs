@@ -1,5 +1,5 @@
 //! Deterministic LLM-API traffic of the "Halyard AI" sandbox, which the live sandbox worker keeps
-//! appending after the seeded history, so wallets, limits and budgets keep moving.
+//! appending after the seeded history, so wallets, limits and spend limits keep moving.
 //!
 //! Events are cut into fixed buckets and their ids derive from (customer, bucket, index), so
 //! ingesting a bucket twice is harmless. Seeded history uses its own `hal-` ids and stops at the

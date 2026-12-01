@@ -133,7 +133,7 @@ pub struct CheckRequest {
     pub current_count: Option<Decimal>,
     /// Server key only.
     pub explain: bool,
-    /// v1's: the subscription whose hard budgets and credit at zero apply, besides the
+    /// v1's: the subscription whose credit at zero applies, besides the
     /// customer-wide ones; it does not change which subscription decides the value (§3.7).
     pub subscription_id: Option<SubscriptionId>,
     /// The key the call came with, for the asserted-attribute log line.
@@ -252,8 +252,20 @@ pub struct LiveCheck {
     pub levels: Vec<LiveLevelUsage>,
     /// The others' last reading, whatever its age: their usage when metering cannot answer.
     pub last: Vec<LiveLevelUsage>,
-    /// `BUDGET_EXCEEDED` or `CREDIT_EXHAUSTED`.
+    /// `CREDIT_EXHAUSTED`.
     pub denial: Option<CheckReason>,
+}
+
+/// A spend limit whose spend reached its amount, as the entitlement check reports it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpendLimitReading {
+    pub id: common_domain::ids::SpendLimitId,
+    pub currency: String,
+    pub amount_minor: i64,
+    pub spend_minor: i64,
+    pub action: crate::usage_alert_events::SpendLimitAction,
+    pub set_by: crate::usage_alert_events::SpendLimitSetBy,
+    pub resets_at: Option<chrono::NaiveDate>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

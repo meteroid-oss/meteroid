@@ -40,7 +40,8 @@ export const PortalCreditSettings = () => {
   const entityId = currentEntity?.id
   const topUp = currentEntity?.portalTopUpEnabled
   const autoTopUp = currentEntity?.portalAutoTopUpEnabled
-  const budgets = currentEntity?.portalBudgetsEnabled
+  const spendLimits = currentEntity?.portalSpendLimitsEnabled
+  const spendLimitStops = currentEntity?.portalSpendLimitStops
   useEffect(() => {
     reset(
       entityId === undefined
@@ -49,10 +50,11 @@ export const PortalCreditSettings = () => {
             id: entityId,
             portalTopUpEnabled: topUp ?? false,
             portalAutoTopUpEnabled: autoTopUp ?? false,
-            portalBudgetsEnabled: budgets ?? false,
+            portalSpendLimitsEnabled: spendLimits ?? false,
+            portalSpendLimitStops: spendLimitStops ?? false,
           })
     )
-  }, [entityId, topUp, autoTopUp, budgets, reset])
+  }, [entityId, topUp, autoTopUp, spendLimits, spendLimitStops, reset])
 
   const updateMut = useMutation(updateInvoicingEntity, {
     onSuccess: res => {

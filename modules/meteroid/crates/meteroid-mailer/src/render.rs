@@ -5,11 +5,11 @@
 use crate::errors::MailerServiceError;
 use crate::l10n::{EmailL10N, email_l10n};
 use crate::template::{
-    AuthenticationRequiredContent, BudgetAlertContent, ButtonTemplate, CreditNoteIssuedContent,
-    CustomBodyContent, EmailColors, HeaderTemplate, InvoicePaidContent, InvoiceReadyContent,
-    LayoutTemplate, PaymentFailedContent, PaymentMethodRequestContent, PriceChangeNoticeContent,
-    QuoteReadyContent, QuoteSignatureCodeContent, StatusBadge, SummaryBoxTemplate, SummaryHero,
-    WalletNoticeContent, render_layout,
+    AuthenticationRequiredContent, ButtonTemplate, CreditNoteIssuedContent, CustomBodyContent,
+    EmailColors, HeaderTemplate, InvoicePaidContent, InvoiceReadyContent, LayoutTemplate,
+    PaymentFailedContent, PaymentMethodRequestContent, PriceChangeNoticeContent, QuoteReadyContent,
+    QuoteSignatureCodeContent, SpendLimitAlertContent, StatusBadge, SummaryBoxTemplate,
+    SummaryHero, WalletNoticeContent, render_layout,
 };
 use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::l10n::long_date;
@@ -173,17 +173,15 @@ pub enum Body {
         credit_unit: Option<EmailCreditUnit>,
         actions: WalletActions,
     },
-    /// Spend reached a notification level of a budget; `level_pct >= 100` means it is reached.
-    BudgetAlert {
+    /// Usage charges reached a notification level of a spend limit; `level_pct >= 100` means
+    /// the limit itself.
+    SpendLimitAlert {
         level_pct: u32,
         used_minor: i64,
         amount_minor: i64,
         currency: String,
-        /// Set when `currency` is a credit unit code.
-        credit_unit: Option<EmailCreditUnit>,
-        window_start: NaiveDate,
-        window_end: Option<NaiveDate>,
-        /// The budget refuses the usage counted in its spend once reached.
+        resets_at: Option<NaiveDate>,
+        /// The limit's owner wants usage to stop at it.
         stops_usage: bool,
     },
     /// An automatic top-up could not be charged; `suspended` when top-ups are now paused.
@@ -949,64 +947,63 @@ pub fn render(
                 render_layout(lang, subject, preheader, header, footer, &l10n, content)?,
             )
         }
-        Body::BudgetAlert {
+        Body::SpendLimitAlert {
             level_pct,
             used_minor,
             amount_minor,
             currency,
-            credit_unit,
-            window_start,
-            window_end,
+            resets_at,
             stops_usage,
         } => {
             let reached = level_pct >= 100;
-            let budget = format_amount(amount_minor, &currency, credit_unit.as_ref(), lang);
+            let limit = format_amount(amount_minor, &currency, None, lang);
             let level = format!("{level_pct}%");
             let badge = if reached {
-                StatusBadge::danger(l10n.status_budget_reached().to_string())
+                StatusBadge::danger(l10n.status_spend_limit_reached().to_string())
             } else {
-                StatusBadge::warning(l10n.status_budget_alert().to_string())
+                StatusBadge::warning(l10n.status_spend_limit_alert().to_string())
             };
+            let resets = resets_at.map(|date| long_date(lang, &date));
             let mut rows = vec![
-                row(l10n.budget_amount(), budget.clone()),
+                row(l10n.spend_limit_amount(), limit.clone()),
                 row(l10n.notification_level(), level.clone()),
-                row(l10n.period_start(), long_date(lang, &window_start)),
             ];
-            if let Some(end) = window_end {
-                rows.push(row(l10n.period_end(), long_date(lang, &end)));
+            if let Some(resets) = &resets {
+                rows.push(row(l10n.spend_limit_resets(), resets.clone()));
             }
             let summary_box = SummaryBoxTemplate {
                 hero: Some(SummaryHero {
                     status: Some(badge),
-                    amount: format_amount(used_minor, &currency, credit_unit.as_ref(), lang),
-                    ..hero(l10n.budget_spend(), used_minor, &currency, lang)
+                    amount: format_amount(used_minor, &currency, None, lang),
+                    ..hero(l10n.spend_limit_spend(), used_minor, &currency, lang)
                 }),
                 rows,
             };
             let preheader = summary_box.hero.as_ref().map(|hero| hero.amount.clone());
             let (heading, intro, subject) = if reached {
                 (
-                    l10n.budget_exceeded_heading().to_string(),
-                    l10n.budget_exceeded_intro(&budget).to_string(),
-                    l10n.budget_exceeded_subject(company).to_string(),
+                    l10n.spend_limit_reached_heading().to_string(),
+                    l10n.spend_limit_reached_intro(&limit).to_string(),
+                    l10n.spend_limit_reached_subject(company).to_string(),
                 )
             } else {
                 (
-                    l10n.budget_threshold_heading(&level).to_string(),
-                    l10n.budget_threshold_intro(&level, &budget).to_string(),
-                    l10n.budget_threshold_subject(company, &level).to_string(),
+                    l10n.spend_limit_threshold_heading(&level).to_string(),
+                    l10n.spend_limit_threshold_intro(&level, &limit).to_string(),
+                    l10n.spend_limit_threshold_subject(company, &level)
+                        .to_string(),
                 )
             };
-            let content = BudgetAlertContent {
+            let content = SpendLimitAlertContent {
                 heading,
                 intro,
                 summary: summary_box,
-                note: match (stops_usage, reached, window_end.is_some()) {
-                    (false, _, _) => l10n.budget_notify_only().to_string(),
-                    (true, false, true) => l10n.budget_stops_usage_ahead().to_string(),
-                    (true, false, false) => l10n.budget_stops_usage_ahead_open().to_string(),
-                    (true, true, true) => l10n.budget_stops_usage_now().to_string(),
-                    (true, true, false) => l10n.budget_stops_usage_now_open().to_string(),
+                note: match (stops_usage, reached, resets.as_deref()) {
+                    (false, _, _) => l10n.spend_limit_notify_only().to_string(),
+                    (true, false, Some(date)) => l10n.spend_limit_stops_ahead(date).to_string(),
+                    (true, false, None) => l10n.spend_limit_stops_ahead_open().to_string(),
+                    (true, true, Some(date)) => l10n.spend_limit_stops_now(date).to_string(),
+                    (true, true, None) => l10n.spend_limit_stops_now_open().to_string(),
                 },
             };
             (
@@ -1805,28 +1802,24 @@ mod tests {
                 },
             ),
             (
-                "budget_threshold",
-                Body::BudgetAlert {
+                "spend_limit_threshold",
+                Body::SpendLimitAlert {
                     level_pct: 80,
                     used_minor: 80_000,
                     amount_minor: 100_000,
                     currency: "EUR".into(),
-                    credit_unit: None,
-                    window_start: NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
-                    window_end: Some(NaiveDate::from_ymd_opt(2026, 4, 1).unwrap()),
+                    resets_at: Some(NaiveDate::from_ymd_opt(2026, 4, 1).unwrap()),
                     stops_usage: false,
                 },
             ),
             (
-                "budget_exceeded",
-                Body::BudgetAlert {
+                "spend_limit_reached",
+                Body::SpendLimitAlert {
                     level_pct: 100,
                     used_minor: 100_000,
                     amount_minor: 100_000,
                     currency: "EUR".into(),
-                    credit_unit: None,
-                    window_start: NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
-                    window_end: None,
+                    resets_at: Some(NaiveDate::from_ymd_opt(2026, 4, 1).unwrap()),
                     stops_usage: true,
                 },
             ),
@@ -2111,8 +2104,8 @@ mod tests {
                         )
                     }
                     "wallet_balance_low" => (l10n.wallet_balance_low_heading(), None),
-                    "budget_threshold" => (l10n.budget_threshold_heading("80%"), None),
-                    "budget_exceeded" => (l10n.budget_exceeded_heading(), None),
+                    "spend_limit_threshold" => (l10n.spend_limit_threshold_heading("80%"), None),
+                    "spend_limit_reached" => (l10n.spend_limit_reached_heading(), None),
                     "auto_top_up_failed" => (l10n.auto_top_up_failed_heading(), None),
                     "auto_top_up_suspended" | "auto_top_up_reversed" => {
                         (l10n.auto_top_up_suspended_heading(), None)
@@ -2409,31 +2402,30 @@ mod tests {
     }
 
     #[test]
-    fn a_budget_note_says_whether_the_budget_stops_usage() {
+    fn a_spend_limit_note_says_whether_usage_stops() {
         let l10n = email_l10n("en-US");
+        let date = long_date("en-US", &NaiveDate::from_ymd_opt(2026, 4, 1).unwrap());
         let note = |level_pct: u32, stops_usage: bool, ends: bool| {
             let html = render(
                 &layout("en-US"),
                 Subject::Fixed,
-                Body::BudgetAlert {
+                Body::SpendLimitAlert {
                     level_pct,
                     used_minor: 1_000,
                     amount_minor: 1_000,
                     currency: "EUR".into(),
-                    credit_unit: None,
-                    window_start: NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
-                    window_end: ends.then(|| NaiveDate::from_ymd_opt(2026, 4, 1).unwrap()),
+                    resets_at: ends.then(|| NaiveDate::from_ymd_opt(2026, 4, 1).unwrap()),
                     stops_usage,
                 },
             )
             .unwrap()
             .body_html;
             [
-                l10n.budget_notify_only(),
-                l10n.budget_stops_usage_ahead(),
-                l10n.budget_stops_usage_now(),
-                l10n.budget_stops_usage_ahead_open(),
-                l10n.budget_stops_usage_now_open(),
+                l10n.spend_limit_notify_only(),
+                l10n.spend_limit_stops_ahead(&date),
+                l10n.spend_limit_stops_now(&date),
+                l10n.spend_limit_stops_ahead_open(),
+                l10n.spend_limit_stops_now_open(),
             ]
             .into_iter()
             .map(|text| html.contains(&esc(&text)))

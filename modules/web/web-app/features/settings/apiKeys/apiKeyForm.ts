@@ -76,7 +76,7 @@ export const RESOURCES: { key: ApiResourceKey; label: string; description: strin
   {
     key: 'payments',
     label: 'Payments & credits',
-    description: 'Payments, top-ups, credit grants, wallets, budgets, issuing credit notes',
+    description: 'Payments, top-ups, credit grants, wallets, spend limits, issuing credit notes',
   },
   {
     key: 'catalog',

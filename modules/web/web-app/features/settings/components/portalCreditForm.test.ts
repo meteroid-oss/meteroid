@@ -14,7 +14,8 @@ const entity = (overrides: Partial<Parameters<typeof portalCreditValues>[0]> = {
   id: 'ive_1',
   portalTopUpEnabled: false,
   portalAutoTopUpEnabled: false,
-  portalBudgetsEnabled: false,
+  portalSpendLimitsEnabled: false,
+  portalSpendLimitStops: false,
   ...overrides,
 })
 
@@ -60,18 +61,30 @@ describe('portal credit settings form', () => {
     await expect(submit()).resolves.toEqual({
       portalTopUpEnabled: true,
       portalAutoTopUpEnabled: false,
-      portalBudgetsEnabled: false,
+      portalSpendLimitsEnabled: false,
+      portalSpendLimitStops: false,
     })
   })
 
   it('turns a stored switch off', async () => {
     const { form, render, submit } = settingsForm()
-    render(entity({ portalBudgetsEnabled: true }))
-    form.setValue('portalBudgetsEnabled', false, { shouldDirty: true })
-    render(entity({ portalBudgetsEnabled: true }))
+    render(entity({ portalSpendLimitsEnabled: true }))
+    form.setValue('portalSpendLimitsEnabled', false, { shouldDirty: true })
+    render(entity({ portalSpendLimitsEnabled: true }))
 
     expect(form.control._getDirty()).toBe(true)
-    await expect(submit()).resolves.toMatchObject({ portalBudgetsEnabled: false })
+    await expect(submit()).resolves.toMatchObject({ portalSpendLimitsEnabled: false })
+  })
+
+  it('saves the stop setting with spend limits', async () => {
+    const { form, render, submit } = settingsForm()
+    render(entity({ portalSpendLimitsEnabled: true }))
+    form.setValue('portalSpendLimitStops', true, { shouldDirty: true })
+
+    await expect(submit()).resolves.toMatchObject({
+      portalSpendLimitsEnabled: true,
+      portalSpendLimitStops: true,
+    })
   })
 
   it('takes the saved values once the entity reloads with them', () => {

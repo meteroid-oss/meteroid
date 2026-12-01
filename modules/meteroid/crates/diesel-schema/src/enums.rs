@@ -1218,17 +1218,17 @@ pub enum ReminderStopReasonEnum {
 }
 
 #[derive(diesel_derive_enum::DbEnum, Debug, Clone, Copy, PartialEq, Eq)]
-#[ExistingTypePath = "crate::schema::sql_types::BudgetBehaviorEnum"]
+#[ExistingTypePath = "crate::schema::sql_types::SpendLimitActionEnum"]
 #[DbValueStyle = "SCREAMING_SNAKE_CASE"]
-pub enum BudgetBehaviorEnum {
-    Soft,
-    Hard,
+pub enum SpendLimitActionEnum {
+    Notify,
+    Stop,
 }
 
 #[derive(diesel_derive_enum::DbEnum, Debug, Clone, Copy, PartialEq, Eq)]
-#[ExistingTypePath = "crate::schema::sql_types::BudgetAuthorEnum"]
+#[ExistingTypePath = "crate::schema::sql_types::SpendLimitSetByEnum"]
 #[DbValueStyle = "SCREAMING_SNAKE_CASE"]
-pub enum BudgetAuthorEnum {
+pub enum SpendLimitSetByEnum {
     Tenant,
     Customer,
 }

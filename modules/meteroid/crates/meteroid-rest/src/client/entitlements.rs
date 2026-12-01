@@ -241,7 +241,7 @@ pub async fn check_entitlement(
     params(
         ("feature" = String, Path, description = "Feature code or id"),
         ("requested" = Option<String>, Query, description = "The units about to be used, a decimal string; 1 by default"),
-        ("subscription_id" = Option<String>, Query, deprecated, description = "Also applies that subscription's hard budgets and credit at zero; one of the customer's"),
+        ("subscription_id" = Option<String>, Query, deprecated, description = "Also applies that subscription's credit at zero; one of the customer's"),
         ("group" = Option<BTreeMap<String, String>>, Query, style = DeepObject, explode, deprecated, description = "No longer supported: limits are not grouped, and a check sending `group[<property>]` is refused with 400"),
         ("resource" = Option<String>, Query, description = "A stored resource the token claims, by id"),
         ("resource[type]" = Option<String>, Query, description = "With `resource[key]`: a resource the token claims, by its type's code"),

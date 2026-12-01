@@ -1,0 +1,55 @@
+syntax = "proto3";
+
+package meteroid.portal.spendlimits.v1;
+
+import "portal/spendlimits/v1/models.proto";
+
+// The customer of the portal token, and only that customer: no request names a customer.
+service PortalSpendLimitsService {
+  rpc ListSpendLimits(ListSpendLimitsRequest) returns (ListSpendLimitsResponse);
+  // Currencies the customer is billed in; one active limit of their own per currency.
+  rpc CreateSpendLimit(CreateSpendLimitRequest) returns (CreateSpendLimitResponse);
+  // A stale expected_version is refused as aborted.
+  rpc UpdateSpendLimit(UpdateSpendLimitRequest) returns (UpdateSpendLimitResponse);
+  rpc DeleteSpendLimit(DeleteSpendLimitRequest) returns (DeleteSpendLimitResponse);
+}
+
+message ListSpendLimitsRequest {}
+message ListSpendLimitsResponse {
+  repeated SpendLimit spend_limits = 1;
+  // Currencies the customer is billed in, for choosing where to set a limit.
+  repeated string currencies = 2;
+  // Whether this invoicing entity lets its customers manage their limits from the portal.
+  bool enabled = 3;
+  // Whether the merchant's plan lets limits be created and changed. False still lets the
+  // customer remove their own.
+  bool editable = 4;
+  // Whether the merchant's product stops usage at a limit set to stop it: the portal then
+  // offers that action.
+  bool stops_offered = 5;
+}
+
+message CreateSpendLimitRequest {
+  string currency = 1;
+  int64 amount = 2;
+  // Unset for the defaults: 50, 80 and 100.
+  optional Thresholds thresholds = 3;
+  // Client-generated; reuse it only to retry the same request.
+  string idempotency_key = 4;
+  // Unspecified for notify.
+  SpendLimitAction action = 5;
+}
+message CreateSpendLimitResponse { SpendLimit spend_limit = 1; }
+
+message UpdateSpendLimitRequest {
+  string spend_limit_id = 1;
+  int32 expected_version = 2;
+  optional int64 amount = 3;
+  optional Thresholds thresholds = 4;
+  // Unspecified leaves it unchanged.
+  SpendLimitAction action = 5;
+}
+message UpdateSpendLimitResponse { SpendLimit spend_limit = 1; }
+
+message DeleteSpendLimitRequest { string spend_limit_id = 1; }
+message DeleteSpendLimitResponse {}

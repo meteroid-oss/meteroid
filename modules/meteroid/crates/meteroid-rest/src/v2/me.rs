@@ -100,7 +100,7 @@ pub struct MeKey {
 
 /// What delegated credentials (a Connect app's access token, or a platform's API key acting for
 /// a connected account) may reach. The routes that charge, credit or record money (top-ups,
-/// credit grants, wallet writes, budgets, invoice payments) stay refused to them.
+/// credit grants, wallet writes, spend limits, invoice payments) stay refused to them.
 #[derive(Serialize, ToSchema, Debug, Clone)]
 pub struct MeDelegation {
     /// The organization that holds the app or the connected account.

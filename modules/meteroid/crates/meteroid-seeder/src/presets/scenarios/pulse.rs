@@ -22,7 +22,7 @@
 //! middle of the window so the most recent movements read as growth.
 //!
 //! A few accounts carry credit: a prepaid commitment the anchor draws down, a welcome credit on a
-//! fresh signup, an AI credit pack with automatic top-up, and a usage budget.
+//! fresh signup, an AI credit pack with automatic top-up, and a spend limit.
 //!
 //! Every built-in account signal has a staged example in the current cycle (limit, collapse,
 //! minimum, renewal, a failed payment, and both enterprise accounts left on Enterprise v1 once v2
@@ -31,8 +31,8 @@
 
 use super::common::{add_on, customer, metric, org, rate, seats, usage};
 use super::domain::{
-    AutoTopUpAmount, AutoTopUpSpec, BudgetSpec, CardBehavior, CardSpec, CreditUnitSpec, Customer,
-    FeatureKind, FeatureSpec, FeeType, Plan, PriceComponent, PromoCodeSpec, QuoteSpec, Scenario,
+    AutoTopUpAmount, AutoTopUpSpec, CardBehavior, CardSpec, CreditUnitSpec, Customer, FeatureKind,
+    FeatureSpec, FeeType, Plan, PriceComponent, PromoCodeSpec, QuoteSpec, Scenario, SpendLimitSpec,
     Subscription, UnitPricing,
 };
 use super::timeline::{Action, Event, When};
@@ -321,12 +321,12 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
             vec![Subscription::active(SCALE, ago(188)).with_seats(18)],
         )
         .with_cycle_usage(AI_ACTIONS, 92)
-        // Its staged AI usage (~€370) is past 80 % of this budget.
+        // Its staged AI usage (~€370) is past 80 % of this spend limit.
         .with_credit(vec![Event::new(
             days_ago(30),
-            Action::SetBudget(BudgetSpec {
+            Action::SetSpendLimit(SpendLimitSpec {
                 amount: dec!(450),
-                hard: false,
+                stop: false,
             }),
         )]),
         // Two of the recent self-serve logos landed through a 14-day trial, so the

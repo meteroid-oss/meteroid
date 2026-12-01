@@ -8,32 +8,31 @@ import type {
 export const portalCreditSchema = z.object({
   portalTopUpEnabled: z.boolean(),
   portalAutoTopUpEnabled: z.boolean(),
-  portalBudgetsEnabled: z.boolean(),
+  portalSpendLimitsEnabled: z.boolean(),
+  portalSpendLimitStops: z.boolean(),
 })
 
 export type PortalCreditValues = z.infer<typeof portalCreditSchema>
 
-type StoredPortalCredit = Pick<
-  InvoicingEntity,
-  'id' | 'portalTopUpEnabled' | 'portalAutoTopUpEnabled' | 'portalBudgetsEnabled'
->
+type PortalCreditField = keyof PortalCreditValues
+
+type StoredPortalCredit = Pick<InvoicingEntity, 'id' | PortalCreditField>
 
 export const portalCreditValues = (entity: StoredPortalCredit | undefined) =>
   entity
     ? {
         portalTopUpEnabled: entity.portalTopUpEnabled,
         portalAutoTopUpEnabled: entity.portalAutoTopUpEnabled,
-        portalBudgetsEnabled: entity.portalBudgetsEnabled,
+        portalSpendLimitsEnabled: entity.portalSpendLimitsEnabled,
+        portalSpendLimitStops: entity.portalSpendLimitStops,
       }
     : undefined
 
 export const portalCreditUpdate = (
   values: PortalCreditValues
-): Pick<
-  InvoicingEntityData,
-  'portalTopUpEnabled' | 'portalAutoTopUpEnabled' | 'portalBudgetsEnabled'
-> => ({
+): Pick<InvoicingEntityData, PortalCreditField> => ({
   portalTopUpEnabled: values.portalTopUpEnabled,
   portalAutoTopUpEnabled: values.portalAutoTopUpEnabled,
-  portalBudgetsEnabled: values.portalBudgetsEnabled,
+  portalSpendLimitsEnabled: values.portalSpendLimitsEnabled,
+  portalSpendLimitStops: values.portalSpendLimitStops,
 })

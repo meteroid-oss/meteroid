@@ -267,9 +267,9 @@ pub struct EntitlementOverrideSpec {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct BudgetSpec {
+pub struct SpendLimitSpec {
     pub amount: Decimal,
-    pub hard: bool,
+    pub stop: bool,
 }
 
 /// A quote for a customer on a plan. When `convert` is set the quote is published,

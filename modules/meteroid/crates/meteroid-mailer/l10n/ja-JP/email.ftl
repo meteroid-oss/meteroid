@@ -161,25 +161,26 @@ reversed-payment-amount = 返金・異議申し立て額
 status-low-balance = 残高わずか
 status-paused = 一時停止中
 
-## Budget (kinds budget_threshold, budget_exceeded). $level is a percentage, $budget formatted money.
-budget-threshold-subject = { $company }のご利用額が予算の{ $level }に達しました
-budget-threshold-heading = ご利用額が予算の{ $level }に達しました
-budget-threshold-intro = 今回の請求期間のご利用額が、予算{ $budget }の{ $level }に達しました。この金額には未請求のご利用分も含まれます。
-budget-exceeded-subject = { $company }のご利用額が予算に達しました
-budget-exceeded-heading = ご利用額が予算に達しました
-budget-exceeded-intro = 今回の請求期間のご利用額が予算{ $budget }に達しました。この金額には未請求のご利用分も含まれます。
-budget-notify-only = この予算は通知のみを目的としており、ご利用を制限するものではありません。
-budget-stops-usage-ahead = ご利用額がこの予算に達すると、対象となる従量課金サービスのご利用が次の請求期間まで制限される場合があります。それまでに記録されたご利用分は請求の対象となります。
-budget-stops-usage-now = ご利用額がこの予算に達したため、対象となる従量課金サービスのご利用が、次の請求期間の開始または予算の引き上げまで制限される場合があります。それまでに記録されたご利用分は請求の対象となります。
-budget-stops-usage-ahead-open = ご利用額がこの予算に達すると、対象となる従量課金サービスのご利用が予算の引き上げまで制限される場合があります。それまでに記録されたご利用分は請求の対象となります。
-budget-stops-usage-now-open = ご利用額がこの予算に達したため、対象となる従量課金サービスのご利用が予算の引き上げまで制限される場合があります。それまでに記録されたご利用分は請求の対象となります。
-budget-spend = 今回の請求期間のご利用額
-budget-amount = 予算
+## 利用上限（種類 spend_limit_threshold、spend_limit_reached）。$level はパーセンテージ、$limit は書式化された金額、$date は長い形式の日付です。
+spend-limit-threshold-subject = { $company } の従量料金が利用上限の { $level } に達しました
+spend-limit-threshold-heading = 従量料金が利用上限の { $level } に達しました
+spend-limit-threshold-intro = 今回の請求期間の従量料金が、利用上限 { $limit } の { $level } に達しました（未請求の利用分を含みます）。
+spend-limit-reached-subject = { $company } の従量料金が利用上限に達しました
+spend-limit-reached-heading = 従量料金が利用上限に達しました
+spend-limit-reached-intro = 今回の請求期間の従量料金が、利用上限 { $limit } に達しました（未請求の利用分を含みます）。
+spend-limit-notify-only = この上限は通知のみを行います。上限を超えてもご利用は継続されます。
+spend-limit-stops-ahead = この上限に達すると、{ $date } まで、または上限が引き上げられるまでご利用が停止されます。
+spend-limit-stops-now = { $date } まで、または上限が引き上げられるまでご利用が停止されています。
+spend-limit-stops-ahead-open = この上限に達すると、上限が引き上げられるまでご利用が停止されます。
+spend-limit-stops-now-open = 上限が引き上げられるまでご利用が停止されています。
+spend-limit-spend = 今期の従量料金
+spend-limit-amount = 利用上限
+spend-limit-resets = リセット日
 notification-level = 通知レベル
 period-start = 期間開始日
 period-end = 期間終了日
-status-budget-alert = 予算アラート
-status-budget-reached = 予算到達
+status-spend-limit-alert = 利用上限の通知
+status-spend-limit-reached = 利用上限に到達
 
 ## Subscription cancellation (kind subscription_cancelled). $plan is the plan name.
 subscription-cancelled-subject = { $company }の解約手続きが完了しました

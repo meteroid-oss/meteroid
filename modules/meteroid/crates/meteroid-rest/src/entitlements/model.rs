@@ -1006,7 +1006,7 @@ pub struct EntitlementCheckQuery {
     /// Adds how each level's value was built. Server key only.
     #[serde(default)]
     pub explain: bool,
-    /// Deprecated: also applies that subscription's hard budgets and credit at zero, as before.
+    /// Deprecated: also applies that subscription's credit at zero, as before.
     /// The subscription deciding the feature still answers for its value.
     #[serde(default, with = "string_serde_opt")]
     #[param(value_type = Option<String>)]
@@ -1036,7 +1036,7 @@ pub struct EntitlementCheckRequest {
     /// Adds how each level's value was built. Server key only.
     #[serde(default)]
     pub explain: bool,
-    /// Deprecated: also applies that subscription's hard budgets and credit at zero, as before.
+    /// Deprecated: also applies that subscription's credit at zero, as before.
     /// The subscription deciding the feature still answers for its value.
     #[serde(default, with = "string_serde_opt")]
     #[schema(value_type = Option<String>)]
@@ -1072,7 +1072,7 @@ pub enum EntitlementCheckReason {
     NoEntitlement,
     /// A level's entitlement is switched off: a boolean off, or a limit set to off.
     Disabled,
-    /// A hard budget covering the feature's usage is spent.
+    /// Never sent: spend limits alert, they do not deny a check.
     BudgetExceeded,
     /// The customer pays the feature's usage from prepaid credit, and none is left.
     InsufficientBalance,

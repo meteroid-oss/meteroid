@@ -820,8 +820,6 @@ export const reasonLabel = (
       return 'Usage unavailable'
     case CheckReason.LIMIT_REACHED:
       return 'Limit reached'
-    case CheckReason.BUDGET_EXCEEDED:
-      return 'Budget exceeded'
     case CheckReason.CREDIT_EXHAUSTED:
       return creditCounted ? 'Not enough credits' : 'Credit exhausted'
     default:

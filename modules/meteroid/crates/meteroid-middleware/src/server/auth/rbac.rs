@@ -107,7 +107,7 @@ pub fn method_auth(sm: &GrpcServiceMethod) -> Option<RouteAuth> {
     let method = sm.method.as_str();
     Some(match short_service(sm) {
         // ---- customer records ----
-        "CustomersService" | "BudgetsService" | "ResourcesService" => {
+        "CustomersService" | "SpendLimitsService" | "ResourcesService" => {
             rw(method, CustomersRead, CustomersManage)
         }
 
@@ -606,7 +606,10 @@ mod tests {
             Some(RouteAuth::Requires(CustomersManage))
         );
         assert_eq!(
-            method_auth(&gm("meteroid.api.budgets.v1.BudgetsService", "ListBudgets")),
+            method_auth(&gm(
+                "meteroid.api.spendlimits.v1.SpendLimitsService",
+                "ListSpendLimits"
+            )),
             Some(RouteAuth::Requires(CustomersRead))
         );
         let consolidation = "meteroid.api.consolidation.v1.InvoiceConsolidationService";

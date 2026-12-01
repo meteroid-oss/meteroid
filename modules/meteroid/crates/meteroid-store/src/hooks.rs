@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use common_domain::ids::{
-    BudgetId, CreditGrantId, CreditUnitId, CustomerId, FeatureId, OrganizationId, ProductId,
+    CreditGrantId, CreditUnitId, CustomerId, FeatureId, OrganizationId, ProductId,
     QuoteAttachmentId, QuoteId, StoredDocumentId, SubscriptionId, TenantId, UserId, WalletId,
 };
 use diesel_models::PgConn;
@@ -392,16 +392,15 @@ impl<'a> ForecastRead<'a> {
     }
 }
 
-/// A budget a sandbox scenario seeds for a customer: its currency's whole spend, alerting at the
-/// default thresholds.
+/// A spend limit a sandbox scenario seeds for a customer, alerting at the default thresholds.
 #[derive(Debug, Clone)]
-pub struct SeededBudget {
+pub struct SeededSpendLimit {
     pub tenant_id: TenantId,
     pub customer_id: CustomerId,
     pub currency: String,
     pub amount_minor: i64,
-    /// Refuses usage once reached, rather than only alerting.
-    pub hard: bool,
+    /// Its owner wants usage to stop at it, rather than only alerts.
+    pub stop: bool,
 }
 
 /// The usage controls that watch usage live: automatic top-ups, low-balance alerts, pausing usage
@@ -682,22 +681,27 @@ pub trait CreditControlHooks: Send + Sync {
         Ok(Vec::new())
     }
 
-    /// Whether the budget refuses usage once reached, as it is set now.
-    async fn budget_refuses_usage(
+    /// Seeds a sandbox scenario's spend limit. Core's own seeds none: limits are usage controls.
+    async fn seed_spend_limit(
         &self,
-        _conn: &mut PgConn,
-        _tenant_id: TenantId,
-        _budget_id: BudgetId,
-    ) -> StoreResult<bool> {
-        Ok(false)
-    }
-
-    /// Seeds a sandbox scenario's budget. Core's own seeds none: budgets are usage controls.
-    async fn seed_budget(&self, _services: &Services, _budget: SeededBudget) -> StoreResult<()> {
+        _services: &Services,
+        _limit: SeededSpendLimit,
+    ) -> StoreResult<()> {
         Ok(())
     }
 
-    /// The live parts of a check (ADR 0011 §3.14): monitor-read usage per level and budget or
+    /// The customer's spend limits whose spend reached their amount, for the entitlement check
+    /// to report. Meteroid never denies a check for them.
+    async fn spend_limits_reached(
+        &self,
+        _conn: &mut PgConn,
+        _tenant_id: TenantId,
+        _customer_id: CustomerId,
+    ) -> StoreResult<Vec<meteroid_domain::entitlement_checks::SpendLimitReading>> {
+        Ok(Vec::new())
+    }
+
+    /// The live parts of a check (ADR 0011 §3.14): monitor-read usage per level and
     /// credit denials. `None` keeps core's answer, read at check time.
     async fn live_check(
         &self,

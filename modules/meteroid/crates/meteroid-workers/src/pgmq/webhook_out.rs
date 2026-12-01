@@ -25,14 +25,14 @@ use meteroid_rest::webhooks::out_model::{
 };
 use meteroid_rest::webhooks::out_model::{
     WebhookOutAlertTriggeredEvent, WebhookOutAutoTopUpCapReachedEvent,
-    WebhookOutAutoTopUpConsentChangedEvent, WebhookOutAutoTopUpEvent, WebhookOutBudgetAlertEvent,
+    WebhookOutAutoTopUpConsentChangedEvent, WebhookOutAutoTopUpEvent,
     WebhookOutCheckoutPaymentKeptAsCreditEvent, WebhookOutCreditGrantExpiredEvent,
     WebhookOutCreditGrantUpdatedEvent, WebhookOutCustomerActivationEvent,
     WebhookOutCustomerSignalEvent, WebhookOutEntitlementAlertEvent, WebhookOutOfferAppliedEvent,
     WebhookOutOfferGrantEndedEvent, WebhookOutOverrideEndingEvent, WebhookOutPriceChangeEvent,
     WebhookOutRenewalUpcomingEvent, WebhookOutRetentionSessionEvent,
-    WebhookOutSqlScheduledRunEvent, WebhookOutTooManyGroupsEvent, WebhookOutTrialEndedEvent,
-    WebhookOutTrialEndingEvent, WebhookOutWalletBalanceLowEvent,
+    WebhookOutSpendLimitAlertEvent, WebhookOutSqlScheduledRunEvent, WebhookOutTooManyGroupsEvent,
+    WebhookOutTrialEndedEvent, WebhookOutTrialEndingEvent, WebhookOutWalletBalanceLowEvent,
     WebhookOutWalletCreditRecoveredEvent, WebhookOutWalletCreditUnrecoveredEvent,
     WebhookOutWalletDebitedEvent, WebhookOutWalletDepletedEvent, WebhookOutWalletFundedEvent,
     WebhookOutWalletRecoveredEvent, WebhookOutWorkflowRunEvent,
@@ -401,10 +401,19 @@ pub(crate) fn to_webhook_message(
         OutboxEvent::EntitlementLimitReached(e) => {
             typed!(EntitlementLimitReached, WebhookOutEntitlementAlertEvent, e)
         }
-        OutboxEvent::BudgetThresholdReached(e) => {
-            typed!(BudgetThresholdReached, WebhookOutBudgetAlertEvent, e)
+        OutboxEvent::SpendLimitThresholdReached(e) => {
+            typed!(
+                SpendLimitThresholdReached,
+                WebhookOutSpendLimitAlertEvent,
+                e
+            )
         }
-        OutboxEvent::BudgetExceeded(e) => typed!(BudgetExceeded, WebhookOutBudgetAlertEvent, e),
+        OutboxEvent::SpendLimitReached(e) => {
+            typed!(SpendLimitReached, WebhookOutSpendLimitAlertEvent, e)
+        }
+        OutboxEvent::SpendLimitCleared(e) => {
+            typed!(SpendLimitCleared, WebhookOutSpendLimitAlertEvent, e)
+        }
         OutboxEvent::EntitlementTooManyGroups(e) => {
             typed!(EntitlementTooManyGroups, WebhookOutTooManyGroupsEvent, e)
         }
@@ -963,10 +972,10 @@ mod tests {
     fn usage_alert_payload_snapshots() {
         use chrono::TimeZone;
         use common_domain::ids::ResourceId;
-        use common_domain::ids::{BudgetId, CustomerId, FeatureId, SubscriptionId};
+        use common_domain::ids::{CustomerId, FeatureId, SpendLimitId, SubscriptionId};
         use meteroid_domain::usage_alert_events::{
-            AlertLevel, AlertReading, AlertResource, AlertTarget, BudgetAlertEvent,
-            EntitlementAlertEvent,
+            AlertLevel, AlertReading, AlertResource, AlertTarget, EntitlementAlertEvent,
+            SpendLimitAction, SpendLimitAlertEvent, SpendLimitSetBy,
         };
         use rust_decimal::Decimal;
         use std::collections::BTreeMap;
@@ -1067,36 +1076,39 @@ mod tests {
             })
         );
 
-        let scope = SubscriptionId::new();
-        let budget = BudgetAlertEvent {
-            subscription_id: Some(scope),
-            ..BudgetAlertEvent::new(
-                event_id,
-                tenant_id,
-                customer,
-                BudgetId::new(),
-                "EUR".to_owned(),
-                None,
-                reading(100, 10_850, 10_000, None),
-            )
+        let limit = SpendLimitAlertEvent {
+            id: event_id,
+            tenant_id,
+            customer_id: customer,
+            customer_alias: Some("acme".to_owned()),
+            spend_limit_id: SpendLimitId::new(),
+            currency: "EUR".to_owned(),
+            threshold_pct: 100,
+            used_minor: 10_850,
+            amount_minor: 10_000,
+            action: SpendLimitAction::Stop,
+            set_by: SpendLimitSetBy::Customer,
+            resets_at: chrono::NaiveDate::from_ymd_opt(2026, 4, 1),
+            as_of: reading(100, 10_850, 10_000, None).as_of,
         };
-        let budget_id = budget.budget_id.to_string();
-        let message = deliver(OutboxEvent::BudgetExceeded(Box::new(budget)));
-        assert_eq!(message.event_type, "budget.exceeded");
+        let spend_limit_id = limit.spend_limit_id.to_string();
+        let message = deliver(OutboxEvent::SpendLimitReached(Box::new(limit)));
+        assert_eq!(message.event_type, "spend_limit.reached");
         assert_eq!(
             message.payload,
             serde_json::json!({
                 "id": event_id.to_string(),
-                "type": "budget.exceeded",
+                "type": "spend_limit.reached",
                 "customer_id": customer.to_string(),
                 "customer_alias": "acme",
-                "budget_id": budget_id,
-                "subscription_id": scope.to_string(),
+                "spend_limit_id": spend_limit_id,
                 "currency": "EUR",
                 "threshold_pct": 100,
                 "used": 10_850,
                 "amount": 10_000,
-                "period": {"start": "2026-03-01T00:00:00.000Z", "end": "2026-03-02T00:00:00.000Z"},
+                "action": "stop",
+                "set_by": "customer",
+                "resets_at": "2026-04-01",
                 "as_of": "2026-03-01T10:30:00.000Z",
                 "exact": false,
             })

@@ -183,7 +183,7 @@ export const TenantLayoutOutlet = () => {
   useEffect(() => {
     if (currenciesData) setCurrencyPrecisions(currenciesData.currencies)
   }, [currenciesData])
-  // Credit unit wallets and budgets format their amounts with the same helpers.
+  // Credit unit wallets format their amounts with the same helpers.
   const creditUnitsData = useQuery(listCreditUnits, { includeArchived: true })?.data
   useEffect(() => {
     if (creditUnitsData) setCreditUnitPrecisions(creditUnitsData.units)

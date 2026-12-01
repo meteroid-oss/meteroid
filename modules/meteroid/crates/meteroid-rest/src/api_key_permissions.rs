@@ -64,7 +64,7 @@ pub const FULL_ACCESS_ONLY: &[&str] = &[
 const CUSTOMER_MONEY: &[&str] = &[
     "top-ups",
     "credit-grants",
-    "budgets",
+    "spend-limits",
     "wallets",
     "credit-ledger",
 ];

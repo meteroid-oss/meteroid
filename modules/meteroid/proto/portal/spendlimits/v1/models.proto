@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package meteroid.portal.spendlimits.v1;
+
+import "google/protobuf/timestamp.proto";
+
+enum SpendLimitAction {
+  SPEND_LIMIT_ACTION_UNSPECIFIED = 0;
+  SPEND_LIMIT_ACTION_NOTIFY = 1;
+  SPEND_LIMIT_ACTION_STOP = 2;
+}
+
+message SpendLimit {
+  string id = 1;
+  string currency = 2;
+  // Minor units of the currency.
+  int64 amount = 3;
+  repeated uint32 thresholds = 4;
+  int32 version = 5;
+  // Minor units; unset until measured.
+  optional int64 spend = 6;
+  // When the earliest current billing period ends. Dates, as YYYY-MM-DD.
+  optional string resets_at = 7;
+  optional google.protobuf.Timestamp as_of = 8;
+  // Whether the customer, rather than the merchant, set it.
+  bool set_by_customer = 9;
+  SpendLimitAction action = 10;
+}
+
+message Thresholds { repeated uint32 values = 1; }

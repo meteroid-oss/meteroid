@@ -153,25 +153,26 @@ reversed-payment-amount = Refunded or disputed
 status-low-balance = Low balance
 status-paused = Paused
 
-## Budget (kinds budget_threshold, budget_exceeded). $level is a percentage, $budget formatted money.
-budget-threshold-subject = Your { $company } spend reached { $level } of your budget
-budget-threshold-heading = Your spend reached { $level } of your budget
-budget-threshold-intro = Your spend this period reached { $level } of your { $budget } budget. It includes usage not invoiced yet.
-budget-exceeded-subject = Your { $company } spend reached your budget
-budget-exceeded-heading = Your spend reached your budget
-budget-exceeded-intro = Your spend this period reached your { $budget } budget. It includes usage not invoiced yet.
-budget-notify-only = This budget only notifies you. It does not limit your access.
-budget-stops-usage-ahead = Once your spend reaches this budget, access to the usage it counts may be limited until the next billing period. Usage recorded before then is still charged.
-budget-stops-usage-now = Your spend reached this budget: access to the usage it counts may be limited until the next billing period starts or the budget is raised. Usage recorded before then is still charged.
-budget-stops-usage-ahead-open = Once your spend reaches this budget, access to the usage it counts may be limited until the budget is raised. Usage recorded before then is still charged.
-budget-stops-usage-now-open = Your spend reached this budget: access to the usage it counts may be limited until the budget is raised. Usage recorded before then is still charged.
-budget-spend = Spend this period
-budget-amount = Budget
+## Spend limit (kinds spend_limit_threshold, spend_limit_reached). $level is a percentage, $limit formatted money, $date a long date.
+spend-limit-threshold-subject = Your { $company } usage charges reached { $level } of your spend limit
+spend-limit-threshold-heading = Your usage charges reached { $level } of your spend limit
+spend-limit-threshold-intro = Your usage charges this billing period reached { $level } of your { $limit } spend limit, usage not invoiced yet included.
+spend-limit-reached-subject = Your { $company } usage charges reached your spend limit
+spend-limit-reached-heading = Your usage charges reached your spend limit
+spend-limit-reached-intro = Your usage charges this billing period reached your { $limit } spend limit, usage not invoiced yet included.
+spend-limit-notify-only = This limit only sends alerts: your usage continues past it.
+spend-limit-stops-ahead = At this limit, your usage stops until { $date } or until the limit is raised.
+spend-limit-stops-now = Your usage stops until { $date } or until the limit is raised.
+spend-limit-stops-ahead-open = At this limit, your usage stops until the limit is raised.
+spend-limit-stops-now-open = Your usage stops until the limit is raised.
+spend-limit-spend = Usage charges this period
+spend-limit-amount = Spend limit
+spend-limit-resets = Resets on
 notification-level = Notification level
 period-start = Period start
 period-end = Period end
-status-budget-alert = Budget alert
-status-budget-reached = Budget reached
+status-spend-limit-alert = Spend limit alert
+status-spend-limit-reached = Spend limit reached
 
 ## Subscription cancellation (kind subscription_cancelled). $plan is the plan name.
 subscription-cancelled-subject = Your { $company } cancellation is confirmed

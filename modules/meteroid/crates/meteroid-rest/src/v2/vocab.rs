@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use utoipa::ToSchema;
 
 /// Whole percents as decimal strings, `"20"` for 20%, where the store keeps whole ones (a
-/// limit's grace and alerts, a budget's alerts); a JSON integer is read too.
+/// limit's grace and alerts, a spend limit's alerts); a JSON integer is read too.
 pub mod percent_str {
     use rust_decimal::Decimal;
     use rust_decimal::prelude::ToPrimitive;

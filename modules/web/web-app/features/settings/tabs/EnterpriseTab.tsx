@@ -205,8 +205,8 @@ const ENTERPRISE_FEATURES: EnterpriseArea[] = [
         availability: 'licensed',
       },
       {
-        name: 'Budgets',
-        description: 'Spending budgets with alerts, per customer.',
+        name: 'Spend limits',
+        description: "Alerts on each customer's usage charges, per currency.",
         availability: 'licensed',
       },
       {

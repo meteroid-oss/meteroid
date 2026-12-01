@@ -49,7 +49,7 @@ const EXPRESS_ALLOWED_PATH_PREFIXES: &[&str] = &["/api/v1/customers", "/api/v1/i
 /// Customer routes that charge a card, grant credit or set spending controls. Delegated access
 /// (Connect tokens, a platform acting for a connected account) and express organizations never
 /// reach them, even under an allowed prefix. API v2 names them alike.
-const CUSTOMER_MONEY_ROUTES: &[&str] = &["top-ups", "credit-grants", "budgets"];
+const CUSTOMER_MONEY_ROUTES: &[&str] = &["top-ups", "credit-grants", "spend-limits"];
 
 pub fn is_customer_money_route(method: &http::Method, path: &str) -> bool {
     let Some(rest) = path
@@ -616,15 +616,13 @@ mod tests {
             (Method::GET, "/api/v1/customers/acme/credit-grants"),
             (Method::POST, "/api/v1/customers/acme/credit-grants"),
             (Method::PATCH, "/api/v1/customers/acme/wallets/EUR"),
-            (Method::GET, "/api/v1/customers/acme/budgets"),
-            (Method::DELETE, "/api/v1/customers/acme/budgets/bdgt_1"),
             (Method::POST, "/api/v2/customers/ext:acme/top-ups"),
             (Method::POST, "/api/v2/customers/cus_1/credit-grants"),
             (Method::PATCH, "/api/v2/customers/ext:acme/wallets/EUR"),
-            (Method::GET, "/api/v2/customers/ext:acme/budgets"),
+            (Method::GET, "/api/v2/customers/ext:acme/spend-limits"),
             (
                 Method::POST,
-                "/api/v2/customers/ext:acme/budgets/bdgt_1/archive",
+                "/api/v2/customers/ext:acme/spend-limits/spl_1/archive",
             ),
         ] {
             assert!(is_customer_money_route(&method, path), "{method} {path}");

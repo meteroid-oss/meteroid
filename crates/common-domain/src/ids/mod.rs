@@ -133,7 +133,7 @@ id_type!(UsageSettlementId, "wus_");
 id_type!(CreditOperationId, "cop_");
 // Customer usage limits and customer-set budgets.
 id_type!(UsageLimitId, "ulim_");
-id_type!(BudgetId, "bdgt_");
+id_type!(SpendLimitId, "spl_");
 id_type!(RetentionOfferId, "rofr_");
 id_type!(RetentionReasonId, "rrsn_");
 id_type!(RetentionSessionId, "rses_");

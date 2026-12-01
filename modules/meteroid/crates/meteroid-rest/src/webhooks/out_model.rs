@@ -20,9 +20,9 @@ use common_domain::ids::{
     PriceId, UserId,
 };
 use common_domain::ids::{
-    BillableMetricId, BudgetId, CreditGrantId, CreditNoteId, CustomerId, EventId, FeatureId,
-    InvoiceId, LedgerEntryId, PaymentTransactionId, PlanId, ProductFamilyId, ProductId, QuoteId,
-    ResourceId, RetentionSessionId, RolloutId, SqlQueryId, SqlQueryRunId, SqlQueryScheduleId,
+    BillableMetricId, CreditGrantId, CreditNoteId, CustomerId, EventId, FeatureId, InvoiceId,
+    LedgerEntryId, PaymentTransactionId, PlanId, ProductFamilyId, ProductId, QuoteId, ResourceId,
+    RetentionSessionId, RolloutId, SpendLimitId, SqlQueryId, SqlQueryRunId, SqlQueryScheduleId,
     SubscriptionId, WorkflowId, WorkflowRunId, string_serde, string_serde_opt, string_serde_vec,
 };
 use meteroid_domain::activation_events::{
@@ -30,15 +30,15 @@ use meteroid_domain::activation_events::{
 };
 use meteroid_domain::alert_events::AlertTriggeredEvent;
 use meteroid_domain::outbox_event::{
-    AddOnEvent, BillableMetricEvent, BudgetAlertEvent, CheckoutPaymentKeptAsCreditEvent,
-    CouponEvent, CreditGrantExpiredEvent, CreditGrantUpdatedEvent, CreditNoteEvent, CustomerEvent,
+    AddOnEvent, BillableMetricEvent, CheckoutPaymentKeptAsCreditEvent, CouponEvent,
+    CreditGrantExpiredEvent, CreditGrantUpdatedEvent, CreditNoteEvent, CustomerEvent,
     EntitlementAlertEvent, InvoiceEvent, InvoicePdfGeneratedEvent, OfferAppliedEvent,
     OfferGrantEndedEvent, OverrideEndingEvent, PaymentTransactionEvent, PlanEvent,
-    PriceChangeEvent, ProductEvent, QuoteAcceptedEvent, QuoteConvertedEvent, SubscriptionEvent,
-    TooManyGroupsEvent, TrialEndedEvent, TrialEndingEvent, WalletAutoTopUpCapReachedEvent,
-    WalletAutoTopUpConsentChangedEvent, WalletAutoTopUpEvent, WalletBalanceLowEvent,
-    WalletCreditRecoveredEvent, WalletCreditUnrecoveredEvent, WalletDebitedEvent,
-    WalletDepletedEvent, WalletFundedEvent, WalletRecoveredEvent,
+    PriceChangeEvent, ProductEvent, QuoteAcceptedEvent, QuoteConvertedEvent, SpendLimitAlertEvent,
+    SubscriptionEvent, TooManyGroupsEvent, TrialEndedEvent, TrialEndingEvent,
+    WalletAutoTopUpCapReachedEvent, WalletAutoTopUpConsentChangedEvent, WalletAutoTopUpEvent,
+    WalletBalanceLowEvent, WalletCreditRecoveredEvent, WalletCreditUnrecoveredEvent,
+    WalletDebitedEvent, WalletDepletedEvent, WalletFundedEvent, WalletRecoveredEvent,
 };
 use meteroid_domain::renewals::{RenewalMode, RenewalSource, RenewalUpcomingEvent};
 use meteroid_domain::retention_events::{
@@ -1323,55 +1323,71 @@ impl From<EntitlementAlertEvent> for WebhookOutEntitlementAlertEventData {
     }
 }
 
+/// What a spend limit's owner wants once it is reached. Meteroid only reports it: your product
+/// stops usage, or not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WebhookOutSpendLimitAction {
+    Notify,
+    Stop,
+}
+
+/// Who set a spend limit: you, or the customer from the portal (or you on their behalf).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WebhookOutSpendLimitSetBy {
+    Tenant,
+    Customer,
+}
+
 #[skip_serializing_none]
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
-#[schema(as = BudgetAlertEventData)]
-pub struct WebhookOutBudgetAlertEventData {
+#[schema(as = SpendLimitAlertEventData)]
+pub struct WebhookOutSpendLimitAlertEventData {
     #[serde(serialize_with = "string_serde::serialize")]
     pub customer_id: CustomerId,
     pub customer_alias: Option<String>,
     #[serde(serialize_with = "string_serde::serialize")]
-    pub budget_id: BudgetId,
-    /// Set when the budget counts only this subscription's usage.
-    #[serde(serialize_with = "string_serde_opt::serialize")]
-    pub subscription_id: Option<SubscriptionId>,
-    /// ISO 4217 code of the budget's currency; absent for a budget in a credit unit.
-    pub currency: Option<String>,
-    /// The credit unit (its code) the budget counts; absent for a currency.
-    pub credit_unit: Option<String>,
-    /// Decimal places of `credit_unit`: amounts are integers of 10^-precision credit.
-    pub credit_unit_precision: Option<u8>,
-    /// Percentage of the budget the notification is for; 100 is the budget itself.
-    /// Several levels crossed at once are sent in ascending order, but delivery order is not
-    /// guaranteed (retries): rely on this field, not on arrival order.
+    pub spend_limit_id: SpendLimitId,
+    /// ISO 4217 code of the limit's currency.
+    pub currency: String,
+    /// Percentage of the limit the notification is for; 100 is the limit itself, and on
+    /// `spend_limit.cleared` the limit the spend fell back under.
     pub threshold_pct: u32,
-    /// Spend of the period, in minor units, including usage not invoiced yet.
+    /// Usage charges of the current billing periods, in minor units, including usage not
+    /// invoiced yet.
     pub used: i64,
-    /// The budget, in minor units of its currency or credit unit.
+    /// The limit, in minor units of its currency.
     pub amount: i64,
-    pub period: WebhookOutAlertPeriod,
+    pub action: WebhookOutSpendLimitAction,
+    pub set_by: WebhookOutSpendLimitSetBy,
+    /// When the earliest current billing period ends, resetting part or all of the spend.
+    pub resets_at: Option<NaiveDate>,
     pub as_of: ApiDateTime,
     /// Always false: spend is computed from usage aggregated asynchronously.
     pub exact: bool,
 }
 
-impl From<BudgetAlertEvent> for WebhookOutBudgetAlertEventData {
-    fn from(event: BudgetAlertEvent) -> Self {
+impl From<SpendLimitAlertEvent> for WebhookOutSpendLimitAlertEventData {
+    fn from(event: SpendLimitAlertEvent) -> Self {
+        use meteroid_domain::usage_alert_events::{SpendLimitAction, SpendLimitSetBy};
         Self {
             customer_id: event.customer_id,
             customer_alias: event.customer_alias,
-            budget_id: event.budget_id,
-            subscription_id: event.subscription_id,
-            currency: (event.currency.len() == 3).then(|| event.currency.clone()),
-            credit_unit: (event.currency.len() != 3).then(|| event.currency.clone()),
-            credit_unit_precision: event.credit_unit_precision,
+            spend_limit_id: event.spend_limit_id,
+            currency: event.currency,
             threshold_pct: event.threshold_pct,
             used: event.used_minor,
             amount: event.amount_minor,
-            period: WebhookOutAlertPeriod {
-                start: event.window_start.into(),
-                end: event.window_end.map(Into::into),
+            action: match event.action {
+                SpendLimitAction::Notify => WebhookOutSpendLimitAction::Notify,
+                SpendLimitAction::Stop => WebhookOutSpendLimitAction::Stop,
             },
+            set_by: match event.set_by {
+                SpendLimitSetBy::Tenant => WebhookOutSpendLimitSetBy::Tenant,
+                SpendLimitSetBy::Customer => WebhookOutSpendLimitSetBy::Customer,
+            },
+            resets_at: event.resets_at,
             as_of: event.as_of.into(),
             exact: false,
         }
@@ -2323,7 +2339,8 @@ wallet_webhook_event!(
         as AutoTopUpCapReachedEvent,
     WebhookOutEntitlementAlertEvent(WebhookOutEntitlementAlertEventData)
         as EntitlementAlertWebhookEvent,
-    WebhookOutBudgetAlertEvent(WebhookOutBudgetAlertEventData) as BudgetAlertWebhookEvent,
+    WebhookOutSpendLimitAlertEvent(WebhookOutSpendLimitAlertEventData)
+        as SpendLimitAlertWebhookEvent,
     WebhookOutTooManyGroupsEvent(WebhookOutTooManyGroupsEventData) as TooManyGroupsWebhookEvent,
     WebhookOutCheckoutPaymentKeptAsCreditEvent(WebhookOutCheckoutPaymentKeptAsCreditEventData)
         as CheckoutPaymentKeptAsCreditEvent,
@@ -2757,12 +2774,15 @@ pub enum WebhookOutEventTypeEnum {
     #[strum(serialize = "entitlement.limit_reached")]
     #[serde(rename = "entitlement.limit_reached")]
     EntitlementLimitReached,
-    #[strum(serialize = "budget.threshold_reached")]
-    #[serde(rename = "budget.threshold_reached")]
-    BudgetThresholdReached,
-    #[strum(serialize = "budget.exceeded")]
-    #[serde(rename = "budget.exceeded")]
-    BudgetExceeded,
+    #[strum(serialize = "spend_limit.threshold_reached")]
+    #[serde(rename = "spend_limit.threshold_reached")]
+    SpendLimitThresholdReached,
+    #[strum(serialize = "spend_limit.reached")]
+    #[serde(rename = "spend_limit.reached")]
+    SpendLimitReached,
+    #[strum(serialize = "spend_limit.cleared")]
+    #[serde(rename = "spend_limit.cleared")]
+    SpendLimitCleared,
     #[strum(serialize = "entitlement.too_many_groups")]
     #[serde(rename = "entitlement.too_many_groups")]
     EntitlementTooManyGroups,
@@ -2839,7 +2859,7 @@ pub enum WebhookOutEventTypeEnum {
 
 /// What an endpoint listing no event types receives while its payloads are API v1's: v2.3.3's
 /// event types. One on an API v2 version receives every type.
-pub const API_V1_EVENT_TYPES: [WebhookOutEventTypeEnum; 56] = [
+pub const API_V1_EVENT_TYPES: [WebhookOutEventTypeEnum; 57] = [
     WebhookOutEventTypeEnum::BillableMetricCreated,
     WebhookOutEventTypeEnum::CustomerCreated,
     WebhookOutEventTypeEnum::SubscriptionCreated,
@@ -2893,8 +2913,9 @@ pub const API_V1_EVENT_TYPES: [WebhookOutEventTypeEnum; 56] = [
     WebhookOutEventTypeEnum::CreditGrantExpired,
     WebhookOutEventTypeEnum::EntitlementUsageThresholdReached,
     WebhookOutEventTypeEnum::EntitlementLimitReached,
-    WebhookOutEventTypeEnum::BudgetThresholdReached,
-    WebhookOutEventTypeEnum::BudgetExceeded,
+    WebhookOutEventTypeEnum::SpendLimitThresholdReached,
+    WebhookOutEventTypeEnum::SpendLimitReached,
+    WebhookOutEventTypeEnum::SpendLimitCleared,
     WebhookOutEventTypeEnum::EntitlementTooManyGroups,
 ];
 
@@ -2934,9 +2955,9 @@ pub enum WebhookOutEventGroupEnum {
     /// A feature entitlement's usage nearing or reaching its limit.
     #[strum(serialize = "entitlement")]
     Entitlement,
-    /// A customer budget's spend nearing or reaching its amount.
-    #[strum(serialize = "budget")]
-    Budget,
+    /// A customer's usage charges nearing, reaching or falling back under a spend limit.
+    #[strum(serialize = "spend_limit")]
+    SpendLimit,
     /// A self-serve checkout's outcome beside its subscription.
     #[strum(serialize = "checkout")]
     Checkout,
@@ -2964,10 +2985,7 @@ impl WebhookOutEventGroupEnum {
     /// Delivered to the endpoints that subscribe, but not published in the spec while the
     /// endpoints of the same feature are beta.
     pub fn is_beta(&self) -> bool {
-        matches!(
-            self,
-            WebhookOutEventGroupEnum::Entitlement | WebhookOutEventGroupEnum::Budget
-        )
+        matches!(self, WebhookOutEventGroupEnum::Entitlement)
     }
 
     pub fn schema_name(&self) -> &'static str {
@@ -2987,7 +3005,7 @@ impl WebhookOutEventGroupEnum {
             WebhookOutEventGroupEnum::Wallet => "WalletFundedEvent",
             WebhookOutEventGroupEnum::CreditGrant => "CreditGrantExpiredEvent",
             WebhookOutEventGroupEnum::Entitlement => "EntitlementAlertWebhookEvent",
-            WebhookOutEventGroupEnum::Budget => "BudgetAlertWebhookEvent",
+            WebhookOutEventGroupEnum::SpendLimit => "SpendLimitAlertWebhookEvent",
             WebhookOutEventGroupEnum::Checkout => "CheckoutPaymentKeptAsCreditEvent",
             WebhookOutEventGroupEnum::Retention => "RetentionSessionWebhookEvent",
             WebhookOutEventGroupEnum::Sql => "SqlScheduledRunWebhookEvent",
@@ -3000,7 +3018,7 @@ impl WebhookOutEventGroupEnum {
 }
 
 impl WebhookOutEventTypeEnum {
-    /// Emitted by the live usage controls (alerts, budgets, pause at zero, automatic top-ups),
+    /// Emitted by the live usage controls (alerts, spend limits, pause at zero, automatic top-ups),
     /// which only a module runs: published when the edition's modules emit it.
     pub fn needs_module(&self) -> bool {
         matches!(
@@ -3016,8 +3034,9 @@ impl WebhookOutEventTypeEnum {
                 | WebhookOutEventTypeEnum::EntitlementLimitReached
                 | WebhookOutEventTypeEnum::EntitlementTooManyGroups
                 | WebhookOutEventTypeEnum::SubscriptionRenewalUpcoming
-                | WebhookOutEventTypeEnum::BudgetThresholdReached
-                | WebhookOutEventTypeEnum::BudgetExceeded
+                | WebhookOutEventTypeEnum::SpendLimitThresholdReached
+                | WebhookOutEventTypeEnum::SpendLimitReached
+                | WebhookOutEventTypeEnum::SpendLimitCleared
                 | WebhookOutEventTypeEnum::RetentionSessionCompleted
                 | WebhookOutEventTypeEnum::SqlScheduledRunCompleted
                 | WebhookOutEventTypeEnum::AlertTriggered
@@ -3124,8 +3143,9 @@ impl WebhookOutEventTypeEnum {
             | WebhookOutEventTypeEnum::EntitlementOverrideEnded => {
                 WebhookOutEventGroupEnum::Entitlement
             }
-            WebhookOutEventTypeEnum::BudgetThresholdReached
-            | WebhookOutEventTypeEnum::BudgetExceeded => WebhookOutEventGroupEnum::Budget,
+            WebhookOutEventTypeEnum::SpendLimitThresholdReached
+            | WebhookOutEventTypeEnum::SpendLimitReached
+            | WebhookOutEventTypeEnum::SpendLimitCleared => WebhookOutEventGroupEnum::SpendLimit,
             WebhookOutEventTypeEnum::RetentionSessionCompleted => {
                 WebhookOutEventGroupEnum::Retention
             }
@@ -3348,12 +3368,16 @@ impl WebhookOutEventTypeEnum {
             WebhookOutEventTypeEnum::EntitlementLimitReached => {
                 "Usage of a feature entitlement reached its limit".to_string()
             }
-            WebhookOutEventTypeEnum::BudgetThresholdReached => {
-                "A customer's spend, or a subscription's, reached one of the notification thresholds of its budget"
+            WebhookOutEventTypeEnum::SpendLimitThresholdReached => {
+                "A customer's usage charges reached one of the notification thresholds of a spend limit"
                     .to_string()
             }
-            WebhookOutEventTypeEnum::BudgetExceeded => {
-                "A customer's spend reached its budget".to_string()
+            WebhookOutEventTypeEnum::SpendLimitReached => {
+                "A customer's usage charges reached a spend limit".to_string()
+            }
+            WebhookOutEventTypeEnum::SpendLimitCleared => {
+                "A customer's usage charges fell back under a spend limit they had reached: the period reset, the limit was raised or archived"
+                    .to_string()
             }
             WebhookOutEventTypeEnum::EntitlementTooManyGroups => {
                 "Deprecated, no longer sent: entitlements v2 limits do not refuse the groups they stop tracking. Still accepted in an endpoint's event types"

@@ -97,7 +97,7 @@ reconciling spreadsheets.
 - **API, webhooks and integrations:** a REST API with SDKs, signed webhooks with retries and a delivery
   log, and a growing list of connectors.
 
-Meteroid Enterprise adds many features such as [revenue reports and analytics](https://docs.meteroid.com/analytics/overview), live balances, limits, budgets, tax reports, SSO, audit log and more: see [Editions and images](#editions-and-images).
+Meteroid Enterprise adds many features such as [revenue reports and analytics](https://docs.meteroid.com/analytics/overview), live balances, limits, spend limits, tax reports, SSO, audit log and more: see [Editions and images](#editions-and-images).
 
 ## Quick start
 

@@ -30,17 +30,17 @@ use crate::v2::subscriptions::model::{Money, Subscription};
 use crate::webhooks::out_model::{
     CreditGrantLapseReason, WebhookOutActor, WebhookOutActorType,
     WebhookOutAutoTopUpCapReachedEventData, WebhookOutAutoTopUpConsentChangedEventData,
-    WebhookOutAutoTopUpEventData, WebhookOutBudgetAlertEventData,
-    WebhookOutCreditGrantExpiredEventData, WebhookOutEntitlementAlertEventData,
-    WebhookOutEntitlementAlertLevel, WebhookOutEventTypeEnum, WebhookOutTooManyGroupsEventData,
+    WebhookOutAutoTopUpEventData, WebhookOutCreditGrantExpiredEventData,
+    WebhookOutEntitlementAlertEventData, WebhookOutEntitlementAlertLevel, WebhookOutEventTypeEnum,
+    WebhookOutSpendLimitAlertEventData, WebhookOutTooManyGroupsEventData,
     WebhookOutWalletBalanceLowEventData, WebhookOutWalletCreditRecoveredEventData,
     WebhookOutWalletCreditUnrecoveredEventData, WebhookOutWalletDebitedEventData,
     WebhookOutWalletFundedEventData, WebhookOutWalletRecoveredEventData,
 };
 use chrono::NaiveDate;
 use common_domain::ids::{
-    AlertId, BudgetId, CreditGrantId, CustomerId, InvoiceId, LedgerEntryId, OfferGrantId, OfferId,
-    PaymentTransactionId, QuoteId, RetentionSessionId, SqlQueryId, SqlQueryRunId,
+    AlertId, CreditGrantId, CustomerId, InvoiceId, LedgerEntryId, OfferGrantId, OfferId,
+    PaymentTransactionId, QuoteId, RetentionSessionId, SpendLimitId, SqlQueryId, SqlQueryRunId,
     SqlQueryScheduleId, SubscriptionId, TenantId,
 };
 use http::StatusCode;
@@ -808,33 +808,25 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
                 occurred_at: e.occurred_at.into(),
             })
         }
-        OutboxEvent::BudgetThresholdReached(e) | OutboxEvent::BudgetExceeded(e) => {
-            let v1 = WebhookOutBudgetAlertEventData::from((**e).clone());
-            let refs = wallet_refs(reader, tenant_id, v1.customer_id, &v1.credit_unit, |ids| {
-                ids.subscriptions.extend(v1.subscription_id);
-            })
-            .await?;
-            to_value(&BudgetAlertEventData {
+        OutboxEvent::SpendLimitThresholdReached(e)
+        | OutboxEvent::SpendLimitReached(e)
+        | OutboxEvent::SpendLimitCleared(e) => {
+            let v1 = WebhookOutSpendLimitAlertEventData::from((**e).clone());
+            let refs = wallet_refs(reader, tenant_id, v1.customer_id, &None, |_| {}).await?;
+            to_value(&SpendLimitAlertEventData {
                 customer: refs.customer_or(
                     v1.customer_id,
                     v1.customer_alias.as_deref(),
                     &v1.customer_id.to_string(),
                 ),
-                budget: v1.budget_id,
-                subscription: v1.subscription_id.map(|id| refs.subscription(id)),
-                denomination: CreditDenomination::new(
-                    &refs,
-                    v1.currency,
-                    v1.credit_unit,
-                    v1.credit_unit_precision,
-                ),
+                spend_limit: v1.spend_limit_id,
+                currency: v1.currency,
                 threshold_pct: v1.threshold_pct,
-                used: v1.used,
+                spend: v1.used,
                 amount: v1.amount,
-                period: AlertPeriod {
-                    start: v1.period.start,
-                    end: v1.period.end,
-                },
+                action: v1.action,
+                set_by: v1.set_by,
+                resets_at: v1.resets_at,
                 as_of: v1.as_of,
                 exact: v1.exact,
             })
@@ -1092,7 +1084,7 @@ async fn payment(
     })
 }
 
-/// What a wallet or a budget counts: a currency, or a credit unit with its precision.
+/// What a wallet counts: a currency, or a credit unit with its precision.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
 pub struct CreditDenomination {
     /// Absent for a credit unit.
@@ -2000,29 +1992,33 @@ pub struct PriceChangeEventData {
     pub occurred_at: ApiDateTime,
 }
 
-/// A budget's spend reached a percentage of it (`budget.threshold_reached`), or the budget
-/// itself (`budget.exceeded`). Amounts in minor units of the budget.
+/// A customer's usage charges reached a percentage of a spend limit
+/// (`spend_limit.threshold_reached`), the limit itself (`spend_limit.reached`), or fell back under
+/// it (`spend_limit.cleared`). Amounts in minor units of `currency`. Meteroid never stops usage:
+/// `action` says what the limit's owner wants your product to do.
 #[derive(Serialize, ToSchema, Debug, Clone, PartialEq)]
-pub struct BudgetAlertEventData {
+pub struct SpendLimitAlertEventData {
     pub customer: CustomerRef,
     #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
-    pub budget: BudgetId,
-    /// Set when the budget counts this subscription's usage only.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub subscription: Option<SubscriptionRef>,
-    #[serde(flatten)]
-    pub denomination: CreditDenomination,
-    /// The percent of the budget reached, `"100"` the budget itself.
+    pub spend_limit: SpendLimitId,
+    pub currency: String,
+    /// The percent of the limit reached, `"100"` the limit itself.
     #[serde(
         rename = "threshold_percent",
         serialize_with = "crate::v2::vocab::percent_str::serialize"
     )]
     #[schema(value_type = String, format = "decimal", example = "80")]
     pub threshold_pct: u32,
-    /// Spend of the period, usage not invoiced yet included.
-    pub used: i64,
+    /// Usage charges of the current billing periods, usage not invoiced yet included.
+    pub spend: i64,
     pub amount: i64,
-    pub period: AlertPeriod,
+    #[schema(value_type = String, example = "stop")]
+    pub action: crate::webhooks::out_model::WebhookOutSpendLimitAction,
+    #[schema(value_type = String, example = "customer")]
+    pub set_by: crate::webhooks::out_model::WebhookOutSpendLimitSetBy,
+    /// When the earliest current billing period ends; absent without an active subscription.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resets_at: Option<chrono::NaiveDate>,
     pub as_of: ApiDateTime,
     pub exact: bool,
 }
@@ -2190,7 +2186,9 @@ pub fn data_schema(event: WebhookOutEventTypeEnum) -> &'static str {
         }
         E::EntitlementTooManyGroups => "TooManyGroupsEventData",
         E::CheckoutPaymentKeptAsCredit => "CheckoutPaymentKeptAsCreditEventData",
-        E::BudgetThresholdReached | E::BudgetExceeded => "BudgetAlertEventData",
+        E::SpendLimitThresholdReached | E::SpendLimitReached | E::SpendLimitCleared => {
+            "SpendLimitAlertEventData"
+        }
         E::RetentionSessionCompleted => "RetentionSessionCompletedEventData",
         E::SqlScheduledRunCompleted => "SqlScheduledRunCompletedEventData",
         E::AlertTriggered => "AlertTriggeredEventData",
@@ -2286,7 +2284,7 @@ pub const PREVIOUS_ATTRIBUTES_EVENTS: [&str; 2] = ["customer.updated", "subscrip
     AutoTopUpCapReachedEventData,
     EntitlementAlertEventData,
     TooManyGroupsEventData,
-    BudgetAlertEventData,
+    SpendLimitAlertEventData,
     CheckoutPaymentKeptAsCreditEventData,
     RetentionSessionCompletedEventData,
     SqlScheduledRunCompletedEventData,

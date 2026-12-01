@@ -345,7 +345,7 @@
           {
             "name": "subscription_id",
             "in": "query",
-            "description": "Also applies that subscription's hard budgets and credit at zero; one of the customer's",
+            "description": "Also applies that subscription's credit at zero; one of the customer's",
             "required": false,
             "deprecated": true,
             "schema": {
@@ -1378,7 +1378,6 @@
           "not_entitled",
           "usage_unavailable",
           "limit_reached",
-          "budget_exceeded",
           "credit_exhausted"
         ]
       },
@@ -2286,6 +2285,13 @@
             ],
             "format": "date-time",
             "description": "When a refusal may lift: the latest reset among the refusing levels when each is a limit\nthat resets, or 30 seconds ahead when usage could not be read."
+          },
+          "spend_limits_reached": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpendLimitReached"
+            },
+            "description": "The customer's spend limits whose usage charges reached their amount. They never make\nthe check refuse: stopping usage at a limit whose `action` is `stop` is up to you."
           },
           "usage_source": {
             "$ref": "#/components/schemas/UsageSource"
@@ -4337,6 +4343,52 @@
           "type": {
             "type": "string",
             "description": "The type's code."
+          }
+        }
+      },
+      "SpendLimitReached": {
+        "type": "object",
+        "description": "A spend limit whose usage charges reached its amount (Enterprise edition).",
+        "required": [
+          "id",
+          "currency",
+          "amount",
+          "spend",
+          "action",
+          "set_by"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "example": "stop"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In minor units of `currency`."
+          },
+          "currency": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "resets_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "When the earliest current billing period ends."
+          },
+          "set_by": {
+            "type": "string",
+            "example": "customer"
+          },
+          "spend": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Usage charges of the current billing periods, in minor units."
           }
         }
       },

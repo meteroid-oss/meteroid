@@ -148,8 +148,10 @@ pub struct InvoicingEntity {
     pub portal_credit_top_up_enabled: bool,
     /// Customers may configure automatic top-ups from the portal.
     pub portal_auto_top_up_enabled: bool,
-    /// Customers may set and remove their own spend budgets from the portal.
-    pub portal_budgets_enabled: bool,
+    /// Customers may set and remove their own spend limits from the portal.
+    pub portal_spend_limits_enabled: bool,
+    /// The tenant's product stops a customer's usage at a limit set to stop it.
+    pub portal_spend_limit_stops: bool,
     /// BT-41 / BT-42 / BT-43 — who a buyer contacts about an invoice. XRechnung requires
     /// all three; the email is also the seller's electronic address there.
     pub contact_name: Option<String>,
@@ -244,7 +246,8 @@ pub struct InvoicingEntityNew {
     pub brand_color_light: Option<String>,
     pub portal_credit_top_up_enabled: Option<bool>,
     pub portal_auto_top_up_enabled: Option<bool>,
-    pub portal_budgets_enabled: Option<bool>,
+    pub portal_spend_limits_enabled: Option<bool>,
+    pub portal_spend_limit_stops: Option<bool>,
     pub require_billing_information: Option<bool>,
 }
 
@@ -305,7 +308,8 @@ pub struct InvoicingEntityPatch {
     pub brand_color_light: Option<Option<String>>,
     pub portal_credit_top_up_enabled: Option<bool>,
     pub portal_auto_top_up_enabled: Option<bool>,
-    pub portal_budgets_enabled: Option<bool>,
+    pub portal_spend_limits_enabled: Option<bool>,
+    pub portal_spend_limit_stops: Option<bool>,
     #[map(~.map(blank_to_none))]
     pub contact_name: Option<Option<String>>,
     #[map(~.map(blank_to_none))]

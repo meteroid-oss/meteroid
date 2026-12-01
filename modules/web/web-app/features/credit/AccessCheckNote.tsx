@@ -7,7 +7,7 @@ export const ACCESS_CHECK_EXPLAINER =
 export const BALANCE_LAG_NOTE =
   'Balances and limits can take a few minutes to update, so some usage may be recorded and billed after a limit is reached.'
 
-/** The info icon explaining what limits, run-out rules and hard budgets actually do. */
+/** The info icon explaining what limits and run-out rules actually do. */
 export const AccessCheckInfo = ({ className }: { className?: string }) => (
   <Tooltip>
     <TooltipTrigger asChild>

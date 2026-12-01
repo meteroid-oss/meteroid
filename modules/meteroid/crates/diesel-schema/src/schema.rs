@@ -54,14 +54,6 @@ pub mod sql_types {
     pub struct BillingPeriodEnum;
 
     #[derive(diesel::query_builder::QueryId, diesel::sql_types::SqlType)]
-    #[diesel(postgres_type(name = "BudgetAuthorEnum"))]
-    pub struct BudgetAuthorEnum;
-
-    #[derive(diesel::query_builder::QueryId, diesel::sql_types::SqlType)]
-    #[diesel(postgres_type(name = "BudgetBehaviorEnum"))]
-    pub struct BudgetBehaviorEnum;
-
-    #[derive(diesel::query_builder::QueryId, diesel::sql_types::SqlType)]
     #[diesel(postgres_type(name = "ChannelTypeEnum"))]
     pub struct ChannelTypeEnum;
 
@@ -380,6 +372,14 @@ pub mod sql_types {
     #[derive(diesel::query_builder::QueryId, diesel::sql_types::SqlType)]
     #[diesel(postgres_type(name = "slot_transaction_status"))]
     pub struct SlotTransactionStatus;
+
+    #[derive(diesel::query_builder::QueryId, diesel::sql_types::SqlType)]
+    #[diesel(postgres_type(name = "SpendLimitActionEnum"))]
+    pub struct SpendLimitActionEnum;
+
+    #[derive(diesel::query_builder::QueryId, diesel::sql_types::SqlType)]
+    #[diesel(postgres_type(name = "SpendLimitSetByEnum"))]
+    pub struct SpendLimitSetByEnum;
 
     #[derive(diesel::query_builder::QueryId, diesel::sql_types::SqlType)]
     #[diesel(postgres_type(name = "StoredObjectKindEnum"))]
@@ -1441,29 +1441,6 @@ diesel::table! {
 
 diesel::table! {
     use diesel::sql_types::*;
-    use super::sql_types::BudgetBehaviorEnum;
-    use super::sql_types::BudgetAuthorEnum;
-
-    customer_budget (id) {
-        id -> Uuid,
-        tenant_id -> Uuid,
-        customer_id -> Uuid,
-        currency -> Text,
-        amount_minor -> Int8,
-        thresholds -> Array<Nullable<Int4>>,
-        behavior -> BudgetBehaviorEnum,
-        created_by -> BudgetAuthorEnum,
-        version -> Int4,
-        archived_at -> Nullable<Timestamptz>,
-        created_at -> Timestamptz,
-        updated_at -> Timestamptz,
-        credit_unit_id -> Nullable<Uuid>,
-        subscription_id -> Nullable<Uuid>,
-    }
-}
-
-diesel::table! {
-    use diesel::sql_types::*;
     use super::sql_types::PaymentMethodTypeEnum;
 
     customer_connection (id) {
@@ -2257,7 +2234,8 @@ diesel::table! {
         contact_email -> Nullable<Text>,
         portal_credit_top_up_enabled -> Bool,
         portal_auto_top_up_enabled -> Bool,
-        portal_budgets_enabled -> Bool,
+        portal_spend_limits_enabled -> Bool,
+        portal_spend_limit_stops -> Bool,
         require_billing_information -> Bool,
         min_charge_amount -> Nullable<Int8>,
         electronic_address_scheme -> Nullable<Text>,
@@ -4423,6 +4401,28 @@ diesel::table! {
 }
 
 diesel::table! {
+    use diesel::sql_types::*;
+    use super::sql_types::SpendLimitActionEnum;
+    use super::sql_types::SpendLimitSetByEnum;
+
+    spend_limit (id) {
+        id -> Uuid,
+        tenant_id -> Uuid,
+        customer_id -> Uuid,
+        currency -> Text,
+        amount_minor -> Int8,
+        thresholds -> Array<Nullable<Int4>>,
+        action -> SpendLimitActionEnum,
+        set_by -> SpendLimitSetByEnum,
+        version -> Int4,
+        archived_at -> Nullable<Timestamptz>,
+        created_at -> Timestamptz,
+        updated_at -> Timestamptz,
+        notify_customer -> Bool,
+    }
+}
+
+diesel::table! {
     sql_api_key (api_token_id) {
         api_token_id -> Uuid,
         tenant_id -> Uuid,
@@ -5448,9 +5448,6 @@ diesel::joinable!(customer_balance_tx -> customer (customer_id));
 diesel::joinable!(customer_balance_tx -> invoice (invoice_id));
 diesel::joinable!(customer_balance_tx -> tenant (tenant_id));
 diesel::joinable!(customer_balance_tx -> user (created_by));
-diesel::joinable!(customer_budget -> customer (customer_id));
-diesel::joinable!(customer_budget -> subscription (subscription_id));
-diesel::joinable!(customer_budget -> tenant (tenant_id));
 diesel::joinable!(customer_connection -> connector (connector_id));
 diesel::joinable!(customer_connection -> customer (customer_id));
 diesel::joinable!(customer_credit_account -> customer (customer_id));
@@ -5788,6 +5785,8 @@ diesel::joinable!(sent_email -> tenant (tenant_id));
 diesel::joinable!(slot_transaction -> invoice (invoice_id));
 diesel::joinable!(slot_transaction -> managed_quantity (managed_quantity_id));
 diesel::joinable!(slot_transaction -> subscription (subscription_id));
+diesel::joinable!(spend_limit -> customer (customer_id));
+diesel::joinable!(spend_limit -> tenant (tenant_id));
 diesel::joinable!(sql_api_key -> api_token (api_token_id));
 diesel::joinable!(sql_api_key -> tenant (tenant_id));
 diesel::joinable!(sql_query_run -> api_token (api_token_id));

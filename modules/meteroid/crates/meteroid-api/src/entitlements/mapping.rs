@@ -414,7 +414,6 @@ fn reason_to_proto(reason: CheckReason) -> i32 {
         CheckReason::NotEntitled => R::NotEntitled,
         CheckReason::UsageUnavailable => R::UsageUnavailable,
         CheckReason::LimitReached => R::LimitReached,
-        CheckReason::BudgetExceeded => R::BudgetExceeded,
         CheckReason::CreditExhausted => R::CreditExhausted,
     }) as i32
 }

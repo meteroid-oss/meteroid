@@ -28,7 +28,7 @@ export const setCurrencyPrecisions = (
   precisionByCode = Object.fromEntries(currencies.map(c => [c.code, c.precision]))
 }
 
-// Credit unit codes (4+ characters, never an ISO code) key wallets, budgets and ledger amounts
+// Credit unit codes (4+ characters, never an ISO code) key wallets and ledger amounts
 // like a currency; their precision comes from the tenant's credit unit catalog.
 let creditUnitPrecisionByCode: Record<string, number> = {}
 

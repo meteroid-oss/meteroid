@@ -153,25 +153,26 @@ reversed-payment-amount = Reembolsado o impugnado
 status-low-balance = Saldo bajo
 status-paused = En pausa
 
-## Presupuesto (tipos budget_threshold, budget_exceeded). $level es un porcentaje, $budget un importe formateado.
-budget-threshold-subject = Su gasto en { $company } ha alcanzado el { $level } de su presupuesto
-budget-threshold-heading = Su gasto ha alcanzado el { $level } de su presupuesto
-budget-threshold-intro = Su gasto de este periodo ha alcanzado el { $level } de su presupuesto de { $budget }. Incluye el consumo aún no facturado.
-budget-exceeded-subject = Su gasto en { $company } ha alcanzado su presupuesto
-budget-exceeded-heading = Su gasto ha alcanzado su presupuesto
-budget-exceeded-intro = Su gasto de este periodo ha alcanzado su presupuesto de { $budget }. Incluye el consumo aún no facturado.
-budget-notify-only = Este presupuesto solo le avisa. No limita su acceso.
-budget-stops-usage-ahead = Cuando su gasto alcance este presupuesto, el acceso al consumo que computa puede quedar limitado hasta el próximo periodo de facturación. El consumo registrado hasta entonces se sigue facturando.
-budget-stops-usage-now = Su gasto ha alcanzado este presupuesto: el acceso al consumo que computa puede quedar limitado hasta que empiece el próximo periodo de facturación o se aumente el presupuesto. El consumo registrado hasta entonces se sigue facturando.
-budget-stops-usage-ahead-open = Cuando su gasto alcance este presupuesto, el acceso al consumo que computa puede quedar limitado hasta que se aumente el presupuesto. El consumo registrado hasta entonces se sigue facturando.
-budget-stops-usage-now-open = Su gasto ha alcanzado este presupuesto: el acceso al consumo que computa puede quedar limitado hasta que se aumente el presupuesto. El consumo registrado hasta entonces se sigue facturando.
-budget-spend = Gasto del periodo
-budget-amount = Presupuesto
+## Límite de gasto (tipos spend_limit_threshold, spend_limit_reached). $level es un porcentaje, $limit un importe formateado, $date una fecha larga.
+spend-limit-threshold-subject = Tus cargos por uso en { $company } han alcanzado el { $level } de tu límite de gasto
+spend-limit-threshold-heading = Tus cargos por uso han alcanzado el { $level } de tu límite de gasto
+spend-limit-threshold-intro = Tus cargos por uso de este periodo de facturación han alcanzado el { $level } de tu límite de gasto de { $limit }, incluido el uso aún no facturado.
+spend-limit-reached-subject = Tus cargos por uso en { $company } han alcanzado tu límite de gasto
+spend-limit-reached-heading = Tus cargos por uso han alcanzado tu límite de gasto
+spend-limit-reached-intro = Tus cargos por uso de este periodo de facturación han alcanzado tu límite de gasto de { $limit }, incluido el uso aún no facturado.
+spend-limit-notify-only = Este límite solo envía alertas: tu uso continúa más allá.
+spend-limit-stops-ahead = Al alcanzar este límite, tu uso se detiene hasta el { $date } o hasta que se aumente el límite.
+spend-limit-stops-now = Tu uso se detiene hasta el { $date } o hasta que se aumente el límite.
+spend-limit-stops-ahead-open = Al alcanzar este límite, tu uso se detiene hasta que se aumente el límite.
+spend-limit-stops-now-open = Tu uso se detiene hasta que se aumente el límite.
+spend-limit-spend = Cargos por uso del periodo
+spend-limit-amount = Límite de gasto
+spend-limit-resets = Se reinicia el
 notification-level = Nivel de aviso
 period-start = Inicio del periodo
 period-end = Fin del periodo
-status-budget-alert = Aviso de presupuesto
-status-budget-reached = Presupuesto alcanzado
+status-spend-limit-alert = Alerta de límite de gasto
+status-spend-limit-reached = Límite de gasto alcanzado
 
 ## Cancelación (tipo subscription_cancelled). $plan es el nombre del plan.
 subscription-cancelled-subject = La cancelación de su suscripción de { $company } está confirmada

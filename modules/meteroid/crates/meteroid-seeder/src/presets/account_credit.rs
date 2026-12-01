@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 use crate::presets::credits;
 use crate::presets::replay::{
-    attach_card, budget, configure_wallet, minor, set_default_payment_method,
+    attach_card, configure_wallet, minor, set_default_payment_method, spend_limit,
 };
 use crate::presets::scenarios::domain::{Customer, Scenario};
 use crate::presets::scenarios::timeline::{Action, Clock, Payable};
@@ -38,7 +38,7 @@ pub(super) fn is_account_credit(action: &Action) -> bool {
             | Action::RedeemPromoCode { .. }
             | Action::AddCredit { .. }
             | Action::ConfigureWallet { .. }
-            | Action::SetBudget(_)
+            | Action::SetSpendLimit(_)
     )
 }
 
@@ -204,13 +204,13 @@ pub(super) async fn seed_account_credit(seed: &AccountCredit<'_>) -> StoreResult
                     .await?;
             }
             rule @ Action::ConfigureWallet { .. } => rules.push((index, customer_id, rule)),
-            Action::SetBudget(spec) => {
+            Action::SetSpendLimit(spec) => {
                 seed.store
                     .hooks
                     .credit
-                    .seed_budget(
+                    .seed_spend_limit(
                         seed.services,
-                        budget(
+                        spend_limit(
                             seed.tenant_id,
                             customer_id,
                             &customer.currency,

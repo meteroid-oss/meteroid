@@ -30,7 +30,6 @@ pub enum CheckReason {
     /// closed, and is worth retrying shortly.
     UsageUnavailable,
     LimitReached,
-    BudgetExceeded,
     CreditExhausted,
 }
 
@@ -782,7 +781,6 @@ mod tests {
             CheckReason::NotSubscribed,
             CheckReason::NotEntitled,
             CheckReason::LimitReached,
-            CheckReason::BudgetExceeded,
             CheckReason::CreditExhausted,
         ] {
             assert_eq!(reason.reason_type(), ReasonType::Denied);

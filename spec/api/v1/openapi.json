@@ -4709,7 +4709,7 @@
           {
             "name": "subscription_id",
             "in": "query",
-            "description": "Deprecated: also applies that subscription's hard budgets and credit at zero, as before.\nThe subscription deciding the feature still answers for its value.",
+            "description": "Deprecated: also applies that subscription's credit at zero, as before.\nThe subscription deciding the feature still answers for its value.",
             "required": false,
             "schema": {
               "type": "string"
@@ -20223,7 +20223,7 @@
               "string",
               "null"
             ],
-            "description": "Deprecated: also applies that subscription's hard budgets and credit at zero, as before.\nThe subscription deciding the feature still answers for its value."
+            "description": "Deprecated: also applies that subscription's credit at zero, as before.\nThe subscription deciding the feature still answers for its value."
           }
         }
       },

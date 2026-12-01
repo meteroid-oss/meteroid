@@ -17,8 +17,8 @@ pub enum UsageMonitorValidationError {
     UnexpectedGroupValue,
     #[error("thresholds must be at most {MAX_THRESHOLDS} percentages between 1 and 100")]
     InvalidThresholds,
-    #[error("budget amount must be positive")]
-    InvalidBudgetAmount,
+    #[error("amount must be positive")]
+    InvalidAmount,
     #[error("currency must be a supported ISO 4217 code or a credit unit code")]
     InvalidCurrency,
     #[error("expected version must be positive")]

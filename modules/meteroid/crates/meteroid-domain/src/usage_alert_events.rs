@@ -1,12 +1,11 @@
 //! Outbox payloads of entitlement and budget alerts and of dated notices. Ids are derived from the
 //! crossing they report, so a producer replayed after a failover never notifies twice.
 use crate::entitlement_fold::EvalLevel;
-use chrono::{DateTime, NaiveDateTime, Utc};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use common_domain::ids::{
-    BudgetId, CustomerId, EventId, FeatureId, ResourceId, SubscriptionId, TenantId,
+    CustomerId, EventId, FeatureId, ResourceId, SpendLimitId, SubscriptionId, TenantId,
 };
 use rust_decimal::Decimal;
-use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
 use serde_with::skip_serializing_none;
 use std::collections::BTreeMap;
@@ -372,60 +371,46 @@ impl OfferGrantEndedEvent {
     }
 }
 
-/// A customer budget's spend reached one of its thresholds, or the budget
-/// (`budget.threshold_reached`, `budget.exceeded`). Amounts are minor units of `currency`.
+/// What a spend limit's owner wants once the limit is reached. Meteroid only reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpendLimitAction {
+    Notify,
+    Stop,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpendLimitSetBy {
+    Tenant,
+    Customer,
+}
+
+/// A spend limit's spend reached one of its thresholds or the limit itself
+/// (`spend_limit.threshold_reached`, `spend_limit.reached`), or fell back under the limit
+/// (`spend_limit.cleared`). Amounts are minor units of `currency`.
 #[skip_serializing_none]
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BudgetAlertEvent {
+pub struct SpendLimitAlertEvent {
     pub id: EventId,
     pub tenant_id: TenantId,
     pub customer_id: CustomerId,
     pub customer_alias: Option<String>,
-    pub budget_id: BudgetId,
-    /// Set for a budget that counts one subscription's usage only.
-    #[serde(default)]
-    pub subscription_id: Option<SubscriptionId>,
-    /// An ISO currency, or a credit unit code.
+    pub spend_limit_id: SpendLimitId,
     pub currency: String,
-    /// Set for a budget in a credit unit.
-    #[serde(default)]
-    pub credit_unit_precision: Option<u8>,
     pub threshold_pct: u32,
     pub used_minor: i64,
     pub amount_minor: i64,
-    pub window_start: NaiveDateTime,
-    pub window_end: Option<NaiveDateTime>,
+    pub action: SpendLimitAction,
+    pub set_by: SpendLimitSetBy,
+    /// When the earliest current billing period of the customer's subscriptions in `currency`
+    /// ends, and with it part or all of the spend.
+    pub resets_at: Option<NaiveDate>,
     pub as_of: DateTime<Utc>,
 }
 
-impl BudgetAlertEvent {
-    pub const THRESHOLD_ROUTING_KEY: &'static str = "budget.threshold_reached";
-    pub const EXCEEDED_ROUTING_KEY: &'static str = "budget.exceeded";
-
-    pub fn new(
-        id: EventId,
-        tenant_id: TenantId,
-        customer_id: CustomerId,
-        budget_id: BudgetId,
-        currency: String,
-        credit_unit_precision: Option<u8>,
-        reading: AlertReading,
-    ) -> Self {
-        Self {
-            id,
-            tenant_id,
-            customer_id,
-            customer_alias: reading.customer_alias,
-            budget_id,
-            subscription_id: None,
-            currency,
-            credit_unit_precision,
-            threshold_pct: reading.threshold_pct,
-            used_minor: reading.used.trunc().to_i64().unwrap_or(i64::MAX),
-            amount_minor: reading.limit.trunc().to_i64().unwrap_or(i64::MAX),
-            window_start: reading.window_start,
-            window_end: reading.window_end,
-            as_of: reading.as_of,
-        }
-    }
+impl SpendLimitAlertEvent {
+    pub const THRESHOLD_ROUTING_KEY: &'static str = "spend_limit.threshold_reached";
+    pub const REACHED_ROUTING_KEY: &'static str = "spend_limit.reached";
+    pub const CLEARED_ROUTING_KEY: &'static str = "spend_limit.cleared";
 }

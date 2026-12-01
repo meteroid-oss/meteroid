@@ -191,7 +191,7 @@ pub(super) async fn connect_gateway(
                 id: invoicing_entity.id,
                 portal_credit_top_up_enabled: Some(true),
                 portal_auto_top_up_enabled: Some(true),
-                portal_budgets_enabled: Some(true),
+                portal_spend_limits_enabled: Some(true),
                 ..Default::default()
             },
             tenant_id,

@@ -1316,7 +1316,7 @@ impl CustomerEmailsInterface for Store {
                     }
                     EmailContext::WalletBalanceLow { customer_id, .. }
                     | EmailContext::AutoTopUpFailed { customer_id, .. }
-                    | EmailContext::BudgetAlert { customer_id, .. }
+                    | EmailContext::SpendLimitAlert { customer_id, .. }
                     | EmailContext::SubscriptionCancelled { customer_id, .. }
                     | EmailContext::PaymentMethodExpiring { customer_id, .. }
                     | EmailContext::PaymentMethodRequested { customer_id, .. }
@@ -1490,7 +1490,7 @@ impl CustomerEmailsInterface for Store {
                     }
                     EmailContext::WalletBalanceLow { customer_id, .. }
                     | EmailContext::AutoTopUpFailed { customer_id, .. }
-                    | EmailContext::BudgetAlert { customer_id, .. }
+                    | EmailContext::SpendLimitAlert { customer_id, .. }
                     | EmailContext::SubscriptionCancelled { customer_id, .. }
                     | EmailContext::PaymentMethodExpiring { customer_id, .. }
                     | EmailContext::PaymentMethodRequested { customer_id, .. }

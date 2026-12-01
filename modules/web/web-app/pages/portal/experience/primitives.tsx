@@ -156,7 +156,7 @@ export const Meter = ({
   pct: number
   spot?: boolean
   height?: number
-  /** Explicit tone (e.g. budget thresholds crossed); defaults to danger at 90%+. */
+  /** Explicit tone (e.g. spend limit thresholds crossed); defaults to danger at 90%+. */
   tone?: MeterTone
   label?: string
 }) => {

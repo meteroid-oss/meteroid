@@ -1,7 +1,7 @@
 //! The entitlement check (ADR-0013 §25), core in every edition (ADR-0011 §3.14): whether the
 //! customer may use `requested` more of a feature now, at every level. Core answers from the
 //! usage read at check time; the Enterprise edition answers from the usage it keeps live and adds
-//! budget and credit denials, through the store's `live_check` hook.
+//! credit denials, through the store's `live_check` hook, and reports reached spend limits.
 use super::resources::{ResourceName, query_resource, resource_input};
 use crate::AppState;
 use crate::entitlements::mapping::bracketed_params;
@@ -55,8 +55,6 @@ pub enum CheckReason {
     UsageUnavailable,
     /// The request would take usage past the limit.
     LimitReached,
-    /// A hard budget covering the feature's usage is spent (a plan feature).
-    BudgetExceeded,
     /// No credit is left for the request: a limit counted from credits past its balance, or
     /// usage paid from prepaid credit when none is left (a plan feature).
     CreditExhausted,
@@ -71,7 +69,6 @@ impl From<DomainReason> for CheckReason {
             DomainReason::NotEntitled => CheckReason::NotEntitled,
             DomainReason::UsageUnavailable => CheckReason::UsageUnavailable,
             DomainReason::LimitReached => CheckReason::LimitReached,
-            DomainReason::BudgetExceeded => CheckReason::BudgetExceeded,
             DomainReason::CreditExhausted => CheckReason::CreditExhausted,
         }
     }
@@ -454,6 +451,52 @@ pub struct EntitlementCheck {
     /// When the usage the answer uses was counted: now, or, while usage cannot be read, the
     /// last live count (`usage_source: live`).
     pub as_of: ApiDateTime,
+    /// The customer's spend limits whose usage charges reached their amount. They never make
+    /// the check refuse: stopping usage at a limit whose `action` is `stop` is up to you.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub spend_limits_reached: Vec<SpendLimitReached>,
+}
+
+/// A spend limit whose usage charges reached its amount (Enterprise edition).
+#[derive(Serialize, ToSchema, Debug, Clone)]
+pub struct SpendLimitReached {
+    #[schema(value_type = String)]
+    #[serde(serialize_with = "common_domain::ids::string_serde::serialize")]
+    pub id: common_domain::ids::SpendLimitId,
+    pub currency: String,
+    /// In minor units of `currency`.
+    pub amount: i64,
+    /// Usage charges of the current billing periods, in minor units.
+    pub spend: i64,
+    #[schema(value_type = String, example = "stop")]
+    pub action: crate::webhooks::out_model::WebhookOutSpendLimitAction,
+    #[schema(value_type = String, example = "customer")]
+    pub set_by: crate::webhooks::out_model::WebhookOutSpendLimitSetBy,
+    /// When the earliest current billing period ends.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resets_at: Option<chrono::NaiveDate>,
+}
+
+impl From<meteroid_domain::entitlement_checks::SpendLimitReading> for SpendLimitReached {
+    fn from(reading: meteroid_domain::entitlement_checks::SpendLimitReading) -> Self {
+        use crate::webhooks::out_model::{WebhookOutSpendLimitAction, WebhookOutSpendLimitSetBy};
+        use meteroid_domain::usage_alert_events::{SpendLimitAction, SpendLimitSetBy};
+        Self {
+            id: reading.id,
+            currency: reading.currency,
+            amount: reading.amount_minor,
+            spend: reading.spend_minor,
+            action: match reading.action {
+                SpendLimitAction::Notify => WebhookOutSpendLimitAction::Notify,
+                SpendLimitAction::Stop => WebhookOutSpendLimitAction::Stop,
+            },
+            set_by: match reading.set_by {
+                SpendLimitSetBy::Tenant => WebhookOutSpendLimitSetBy::Tenant,
+                SpendLimitSetBy::Customer => WebhookOutSpendLimitSetBy::Customer,
+            },
+            resets_at: reading.resets_at,
+        }
+    }
 }
 
 fn level(l: DomainLevel, primary: bool, codes: &Codes) -> CheckLevel {
@@ -523,6 +566,7 @@ pub(crate) fn check_of(answer: CheckResponse, codes: &Codes) -> EntitlementCheck
             DomainSource::Monitor => UsageSource::Live,
         },
         as_of: answer.usage_as_of.unwrap_or_else(common_clock::now).into(),
+        spend_limits_reached: Vec::new(),
     }
 }
 
@@ -715,7 +759,19 @@ pub(crate) async fn check(
         .collect();
     let codes =
         Codes::of_features(state, tenant_id, std::iter::empty::<&Feature>(), deciding).await?;
-    Ok(check_of(answer, &codes))
+    let mut checked = check_of(answer, &codes);
+    let mut conn = state.store.get_conn().await.map_err(Problem::from)?;
+    checked.spend_limits_reached = state
+        .store
+        .hooks
+        .credit
+        .spend_limits_reached(&mut conn, tenant_id, customer_id)
+        .await
+        .map_err(Problem::from)?
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    Ok(checked)
 }
 
 /// The key a server call came with, for the store's log of asserted attributes.

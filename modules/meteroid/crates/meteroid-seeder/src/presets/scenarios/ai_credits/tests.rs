@@ -993,7 +993,7 @@ impl<'a> Simulation<'a> {
                     self.low_balance = low_balance_thresholds;
                     self.auto_top_up = auto_top_up;
                 }
-                Action::SetEntitlementOverride(_) | Action::SetBudget(_) => {}
+                Action::SetEntitlementOverride(_) | Action::SetSpendLimit(_) => {}
             }
         }
         self.probe(&mut probes, self.clock.as_of);

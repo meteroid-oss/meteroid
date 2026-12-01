@@ -5,9 +5,9 @@
 
 use super::common::{customer, metric, org, rate};
 use super::domain::{
-    AutoTopUpAmount, AutoTopUpSpec, BlockSpec, BudgetSpec, CardBehavior, CardSpec, Collection,
-    CreditProgram, CreditUnitSpec, Customer, EntitlementOverrideSpec, FeatureKind, FeatureSpec,
-    FeeType, Plan, PriceComponent, PromoCodeSpec, Scenario, UnitLabel, UnitPricing,
+    AutoTopUpAmount, AutoTopUpSpec, BlockSpec, CardBehavior, CardSpec, Collection, CreditProgram,
+    CreditUnitSpec, Customer, EntitlementOverrideSpec, FeatureKind, FeatureSpec, FeeType, Plan,
+    PriceComponent, PromoCodeSpec, Scenario, SpendLimitSpec, UnitLabel, UnitPricing,
 };
 use super::timeline::{
     Action, ChargeOutcome, DeclineReason, Event, Expected, ExpectedGrant, ExpectedWallet, Expiry,
@@ -712,7 +712,7 @@ fn brightloom_labs() -> Customer {
 }
 
 /// A $500 purchase declined on an expired card, paid the next day once the card was updated; a
-/// runaway batch job, a launch promotion code, a per-key token limit and a soft budget.
+/// runaway batch job, a launch promotion code, a per-key token limit and a spend limit that only alerts.
 fn quillbase() -> Customer {
     let p1 = cycle_at(2, 0, 10, 0);
     let retried = cycle_at(2, 1, 9, 0);
@@ -770,9 +770,9 @@ fn quillbase() -> Customer {
             ),
             ev(
                 retried.plus_minutes(3),
-                Action::SetBudget(BudgetSpec {
+                Action::SetSpendLimit(SpendLimitSpec {
                     amount: dec!(300),
-                    hard: false,
+                    stop: false,
                 }),
             ),
             ev(

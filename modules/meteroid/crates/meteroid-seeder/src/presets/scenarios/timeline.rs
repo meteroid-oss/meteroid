@@ -10,7 +10,7 @@ use chrono::{Datelike, Duration, Months, NaiveDate, NaiveDateTime, NaiveTime};
 use meteroid_domain::price_components::CreditExpiry;
 use rust_decimal::Decimal;
 
-use super::domain::{AutoTopUpSpec, BudgetSpec, CardSpec, EntitlementOverrideSpec};
+use super::domain::{AutoTopUpSpec, CardSpec, EntitlementOverrideSpec, SpendLimitSpec};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct History {
@@ -209,7 +209,7 @@ pub enum Action {
         auto_top_up: Option<AutoTopUpSpec>,
     },
     SetEntitlementOverride(EntitlementOverrideSpec),
-    SetBudget(BudgetSpec),
+    SetSpendLimit(SpendLimitSpec),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

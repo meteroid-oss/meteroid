@@ -357,7 +357,7 @@ async fn a_rest_subscription_exposes_its_unit_pack_and_rollover() {
 }
 
 /// A platform acting for a connected account and express organizations get 403 on top-ups,
-/// credit grants, wallet writes and budgets; express reads stay reachable. Connect tokens are
+/// credit grants and wallet writes; express reads stay reachable. Connect tokens are
 /// covered by the Enterprise `connect` module.
 #[tokio::test]
 async fn delegated_and_express_credentials_cannot_reach_customer_money_routes() {
@@ -384,7 +384,6 @@ async fn delegated_and_express_credentials_cannot_reach_customer_money_routes() 
             format!("{customer}/wallets/EUR"),
             Some(json!({ "usage_at_zero": "ALWAYS_PAUSE" })),
         ),
-        (reqwest::Method::GET, format!("{customer}/budgets"), None),
     ];
 
     let platform_key = api_key(&env, TENANT_ID).await;

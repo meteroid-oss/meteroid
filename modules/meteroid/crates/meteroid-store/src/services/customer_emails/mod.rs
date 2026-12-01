@@ -14,8 +14,8 @@ use crate::services::payment_reminders::sweep::reminder_send_guard;
 use crate::services::{Services, ServicesEdge};
 use chrono::{Datelike, NaiveDate, NaiveDateTime};
 use common_domain::ids::{
-    BaseId, BudgetId, CustomerId, InvoiceId, PaymentReminderSequenceId, StoredDocumentId,
-    SubscriptionId, TenantId,
+    BaseId, CustomerId, InvoiceId, PaymentReminderSequenceId, StoredDocumentId, SubscriptionId,
+    TenantId,
 };
 use common_domain::l10n::long_date;
 use diesel_models::payment_reminders::{InvoicePaymentReminderRow, PaymentReminderStepRow};
@@ -523,7 +523,7 @@ impl Services {
             }
             EmailContext::WalletBalanceLow { customer_id, .. }
             | EmailContext::AutoTopUpFailed { customer_id, .. }
-            | EmailContext::BudgetAlert { customer_id, .. }
+            | EmailContext::SpendLimitAlert { customer_id, .. }
             | EmailContext::SubscriptionCancelled { customer_id, .. }
             | EmailContext::PaymentMethodExpiring { customer_id, .. }
             | EmailContext::PaymentMethodRequested { customer_id, .. }
@@ -1026,20 +1026,6 @@ impl Services {
         })))
     }
 
-    /// Whether the budget refuses usage once reached, as it is set when the email is built.
-    async fn budget_stops_usage(
-        &self,
-        tenant_id: TenantId,
-        budget_id: BudgetId,
-    ) -> StoreResult<bool> {
-        let mut conn = self.store.get_conn().await?;
-        self.store
-            .hooks
-            .credit
-            .budget_refuses_usage(&mut conn, tenant_id, budget_id)
-            .await
-    }
-
     /// The credit unit named by `code`, as the customer reads it; None for a currency.
     async fn email_credit_unit(
         &self,
@@ -1165,26 +1151,23 @@ impl Services {
                 actions: self.wallet_actions(tenant_id, customer_id).await?,
             },
             (
-                EmailKind::BudgetThreshold | EmailKind::BudgetExceeded,
-                EmailContext::BudgetAlert {
-                    budget_id,
+                EmailKind::SpendLimitThreshold | EmailKind::SpendLimitReached,
+                EmailContext::SpendLimitAlert {
                     currency,
                     level_pct,
                     used_minor,
                     amount_minor,
-                    window_start,
-                    window_end,
+                    action,
+                    resets_at,
                     ..
                 },
-            ) => Body::BudgetAlert {
+            ) => Body::SpendLimitAlert {
                 level_pct: *level_pct,
                 used_minor: *used_minor,
                 amount_minor: *amount_minor,
                 currency: currency.clone(),
-                credit_unit: self.email_credit_unit(tenant_id, currency).await?,
-                window_start: window_start.date(),
-                window_end: window_end.map(|end| end.date()),
-                stops_usage: self.budget_stops_usage(tenant_id, *budget_id).await?,
+                resets_at: *resets_at,
+                stops_usage: *action == meteroid_domain::usage_alert_events::SpendLimitAction::Stop,
             },
             (
                 EmailKind::SubscriptionCancelled,
@@ -1560,24 +1543,22 @@ impl Services {
                 },
                 vec![],
             ),
-            EmailKind::BudgetThreshold | EmailKind::BudgetExceeded => (
+            EmailKind::SpendLimitThreshold | EmailKind::SpendLimitReached => (
                 Subject::Fixed,
-                Body::BudgetAlert {
-                    level_pct: if kind == EmailKind::BudgetExceeded {
+                Body::SpendLimitAlert {
+                    level_pct: if kind == EmailKind::SpendLimitReached {
                         100
                     } else {
                         80
                     },
-                    used_minor: if kind == EmailKind::BudgetExceeded {
+                    used_minor: if kind == EmailKind::SpendLimitReached {
                         100_000
                     } else {
                         80_000
                     },
                     amount_minor: 100_000,
                     currency,
-                    credit_unit: None,
-                    window_start: today,
-                    window_end: Some(today + chrono::Months::new(1)),
+                    resets_at: Some(today + chrono::Months::new(1)),
                     stops_usage: false,
                 },
                 vec![],
@@ -1826,7 +1807,7 @@ fn context_name(context: &EmailContext) -> &'static str {
         EmailContext::PaymentReminder { .. } => "payment_reminder",
         EmailContext::WalletBalanceLow { .. } => "wallet_balance_low",
         EmailContext::AutoTopUpFailed { .. } => "auto_top_up_failed",
-        EmailContext::BudgetAlert { .. } => "budget_alert",
+        EmailContext::SpendLimitAlert { .. } => "spend_limit_alert",
         EmailContext::SubscriptionCancelled { .. } => "subscription_cancelled",
         EmailContext::PaymentMethodExpiring { .. } => "payment_method_expiring",
         EmailContext::PaymentMethodRequested { .. } => "payment_method_requested",

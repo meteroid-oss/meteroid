@@ -63,8 +63,8 @@ const CUSTOMER_READ_METHODS: &[(&str, &[&str])] = &[
         &["PreviewAutoTopUp"],
     ),
     (
-        "meteroid.portal.budgets.v1.PortalBudgetsService",
-        &["ListBudgets"],
+        "meteroid.portal.spendlimits.v1.PortalSpendLimitsService",
+        &["ListSpendLimits"],
     ),
     (
         "meteroid.portal.checkout.v1.PortalCheckoutService",
@@ -90,7 +90,7 @@ const MODULE_CUSTOMER_READ_METHODS: &[(&str, &[&str])] = &[(
 const DELEGATED_READ_ONLY_SERVICES: &[&str] = &[
     "meteroid.portal.wallets.v1.PortalWalletsService",
     "meteroid.portal.walletcontrols.v1.PortalWalletControlsService",
-    "meteroid.portal.budgets.v1.PortalBudgetsService",
+    "meteroid.portal.spendlimits.v1.PortalSpendLimitsService",
 ];
 
 fn delegated_allows(gm: &GrpcServiceMethod) -> bool {
@@ -254,7 +254,7 @@ pub fn authorize_portal(
                 && !gm.service.starts_with("meteroid.portal.subscription.")
                 && !gm.service.starts_with("meteroid.portal.wallets.")
                 && !gm.service.starts_with("meteroid.portal.walletcontrols.")
-                && !gm.service.starts_with("meteroid.portal.budgets.")
+                && !gm.service.starts_with("meteroid.portal.spendlimits.")
                 && !gm.service.starts_with("meteroid.portal.retention.")
                 && !gm.service.starts_with("meteroid.portal.migration.")
             {
@@ -511,14 +511,14 @@ mod tests {
             .map(|_| ())
             .map_err(|status| status.code())
         };
-        const BUDGETS: &str = "meteroid.portal.budgets.v1.PortalBudgetsService";
+        const SPEND_LIMITS: &str = "meteroid.portal.spendlimits.v1.PortalSpendLimitsService";
         for (service, method) in [
             (WALLETS, "TopUpWallet"),
             (WALLET_CONTROLS, "SetAutoTopUp"),
             (WALLETS, "RedeemCode"),
-            (BUDGETS, "CreateBudget"),
-            (BUDGETS, "UpdateBudget"),
-            (BUDGETS, "DeleteBudget"),
+            (SPEND_LIMITS, "CreateSpendLimit"),
+            (SPEND_LIMITS, "UpdateSpendLimit"),
+            (SPEND_LIMITS, "DeleteSpendLimit"),
         ] {
             assert_eq!(
                 authorize(service, method),
@@ -529,7 +529,7 @@ mod tests {
         for (service, method) in [
             (WALLETS, "GetBalances"),
             (WALLETS, "QuoteTopUp"),
-            (BUDGETS, "ListBudgets"),
+            (SPEND_LIMITS, "ListSpendLimits"),
             (SUBSCRIPTION, "ConfirmPlanChange"),
             (SHARED, "SetupIntent"),
         ] {

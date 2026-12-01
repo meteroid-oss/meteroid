@@ -153,25 +153,26 @@ reversed-payment-amount = Rimborsato o contestato
 status-low-balance = Saldo basso
 status-paused = Sospesa
 
-## Budget (tipi budget_threshold, budget_exceeded). $level è una percentuale, $budget un importo formattato.
-budget-threshold-subject = La Sua spesa { $company } ha raggiunto il { $level } del budget
-budget-threshold-heading = La Sua spesa ha raggiunto il { $level } del budget
-budget-threshold-intro = La Sua spesa di questo periodo ha raggiunto il { $level } del budget di { $budget }. Include i consumi non ancora fatturati.
-budget-exceeded-subject = La Sua spesa { $company } ha raggiunto il budget
-budget-exceeded-heading = La Sua spesa ha raggiunto il budget
-budget-exceeded-intro = La Sua spesa di questo periodo ha raggiunto il budget di { $budget }. Include i consumi non ancora fatturati.
-budget-notify-only = Questo budget La avvisa soltanto. Non limita il Suo accesso.
-budget-stops-usage-ahead = Quando la Sua spesa raggiunge questo budget, l'accesso ai consumi che conteggia può essere limitato fino al prossimo periodo di fatturazione. I consumi registrati fino ad allora vengono comunque addebitati.
-budget-stops-usage-now = La Sua spesa ha raggiunto questo budget: l'accesso ai consumi che conteggia può essere limitato fino all'inizio del prossimo periodo di fatturazione o finché il budget non viene aumentato. I consumi registrati fino ad allora vengono comunque addebitati.
-budget-stops-usage-ahead-open = Quando la Sua spesa raggiunge questo budget, l'accesso ai consumi che conteggia può essere limitato finché il budget non viene aumentato. I consumi registrati fino ad allora vengono comunque addebitati.
-budget-stops-usage-now-open = La Sua spesa ha raggiunto questo budget: l'accesso ai consumi che conteggia può essere limitato finché il budget non viene aumentato. I consumi registrati fino ad allora vengono comunque addebitati.
-budget-spend = Spesa del periodo
-budget-amount = Budget
+## Limite di spesa (tipi spend_limit_threshold, spend_limit_reached). $level è una percentuale, $limit un importo formattato, $date una data estesa.
+spend-limit-threshold-subject = I tuoi costi di utilizzo presso { $company } hanno raggiunto il { $level } del tuo limite di spesa
+spend-limit-threshold-heading = I tuoi costi di utilizzo hanno raggiunto il { $level } del tuo limite di spesa
+spend-limit-threshold-intro = I tuoi costi di utilizzo in questo periodo di fatturazione hanno raggiunto il { $level } del tuo limite di spesa di { $limit }, incluso l'utilizzo non ancora fatturato.
+spend-limit-reached-subject = I tuoi costi di utilizzo presso { $company } hanno raggiunto il tuo limite di spesa
+spend-limit-reached-heading = I tuoi costi di utilizzo hanno raggiunto il tuo limite di spesa
+spend-limit-reached-intro = I tuoi costi di utilizzo in questo periodo di fatturazione hanno raggiunto il tuo limite di spesa di { $limit }, incluso l'utilizzo non ancora fatturato.
+spend-limit-notify-only = Questo limite invia solo avvisi: il tuo utilizzo continua oltre.
+spend-limit-stops-ahead = Al raggiungimento di questo limite, il tuo utilizzo si interrompe fino al { $date } o finché il limite non viene aumentato.
+spend-limit-stops-now = Il tuo utilizzo è interrotto fino al { $date } o finché il limite non viene aumentato.
+spend-limit-stops-ahead-open = Al raggiungimento di questo limite, il tuo utilizzo si interrompe finché il limite non viene aumentato.
+spend-limit-stops-now-open = Il tuo utilizzo è interrotto finché il limite non viene aumentato.
+spend-limit-spend = Costi di utilizzo del periodo
+spend-limit-amount = Limite di spesa
+spend-limit-resets = Si azzera il
 notification-level = Livello di notifica
 period-start = Inizio del periodo
 period-end = Fine del periodo
-status-budget-alert = Avviso budget
-status-budget-reached = Budget raggiunto
+status-spend-limit-alert = Avviso limite di spesa
+status-spend-limit-reached = Limite di spesa raggiunto
 
 ## Disdetta (tipo subscription_cancelled). $plan è il nome del piano.
 subscription-cancelled-subject = La disdetta del Suo abbonamento { $company } è confermata

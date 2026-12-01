@@ -16,8 +16,8 @@ enum EmailKind {
   QUOTE_READY = 7;
   WALLET_BALANCE_LOW = 8;
   AUTO_TOP_UP_FAILED = 9;
-  BUDGET_THRESHOLD = 10;
-  BUDGET_EXCEEDED = 11;
+  SPEND_LIMIT_THRESHOLD = 10;
+  SPEND_LIMIT_REACHED = 11;
   QUOTE_ACCEPTED = 12;
   SUBSCRIPTION_CANCELLED = 13;
   // Billing moved from another provider: the customer adds a payment method.

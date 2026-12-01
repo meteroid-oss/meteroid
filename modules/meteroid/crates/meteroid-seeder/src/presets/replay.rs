@@ -33,7 +33,7 @@ use meteroid_domain::{
     CustomerPaymentMethodNew, EntitlementNew, FullPlan, Invoice, LineItemKind,
     PaymentMethodsConfig, SubscriptionNew, SubscriptionPatch,
 };
-use meteroid_store::hooks::SeededBudget;
+use meteroid_store::hooks::SeededSpendLimit;
 use meteroid_store::repositories::credit::customer_credit::DEFAULT_PRIORITY;
 use meteroid_store::repositories::credit::customer_credit_wallets::FundCustomerCreditWallet;
 use meteroid_store::repositories::customer_connection::CustomerConnectionInterface;
@@ -50,8 +50,8 @@ use uuid::Uuid;
 
 use crate::presets::credits::HistoryUsage;
 use crate::presets::scenarios::domain::{
-    AutoTopUpAmount, AutoTopUpSpec, BlockSpec, BudgetSpec, CardSpec, Collection, Customer, FeeType,
-    Plan, Scenario,
+    AutoTopUpAmount, AutoTopUpSpec, BlockSpec, CardSpec, Collection, Customer, FeeType, Plan,
+    Scenario, SpendLimitSpec,
 };
 use crate::presets::scenarios::timeline::{
     Action, CardHandle, ChargeOutcome, Clock, DeclineReason, GrantRef, History, InvoiceExpectation,
@@ -576,14 +576,14 @@ impl<'r, 'a> Replayer<'r, 'a> {
                     )
                     .await?;
             }
-            Action::SetBudget(spec) => {
+            Action::SetSpendLimit(spec) => {
                 let currency = self.accounts[index].customer.currency.clone();
                 self.store()
                     .hooks
                     .credit
-                    .seed_budget(
+                    .seed_spend_limit(
                         self.services(),
-                        budget(
+                        spend_limit(
                             tenant_id,
                             customer_id,
                             &currency,
@@ -1214,7 +1214,7 @@ fn describe(action: &Action) -> String {
             format!("configure the {denomination} wallet")
         }
         Action::SetEntitlementOverride(spec) => format!("{} limit", spec.feature_code),
-        Action::SetBudget(_) => "budget".to_string(),
+        Action::SetSpendLimit(_) => "spend_limit".to_string(),
     }
 }
 
@@ -1432,19 +1432,19 @@ pub(super) fn limit_row(
     }
 }
 
-pub(super) fn budget(
+pub(super) fn spend_limit(
     tenant_id: TenantId,
     customer_id: CustomerId,
     currency: &str,
-    spec: &BudgetSpec,
+    spec: &SpendLimitSpec,
     units: &HashMap<String, CreditUnit>,
-) -> StoreResult<SeededBudget> {
-    Ok(SeededBudget {
+) -> StoreResult<SeededSpendLimit> {
+    Ok(SeededSpendLimit {
         tenant_id,
         customer_id,
         currency: currency.to_string(),
         amount_minor: minor(spec.amount, currency, units)?,
-        hard: spec.hard,
+        stop: spec.stop,
     })
 }
 

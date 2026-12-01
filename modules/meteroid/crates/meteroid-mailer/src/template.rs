@@ -555,8 +555,8 @@ pub struct PriceChangeNoticeContent {
 }
 
 #[derive(TemplateSimple)]
-#[template(path = "budget_alert.stpl")]
-pub struct BudgetAlertContent {
+#[template(path = "spend_limit_alert.stpl")]
+pub struct SpendLimitAlertContent {
     pub heading: String,
     pub intro: String,
     pub summary: SummaryBoxTemplate,

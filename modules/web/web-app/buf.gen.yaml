@@ -76,7 +76,7 @@ types:
     - meteroid.api.offers.v1.OffersService
     - meteroid.api.tenants.v1.TenantsService
     - meteroid.api.users.v1.UsersService
-    - meteroid.api.budgets.v1.BudgetsService
+    - meteroid.api.spendlimits.v1.SpendLimitsService
     - meteroid.api.wallets.v1.WalletsService
     - meteroid.api.walletcontrols.v1.WalletControlsService
     - meteroid.api.organizations.v1.OrganizationsService
@@ -108,7 +108,7 @@ types:
     - meteroid.portal.dashboard.v1.PortalDashboardService
     - meteroid.portal.wallets.v1.PortalWalletsService
     - meteroid.portal.walletcontrols.v1.PortalWalletControlsService
-    - meteroid.portal.budgets.v1.PortalBudgetsService
+    - meteroid.portal.spendlimits.v1.PortalSpendLimitsService
     - meteroid.portal.retention.v1.PortalRetentionService
 plugins:
   - plugin: buf.build/bufbuild/es:v2.12.0

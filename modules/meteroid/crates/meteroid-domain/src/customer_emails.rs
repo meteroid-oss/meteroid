@@ -4,8 +4,9 @@ use crate::errors::{StoreError, StoreErrorReport};
 use crate::payment_reminders::{Audience, SendWindow};
 use chrono::NaiveDateTime;
 use common_domain::ids::{
-    BudgetId, CreditNoteId, CreditOperationId, CustomerId, CustomerPaymentMethodId, InvoiceId,
-    InvoicingEntityId, PaymentReminderSequenceId, PaymentTransactionId, SubscriptionId, WalletId,
+    CreditNoteId, CreditOperationId, CustomerId, CustomerPaymentMethodId, InvoiceId,
+    InvoicingEntityId, PaymentReminderSequenceId, PaymentTransactionId, SpendLimitId,
+    SubscriptionId, WalletId,
 };
 use diesel_models::email_kind_audience::EmailKindAudienceRow;
 use diesel_models::enums::EmailKindAudienceModeEnum;
@@ -48,8 +49,8 @@ pub enum EmailKind {
     QuoteAccepted,
     WalletBalanceLow,
     AutoTopUpFailed,
-    BudgetThreshold,
-    BudgetExceeded,
+    SpendLimitThreshold,
+    SpendLimitReached,
     /// A cancellation was recorded: the customer's confirmation in text form (§ 312k BGB).
     SubscriptionCancelled,
     /// The card a subscription is charged on expires soon; the link updates it.
@@ -105,8 +106,8 @@ impl EmailKind {
                 | Self::QuoteAccepted
                 | Self::WalletBalanceLow
                 | Self::AutoTopUpFailed
-                | Self::BudgetThreshold
-                | Self::BudgetExceeded
+                | Self::SpendLimitThreshold
+                | Self::SpendLimitReached
                 | Self::SubscriptionCancelled
                 | Self::PaymentMethodExpiring
                 | Self::PaymentMethodRequested
@@ -368,16 +369,16 @@ pub enum EmailContext {
         #[serde(default)]
         payment_reversed: bool,
     },
-    /// The spend at the crossing, as the `budget.*` event reported it.
-    BudgetAlert {
+    /// The spend at the crossing, as the `spend_limit.*` event reported it.
+    SpendLimitAlert {
         customer_id: CustomerId,
-        budget_id: BudgetId,
+        spend_limit_id: SpendLimitId,
         currency: String,
         level_pct: u32,
         used_minor: i64,
         amount_minor: i64,
-        window_start: NaiveDateTime,
-        window_end: Option<NaiveDateTime>,
+        action: crate::usage_alert_events::SpendLimitAction,
+        resets_at: Option<chrono::NaiveDate>,
     },
     /// The cancellation as recorded: requested at `received_at`, ending the subscription at
     /// `ends_at` (an instant, or the midnight starting its end date).
@@ -532,16 +533,16 @@ impl From<PreviousPaymentMethod> for meteroid_mailer::render::PreviousMethod {
 }
 
 impl EmailContext {
-    pub fn budget_alert(event: &crate::usage_alert_events::BudgetAlertEvent) -> Self {
-        Self::BudgetAlert {
+    pub fn spend_limit_alert(event: &crate::usage_alert_events::SpendLimitAlertEvent) -> Self {
+        Self::SpendLimitAlert {
             customer_id: event.customer_id,
-            budget_id: event.budget_id,
+            spend_limit_id: event.spend_limit_id,
             currency: event.currency.clone(),
             level_pct: event.threshold_pct,
             used_minor: event.used_minor,
             amount_minor: event.amount_minor,
-            window_start: event.window_start,
-            window_end: event.window_end,
+            action: event.action,
+            resets_at: event.resets_at,
         }
     }
 
@@ -554,7 +555,7 @@ impl EmailContext {
             Self::CreditNote { .. }
             | Self::WalletBalanceLow { .. }
             | Self::AutoTopUpFailed { .. }
-            | Self::BudgetAlert { .. }
+            | Self::SpendLimitAlert { .. }
             | Self::SubscriptionCancelled { .. }
             | Self::PaymentMethodExpiring { .. }
             | Self::PaymentMethodRequested { .. }
@@ -571,7 +572,7 @@ impl EmailContext {
         match self {
             Self::WalletBalanceLow { customer_id, .. }
             | Self::AutoTopUpFailed { customer_id, .. }
-            | Self::BudgetAlert { customer_id, .. }
+            | Self::SpendLimitAlert { customer_id, .. }
             | Self::SubscriptionCancelled { customer_id, .. }
             | Self::PaymentMethodExpiring { customer_id, .. }
             | Self::PaymentMethodRequested { customer_id, .. }

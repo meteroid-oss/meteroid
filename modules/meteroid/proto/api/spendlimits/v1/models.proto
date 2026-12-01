@@ -1,0 +1,57 @@
+syntax = "proto3";
+
+package meteroid.api.spendlimits.v1;
+
+import "google/protobuf/timestamp.proto";
+
+enum SpendLimitSetBy {
+  SPEND_LIMIT_SET_BY_UNSPECIFIED = 0;
+  SPEND_LIMIT_SET_BY_TENANT = 1;
+  SPEND_LIMIT_SET_BY_CUSTOMER = 2;
+}
+
+// What the limit's owner wants once it is reached. Meteroid only alerts and reports it: the
+// tenant's product stops usage, or not.
+enum SpendLimitAction {
+  SPEND_LIMIT_ACTION_UNSPECIFIED = 0;
+  SPEND_LIMIT_ACTION_NOTIFY = 1;
+  SPEND_LIMIT_ACTION_STOP = 2;
+}
+
+enum SpendLimitStatus {
+  SPEND_LIMIT_STATUS_UNSPECIFIED = 0;
+  // Not measured yet.
+  SPEND_LIMIT_STATUS_MEASURING = 1;
+  SPEND_LIMIT_STATUS_OK = 2;
+  // Past a threshold below 100%.
+  SPEND_LIMIT_STATUS_WARNING = 3;
+  SPEND_LIMIT_STATUS_REACHED = 4;
+  // No active subscription is billed in its currency, or it is archived.
+  SPEND_LIMIT_STATUS_INACTIVE = 5;
+}
+
+// The usage charges of the customer's current billing periods in one currency, with alerts at
+// percentages of an amount.
+message SpendLimit {
+  string id = 1;
+  string customer_id = 2;
+  string currency = 3;
+  // Minor units of the currency.
+  int64 amount = 4;
+  repeated uint32 thresholds = 5;
+  SpendLimitAction action = 6;
+  SpendLimitSetBy set_by = 7;
+  bool notify_customer = 8;
+  int32 version = 9;
+  SpendLimitStatus status = 10;
+  // Minor units; unset until measured.
+  optional int64 spend = 11;
+  // When the earliest current billing period ends. Dates, as YYYY-MM-DD.
+  optional string resets_at = 12;
+  optional google.protobuf.Timestamp as_of = 13;
+  optional google.protobuf.Timestamp archived_at = 14;
+  google.protobuf.Timestamp created_at = 15;
+  google.protobuf.Timestamp updated_at = 16;
+}
+
+message Thresholds { repeated uint32 values = 1; }

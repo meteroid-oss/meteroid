@@ -24,7 +24,6 @@ fn generate_grpc_types(root: &Path) -> Result<(), Report<BuildError>> {
         "bankaccounts",
         "batchjobs",
         "billablemetrics",
-        "budgets",
         "connect",
         "connectors",
         "consolidation",
@@ -81,6 +80,7 @@ fn generate_grpc_types(root: &Path) -> Result<(), Report<BuildError>> {
         "sqlqueries",
         "sso",
         "stats",
+        "spendlimits",
         "subscriptions",
         "subscriptionphases",
         "targets",
@@ -127,7 +127,7 @@ fn generate_grpc_types(root: &Path) -> Result<(), Report<BuildError>> {
     proto_files.push(root.join("proto/portal/dashboard/v1/dashboard.proto"));
     proto_files.push(root.join("proto/portal/wallets/v1/wallets.proto"));
     proto_files.push(root.join("proto/portal/walletcontrols/v1/walletcontrols.proto"));
-    proto_files.push(root.join("proto/portal/budgets/v1/budgets.proto"));
+    proto_files.push(root.join("proto/portal/spendlimits/v1/spendlimits.proto"));
     proto_files.push(root.join("proto/portal/retention/v1/retention.proto"));
 
     for proto_file in &proto_files {

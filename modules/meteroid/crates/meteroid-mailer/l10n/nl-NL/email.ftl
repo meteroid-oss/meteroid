@@ -153,25 +153,26 @@ reversed-payment-amount = Terugbetaald of betwist
 status-low-balance = Laag tegoed
 status-paused = Gepauzeerd
 
-## Budget (soorten budget_threshold, budget_exceeded). $level is een percentage, $budget een opgemaakt bedrag.
-budget-threshold-subject = Uw uitgaven bij { $company } hebben { $level } van uw budget bereikt
-budget-threshold-heading = Uw uitgaven hebben { $level } van uw budget bereikt
-budget-threshold-intro = Uw uitgaven in deze periode hebben { $level } van uw budget van { $budget } bereikt. Ze omvatten gebruik dat nog niet is gefactureerd.
-budget-exceeded-subject = Uw uitgaven bij { $company } hebben uw budget bereikt
-budget-exceeded-heading = Uw uitgaven hebben uw budget bereikt
-budget-exceeded-intro = Uw uitgaven in deze periode hebben uw budget van { $budget } bereikt. Ze omvatten gebruik dat nog niet is gefactureerd.
-budget-notify-only = Dit budget waarschuwt u alleen. Het beperkt uw toegang niet.
-budget-stops-usage-ahead = Zodra uw uitgaven dit budget bereiken, kan de toegang tot het gebruik dat ervoor telt beperkt worden tot de volgende factuurperiode. Gebruik dat tot dan is geregistreerd, wordt nog steeds gefactureerd.
-budget-stops-usage-now = Uw uitgaven hebben dit budget bereikt: de toegang tot het gebruik dat ervoor telt kan beperkt worden tot de volgende factuurperiode begint of het budget wordt verhoogd. Gebruik dat tot dan is geregistreerd, wordt nog steeds gefactureerd.
-budget-stops-usage-ahead-open = Zodra uw uitgaven dit budget bereiken, kan de toegang tot het gebruik dat ervoor telt beperkt worden tot het budget wordt verhoogd. Gebruik dat tot dan is geregistreerd, wordt nog steeds gefactureerd.
-budget-stops-usage-now-open = Uw uitgaven hebben dit budget bereikt: de toegang tot het gebruik dat ervoor telt kan beperkt worden tot het budget wordt verhoogd. Gebruik dat tot dan is geregistreerd, wordt nog steeds gefactureerd.
-budget-spend = Uitgaven in de periode
-budget-amount = Budget
+## Uitgavenlimiet (soorten spend_limit_threshold, spend_limit_reached). $level is een percentage, $limit een opgemaakt bedrag, $date een lange datum.
+spend-limit-threshold-subject = Je gebruikskosten bij { $company } hebben { $level } van je uitgavenlimiet bereikt
+spend-limit-threshold-heading = Je gebruikskosten hebben { $level } van je uitgavenlimiet bereikt
+spend-limit-threshold-intro = Je gebruikskosten in deze factuurperiode hebben { $level } van je uitgavenlimiet van { $limit } bereikt, inclusief nog niet gefactureerd gebruik.
+spend-limit-reached-subject = Je gebruikskosten bij { $company } hebben je uitgavenlimiet bereikt
+spend-limit-reached-heading = Je gebruikskosten hebben je uitgavenlimiet bereikt
+spend-limit-reached-intro = Je gebruikskosten in deze factuurperiode hebben je uitgavenlimiet van { $limit } bereikt, inclusief nog niet gefactureerd gebruik.
+spend-limit-notify-only = Deze limiet stuurt alleen meldingen: je gebruik gaat erboven door.
+spend-limit-stops-ahead = Bij deze limiet stopt je gebruik tot { $date } of tot de limiet wordt verhoogd.
+spend-limit-stops-now = Je gebruik is gestopt tot { $date } of tot de limiet wordt verhoogd.
+spend-limit-stops-ahead-open = Bij deze limiet stopt je gebruik tot de limiet wordt verhoogd.
+spend-limit-stops-now-open = Je gebruik is gestopt tot de limiet wordt verhoogd.
+spend-limit-spend = Gebruikskosten deze periode
+spend-limit-amount = Uitgavenlimiet
+spend-limit-resets = Wordt gereset op
 notification-level = Meldingsniveau
 period-start = Begin van de periode
 period-end = Einde van de periode
-status-budget-alert = Budgetwaarschuwing
-status-budget-reached = Budget bereikt
+status-spend-limit-alert = Melding uitgavenlimiet
+status-spend-limit-reached = Uitgavenlimiet bereikt
 
 ## Opzegging (soort subscription_cancelled). $plan is de naam van het abonnement.
 subscription-cancelled-subject = Uw opzegging bij { $company } is bevestigd

@@ -471,7 +471,6 @@ fn check_reason(reason: CheckReason, value: Option<&GrantValue>) -> EntitlementC
         },
         CheckReason::CreditExhausted => EntitlementCheckReason::InsufficientBalance,
         CheckReason::LimitReached => EntitlementCheckReason::LimitReached,
-        CheckReason::BudgetExceeded => EntitlementCheckReason::BudgetExceeded,
         CheckReason::ResourceRequired => EntitlementCheckReason::ResourceRequired,
         CheckReason::NotSubscribed => EntitlementCheckReason::NotSubscribed,
         CheckReason::MetricNotFound => EntitlementCheckReason::MetricNotFound,
@@ -959,12 +958,6 @@ mod tests {
                 Some(&limit),
                 R::LimitReached,
                 "LIMIT_REACHED",
-            ),
-            (
-                C::BudgetExceeded,
-                Some(&limit),
-                R::BudgetExceeded,
-                "BUDGET_EXCEEDED",
             ),
         ] {
             let named = check_reason(reason, value);

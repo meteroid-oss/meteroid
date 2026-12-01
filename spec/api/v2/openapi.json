@@ -27972,7 +27972,6 @@
           "not_entitled",
           "usage_unavailable",
           "limit_reached",
-          "budget_exceeded",
           "credit_exhausted"
         ],
         "x-extensible-enum": [
@@ -27982,7 +27981,6 @@
           "not_entitled",
           "usage_unavailable",
           "limit_reached",
-          "budget_exceeded",
           "credit_exhausted"
         ]
       },
@@ -33897,6 +33895,13 @@
             "format": "date-time",
             "description": "When a refusal may lift: the latest reset among the refusing levels when each is a limit\nthat resets, or 30 seconds ahead when usage could not be read."
           },
+          "spend_limits_reached": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpendLimitReached"
+            },
+            "description": "The customer's spend limits whose usage charges reached their amount. They never make\nthe check refuse: stopping usage at a limit whose `action` is `stop` is up to you."
+          },
           "usage_source": {
             "$ref": "#/components/schemas/UsageSource"
           },
@@ -37575,7 +37580,7 @@
       },
       "MeDelegation": {
         "type": "object",
-        "description": "What delegated credentials (a Connect app's access token, or a platform's API key acting for\na connected account) may reach. The routes that charge, credit or record money (top-ups,\ncredit grants, wallet writes, budgets, invoice payments) stay refused to them.",
+        "description": "What delegated credentials (a Connect app's access token, or a platform's API key acting for\na connected account) may reach. The routes that charge, credit or record money (top-ups,\ncredit grants, wallet writes, spend limits, invoice payments) stay refused to them.",
         "required": [
           "platform_organization"
         ],
@@ -44321,6 +44326,50 @@
           }
         }
       },
+      "SpendLimitReached": {
+        "type": "object",
+        "description": "A spend limit whose usage charges reached its amount (Enterprise edition).",
+        "required": [
+          "id",
+          "currency",
+          "amount",
+          "spend",
+          "action",
+          "set_by"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "example": "stop"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In minor units of `currency`."
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "id": {
+            "type": "string"
+          },
+          "resets_at": {
+            "type": "string",
+            "format": "date",
+            "description": "When the earliest current billing period ends."
+          },
+          "set_by": {
+            "type": "string",
+            "example": "customer"
+          },
+          "spend": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Usage charges of the current billing periods, in minor units."
+          }
+        }
+      },
       "SubLine": {
         "type": "object",
         "description": "A part of a line: a tier of a seat or usage price, a package, a rate of one dimension value.",
@@ -50073,7 +50122,7 @@
     },
     {
       "name": "Customers",
-      "description": "Who is billed: named by id or by external id, with their addresses, tax and invoicing settings and portal token, and what is theirs under the customer's path: what they may use (the snapshot, the check, usage counted by your app, overrides), their resources, credit per currency or credit unit (wallets, grants, the ledger, top-ups), usage, and budgets (a plan feature)."
+      "description": "Who is billed: named by id or by external id, with their addresses, tax and invoicing settings and portal token, and what is theirs under the customer's path: what they may use (the snapshot, the check, usage counted by your app, overrides), their resources, credit per currency or credit unit (wallets, grants, the ledger, top-ups), usage, and spend limits (a plan feature)."
     },
     {
       "name": "Entitlements",

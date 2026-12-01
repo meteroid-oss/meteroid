@@ -59,43 +59,37 @@ fn batches_in_order(
 #[cfg(test)]
 mod tests {
     use super::batches_in_order;
-    use common_domain::ids::{BaseId, BudgetId, CustomerId, EventId, TenantId};
+    use common_domain::ids::{BaseId, CustomerId, EventId, SpendLimitId, TenantId};
     use meteroid_domain::outbox_event::OutboxEvent;
-    use meteroid_domain::usage_alert_events::{AlertReading, BudgetAlertEvent};
-    use rust_decimal_macros::dec;
+    use meteroid_domain::usage_alert_events::{
+        SpendLimitAction, SpendLimitAlertEvent, SpendLimitSetBy,
+    };
 
-    fn budget_alert(threshold_pct: u32) -> OutboxEvent {
-        OutboxEvent::budget_alert(BudgetAlertEvent::new(
-            EventId::new(),
-            TenantId::new(),
-            CustomerId::new(),
-            BudgetId::new(),
-            "EUR".to_owned(),
-            None,
-            AlertReading {
-                customer_alias: None,
-                metric_code: None,
-                group: None,
-                threshold_pct,
-                used: dec!(12000),
-                limit: dec!(10000),
-                window_start: chrono::NaiveDate::from_ymd_opt(2026, 10, 1)
-                    .unwrap()
-                    .and_hms_opt(0, 0, 0)
-                    .unwrap(),
-                window_end: None,
-                as_of: common_clock::now(),
-            },
-        ))
+    fn spend_limit_alert(threshold_pct: u32) -> OutboxEvent {
+        OutboxEvent::spend_limit_alert(SpendLimitAlertEvent {
+            id: EventId::new(),
+            tenant_id: TenantId::new(),
+            customer_id: CustomerId::new(),
+            customer_alias: None,
+            spend_limit_id: SpendLimitId::new(),
+            currency: "EUR".to_owned(),
+            threshold_pct,
+            used_minor: 12_000,
+            amount_minor: 10_000,
+            action: SpendLimitAction::Notify,
+            set_by: SpendLimitSetBy::Tenant,
+            resets_at: None,
+            as_of: common_clock::now(),
+        })
     }
 
     #[test]
     fn events_are_batched_in_the_order_they_are_given() {
         let batches = batches_in_order(vec![
-            budget_alert(50),
-            budget_alert(80),
-            budget_alert(100),
-            budget_alert(50),
+            spend_limit_alert(50),
+            spend_limit_alert(80),
+            spend_limit_alert(100),
+            spend_limit_alert(50),
         ])
         .unwrap();
         let keys = batches
@@ -105,9 +99,9 @@ mod tests {
         assert_eq!(
             keys,
             vec![
-                (BudgetAlertEvent::THRESHOLD_ROUTING_KEY, 2),
-                (BudgetAlertEvent::EXCEEDED_ROUTING_KEY, 1),
-                (BudgetAlertEvent::THRESHOLD_ROUTING_KEY, 1),
+                (SpendLimitAlertEvent::THRESHOLD_ROUTING_KEY, 2),
+                (SpendLimitAlertEvent::REACHED_ROUTING_KEY, 1),
+                (SpendLimitAlertEvent::THRESHOLD_ROUTING_KEY, 1),
             ]
         );
     }

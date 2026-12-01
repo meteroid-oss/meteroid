@@ -153,25 +153,26 @@ reversed-payment-amount = 已退款或有争议的金额
 status-low-balance = 余额不足
 status-paused = 已暂停
 
-## Budget (kinds budget_threshold, budget_exceeded). $level is a percentage, $budget formatted money.
-budget-threshold-subject = 您的{ $company }支出已达到预算的 { $level }
-budget-threshold-heading = 您的支出已达到预算的 { $level }
-budget-threshold-intro = 本周期支出已达到 { $budget } 预算的 { $level }，其中包括尚未开票的用量。
-budget-exceeded-subject = 您的{ $company }支出已达到预算上限
-budget-exceeded-heading = 您的支出已达到预算上限
-budget-exceeded-intro = 本周期支出已达到 { $budget } 的预算上限，其中包括尚未开票的用量。
-budget-notify-only = 此预算仅用于通知，不会限制您的访问。
-budget-stops-usage-ahead = 支出达到此预算后，该预算涵盖的用量服务可能会被限制使用，直至下一个计费周期开始。在此之前产生的用量仍会照常计费。
-budget-stops-usage-now = 您的支出已达到此预算：该预算涵盖的用量服务可能会被限制使用，直至下一个计费周期开始或预算上调。在此之前产生的用量仍会照常计费。
-budget-stops-usage-ahead-open = 支出达到此预算后，该预算涵盖的用量服务可能会被限制使用，直至预算上调。在此之前产生的用量仍会照常计费。
-budget-stops-usage-now-open = 您的支出已达到此预算：该预算涵盖的用量服务可能会被限制使用，直至预算上调。在此之前产生的用量仍会照常计费。
-budget-spend = 本周期支出
-budget-amount = 预算
+## 支出上限（类型 spend_limit_threshold、spend_limit_reached）。$level 为百分比，$limit 为格式化金额，$date 为长日期。
+spend-limit-threshold-subject = 您在 { $company } 的用量费用已达到支出上限的 { $level }
+spend-limit-threshold-heading = 您的用量费用已达到支出上限的 { $level }
+spend-limit-threshold-intro = 您本计费周期的用量费用已达到 { $limit } 支出上限的 { $level }，包括尚未开票的用量。
+spend-limit-reached-subject = 您在 { $company } 的用量费用已达到支出上限
+spend-limit-reached-heading = 您的用量费用已达到支出上限
+spend-limit-reached-intro = 您本计费周期的用量费用已达到 { $limit } 的支出上限，包括尚未开票的用量。
+spend-limit-notify-only = 此上限仅发送提醒：超出后您的使用仍会继续。
+spend-limit-stops-ahead = 达到此上限后，您的使用将暂停至 { $date } 或直到上限提高。
+spend-limit-stops-now = 您的使用已暂停至 { $date } 或直到上限提高。
+spend-limit-stops-ahead-open = 达到此上限后，您的使用将暂停，直到上限提高。
+spend-limit-stops-now-open = 您的使用已暂停，直到上限提高。
+spend-limit-spend = 本期用量费用
+spend-limit-amount = 支出上限
+spend-limit-resets = 重置日期
 notification-level = 通知阈值
 period-start = 周期开始
 period-end = 周期结束
-status-budget-alert = 预算提醒
-status-budget-reached = 已达预算
+status-spend-limit-alert = 支出上限提醒
+status-spend-limit-reached = 已达支出上限
 
 ## Subscription cancellation (kind subscription_cancelled). $plan is the plan name.
 subscription-cancelled-subject = 您的{ $company }订阅取消已确认

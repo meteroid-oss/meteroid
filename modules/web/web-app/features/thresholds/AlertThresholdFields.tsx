@@ -2,11 +2,11 @@ import { Input, Label } from '@md/ui'
 
 import { parseThresholds } from './thresholds'
 
-const preview = (values: string, limit: string): string => {
+const preview = (values: string, limit: string, maxPercent?: number): string => {
   const numericLimit = Number(limit)
   if (!limit.trim() || !Number.isFinite(numericLimit)) return ''
   try {
-    return parseThresholds(values)
+    return parseThresholds(values, maxPercent)
       .map(pct => `${pct}% of ${limit.trim()} = ${Number(((numericLimit * pct) / 100).toFixed(9))}`)
       .join('; ')
   } catch {
@@ -18,14 +18,16 @@ export const AlertThresholdFields = ({
   values,
   limit,
   error,
+  maxPercent,
   onChange,
 }: {
   values: string
   limit: string
   error?: string
+  maxPercent?: number
   onChange: (values: string) => void
 }) => {
-  const example = values.trim() ? preview(values, limit) : ''
+  const example = values.trim() ? preview(values, limit, maxPercent) : ''
   return (
     <div className="space-y-2">
       <Label>Alert thresholds (optional)</Label>
