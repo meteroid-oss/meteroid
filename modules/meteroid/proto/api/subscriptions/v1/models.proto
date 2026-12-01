@@ -24,6 +24,30 @@ enum SubscriptionStatus {
   ABORTED = 7; // cancelled before ever activating
 }
 
+enum SoldVia {
+  SOLD_VIA_SELF_SERVE = 0;
+  SOLD_VIA_QUOTE = 1;
+  SOLD_VIA_APP = 2;
+  SOLD_VIA_API = 3;
+  SOLD_VIA_IMPORT = 4;
+}
+
+// How a contract term lets the subscription end before the term does (R-195).
+enum ContractLock {
+  CONTRACT_LOCK_NONE = 0;
+  CONTRACT_LOCK_AT_TERM_END = 1;
+  CONTRACT_LOCK_WITH_FEE = 2;
+}
+
+message ContractSummary {
+  // As YYYY-MM-DD: the current term's last day.
+  string term_end = 1;
+  bool auto_renew = 2;
+  // As YYYY-MM-DD: the last day the renewal can be opted out of; unset without notice.
+  optional string opt_out_deadline = 3;
+  ContractLock lock = 4;
+}
+
 message Subscription {
   string id = 1;
   string customer_id = 2;
@@ -81,6 +105,10 @@ message Subscription {
   optional string resource_id = 49;
   // Its trial as a list reads it; set by ListSubscriptions only.
   optional SubscriptionTrialSummary trial = 50;
+  // How it was sold (ADR-0022 §4); unset when unknown.
+  optional SoldVia sold_via = 51;
+  // Its contract term, in list responses; unset without one.
+  optional ContractSummary contract = 52;
 }
 
 message SubscriptionTrialSummary {
@@ -349,6 +377,14 @@ message CreateSubscription {
   optional OfferRequest offer = 34;
   // Unset: the plan version's phase template.
   optional CreationPhases phases = 35;
+  // Unset: the plan version's default term, if any.
+  optional CreationTerm term = 36;
+}
+
+// The contract term a subscription is created with, in place of its plan version's default;
+// without `term`: none.
+message CreationTerm {
+  optional meteroid.api.subscriptionphases.v1.QuoteTerm term = 1;
 }
 
 // The phases a subscription is created with, at offsets from its billing start, in place of its

@@ -11,7 +11,9 @@ use error_stack::Report;
 use scoped_futures::ScopedFutureExt;
 
 use crate::services::Services;
-use crate::services::subscriptions::lock_in::{milestone_row_id, one_time_row};
+use crate::services::subscriptions::lock_in::{
+    milestone_row_id, one_time_row, termination_fee_row_id,
+};
 use meteroid_domain::StoreResult;
 use meteroid_domain::SubscriptionDetails;
 use meteroid_domain::errors::StoreError;
@@ -505,6 +507,35 @@ impl crate::services::ServicesEdge {
     pub async fn bill_due_milestones(&self, today: NaiveDate) -> StoreResult<usize> {
         self.services.bill_due_milestones(today).await
     }
+}
+
+/// A fee row a subscription's contract bills apart from its plan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContractCharge {
+    Milestone,
+    TerminationFee,
+}
+
+/// The fee rows of `subscription_id` its contract writes: its milestones' and its termination
+/// fee's, by the ids they are always written with.
+pub async fn contract_charges(
+    store: &crate::Store,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+) -> StoreResult<
+    std::collections::HashMap<common_domain::ids::SubscriptionPriceComponentId, ContractCharge>,
+> {
+    let mut conn = store.get_conn().await?;
+    let mut charges: std::collections::HashMap<_, _> =
+        db(SubscriptionMilestoneRow::list(&mut conn, tenant_id, subscription_id).await)?
+            .into_iter()
+            .map(|row| (milestone_row_id(row.id), ContractCharge::Milestone))
+            .collect();
+    charges.insert(
+        termination_fee_row_id(subscription_id),
+        ContractCharge::TerminationFee,
+    );
+    Ok(charges)
 }
 
 /// An event milestone dated by the operator still reads as signed: on its event.

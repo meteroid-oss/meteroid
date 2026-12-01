@@ -3302,6 +3302,22 @@ diesel::table! {
 }
 
 diesel::table! {
+    plan_version_term (plan_version_id) {
+        plan_version_id -> Uuid,
+        tenant_id -> Uuid,
+        term_months -> Int4,
+        auto_renew -> Bool,
+        renewal_months -> Int4,
+        notice_days -> Int4,
+        uplift_percent -> Nullable<Numeric>,
+        cancellation -> Text,
+        termination_fee_subunit -> Nullable<Int8>,
+        termination_fee_percent -> Nullable<Numeric>,
+        updated_at -> Timestamp,
+    }
+}
+
+diesel::table! {
     use diesel::sql_types::*;
     use super::sql_types::PortalResourceKindEnum;
 
@@ -5115,6 +5131,14 @@ diesel::table! {
 }
 
 diesel::table! {
+    volume_agreement_quote (quote_id) {
+        quote_id -> Uuid,
+        tenant_id -> Uuid,
+        agreement_id -> Uuid,
+    }
+}
+
+diesel::table! {
     webhook_in_event (id) {
         id -> Uuid,
         received_at -> Timestamptz,
@@ -5658,6 +5682,8 @@ diesel::joinable!(plan_version_option -> plan_version (plan_version_id));
 diesel::joinable!(plan_version_option -> tenant (tenant_id));
 diesel::joinable!(plan_version_phase -> plan_version (plan_version_id));
 diesel::joinable!(plan_version_phase -> tenant (tenant_id));
+diesel::joinable!(plan_version_term -> plan_version (plan_version_id));
+diesel::joinable!(plan_version_term -> tenant (tenant_id));
 diesel::joinable!(portal_token -> tenant (tenant_id));
 diesel::joinable!(price -> product (product_id));
 diesel::joinable!(price -> tenant (tenant_id));
@@ -5878,6 +5904,8 @@ diesel::joinable!(volume_agreement_member -> subscription (subscription_id));
 diesel::joinable!(volume_agreement_member -> volume_agreement (agreement_id));
 diesel::joinable!(volume_agreement_metric -> billable_metric (billable_metric_id));
 diesel::joinable!(volume_agreement_metric -> volume_agreement (agreement_id));
+diesel::joinable!(volume_agreement_quote -> quote (quote_id));
+diesel::joinable!(volume_agreement_quote -> volume_agreement (agreement_id));
 diesel::joinable!(webhook_in_event -> connector (provider_config_id));
 diesel::joinable!(webhook_out_attempt -> webhook_out_delivery (delivery_id));
 diesel::joinable!(webhook_out_delivery -> tenant (tenant_id));

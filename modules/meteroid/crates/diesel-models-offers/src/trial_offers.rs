@@ -96,3 +96,22 @@ pub struct QuoteTermRow {
     pub termination_fee_subunit: Option<i64>,
     pub termination_fee_percent: Option<rust_decimal::Decimal>,
 }
+
+/// The contract term a plan version's subscriptions start with, unless created with their own.
+#[derive(Debug, Clone, PartialEq, Queryable, Selectable, Insertable)]
+#[diesel(table_name = crate::schema::plan_version_term)]
+#[diesel(primary_key(plan_version_id))]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
+pub struct PlanVersionTermRow {
+    pub plan_version_id: PlanVersionId,
+    pub tenant_id: TenantId,
+    pub term_months: i32,
+    pub auto_renew: bool,
+    pub renewal_months: i32,
+    pub notice_days: i32,
+    pub uplift_percent: Option<rust_decimal::Decimal>,
+    pub cancellation: String,
+    pub termination_fee_subunit: Option<i64>,
+    pub termination_fee_percent: Option<rust_decimal::Decimal>,
+    pub updated_at: NaiveDateTime,
+}

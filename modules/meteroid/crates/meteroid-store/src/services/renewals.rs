@@ -56,6 +56,27 @@ fn term_of(row: &RenewalCandidateRow) -> Option<SubscriptionTermRow> {
     })
 }
 
+/// The current term of those of `ids` that have one, as of `today`.
+pub async fn list_contract_terms(
+    store: &Store,
+    tenant_id: TenantId,
+    ids: &[SubscriptionId],
+    today: NaiveDate,
+) -> StoreResult<HashMap<SubscriptionId, meteroid_domain::subscription_phases::SubscriptionTerm>> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut conn = store.get_conn().await?;
+    let rows = db(SubscriptionTermRow::list_with_anchor(&mut conn, &tenant_id, ids).await)?;
+    Ok(rows
+        .into_iter()
+        .map(|(row, anchor)| {
+            let anchor = u32::try_from(anchor).unwrap_or(1);
+            (row.subscription_id, terms::to_domain(&row, today, anchor))
+        })
+        .collect())
+}
+
 /// The next date after `today` that renews or ends the subscription (R-160).
 pub fn next_renewal(row: &RenewalCandidateRow, today: NaiveDate) -> Option<Renewal> {
     let anchor = u32::try_from(row.billing_day_anchor).unwrap_or(1);

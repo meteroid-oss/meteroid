@@ -227,6 +227,27 @@ async fn early_termination_with_a_fee() {
         .map(|line| line.amount_subtotal)
         .collect();
     assert_eq!(fees, vec![50_000]);
+    let charges = meteroid_store::services::contract_milestones::contract_charges(
+        env.store(),
+        TENANT_ID,
+        with_fee,
+    )
+    .await
+    .expect("contract charges");
+    let fee_line = env
+        .get_invoices(with_fee)
+        .await
+        .into_iter()
+        .flat_map(|invoice| invoice.line_items)
+        .find(|line| line.name == "Early termination fee")
+        .expect("the fee's line");
+    assert_eq!(
+        fee_line
+            .sub_component_id
+            .and_then(|id| charges.get(&id).copied()),
+        Some(meteroid_store::services::contract_milestones::ContractCharge::TerminationFee),
+        "the fee's line reads as the contract's"
+    );
     assert!(
         env.get_invoices(anytime)
             .await
@@ -277,4 +298,65 @@ async fn a_fee_on_the_fees_left_counts_the_months_to_the_term_end(#[future] test
             .is_none(),
         "the term's end is free"
     );
+}
+
+/// A term reads in the lists: its current end and opt-out deadline, the "term ends" filter, and
+/// the renewals within the window, without retention.
+#[rstest]
+#[tokio::test]
+async fn a_term_reads_in_lists_and_renewals(#[future] test_env: TestEnv) {
+    use meteroid_domain::PaginationRequest;
+    use meteroid_domain::filters::{FieldRef, Filter, FilterOperator};
+    use meteroid_store::repositories::SubscriptionInterface;
+    use meteroid_store::services::renewals;
+
+    let env = test_env.await;
+    env.set_now(at(1, 15, 12));
+    let termed = starter(&env).await;
+    let open = starter(&env).await;
+    locked(&env, termed, day(5, 1), Cancellation::AtTermEnd).await;
+    let today = day(1, 15);
+
+    let terms = renewals::list_contract_terms(env.store(), TENANT_ID, &[termed, open], today)
+        .await
+        .expect("terms");
+    assert_eq!(terms.len(), 1);
+    let term = &terms[&termed];
+    assert_eq!(term.term_end, day(5, 1));
+    assert_eq!(term.notice_cutoff, day(4, 21));
+    assert_eq!(term.cancellation, Cancellation::AtTermEnd);
+
+    let with_term = env
+        .store()
+        .list_subscriptions(
+            TENANT_ID,
+            None,
+            None,
+            None,
+            None,
+            vec![Filter {
+                field: FieldRef::parse("term_end"),
+                op: FilterOperator::IsSet,
+                values: vec![],
+            }],
+            None,
+            PaginationRequest {
+                page: 0,
+                per_page: Some(100),
+            },
+        )
+        .await
+        .expect("listed");
+    let ids: Vec<SubscriptionId> = with_term.items.iter().map(|s| s.id).collect();
+    assert!(ids.contains(&termed) && !ids.contains(&open), "{ids:?}");
+
+    let upcoming = renewals::list_upcoming(env.store(), TENANT_ID, 120, today, false)
+        .await
+        .expect("renewals");
+    assert!(
+        upcoming
+            .iter()
+            .any(|r| r.subscription_id == termed && r.date == day(5, 1))
+    );
+    assert!(upcoming.iter().all(|r| r.subscription_id != open));
 }

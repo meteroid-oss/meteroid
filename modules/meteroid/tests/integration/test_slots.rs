@@ -1762,5 +1762,6 @@ fn seats_at_custom_price(
         minimum_override: None,
         drop_minimum: false,
         phases: None,
+        term: Default::default(),
     }
 }

@@ -130,6 +130,7 @@ impl ServicesEdge {
                         minimum_override: None,
                         drop_minimum: false,
                         phases: Some(ask.phases.clone()),
+                        term: meteroid_domain::CreationTerm::None,
                     };
                     let created = self
                         .insert_subscription_batch_as_tx(

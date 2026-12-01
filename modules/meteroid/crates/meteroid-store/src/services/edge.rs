@@ -1386,10 +1386,10 @@ impl ServicesEdge {
                         )));
                     }
 
-                    if let Some(term) =
-                        crate::repositories::quotes::detailed_quote_tx(conn, tenant_id, quote_id)
-                            .await?
-                            .term
+                    if let Some(term) = crate::services::plan_phases::converted_quote_term_tx(
+                        conn, tenant_id, quote_id,
+                    )
+                    .await?
                     {
                         crate::services::subscriptions::terms::write_quote_term_tx(
                             &self.services,
@@ -1404,6 +1404,13 @@ impl ServicesEdge {
                         &self.services,
                         conn,
                         actor,
+                        tenant_id,
+                        quote_id,
+                        inserted.id,
+                    )
+                    .await?;
+                    crate::services::quote_volume_agreements::join_quote_agreement_tx(
+                        conn,
                         tenant_id,
                         quote_id,
                         inserted.id,
@@ -1616,6 +1623,14 @@ impl ServicesEdge {
             if !template.is_empty() {
                 sub.with_phases(template)?;
             }
+            let term = crate::services::plan_phases::creation_term_tx(
+                conn,
+                tenant_id,
+                sub.subscription.plan_version_id,
+                &params.term,
+            )
+            .await?;
+            sub.with_term(term)?;
         }
 
         let mut results = Vec::new();
@@ -1960,6 +1975,27 @@ impl ServicesEdge {
         .await
         .map(drop)
         .map_err(Into::into)
+    }
+
+    pub async fn get_plan_version_term(
+        &self,
+        tenant_id: TenantId,
+        plan_version_id: PlanVersionId,
+    ) -> StoreResult<Option<meteroid_domain::subscription_phases::QuoteTerm>> {
+        self.services
+            .get_plan_version_term(tenant_id, plan_version_id)
+            .await
+    }
+
+    pub async fn set_plan_version_term(
+        &self,
+        tenant_id: TenantId,
+        plan_version_id: PlanVersionId,
+        term: Option<meteroid_domain::subscription_phases::QuoteTerm>,
+    ) -> StoreResult<Option<meteroid_domain::subscription_phases::QuoteTerm>> {
+        self.services
+            .set_plan_version_term(tenant_id, plan_version_id, term)
+            .await
     }
 
     pub async fn get_quote_term(

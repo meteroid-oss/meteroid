@@ -2354,5 +2354,9 @@ pub(crate) async fn detailed_quote_tx(
         )
         .await?,
         offer,
+        volume_agreement: crate::services::quote_volume_agreements::quote_volume_agreement_tx(
+            conn, tenant_id, quote_id,
+        )
+        .await?,
     })
 }

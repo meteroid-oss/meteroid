@@ -1,4 +1,4 @@
-import { create } from '@bufbuild/protobuf';
+import { create } from '@bufbuild/protobuf'
 import { useMutation } from '@connectrpc/connect-query'
 import {
   Alert,
@@ -15,6 +15,7 @@ import { AlertTriangle, XCircle } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
+import { slotItems } from '@/edition'
 import { useQuery } from '@/lib/connectrpc'
 import { ScheduledEventType } from '@/rpc/api/subscriptions/v1/models_pb'
 import {
@@ -24,14 +25,14 @@ import {
 import {
   CancelSubscriptionRequest_BillingPeriodEndSchema,
   CancelSubscriptionRequest_ImmediateSchema,
-} from '@/rpc/api/subscriptions/v1/subscriptions_pb';
+} from '@/rpc/api/subscriptions/v1/subscriptions_pb'
 import { parseAndFormatDate } from '@/utils/date'
 
+import type { CancelOverride } from '@/edition/types'
 import type {
   CancelSubscriptionRequest_BillingPeriodEnd,
   CancelSubscriptionRequest_Immediate,
-} from '@/rpc/api/subscriptions/v1/subscriptions_pb';
-
+} from '@/rpc/api/subscriptions/v1/subscriptions_pb'
 
 interface CancelSubscriptionModalProps {
   subscriptionId: string
@@ -43,6 +44,8 @@ interface CancelSubscriptionModalProps {
 
 type CancellationTiming = 'immediate' | 'billing_period_end' | 'specific_date'
 
+const ContractSlot = slotItems('subscriptionCancel.contract')[0]
+
 export const CancelSubscriptionModal = ({
   subscriptionId,
   customerName,
@@ -53,6 +56,7 @@ export const CancelSubscriptionModal = ({
   const [reason, setReason] = useState('')
   const [timing, setTiming] = useState<CancellationTiming>('billing_period_end')
   const [specificDate, setSpecificDate] = useState('')
+  const [override, setOverride] = useState<CancelOverride>()
 
   const subscriptionQuery = useQuery(
     getSubscriptionDetails,
@@ -76,7 +80,25 @@ export const CancelSubscriptionModal = ({
     },
   })
 
+  const subscription = subscriptionQuery.data?.subscription
+  const endsOn =
+    timing === 'specific_date'
+      ? specificDate || undefined
+      : timing === 'billing_period_end'
+        ? subscription?.currentPeriodEnd
+        : undefined
+
   const onConfirm = async () => {
+    if (override?.submit) {
+      try {
+        await override.submit()
+        onSuccess?.()
+        onClose()
+      } catch (error) {
+        console.error('Cancellation error:', error)
+      }
+      return
+    }
     try {
       let effectiveAt:
         | { case: 'immediate'; value: CancelSubscriptionRequest_Immediate }
@@ -139,8 +161,16 @@ export const CancelSubscriptionModal = ({
       hideFooter={false}
       onCancel={onClose}
       onConfirm={onConfirm}
-      confirmText={cancelMutation.isPending ? 'Cancelling...' : 'Cancel Subscription'}
-      confirmDisabled={cancelMutation.isPending || (timing === 'specific_date' && !specificDate)}
+      confirmText={
+        cancelMutation.isPending
+          ? 'Cancelling...'
+          : (override?.confirmLabel ?? 'Cancel Subscription')
+      }
+      confirmDisabled={
+        cancelMutation.isPending ||
+        override?.disabled ||
+        (timing === 'specific_date' && !specificDate)
+      }
     >
       <Modal.Content>
         <div className="space-y-4 py-4">
@@ -212,6 +242,20 @@ export const CancelSubscriptionModal = ({
                 min={new Date().toISOString().split('T')[0]}
               />
             </div>
+          )}
+
+          {ContractSlot && (
+            <ContractSlot
+              subscriptionId={subscriptionId}
+              endsOn={endsOn}
+              immediate={timing === 'immediate'}
+              reason={reason}
+              pickDate={date => {
+                setTiming('specific_date')
+                setSpecificDate(date)
+              }}
+              setOverride={setOverride}
+            />
           )}
 
           <div>

@@ -302,7 +302,19 @@ const SUBSCRIPTION_FIELDS: &[NativeField] = &[
     field("start_date", "subscription.start_date", NativeType::Date),
     nullable("end_date", "subscription.end_date", NativeType::Date),
     field("customer", "subscription.customer_id", NativeType::Customer),
+    nullable(
+        "sold_via",
+        "subscription.sold_via",
+        NativeType::Enum(SOLD_VIA),
+    ),
+    nullable(
+        "term_end",
+        "(SELECT t.term_end FROM subscription_term t WHERE t.subscription_id = subscription.id)",
+        NativeType::Date,
+    ),
 ];
+
+const SOLD_VIA: &[&str] = &["SELF_SERVE", "QUOTE", "APP", "API", "IMPORT"];
 
 const INVOICE_FIELDS: &[NativeField] = &[
     field("currency", "invoice.currency", NativeType::Currency),

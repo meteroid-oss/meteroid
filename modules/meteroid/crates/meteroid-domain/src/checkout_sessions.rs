@@ -235,6 +235,7 @@ impl CheckoutSession {
             minimum_override: None,
             drop_minimum: false,
             phases: None,
+            term: crate::subscriptions::CreationTerm::None,
         })
     }
 }

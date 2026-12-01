@@ -36,6 +36,7 @@ import {
   QuoteSignature,
   QuoteTotals,
   QuoteTrialEndAction,
+  QuoteVolumeAgreement,
 } from '@/rpc/api/quotes/v1/models_pb'
 import { parseAndFormatDate } from '@/utils/date'
 
@@ -51,6 +52,7 @@ export interface QuoteViewProps {
     signatures?: QuoteSignature[]
     contractTerm?: QuoteContractTerm
     milestones?: QuoteMilestone[]
+    volumeAgreement?: QuoteVolumeAgreement
   }
   mode?: 'preview' | 'detailed' | 'portal'
   className?: string
@@ -294,7 +296,8 @@ export const QuoteView: FC<QuoteViewProps> = ({
 
   const renderContractTerms = () => {
     const term = quote.contractTerm
-    if ((!minimumCommitment || !q?.currency) && !term) return null
+    const agreement = quote.volumeAgreement
+    if ((!minimumCommitment || !q?.currency) && !term && !agreement) return null
 
     // Scope is keyed by product; resolve product names from the quote's components.
     const componentOptions = productScopeOptions(quote.components || [])
@@ -303,6 +306,12 @@ export const QuoteView: FC<QuoteViewProps> = ({
       <Section title="Contract terms">
         <div className="flex flex-col gap-3 rounded-lg bg-muted/50 p-4">
           {term && <ContractTermRows term={term} currency={q?.currency ?? ''} />}
+          {agreement && (
+            <DetailRow
+              label="Volume pricing"
+              value={[agreement.name, agreement.metricNames.join(', ')].join(' · ')}
+            />
+          )}
           {minimumCommitment && q?.currency && (
             <MinimumCommitmentDisplay
               commitment={minimumCommitment}

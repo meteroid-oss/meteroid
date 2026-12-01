@@ -537,6 +537,15 @@ pub struct QuoteSchedule {
     pub term: Option<crate::subscription_phases::QuoteTerm>,
 }
 
+/// The volume agreement a quote's subscription joins on conversion, as its document states it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuoteVolumeAgreement {
+    pub id: common_domain::ids::VolumeAgreementId,
+    pub name: String,
+    /// The names of the metrics it pools.
+    pub metrics: Vec<String>,
+}
+
 /// Why converting an accepted quote failed, until it converts.
 #[derive(Debug, Clone)]
 pub struct QuoteConversionFailure {
@@ -612,6 +621,8 @@ pub struct DetailedQuote {
     pub milestones: Vec<crate::subscription_phases::QuoteMilestone>,
     /// The offer it states; none on a quote saved before quotes stated one (R-187).
     pub offer: Option<QuoteOfferView>,
+    /// The volume agreement its subscription joins (ADR-0021).
+    pub volume_agreement: Option<QuoteVolumeAgreement>,
 }
 
 /// The features `phases`' promotions give.

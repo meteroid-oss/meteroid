@@ -300,6 +300,30 @@ impl crate::subscription_phases::SubscriptionTermRow {
             .into_db_result()
     }
 
+    /// The terms of those of `ids` that have one, each with its subscription's billing day.
+    pub async fn list_with_anchor(
+        conn: &mut PgConn,
+        tenant_id_param: &TenantId,
+        ids: &[SubscriptionId],
+    ) -> DbResult<Vec<(Self, i16)>> {
+        use crate::schema::subscription::dsl as s;
+        use crate::schema::subscription_term::dsl as t;
+
+        let query = t::subscription_term
+            .inner_join(s::subscription.on(s::id.eq(t::subscription_id)))
+            .filter(t::tenant_id.eq(tenant_id_param))
+            .filter(t::subscription_id.eq_any(ids))
+            .select((Self::as_select(), s::billing_day_anchor));
+
+        let query = crate::debug_sql(query);
+
+        query
+            .get_results(conn)
+            .await
+            .attach("Error while reading subscriptions' terms")
+            .into_db_result()
+    }
+
     /// The term whose renewal is `phase`, when one is.
     pub async fn renewed_by(
         conn: &mut PgConn,

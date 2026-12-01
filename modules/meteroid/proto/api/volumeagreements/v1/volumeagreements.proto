@@ -79,7 +79,8 @@ message ArchiveVolumeAgreementResponse {
 }
 
 message ListVolumeAgreementsRequest {
-  // The agreements this subscription or customer's subscriptions are members of.
+  // The agreements this subscription is a member of; the ones a customer signed or its
+  // subscriptions are members of.
   optional string subscription_id = 1;
   optional string customer_id = 2;
 }
@@ -115,6 +116,22 @@ message EndMemberResponse {
   Member member = 1;
 }
 
+message GetQuoteAgreementRequest {
+  string quote_id = 1;
+}
+message GetQuoteAgreementResponse {
+  optional VolumeAgreement agreement = 1;
+}
+
+message SetQuoteAgreementRequest {
+  string quote_id = 1;
+  // The agreement the quote's subscription joins on conversion; unset clears it.
+  optional string agreement_id = 2;
+}
+message SetQuoteAgreementResponse {
+  optional VolumeAgreement agreement = 1;
+}
+
 // Agreements counting the tiers of their members' pooled metrics on the members' combined volume.
 service VolumeAgreementsService {
   rpc CreateVolumeAgreement(CreateVolumeAgreementRequest) returns (CreateVolumeAgreementResponse) {}
@@ -124,4 +141,6 @@ service VolumeAgreementsService {
   rpc GetVolumeAgreement(GetVolumeAgreementRequest) returns (GetVolumeAgreementResponse) {}
   rpc AddMember(AddMemberRequest) returns (AddMemberResponse) {}
   rpc EndMember(EndMemberRequest) returns (EndMemberResponse) {}
+  rpc GetQuoteAgreement(GetQuoteAgreementRequest) returns (GetQuoteAgreementResponse) {}
+  rpc SetQuoteAgreement(SetQuoteAgreementRequest) returns (SetQuoteAgreementResponse) {}
 }

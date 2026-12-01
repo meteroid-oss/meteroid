@@ -22,6 +22,8 @@ import type { JsonValue } from '@bufbuild/protobuf'
 export interface QuoteScheduleState {
   phases: PlanPhaseTemplate[]
   term?: QuoteTerm
+  /** The plan version whose default term the editor offered. */
+  prefilledFrom?: string
 }
 
 export const emptySchedule = (): QuoteScheduleState => ({ phases: [] })

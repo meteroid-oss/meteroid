@@ -844,41 +844,56 @@ export const StepSettings = () => {
           </div>
         </PageSection>
 
-        {!isFreePlan && planCurrency && minimumShown && (
-          <PageSection
-            header={{
-              title: 'Contract terms',
-              subtitle:
-                'Inherited from the plan by default. You can override the minimum (preserved across plan changes) or drop it for this subscription.',
-            }}
-          >
-            <Card>
-              <CardContent className="pt-6">
-                <Slot
-                  name="subscriptionCreate.minimumCommitment"
-                  currency={planCurrency}
-                  allowDrop
-                  allowPending
-                  components={scopeOptionsWithPending([
-                    // Effective product set for this subscription: plan components minus removed,
-                    // plus ad-hoc extras (so the scope reflects what will actually be billed).
-                    // Inline new-product extras (no id yet) show as disabled "pending" entries.
-                    ...(minimumComponentsQuery.data?.components ?? []).filter(
-                      c => !state.components.removed.includes(c.id)
-                    ),
-                    ...state.components.extra.map(e => ({ name: e.name, productId: e.productId })),
-                  ])}
-                  planDefault={planQuery.data?.plan?.version?.minimumCommitment}
-                  override={state.minimumOverride}
-                  dropped={!!state.dropMinimum}
-                  onChange={({ override, dropped }) =>
-                    setState({ ...state, minimumOverride: override, dropMinimum: dropped })
-                  }
-                />
-              </CardContent>
-            </Card>
-          </PageSection>
-        )}
+        {!isFreePlan &&
+          planCurrency &&
+          (minimumShown || hasSlot('subscriptionCreate.term')) && (
+            <PageSection
+              header={{
+                title: 'Contract terms',
+                subtitle: 'Inherited from the plan by default.',
+              }}
+            >
+              <Card>
+                <CardContent className="space-y-6 pt-6">
+                  {state.planVersionId && (
+                    <Slot
+                      name="subscriptionCreate.term"
+                      planVersionId={state.planVersionId}
+                      currency={planCurrency}
+                      value={state.term}
+                      onChange={term => setState(prev => ({ ...prev, term }))}
+                    />
+                  )}
+                  {minimumShown && (
+                    <Slot
+                      name="subscriptionCreate.minimumCommitment"
+                      currency={planCurrency}
+                      allowDrop
+                      allowPending
+                      components={scopeOptionsWithPending([
+                        // Effective product set for this subscription: plan components minus removed,
+                        // plus ad-hoc extras (so the scope reflects what will actually be billed).
+                        // Inline new-product extras (no id yet) show as disabled "pending" entries.
+                        ...(minimumComponentsQuery.data?.components ?? []).filter(
+                          c => !state.components.removed.includes(c.id)
+                        ),
+                        ...state.components.extra.map(e => ({
+                          name: e.name,
+                          productId: e.productId,
+                        })),
+                      ])}
+                      planDefault={planQuery.data?.plan?.version?.minimumCommitment}
+                      override={state.minimumOverride}
+                      dropped={!!state.dropMinimum}
+                      onChange={({ override, dropped }) =>
+                        setState({ ...state, minimumOverride: override, dropMinimum: dropped })
+                      }
+                    />
+                  )}
+                </CardContent>
+              </Card>
+            </PageSection>
+          )}
 
         {!isFreePlan &&
           planCurrency &&

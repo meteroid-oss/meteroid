@@ -661,6 +661,7 @@ impl<'r, 'a> Replayer<'r, 'a> {
             minimum_override: None,
             drop_minimum: false,
             phases: None,
+            term: Default::default(),
         };
         let (created, invoice) = self
             .services()

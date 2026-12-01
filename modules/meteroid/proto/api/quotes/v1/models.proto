@@ -281,6 +281,15 @@ message DetailedQuote {
   QuoteSchedule schedule = 21;
   // The payment schedule it signs (R-197); empty without one.
   repeated QuoteMilestone milestones = 22;
+  // The volume agreement its subscription joins on conversion; absent without one.
+  optional QuoteVolumeAgreement volume_agreement = 23;
+}
+
+// The volume agreement a quote's subscription joins, as its document states it (ADR-0021).
+message QuoteVolumeAgreement {
+  string id = 1;
+  string name = 2;
+  repeated string metric_names = 3;
 }
 
 // A quote's price schedule and contract term, saved with the quote (R-155, ADR-0022 §2).

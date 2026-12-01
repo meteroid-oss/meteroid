@@ -1,6 +1,6 @@
 import { Badge } from '@md/ui'
 import { ColumnDef, OnChangeFn, PaginationState, Row, SortingState } from '@tanstack/react-table'
-import { format } from 'date-fns'
+import { format, parseISO } from 'date-fns'
 import { ReactNode, useMemo } from 'react'
 
 import { ColumnState, StandardTable } from '@/components/table/StandardTable'
@@ -18,7 +18,7 @@ import { useCurrency } from '@/hooks/useCurrency'
 import { usePrefetch } from '@/hooks/usePrefetch'
 import { mapDateFromGrpcv2 } from '@/lib/mapping'
 import { CustomPropertyEntityType } from '@/rpc/api/customproperties/v1/models_pb'
-import { Subscription } from '@/rpc/api/subscriptions/v1/models_pb'
+import { ContractLock, SoldVia, Subscription } from '@/rpc/api/subscriptions/v1/models_pb'
 import { getSubscriptionDetails } from '@/rpc/api/subscriptions/v1/subscriptions-SubscriptionsService_connectquery'
 
 import type { FunctionComponent } from 'react'
@@ -40,6 +40,23 @@ interface SubscriptionsTableProps {
   /** The trial's end, payment method and status, from each row's trial summary. */
   trialColumns?: boolean
 }
+
+const lockLabel: Record<ContractLock, string> = {
+  [ContractLock.NONE]: 'Term',
+  [ContractLock.AT_TERM_END]: 'Locked',
+  [ContractLock.WITH_FEE]: 'Fee',
+}
+
+const soldViaLabel: Record<SoldVia, string> = {
+  [SoldVia.SELF_SERVE]: 'Self-serve',
+  [SoldVia.QUOTE]: 'Quote',
+  [SoldVia.APP]: 'App',
+  [SoldVia.API]: 'API',
+  [SoldVia.IMPORT]: 'Import',
+}
+
+/** Hidden until picked from the view menu. */
+const CONTRACT_HIDDEN = ['contract', 'sold_via']
 
 const trialPaymentMethodCell = (subscription: Subscription) => {
   switch (trialPaymentMethod(subscription)) {
@@ -103,6 +120,8 @@ export const SubscriptionsTable: FunctionComponent<SubscriptionsTableProps> = ({
 
   const { columns: customPropertyColumns, hiddenIds: customPropertyHiddenIds } =
     useCustomPropertyColumns<Subscription>(CustomPropertyEntityType.SUBSCRIPTION)
+
+  const hasContract = data.some(subscription => subscription.contract)
 
   const baseColumns = useMemo<ColumnDef<Subscription>[]>(
     () =>
@@ -170,11 +189,47 @@ export const SubscriptionsTable: FunctionComponent<SubscriptionsTableProps> = ({
           accessorKey: 'currency',
           enableSorting: false,
         },
+        ...(hasContract
+          ? [
+              {
+                id: 'term_end',
+                header: 'Term ends',
+                enableSorting: false,
+                cell: ({ row }: { row: Row<Subscription> }) =>
+                  row.original.contract ? (
+                    <span>
+                      {format(parseISO(row.original.contract.termEnd), 'dd/MM/yyyy')}
+                      <span className="ml-1 text-xs text-muted-foreground">
+                        {row.original.contract.autoRenew ? 'renews' : 'ends'}
+                      </span>
+                    </span>
+                  ) : null,
+              },
+            ]
+          : []),
+        ...(tableKey
+          ? [
+              {
+                id: 'contract',
+                header: 'Contract',
+                enableSorting: false,
+                cell: ({ row }: { row: Row<Subscription> }) =>
+                  row.original.contract ? lockLabel[row.original.contract.lock] : null,
+              },
+              {
+                id: 'sold_via',
+                header: 'Sold via',
+                enableSorting: false,
+                cell: ({ row }: { row: Row<Subscription> }) =>
+                  row.original.soldVia === undefined ? null : soldViaLabel[row.original.soldVia],
+              },
+            ]
+          : []),
       ]
         .filter(col => !hideCustomer || col.header !== 'Customer')
         .filter(col => !hidePlan || col.header !== 'Plan'),
 
-    [hideCustomer, hidePlan, formatAmount, chips, trialColumns]
+    [hideCustomer, hidePlan, formatAmount, chips, trialColumns, hasContract, tableKey]
   )
 
   // Custom-property columns are opt-in via the view menu, which only exists when the table
@@ -197,7 +252,7 @@ export const SubscriptionsTable: FunctionComponent<SubscriptionsTableProps> = ({
       setPagination={setPagination}
       totalCount={totalCount}
       isLoading={isLoading}
-      defaultHidden={tableKey ? customPropertyHiddenIds : undefined}
+      defaultHidden={tableKey ? [...customPropertyHiddenIds, ...CONTRACT_HIDDEN] : undefined}
       rowLink={row => `${basePath}/subscriptions/${row.original.id}`}
       onRowIntent={row => prefetch(getSubscriptionDetails, { subscriptionId: row.original.id })}
       chart={chart}

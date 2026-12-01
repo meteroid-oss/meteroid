@@ -58,6 +58,8 @@ pub struct ProcessedSubscription {
     offer: Option<meteroid_domain::offers::ResolvedOffer>,
     /// The later phases of its template or quote, written with it (R-154, R-155).
     later_phases: Vec<meteroid_domain::trial_offers::PlanPhaseTemplate>,
+    /// Its contract term, written with it; with whether it is its plan version's default.
+    term: Option<(meteroid_domain::subscription_phases::QuoteTerm, bool)>,
     components: Vec<SubscriptionComponentRowNew>,
     add_ons: Vec<SubscriptionAddOnRowNew>,
     /// The coupons it is created with, in the order asked, each once: redeemed as it is
@@ -157,6 +159,7 @@ pub struct DetailedSubscription {
     /// The later phases of its plan version's template or its quote, written with it (R-154,
     /// R-155).
     later_phases: Vec<meteroid_domain::trial_offers::PlanPhaseTemplate>,
+    term: Option<(meteroid_domain::subscription_phases::QuoteTerm, bool)>,
     /// Its trial, resolved with the context (R-153).
     pub trial: Option<meteroid_domain::trials::ResolvedTrial>,
     /// Its offer, resolved with its trial (R-170).
@@ -214,6 +217,49 @@ impl DetailedSubscription {
         self.later_phases = crate::services::plan_phases::written_as_phases(phases);
         Ok(())
     }
+
+    /// Its contract term (ADR-0022 §2), on a renewal of each of its fees and in place of an end
+    /// date. A plan version's default yields to an end date the creation sets.
+    pub(crate) fn with_term(
+        &mut self,
+        term: Option<(meteroid_domain::subscription_phases::QuoteTerm, bool)>,
+    ) -> StoreResult<()> {
+        let Some((term, defaulted)) = term else {
+            self.term = None;
+            return Ok(());
+        };
+        if self.subscription.end_date.is_some() {
+            if defaulted {
+                self.term = None;
+                return Ok(());
+            }
+            return Err(Report::new(StoreError::InvalidArgument(
+                "a subscription with a contract term ends with it: remove its end date".to_string(),
+            )));
+        }
+        let fees: Vec<(&str, Vec<u32>)> = self
+            .components
+            .iter()
+            .map(|component| {
+                let months = (component.period
+                    != meteroid_domain::enums::SubscriptionFeeBillingPeriod::OneTime)
+                    .then(|| u32::try_from(component.period.as_months()).ok())
+                    .flatten();
+                (component.name.as_str(), months.into_iter().collect())
+            })
+            .collect();
+        term.check(fees.iter().map(|(name, months)| (*name, months.as_slice())))
+            .map_err(|error| {
+                let error = if defaulted {
+                    format!("the plan's default term: {error}")
+                } else {
+                    error
+                };
+                Report::new(StoreError::InvalidArgument(error))
+            })?;
+        self.term = Some((term, defaulted));
+        Ok(())
+    }
 }
 
 impl Services {
@@ -235,6 +281,7 @@ impl Services {
                 minimum_override,
                 drop_minimum,
                 phases: _,
+                term: _,
             } = params;
 
             let customer = context
@@ -354,6 +401,7 @@ impl Services {
                 minimum_override: minimum_override.clone(),
                 drop_minimum: *drop_minimum,
                 later_phases: vec![],
+                term: None,
                 tax_inclusive_rate: context.tax_inclusive_rates.get(idx).copied().flatten(),
                 trial: context.trials.get(idx).cloned().flatten(),
                 offer: context.offers.get(idx).cloned().flatten(),
@@ -425,6 +473,7 @@ impl Services {
             minimum_override: params.minimum_override.clone(),
             drop_minimum: false,
             later_phases: vec![],
+            term: None,
             tax_inclusive_rate: context.tax_inclusive_rates.first().copied().flatten(),
             trial: context.trials.first().cloned().flatten(),
             offer: context.offers.first().cloned().flatten(),
@@ -811,6 +860,7 @@ impl Services {
             trial: sub.trial.clone(),
             offer: sub.offer.clone(),
             later_phases: sub.later_phases.clone(),
+            term: sub.term.clone(),
             components,
             add_ons: subscription_add_ons,
             codes,
@@ -1650,6 +1700,15 @@ impl Services {
                         redeemed_at,
                     )
                     .await?;
+
+                    for (sub, proc) in inserted.iter().zip(processed.iter()) {
+                        if let Some((term, defaulted)) = &proc.term {
+                            crate::services::subscriptions::terms::write_creation_term_tx(
+                                services, conn, actor, sub, term, *defaulted,
+                            )
+                            .await?;
+                        }
+                    }
 
                     SubscriptionEventRow::insert_batch(conn, events)
                         .map_err(Into::<StoreErrorReport>::into)

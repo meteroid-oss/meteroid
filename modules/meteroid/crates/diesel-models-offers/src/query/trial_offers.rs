@@ -388,3 +388,53 @@ impl crate::trial_offers::QuoteTermRow {
             .into_db_result()
     }
 }
+
+impl crate::trial_offers::PlanVersionTermRow {
+    pub async fn find(
+        conn: &mut PgConn,
+        tenant_id_param: TenantId,
+        plan_version_id_param: PlanVersionId,
+    ) -> DbResult<Option<crate::trial_offers::PlanVersionTermRow>> {
+        use crate::schema::plan_version_term::dsl::{
+            plan_version_id, plan_version_term, tenant_id,
+        };
+        plan_version_term
+            .filter(tenant_id.eq(tenant_id_param))
+            .filter(plan_version_id.eq(plan_version_id_param))
+            .select(crate::trial_offers::PlanVersionTermRow::as_select())
+            .first(conn)
+            .await
+            .optional()
+            .attach("Error while reading a plan version's default term")
+            .into_db_result()
+    }
+
+    /// The version's default term replaced by `row`, or removed when none.
+    pub async fn replace(
+        conn: &mut PgConn,
+        tenant_id_param: TenantId,
+        plan_version_id_param: PlanVersionId,
+        row: Option<&crate::trial_offers::PlanVersionTermRow>,
+    ) -> DbResult<()> {
+        use crate::schema::plan_version_term::dsl::{
+            plan_version_id, plan_version_term, tenant_id,
+        };
+        diesel::delete(plan_version_term)
+            .filter(tenant_id.eq(tenant_id_param))
+            .filter(plan_version_id.eq(plan_version_id_param))
+            .execute(conn)
+            .await
+            .attach("Error while replacing a plan version's default term")
+            .into_db_result()?;
+        let Some(row) = row else {
+            return Ok(());
+        };
+        diesel::insert_into(plan_version_term)
+            .values(row)
+            .execute(conn)
+            .await
+            .attach("Error while writing a plan version's default term")
+            .map(|_| ())
+            .into_db_result()
+    }
+}

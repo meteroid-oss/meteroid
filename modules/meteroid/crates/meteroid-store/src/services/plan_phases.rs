@@ -10,7 +10,9 @@ use diesel_models::PgConn;
 use diesel_models::plans::PlanRow;
 use diesel_models::price_components::PriceComponentRow;
 use diesel_models::subscriptions::SubscriptionRowNew;
-use diesel_models::trial_offers::{PlanVersionPhaseRow, QuotePhaseRow, QuoteTermRow};
+use diesel_models::trial_offers::{
+    PlanVersionPhaseRow, PlanVersionTermRow, QuotePhaseRow, QuoteTermRow,
+};
 use error_stack::Report;
 use meteroid_domain::subscription_phases::{baked, price_list_rates};
 use std::collections::HashMap;
@@ -133,6 +135,76 @@ impl Services {
             .await
     }
 
+    pub(in crate::services) async fn get_plan_version_term(
+        &self,
+        tenant_id: TenantId,
+        plan_version_id: PlanVersionId,
+    ) -> StoreResult<Option<QuoteTerm>> {
+        let mut conn = self.store.get_conn().await?;
+        plan_version_term_tx(&mut conn, tenant_id, plan_version_id).await
+    }
+
+    /// Replaces a draft version's default term, or removes it: checked against the version's
+    /// fees, as a quote's term is (ADR-0022 §2).
+    pub(in crate::services) async fn set_plan_version_term(
+        &self,
+        tenant_id: TenantId,
+        plan_version_id: PlanVersionId,
+        term: Option<QuoteTerm>,
+    ) -> StoreResult<Option<QuoteTerm>> {
+        self.store
+            .transaction(|conn| {
+                async move {
+                    let version =
+                        db(diesel_models::plan_versions::PlanVersionRow::select_for_update_by_id_and_tenant(
+                            conn,
+                            plan_version_id,
+                            tenant_id,
+                        )
+                        .await)?;
+                    if !version.is_draft_version {
+                        return Err(invalid(
+                            "a published version's default term is kept: change it in a draft version",
+                        ));
+                    }
+                    let row = match &term {
+                        Some(term) => {
+                            let components = {
+                                use crate::repositories::price_components::PriceComponentInterface;
+                                self.store
+                                    .list_price_components_with_conn(conn, plan_version_id, tenant_id)
+                                    .await?
+                            };
+                            let fees = template_fees(&components);
+                            term.check(fees.iter().map(|fee| (fee.name.as_str(), fee.months.as_slice())))
+                                .map_err(invalid)?;
+                            let (cancellation, fee_subunit, fee_percent) = term.cancellation.columns();
+                            Some(PlanVersionTermRow {
+                                plan_version_id,
+                                tenant_id,
+                                term_months: i32::try_from(term.term_months).unwrap_or(i32::MAX),
+                                auto_renew: term.auto_renew,
+                                renewal_months: i32::try_from(term.renewal_months)
+                                    .unwrap_or(i32::MAX),
+                                notice_days: i32::try_from(term.notice_days).unwrap_or(i32::MAX),
+                                uplift_percent: term.uplift_percent,
+                                cancellation,
+                                termination_fee_subunit: fee_subunit,
+                                termination_fee_percent: fee_percent,
+                                updated_at: common_clock::now().naive_utc(),
+                            })
+                        }
+                        None => None,
+                    };
+                    db(PlanVersionTermRow::replace(conn, tenant_id, plan_version_id, row.as_ref())
+                        .await)?;
+                    Ok(term)
+                }
+                .scope_boxed()
+            })
+            .await
+    }
+
     pub(in crate::services) async fn get_quote_term(
         &self,
         tenant_id: TenantId,
@@ -220,9 +292,52 @@ impl Services {
     }
 }
 
+pub(crate) async fn plan_version_term_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    plan_version_id: PlanVersionId,
+) -> StoreResult<Option<QuoteTerm>> {
+    Ok(
+        db(PlanVersionTermRow::find(conn, tenant_id, plan_version_id).await)?
+            .as_ref()
+            .map(QuoteTerm::from_plan_row),
+    )
+}
+
+/// The term a creation asks, its plan version's default resolved: with whether it is the default.
+pub(crate) async fn creation_term_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    plan_version_id: PlanVersionId,
+    asked: &meteroid_domain::CreationTerm,
+) -> StoreResult<Option<(QuoteTerm, bool)>> {
+    use meteroid_domain::CreationTerm;
+    Ok(match asked {
+        CreationTerm::Plan => plan_version_term_tx(conn, tenant_id, plan_version_id)
+            .await?
+            .map(|term| (term, true)),
+        CreationTerm::None => None,
+        CreationTerm::Own(term) => Some((term.clone(), false)),
+    })
+}
+
+/// The term a quote converts with: its own only, so what is billed is what was signed. The editor
+/// starts a new quote with its plan version's default.
+pub(crate) async fn converted_quote_term_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    quote_id: QuoteId,
+) -> StoreResult<Option<QuoteTerm>> {
+    Ok(
+        crate::repositories::quotes::detailed_quote_tx(conn, tenant_id, quote_id)
+            .await?
+            .term,
+    )
+}
+
 /// The quote locked for a change of its `what` ("term is"), which only a draft takes: what was
 /// sent is signed as it was.
-async fn lock_draft_tx(
+pub(crate) async fn lock_draft_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
     quote_id: QuoteId,
@@ -438,21 +553,12 @@ pub(crate) fn check_quote_term(quote: &DetailedQuote, sending: bool) -> StoreRes
             "a quote with a contract term ends with it: remove its end date",
         ));
     }
-    if !(1..=120).contains(&term.term_months) || !(1..=120).contains(&term.renewal_months) {
-        return Err(invalid("a term and its renewal last 1 to 120 months"));
-    }
-    for fee in quote_fees(quote) {
-        for months in &fee.months {
-            for (what, length) in [("term", term.term_months), ("renewal", term.renewal_months)] {
-                if !length.is_multiple_of(*months) {
-                    return Err(invalid(format!(
-                        "{} is billed every {months} months: a {length}-month {what} does not end one of its periods",
-                        fee.name
-                    )));
-                }
-            }
-        }
-    }
+    let fees = quote_fees(quote);
+    term.check(
+        fees.iter()
+            .map(|fee| (fee.name.as_str(), fee.months.as_slice())),
+    )
+    .map_err(invalid)?;
     if let Some(anchor) = q.billing_day_anchor {
         let on_start = q
             .billing_start_date
@@ -463,10 +569,6 @@ pub(crate) fn check_quote_term(quote: &DetailedQuote, sending: bool) -> StoreRes
             ));
         }
     }
-    if u64::from(term.notice_days) >= u64::from(term.term_months) * 28 {
-        return Err(invalid("the notice is shorter than the term"));
-    }
-    term.cancellation.validate().map_err(invalid)?;
     if sending
         && let Some(start) = q.billing_start_date
         && start

@@ -505,6 +505,17 @@ pub struct CreateSubscription {
     /// Phases at offsets from its billing start in place of its plan version's template; empty:
     /// none (R-193).
     pub phases: Option<Vec<crate::trial_offers::PlanPhaseTemplate>>,
+    pub term: CreationTerm,
+}
+
+/// The contract term a subscription is created with (ADR-0022 §2).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum CreationTerm {
+    /// Its plan version's default term, if it has one.
+    #[default]
+    Plan,
+    None,
+    Own(crate::subscription_phases::QuoteTerm),
 }
 
 /// Components and add-ons are already processed (fees computed), so we skip plan-based processing.

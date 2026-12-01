@@ -470,6 +470,29 @@ async fn clone_plan_phases(
         .map_err(Into::<Report<StoreError>>::into)
 }
 
+async fn clone_plan_term(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    src_id: PlanVersionId,
+    dst_id: PlanVersionId,
+) -> StoreResult<()> {
+    use diesel_models::trial_offers::PlanVersionTermRow;
+    let Some(row) = PlanVersionTermRow::find(conn, tenant_id, src_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?
+    else {
+        return Ok(());
+    };
+    let copy = PlanVersionTermRow {
+        plan_version_id: dst_id,
+        updated_at: common_clock::now().naive_utc(),
+        ..row
+    };
+    PlanVersionTermRow::replace(conn, tenant_id, dst_id, Some(&copy))
+        .await
+        .map_err(Into::<Report<StoreError>>::into)
+}
+
 /// Copy `plan_version_minimum` (and its product scope) from `src_id` to `dst_id`. The scope is
 /// keyed by product, and products are shared across plan versions, so the product ids carry over
 /// unchanged — we just keep the scoped products the destination version still has a component for.
@@ -1308,6 +1331,7 @@ impl PlansInterface for Store {
                 // The copies carry the same products as their sources.
                 clone_plan_minimum(conn, original.id, new.id, &src_components).await?;
                 clone_plan_phases(conn, auth_tenant_id, original.id, new.id, &copied).await?;
+                clone_plan_term(conn, auth_tenant_id, original.id, new.id).await?;
 
                 PlanRowPatch {
                     id: original.plan_id,

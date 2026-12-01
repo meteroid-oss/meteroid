@@ -91,6 +91,26 @@ message SubscriptionDetails {
   optional PortalTrial trial = 14;
   // Its contract locks the end of the period: a cancellation takes effect on this term end.
   optional string contract_ends_on = 15;
+  // Its contract term; unset without one.
+  optional PortalContract contract = 16;
+}
+
+message PortalContract {
+  // YYYY-MM-DD: the current term's last day.
+  string term_end = 1;
+  bool auto_renew = 2;
+  // YYYY-MM-DD: the last day the customer can stop the renewal; unset without notice.
+  optional string opt_out_deadline = 3;
+  // Its payment schedule, waived milestones left out.
+  repeated PortalMilestone milestones = 4;
+}
+
+message PortalMilestone {
+  string label = 1;
+  int64 amount_subunit = 2;
+  // YYYY-MM-DD; unset for one on signature or an event not dated yet.
+  optional string due_on = 3;
+  bool billed = 4;
 }
 
 message PortalTrial {

@@ -135,6 +135,7 @@ async fn test_credit_note_partial_credits() {
                 minimum_override: None,
                 drop_minimum: false,
                 phases: None,
+                term: Default::default(),
             },
             TENANT_ID,
         )
@@ -560,6 +561,7 @@ async fn test_credit_note_race_condition() {
                 minimum_override: None,
                 drop_minimum: false,
                 phases: None,
+                term: Default::default(),
             },
             TENANT_ID,
         )
@@ -740,6 +742,7 @@ async fn test_credit_note_refund_with_applied_credits() {
                 minimum_override: None,
                 drop_minimum: false,
                 phases: None,
+                term: Default::default(),
             },
             TENANT_ID,
         )
@@ -1031,6 +1034,7 @@ async fn test_credit_note_partial_amounts() {
                 minimum_override: None,
                 drop_minimum: false,
                 phases: None,
+                term: Default::default(),
             },
             TENANT_ID,
         )
@@ -1365,6 +1369,7 @@ async fn setup_unpaid_invoice_with_credit(
                 minimum_override: None,
                 drop_minimum: false,
                 phases: None,
+                term: Default::default(),
             },
             TENANT_ID,
         )

@@ -138,6 +138,12 @@ const SubscriptionRow = ({ subscription: s }: { subscription: Subscription }) =>
           )}
           {live && (
             <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
+              {s.contract && (
+                <span className="text-xs text-muted-foreground">
+                  Term {s.contract.autoRenew ? 'renews' : 'ends'}{' '}
+                  {formatShortDay(s.contract.termEnd)}
+                </span>
+              )}
               <span className="text-xs text-muted-foreground">
                 {invoice
                   ? `Next invoice ${nextInvoiceAmount(invoice, minor => formatMoney(Number(minor), invoice.currency))} on ${formatShortDay(issueDay(invoice))}`

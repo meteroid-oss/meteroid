@@ -6,6 +6,7 @@ import type { QuoteScheduleState } from '@/features/quotes/editor/quoteSchedule'
 import type { AttachmentState } from '@/features/quotes/editor/quoteV2'
 import type { PortalCreditValues } from '@/features/settings/components/portalCreditForm'
 import type { UsageProjection } from '@/features/subscriptions/PeriodUsageBar'
+import type { KeyFact } from '@/features/subscriptions/SubscriptionKeyFacts'
 import type { ExpiryContext } from '@/features/subscriptions/subscriptionOverview'
 import type { CreateCustomerSchema } from '@/lib/schemas/customers'
 import type { EditPlanSchema } from '@/lib/schemas/plans'
@@ -21,7 +22,10 @@ import type {
   PlanVersion,
 } from '@/rpc/api/plans/v1/models_pb'
 import type { DetailedQuote, QuoteAttachment } from '@/rpc/api/quotes/v1/models_pb'
-import type { PlanPhaseTemplateSchema } from '@/rpc/api/subscriptionphases/v1/subscriptionphases_pb'
+import type {
+  PlanPhaseTemplateSchema,
+  QuoteTerm,
+} from '@/rpc/api/subscriptionphases/v1/subscriptionphases_pb'
 import type { Subscription } from '@/rpc/api/subscriptions/v1/models_pb'
 import type { PendingInvoiceCredit } from '@/rpc/api/subscriptions/v1/subscriptions_pb'
 import type { Wallet, WalletStatus, WalletSummary } from '@/rpc/api/wallets/v1/models_pb'
@@ -109,12 +113,16 @@ export interface QuotePhasesFieldContext {
 
 /** A quote's contract term in its editor, among the subscription terms; saved with the quote. */
 export interface QuoteTermFieldContext {
+  /** The draft edited, once saved. */
+  quoteId?: string
   value: QuoteScheduleState
   onChange: (value: QuoteScheduleState) => void
   /** Whole months between the start and end dates set, to start a new term from. */
   suggestedMonths?: number
   /** The quote's currency: a fixed termination fee is typed in it. */
   currency?: string
+  /** A new quote's plan version: its default term fills the field. */
+  prefillFrom?: string
 }
 
 /** The catalog offer a subscription being created is given in place of its plan's start offer. */
@@ -141,6 +149,17 @@ export interface SubscriptionScheduleFieldContext {
   billingDayAnchor?: number
   value?: MessageInitShape<typeof PlanPhaseTemplateSchema>[]
   onChange: (phases?: MessageInitShape<typeof PlanPhaseTemplateSchema>[]) => void
+}
+
+/**
+ * The contract term a subscription being created starts with: unset `value` takes the plan
+ * version's default; a value replaces it (`CreateSubscription.term`), without `term` for none.
+ */
+export interface SubscriptionTermFieldContext {
+  planVersionId: string
+  currency: string
+  value?: { term?: QuoteTerm }
+  onChange: (value?: { term?: QuoteTerm }) => void
 }
 
 /** A catalog offer opened from the Offers page; unset `offerId`: a new one. */
@@ -208,6 +227,8 @@ export interface CurrentPhase {
 /** What a phases module tells the core subscription page; the first one is used. */
 export interface SubscriptionPhaseHooks {
   useCurrentPhase: (ctx: SubscriptionDetailContext) => CurrentPhase | undefined
+  /** The contract's facts in the header, in place of the billing period's renewal; none without a term. */
+  useContractFacts?: (ctx: SubscriptionDetailContext) => KeyFact[]
 }
 
 export interface NextInvoiceNoticeContext {
@@ -451,6 +472,26 @@ export interface WalletSettingsDialogContext {
   paymentMethods: CustomerPaymentMethod[]
   defaultPaymentMethodId?: string
   onClose: () => void
+}
+
+/** What a module puts in place of the core cancellation, e.g. ending a contract term early. */
+export interface CancelOverride {
+  confirmLabel?: string
+  disabled?: boolean
+  /** Replaces the core cancellation; unset keeps it, with the label above. */
+  submit?: () => Promise<void>
+}
+
+/** The subscription's contract in its Cancel dialog, for the cancellation being chosen. */
+export interface SubscriptionCancelContext {
+  subscriptionId: string
+  /** yyyy-MM-dd; unset while immediate or not picked yet. */
+  endsOn?: string
+  immediate: boolean
+  reason: string
+  /** Has the cancellation take effect on this day. */
+  pickDate: (date: string) => void
+  setOverride: (override?: CancelOverride) => void
 }
 
 export interface SubscriptionNoticesContext {
@@ -732,6 +773,8 @@ export interface ComponentSlots {
   'wallet.settingsDialog': WalletSettingsDialogContext
   /** Among the subscription's notices, after the errored one; each renders `Band`s. */
   'subscriptionDetail.notices': SubscriptionNoticesContext
+  /** In the subscription's Cancel dialog, after the timing: its contract; the first one is used. */
+  'subscriptionCancel.contract': SubscriptionCancelContext
   /** In the header of the subscription's Usage limits section. */
   'subscriptionDetail.usageLimitsAside': SubscriptionDetailContext
   /** In the Status column of the Wallets list, after the wallet's status. */
@@ -753,6 +796,8 @@ export interface ComponentSlots {
   'planDetail.trial': PlanTrialContext
   /** The subscription creation's Schedule section; without one, the subscription takes the plan's phase template. */
   'subscriptionCreate.schedule': SubscriptionScheduleFieldContext
+  /** In the subscription creation's Contract terms; without one, the subscription takes the plan's default term. */
+  'subscriptionCreate.term': SubscriptionTermFieldContext
   /** The Contract terms of the subscription creation; without one, the subscription takes the plan's minimum. */
   'subscriptionCreate.minimumCommitment': MinimumCommitmentFieldContext
   /** The Contract terms of the quote form; without one, an edited quote keeps its minimum and a new one takes the plan's. */

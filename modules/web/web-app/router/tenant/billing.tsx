@@ -2,6 +2,7 @@ import { Navigate, RouteObject } from 'react-router'
 
 import { StandardOnly } from '@/components/StandardOnly'
 import { NotFound } from '@/features/NotFound'
+import { RenewalsPage } from '@/features/subscriptions/renewals/RenewalsPage'
 import { BillingOutlet } from '@/pages/tenants/billing'
 import { CreditNote, CreditNotes } from '@/pages/tenants/creditnote'
 import { Invoice, Invoices } from '@/pages/tenants/invoice'
@@ -38,6 +39,7 @@ export const billingRoutes: RouteObject = {
       path: 'subscriptions',
       children: [
         { index: true, element: <Subscriptions />, handle: { title: 'Subscriptions' } },
+        { path: 'renewals', element: <RenewalsPage />, handle: { title: 'Renewals' } },
         { path: ':subscriptionId', element: <Subscription />, handle: { title: 'Subscription' } },
         {
           element: <StandardOnly />,

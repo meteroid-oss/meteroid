@@ -30933,6 +30933,17 @@
             "format": "date",
             "description": "The day it starts; today when left out. A past date bills the periods since."
           },
+          "term": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QuoteTerm"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its contract term, in place of its plan version's default (Enterprise): the plan's when\nleft out, none when `null`."
+          },
           "trial": {
             "oneOf": [
               {

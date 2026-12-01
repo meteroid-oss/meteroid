@@ -112,6 +112,10 @@ const CATALOG: &[CopiedTable] = &[
     },
     CopiedTable {
         mapped: &["plan_version_id"],
+        ..table("plan_version_term", OF_TENANT)
+    },
+    CopiedTable {
+        mapped: &["plan_version_id"],
         ..table("plan_version_option", OF_TENANT)
     },
     CopiedTable {
@@ -359,6 +363,7 @@ pub const NOT_COPIED: &[&str] = &[
     "volume_agreement_invoice_basis",
     "volume_agreement_member",
     "volume_agreement_metric",
+    "volume_agreement_quote",
     // Credentials and the integrations that hold them.
     "api_token",
     "connector",

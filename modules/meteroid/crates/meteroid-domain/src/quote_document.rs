@@ -74,6 +74,10 @@ pub struct QuoteDocument {
     // hash.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub milestones: Vec<crate::subscription_phases::QuoteMilestone>,
+    // The volume agreement its subscription joins; skipped when none so a document without one
+    // keeps its hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume_agreement: Option<crate::quotes::QuoteVolumeAgreement>,
     pub recipients: Vec<RecipientDetails>,
     pub countersigners: Vec<QuoteCountersigner>,
     /// Their content's hash is part of the document's: a signature covers the files it was given.
@@ -604,6 +608,7 @@ impl QuoteDocument {
             phases: named_phases(quote),
             term: quote.term.clone(),
             milestones: quote.milestones.clone(),
+            volume_agreement: quote.volume_agreement.clone(),
             minimum: quote.minimum.as_ref().map(|m| QuoteDocumentMinimum {
                 amount_subunit: m.amount_subunit,
                 product_ids: match &m.scope {
@@ -847,6 +852,7 @@ mod tests {
             phases: vec![],
             term: None,
             milestones: Vec::new(),
+            volume_agreement: None,
             recipients: vec![],
             countersigners: vec![],
             attachments: vec![],
@@ -880,6 +886,25 @@ mod tests {
         let v3 = common_domain::ids::PlanVersionId::from(uuid::Uuid::from_u128(3));
         assert_ne!(before.hash(), on(v2).hash());
         assert_ne!(on(v2).hash(), on(v3).hash());
+    }
+
+    #[test]
+    fn a_volume_agreement_is_signed_and_absent_before() {
+        let before = document(vec![]);
+        let json = serde_json::to_value(&before).expect("serializes");
+        assert!(json.get("volume_agreement").is_none());
+        let joined = QuoteDocument {
+            volume_agreement: Some(crate::quotes::QuoteVolumeAgreement {
+                id: Default::default(),
+                name: "Group deal".into(),
+                metrics: vec!["SMS".into()],
+            }),
+            ..document(vec![])
+        };
+        assert_ne!(before.hash(), joined.hash());
+        let read: QuoteDocument =
+            serde_json::from_value(serde_json::to_value(&joined).unwrap()).unwrap();
+        assert_eq!(read.hash(), joined.hash());
     }
 
     #[test]

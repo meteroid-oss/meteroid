@@ -202,6 +202,7 @@ pub mod invoices {
                     }
                     domain_invoice_lines::LineItemKind::Credit => LineItemKind::Credit,
                 } as i32,
+                contract_charge: 0,
                 sub_line_items: line
                     .sub_lines
                     .into_iter()

@@ -25,6 +25,7 @@ import {
   toPricingTypeFromFeeType,
   wrapAsNewPriceEntries,
 } from '@/features/pricing'
+import { termWords } from '@/features/quotes/editor/quoteSchedule'
 import { SubscribedForSummary } from '@/features/subscriptions/SubscribedFor'
 import { InvoicePreviewCard } from '@/features/subscriptions/UpcomingInvoiceCard'
 import { useBasePath } from '@/hooks/useBasePath'
@@ -186,6 +187,7 @@ const buildCreateSubscriptionMessage = (
     minimumCommitmentOverride: state.minimumOverride,
     dropMinimumCommitment: !!state.dropMinimum,
     phases: state.phases ? { phases: state.phases } : undefined,
+    term: state.term,
     customProperties: serializeCustomProperties(state.customProperties),
   }
 }
@@ -431,6 +433,14 @@ export const StepReviewAndCreate = () => {
                         {state.phases.length === 0
                           ? 'No phases'
                           : `${state.phases.length} ${state.phases.length === 1 ? 'phase' : 'phases'}, in place of the plan’s`}
+                      </div>
+                    </div>
+                  )}
+                  {state.term && (
+                    <div>
+                      <div className="text-xs text-muted-foreground">Term</div>
+                      <div className="font-medium">
+                        {state.term.term ? termWords(state.term.term) : 'No term'}
                       </div>
                     </div>
                   )}

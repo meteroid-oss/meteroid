@@ -309,6 +309,12 @@ enum LineItemKind {
   CREDIT = 2;
 }
 
+enum ContractCharge {
+  CONTRACT_CHARGE_NONE = 0;
+  CONTRACT_CHARGE_MILESTONE = 1;
+  CONTRACT_CHARGE_TERMINATION_FEE = 2;
+}
+
 message LineItem {
   string id = 1;
   string name = 2;
@@ -400,6 +406,8 @@ message LineItem {
     int64 consumed = 7;
     int64 covered = 8;
   }
+  // What the subscription's contract bills apart from its plan; NONE otherwise.
+  ContractCharge contract_charge = 26;
 }
 
 message SubLineItem {

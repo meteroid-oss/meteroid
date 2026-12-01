@@ -744,6 +744,10 @@ pub async fn send_quote(
             format!("This quote needs an approval before it is sent ({rules})"),
         ));
     }
+    state
+        .services
+        .check_quote_volume_agreement(tenant_id, quote_id)
+        .await?;
     let actor = auth.as_actor();
     state
         .store

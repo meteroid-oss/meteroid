@@ -1,15 +1,17 @@
 use chrono::NaiveDate;
-use common_domain::ids::{CustomerId, InvoiceId, SubscriptionId, TenantId, VolumeAgreementId};
+use common_domain::ids::{
+    CustomerId, InvoiceId, QuoteId, SubscriptionId, TenantId, VolumeAgreementId,
+};
 use diesel::prelude::*;
 use diesel_models_core::run::RunQueryDsl;
 
 use crate::schema::{
-    volume_agreement as va, volume_agreement_basis as vab, volume_agreement_member as vam,
-    volume_agreement_metric as vamt,
+    billable_metric as bm, volume_agreement as va, volume_agreement_basis as vab,
+    volume_agreement_member as vam, volume_agreement_metric as vamt, volume_agreement_quote as vaq,
 };
 use crate::volume_agreements::{
     VolumeAgreementBasisRow, VolumeAgreementInvoiceBasisRow, VolumeAgreementMemberRow,
-    VolumeAgreementMetricRow, VolumeAgreementRow,
+    VolumeAgreementMetricRow, VolumeAgreementQuoteRow, VolumeAgreementRow,
 };
 use crate::{DbResult, PgConn};
 
@@ -30,6 +32,15 @@ impl VolumeAgreementRow {
 }
 
 impl VolumeAgreementMemberRow {
+    pub async fn insert(&self, conn: &mut PgConn) -> DbResult<()> {
+        diesel::insert_into(vam::table)
+            .values(self)
+            .execute(conn)
+            .await
+            .map(drop)
+            .map_err(Into::into)
+    }
+
     /// The subscription's memberships, with their agreements, oldest first.
     pub async fn memberships_of(
         conn: &mut PgConn,
@@ -252,7 +263,63 @@ impl VolumeAgreementInvoiceBasisRow {
     }
 }
 
+impl VolumeAgreementQuoteRow {
+    /// The agreement the quote's subscription joins, with it.
+    pub async fn find(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        quote_id: QuoteId,
+    ) -> DbResult<Option<VolumeAgreementRow>> {
+        vaq::table
+            .inner_join(va::table.on(va::id.eq(vaq::agreement_id)))
+            .filter(vaq::tenant_id.eq(tenant_id))
+            .filter(vaq::quote_id.eq(quote_id))
+            .select(VolumeAgreementRow::as_select())
+            .first(conn)
+            .await
+            .optional()
+            .map_err(Into::into)
+    }
+
+    pub async fn upsert(&self, conn: &mut PgConn) -> DbResult<()> {
+        diesel::insert_into(vaq::table)
+            .values(self)
+            .on_conflict(vaq::quote_id)
+            .do_update()
+            .set(vaq::agreement_id.eq(self.agreement_id))
+            .execute(conn)
+            .await
+            .map(drop)
+            .map_err(Into::into)
+    }
+
+    pub async fn delete(conn: &mut PgConn, tenant_id: TenantId, quote_id: QuoteId) -> DbResult<()> {
+        diesel::delete(vaq::table)
+            .filter(vaq::tenant_id.eq(tenant_id))
+            .filter(vaq::quote_id.eq(quote_id))
+            .execute(conn)
+            .await
+            .map(drop)
+            .map_err(Into::into)
+    }
+}
+
 impl VolumeAgreementMetricRow {
+    /// The names of the metrics the agreement pools, alphabetically.
+    pub async fn names_of(
+        conn: &mut PgConn,
+        agreement_id: VolumeAgreementId,
+    ) -> DbResult<Vec<String>> {
+        vamt::table
+            .inner_join(bm::table.on(bm::id.eq(vamt::billable_metric_id)))
+            .filter(vamt::agreement_id.eq(agreement_id))
+            .order(bm::name.asc())
+            .select(bm::name)
+            .load(conn)
+            .await
+            .map_err(Into::into)
+    }
+
     pub async fn list_of(
         conn: &mut PgConn,
         agreement_ids: &[VolumeAgreementId],

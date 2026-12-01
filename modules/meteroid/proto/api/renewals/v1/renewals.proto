@@ -11,6 +11,8 @@ service RenewalsService {
   rpc UpdateRenewalSettings(UpdateRenewalSettingsRequest) returns (UpdateRenewalSettingsResponse);
   // The subscription's next renewal, whatever dates it, and the notices sent so far.
   rpc GetSubscriptionRenewal(GetSubscriptionRenewalRequest) returns (GetSubscriptionRenewalResponse);
+  // The renewals and endings of contract terms within `within_days`, soonest first.
+  rpc ListContractRenewals(ListContractRenewalsRequest) returns (ListContractRenewalsResponse);
 }
 
 message GetRenewalSettingsRequest {}
@@ -31,4 +33,12 @@ message GetSubscriptionRenewalRequest { string subscription_id = 1; }
 message GetSubscriptionRenewalResponse {
   optional Renewal renewal = 1;
   repeated RenewalNotice notices = 2;
+}
+
+message ListContractRenewalsRequest {
+  // 1 to 365; 90 when unset.
+  uint32 within_days = 1;
+}
+message ListContractRenewalsResponse {
+  repeated Renewal renewals = 1;
 }

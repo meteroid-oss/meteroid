@@ -611,7 +611,44 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             .map_err(Into::<PortalSubscriptionApiError>::into)?
             .map(|date| date.as_proto());
 
+        let contract = self
+            .services
+            .get_subscription_term(tenant_id, subscription_id)
+            .await
+            .map_err(Into::<PortalSubscriptionApiError>::into)?;
+        let contract = match contract {
+            None => None,
+            Some(term) => {
+                use meteroid_domain::subscription_phases::{MilestoneDue, MilestoneState};
+                let milestones = self
+                    .services
+                    .list_subscription_milestones(tenant_id, subscription_id)
+                    .await
+                    .map_err(Into::<PortalSubscriptionApiError>::into)?
+                    .into_iter()
+                    .filter(|m| !matches!(m.state, MilestoneState::Waived { .. }))
+                    .map(|m| PortalMilestone {
+                        label: m.label,
+                        amount_subunit: m.amount_subunit,
+                        due_on: match m.due {
+                            MilestoneDue::Date { date } => Some(date.as_proto()),
+                            MilestoneDue::Signature | MilestoneDue::Event => None,
+                        },
+                        billed: matches!(m.state, MilestoneState::Billed { .. }),
+                    })
+                    .collect();
+                Some(PortalContract {
+                    term_end: term.term_end.as_proto(),
+                    auto_renew: term.auto_renew,
+                    opt_out_deadline: (term.auto_renew && term.notice_days > 0)
+                        .then(|| term.notice_cutoff.as_proto()),
+                    milestones,
+                })
+            }
+        };
+
         let subscription = SubscriptionDetails {
+            contract,
             contract_ends_on,
             trial,
             id: details.subscription.id.as_proto(),

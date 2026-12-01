@@ -116,8 +116,12 @@ pub fn method_auth(sm: &GrpcServiceMethod) -> Option<RouteAuth> {
         | "SubscriptionPhasesService"
         | "RolloutsService"
         | "SubscriptionTrialsService"
-        | "RetentionService"
-        | "VolumeAgreementsService" => rw(method, SubscriptionsRead, SubscriptionsManage),
+        | "RetentionService" => rw(method, SubscriptionsRead, SubscriptionsManage),
+        // The agreement a quote's subscription joins is quote work.
+        "VolumeAgreementsService" => match method {
+            "GetQuoteAgreement" | "SetQuoteAgreement" => rw(method, QuotesRead, QuotesManage),
+            _ => rw(method, SubscriptionsRead, SubscriptionsManage),
+        },
         // Offers are catalog; what a subscription is given, or no longer, is not.
         "OffersService" => match method {
             "ApplyOffer" | "RedeemCoupon" | "EndGrant" | "EndCouponRedemption" | "ListGrants" => {

@@ -833,6 +833,55 @@ impl QuoteTerm {
             ),
         }
     }
+
+    pub fn from_plan_row(row: &diesel_models::trial_offers::PlanVersionTermRow) -> Self {
+        let months = |m: i32| u32::try_from(m).unwrap_or_default();
+        QuoteTerm {
+            term_months: months(row.term_months),
+            auto_renew: row.auto_renew,
+            renewal_months: months(row.renewal_months),
+            notice_days: months(row.notice_days),
+            uplift_percent: row.uplift_percent,
+            cancellation: Cancellation::from_columns(
+                &row.cancellation,
+                row.termination_fee_subunit,
+                row.termination_fee_percent,
+            ),
+        }
+    }
+
+    /// What every term needs (ADR-0022 §2): a term and a renewal of 1 to 120 months, each a whole
+    /// number of every recurring fee's periods (`fees`: a name and the months of its cadences),
+    /// a notice shorter than the term, an uplift and a policy in range.
+    pub fn check<'a>(
+        &self,
+        fees: impl IntoIterator<Item = (&'a str, &'a [u32])>,
+    ) -> Result<(), String> {
+        if !(1..=120).contains(&self.term_months) || !(1..=120).contains(&self.renewal_months) {
+            return Err("a term and its renewal last 1 to 120 months".to_string());
+        }
+        for (name, cadences) in fees {
+            for months in cadences {
+                for (what, length) in [("term", self.term_months), ("renewal", self.renewal_months)]
+                {
+                    if !length.is_multiple_of(*months) {
+                        return Err(format!(
+                            "{name} is billed every {months} months: a {length}-month {what} does not end one of its periods"
+                        ));
+                    }
+                }
+            }
+        }
+        if u64::from(self.notice_days) >= u64::from(self.term_months) * 28 {
+            return Err("the notice is shorter than the term".to_string());
+        }
+        if let Some(percent) = self.uplift_percent
+            && (percent.is_sign_negative() || percent > rust_decimal::Decimal::ONE_HUNDRED)
+        {
+            return Err("an uplift is 0 to 100 percent".to_string());
+        }
+        self.cancellation.validate()
+    }
 }
 
 /// When a milestone of a payment schedule is billed (R-197).

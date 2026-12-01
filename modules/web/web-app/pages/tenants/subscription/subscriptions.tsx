@@ -1,4 +1,4 @@
-import { Button, Tabs, TabsList, TabsTrigger } from '@md/ui'
+import { Button } from '@md/ui'
 import { FileUpIcon } from 'lucide-react'
 import { useCallback, useState } from 'react'
 import { Link } from 'react-router'
@@ -16,11 +16,8 @@ import { ViewsBar } from '@/features/listviews/ViewsBar'
 import { useSavedViews } from '@/features/listviews/useSavedViews'
 import { SubscriptionsTable } from '@/features/subscriptions'
 import { SubscriptionsImportModal } from '@/features/subscriptions/modals/SubscriptionsImportModal'
-import {
-  TRIAL_VIEWS,
-  parseTrialView,
-  trialListFilter,
-} from '@/features/subscriptions/trial/trialList'
+import { SubscriptionListTabs } from '@/features/subscriptions/renewals/SubscriptionListTabs'
+import { parseTrialView, trialListFilter } from '@/features/subscriptions/trial/trialList'
 import { useDebounceValue } from '@/hooks/useDebounce'
 import { useIsExpressOrganization } from '@/hooks/useIsExpressOrganization'
 import { ALL_OR_LIST_SERDE, useQueryState } from '@/hooks/useQueryState'
@@ -141,17 +138,7 @@ export const Subscriptions = () => {
   return (
     <ListPageLayout
       title="Subscriptions"
-      tabs={
-        <Tabs value={trialView} onValueChange={setTrialParam}>
-          <TabsList variant="ghost">
-            {TRIAL_VIEWS.map(view => (
-              <TabsTrigger key={view.value} value={view.value}>
-                {view.label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
-      }
+      tabs={<SubscriptionListTabs value={trialView} onTrialView={setTrialParam} />}
       actions={
         isExpress ? undefined : (
           <>

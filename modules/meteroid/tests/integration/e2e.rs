@@ -469,6 +469,7 @@ async fn test_metering_e2e() {
                         minimum_commitment_override: None,
                         drop_minimum_commitment: false,
                         phases: None,
+                        term: Default::default(),
                         custom_properties: None,
                         resource_id: None,
                     },

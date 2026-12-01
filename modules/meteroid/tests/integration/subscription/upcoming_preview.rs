@@ -69,6 +69,7 @@ fn usage_request(start: NaiveDate, trial_duration: Option<u32>) -> CreateSubscri
         minimum_override: None,
         drop_minimum: false,
         phases: None,
+        term: Default::default(),
     }
 }
 

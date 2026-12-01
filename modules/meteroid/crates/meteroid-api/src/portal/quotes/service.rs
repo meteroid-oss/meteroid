@@ -530,6 +530,10 @@ pub(crate) async fn quote_portal_details(
             .as_ref()
             .map(crate::quotes::mapping::quotes::contract_term_to_proto),
         milestones: crate::quotes::mapping::quotes::milestones_to_proto(&detailed_quote.milestones),
+        volume_agreement: detailed_quote
+            .volume_agreement
+            .as_ref()
+            .map(crate::quotes::mapping::quotes::volume_agreement_to_proto),
         current_signer_role: crate::quotes::mapping::quotes::signer_role_to_proto(
             current_signer_role,
         ) as i32,

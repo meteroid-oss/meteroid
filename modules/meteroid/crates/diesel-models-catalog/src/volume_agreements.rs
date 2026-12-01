@@ -2,7 +2,7 @@
 //! of them. Billing reads these and writes the window bases; the module writes the rest.
 use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::ids::{
-    BillableMetricId, CustomerId, InvoiceId, SubscriptionId, TenantId, VolumeAgreementId,
+    BillableMetricId, CustomerId, InvoiceId, QuoteId, SubscriptionId, TenantId, VolumeAgreementId,
     VolumeAgreementMemberId,
 };
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
@@ -79,4 +79,14 @@ pub struct VolumeAgreementInvoiceBasisRow {
     pub period_end: NaiveDate,
     pub quantity: Decimal,
     pub recorded_at: DateTime<Utc>,
+}
+
+/// The agreement a quote's subscription joins when the quote converts.
+#[derive(Debug, Clone, PartialEq, Queryable, Selectable, Insertable)]
+#[diesel(table_name = crate::schema::volume_agreement_quote)]
+#[cfg_attr(diesel_backend_check, diesel(check_for_backend(diesel::pg::Pg)))]
+pub struct VolumeAgreementQuoteRow {
+    pub quote_id: QuoteId,
+    pub tenant_id: TenantId,
+    pub agreement_id: VolumeAgreementId,
 }

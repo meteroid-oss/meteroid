@@ -80,6 +80,7 @@ async fn subscribe(
                 minimum_override: None,
                 drop_minimum: false,
                 phases: None,
+                term: Default::default(),
             },
             TENANT_ID,
         )

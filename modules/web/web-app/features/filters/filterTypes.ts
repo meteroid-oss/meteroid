@@ -177,6 +177,20 @@ export const NATIVE_FIELDS: Record<NativeFieldEntity, NativeField[]> = {
     money('mrr', 'MRR'),
     date('start_date', 'Start date'),
     date('end_date', 'End date', true),
+    date('term_end', 'Term ends', true),
+    {
+      id: 'sold_via',
+      label: 'Sold via',
+      widget: 'select',
+      ops: [...PICK_OPS, ...PRESENCE_OPS],
+      options: [
+        { value: 'SELF_SERVE', label: 'Self-serve' },
+        { value: 'QUOTE', label: 'Quote' },
+        { value: 'APP', label: 'App' },
+        { value: 'API', label: 'API' },
+        { value: 'IMPORT', label: 'Import' },
+      ],
+    },
   ],
   invoice: [
     customer,

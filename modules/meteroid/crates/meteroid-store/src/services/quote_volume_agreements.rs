@@ -1,0 +1,250 @@
+//! The volume agreement a quote's subscription joins when the quote converts (ADR-0021,
+//! ADR-0022 §1): checked when it is saved and when the quote is sent, joined in the conversion's
+//! transaction, whatever the gate.
+
+use chrono::NaiveDate;
+use common_domain::ids::{QuoteId, SubscriptionId, TenantId, VolumeAgreementId};
+use diesel_models::PgConn;
+use diesel_models::volume_agreements::{
+    VolumeAgreementMetricRow, VolumeAgreementQuoteRow, VolumeAgreementRow,
+};
+use error_stack::Report;
+use meteroid_domain::StoreResult;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::enums::SubscriptionActivationCondition;
+use meteroid_domain::errors::StoreError;
+use meteroid_domain::quotes::{DetailedQuote, QuoteVolumeAgreement};
+use scoped_futures::ScopedFutureExt;
+
+use crate::services::ServicesEdge;
+use crate::services::quotes::build_subscription_from_quote;
+use crate::services::volume_agreements::{join_tx, open_window, pooled_metrics};
+
+fn db<T>(result: diesel_models::DbResult<T>) -> StoreResult<T> {
+    result.map_err(Into::<Report<StoreError>>::into)
+}
+
+fn invalid<T>(msg: String) -> StoreResult<T> {
+    Err(Report::new(StoreError::InvalidArgument(msg)))
+}
+
+pub(crate) async fn quote_volume_agreement_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    quote_id: QuoteId,
+) -> StoreResult<Option<QuoteVolumeAgreement>> {
+    let Some(agreement) = db(VolumeAgreementQuoteRow::find(conn, tenant_id, quote_id).await)?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(QuoteVolumeAgreement {
+        id: agreement.id,
+        metrics: db(VolumeAgreementMetricRow::names_of(conn, agreement.id).await)?,
+        name: agreement.name,
+    }))
+}
+
+/// Refused when the agreement takes no new member on `day`, or bills in another currency.
+fn check_open(agreement: &VolumeAgreementRow, currency: &str, day: NaiveDate) -> StoreResult<()> {
+    let name = &agreement.name;
+    if agreement.archived_at.is_some() || agreement.end_date.is_some_and(|end| end <= day) {
+        return invalid(format!("The volume agreement {name} has ended"));
+    }
+    if agreement.currency != currency {
+        return invalid(format!(
+            "The volume agreement {name} bills in {}, the quote in {currency}",
+            agreement.currency
+        ));
+    }
+    Ok(())
+}
+
+/// Adds the subscription a quote converted to as a member of the agreement the quote names,
+/// from the agreement's open period.
+pub(in crate::services) async fn join_quote_agreement_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    quote_id: QuoteId,
+    subscription_id: SubscriptionId,
+) -> StoreResult<()> {
+    let Some(agreement) = db(VolumeAgreementQuoteRow::find(conn, tenant_id, quote_id).await)?
+    else {
+        return Ok(());
+    };
+    join_tx(conn, tenant_id, agreement.id, subscription_id, None)
+        .await
+        .map(drop)
+}
+
+impl ServicesEdge {
+    pub async fn get_quote_volume_agreement(
+        &self,
+        tenant_id: TenantId,
+        quote_id: QuoteId,
+    ) -> StoreResult<Option<QuoteVolumeAgreement>> {
+        let mut conn = self.store.get_conn().await?;
+        quote_volume_agreement_tx(&mut conn, tenant_id, quote_id).await
+    }
+
+    /// Names, or clears, the agreement a draft quote's subscription joins: refused when the
+    /// subscription it describes could not join it.
+    pub async fn set_quote_volume_agreement(
+        &self,
+        tenant_id: TenantId,
+        quote_id: QuoteId,
+        agreement_id: Option<VolumeAgreementId>,
+    ) -> StoreResult<Option<QuoteVolumeAgreement>> {
+        use crate::repositories::QuotesInterface;
+        if let Some(agreement_id) = agreement_id {
+            let quote = self
+                .store
+                .get_detailed_quote_by_id(tenant_id, quote_id)
+                .await?;
+            let mut conn = self.store.get_conn().await?;
+            let agreement = db(VolumeAgreementRow::find(&mut conn, tenant_id, agreement_id).await)?;
+            drop(conn);
+            self.check_quote_joins(tenant_id, &quote, &agreement)
+                .await?;
+        }
+        self.store
+            .transaction(|conn| {
+                async move {
+                    crate::services::plan_phases::lock_draft_tx(
+                        conn,
+                        tenant_id,
+                        quote_id,
+                        "volume agreement is",
+                    )
+                    .await?;
+                    match agreement_id {
+                        Some(agreement_id) => db(VolumeAgreementQuoteRow {
+                            quote_id,
+                            tenant_id,
+                            agreement_id,
+                        }
+                        .upsert(conn)
+                        .await)?,
+                        None => {
+                            db(VolumeAgreementQuoteRow::delete(conn, tenant_id, quote_id).await)?
+                        }
+                    }
+                    crate::repositories::quote_signing::refresh_quote_document_tx(
+                        conn, tenant_id, quote_id,
+                    )
+                    .await?;
+                    quote_volume_agreement_tx(conn, tenant_id, quote_id).await
+                }
+                .scope_boxed()
+            })
+            .await
+    }
+
+    /// Refused when the quote names an agreement its subscription could not join: checked
+    /// before the quote is sent, so a signature never converts into a refused membership.
+    pub async fn check_quote_volume_agreement(
+        &self,
+        tenant_id: TenantId,
+        quote_id: QuoteId,
+    ) -> StoreResult<()> {
+        use crate::repositories::QuotesInterface;
+        let mut conn = self.store.get_conn().await?;
+        let Some(agreement) =
+            db(VolumeAgreementQuoteRow::find(&mut conn, tenant_id, quote_id).await)?
+        else {
+            return Ok(());
+        };
+        drop(conn);
+        let quote = self
+            .store
+            .get_detailed_quote_by_id(tenant_id, quote_id)
+            .await?;
+        // A quote already sent is sent again as it was signed off.
+        if quote.quote.status != meteroid_domain::enums::QuoteStatusEnum::Draft {
+            return Ok(());
+        }
+        self.check_quote_joins(tenant_id, &quote, &agreement).await
+    }
+
+    /// The subscription the quote describes, written in a transaction rolled back, checked as a
+    /// member of the agreement from the period it starts billing in, the open one at the latest.
+    async fn check_quote_joins(
+        &self,
+        tenant_id: TenantId,
+        quote: &DetailedQuote,
+        agreement: &VolumeAgreementRow,
+    ) -> StoreResult<()> {
+        let today = common_clock::now().date_naive();
+        check_open(agreement, &quote.quote.currency, today)?;
+        let mut params = build_subscription_from_quote(quote)?;
+        let from = open_window(agreement, today.max(params.subscription.start_date))?.0;
+        if agreement.end_date.is_some_and(|end| end <= from) {
+            return invalid(format!(
+                "The volume agreement {} ends before the quote's subscription starts",
+                agreement.name
+            ));
+        }
+        // Checked as from its start, whatever activates it.
+        params.subscription.activation_condition = SubscriptionActivationCondition::OnStart;
+        let mut conn = self.store.get_conn().await?;
+        let mut processed = self
+            .processed_from_quote(&mut conn, &params, quote.phases.clone(), tenant_id)
+            .await?;
+        processed.dry_run();
+        let metrics = pooled_metrics(&mut conn, agreement.id).await?;
+
+        let mut checked = None;
+        let rolled_back = self
+            .store
+            .transaction_with(&mut conn, |conn| {
+                let checked = &mut checked;
+                let processed = std::slice::from_ref(&processed);
+                let metrics = &metrics;
+                async move {
+                    let subscription_id = self
+                        .services
+                        .persist_subscriptions_skip_coupon_validation(
+                            conn,
+                            &Actor::System,
+                            processed,
+                            tenant_id,
+                            &self.store.settings.public_url,
+                        )
+                        .await?
+                        .first()
+                        .map(|sub| sub.id)
+                        .ok_or_else(|| Report::new(StoreError::InsertError))?;
+                    *checked = Some(
+                        crate::services::volume_agreements::check_member(
+                            conn,
+                            tenant_id,
+                            agreement,
+                            metrics,
+                            subscription_id,
+                            from,
+                            agreement.end_date,
+                        )
+                        .await,
+                    );
+                    Err::<(), _>(Report::new(StoreError::FailedPrecondition(
+                        "a quote's join check is rolled back".into(),
+                    )))
+                }
+                .scope_boxed()
+            })
+            .await;
+        match (checked, rolled_back) {
+            (Some(Ok(())), _) => Ok(()),
+            (Some(Err(refused)), _) => match refused.current_context() {
+                StoreError::InvalidArgument(reason) => invalid(format!(
+                    "The quote's subscription could not join the volume agreement {}: {reason}",
+                    agreement.name
+                )),
+                _ => Err(refused),
+            },
+            (None, Err(error)) => Err(error),
+            (None, Ok(())) => Err(Report::new(StoreError::FailedPrecondition(
+                "a quote's join check was not rolled back".into(),
+            ))),
+        }
+    }
+}

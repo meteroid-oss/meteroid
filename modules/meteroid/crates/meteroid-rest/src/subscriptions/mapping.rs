@@ -272,6 +272,7 @@ pub fn rest_to_domain_create_request(
         minimum_override: None,
         drop_minimum: false,
         phases: None,
+        term: Default::default(),
         option: option_ref_from_rest(sub.option),
     };
 

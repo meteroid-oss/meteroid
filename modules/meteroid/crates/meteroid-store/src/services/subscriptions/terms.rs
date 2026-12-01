@@ -704,6 +704,53 @@ pub(in crate::services) async fn write_quote_term_tx(
     .await
 }
 
+/// Writes the term a subscription is created with, its own or its plan version's default
+/// (`defaulted`): its first end the term's months after the billing start, a renewing one rolled
+/// on its renewals to after today. A term already over is refused, a default one left out.
+pub(in crate::services) async fn write_creation_term_tx(
+    services: &Services,
+    conn: &mut PgConn,
+    actor: &Actor,
+    subscription: &meteroid_domain::CreatedSubscription,
+    term: &meteroid_domain::subscription_phases::QuoteTerm,
+    defaulted: bool,
+) -> StoreResult<()> {
+    let start = subscription
+        .billing_start_date
+        .unwrap_or(subscription.start_date);
+    let anchor = u32::try_from(subscription.billing_day_anchor).unwrap_or(1);
+    let today = common_clock::now().date_naive();
+    let mut term_end = months_on_anchor(start, term.term_months, anchor)
+        .ok_or_else(|| invalid("the contract term ends past the calendar"))?;
+    while term.auto_renew && term_end <= today {
+        term_end = months_on_anchor(term_end, term.renewal_months, anchor)
+            .ok_or_else(|| invalid("the contract term ends past the calendar"))?;
+    }
+    if term_end <= today {
+        if defaulted {
+            return Ok(());
+        }
+        return Err(invalid("the contract term has already ended"));
+    }
+    set_term_tx(
+        services,
+        conn,
+        actor,
+        subscription.tenant_id,
+        subscription.id,
+        &SubscriptionTermInput {
+            term_end,
+            auto_renew: term.auto_renew,
+            renewal_months: term.renewal_months,
+            uplift_percent: term.uplift_percent,
+            notice_days: term.notice_days,
+            cancellation: Some(term.cancellation),
+        },
+    )
+    .await
+    .map(drop)
+}
+
 /// The day of the month the subscription's periods start on.
 pub(crate) async fn anchor_of(
     conn: &mut PgConn,

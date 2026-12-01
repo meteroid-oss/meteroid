@@ -47,7 +47,7 @@ use meteroid_domain::usage_levels::settle_levels;
 use meteroid_domain::{
     ComponentOverride, ComponentParameterization, ComponentParameters,
     CreateSubscription as DomainCreate, CreateSubscriptionComponents, CreateSubscriptionCoupon,
-    CreateSubscriptionCoupons, Customer, ExtraComponent, FullPlan, SubscriptionNew,
+    CreateSubscriptionCoupons, CreationTerm, Customer, ExtraComponent, FullPlan, SubscriptionNew,
 };
 use meteroid_store::repositories::ResourcesInterface;
 use meteroid_store::repositories::add_ons::AddOnInterface;
@@ -184,6 +184,9 @@ pub async fn create_subscription(
     if body.phases.is_some() {
         phases_allowed(&state, &auth).await?;
     }
+    if matches!(body.term, Some(Some(_))) {
+        terms_allowed(&state, &auth).await?;
+    }
     let trial = trial_request(&state, &auth, body.trial.as_ref(), start_date, "/trial").await?;
     let external_id = external_id(&state, &auth, body.external_id.as_deref()).await?;
     let customer = ids::customer(&state, tenant_id, &body.customer)
@@ -278,6 +281,20 @@ pub async fn create_subscription(
         minimum_override: None,
         drop_minimum: false,
         phases,
+        term: match body.term {
+            None => CreationTerm::Plan,
+            Some(None) => CreationTerm::None,
+            Some(Some(term)) => {
+                CreationTerm::Own(meteroid_domain::subscription_phases::QuoteTerm {
+                    term_months: term.term_months,
+                    auto_renew: term.auto_renew,
+                    renewal_months: term.renewal_months.unwrap_or(term.term_months),
+                    notice_days: term.notice_days,
+                    uplift_percent: term.uplift_percent,
+                    cancellation: Default::default(),
+                })
+            }
+        },
     };
 
     let created = match state
@@ -909,6 +926,22 @@ async fn phases_allowed(state: &AppState, auth: &AuthorizedAsTenant) -> Result<(
         Ok(())
     } else {
         Err(Problem::feature_not_available(PHASES_NOT_IN_PLAN))
+    }
+}
+
+/// A creation's own term needs the `contract_terms` feature.
+async fn terms_allowed(state: &AppState, auth: &AuthorizedAsTenant) -> Result<(), Problem> {
+    if state
+        .feature_resolver
+        .resolve(auth.organization_id)
+        .await
+        .is_enabled(gates::CONTRACT_TERMS)
+    {
+        Ok(())
+    } else {
+        Err(Problem::feature_not_available(
+            "Contract terms are not available for your plan",
+        ))
     }
 }
 

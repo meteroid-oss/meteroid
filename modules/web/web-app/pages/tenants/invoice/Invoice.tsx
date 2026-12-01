@@ -103,6 +103,7 @@ import {
   voidInvoice,
 } from '@/rpc/api/invoices/v1/invoices-InvoicesService_connectquery'
 import {
+  ContractCharge,
   DetailedInvoice,
   EInvoicingStatus,
   InvoicePaymentStatus,
@@ -1633,7 +1634,14 @@ const InvoiceLineItemCard: React.FC<{
                 )}
               />
             )}
-            <div className="text-[13px] font-medium break-words">{line_item.name}</div>
+            <div className="text-[13px] font-medium break-words">
+              {line_item.name}
+              {line_item.contractCharge !== ContractCharge.NONE && (
+                <Badge variant="secondary" size="sm" className="ml-2">
+                  {line_item.contractCharge === ContractCharge.MILESTONE ? 'Milestone' : 'Contract'}
+                </Badge>
+              )}
+            </div>
           </div>
           {line_item.startDate && line_item.endDate && (
             <div className="text-[11px] text-muted-foreground mt-1 ml-4">

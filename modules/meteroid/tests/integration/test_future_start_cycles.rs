@@ -579,6 +579,7 @@ async fn replay_entry_points_refuse_a_tenant_that_is_not_a_sandbox() {
         minimum_override: None,
         drop_minimum: false,
         phases: None,
+        term: Default::default(),
     };
     refused(
         services

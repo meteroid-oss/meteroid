@@ -3,6 +3,7 @@ use chrono::NaiveDate;
 use meteroid_domain::renewals::{
     NoticeAudience, Renewal, RenewalMode, RenewalNotice, RenewalSettings, RenewalSource,
 };
+use meteroid_domain::subscription_phases::Cancellation;
 use meteroid_grpc::meteroid::api::renewals::v1 as proto;
 
 use crate::wallets::timestamp;
@@ -37,6 +38,22 @@ pub fn renewal_to_proto(renewal: Renewal, today: NaiveDate) -> proto::Renewal {
         source: source_to_proto(renewal.source).into(),
         days_left: u32::try_from((renewal.date - today).num_days()).unwrap_or(0),
         opt_out_deadline: renewal.opt_out_deadline.map(|d| d.to_string()),
+        term: renewal.term.map(|term| proto::RenewalTerm {
+            auto_renew: term.auto_renew,
+            renewal_months: term.renewal_months,
+            uplift_percent: term
+                .uplift_percent
+                .map(|percent| percent.normalize().to_string()),
+            lock: proto::TermLock::None.into(),
+        }),
+    }
+}
+
+pub fn lock_to_proto(cancellation: &Cancellation) -> proto::TermLock {
+    match cancellation {
+        Cancellation::Anytime => proto::TermLock::None,
+        Cancellation::AtTermEnd => proto::TermLock::AtTermEnd,
+        Cancellation::WithFee { .. } => proto::TermLock::WithFee,
     }
 }
 

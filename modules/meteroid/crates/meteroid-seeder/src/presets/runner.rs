@@ -1059,6 +1059,7 @@ async fn seed_sandbox_data(
                 minimum_override,
                 drop_minimum: false,
                 phases: None,
+                term: Default::default(),
             });
         }
     }

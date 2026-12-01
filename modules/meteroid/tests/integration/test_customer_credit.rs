@@ -1634,6 +1634,7 @@ async fn a_plan_pack_funds_its_credit_when_paid_and_included_credit_when_invoice
                 minimum_override: None,
                 drop_minimum: false,
                 phases: None,
+                term: Default::default(),
             },
             TENANT_ID,
         )

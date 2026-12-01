@@ -1070,10 +1070,12 @@ export const CreateQuote = ({
                           <Slot
                             key={`term-${scheduleKey}`}
                             name="quoteCreate.term"
+                            quoteId={editQuoteId}
                             value={schedule ?? emptySchedule()}
                             onChange={setSchedule}
                             suggestedMonths={wholeMonthsBetween(startDate, endDate)}
                             currency={planCurrency}
+                            prefillFrom={isEdit ? undefined : planVersionId}
                           />
                         )
                       }

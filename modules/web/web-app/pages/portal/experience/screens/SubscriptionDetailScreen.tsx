@@ -175,6 +175,8 @@ export const SubscriptionDetailScreen = ({
                   cancels {date(pending.scheduledDate)}
                 </span>
               </>
+            ) : sub.contract ? (
+              ` · ${sub.contract.autoRenew ? 'renews' : 'ends'} ${date(sub.contract.termEnd)}`
             ) : sub.currentPeriodEnd ? (
               ` · renews ${date(sub.currentPeriodEnd)}`
             ) : (
@@ -426,11 +428,24 @@ const OverviewTab = ({
               label="Status"
               value={(sub.trial ? trialBadge(sub.trial) : subStatusBadge(sub.status)).label}
             />
-            <Row
-              label="Renews"
-              value={sub.currentPeriodEnd ? date(sub.currentPeriodEnd) : '—'}
-              last
-            />
+            {sub.contract ? (
+              <>
+                <Row
+                  label={sub.contract.autoRenew ? 'Renews on' : 'Ends on'}
+                  value={date(sub.contract.termEnd)}
+                  last={!sub.contract.optOutDeadline}
+                />
+                {sub.contract.optOutDeadline && (
+                  <Row label="Cancel before" value={date(sub.contract.optOutDeadline)} last />
+                )}
+              </>
+            ) : (
+              <Row
+                label="Renews"
+                value={sub.currentPeriodEnd ? date(sub.currentPeriodEnd) : '—'}
+                last
+              />
+            )}
           </div>
         </Card>
         <Card>
@@ -488,6 +503,27 @@ const OverviewTab = ({
           )}
         </Card>
       </div>
+      {sub.contract && sub.contract.milestones.length > 0 && (
+        <Card>
+          <span style={{ fontSize: 13.5, fontWeight: 600 }}>Payment schedule</span>
+          <div style={{ marginTop: 10 }}>
+            {sub.contract.milestones.map((milestone, i, all) => (
+              <Row
+                key={`${milestone.label}-${i}`}
+                label={milestone.label}
+                value={`${money(milestone.amountSubunit, currency)} · ${
+                  milestone.billed
+                    ? 'Billed'
+                    : milestone.dueOn
+                      ? date(milestone.dueOn)
+                      : 'Not due yet'
+                }`}
+                last={i === all.length - 1}
+              />
+            ))}
+          </div>
+        </Card>
+      )}
       <CommitmentsCard sm={sm} currency={currency} />
     </div>
   )

@@ -38,6 +38,22 @@ message Renewal {
   uint32 days_left = 10;
   // As YYYY-MM-DD: the last day the renewal can be opted out of, for a term renewing with notice.
   optional string opt_out_deadline = 11;
+  // The term's renewal, for one dated by a term.
+  optional RenewalTerm term = 12;
+}
+
+message RenewalTerm {
+  bool auto_renew = 1;
+  uint32 renewal_months = 2;
+  optional string uplift_percent = 3;
+  TermLock lock = 4;
+}
+
+// How a term lets the subscription end before the term does (R-195).
+enum TermLock {
+  TERM_LOCK_NONE = 0;
+  TERM_LOCK_AT_TERM_END = 1;
+  TERM_LOCK_WITH_FEE = 2;
 }
 
 enum NoticeAudience {

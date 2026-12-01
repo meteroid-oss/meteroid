@@ -267,6 +267,8 @@ export const Subscription = () => {
   const moduleActions = useVisibleItems(slotItems('subscriptionDetail.actions'), moduleContext)
   // The module list is fixed at build time, so this hook is always called, or never.
   const currentPhase = slotItems('subscriptionDetail.phases')[0]?.useCurrentPhase(moduleContext)
+  const contractFacts =
+    slotItems('subscriptionDetail.phases')[0]?.useContractFacts?.(moduleContext) ?? []
   const [openModuleAction, setOpenModuleAction] = useState<string>()
   const OpenModuleDialog = moduleActions.find(action => action.id === openModuleAction)?.Dialog
 
@@ -560,29 +562,32 @@ export const Subscription = () => {
                 value: formatShortDay((freeTrialEndDate ?? data.currentPeriodEnd) as string),
                 meta: relative((freeTrialEndDate ?? data.currentPeriodEnd) as string),
               }
-            : data.endDate
-              ? {
-                  key: 'term',
-                  label: 'Ends',
-                  value: formatShortDay(data.endDate),
-                  meta: `${relative(data.endDate)} · end of contract`,
-                }
-              : data.currentPeriodEnd
+            : contractFacts.length > 0
+              ? undefined
+              : data.endDate
                 ? {
                     key: 'term',
-                    label: planChange
-                      ? `Changes to ${planChange.newPlanName ?? 'a new plan'}`
-                      : 'Renews',
-                    value: formatShortDay(planChange?.scheduledDate ?? data.currentPeriodEnd),
-                    meta: [
-                      relative(planChange?.scheduledDate ?? data.currentPeriodEnd),
-                      range && `period ${range}`,
-                    ]
-                      .filter(Boolean)
-                      .join(' · '),
+                    label: 'Ends',
+                    value: formatShortDay(data.endDate),
+                    meta: `${relative(data.endDate)} · end of contract`,
                   }
-                : undefined
+                : data.currentPeriodEnd
+                  ? {
+                      key: 'term',
+                      label: planChange
+                        ? `Changes to ${planChange.newPlanName ?? 'a new plan'}`
+                        : 'Renews',
+                      value: formatShortDay(planChange?.scheduledDate ?? data.currentPeriodEnd),
+                      meta: [
+                        relative(planChange?.scheduledDate ?? data.currentPeriodEnd),
+                        range && `period ${range}`,
+                      ]
+                        .filter(Boolean)
+                        .join(' · '),
+                    }
+                  : undefined
     if (term) keyFacts.push(term)
+    else if (!ended) keyFacts.push(...contractFacts)
   }
 
   const canAct = !isExpress
@@ -882,7 +887,9 @@ export const Subscription = () => {
               isFreePlan={isFreePlan}
               canManage={canManageSubscriptions && canAct}
               contractTerm={
-                data.endDate ? formatDateRange(data.startDate, data.endDate) : undefined
+                data.endDate && contractFacts.length === 0
+                  ? formatDateRange(data.startDate, data.endDate)
+                  : undefined
               }
               paymentTerms={paymentTerms}
               currentPhase={currentPhase}

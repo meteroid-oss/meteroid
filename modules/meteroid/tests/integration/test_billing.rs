@@ -1036,6 +1036,7 @@ async fn create_subscription(services: &Services, params: SubscriptionParams) ->
                 minimum_override: None,
                 drop_minimum: false,
                 phases: None,
+                term: Default::default(),
             },
             TENANT_ID,
         )

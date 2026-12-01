@@ -196,6 +196,40 @@ impl SubscriptionServiceComponents {
         .await
     }
 
+    /// A creation's own term is gated as setting one is (`contract_terms`, a lock-in or fee
+    /// `contract_terms_full`); the plan's default, or none, stays open.
+    async fn ensure_terms_allowed(
+        &self,
+        organization_id: OrganizationId,
+        tenant_id: TenantId,
+        creates: &[meteroid_domain::CreateSubscription],
+    ) -> Result<(), Status> {
+        let own = || {
+            creates.iter().filter_map(|c| match &c.term {
+                meteroid_domain::CreationTerm::Own(term) => Some(term),
+                _ => None,
+            })
+        };
+        meteroid_app::features::ensure_change_allowed(
+            self.feature_resolver.as_ref(),
+            organization_id,
+            tenant_id,
+            meteroid_app::features::gates::CONTRACT_TERMS,
+            own().next().is_some(),
+            "Contract terms are not available for your plan",
+        )
+        .await?;
+        meteroid_app::features::ensure_change_allowed(
+            self.feature_resolver.as_ref(),
+            organization_id,
+            tenant_id,
+            meteroid_app::features::gates::CONTRACT_TERMS_FULL,
+            own().any(|term| !term.cancellation.is_anytime()),
+            "Lock-ins and early-termination fees are not available for your plan",
+        )
+        .await
+    }
+
     async fn ensure_amendment_allowed(
         &self,
         organization_id: OrganizationId,
@@ -252,6 +286,12 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             std::slice::from_ref(&subscription),
         )
         .await?;
+        self.ensure_terms_allowed(
+            organization_id,
+            tenant_id,
+            std::slice::from_ref(&subscription),
+        )
+        .await?;
 
         let created = self
             .services
@@ -291,6 +331,8 @@ impl SubscriptionsService for SubscriptionServiceComponents {
         self.ensure_offers_allowed(organization_id, tenant_id, &subscriptions)
             .await?;
         self.ensure_phases_allowed(organization_id, tenant_id, &subscriptions)
+            .await?;
+        self.ensure_terms_allowed(organization_id, tenant_id, &subscriptions)
             .await?;
 
         let inserted = self
@@ -527,13 +569,23 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             .list_trial_summaries(tenant_id, &ids)
             .await
             .map_err(Into::<SubscriptionApiError>::into)?;
+        let contracts = meteroid_store::services::renewals::list_contract_terms(
+            &self.store,
+            tenant_id,
+            &ids,
+            common_clock::now().date_naive(),
+        )
+        .await
+        .map_err(Into::<SubscriptionApiError>::into)?;
         let subscriptions: Vec<meteroid_grpc::meteroid::api::subscriptions::v1::Subscription> = res
             .items
             .into_iter()
             .map(|subscription| {
                 let trial = trials.remove(&subscription.id);
+                let contract = contracts.get(&subscription.id);
                 mapping::subscriptions::domain_to_proto(subscription).map(|mut proto| {
                     proto.trial = trial.map(mapping::subscriptions::trial_summary_to_proto);
+                    proto.contract = contract.map(mapping::subscriptions::contract_to_proto);
                     proto
                 })
             })

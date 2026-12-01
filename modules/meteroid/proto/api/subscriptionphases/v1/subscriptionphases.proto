@@ -536,6 +536,22 @@ message SetQuoteTermResponse {
   optional QuoteTerm term = 1;
 }
 
+// The contract term a plan version's subscriptions and quotes start with.
+message GetPlanVersionTermRequest {
+  string plan_version_id = 1;
+}
+message GetPlanVersionTermResponse {
+  optional QuoteTerm term = 1;
+}
+// A draft version's only; without a term, the version has none.
+message SetPlanVersionTermRequest {
+  string plan_version_id = 1;
+  optional QuoteTerm term = 2;
+}
+message SetPlanVersionTermResponse {
+  optional QuoteTerm term = 1;
+}
+
 // Phases for a common shape, to review and set: nothing is stored.
 message GeneratePhasesRequest {
   // A fee named by `plan_component_id` (a template's, a quote's) or by `lineage_id` (the lineage
@@ -590,6 +606,8 @@ service SubscriptionPhasesService {
   rpc SetQuotePhases(SetQuotePhasesRequest) returns (SetQuotePhasesResponse) {}
   rpc GetQuoteTerm(GetQuoteTermRequest) returns (GetQuoteTermResponse) {}
   rpc SetQuoteTerm(SetQuoteTermRequest) returns (SetQuoteTermResponse) {}
+  rpc GetPlanVersionTerm(GetPlanVersionTermRequest) returns (GetPlanVersionTermResponse) {}
+  rpc SetPlanVersionTerm(SetPlanVersionTermRequest) returns (SetPlanVersionTermResponse) {}
   rpc GeneratePhases(GeneratePhasesRequest) returns (GeneratePhasesResponse) {}
   rpc PreviewSchedule(PreviewScheduleRequest) returns (PreviewScheduleResponse) {}
   rpc GetQuoteMilestones(GetQuoteMilestonesRequest) returns (GetQuoteMilestonesResponse) {}

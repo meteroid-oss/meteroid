@@ -94,6 +94,7 @@ async fn test_compute_invoice_basic(
                 minimum_override: None,
                 drop_minimum: false,
                 phases: None,
+                term: Default::default(),
             },
             TENANT_ID,
         )
@@ -196,6 +197,7 @@ async fn test_compute_invoice_with_eu_vat(
                 minimum_override: None,
                 drop_minimum: false,
                 phases: None,
+                term: Default::default(),
             },
             TENANT_ID,
         )
@@ -359,6 +361,7 @@ async fn test_compute_invoice_with_reverse_charge(
                 minimum_override: None,
                 drop_minimum: false,
                 phases: None,
+                term: Default::default(),
             },
             TENANT_ID,
         )
@@ -465,6 +468,7 @@ async fn test_compute_invoice_with_manual_tax_and_coupon(
                 minimum_override: None,
                 drop_minimum: false,
                 phases: None,
+                term: Default::default(),
             },
             TENANT_ID,
         )
@@ -560,6 +564,7 @@ async fn test_compute_invoice_with_manual_tax_and_coupon(
                 minimum_override: None,
                 drop_minimum: false,
                 phases: None,
+                term: Default::default(),
             },
             TENANT_ID,
         )
@@ -695,6 +700,7 @@ async fn test_compute_invoice_rounds_vat_once_over_the_invoice(
                 minimum_override: None,
                 drop_minimum: false,
                 phases: None,
+                term: Default::default(),
             },
             TENANT_ID,
         )
@@ -1070,6 +1076,7 @@ async fn test_compute_invoice_with_tax_category_custom_tax(
                 minimum_override: None,
                 drop_minimum: false,
                 phases: None,
+                term: Default::default(),
             },
             TENANT_ID,
         )

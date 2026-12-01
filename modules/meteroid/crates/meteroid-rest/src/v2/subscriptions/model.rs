@@ -874,6 +874,11 @@ pub struct CreateSubscription {
     /// when empty.
     #[serde(default)]
     pub phases: Option<Vec<CreatePhase>>,
+    /// Its contract term, in place of its plan version's default (Enterprise): the plan's when
+    /// left out, none when `null`.
+    #[serde(default, with = "::serde_with::rust::double_option")]
+    #[schema(value_type = Option<crate::v2::quotes::model::QuoteTerm>)]
+    pub term: Option<Option<crate::v2::quotes::model::QuoteTerm>>,
     /// Validated against the tenant's custom property definitions.
     #[serde(default)]
     #[schema(value_type = Option<HashMap<String, Value>>)]

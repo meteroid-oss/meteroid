@@ -225,6 +225,7 @@ impl ServicesEdge {
             feature_names,
             milestones: Vec::new(),
             offer,
+            volume_agreement: None,
         };
         let totals = self.totals(tenant_id, &quote, true).await?;
         Ok((totals, quote))

@@ -517,6 +517,10 @@ pub mod quotes {
             price_schedule: price_schedule_to_proto(detailed_quote),
             contract_term: detailed_quote.term.as_ref().map(contract_term_to_proto),
             milestones: milestones_to_proto(&detailed_quote.milestones),
+            volume_agreement: detailed_quote
+                .volume_agreement
+                .as_ref()
+                .map(volume_agreement_to_proto),
             signatures: signatures.iter().map(quote_signature_to_proto).collect(),
             minimum_commitment: detailed_quote
                 .minimum
@@ -770,6 +774,16 @@ pub mod quotes {
                 }
             })
             .collect()
+    }
+
+    pub fn volume_agreement_to_proto(
+        agreement: &meteroid_domain::quotes::QuoteVolumeAgreement,
+    ) -> v1::QuoteVolumeAgreement {
+        v1::QuoteVolumeAgreement {
+            id: agreement.id.as_proto(),
+            name: agreement.name.clone(),
+            metric_names: agreement.metrics.clone(),
+        }
     }
 
     pub fn price_schedule_to_proto(

@@ -152,7 +152,9 @@ export const CustomerSummaryStrip = ({
             ? undefined
             : converted
               ? `Converted to ${data.reportingCurrency}, the reporting currency`
-              : (data.term?.planName ?? 'Active subscriptions')
+              : data.term
+                ? `${data.term.planName} · ${data.term.mode === 'ending' ? 'ends' : 'renews'} ${formatShortDay(data.term.date)}`
+                : 'Active subscriptions'
         }
       />
       {canViewSubscriptions && (

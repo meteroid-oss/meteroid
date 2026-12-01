@@ -10,7 +10,8 @@ use billing_core::pricer::{UsageRead, UsageReads, UsageWindow};
 use billing_core::timeline::Grid;
 use chrono::NaiveDate;
 use common_domain::ids::{
-    BillableMetricId, CustomerId, InvoiceId, SubscriptionId, TenantId, VolumeAgreementId,
+    BaseId, BillableMetricId, CustomerId, InvoiceId, SubscriptionId, TenantId, VolumeAgreementId,
+    VolumeAgreementMemberId,
 };
 use diesel_models::PgConn;
 use diesel_models::volume_agreements::{
@@ -434,6 +435,104 @@ pub async fn read_pool(
     )
     .await?;
     Ok(Some(ReadPool::Live { own, peers }))
+}
+
+/// The agreement window holding `day`, its first one before it starts.
+pub fn open_window(agreement: &VolumeAgreementRow, day: NaiveDate) -> StoreResult<Window> {
+    agreement_grid(agreement)
+        .and_then(|grid| grid.period_containing(day.max(agreement.start_date)))
+        .ok_or_else(|| {
+            Report::new(StoreError::InvalidArgument(
+                "The agreement has no period on that day".into(),
+            ))
+        })
+}
+
+/// Every member's customer marked for a credit recompute, and `leaver`'s, out of the members
+/// once its membership ended: a join or a leave moves the volume their pending costs are priced
+/// at (ADR-0021 §5).
+pub async fn mark_members_for_recompute(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    agreement_id: VolumeAgreementId,
+    leaver: Option<CustomerId>,
+) -> StoreResult<()> {
+    let today = common_clock::now().date_naive();
+    let mut members =
+        db(VolumeAgreementMemberRow::member_customers(conn, tenant_id, agreement_id, today).await)?;
+    if let Some(leaver) = leaver.filter(|leaver| !members.contains(leaver)) {
+        members.push(leaver);
+    }
+    let customers: Vec<(TenantId, CustomerId)> = members
+        .into_iter()
+        .map(|customer_id| (tenant_id, customer_id))
+        .collect();
+    db(
+        diesel_models::customer_credit::CreditRecomputeMarkRow::upsert_many(conn, &customers).await,
+    )?;
+    Ok(())
+}
+
+/// Adds the subscription to the agreement from `from`, the agreement's open period when none,
+/// once [`check_member`] accepts it, under the tenant's membership lock.
+pub async fn join_tx(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    agreement_id: VolumeAgreementId,
+    subscription_id: SubscriptionId,
+    from: Option<NaiveDate>,
+) -> StoreResult<VolumeAgreementMemberId> {
+    let refuse = |msg: String| Err(Report::new(StoreError::InvalidArgument(msg)));
+    db(VolumeAgreementMemberRow::lock_tenant_memberships(conn, tenant_id).await)?;
+    let agreement = db(VolumeAgreementRow::find(conn, tenant_id, agreement_id).await)?;
+    if agreement.archived_at.is_some() {
+        return refuse(format!(
+            "The volume agreement {} is archived",
+            agreement.name
+        ));
+    }
+    let from = match from {
+        Some(from) => from,
+        None => open_window(&agreement, common_clock::now().date_naive())?.0,
+    };
+    if from < agreement.start_date {
+        return refuse("A membership starts on or after the agreement's start".into());
+    }
+    let metrics = pooled_metrics(conn, agreement_id).await?;
+    check_member(
+        conn,
+        tenant_id,
+        &agreement,
+        &metrics,
+        subscription_id,
+        from,
+        agreement.end_date,
+    )
+    .await?;
+    let row = VolumeAgreementMemberRow {
+        id: VolumeAgreementMemberId::new(),
+        tenant_id,
+        agreement_id,
+        subscription_id,
+        from_date: from,
+        until_date: agreement.end_date,
+        created_at: common_clock::now(),
+    };
+    db(row.insert(conn).await)?;
+    mark_members_for_recompute(conn, tenant_id, agreement_id, None).await?;
+    Ok(row.id)
+}
+
+pub async fn pooled_metrics(
+    conn: &mut PgConn,
+    agreement_id: VolumeAgreementId,
+) -> StoreResult<Vec<BillableMetricId>> {
+    Ok(
+        db(VolumeAgreementMetricRow::list_of(conn, &[agreement_id]).await)?
+            .into_iter()
+            .map(|m| m.billable_metric_id)
+            .collect(),
+    )
 }
 
 /// Every member's usage of `metric` over `window`, summed (ADR-0021 §2): `loaded`'s own and

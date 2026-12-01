@@ -461,6 +461,7 @@ impl ServicesEdge {
             minimum_override: None,
             drop_minimum: false,
             phases: None,
+            term: meteroid_domain::CreationTerm::None,
         }];
         let context = self
             .services

@@ -5,10 +5,13 @@ use meteroid_app::errors;
 use meteroid_domain::errors::StoreError;
 use meteroid_grpc::meteroid::api::renewals::v1::{
     GetRenewalSettingsRequest, GetRenewalSettingsResponse, GetSubscriptionRenewalRequest,
-    GetSubscriptionRenewalResponse, UpdateRenewalSettingsRequest, UpdateRenewalSettingsResponse,
+    GetSubscriptionRenewalResponse, ListContractRenewalsRequest, ListContractRenewalsResponse,
+    UpdateRenewalSettingsRequest, UpdateRenewalSettingsResponse,
     renewals_service_server::RenewalsService,
 };
-use meteroid_grpc_mapping::renewals::{notice_to_proto, renewal_to_proto, settings_to_proto};
+use meteroid_grpc_mapping::renewals::{
+    lock_to_proto, notice_to_proto, renewal_to_proto, settings_to_proto,
+};
 use meteroid_store::services::renewals;
 use tonic::{Request, Response, Status};
 
@@ -70,5 +73,37 @@ impl RenewalsService for RenewalsServiceComponents {
             renewal: renewal.map(|renewal| renewal_to_proto(renewal, today)),
             notices: notices.into_iter().map(notice_to_proto).collect(),
         }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn list_contract_renewals(
+        &self,
+        request: Request<ListContractRenewalsRequest>,
+    ) -> Result<Response<ListContractRenewalsResponse>, Status> {
+        let tenant_id = request.tenant()?;
+        let within = match request.into_inner().within_days {
+            0 => 90,
+            days => days.min(365),
+        };
+        let today = common_clock::now().date_naive();
+        let upcoming = renewals::list_upcoming(&self.store, tenant_id, within, today, false)
+            .await
+            .map_err(store_status)?;
+        let ids: Vec<SubscriptionId> = upcoming.iter().map(|r| r.subscription_id).collect();
+        let terms = renewals::list_contract_terms(&self.store, tenant_id, &ids, today)
+            .await
+            .map_err(store_status)?;
+        let renewals = upcoming
+            .into_iter()
+            .filter_map(|renewal| {
+                let lock = lock_to_proto(&terms.get(&renewal.subscription_id)?.cancellation);
+                let mut proto = renewal_to_proto(renewal, today);
+                if let Some(term) = proto.term.as_mut() {
+                    term.lock = lock.into();
+                }
+                Some(proto)
+            })
+            .collect();
+        Ok(Response::new(ListContractRenewalsResponse { renewals }))
     }
 }

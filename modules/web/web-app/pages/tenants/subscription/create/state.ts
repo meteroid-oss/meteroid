@@ -1,4 +1,3 @@
-
 import { atomWithReset } from 'jotai/utils'
 
 import { formDataToPrice } from '@/features/pricing'
@@ -11,7 +10,10 @@ import type { ComponentFeeType } from '@/features/pricing'
 import type { StartOfferMode, TrialMode } from '@/pages/tenants/subscription/create/trial'
 import type { PriceComponent } from '@/rpc/api/pricecomponents/v1/models_pb'
 import type { Price } from '@/rpc/api/prices/v1/models_pb'
-import type { PlanPhaseTemplateSchema } from '@/rpc/api/subscriptionphases/v1/subscriptionphases_pb'
+import type {
+  PlanPhaseTemplateSchema,
+  QuoteTerm,
+} from '@/rpc/api/subscriptionphases/v1/subscriptionphases_pb'
 import type { MessageInitShape } from '@bufbuild/protobuf'
 
 export type PaymentMethodsConfigType = 'online' | 'bankTransfer' | 'external'
@@ -158,6 +160,10 @@ export interface CreateSubscriptionState {
 
   // Phases in place of the plan version's template (Enterprise); unset: the template.
   phases?: MessageInitShape<typeof PlanPhaseTemplateSchema>[]
+
+  // A contract term in place of the plan version's default (Enterprise); unset: the default,
+  // without `term`: none.
+  term?: { term?: QuoteTerm }
 }
 
 export const createSubscriptionAtom = atomWithReset<CreateSubscriptionState>({
@@ -192,7 +198,7 @@ export const createSubscriptionAtom = atomWithReset<CreateSubscriptionState>({
     parameterized: [],
     overridden: [],
     extra: [],
-    removed: []
+    removed: [],
   },
 
   addOns: [],
@@ -200,7 +206,8 @@ export const createSubscriptionAtom = atomWithReset<CreateSubscriptionState>({
   entitlements: [],
   minimumOverride: undefined,
   dropMinimum: false,
-  phases: undefined
+  phases: undefined,
+  term: undefined,
 })
 
 /** A resource only belongs to its customer: the URL's goes with the URL's customer, and switching

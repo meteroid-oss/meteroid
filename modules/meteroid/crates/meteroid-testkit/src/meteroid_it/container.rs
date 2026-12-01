@@ -1246,6 +1246,7 @@ async fn seed_subscriptions(services: &Services) {
                 minimum_override: None,
                 drop_minimum: false,
                 phases: None,
+                term: Default::default(),
             },
             TENANT_ID,
         )

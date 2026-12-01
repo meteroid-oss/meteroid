@@ -228,12 +228,45 @@ impl InvoicesService for InvoiceServiceComponents {
             .map_err(Into::<InvoiceApiError>::into)?;
         let carry = meteroid_domain::CarrySummary::of(&detailed.invoice, &links);
 
+        let contract_charges = match detailed.invoice.subscription_id {
+            Some(subscription_id) => {
+                let charges = meteroid_store::services::contract_milestones::contract_charges(
+                    &self.store,
+                    tenant_id,
+                    subscription_id,
+                )
+                .await
+                .map_err(Into::<InvoiceApiError>::into)?;
+                detailed
+                    .invoice
+                    .line_items
+                    .iter()
+                    .filter_map(|line| {
+                        let charge = charges.get(line.sub_component_id.as_ref()?)?;
+                        Some((line.local_id.clone(), *charge))
+                    })
+                    .collect()
+            }
+            None => std::collections::HashMap::new(),
+        };
+
         let mut invoice = mapping::invoices::domain_invoice_with_transactions_to_server(
             detailed.invoice,
             detailed.transactions,
             self.jwt_secret.clone(),
         )
         .map_err(Into::<InvoiceApiError>::into)?;
+        for line in &mut invoice.line_items {
+            if let Some(charge) = contract_charges.get(&line.id) {
+                use meteroid_grpc::meteroid::api::invoices::v1::ContractCharge as Proto;
+                use meteroid_store::services::contract_milestones::ContractCharge;
+                line.contract_charge = match charge {
+                    ContractCharge::Milestone => Proto::Milestone,
+                    ContractCharge::TerminationFee => Proto::TerminationFee,
+                }
+                .into();
+            }
+        }
         invoice.dates_projected = dates_projected;
         invoice.regenerable = regenerable;
         invoice.settled_by_credit_notes = settled_by_credit_notes;

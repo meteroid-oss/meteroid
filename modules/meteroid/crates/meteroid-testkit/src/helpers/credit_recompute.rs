@@ -507,6 +507,7 @@ async fn try_subscribe_with(
                 minimum_override: None,
                 drop_minimum: false,
                 phases: None,
+                term: Default::default(),
             },
             TENANT_ID,
         )

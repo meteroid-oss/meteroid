@@ -161,7 +161,38 @@ pub mod subscriptions {
             plan_option_id: s.plan_option_id.map(|id| id.as_proto()),
             resource_id: s.resource_id.map(|id| id.as_proto()),
             trial: None,
+            sold_via: sold_via_to_proto(s.sold_via.as_deref()).map(Into::into),
+            contract: None,
         })
+    }
+
+    fn sold_via_to_proto(sold_via: Option<&str>) -> Option<proto2::SoldVia> {
+        match sold_via? {
+            "SELF_SERVE" => Some(proto2::SoldVia::SelfServe),
+            "QUOTE" => Some(proto2::SoldVia::Quote),
+            "APP" => Some(proto2::SoldVia::App),
+            "API" => Some(proto2::SoldVia::Api),
+            "IMPORT" => Some(proto2::SoldVia::Import),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn contract_to_proto(
+        term: &meteroid_domain::subscription_phases::SubscriptionTerm,
+    ) -> proto2::ContractSummary {
+        use meteroid_domain::subscription_phases::Cancellation;
+        proto2::ContractSummary {
+            term_end: term.term_end.to_string(),
+            auto_renew: term.auto_renew,
+            opt_out_deadline: (term.auto_renew && term.notice_days > 0)
+                .then(|| term.notice_cutoff.to_string()),
+            lock: match term.cancellation {
+                Cancellation::Anytime => proto2::ContractLock::None,
+                Cancellation::AtTermEnd => proto2::ContractLock::AtTermEnd,
+                Cancellation::WithFee { .. } => proto2::ContractLock::WithFee,
+            }
+            .into(),
+        }
     }
 
     pub(crate) fn trial_summary_to_proto(
@@ -279,6 +310,13 @@ pub mod subscriptions {
                         .collect::<Result<Vec<_>, _>>()
                 })
                 .transpose()?,
+            term: match param.term {
+                None => domain::CreationTerm::Plan,
+                Some(proto2::CreationTerm { term: None }) => domain::CreationTerm::None,
+                Some(proto2::CreationTerm { term: Some(term) }) => domain::CreationTerm::Own(
+                    meteroid_grpc_mapping::subscriptionphases::quote_term_from_proto(term)?,
+                ),
+            },
         };
 
         Ok(res)
@@ -469,6 +507,8 @@ pub mod subscriptions {
                 plan_option_id: sub.plan_option_id.map(|id| id.as_proto()),
                 resource_id: sub.resource_id.map(|id| id.as_proto()),
                 trial: None,
+                sold_via: sold_via_to_proto(sub.sold_via.as_deref()).map(Into::into),
+                contract: None,
             }),
             price_components: details
                 .price_components

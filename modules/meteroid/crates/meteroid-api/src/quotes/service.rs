@@ -299,7 +299,7 @@ impl QuotesService for QuoteServiceComponents {
 
         let quote_id = QuoteId::from_proto(&inner.id)?;
 
-        self.ensure_approved(tenant_id, quote_id).await?;
+        self.ensure_publishable(tenant_id, quote_id).await?;
         // Send the quote (publishes if draft, queues email)
         let _updated_quote = self
             .store
@@ -774,7 +774,7 @@ impl QuotesService for QuoteServiceComponents {
 
         let quote_id = QuoteId::from_proto(&inner.id)?;
 
-        self.ensure_approved(tenant_id, quote_id).await?;
+        self.ensure_publishable(tenant_id, quote_id).await?;
         let updated_quote = self
             .store
             .publish_quote(actor.clone(), quote_id, tenant_id)
@@ -1218,12 +1218,17 @@ impl QuoteServiceComponents {
             .map_err(|e| Into::<QuoteApiError>::into(e).into())
     }
 
-    /// Publishing a quote that matches an approval rule needs an approval of its current content.
-    async fn ensure_approved(
+    /// Publishing a quote needs the volume agreement it names to take its subscription, and, when
+    /// it matches an approval rule, an approval of its current content.
+    async fn ensure_publishable(
         &self,
         tenant_id: common_domain::ids::TenantId,
         quote_id: QuoteId,
     ) -> Result<(), Status> {
+        self.services
+            .check_quote_volume_agreement(tenant_id, quote_id)
+            .await
+            .map_err(Into::<QuoteApiError>::into)?;
         match self
             .services
             .quote_unapproved_rules(tenant_id, quote_id)
