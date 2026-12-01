@@ -6,9 +6,21 @@ use common_domain::ids::BaseId;
 use diesel::QueryableByName;
 use diesel::sql_types::{BigInt, Uuid as SqlUuid};
 use diesel_models::run::RunQueryDsl;
+use meteroid_domain::entity_activity::Actor;
+use meteroid_domain::{TenantEnvironmentEnum as Environment, TenantNew};
 use meteroid_grpc::meteroid::api;
 use meteroid_grpc::meteroid::api::tenants::v1::TenantEnvironmentEnum;
 use meteroid_store::Store;
+use meteroid_store::repositories::tenant_copy::{TenantCopyInterface, TenantCopyScope};
+
+fn tenant_new(name: &str, environment: Environment) -> TenantNew {
+    TenantNew {
+        name: name.to_string(),
+        environment,
+        email_delivery_mode: None,
+        invoicing_entity: None,
+    }
+}
 
 #[derive(QueryableByName)]
 struct Count {
@@ -84,12 +96,6 @@ async fn test_copy_configuration_into_a_production_tenant() {
     let setup =
         meteroid_it::container::start_meteroid(postgres_connection_string, SeedLevel::PLANS).await;
     let auth = meteroid_it::svc_auth::login(setup.channel.clone()).await;
-    let clients = meteroid_it::clients::AllClients::from_channel(
-        setup.channel.clone(),
-        auth.token.clone().as_str(),
-        "TESTORG",
-        "testslug",
-    );
     let source = ids::TENANT_ID.as_uuid();
     let source_token = "S".repeat(32);
     execute(
@@ -128,30 +134,22 @@ async fn test_copy_configuration_into_a_production_tenant() {
     )
     .await;
 
-    let created = clients
-        .tenants
-        .clone()
-        .create_tenant(api::tenants::v1::CreateTenantRequest {
-            name: "Live".to_string(),
-            environment: TenantEnvironmentEnum::Production as i32,
-            disable_emails: None,
-            email_delivery_mode: None,
-            sandbox_preset: 0,
-            copy_from: Some(api::tenants::v1::TenantConfigurationCopy {
-                tenant_id: ids::TENANT_ID.as_base62(),
+    let created = setup
+        .store
+        .insert_tenant_copy(
+            Actor::System,
+            ids::TENANT_ID,
+            tenant_new("Live", Environment::Production),
+            ids::ORGANIZATION_ID,
+            TenantCopyScope {
                 catalog: true,
                 invoicing: true,
-            }),
-            sandbox_template: None,
-        })
+            },
+        )
         .await
         .unwrap()
-        .into_inner()
-        .tenant
-        .unwrap();
-    let target = common_domain::ids::TenantId::from_proto(created.id.clone())
-        .unwrap()
-        .as_uuid();
+        .tenant;
+    let target = created.id.as_uuid();
 
     for table in SEEDED.iter().chain(COPIED) {
         let sql = format!("SELECT count(*) AS n FROM {table} WHERE tenant_id = $1");
@@ -231,6 +229,32 @@ async fn test_copy_refused_from_another_organization_tenant_or_into_a_sandbox() 
     let setup =
         meteroid_it::container::start_meteroid(postgres_connection_string, SeedLevel::MINIMAL)
             .await;
+    let copy = |source, environment| {
+        setup.store.insert_tenant_copy(
+            Actor::System,
+            source,
+            tenant_new("Copy", environment),
+            ids::ORGANIZATION_ID,
+            TenantCopyScope {
+                catalog: true,
+                invoicing: false,
+            },
+        )
+    };
+
+    let unknown = common_domain::ids::TenantId::new();
+    assert!(copy(unknown, Environment::Development).await.is_err());
+    assert!(copy(ids::TENANT_ID, Environment::Sandbox).await.is_err());
+}
+
+#[tokio::test]
+async fn test_the_api_starts_no_tenant_as_a_copy() {
+    helpers::init::logging();
+    let postgres_connection_string =
+        meteroid_it::container::create_seeded_test_database(SeedLevel::MINIMAL).await;
+    let setup =
+        meteroid_it::container::start_meteroid(postgres_connection_string, SeedLevel::MINIMAL)
+            .await;
     let auth = meteroid_it::svc_auth::login(setup.channel.clone()).await;
     let clients = meteroid_it::clients::AllClients::from_channel(
         setup.channel.clone(),
@@ -238,42 +262,26 @@ async fn test_copy_refused_from_another_organization_tenant_or_into_a_sandbox() 
         "TESTORG",
         "testslug",
     );
-    let request = |tenant_id: String, environment: TenantEnvironmentEnum| {
-        api::tenants::v1::CreateTenantRequest {
+
+    let refused = clients
+        .tenants
+        .clone()
+        .create_tenant(api::tenants::v1::CreateTenantRequest {
             name: "Copy".to_string(),
-            environment: environment as i32,
+            environment: TenantEnvironmentEnum::Development as i32,
             disable_emails: None,
             email_delivery_mode: None,
             sandbox_preset: 0,
             copy_from: Some(api::tenants::v1::TenantConfigurationCopy {
-                tenant_id,
+                tenant_id: ids::TENANT_ID.as_base62(),
                 catalog: true,
-                invoicing: false,
+                invoicing: true,
             }),
             sandbox_template: None,
-        }
-    };
-
-    let unknown = common_domain::ids::TenantId::new().as_base62();
-    assert!(
-        clients
-            .tenants
-            .clone()
-            .create_tenant(request(unknown, TenantEnvironmentEnum::Development))
-            .await
-            .is_err()
-    );
-    assert!(
-        clients
-            .tenants
-            .clone()
-            .create_tenant(request(
-                ids::TENANT_ID.as_base62(),
-                TenantEnvironmentEnum::Sandbox
-            ))
-            .await
-            .is_err()
-    );
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), tonic::Code::FailedPrecondition);
 }
 
 async fn execute(store: &Store, sql: &str) {
@@ -340,13 +348,6 @@ async fn test_copy_refused_while_an_audience_names_customers() {
     let setup =
         meteroid_it::container::start_meteroid(postgres_connection_string, SeedLevel::MINIMAL)
             .await;
-    let auth = meteroid_it::svc_auth::login(setup.channel.clone()).await;
-    let clients = meteroid_it::clients::AllClients::from_channel(
-        setup.channel.clone(),
-        auth.token.clone().as_str(),
-        "TESTORG",
-        "testslug",
-    );
     execute(
         &setup.store,
         &format!(
@@ -359,36 +360,22 @@ async fn test_copy_refused_while_an_audience_names_customers() {
         ),
     )
     .await;
-    let copy = |invoicing: bool| api::tenants::v1::CreateTenantRequest {
-        name: format!("Copy {invoicing}"),
-        environment: TenantEnvironmentEnum::Development as i32,
-        disable_emails: None,
-        email_delivery_mode: None,
-        sandbox_preset: 0,
-        copy_from: Some(api::tenants::v1::TenantConfigurationCopy {
-            tenant_id: ids::TENANT_ID.as_base62(),
-            catalog: true,
-            invoicing,
-        }),
-        sandbox_template: None,
+    let copy = |invoicing: bool| {
+        setup.store.insert_tenant_copy(
+            Actor::System,
+            ids::TENANT_ID,
+            tenant_new(&format!("Copy {invoicing}"), Environment::Development),
+            ids::ORGANIZATION_ID,
+            TenantCopyScope {
+                catalog: true,
+                invoicing,
+            },
+        )
     };
 
-    let refused = clients
-        .tenants
-        .clone()
-        .create_tenant(copy(true))
-        .await
-        .unwrap_err();
-    assert!(
-        refused.message().contains("\"invoice ready\" emails"),
-        "{refused:?}"
-    );
-    clients
-        .tenants
-        .clone()
-        .create_tenant(copy(false))
-        .await
-        .unwrap();
+    let refused = copy(true).await.map(|_| ()).unwrap_err().to_string();
+    assert!(refused.contains("\"invoice ready\" emails"), "{refused}");
+    copy(false).await.unwrap();
 }
 
 #[tokio::test]
@@ -513,12 +500,9 @@ async fn test_the_test_mark_follows_the_document() {
 /// transaction that adds the tenant.
 #[tokio::test]
 async fn test_a_second_production_tenant_needs_its_own_numbering() {
-    use meteroid_domain::entity_activity::Actor;
     use meteroid_domain::errors::StoreError;
     use meteroid_domain::invoicing_entities::InvoicingEntityNew;
-    use meteroid_domain::{TenantEnvironmentEnum as Environment, TenantNew};
     use meteroid_store::repositories::TenantInterface;
-    use meteroid_store::repositories::tenant_copy::{TenantCopyInterface, TenantCopyScope};
 
     const VAT: &str = "FR40303265045";
     helpers::init::logging();

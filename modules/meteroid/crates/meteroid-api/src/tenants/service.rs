@@ -11,8 +11,8 @@ use meteroid_domain::sandbox_seeds::SandboxSeedStatus;
 use meteroid_domain::tenants::normalize_embed_origins;
 use meteroid_grpc::meteroid::api::tenants::v1::{
     ActiveTenantRequest, ActiveTenantResponse, CancelTenantDeletionRequest,
-    CancelTenantDeletionResponse, CopiedRows, CreateTenantRequest, CreateTenantResponse,
-    DeleteTenantRequest, DeleteTenantResponse, GetTenantByIdRequest, GetTenantByIdResponse,
+    CancelTenantDeletionResponse, CreateTenantRequest, CreateTenantResponse, DeleteTenantRequest,
+    DeleteTenantResponse, GetTenantByIdRequest, GetTenantByIdResponse,
     GetTenantSeedingStatusRequest, GetTenantSeedingStatusResponse,
     ListPendingDeletionTenantsRequest, ListPendingDeletionTenantsResponse,
     ListTenantsCurrenciesRequest, ListTenantsCurrenciesResponse,
@@ -24,9 +24,8 @@ use meteroid_grpc::meteroid::api::tenants::v1::{
     tenants_service_server::TenantsService,
 };
 use meteroid_store::repositories::sandbox::SandboxInterface;
-use meteroid_store::repositories::tenant_copy::TenantCopyScope;
 use meteroid_store::repositories::tenants::TENANT_RESTORE_WINDOW;
-use meteroid_store::repositories::{OrganizationsInterface, TenantCopyInterface, TenantInterface};
+use meteroid_store::repositories::{OrganizationsInterface, TenantInterface};
 use tonic::{Request, Response, Status};
 
 use super::{TenantServiceComponents, mapping};
@@ -325,7 +324,6 @@ impl TenantsService for TenantServiceComponents {
     ) -> Result<Response<CreateTenantResponse>, Status> {
         let organization_id = request.organization()?;
 
-        let actor = request.actor_typed()?;
         let admin = request.require_admin();
         let request = request.into_inner();
         let preset = request.sandbox_preset();
@@ -333,7 +331,11 @@ impl TenantsService for TenantServiceComponents {
             .sandbox_template
             .clone()
             .filter(|template| !template.trim().is_empty());
-        let copy_from = request.copy_from.clone();
+        if request.copy_from.is_some() {
+            return Err(Status::failed_precondition(
+                "Starting a tenant as a copy of another is disabled for now",
+            ));
+        }
         let req = mapping::tenants::create_req_to_domain(request)?;
 
         if req.environment == TenantEnvironmentEnum::Production {
@@ -348,34 +350,7 @@ impl TenantsService for TenantServiceComponents {
 
         let production_limit =
             production_tenant_limit(self.feature_resolver.as_ref(), organization_id).await;
-        let mut copied = Vec::new();
-        let res = if let Some(copy) = copy_from {
-            let source = TenantId::from_proto(copy.tenant_id)?;
-            let created = self
-                .store
-                .insert_tenant_copy_within_quota(
-                    actor,
-                    source,
-                    req,
-                    organization_id,
-                    TenantCopyScope {
-                        catalog: copy.catalog,
-                        invoicing: copy.invoicing,
-                    },
-                    production_limit,
-                )
-                .await
-                .map_err(Into::<TenantApiError>::into)?;
-            copied = created
-                .copied
-                .into_iter()
-                .map(|(table, rows)| CopiedRows {
-                    table,
-                    rows: rows as u64,
-                })
-                .collect();
-            created.tenant
-        } else if req.environment == TenantEnvironmentEnum::Sandbox {
+        let res = if req.environment == TenantEnvironmentEnum::Sandbox {
             let resolved = self.feature_resolver.resolve(organization_id).await;
             match template {
                 Some(template) => {
@@ -406,7 +381,7 @@ impl TenantsService for TenantServiceComponents {
 
         Ok(Response::new(CreateTenantResponse {
             tenant: Some(mapping::tenants::domain_to_server(res)),
-            copied,
+            copied: vec![],
         }))
     }
 

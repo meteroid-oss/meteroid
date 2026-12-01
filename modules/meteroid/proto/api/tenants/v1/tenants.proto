@@ -59,7 +59,7 @@ message CreateTenantRequest {
   // Omitted: LIVE in production, TEST elsewhere.
   optional EmailDeliveryMode email_delivery_mode = 4;
   SandboxPreset sandbox_preset = 5;
-  // Sets the new tenant up like another tenant of the organization. Not for a sandbox.
+  // Disabled for now: a request with it is refused.
   optional TenantConfigurationCopy copy_from = 6;
   // A sandbox template the edition adds, by its code, in place of `sandbox_preset`. An admin
   // sandbox: it needs the admin sandboxes gate.

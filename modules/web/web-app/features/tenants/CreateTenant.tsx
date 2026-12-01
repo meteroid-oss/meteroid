@@ -1,5 +1,5 @@
 import { useMutation } from '@connectrpc/connect-query'
-import { CheckboxFormField, Form, InputFormField, Modal, SelectFormField, SelectItem } from '@md/ui'
+import { Form, InputFormField, Modal, SelectFormField, SelectItem } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { useWatch } from 'react-hook-form'
@@ -32,38 +32,9 @@ const tenantSchema = z.object({
   }),
   // A core preset's number, or `template:<code>` for one an edition adds.
   sandboxPreset: z.string(),
-  copyFrom: z.string(),
-  copyCatalog: z.boolean(),
-  copyInvoicing: z.boolean(),
 })
 
 type TenantForm = Methods<typeof tenantSchema>
-
-const START_EMPTY = 'empty'
-
-const COPIED_LABELS: Record<string, [string, string]> = {
-  plan: ['plan', 'plans'],
-  product: ['product', 'products'],
-  billable_metric: ['metric', 'metrics'],
-  add_on: ['add-on', 'add-ons'],
-  coupon: ['coupon', 'coupons'],
-  feature: ['feature', 'features'],
-  credit_unit: ['credit unit', 'credit units'],
-  purchase_link: ['purchase link', 'purchase links'],
-  quote_template: ['quote template', 'quote templates'],
-  custom_property_definition: ['custom property', 'custom properties'],
-  invoicing_entity: ['invoicing entity', 'invoicing entities'],
-  custom_tax: ['custom tax', 'custom taxes'],
-  payment_reminder_sequence: ['reminder sequence', 'reminder sequences'],
-}
-
-const copySummary = (copied: { table: string; rows: bigint }[]) => {
-  const named = copied.flatMap(({ table, rows }) => {
-    const label = COPIED_LABELS[table]
-    return label ? [`${rows} ${rows === 1n ? label[0] : label[1]}`] : []
-  })
-  return named.length > 0 ? named.join(', ') : 'the configuration'
-}
 
 const environmentPlaceholders: Record<TenantEnvironmentEnum, string> = {
   [TenantEnvironmentEnum.PRODUCTION]: 'Production',
@@ -87,9 +58,6 @@ const DEFAULT_VALUES = {
   name: '',
   environment: `${TenantEnvironmentEnum.DEVELOPMENT}` as unknown as TenantEnvironmentEnum,
   sandboxPreset: `${SandboxPreset.DEFAULT}`,
-  copyFrom: START_EMPTY,
-  copyCatalog: true,
-  copyInvoicing: true,
 }
 
 /**
@@ -110,13 +78,8 @@ export const useCreateTenantForm = ({ onCreated }: { onCreated?: () => void } = 
   })
 
   const mutation = useMutation(createTenant, {
-    onSuccess: ({ tenant, copied }) => {
-      const title = `Tenant ${tenant?.name ? `“${tenant.name}” ` : ''}created`
-      if (copied.length > 0) {
-        toast.success(title, { description: `Copied ${copySummary(copied)}`, duration: 10_000 })
-      } else {
-        toast.success(title)
-      }
+    onSuccess: ({ tenant }) => {
+      toast.success(`Tenant ${tenant?.name ? `“${tenant.name}” ` : ''}created`)
     },
     onError: error => {
       toast.error('Failed to create tenant: ' + error.rawMessage)
@@ -126,8 +89,6 @@ export const useCreateTenantForm = ({ onCreated }: { onCreated?: () => void } = 
 
   const submit = methods.handleSubmit(async values => {
     setError(null)
-    const copying =
-      values.environment !== TenantEnvironmentEnum.SANDBOX && values.copyFrom !== START_EMPTY
     const result = await mutation
       .mutateAsync({
         name: values.name,
@@ -135,13 +96,6 @@ export const useCreateTenantForm = ({ onCreated }: { onCreated?: () => void } = 
         ...(values.sandboxPreset.startsWith(TEMPLATE)
           ? { sandboxTemplate: values.sandboxPreset.slice(TEMPLATE.length) }
           : { sandboxPreset: Number(values.sandboxPreset) as SandboxPreset }),
-        copyFrom: copying
-          ? {
-              tenantId: values.copyFrom,
-              catalog: values.copyCatalog,
-              invoicing: values.copyInvoicing,
-            }
-          : undefined,
       })
       .catch(() => undefined)
     if (!result?.tenant) return
@@ -162,13 +116,11 @@ export const useCreateTenantForm = ({ onCreated }: { onCreated?: () => void } = 
   return { methods, submit, reset, error, isPending: mutation.isPending }
 }
 
-/** Name, environment and, for a sandbox, its example data; otherwise a tenant to copy from. */
+/** Name, environment and, for a sandbox, its example data. */
 export const CreateTenantFields = ({ methods }: { methods: TenantForm }) => {
   const environment = useWatch({ control: methods.control, name: 'environment' })
   const sandboxPreset = useWatch({ control: methods.control, name: 'sandboxPreset' })
-  const copyFrom = useWatch({ control: methods.control, name: 'copyFrom' })
   const isSandbox = Number(environment) === TenantEnvironmentEnum.SANDBOX
-  const copying = !isSandbox && copyFrom !== START_EMPTY
 
   const features = useFeaturesQuery().data
   const tenants = useQuery(listTenants).data?.tenants
@@ -246,40 +198,6 @@ export const CreateTenantFields = ({ methods }: { methods: TenantForm }) => {
             : 'Customer emails start in Test mode: only your team receives them. You can change this in Customer emails.'}
         </p>
       </div>
-
-      {!isSandbox && (tenants?.length ?? 0) > 0 && (
-        <div className="space-y-3">
-          <SelectFormField name="copyFrom" label="Start from" control={methods.control}>
-            <SelectItem value={START_EMPTY}>An empty tenant</SelectItem>
-            {tenants
-              ?.filter(t => t.environment !== TenantEnvironmentEnum.SANDBOX)
-              .map(t => (
-                <SelectItem key={t.id} value={t.id}>
-                  A copy of {t.name}
-                </SelectItem>
-              ))}
-          </SelectFormField>
-          {copying && (
-            <div className="space-y-2">
-              <CheckboxFormField
-                control={methods.control}
-                name="copyCatalog"
-                label="Catalog: products, metrics, plans, add-ons, coupons, features, purchase links, custom properties, quote and annex templates"
-              />
-              <CheckboxFormField
-                control={methods.control}
-                name="copyInvoicing"
-                label="Invoicing: entities, bank accounts, taxes, email and reminder settings"
-              />
-              <p className="text-xs text-muted-foreground">
-                Customers, subscriptions, invoices and payments stay where they are. Connectors,
-                webhooks and notification channels hold credentials: set them up again in the new
-                tenant, along with analytics segments, alerts and targets.
-              </p>
-            </div>
-          )}
-        </div>
-      )}
 
       {isSandbox && (
         <SelectFormField
